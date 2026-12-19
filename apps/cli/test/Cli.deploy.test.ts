@@ -16,6 +16,7 @@ import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import * as Deferred from "effect/Deferred"
 import * as Stream from "effect/Stream"
+import type * as ChildProcess from "effect/process/ChildProcess"
 import { readDotEnvValue, setDotEnvValue } from "../src/Commands/Deploy.ts"
 import type { AutomaticRollback, CheckoutRequest } from "../src/Commands/Deploy.ts"
 import { makeGithubDistribution } from "../src/Deployment/Distribution.ts"
@@ -950,7 +951,7 @@ describe("checkfu deploy", () => {
 				const requests: Array<CheckoutRequest> = []
 				const spawned: Array<{
 					readonly args: ReadonlyArray<string>
-					readonly env: Readonly<Record<string, unknown>>
+					readonly env: ChildProcess.CommandOptions["env"]
 				}> = []
 				const calls: Array<ReadonlyArray<string>> = []
 				const alchemy = fakeAlchemy(calls)
@@ -960,7 +961,7 @@ describe("checkfu deploy", () => {
 						readyWithin: "5 seconds",
 						files: virtualFiles(checkout),
 						spawn: (args, env) => {
-							spawned.push({ args, env: env ?? {} })
+							spawned.push({ args, env })
 							return alchemy(args)
 						},
 						checkoutResolver: (request) => {
