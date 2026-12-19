@@ -1888,7 +1888,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 			`"path":"${dir}/out.txt","line":1,"text":"built"`,
 		)
 		expect(await turn("Write a changelog and see it.")).toBe("Done: ## 2.0.0")
-		expect(await turn("Fail.")).toBe("Done: no\n[Exit code 3.]")
+		expect(await turn("Fail.")).toBe("Done: stderr: no\n[Exit code 3.]")
 		expect(await turn("Take too long.")).toBe("Done: [Stopped after 1 seconds.]")
 		expect(await turn("Script it.")).toContain("scripted")
 

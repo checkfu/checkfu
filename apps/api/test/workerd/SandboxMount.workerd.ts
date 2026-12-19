@@ -1184,8 +1184,8 @@ assert before.st_ctime_ns != after.st_ctime_ns
 			const [part] = result.content
 			return { text: part?.type === "text" ? part.text : "", isError: result.isError }
 		}
-		expect(await run("echo out; echo err >&2; pwd")).toEqual({
-			text: "out\nerr\n/workspace",
+		expect(await run("echo out; echo err >&2; sleep 0.2; pwd")).toEqual({
+			text: "out\nstderr: err\n/workspace",
 			isError: false,
 		})
 		expect(await run("true")).toEqual({ text: "(no output)", isError: false })
@@ -1201,7 +1201,8 @@ assert before.st_ctime_ns != after.st_ctime_ns
 
 		const long = await run("seq 1 200000")
 		expect(long.isError).toBe(false)
-		expect(long.text.startsWith("[The first ")).toBe(true)
+		expect(long.text.startsWith("1\n2\n3\n")).toBe(true)
+		expect(long.text).toMatch(/\n\[\d+ bytes and about \d+ lines omitted\]\n/u)
 		expect(long.text.endsWith("\n199999\n200000")).toBe(true)
 		expect(new TextEncoder().encode(long.text).byteLength).toBeLessThan(50 * 1024)
 		expect(long.text.split("\n").length).toBeLessThan(2000)
