@@ -487,16 +487,17 @@ export const runCommand = Command.make("run", runFlags, (input) =>
 				(root.rawOutput && root.format === "auto") ||
 				(root.format === "auto" && isTerminal))
 
+		const ending = runEnding(settled)
 		if (wantRawText) {
 			if (settled.text !== null) {
 				yield* writeStdoutLine(
 					isTerminal ? escapeTerminalControlCharacters(settled.text) : settled.text,
 				)
 			}
-		} else {
+		} else if (ending._tag !== "Failed" || Option.isNone(root.transform)) {
+			// A transform picks a value out of the reply; a failed turn has none, so it prints nothing.
 			yield* renderOutput(settled)
 		}
-		const ending = runEnding(settled)
 		switch (ending._tag) {
 			case "Replied":
 				return
