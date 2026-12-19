@@ -371,7 +371,7 @@ export class OAuthCustodyTestWorker extends Cloudflare.Worker<
 export default OAuthCustodyTestWorker.make(
 	{
 		main: import.meta.url,
-		compatibility: { date: COMPATIBILITY_DATE, flags: ["nodejs_compat"] },
+		compatibility: { date: COMPATIBILITY_DATE },
 		dev: { port: 17_502 },
 	},
 	Effect.gen(function* () {
