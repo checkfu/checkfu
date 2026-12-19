@@ -1456,6 +1456,16 @@ export type RepositoryCheckout = typeof RepositoryCheckout.Type
 
 export const RepositoryAccess = Schema.Literals(["read_write", "read_only"])
 
+export const MAX_REPOSITORY_CLONE_DEPTH = 1_000_000
+
+/** How many commits of history a repository is cloned with: 0 is the whole history. */
+export const RepositoryCloneDepth = Schema.Int.check(
+	Schema.isBetween({ minimum: 0, maximum: MAX_REPOSITORY_CLONE_DEPTH }),
+).annotate({
+	description:
+		"Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit.",
+})
+
 export const GitHubRepositoryResource = Schema.Struct({
 	id: SessionResourceId,
 	type: Schema.Literal("github_repository"),
@@ -1463,6 +1473,7 @@ export const GitHubRepositoryResource = Schema.Struct({
 	mount_path: RepositoryMountPath,
 	checkout: Schema.NullOr(RepositoryCheckout),
 	access: RepositoryAccess,
+	depth: Schema.optionalKey(RepositoryCloneDepth),
 })
 export type GitHubRepositoryResource = typeof GitHubRepositoryResource.Type
 
@@ -2706,6 +2717,7 @@ export const GitHubRepositoryParams = Schema.Struct({
 			description: "Branch or commit to check out. Defaults to the default branch.",
 		}),
 	),
+	depth: Schema.optionalKey(RepositoryCloneDepth),
 	mount_path: Schema.optionalKey(
 		RepositoryMountPath.annotate({
 			description: "Where the repository is cloned. Defaults to /workspace/<repository>.",

@@ -3,7 +3,7 @@ title: "Work on a GitHub repository"
 description: "Mount a GitHub repository in a Session so the agent can fetch, commit, and push while the token stays outside the container."
 ---
 
-Mount a repository when creating a Session. Checkfu shallow-clones it (`--depth 1`) into `/workspace/<repo>` so `git` and `gh` work normally, while keeping your token outside the Linux container and injecting it only on outbound HTTPS requests to that repository.
+Mount a repository when creating a Session. Checkfu shallow-clones it (`--depth 1`) into `/workspace/<repo>` so `git` and `gh` work normally, while keeping your token outside the Linux container and injecting it only on outbound HTTPS requests to that repository. Set `depth` on the resource for more history: `depth: 0` clones the whole history (for `git log`, blame and bisect), and a positive number clones that many commits.
 
 ## Mount a repository
 
