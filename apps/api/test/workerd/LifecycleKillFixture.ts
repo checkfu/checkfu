@@ -78,6 +78,7 @@ const ReportingWorkspaces = Layer.effect(
 				report({ kind: "interrupt", session_id: sessionId, turn: token.turn }),
 			checkpointWorkspace: () => unused("checkpointWorkspace"),
 			verifyWorkspace: () => unused("verifyWorkspace"),
+			writeWorkspaceFile: () => unused("writeWorkspaceFile"),
 			restoreWorkspace: () => unused("restoreWorkspace"),
 			listOutputs: () => unused("listOutputs"),
 			readOutputs: () => unused("readOutputs"),

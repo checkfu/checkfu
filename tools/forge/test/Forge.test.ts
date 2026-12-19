@@ -952,6 +952,12 @@ describe("Cloudflare Forge pipeline", () => {
 				httpMethod: "GET",
 				path: "/v1/sessions/{session_id}/workspace/search",
 			},
+			{
+				group: "sessions:workspace",
+				name: "write-file",
+				httpMethod: "POST",
+				path: "/v1/sessions/{session_id}/workspace/files",
+			},
 			{ group: "usage", name: "list", httpMethod: "GET", path: "/v1/usage" },
 			{ group: "usage", name: "series", httpMethod: "GET", path: "/v1/usage/series" },
 			{

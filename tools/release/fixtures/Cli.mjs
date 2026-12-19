@@ -665,6 +665,17 @@ await assert.rejects(
 await assert.rejects(
 	run(["sessions:workspace", "restore", ...sessionId], { commit_id: "0".repeat(64) }),
 )
+await assert.rejects(
+	run([
+		"sessions:workspace",
+		"write-file",
+		...sessionId,
+		"--path",
+		"/workspace/note.txt",
+		"--content",
+		"aGVsbG8=",
+	]),
+)
 await run(["sessions", "delete", "--session-id", forkedSession.id])
 await run(["sessions", "archive", ...sessionId])
 const events = (await run(["sessions:events", "list", ...sessionId, "--limit", "100"])).data

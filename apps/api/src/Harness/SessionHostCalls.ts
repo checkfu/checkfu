@@ -144,6 +144,10 @@ export const SessionHostCalls = {
 		args: Schema.Tuple([Schema.String, TurnToken, RunVerifyStep]),
 		result: RunVerification,
 	},
+	writeWorkspaceFile: {
+		args: Schema.Tuple([Schema.String, TurnToken, Schema.String, Schema.Uint8Array]),
+		result: Schema.UndefinedOr(Schema.String),
+	},
 	restoreWorkspace: {
 		args: Schema.Tuple([Schema.String, Schema.String, Schema.Int]),
 		result: WorkspaceRestore,

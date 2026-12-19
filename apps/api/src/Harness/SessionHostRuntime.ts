@@ -292,6 +292,14 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 					"verify",
 					Effect.orDie(workspace(sessionId).verify(token, step)),
 				),
+			writeWorkspaceFile: (sessionId, token, path, content) =>
+				traceRpcEffect(
+					telemetry,
+					"SessionHostWorker",
+					"SessionWorkspace",
+					"writeFile",
+					Effect.orDie(workspace(sessionId).writeFile(token, path, content)),
+				),
 			restoreWorkspace: (sessionId, commitId, turn) =>
 				traceRpcEffect(
 					telemetry,

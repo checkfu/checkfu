@@ -1031,6 +1031,11 @@ export const makePiDurableTestLayer = (
 							output_excerpt: "This test has no machine.",
 						},
 				),
+			writeWorkspaceFile: (sessionId, token, path, content) =>
+				Effect.sync(() => {
+					workspaceCalls.push(`write ${sessionId} ${token.turn} ${path} ${content.byteLength}`)
+					return undefined
+				}),
 			restoreWorkspace: (sessionId, commitId, turn) =>
 				Effect.promise(async () => {
 					const session = sessionClientMem.storeFor(sessionId)

@@ -10823,6 +10823,88 @@ const sessionsWorkspaceSearchCommand = CommandMake(
 	),
 )
 
+const sessionsWorkspaceWriteFileCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:workspace write-file",
+	apiGroup: "sessions",
+	apiEndpoint: "writeWorkspaceFile",
+	hasBody: true,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "path",
+			flagName: "path",
+			wireName: "path",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "content",
+			flagName: "content",
+			wireName: "content",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "encoding",
+			flagName: "encoding",
+			wireName: "encoding",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "expectedCommit",
+			flagName: "expected-commit",
+			wireName: "expected_commit",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const sessionsWorkspaceWriteFileCommand = CommandMake(
+	"write-file",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+		path: FlagString("path").pipe(
+			FlagWithDescription("Absolute path under /workspace, such as /workspace/input/data.json"),
+			FlagOptional,
+		),
+		content: FlagString("content").pipe(
+			FlagWithDescription("The file's content, at most 1048576 bytes once decoded."),
+			FlagOptional,
+		),
+		encoding: FlagLiterals("encoding", ["utf8", "base64"]).pipe(
+			FlagWithDescription("How content is written: utf8 (default) or base64 for binary files."),
+			FlagOptional,
+		),
+		expectedCommit: FlagString("expected-commit").pipe(
+			FlagWithDescription(
+				"The workspace commit the caller last read. The write is refused with 409 when the workspace has moved on.",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsWorkspaceWriteFileCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Write one file, up to 1048576 bytes, into the session's workspace and save it as a commit, so the agent's next command sees it and the commit log lists it. A write while a run is going waits up to 30 seconds for the run to stop, then answers 409. Folders on the way are made. A path outside /workspace answers 400. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const usageListCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "usage list",
 	apiGroup: "usage",
@@ -13255,6 +13337,7 @@ export const buildGeneratedResourceCommands = <
 				sessionsWorkspaceReadFileCommand,
 				sessionsWorkspaceRestoreCommand,
 				sessionsWorkspaceSearchCommand,
+				sessionsWorkspaceWriteFileCommand,
 				...(extras?.["sessions:workspace"] ?? ([] as const)),
 			]),
 		),
