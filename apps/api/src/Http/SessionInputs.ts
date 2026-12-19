@@ -82,25 +82,9 @@ export const repositoryName = (url: string): string => url.slice(url.lastIndexOf
 const SELF_HOSTED_MACHINE_CREDENTIALS =
 	"Machine credentials are not available on self_hosted environments yet: their secret values stay inside Checkfu."
 
-const selfHostedProblem = (payload: {
-	readonly machine_credentials?: ReadonlyArray<unknown>
-	readonly resources?: ReadonlyArray<{ readonly type: string }>
-}) => {
-	if ((payload.machine_credentials ?? []).length > 0) {
-		return SELF_HOSTED_MACHINE_CREDENTIALS
-	}
-	if (
-		(payload.resources ?? []).some(
-			(resource) =>
-				resource.type === "github_repository" &&
-				"authorization_token" in resource &&
-				resource.authorization_token !== undefined,
-		)
-	) {
-		return "Repositories with an authorization_token are not available on self_hosted environments yet: the token stays inside Checkfu."
-	}
-	return undefined
-}
+// A repository's token works on self_hosted: git reaches GitHub through Checkfu's runner relay.
+const selfHostedProblem = (payload: { readonly machine_credentials?: ReadonlyArray<unknown> }) =>
+	(payload.machine_credentials ?? []).length > 0 ? SELF_HOSTED_MACHINE_CREDENTIALS : undefined
 
 export const withAgentSkills = (
 	resources: ReadonlyArray<CreateSessionResource>,
