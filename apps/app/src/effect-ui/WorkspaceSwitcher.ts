@@ -285,6 +285,11 @@ export const WorkspaceSwitcher = Html.component({
 			if (!options.some((item) => item.id === current)) {
 				options.push({ id: current, name: currentName })
 			}
+			const named = Map.groupBy(options, (item) => item.name)
+			const label = (workspace: { readonly id: string; readonly name: string }) =>
+				(named.get(workspace.name)?.length ?? 0) > 1
+					? `${workspace.name} · ${workspace.id}`
+					: workspace.name
 			return h.div.attrs(sx(styles.wrap)).children(
 				confirmSwitch === null
 					? null
@@ -325,7 +330,7 @@ export const WorkspaceSwitcher = Html.component({
 												name: workspace.name,
 											}),
 										)
-										.children(workspace.name),
+										.children(label(workspace)),
 								),
 							),
 							creating

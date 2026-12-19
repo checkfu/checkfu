@@ -27,6 +27,8 @@ it.skipIf(!required && !chrome)(
 					const owner = new Checkfu(options)
 					try {
 						const destination = await owner.workspaces.create({ name: "Reading room" })
+						const twin = await owner.workspaces.create({ name: "Reading room" })
+						const destinationOption = `${destination.name} · ${destination.id}`
 						const scoped = new Checkfu({
 							...options,
 							workspace: destination.id,
@@ -84,7 +86,7 @@ it.skipIf(!required && !chrome)(
 									)
 									await evaluate(`document.querySelector('#agent-name').focus()`)
 									await send("Input.insertText", { text: draft })
-									await select("Default", destination.name)
+									await select("Default", destinationOption)
 									await until(
 										() =>
 											evaluate<boolean>(
@@ -97,7 +99,7 @@ it.skipIf(!required && !chrome)(
 										await evaluate<string>(`document.querySelector('#agent-name').value`),
 									).toBe(draft)
 									expect(await agentIds()).toEqual([defaultAgent.id])
-									await select("Default", destination.name)
+									await select("Default", destinationOption)
 									await click("Discard and leave")
 									await waitWorkspace(destination.name)
 									await send("Page.reload")
@@ -116,7 +118,17 @@ it.skipIf(!required && !chrome)(
 											`!!document.querySelector('main a[href="/agents/${defaultAgent.id}"]')`,
 										),
 									).toBe(false)
-									await select(destination.name, "Default")
+									await click(`Workspace: ${destination.name}`)
+									const menu = await until(async () => {
+										const labels = await evaluate<Array<string>>(
+											`[...document.querySelectorAll('button')].filter(button => button.getClientRects().length).map(button => button.textContent.trim()).filter(text => text === 'Default' || /^Reading room . ws_/.test(text)).sort()`,
+										)
+										return labels.length === 3 ? labels : undefined
+									}, "both same-named workspaces in the menu")
+									expect(menu).toEqual(
+										["Default", destinationOption, `${twin.name} · ${twin.id}`].toSorted(),
+									)
+									await click("Default")
 									await waitWorkspace("Default")
 									expect(await agentIds()).toEqual([defaultAgent.id])
 
@@ -134,7 +146,7 @@ it.skipIf(!required && !chrome)(
 										"the saved Agent editor",
 									)
 									await send("Input.insertText", { text: "Uncommitted rename" })
-									await select("Default", destination.name)
+									await select("Default", destinationOption)
 									await click("Discard and leave")
 									await waitWorkspace(destination.name)
 									expect(await agentIds()).toEqual([isolatedAgent.id])
