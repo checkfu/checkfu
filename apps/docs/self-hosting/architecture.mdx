@@ -59,8 +59,4 @@ flowchart TB
 | Vault credentials, OAuth grants, caller signing keys | `Connection` Durable Objects, one per Vault (`SessionHostWorker`)                          |
 | Operational counters and turn latency                | `Metrics` Workers Analytics Engine dataset (`checkfu_<stage>_metrics`)                     |
 
-## During a deploy
-
-A deploy reaches the Workers at once, but each Durable Object moves to the new code on its own. A busy `TenantDO` or `RepoLineageDO` keeps the previous code for up to 5 minutes; the Durable Objects of `ApiWorker` and `SessionHostWorker` keep it for up to 24 hours, so a running turn can finish. A request in that window that needs a method only the new code has gets `503` with `x-should-retry: true` and `Retry-After: 10`; the SDKs retry it. Stored data stays readable by the release before, so going back to it is safe.
-
 Data placement follows [`CHECKFU_JURISDICTION`](/self-hosting/configuration#jurisdiction). Running `checkfu destroy --stage <name>` removes all resources for that stage.
