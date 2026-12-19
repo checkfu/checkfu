@@ -101,6 +101,7 @@ import type {
 	TenantWebhookPage,
 	TenantWebhookRotateResult,
 	TenantWebhookSubscriptionEntry,
+	TenantBudgetStop,
 	TenantWorkspaceBudgetAction,
 	TenantWorkspaceBudgetMetric,
 	TenantWorkspaceBudgetPage,
@@ -350,6 +351,13 @@ export type TenantObjectShape = {
 		readonly session_id: string
 		readonly now_ms?: number
 	}) => Effect.Effect<WorkspaceBudgetAdmission>
+	/** The blocking budget that stops the session's next model request, and why; null when none does. */
+	readonly blockingWorkspaceBudget: (input: {
+		readonly workspace_id: string
+		readonly agent_id: string
+		readonly session_id: string
+		readonly now_ms?: number
+	}) => Effect.Effect<TenantBudgetStop | null>
 	readonly isRunawayOverWorkspaceBudget: (input: {
 		readonly workspace_id: string
 		readonly agent_id: string
@@ -1207,6 +1215,13 @@ export const TenantDOLive = TenantDO.make(
 				workspaceBudgetAdmission: (input) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) =>
 						store().workspaceBudgetAdmission({
+							...input,
+							now_ms: input.now_ms ?? nowMs,
+						}),
+					),
+				blockingWorkspaceBudget: (input) =>
+					Effect.map(Clock.currentTimeMillis, (nowMs) =>
+						store().blockingWorkspaceBudget({
 							...input,
 							now_ms: input.now_ms ?? nowMs,
 						}),

@@ -1165,6 +1165,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 			],
 			"session.status_running": ["turn"],
 			"session.status_idle": [
+				"budget_stop",
 				"cancelled_event_ids",
 				"stop_details",
 				"stop_reason",

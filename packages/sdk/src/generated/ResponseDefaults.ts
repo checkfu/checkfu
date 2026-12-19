@@ -65,6 +65,17 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 	"automations.update": {
 		object: { start: { default: "agent" }, nodes: { default: { agent: { type: "agent" } } } },
 	},
+	"budgets.archive": { object: { blocked_by_unpriced_request: { default: false } } },
+	"budgets.create": { object: { blocked_by_unpriced_request: { default: false } } },
+	"budgets.list": {
+		object: {
+			data: { plan: { array: { object: { blocked_by_unpriced_request: { default: false } } } } },
+		},
+	},
+	"budgets.pause": { object: { blocked_by_unpriced_request: { default: false } } },
+	"budgets.resume": { object: { blocked_by_unpriced_request: { default: false } } },
+	"budgets.retrieve": { object: { blocked_by_unpriced_request: { default: false } } },
+	"budgets.update": { object: { blocked_by_unpriced_request: { default: false } } },
 	"environments.archive": { object: { runner_key: { default: null } } },
 	"environments.create": { object: { runner_key: { default: null } } },
 	"environments.deleteRunnerKey": { object: { runner_key: { default: null } } },

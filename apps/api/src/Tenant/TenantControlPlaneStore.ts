@@ -205,9 +205,23 @@ export type TenantWorkspaceBudgetRecord = {
 	readonly period_key: string
 	readonly period_order: number
 	readonly spent_units: number
+	/** The window a request of unknown price stopped the budget for; empty when none did. */
+	readonly unpriced_period_key: string
 	readonly created_at: number
 	readonly updated_at: number
 	readonly archived_at: number
+}
+
+/** The blocking budget that stops a session's next model request, and why. */
+export interface TenantBudgetStop {
+	readonly budget: TenantWorkspaceBudgetRecord
+	readonly reason: "limit_reached" | "unpriced_request"
+}
+
+interface BlockingBudgetScan {
+	readonly stop: TenantBudgetStop | null
+	/** A blocking budget priced in money applies, so a request of unknown price is guarded. */
+	readonly priced: boolean
 }
 
 /** Cursor-paginated page of workspace budget records. */
@@ -448,6 +462,7 @@ const decodeWorkspaceBudget = (row: SqlRow): TenantWorkspaceBudgetRecord => {
 		period_key: rowString(row, "period_key"),
 		period_order: rowNumber(row, "period_order"),
 		spent_units: rowNumber(row, "spent_units"),
+		unpriced_period_key: rowString(row, "unpriced_period_key"),
 		created_at: rowNumber(row, "created_at"),
 		updated_at: rowNumber(row, "updated_at"),
 		archived_at: rowNumber(row, "archived_at"),
@@ -1156,7 +1171,8 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		const row = sqlOne(
 			sql,
 			`SELECT id, workspace_id, status, name, scope_kind, scope_resource_id, metric, window_kind,
-			        soft_limit, hard_limit, action, period_key, period_order, spent_units, created_at, updated_at, archived_at
+			        soft_limit, hard_limit, action, period_key, period_order, spent_units, created_at, updated_at, archived_at,
+			        unpriced_period_key
 			 FROM workspace_budgets WHERE id = ?`,
 			id,
 		)
@@ -1232,6 +1248,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 					period_key: input.period_key,
 					period_order: periodOrder,
 					spent_units: 0,
+					unpriced_period_key: "",
 					created_at: ts,
 					updated_at: ts,
 					archived_at: 0,
@@ -1279,6 +1296,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 					soft_limit: input.soft_limit,
 					hard_limit: input.hard_limit,
 					action: input.action,
+					...(input.hard_limit > existing.hard_limit ? { unpriced_period_key: "" } : {}),
 					updated_at: ts,
 				},
 			}
@@ -1306,7 +1324,10 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				ts,
 				id,
 			)
-			return { ok: true as const, budget: { ...existing, status: "paused", updated_at: ts } }
+			return {
+				ok: true as const,
+				budget: { ...existing, status: "paused", unpriced_period_key: "", updated_at: ts },
+			}
 		})
 
 	const resumeWorkspaceBudget = (
@@ -1332,7 +1353,10 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				ts,
 				id,
 			)
-			return { ok: true as const, budget: { ...existing, status: "active", updated_at: ts } }
+			return {
+				ok: true as const,
+				budget: { ...existing, status: "active", unpriced_period_key: "", updated_at: ts },
+			}
 		})
 
 	const archiveWorkspaceBudget = (
@@ -1388,7 +1412,8 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		const rows = sqlAll(
 			sql,
 			`SELECT id, workspace_id, status, name, scope_kind, scope_resource_id, metric, window_kind,
-			        soft_limit, hard_limit, action, period_key, period_order, spent_units, created_at, updated_at, archived_at
+			        soft_limit, hard_limit, action, period_key, period_order, spent_units, created_at, updated_at, archived_at,
+			        unpriced_period_key
 			 FROM workspace_budgets WHERE ${clauses.join(" AND ")}
 			 ORDER BY created_at ${sqlOrder}, id ${sqlOrder} LIMIT ?`,
 			...bindings,
@@ -1412,6 +1437,27 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		},
 		mode: "block" | "runaway",
 	): WorkspaceBudgetAdmission => {
+		const { stop, priced } = scanBlockingBudgets(input, mode)
+		return stop === null
+			? priced
+				? "guarded"
+				: "open"
+			: stop.reason === "limit_reached"
+				? "blocked"
+				: "unpriced"
+	}
+
+	// The first blocking budget spent past its limit stops the request; else the first one a request
+	// of unknown price stopped for this window, which a runaway check does not count.
+	const scanBlockingBudgets = (
+		input: {
+			readonly workspace_id: string
+			readonly agent_id: string
+			readonly session_id: string
+			readonly now_ms?: number
+		},
+		mode: "block" | "runaway",
+	): BlockingBudgetScan => {
 		const ts = input.now_ms ?? now()
 		const rows = sqlAll(
 			sql,
@@ -1425,7 +1471,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			input.agent_id,
 			input.session_id,
 		)
-		let unpriced = false
+		let unpriced: TenantWorkspaceBudgetRecord | undefined
 		let priced = false
 		for (const row of rows) {
 			const budget = decodeWorkspaceBudget(row)
@@ -1440,11 +1486,19 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 					? shouldAbortRunaway(effectiveSpent, budget.hard_limit)
 					: effectiveSpent >= budget.hard_limit
 			if (hit) {
-				return "blocked"
+				return { stop: { budget, reason: "limit_reached" }, priced }
 			}
-			unpriced ||= rowString(row, "unpriced_period_key") === currentPeriod
+			if (unpriced === undefined && budget.unpriced_period_key === currentPeriod) {
+				unpriced = budget
+			}
 		}
-		return mode === "block" && unpriced ? "unpriced" : priced ? "guarded" : "open"
+		return {
+			stop:
+				mode === "block" && unpriced !== undefined
+					? { budget: unpriced, reason: "unpriced_request" }
+					: null,
+			priced,
+		}
 	}
 
 	// Until it is raised, paused or cleared, a blocking money budget that covered a request of unknown
@@ -1490,7 +1544,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				sql,
 				`SELECT id, workspace_id, status, name, scope_kind, scope_resource_id, metric, window_kind,
 				        soft_limit, hard_limit, action, period_key, period_order, spent_units, created_at, updated_at, archived_at,
-				        active_since
+				        active_since, unpriced_period_key
 				 FROM workspace_budgets
 				 WHERE workspace_id = ? AND status = 'active' ${APPLIES_TO_SCOPE}
 				 ORDER BY created_at ASC, id ASC LIMIT ?`,
@@ -2384,6 +2438,12 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			readonly session_id: string
 			readonly now_ms?: number
 		}) => checkWorkspaceBudgetsThreshold(input, "block"),
+		blockingWorkspaceBudget: (input: {
+			readonly workspace_id: string
+			readonly agent_id: string
+			readonly session_id: string
+			readonly now_ms?: number
+		}) => scanBlockingBudgets(input, "block").stop,
 		isRunawayOverWorkspaceBudget: (input: {
 			readonly workspace_id: string
 			readonly agent_id: string

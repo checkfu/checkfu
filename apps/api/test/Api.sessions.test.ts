@@ -3892,6 +3892,32 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					cancelled_event_id: `sevt_${sessionId}_input_x`,
 				},
 			},
+			{
+				event: {
+					_tag: "session.status_idle",
+					turn: 3,
+					stop_reason: { type: "budget_unavailable" },
+					budget_stop: {
+						reason: "unpriced_request",
+						budget: { id: "bdg_team", name: "Team spend", scope_kind: "agent" },
+					},
+				},
+				expectedJson: {
+					id: `sevt_${sessionId}_23`,
+					seq: 23,
+					type: "session.status_idle",
+					created_at: "2026-01-01T00:00:00.000Z",
+					processed_at: "2026-01-01T00:00:00.000Z",
+					stop_reason: { type: "budget_unavailable" },
+					turn: 3,
+					stop_details: null,
+					budget_stop: {
+						reason: "unpriced_request",
+						budget: { id: "bdg_team", name: "Team spend", scope_kind: "agent" },
+					},
+					usage: { input_tokens: 0, output_tokens: 0 },
+				},
+			},
 		]
 
 		const expectedTags = [...SessionEventTypes.value.literals].toSorted()
