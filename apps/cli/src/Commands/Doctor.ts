@@ -9,6 +9,7 @@ import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
+import * as Result from "effect/Result"
 import * as Schedule from "effect/Schedule"
 import { readServerVersion, resolveApiKey, resolveBaseUrl, verifyApiKey } from "../Client.ts"
 import type { CheckfuClient } from "../Client.ts"
@@ -35,8 +36,9 @@ const NOT_SAVED =
 
 interface HarnessDoctorReport {
 	readonly harness: AgentHarness
-	readonly status: "ready" | "unconfigured" | "ok" | "failed" | "timed_out"
+	readonly status: "ready" | "unconfigured" | "unreachable" | "ok" | "failed" | "timed_out"
 	readonly sample_models: ReadonlyArray<string>
+	readonly error_message?: string
 	readonly probe?: HarnessProbeReport
 }
 
@@ -284,10 +286,18 @@ export const doctorCommand = Command.make("doctor", doctorFlags, (input) =>
 
 		const harnesses = yield* Effect.forEach(selectedHarnesses, (harness) =>
 			Effect.gen(function* () {
-				const page = yield* client.api.models
-					.list({ query: { harness, limit: 5 } })
-					.pipe(Effect.mapError(formatClientError))
-				const sample_models = page.data.map(({ id }) => id)
+				const listed = yield* Effect.result(
+					client.api.models.list({ query: { harness, limit: 5 } }),
+				)
+				if (Result.isFailure(listed)) {
+					return {
+						harness,
+						status: "unreachable" as const,
+						sample_models: [],
+						error_message: formatClientError(listed.failure).message,
+					} satisfies HarnessDoctorReport
+				}
+				const sample_models = listed.success.data.map(({ id }) => id)
 				const probeModel = Option.getOrUndefined(input.model) ?? sample_models[0]
 				if (!input.probe) {
 					return {
@@ -334,16 +344,17 @@ export const doctorCommand = Command.make("doctor", doctorFlags, (input) =>
 		yield* renderOutput(report)
 
 		const failed = harnesses.filter(
-			(item) => item.status === "failed" || item.status === "timed_out",
+			(item) =>
+				item.status === "failed" || item.status === "timed_out" || item.status === "unreachable",
 		)
 		if (failed.length > 0) {
 			const summary = failed
 				.map(
 					(item) =>
-						`${item.harness}: ${item.probe?.error_message ?? item.probe?.error_type ?? item.status}`,
+						`${item.harness}: ${item.error_message ?? item.probe?.error_message ?? item.probe?.error_type ?? item.status}`,
 				)
 				.join("; ")
-			return yield* failure(`Harness probe failed (${summary}).`)
+			return yield* failure(`Harness check failed (${summary}).`)
 		}
 	}),
 ).pipe(

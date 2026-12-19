@@ -153,6 +153,50 @@ describe("checkfu doctor", () => {
 		}),
 	)
 
+	it.live("reports every check when the agent runtime cannot be reached, then exits 1", () =>
+		Effect.gen(function* () {
+			const cli = yield* makeTestServer()
+			const unreachable = () =>
+				Response.json(
+					{
+						type: "error",
+						error: {
+							type: "service_unavailable",
+							message: "The agent runtime could not be reached. Retry shortly.",
+						},
+						request_id: "req_doctor",
+					},
+					{ status: 503 },
+				)
+			const result = yield* cli.run(["--format", "json", "doctor"], {
+				env: { CHECKFU_API_KEY: TEST_API_KEY },
+				interceptFetch: async (next, request) => {
+					const path = new URL(request.url).pathname
+					return path === "/v1/models" || path === "/v1/provider_credentials"
+						? unreachable()
+						: next(request)
+				},
+			})
+			expect(result.exitCode).toBe(FAILURE_EXIT_CODE)
+			const report = JSON.parse(result.stdout) as {
+				auth: string
+				provider_credentials_warning?: string
+				harnesses: ReadonlyArray<{ harness: string; status: string; error_message?: string }>
+			}
+			expect(report.auth).toBe("ok")
+			expect(report.provider_credentials_warning).toContain("could not be reached")
+			expect(report.harnesses).toEqual([
+				{
+					harness: "pi",
+					status: "unreachable",
+					sample_models: [],
+					error_message: expect.stringContaining("could not be reached"),
+				},
+			])
+			expect(result.errorMessage).toContain("pi: ")
+		}),
+	)
+
 	it.live("validates doctor flag combinations", () =>
 		Effect.gen(function* () {
 			const cli = yield* makeTestServer()
@@ -214,7 +258,7 @@ describe("checkfu doctor", () => {
 			expect(report.harnesses[0]?.status).toBe("failed")
 			expect(report.harnesses[0]?.probe?.error_type).toBe("native_harness_unavailable")
 			expect(report.harnesses[0]?.probe?.error_message).toContain("anthropic returned HTTP 400")
-			expect(result.errorMessage).toContain("Harness probe failed")
+			expect(result.errorMessage).toContain("Harness check failed")
 
 			// Temporary probe environment should still be cleaned up after failure.
 			const envs = yield* cli.run(["--format", "json", "environments", "list"], { env })
