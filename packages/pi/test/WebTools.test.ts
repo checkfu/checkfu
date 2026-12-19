@@ -5,7 +5,13 @@ import {
 	builtinToolOf,
 	disabledBuiltinTools,
 } from "../src/Protocol/BuiltinTools.ts"
-import { loadWebTools, webExtension, webHostAllowed, webSearchAllowed } from "../src/Pi/PiWeb.ts"
+import {
+	loadWebTools,
+	mainContentHtml,
+	webExtension,
+	webHostAllowed,
+	webSearchAllowed,
+} from "../src/Pi/PiWeb.ts"
 
 const limited = (allowed_hosts: ReadonlyArray<string>): EnvironmentNetworking => ({
 	type: "limited",
@@ -22,8 +28,9 @@ describe("web tools are opt-in", () => {
 		expect(
 			builtinPermission({ tools: { web_fetch: { policy: "always_ask" } } }, "web_fetch"),
 		).toBeNull()
-		expect(disabledBuiltinTools(undefined)).toEqual(["web_fetch", "web_search"])
-		expect(disabledBuiltinTools({})).toEqual(["web_fetch", "web_search"])
+		expect(builtinPermission(undefined, "web_extract")).toBeNull()
+		expect(disabledBuiltinTools(undefined)).toEqual(["web_fetch", "web_extract", "web_search"])
+		expect(disabledBuiltinTools({})).toEqual(["web_fetch", "web_extract", "web_search"])
 	})
 
 	it("turns on when a named config says enabled: true, with its permission policy", () => {
@@ -31,6 +38,7 @@ describe("web tools are opt-in", () => {
 			default: { policy: "always_ask" as const },
 			tools: {
 				web_fetch: { enabled: true },
+				web_extract: { enabled: true },
 				web_search: { enabled: true, policy: "always_allow" as const },
 			},
 		}
@@ -45,9 +53,10 @@ describe("web tools are opt-in", () => {
 	})
 
 	it("never removes a name an agent's custom tool already uses", () => {
-		expect(disabledBuiltinTools(undefined, ["web_search"])).toEqual(["web_fetch"])
+		expect(disabledBuiltinTools(undefined, ["web_search"])).toEqual(["web_fetch", "web_extract"])
 		expect(webExtension(undefined, ["web_search"]).tools?.map(({ name }) => name)).toEqual([
 			"web_fetch",
+			"web_extract",
 		])
 	})
 })
@@ -78,10 +87,26 @@ describe("web tools over the bindings", () => {
 
 	const tools = async (networking: EnvironmentNetworking | undefined) => {
 		const websearch = vi.fn(async () => new Response("{}"))
-		const ai = { toMarkdown: async () => [], websearch } as never
-		const [fetchTool, searchTool] = await loadWebTools({ ai, gateway: "gw" }, () => networking)
-		if (fetchTool === undefined || searchTool === undefined) {
-			throw new Error("Expected both web tools.")
+		const converted: Array<string> = []
+		// Stands in for Workers AI: it hands back the HTML it was given, so a test reads what was converted.
+		const toMarkdown = async (file: { readonly name: string; readonly blob: Blob }) => {
+			const text = await file.blob.text()
+			converted.push(text)
+			return {
+				name: file.name,
+				mimeType: "text/markdown",
+				format: "markdown",
+				tokens: 0,
+				data: text,
+			}
+		}
+		const ai = { toMarkdown, websearch } as never
+		const [fetchTool, extractTool, searchTool] = await loadWebTools(
+			{ ai, gateway: "gw" },
+			() => networking,
+		)
+		if (fetchTool === undefined || extractTool === undefined || searchTool === undefined) {
+			throw new Error("Expected the three web tools.")
 		}
 		const run = (
 			tool: typeof fetchTool,
@@ -89,7 +114,10 @@ describe("web tools over the bindings", () => {
 		) => tool.execute(input, {} as never, {} as never)
 		return {
 			websearch,
+			converted,
+			extractName: extractTool.name,
 			fetch: (url: string) => run(fetchTool, { url }),
+			extract: (url: string) => run(extractTool, { url }),
 			search: (query: string) => run(searchTool, { query }),
 		}
 	}
@@ -117,6 +145,55 @@ describe("web tools over the bindings", () => {
 		const redirected = await web.fetch("https://docs.example.com/moved")
 		expect(redirected).toMatchObject({ isError: true })
 		expect(served.mock.calls.map(([input]) => String(input))).not.toContain("https://evil.test/")
+	})
+
+	it("extracts a page's main content for conversion, without its navigation, header, footer, sidebar or scripts", async () => {
+		const page = `<!doctype html><html><head><title>Field notes</title><script>track()</script></head><body>
+<header><a href="/">Home</a> <a href="/about">About</a></header>
+<nav><ul><li>Menu one</li><li>Menu two</li></ul></nav>
+<main><article><header><h1>Owls at dusk</h1></header><p>Owls hunt by ear.</p>
+<aside>Related: bats</aside><form><input name="q"></form><div role="navigation">Next page</div></article></main>
+<footer>Copyright</footer></body></html>`
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => new Response(page, { headers: { "content-type": "text/html" } })),
+		)
+		const web = await tools(limited(["birds.example.com"]))
+		expect(web.extractName).toBe("web_extract")
+		const extracted = await web.extract("https://birds.example.com/owls")
+		expect(extracted).not.toMatchObject({ isError: true })
+		const [html] = web.converted
+		expect(html).toContain("<title>Field notes</title>")
+		expect(html).toContain("<h1>Owls at dusk</h1>")
+		expect(html).toContain("Owls hunt by ear.")
+		for (const around of [
+			"Home",
+			"Menu one",
+			"Related: bats",
+			'name="q"',
+			"Next page",
+			"Copyright",
+			"track()",
+		]) {
+			expect(html, around).not.toContain(around)
+		}
+		expect(textOf(extracted)).toContain("Owls hunt by ear.")
+
+		const refused = await web.extract("https://other.example.com/")
+		expect(refused).toMatchObject({ isError: true })
+		expect(textOf(refused)).toContain("allowed_hosts")
+		expect(web.converted).toHaveLength(1)
+
+		await web.fetch("https://birds.example.com/owls")
+		expect(web.converted[1]).toContain("Menu one")
+	})
+
+	it("cuts a page that marks no main part to its body, less the page's header and footer", () => {
+		expect(
+			mainContentHtml(
+				"<html><body><header>Site</header><p>Body text</p><footer>Legal</footer></body></html>",
+			),
+		).toBe("<html><head></head><body><p>Body text</p></body></html>")
 	})
 
 	it("always refuses private and local addresses", async () => {
