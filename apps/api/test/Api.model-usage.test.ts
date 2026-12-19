@@ -458,3 +458,153 @@ it("allows parallel calls under budget, refuses unpriced and >=1x starts, and ab
 		await world.closeAll()
 	}
 })
+
+it("stops every session a blocking budget covers after one of them makes a request of unknown price, until the budget is paused or raised", async () => {
+	const entered = Promise.withResolvers<void>()
+	const resume = Promise.withResolvers<void>()
+	const world = makePiDurableTestLayer(
+		async (model) => makeAssistantReply(model, null, "Done", 1, 1),
+		{
+			beforePrepare: () =>
+				Effect.promise(async () => {
+					entered.resolve()
+					await resume.promise
+				}),
+		},
+	)
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const runner = yield* SessionRunner
+				const call = (method: "GET" | "POST", path: string, body?: unknown) =>
+					Effect.flatMap(
+						sendRequest(fetch, {
+							method,
+							path,
+							headers: AUTH_HEADERS,
+							...(body === undefined ? {} : { body }),
+						}),
+						(response) =>
+							Effect.promise(async () => ({
+								status: response.status,
+								body: (await response.json()) as {
+									readonly id: string
+									readonly agent?: { readonly id: string }
+									readonly environment_id?: string
+								},
+							})),
+					)
+				const first = yield* createIdleSession(fetch)
+				const pinned = (yield* call("GET", `/v1/sessions/${first.id}`)).body
+				const running = Effect.gen(function* () {
+					const session = (yield* call("POST", "/v1/sessions", {
+						agent: pinned.agent?.id,
+						environment_id: pinned.environment_id,
+					})).body
+					const started = yield* call("POST", `/v1/sessions/${session.id}/events`, {
+						events: [{ type: "user.message", content: [{ type: "text", text: "Go" }] }],
+					})
+					expect(started.status).toBe(200)
+					const read = yield* call("GET", `/v1/sessions/${session.id}`)
+					return {
+						id: SessionId.make(session.id),
+						agentId: read.body.agent?.id ?? "",
+					}
+				})
+				const a = yield* running
+				yield* Effect.promise(() => entered.promise)
+				const budget = yield* call("POST", "/v1/budgets", {
+					name: "Agent cap",
+					scope_kind: "agent",
+					scope_resource_id: a.agentId,
+					metric: "total_spend_micro_usd",
+					window_kind: "monthly",
+					soft_limit: 0,
+					hard_limit: 1000,
+					action: "block",
+				})
+				expect(budget.status).toBe(201)
+				const budgetId = budget.body.id
+				const begin = (session: { readonly id: SessionId; readonly agentId: string }, id: string) =>
+					runner.beginModelUsage({
+						session_id: session.id,
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						agent_id: session.agentId,
+						request_id: id,
+						turn: 1,
+						provider: "custom",
+						model: "fake-1",
+						pricing_json: '{"type":"unknown"}',
+					})
+
+				expect(yield* begin(a, "a-1")).toEqual({ allowed: true })
+				yield* runner.settleModelUsage({
+					session_id: a.id,
+					workspace_id: DEFAULT_WORKSPACE_ID,
+					agent_id: a.agentId,
+					request_id: "a-1",
+					model: "fake-1",
+					status: "settled",
+					input_tokens: 10,
+					output_tokens: 2,
+					total_tokens: 12,
+					cost_micro_usd: 0,
+					priced: false,
+					record_workspace_budgets: true,
+				})
+
+				const b = yield* running
+				expect(yield* begin(b, "b-1")).toEqual({
+					allowed: false,
+					reason: "budget_unavailable",
+				})
+
+				expect((yield* call("POST", `/v1/budgets/${budgetId}/pause`)).status).toBe(200)
+				const c = yield* running
+				expect(yield* begin(c, "c-1")).toEqual({ allowed: true })
+				yield* runner.settleModelUsage({
+					session_id: c.id,
+					workspace_id: DEFAULT_WORKSPACE_ID,
+					agent_id: c.agentId,
+					request_id: "c-1",
+					model: "fake-1",
+					status: "settled",
+					input_tokens: 1,
+					output_tokens: 1,
+					total_tokens: 2,
+					cost_micro_usd: 0,
+					priced: true,
+					record_workspace_budgets: true,
+				})
+				expect((yield* call("POST", `/v1/budgets/${budgetId}/resume`)).status).toBe(200)
+
+				const d = yield* running
+				expect(yield* begin(d, "d-1")).toEqual({ allowed: true })
+				yield* runner.settleModelUsage({
+					session_id: d.id,
+					workspace_id: DEFAULT_WORKSPACE_ID,
+					agent_id: d.agentId,
+					request_id: "d-1",
+					model: "fake-1",
+					status: "settled",
+					input_tokens: 1,
+					output_tokens: 1,
+					total_tokens: 2,
+					cost_micro_usd: 0,
+					priced: false,
+					record_workspace_budgets: true,
+				})
+				const e = yield* running
+				expect(yield* begin(e, "e-1")).toMatchObject({ allowed: false })
+				expect((yield* call("POST", `/v1/budgets/${budgetId}`, { hard_limit: 2000 })).status).toBe(
+					200,
+				)
+				expect(yield* begin(e, "e-2")).toEqual({ allowed: true })
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		resume.resolve()
+		await world.closeAll()
+	}
+})
