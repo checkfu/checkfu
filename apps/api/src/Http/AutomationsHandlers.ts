@@ -2424,7 +2424,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				return yield* reject(409, "This run is no longer waiting at the named step.")
 			}
 			if (resolution === "received" && wait.token !== undefined && token !== wait.token) {
-				return yield* reject(409, "The wait already ended with another outcome.")
+				return yield* reject(400, "The signal token does not match this wait.", {
+					code: ERROR_CODES.signalTokenMismatch,
+				})
 			}
 			if (resolution !== "cancelled" && (yield* tenants.workspacePaused(meta.tenantId))) {
 				return yield* rejectWorkspacePaused(meta.tenantId)
