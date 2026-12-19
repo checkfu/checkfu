@@ -75,6 +75,7 @@ A `503` carrying `x-should-retry: true` means a write committed but the read-bac
 | `workspace_paused`                 | `409`        | Operator [paused new work](/self-hosting/configuration#pause-or-stop-a-workspace) in this workspace.                                         |
 | `workspace_rate_limited`           | `429`        | Workspace exceeded its per-minute [request limit](/self-hosting/configuration#workspace-rate-and-concurrency-limits). Wait `Retry-After`.    |
 | `workspace_concurrency_limited`    | `429`        | Workspace reached `max_running_sessions`. Retry once a running Session goes idle.                                                            |
+| `signal_token_mismatch`            | `400`        | The token sent to resume a signal wait is not that wait's token. The run still waits; read the token again from `signal_token`.              |
 
 ## SDK error classes
 
