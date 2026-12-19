@@ -1485,6 +1485,9 @@ export const makeSessionObjectController = (
 					provider: input.provider,
 					model: input.model,
 					...(input.pricing_json === undefined ? {} : { pricing_json: input.pricing_json }),
+					...(input.max_cost_micro_usd === undefined
+						? {}
+						: { max_cost_micro_usd: input.max_cost_micro_usd }),
 				})
 			}),
 		)
@@ -1957,6 +1960,9 @@ export const makeSessionObjectController = (
 					provider: input.provider,
 					model: input.model,
 					pricing_json: input.pricing_json,
+					...(input.max_cost_micro_usd === undefined
+						? {}
+						: { max_cost_micro_usd: input.max_cost_micro_usd }),
 				})
 				if (outcome.allowed) {
 					return { ok: true as const }

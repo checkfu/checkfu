@@ -7442,6 +7442,7 @@ export type JsonCreateSessionRunBodyInput = {
 				readonly env?: { readonly [key: string]: string } | undefined
 		  }
 		| undefined
+	readonly model_spend_limit_micro_usd?: number | undefined
 }
 export type JsonSessionRunDiffResource = {
 	readonly type: "session_run_diff"

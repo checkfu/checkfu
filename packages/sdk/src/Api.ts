@@ -209,6 +209,7 @@ import {
 	SessionResourceId,
 	SessionSnapshot,
 	SessionModelSpendLimit,
+	RunModelSpendLimit,
 	SessionStatus,
 	SessionKey,
 	SessionTitle,
@@ -1655,6 +1656,7 @@ export const CreateSessionRunBody = Schema.Struct({
 				"A command run in the session's machine after the agent's final reply, in the workspace it left, before the run completes. Its result is the run's verification; it never changes how the run ended. Cannot be combined with while_running: steer.",
 		}),
 	),
+	model_spend_limit_micro_usd: Schema.optionalKey(RunModelSpendLimit),
 })
 /** Decoded request body type for submitting a prompt run to a session. */
 export type CreateSessionRunBody = typeof CreateSessionRunBody.Type

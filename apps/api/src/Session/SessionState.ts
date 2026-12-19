@@ -152,6 +152,33 @@ export type ModelAdmission =
 	  }
 
 /**
+ * Admission under a run's own spend cap as well as the session's: refused when what the run has spent, with its
+ * requests in flight counted at the most they may cost, leaves too little for this request at its most; and refused as
+ * unavailable when the request has no price, since then its cost cannot be bounded.
+ */
+export const checkRunSpendAdmission = (
+	spend: SessionSpendState,
+	workspaceBudget: "open" | "guarded" | undefined,
+	runLimitMicroUsd: number,
+	runSpentMicroUsd: number,
+	maxCostMicroUsd: number | undefined,
+): SpendAdmissionDecision => {
+	const session = checkSpendAdmission(spend, workspaceBudget)
+	if (!session.ok) {
+		return session
+	}
+	if (runSpentMicroUsd >= runLimitMicroUsd) {
+		return { ok: false, stopReason: "budget_reached" }
+	}
+	if (maxCostMicroUsd === undefined) {
+		return { ok: false, stopReason: "budget_unavailable" }
+	}
+	return runSpentMicroUsd + maxCostMicroUsd > runLimitMicroUsd
+		? { ok: false, stopReason: "budget_reached" }
+		: { ok: true }
+}
+
+/**
  * Guard 3 (Invariant #2): aborts runaway in-flight runs/children once settled spend reaches 2x limit.
  */
 export const shouldAbortSessionSpend = (spend: SessionSpendState): boolean => {

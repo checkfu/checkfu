@@ -436,18 +436,21 @@ export const makeSessionRuntimeStore = (
 		readonly provider: string
 		readonly model: string
 		readonly pricing_json?: string
+		/** What the request may cost at most, held against a run's cap until it settles. */
+		readonly reserved_micro_usd?: number
 	}): SessionModelRequestRecord => {
 		const ts = now()
 		const pricingJson = input.pricing_json ?? "{}"
 		const inserted = sqlOne(
 			sql,
-			"INSERT INTO session_model_requests (request_id, turn, provider, model, status, pricing_json, started_at) VALUES (?, ?, ?, ?, 'started', ?, ?) ON CONFLICT(request_id) DO NOTHING RETURNING request_id",
+			"INSERT INTO session_model_requests (request_id, turn, provider, model, status, pricing_json, started_at, reserved_micro_usd) VALUES (?, ?, ?, ?, 'started', ?, ?, ?) ON CONFLICT(request_id) DO NOTHING RETURNING request_id",
 			input.request_id,
 			input.turn,
 			input.provider,
 			input.model,
 			pricingJson,
 			ts,
+			input.reserved_micro_usd ?? 0,
 		)
 		if (inserted !== undefined) {
 			return {
@@ -515,6 +518,17 @@ export const makeSessionRuntimeStore = (
 		}
 		return options?.onModelRequestSettled === undefined ? settle() : sql.transaction(settle)
 	}
+
+	/** What a turn's model requests have cost so far, counting each one still in flight at the most it may cost. */
+	const turnModelSpend = (turn: number): number =>
+		rowNumber(
+			sqlOne(
+				sql,
+				"SELECT COALESCE(SUM(CASE WHEN status = 'started' THEN reserved_micro_usd ELSE cost_micro_usd END), 0) AS spent FROM session_model_requests WHERE turn = ?",
+				turn,
+			) ?? { spent: 0 },
+			"spent",
+		)
 
 	const getModelRequest = (requestId: string): SessionModelRequestRecord | null => {
 		const row = sqlOne(sql, "SELECT * FROM session_model_requests WHERE request_id = ?", requestId)
@@ -682,6 +696,7 @@ export const makeSessionRuntimeStore = (
 		getSessionOutputs,
 		listSessionOutputs,
 		beginModelRequest,
+		turnModelSpend,
 		settleModelRequest,
 		getModelRequest,
 		listModelRequests,

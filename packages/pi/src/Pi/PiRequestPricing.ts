@@ -181,3 +181,25 @@ export const requestCost = (
 	)
 	return amount === null ? unknown : { type: "catalog_estimate", micro_usd: amount }
 }
+
+const wholeTokens = (value: number) => Math.max(0, Math.ceil(value))
+
+/**
+ * The most a request can cost at its saved price: its whole input at the uncached rate, plus `maxOutputTokens` of
+ * output. Unknown when the price is unknown.
+ */
+export const possibleRequestCost = (
+	pricing: ModelPricingSnapshot,
+	inputTokens: number,
+	maxOutputTokens: number,
+): number | undefined => {
+	const cost = requestCost(pricing, {
+		input: wholeTokens(inputTokens),
+		output: wholeTokens(maxOutputTokens),
+		cacheRead: 0,
+		cacheWrite: 0,
+		totalTokens: wholeTokens(inputTokens) + wholeTokens(maxOutputTokens),
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+	})
+	return cost.micro_usd ?? undefined
+}

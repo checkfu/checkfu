@@ -2,6 +2,7 @@ import type { Api, Model, Usage } from "@earendil-works/pi-ai"
 import { describe, expect, it } from "vitest"
 import {
 	openRouterReplyCost,
+	possibleRequestCost,
 	providerReportedCost,
 	requestCost,
 	snapshotRequestPricing,
@@ -49,6 +50,20 @@ const makeUsage = (overrides: Partial<Usage> = {}): Usage => ({
 })
 
 describe("PiRequestPricing usage accounting", () => {
+	it("bounds a request's cost by its whole input at the uncached rate and its largest output", () => {
+		const pricing = snapshotRequestPricing(makeModel(), {
+			type: "catalog",
+			source: "builtin_catalog",
+			explicitlyFree: false,
+		})
+		// 1,000 input tokens at $3/M and 8,192 output tokens at $15/M: 3,000 + 122,880 micro-USD.
+		expect(possibleRequestCost(pricing, 1000, 8192)).toBe(125_880)
+		expect(possibleRequestCost(pricing, 999.2, 0)).toBe(3000)
+		expect(
+			possibleRequestCost({ type: "unknown", reason: "price_unavailable" }, 1000, 8192),
+		).toBeUndefined()
+	})
+
 	it("snapshots catalog pricing immutably and rejects unpriced or invalid rate tables", () => {
 		const model = makeModel()
 		const snapshot = snapshotRequestPricing(model, {
