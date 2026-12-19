@@ -120,6 +120,14 @@ Set `config.browser` to `{ "type": "cloud" }` to attach Cloudflare Browser Run f
 
 The runner long-polls for work, launches one container per Session from Checkfu's sandbox image (`--image` selects another image with `bash`, GNU coreutils/findutils, `tar`, `zstd`, `python3`, `node`, and `timeout`), and caps concurrent commands with `--capacity` (default `16`). If no runner polls, commands time out after 30 seconds and container starts after 60 seconds.
 
+Each container starts with every capability dropped except the ones the machine's root needs to set file ownership, drop to the agent's user and stop its processes (`CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `FSETID`, `KILL`, `SETGID`, `SETUID`), and with `no-new-privileges`. Its bounds are runner flags:
+
+| Flag               | Default | Meaning                                                                                               |
+| ------------------ | ------- | ----------------------------------------------------------------------------------------------------- |
+| `--memory`         | `4g`    | Memory each container may use; swap is held to the same size.                                         |
+| `--pids-limit`     | `4096`  | Most processes each container may run (at least `64`).                                                |
+| `--read-only-root` | off     | Mounts the image read-only with `/tmp` and `/run` in memory. Setup packages cannot be installed then. |
+
 ## Updates
 
 Updates apply to the latest version and propagate to existing Sessions on their next turn. Pass `version` for optimistic locking (`409` on conflict). Omitted fields inside `config` keep their saved values.

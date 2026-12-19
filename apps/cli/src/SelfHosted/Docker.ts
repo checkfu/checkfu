@@ -181,10 +181,51 @@ export interface DockerProxyConfig {
 	readonly network?: string
 }
 
+/** Bounds a session's container runs under. */
+export interface ContainerLimits {
+	/** Docker memory size, such as `4g`; swap is held to the same size. */
+	readonly memory: string
+	readonly pids: number
+	/** Mounts the image's root read-only, with `/tmp` and `/run` as tmpfs. */
+	readonly readOnlyRoot: boolean
+}
+
+export const DEFAULT_CONTAINER_LIMITS: ContainerLimits = {
+	memory: "4g",
+	pids: 4096,
+	readOnlyRoot: false,
+}
+
+/**
+ * The capabilities the machine's root keeps: setting mount ownership and the egress CA
+ * (CHOWN, DAC_OVERRIDE, FOWNER, FSETID), dropping to the agent's user with setpriv (SETUID,
+ * SETGID), and stopping the agent's processes (KILL).
+ */
+export const CONTAINER_CAPABILITIES = [
+	"CHOWN",
+	"DAC_OVERRIDE",
+	"FOWNER",
+	"FSETID",
+	"KILL",
+	"SETGID",
+	"SETUID",
+] as const
+
+export const containerSecurityArgs = (limits: ContainerLimits): ReadonlyArray<string> => [
+	"--cap-drop=ALL",
+	...CONTAINER_CAPABILITIES.map((capability) => `--cap-add=${capability}`),
+	"--security-opt=no-new-privileges",
+	`--pids-limit=${limits.pids}`,
+	`--memory=${limits.memory}`,
+	`--memory-swap=${limits.memory}`,
+	...(limits.readOnlyRoot ? ["--read-only", "--tmpfs=/tmp", "--tmpfs=/run"] : []),
+]
+
 export const dockerMachines = (options: {
 	readonly image: string
 	readonly environmentId: string
 	readonly runnerId: string
+	readonly limits?: ContainerLimits
 	readonly proxy?: DockerProxyConfig
 	readonly maxStdoutBytes?: number
 	readonly maxStderrBytes?: number
@@ -292,6 +333,7 @@ export const dockerMachines = (options: {
 					`checkfu.environment=${options.environmentId}`,
 					"--label",
 					`checkfu.session=${session}`,
+					...containerSecurityArgs(options.limits ?? DEFAULT_CONTAINER_LIMITS),
 					...proxyArgs,
 					options.image,
 					"sleep",
