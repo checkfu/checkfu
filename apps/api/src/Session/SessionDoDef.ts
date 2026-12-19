@@ -38,6 +38,10 @@ import type {
 	OutboxFlushResult,
 	PendingInputRow,
 	SubagentSessionRow,
+	SessionPendingInputPayload,
+	ScheduleUserMessageResult,
+	PendingInputCancellation,
+	ScheduledInputRow,
 	SessionDetailsRecord,
 	SessionEventPage,
 	SessionRunPage,
@@ -237,6 +241,15 @@ export interface RunnerSettleModelUsageResult {
 	readonly abortRunaway: boolean
 }
 
+/** A message to hold until its time, as the session's events endpoint received it. */
+export interface ScheduleUserMessageInput {
+	readonly input_id: string
+	readonly text: string
+	readonly blocks: ReadonlyArray<{ readonly type: "text"; readonly text: string }>
+	readonly images: SessionPendingInputPayload["images"]
+	readonly scheduled_for_ms: number
+}
+
 /** RPC surface exposed by a per-session `SessionDO` Durable Object. */
 export type SessionObjectShape = {
 	readonly init: (
@@ -252,11 +265,14 @@ export type SessionObjectShape = {
 	readonly applyAction: (action: SessionAction) => Effect.Effect<SessionTransitionResult>
 	readonly submitUserInput: (input: SubmitUserInputRequest) => Effect.Effect<SubmitUserInputResult>
 	readonly listPendingInputs: () => Effect.Effect<ReadonlyArray<PendingInputRow>>
-	/**
-	 * Removes a message still waiting behind the running turn and records its take-back, answering
-	 * that event to publish; null once it joined a turn.
-	 */
-	readonly cancelPendingInput: (inputId: string) => Effect.Effect<SessionEventRow | null>
+	/** Removes a message still waiting behind the running turn or scheduled for later. */
+	readonly cancelPendingInput: (inputId: string) => Effect.Effect<PendingInputCancellation>
+	/** Messages held for later, soonest first. */
+	readonly listScheduledInputs: () => Effect.Effect<ReadonlyArray<ScheduledInputRow>>
+	/** Holds a message until `scheduled_for`, then queues it as if it was sent then. */
+	readonly scheduleUserMessage: (
+		input: ScheduleUserMessageInput,
+	) => Effect.Effect<ScheduleUserMessageResult>
 	readonly countPendingInputs: () => Effect.Effect<number>
 	/** Records a session a subagent tool of this session started. */
 	readonly recordSubagentSession: (sessionId: string, turn: number) => Effect.Effect<void>

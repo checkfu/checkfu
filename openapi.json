@@ -85653,6 +85653,17 @@
 															]
 														},
 														"minItems": 1
+													},
+													"scheduled_for": {
+														"anyOf": [
+															{
+																"type": "string"
+															},
+															{
+																"type": "null"
+															}
+														],
+														"description": "When a scheduled message is sent; null for one waiting behind the running turn."
 													}
 												},
 												"required": ["type", "id", "turn", "queued_at", "content"],
@@ -86070,7 +86081,7 @@
 						}
 					}
 				},
-				"description": "List the messages waiting behind the session's running turn, oldest first, with the turn each joins. At most 32 wait; one more is refused with 429 session_queue_full.",
+				"description": "List the messages waiting behind the session's running turn, oldest first, with the turn each joins, then the messages scheduled for later, soonest first, with their scheduled_for. At most 32 wait behind a turn; one more is refused with 429 session_queue_full. At most 32 are scheduled.",
 				"summary": "List queued messages",
 				"x-forge-group-name": "sessions.inputs",
 				"x-forge-method-name": "list",
@@ -86535,7 +86546,7 @@
 						}
 					}
 				},
-				"description": "Take back a message waiting behind the session's running turn: it never joins a turn and its user.message event is removed from the session's events. Answers 404 once the message joined a turn.",
+				"description": "Take back a message waiting behind the session's running turn, or one scheduled for later: it never joins a turn, and a waiting message's user.message event is removed from the session's events. Answers 404 once the message joined a turn.",
 				"summary": "Cancel a queued message",
 				"x-forge-group-name": "sessions.inputs",
 				"x-forge-method-name": "cancel",
@@ -98936,6 +98947,11 @@
 															"type": "string",
 															"enum": ["reject", "queue"],
 															"description": "What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. reject (default) answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout."
+														},
+														"scheduled_for": {
+															"type": "string",
+															"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d+)?)?(?:Z|[+-]\\d{2}:\\d{2})$",
+															"description": "When the message is sent: a time up to 30 days ahead. Until then it waits in the session's inputs, where it can be cancelled, and starts no turn. At most 32 wait."
 														}
 													},
 													"required": ["type", "content"],
@@ -181515,6 +181531,17 @@
 									]
 								},
 								"minItems": 1
+							},
+							"scheduled_for": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								],
+								"description": "When a scheduled message is sent; null for one sent now."
 							}
 						},
 						"required": ["type", "id", "processed_at", "turn", "queued", "content"],

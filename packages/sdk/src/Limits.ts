@@ -35,6 +35,10 @@ export const MAX_SESSION_EVENTS_PER_BATCH = 8
 export const MAX_PENDING_USER_MESSAGES = 32
 /** How long a message waits in its workspace's admission queue before it is dropped. */
 export const ADMISSION_WAIT_MS = 60 * 60 * 1000
+/** How many messages a session may hold scheduled for later. */
+export const MAX_SCHEDULED_USER_MESSAGES = 32
+/** How far ahead a message may be scheduled: 30 days. */
+export const MAX_MESSAGE_SCHEDULE_AHEAD_MS = 30 * 24 * 60 * 60 * 1000
 export const MAX_QUERY_INTEGER = 999_999_999_999_999
 export const MAX_OUTPUT_HISTORY_PAGE_SIZE = 10
 export const MAX_SESSION_RUN_PAGE_SIZE = 100

@@ -127,4 +127,11 @@ export const SESSION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE INDEX IF NOT EXISTS session_model_requests_turn_idx ON session_model_requests (turn)",
 		],
 	},
+	{
+		version: 18,
+		name: "session_scheduled_inputs",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS scheduled_inputs (input_id TEXT PRIMARY KEY, scheduled_for INTEGER NOT NULL, payload_json TEXT NOT NULL, event_json TEXT NOT NULL, created_at INTEGER NOT NULL)",
+		],
+	},
 ]
