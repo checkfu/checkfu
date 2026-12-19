@@ -71,7 +71,7 @@ curl --fail-with-body "$CHECKFU_BASE_URL/v1/sessions?limit=20&order=desc" \
 # {"data": [...], "next_page": "..."}
 ```
 
-Pass `next_page` unchanged as `page` until `next_page` is `null`. Pages can contain fewer items than `limit` when a response approaches the ~4 MB page size ceiling.
+Pass `next_page` unchanged as `page` until `next_page` is `null`. Pages can contain fewer items than `limit` when a response approaches the ~4 MB page size ceiling. A filtered list of automation runs reads up to 200 runs for one page, so when matches are rarer than that a page can hold fewer items, or none, before `next_page` is `null`.
 
 | Parameter          | Values                       | Default    |
 | :----------------- | :--------------------------- | :--------- |

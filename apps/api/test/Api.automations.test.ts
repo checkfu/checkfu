@@ -5032,6 +5032,79 @@ it("lists one automation's runs from the runs list in either order and by outcom
 		}),
 	))
 
+it("fills a page filtered by outcome with matching runs from behind runs that do not match", () => {
+	let now = Date.parse(NOW)
+	return run(
+		(apiFetch) =>
+			Effect.gen(function* () {
+				const done = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Finishes",
+					start: "done",
+					nodes: { done: { type: "end", result: "finished" } },
+				})
+				const held = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Waits",
+					start: "hold",
+					nodes: {
+						hold: {
+							type: "wait",
+							until: { signal: "ready", timeout: 3600 },
+							then: { out: "done", timed_out: "done" },
+						},
+						done: { type: "end", result: "finished" },
+					},
+				})
+				expect([done.status, held.status]).toEqual([201, 201])
+				const settled = (id: string, count: number, status: string) =>
+					call<{ data: ReadonlyArray<RunBody> }>(
+						apiFetch,
+						"GET",
+						`/v1/automation_runs?automation_id=${id}&limit=100`,
+					).pipe(
+						Effect.repeat({
+							schedule: Schedule.spaced("10 millis"),
+							times: 300,
+							until: ({ body }) =>
+								body.data.length === count && body.data.every((each) => each.status === status),
+						}),
+					)
+				for (let index = 0; index < 5; index++) {
+					now += 1000
+					yield* call(apiFetch, "POST", `/v1/automations/${done.body.id}/run`)
+				}
+				yield* settled(done.body.id, 5, "succeeded")
+				for (let index = 0; index < 12; index++) {
+					now += 1000
+					yield* call(apiFetch, "POST", `/v1/automations/${held.body.id}/run`)
+				}
+				yield* settled(held.body.id, 12, "waiting")
+				const first = yield* call<{ data: ReadonlyArray<RunBody>; next_page: string | null }>(
+					apiFetch,
+					"GET",
+					"/v1/automation_runs?outcome=completed&limit=5",
+				)
+				expect(first.status).toBe(200)
+				expect(first.body.data.map((each) => each.automation_id)).toEqual(
+					Array.from({ length: 5 }, () => done.body.id),
+				)
+				const two = yield* call<{ data: ReadonlyArray<RunBody>; next_page: string | null }>(
+					apiFetch,
+					"GET",
+					"/v1/automation_runs?outcome=completed&limit=2",
+				)
+				expect(two.body.data.map((each) => each.run)).toEqual([5, 4])
+				expect(two.body.next_page).not.toBeNull()
+				const all = yield* call<{ data: ReadonlyArray<RunBody>; next_page: string | null }>(
+					apiFetch,
+					"GET",
+					"/v1/automation_runs?outcome=completed&limit=20",
+				)
+				expect([all.body.data.length, all.body.next_page]).toEqual([5, null])
+			}),
+		() => now,
+	)
+})
+
 it("marks the per-automation run routes deprecated in favour of the runs list", () => {
 	const paths = OpenApi.fromApi(CheckfuApi).paths
 	expect(paths["/v1/automations/{automation_id}/runs"]?.get?.deprecated).toBe(true)
