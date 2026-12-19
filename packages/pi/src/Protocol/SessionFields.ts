@@ -135,6 +135,7 @@ const WEB_TOOLS = new Set([
 	"web_search",
 	"websearch",
 	"web_fetch",
+	"web_extract",
 	"webfetch",
 	"search_web",
 	"read_url_content",

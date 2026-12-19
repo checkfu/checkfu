@@ -23,6 +23,7 @@ export const BUILTIN_TOOL_NAMES = [
 	"send_channel_message",
 	"codemode",
 	"web_fetch",
+	"web_extract",
 	"web_search",
 	"search_history",
 	"read_history",
@@ -65,7 +66,11 @@ const CHANNEL_MESSAGE_TOOL = "send_channel_message"
  * Built-in tools that reach the internet. They stay off unless the agent's toolset names them
  * with `enabled: true`; a `default_config` never turns them on.
  */
-export const OPT_IN_BUILTIN_TOOLS: ReadonlyArray<BuiltinToolName> = ["web_fetch", "web_search"]
+export const OPT_IN_BUILTIN_TOOLS: ReadonlyArray<BuiltinToolName> = [
+	"web_fetch",
+	"web_extract",
+	"web_search",
+]
 
 export const builtinPermission = (
 	config: BuiltinTools | undefined,

@@ -1366,7 +1366,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "e8a257c173d5da6a5637e8c5cfcb69f4cdd64535df30a4b27f92e0c40d96f137"
+						"schemaHash": "1e552c11699179c75598ed970e49e611a7a09b08a92f07b25ba21b5918ebabeb"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -1457,7 +1457,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "c788c780d0e62c34aa4f67acab6c090a1e939bb9538447fa93858e301111c5ac"
+						"schemaHash": "ac21518ed5c5d099209b1a220ea5c12578ddf73cad11a2501bef17c520f56e4d"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -1520,7 +1520,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "61214cc7616180b011774788d5355970b964a78ba3fa9f27c3cf439e78df9c67"
+						"schemaHash": "f8fb2298d73a4d84c36357f61670e257a174c8a293b19645529b5ddfee2cec76"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -5763,7 +5763,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page", "prev_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "3175a10741d8a8e9d61b995d6a147c787287f1062adc1f89cc0db67adb898ccd"
+						"schemaHash": "b2c44ca0095a88b2b1ee6330108906cf4bcbb3db6deaf981536b4be40ea9644b"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -5852,7 +5852,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "dcefa82a9b14b68e2cd7551d49993fc9eb9f470ed533a38ba8af035c4ced7137"
+						"schemaHash": "b5ee9b869077bf48d53627a9b56da5bab7927b490d0f3a7d6d6356fdb850f230"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -7956,7 +7956,7 @@
 						"tools"
 					],
 					"requiredFields": ["model", "name"],
-					"schemaHash": "c95b53199ca2e0c50d439267f47b7972e5badec6cda12980a6b06565f5f18fc7"
+					"schemaHash": "a1342a84a2ae5f48c515259c99a542514cced9115ad78868924153b3f7c172a5"
 				},
 				"responses": {
 					"201": {
@@ -7997,7 +7997,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "c788c780d0e62c34aa4f67acab6c090a1e939bb9538447fa93858e301111c5ac"
+						"schemaHash": "ac21518ed5c5d099209b1a220ea5c12578ddf73cad11a2501bef17c520f56e4d"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -8070,7 +8070,7 @@
 						"version"
 					],
 					"requiredFields": [],
-					"schemaHash": "4314a12c569f7f1f50ca1d3a6c80ce1ff2b05b9423852741cefb8a181d8b0248"
+					"schemaHash": "ec30d7c92e6bdd354a7584f0986e3acfc35ac1232e7d34c583209eeb6dae56c8"
 				},
 				"responses": {
 					"200": {
@@ -8111,7 +8111,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "c788c780d0e62c34aa4f67acab6c090a1e939bb9538447fa93858e301111c5ac"
+						"schemaHash": "ac21518ed5c5d099209b1a220ea5c12578ddf73cad11a2501bef17c520f56e4d"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -8210,7 +8210,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "c788c780d0e62c34aa4f67acab6c090a1e939bb9538447fa93858e301111c5ac"
+						"schemaHash": "ac21518ed5c5d099209b1a220ea5c12578ddf73cad11a2501bef17c520f56e4d"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13170,7 +13170,7 @@
 						"timeout_ms"
 					],
 					"requiredFields": ["agent", "prompt"],
-					"schemaHash": "0781edb791087ff8231de12728ad142c42663c84b8ec150b0cf7b995a7aaabb0"
+					"schemaHash": "e1db0a1667cafd99d8480ac68d1c9cdf8c7ae34ed964d44660fba807646c32e4"
 				},
 				"responses": {
 					"200": {
@@ -13249,7 +13249,7 @@
 						"vault_ids"
 					],
 					"requiredFields": ["agent"],
-					"schemaHash": "1082f92986d4fca49516f4424f116d533b951bc30129b21e982cd0893aa6c4b2"
+					"schemaHash": "2211f33b386fe384863eed2b4929dde5546036ac8b63e34d4e58041ae119e8ce"
 				},
 				"responses": {
 					"201": {
@@ -13294,7 +13294,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "dcefa82a9b14b68e2cd7551d49993fc9eb9f470ed533a38ba8af035c4ced7137"
+						"schemaHash": "b5ee9b869077bf48d53627a9b56da5bab7927b490d0f3a7d6d6356fdb850f230"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13360,7 +13360,7 @@
 						"tools"
 					],
 					"requiredFields": [],
-					"schemaHash": "db299fbba4490da4c082e3451a1657037ddd6bcbcb4a66b3f0c7bc50ec7c1965"
+					"schemaHash": "b9628784acd03ef9465dc8264fe26db366766bbf71d2aa5c5783b122a6fb9d74"
 				},
 				"responses": {
 					"200": {
@@ -13405,7 +13405,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "dcefa82a9b14b68e2cd7551d49993fc9eb9f470ed533a38ba8af035c4ced7137"
+						"schemaHash": "b5ee9b869077bf48d53627a9b56da5bab7927b490d0f3a7d6d6356fdb850f230"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13502,7 +13502,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "dcefa82a9b14b68e2cd7551d49993fc9eb9f470ed533a38ba8af035c4ced7137"
+						"schemaHash": "b5ee9b869077bf48d53627a9b56da5bab7927b490d0f3a7d6d6356fdb850f230"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13793,7 +13793,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "dcefa82a9b14b68e2cd7551d49993fc9eb9f470ed533a38ba8af035c4ced7137"
+						"schemaHash": "b5ee9b869077bf48d53627a9b56da5bab7927b490d0f3a7d6d6356fdb850f230"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -14260,7 +14260,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "dcefa82a9b14b68e2cd7551d49993fc9eb9f470ed533a38ba8af035c4ced7137"
+						"schemaHash": "b5ee9b869077bf48d53627a9b56da5bab7927b490d0f3a7d6d6356fdb850f230"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -28240,7 +28240,7 @@
 			],
 			"required": ["model", "name"],
 			"defs": [],
-			"schemaHash": "511da9d491cfa820ad252b2f337fd9372d3a197f2bf3f7ba650a0dc3b92d3a2b"
+			"schemaHash": "f83c6ab9a3bf704953def22d8f163addc38e68c07f138e308089968083dfff8f"
 		},
 		"automation": {
 			"fields": [
