@@ -782,9 +782,9 @@ describe("A session's outputs", () => {
 					expect(writes).toBe(0)
 					expect(yield* outputs(session.id)).toMatchObject({
 						turn: 1,
-						status: "skipped",
-						reason: "The outputs could not be saved.",
+						status: "saved",
 						files: [],
+						skipped: [{ path: "a.txt", reason: "It could not be stored." }],
 					})
 
 					fileStore.setFailing(false)
@@ -797,6 +797,30 @@ describe("A session's outputs", () => {
 						files: [saved(session.id, 2, "a.txt", "kept", "text/plain")],
 					})
 					expect(writes).toBe(1)
+				}),
+		))
+
+	it("names the one output that keeps failing to store and saves the others", () =>
+		withSessions(
+			(apiFetch, { replyAndSave, workspaceFiles, fileStore, onTurn, createSession, outputs }) =>
+				Effect.gen(function* () {
+					const session = yield* createSession
+					onTurn(() => {
+						workspaceFiles(session.id).set(`${OUTPUTS}/bad.txt`, "never stored")
+						workspaceFiles(session.id).set(`${OUTPUTS}/good.txt`, "kept")
+					})
+					fileStore.setBeforeStore(({ size }) =>
+						size === "never stored".length
+							? Effect.fail(new FileStoreError({ cause: "disk full" }))
+							: Effect.void,
+					)
+					yield* replyAndSave(session.id, ["Write them."], 1)
+					expect(yield* outputs(session.id)).toMatchObject({
+						turn: 1,
+						status: "saved",
+						files: [saved(session.id, 1, "good.txt", "kept", "text/plain")],
+						skipped: [{ path: "bad.txt", reason: "It could not be stored." }],
+					})
 				}),
 		))
 

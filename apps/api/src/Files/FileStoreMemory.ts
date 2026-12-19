@@ -39,6 +39,8 @@ const hashed = (body: Stream.Stream<Uint8Array, FileStoreError>) =>
 		return { bytes, sha256: yield* digest.digestHex(Digest.sha256, bytes) }
 	}).pipe(Effect.provide(Digest.layerWebCrypto))
 
+const storeNothingBefore = (): Effect.Effect<void, FileStoreError> => Effect.void
+
 export const makeFileStoreMemory = (options?: { readonly scope?: string }) => {
 	const scope = options?.scope ?? DEFAULT_STORAGE_SCOPE
 	const objects = new Map<string, Uint8Array>()
@@ -72,7 +74,8 @@ export const makeFileStoreMemory = (options?: { readonly scope?: string }) => {
 				}
 	}
 	let failing = false
-	let beforeStore: Effect.Effect<void, FileStoreError> = Effect.void
+	let beforeStore: (stored: { readonly size: number }) => Effect.Effect<void, FileStoreError> =
+		storeNothingBefore
 	let afterPut: Effect.Effect<void> = Effect.void
 	let writes = 0
 
@@ -182,7 +185,7 @@ export const makeFileStoreMemory = (options?: { readonly scope?: string }) => {
 							objects.delete(key)
 							return yield* new FileSizeMismatch({ declared: size, received: bytes.byteLength })
 						}
-						yield* Effect.suspend(() => beforeStore)
+						yield* Effect.suspend(() => beforeStore({ size: bytes.byteLength }))
 						objects.set(key, bytes)
 						writes += 1
 						return { sha256, size: bytes.byteLength }
@@ -229,8 +232,12 @@ export const makeFileStoreMemory = (options?: { readonly scope?: string }) => {
 		setFailing: (value: boolean) => {
 			failing = value
 		},
-		setBeforeStore: (effect: Effect.Effect<void, FileStoreError>) => {
-			beforeStore = effect
+		setBeforeStore: (
+			effect:
+				| Effect.Effect<void, FileStoreError>
+				| ((stored: { readonly size: number }) => Effect.Effect<void, FileStoreError>),
+		) => {
+			beforeStore = Effect.isEffect(effect) ? () => effect : effect
 		},
 		setAfterPut: (effect: Effect.Effect<void>) => {
 			afterPut = effect
