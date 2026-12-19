@@ -6,12 +6,18 @@ import {
 	parseCustomToolSchema,
 	customToolFieldsOf,
 	exactOrTrimmed,
+	gitIdentityOf,
 	same,
 	serverOf,
 	toolKey,
 	toolsetOf,
 } from "./agent-draft.ts"
 import type { AgentDraft, CustomToolDraft } from "./agent-draft.ts"
+
+const gitIdentityField = (draft: AgentDraft) => {
+	const identity = gitIdentityOf(draft)
+	return identity === null ? {} : { git_identity: identity }
+}
 
 const serversOf = (draft: AgentDraft, preserveSaved: boolean) =>
 	draft.servers.map((server) => serverOf(server, preserveSaved))
@@ -61,6 +67,7 @@ export const bodyOf = (draft: AgentDraft) => ({
 	model: modelOf(draft, draft.model.trim()),
 	system: draft.system,
 	description: draft.description,
+	...gitIdentityField(draft),
 	...(draft.metadata === undefined ? {} : { metadata: draft.metadata }),
 	mcp_servers: serversOf(draft, false),
 	tools: toolsOf(draft, false),
@@ -78,6 +85,7 @@ export const editSourceBody = (draft: AgentDraft) =>
 		model: modelOf(draft, exactOrTrimmed(draft.model, draft.savedModel)),
 		system: draft.system,
 		description: draft.description,
+		...gitIdentityField(draft),
 		...(draft.metadata === undefined ? {} : { metadata: draft.metadata }),
 		mcp_servers: serversOf(draft, true),
 		tools: toolsOf(draft, true),
@@ -129,6 +137,9 @@ export const changesFromSource = (from: JsonAgent, source: CreateAgentBody) => {
 				}),
 		...(body.system === from.system ? {} : { system: body.system }),
 		...(body.description === from.description ? {} : { description: body.description }),
+		...(same(body.git_identity ?? null, from.git_identity ?? null)
+			? {}
+			: { git_identity: body.git_identity ?? null }),
 		...(metadata.length === 0 ? {} : { metadata: Object.fromEntries(metadata) }),
 		...(same(servers, from.mcp_servers) && same(tools, from.tools)
 			? {}

@@ -391,6 +391,40 @@ describe("agent drafts", () => {
 		})
 	})
 
+	it("sets, keeps and clears the agent's commit author", () => {
+		const base = agent(1, {})
+		const author = { name: "Release Bot", email: "release-bot@example.com" }
+		expect(
+			changesFrom(base, {
+				...draftOf(base),
+				gitIdentity: { name: " Release Bot ", email: author.email },
+			}),
+		).toEqual({ git_identity: author })
+		const withAuthor = { ...agent(2, {}), git_identity: author }
+		expect(draftOf(withAuthor).gitIdentity).toEqual(author)
+		expect(changesFrom(withAuthor, draftOf(withAuthor))).toEqual({})
+		expect(editSourceBody(draftOf(withAuthor)).git_identity).toEqual(author)
+		expect(
+			changesFrom(withAuthor, { ...draftOf(withAuthor), gitIdentity: { name: "", email: "" } }),
+		).toEqual({ git_identity: null })
+		expect(bodyOf({ ...emptyDraft, name: "Bot", model: "m" })).not.toHaveProperty("git_identity")
+		expect(Schema.decodeSync(Draft)(draftOf(withAuthor)).gitIdentity).toEqual(author)
+	})
+
+	it("keeps a commit author edit on rebase and names a competing one", () => {
+		const base = agent(1, {})
+		const mine = { name: "Mine", email: "mine@example.com" }
+		const draft = { ...draftOf(base), gitIdentity: mine }
+		const rebased = rebase(base, draft, agent(2, { name: "Theirs" }))
+		expect(rebased.draft.gitIdentity).toEqual(mine)
+		expect(changesFrom(agent(2, { name: "Theirs" }), rebased.draft)).toEqual({ git_identity: mine })
+		const competing = rebase(base, draft, {
+			...agent(2, {}),
+			git_identity: { name: "Theirs", email: "theirs@example.com" },
+		})
+		expect(competing.overlapping).toEqual(["commit author"])
+	})
+
 	it("applies the user's edits to a newer version and names the fields both changed", () => {
 		const base = agent(1, {})
 		const draft = { ...draftOf(base), system: "Be thorough.", description: "Mine" }

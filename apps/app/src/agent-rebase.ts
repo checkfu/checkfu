@@ -11,6 +11,7 @@ import {
 	toolsetOf,
 	customToolFieldsOf,
 	draftOf,
+	gitIdentityOf,
 } from "./agent-draft.ts"
 import type { AgentDraft, CustomToolDraft, ServerDraft } from "./agent-draft.ts"
 
@@ -21,6 +22,7 @@ const FIELDS = [
 	"modelEffort",
 	"system",
 	"description",
+	"gitIdentity",
 	"repliesOnly",
 	"builtins",
 ] as const
@@ -32,6 +34,7 @@ const FIELD_LABELS: Record<(typeof FIELDS)[number], string> = {
 	modelEffort: "reasoning effort",
 	system: "system prompt",
 	description: "description",
+	gitIdentity: "commit author",
 	repliesOnly: "replies-only mode",
 	builtins: "workspace tool policies",
 }
@@ -189,6 +192,8 @@ const sameField = (a: AgentDraft, b: AgentDraft, field: (typeof FIELDS)[number])
 			)
 		case "builtins":
 			return same(a.builtins, b.builtins)
+		case "gitIdentity":
+			return same(gitIdentityOf(a), gitIdentityOf(b))
 		case "modelEffort":
 			return (a.modelEffort ?? null) === (b.modelEffort ?? null)
 		default:
@@ -484,6 +489,7 @@ export const rebase = (base: JsonAgent, draft: AgentDraft, latest: JsonAgent): R
 			savedModel: changedDraft("model").savedModel,
 			system: changedDraft("system").system,
 			description: changedDraft("description").description,
+			gitIdentity: changedDraft("gitIdentity").gitIdentity,
 			...(metadata.metadata === undefined ? {} : { metadata: metadata.metadata }),
 			servers: [
 				...serverOrder.chosen.flatMap((row) => {

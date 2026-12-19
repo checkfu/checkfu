@@ -1,5 +1,6 @@
 import type {
 	AgentEffort,
+	AgentGitIdentity,
 	AgentHarness,
 	ProviderCredentialId,
 	ResourceMetadata,
@@ -57,6 +58,12 @@ export interface CustomToolDraft {
 	readonly savedDescription?: string | undefined
 }
 
+/** The commit author fields as typed; both empty means the agent commits with the default identity. */
+interface GitIdentityDraft {
+	readonly name: string
+	readonly email: string
+}
+
 export interface AgentDraft {
 	readonly name: string
 	readonly harness: AgentHarness | ""
@@ -66,6 +73,7 @@ export interface AgentDraft {
 	readonly modelCredential?: ProviderCredentialId | null | undefined
 	readonly system: string | null
 	readonly description: string | null
+	readonly gitIdentity?: GitIdentityDraft | undefined
 	readonly metadata?: ResourceMetadata | undefined
 	readonly servers: ReadonlyArray<ServerDraft>
 	readonly customTools: ReadonlyArray<CustomToolDraft>
@@ -172,6 +180,7 @@ export const draftOf = ({
 		toolOrder: (agent.tools ?? []).map(toolKey),
 		system: agent.system,
 		description: agent.description,
+		...(agent.git_identity === undefined ? {} : { gitIdentity: agent.git_identity }),
 		...(input.metadata === undefined || Object.keys(input.metadata).length === 0
 			? {}
 			: { metadata: input.metadata }),
@@ -304,6 +313,12 @@ export const problemsOf = (draft: AgentDraft): DraftProblems => {
 		}
 	})
 	return { servers, customTools }
+}
+
+export const gitIdentityOf = ({ gitIdentity }: AgentDraft): AgentGitIdentity | null => {
+	const name = gitIdentity?.name.trim() ?? ""
+	const email = gitIdentity?.email.trim() ?? ""
+	return name === "" && email === "" ? null : { name, email }
 }
 
 export const hasProblems = (problems: DraftProblems): boolean =>
