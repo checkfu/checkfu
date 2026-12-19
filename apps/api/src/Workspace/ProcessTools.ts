@@ -1,10 +1,11 @@
 import * as Option from "effect/Option"
+import { SESSION_STATE_DIRECTORY } from "../Repo/CommitDiff.ts"
 import * as Schema from "effect/Schema"
 import type { WorkspaceTool, WorkspaceToolResult } from "./WorkspaceTools.ts"
 import { toolParameters } from "./WorkspaceTools.ts"
 
 /** Where a background process's output, input and exit code are kept; the folder is saved with /workspace. */
-export const PROCESS_DIRECTORY = "/workspace/.checkfu/processes"
+export const PROCESS_DIRECTORY = `${SESSION_STATE_DIRECTORY}/processes`
 /** The longest `process_watch` waits in one call. */
 export const MAX_PROCESS_WATCH_SECONDS = 600
 const DEFAULT_PROCESS_WATCH_SECONDS = 60

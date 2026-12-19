@@ -1,6 +1,8 @@
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
-import { diffOfCommits } from "../src/Repo/CommitDiff.ts"
+import { SESSION_STATE_DIRECTORY, diffOfCommits } from "../src/Repo/CommitDiff.ts"
+import { PROCESS_DIRECTORY } from "../src/Workspace/ProcessTools.ts"
+import { toolResultFilePath } from "@checkfu/pi/workspace"
 import type { DiffEntry } from "../src/Repo/RepoStore.ts"
 import {
 	DIFF_HISTORY_WINDOW,
@@ -137,6 +139,25 @@ describe("Workspace history tools", () => {
 		expect(textOf(await workspaceDiff({ from: "c3" }, steps))).toBe("Changes from c3 to c3: none.")
 		expect(textOf(await workspaceDiff({}, diffing([])))).toBe("Changes from c2 to c3: none.")
 		expect(asked).toEqual([])
+	})
+
+	it("leaves the session's own files, such as a background process's log, out of a diff", async () => {
+		const steps = diffing([
+			modified("workspace/.checkfu/processes/p1.log", "", "done-out\n"),
+			modified("workspace/.checkfu/tool-results/1/2/output.txt", "", "x\n"),
+			modified("workspace/.checkfuel", "a\n", "b\n"),
+		])
+		const result = await workspaceDiff({}, steps)
+		expect(textOf(result).split("\n").slice(0, 2)).toEqual([
+			"Changes from c2 to c3: 1 file.",
+			"modified /workspace/.checkfuel (2 bytes)",
+		])
+		const onlyProcess = diffing([modified("workspace/.checkfu/processes/p1.pid", "", "7\n")])
+		expect(textOf(await workspaceDiff({}, onlyProcess))).toBe("Changes from c2 to c3: none.")
+		expect(PROCESS_DIRECTORY.startsWith(`${SESSION_STATE_DIRECTORY}/`)).toBe(true)
+		expect(toolResultFilePath(1, 2, "output.txt").startsWith(`${SESSION_STATE_DIRECTORY}/`)).toBe(
+			true,
+		)
 	})
 
 	it("refuses a commit the workspace's history does not hold, and says when nothing is saved", async () => {
