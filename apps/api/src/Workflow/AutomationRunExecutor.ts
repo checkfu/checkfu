@@ -109,6 +109,7 @@ import { decodeSessionExtendedContext } from "../Session/SessionSnapshotCodec.ts
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
 import { AutomationClient } from "./AutomationClient.ts"
+import { makeWorkflowConsolidation } from "./WorkflowConsolidation.ts"
 import { POLL_STATE_KEY, decodePollState, makeAutomationPoll } from "./AutomationPolling.ts"
 import type { PollState } from "./AutomationPolling.ts"
 import type { AutomationClientService, AutomationStub } from "./AutomationClient.ts"
@@ -1179,6 +1180,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 	const resourcesOpt = yield* Effect.serviceOption(WorkflowResources)
 	const outputsOpt = yield* Effect.serviceOption(WorkflowOutputs)
 	const sessionInputsOpt = yield* Effect.serviceOption(SessionInputs)
+	const consolidateNotes = yield* makeWorkflowConsolidation
 
 	const activeRunFibers = new Map<string, Fiber.Fiber<void, never>>()
 
@@ -2744,6 +2746,65 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								}
 								attempt += 1
 								turn = sent.turn
+							}
+						}),
+					consolidate: (step, node) =>
+						Effect.gen(function* () {
+							const model = Option.getOrUndefined(modelOpt)
+							if (model === undefined) {
+								return yield* Effect.fail(
+									WorkflowModelRefused.make({
+										error_type: "workflow_model_unavailable",
+										message: "Workflow model steps are unavailable.",
+										unrecoverable: false,
+									}),
+								)
+							}
+							yield* markInFlight
+							// Each chunk is its own metered model call; how far each Session was read is kept
+							// with the notes, so a step taken up again goes on from there.
+							const complete = (prompt: string) =>
+								Effect.gen(function* () {
+									const admission = yield* Effect.mapError(admitModelCall, (refused) =>
+										WorkflowModelRefused.make({ ...refused, unrecoverable: false }),
+									)
+									const outcome = yield* Effect.exit(
+										withRuntime(
+											model.complete({
+												workspace_id: params.workspaceId,
+												request: {
+													model: node.model,
+													provider_credential_id: node.provider_credential_id,
+													prompt,
+												},
+											}),
+										),
+									)
+									yield* recordModelCall(
+										`${step}/${yield* nextUuid()}`,
+										node.model,
+										admission,
+										outcome,
+									)
+									const done = yield* Effect.mapError(outcome, ({ usage: _billed, ...refused }) =>
+										WorkflowModelRefused.make(refused),
+									)
+									return {
+										text:
+											typeof done.output === "string" ? done.output : JSON.stringify(done.output),
+										cost_micro_usd: done.cost_micro_usd ?? 0,
+										input_tokens: done.input_tokens ?? 0,
+										output_tokens: done.output_tokens ?? 0,
+									}
+								})
+							const consolidated = yield* withRuntime(
+								consolidateNotes({ workspace_id: params.workspaceId, node, complete }),
+							)
+							return {
+								exit: consolidated.exit,
+								output: consolidated.output,
+								input_tokens: consolidated.input_tokens,
+								output_tokens: consolidated.output_tokens,
 							}
 						}),
 					model: (step, request) =>

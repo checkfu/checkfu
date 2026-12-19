@@ -63,6 +63,9 @@ import type {
 	TenantMemoryStoreMutationResult,
 	TenantMemoryStorePage,
 	TenantMemoryStoreRecord,
+	TenantConsolidationMark,
+	TenantConsolidationSource,
+	TenantMemoryWriteInput,
 	TenantMemoryWritePrecondition,
 	TenantMemoryWriteResult,
 	TenantNamedApiKeyPage,
@@ -915,6 +918,21 @@ export type TenantObjectShape = {
 		readonly commit_id?: string | null
 		readonly session_id?: string | null
 	}) => Effect.Effect<TenantMemoryWriteResult>
+	/** Sessions of an Agent with events the notes file has not folded in, oldest first. */
+	readonly consolidationSources: (input: {
+		readonly workspace_id: string
+		readonly agent_id: string
+		readonly memory_store_id: string
+		readonly path: string
+		readonly limit: number
+	}) => Effect.Effect<ReadonlyArray<TenantConsolidationSource>>
+	/** Writes the notes file, when given, and moves the Sessions' marks with it, or neither. */
+	readonly commitConsolidation: (input: {
+		readonly memory_store_id: string
+		readonly path: string
+		readonly write: Omit<TenantMemoryWriteInput, "now_ms"> | null
+		readonly marks: ReadonlyArray<TenantConsolidationMark>
+	}) => Effect.Effect<TenantMemoryWriteResult | { readonly status: "marked" }>
 	readonly deleteMemoryV2: (input: {
 		readonly memory_store_id: string
 		readonly path?: string
@@ -1506,6 +1524,14 @@ export const TenantDOLive = TenantDO.make(
 				writeMemoryV2: (input) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) =>
 						store().writeMemoryV2({ ...input, now_ms: nowMs }),
+					),
+				consolidationSources: (input) => Effect.sync(() => store().consolidationSources(input)),
+				commitConsolidation: (input) =>
+					Effect.map(Clock.currentTimeMillis, (nowMs) =>
+						store().commitConsolidation({
+							...input,
+							write: input.write === null ? null : { ...input.write, now_ms: nowMs },
+						}),
 					),
 				deleteMemoryV2: (input) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) =>

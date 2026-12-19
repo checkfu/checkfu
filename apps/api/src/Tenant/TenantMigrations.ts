@@ -371,4 +371,11 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE INDEX IF NOT EXISTS machine_usage_by_time ON machine_usage (occurred_at_ms)",
 		],
 	},
+	{
+		version: 33,
+		name: "memory_consolidation_marks",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS memory_consolidation_marks (memory_store_id TEXT NOT NULL, path TEXT NOT NULL, session_id TEXT NOT NULL, event_seq INTEGER NOT NULL, status_seq INTEGER NOT NULL, PRIMARY KEY (memory_store_id, path, session_id))",
+		],
+	},
 ]

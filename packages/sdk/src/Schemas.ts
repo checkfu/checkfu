@@ -62,7 +62,7 @@ import {
 	MAX_MACHINE_CREDENTIAL_ENV_LENGTH,
 	isReservedMachineEnv,
 } from "./MachineCredentialEnv.ts"
-import { MAX_MEMORY_PATH_LENGTH } from "./MemoryPath.ts"
+import { MAX_MEMORY_PATH_LENGTH, MemoryPath } from "./MemoryPath.ts"
 import { isLocalOrPrivateHost } from "./WebhookUrl.ts"
 
 export { matchesAnyTarget, matchesBinding } from "./CredentialTarget.ts"
@@ -3408,6 +3408,35 @@ export const AutomationModelNode = Schema.Struct({
 	output_schema: Schema.optionalKey(Schema.JsonObject),
 	then: Schema.Struct({ out: AutomationTarget, error: AutomationTarget }),
 }).annotate({ identifier: "AutomationModelNode" })
+export const AutomationConsolidateNode = Schema.Struct({
+	type: Schema.Literal("consolidate"),
+	agent_id: ResourceId.annotate({
+		description:
+			"The Agent whose Sessions are read. Each Session is read only past what an earlier run already folded in.",
+	}),
+	memory_store_id: ResourceId,
+	path: MemoryPath.annotate({
+		description: "The notes file the model rewrites, such as /notes.md.",
+	}),
+	model: AutomationModelNode.fields.model,
+	provider_credential_id: ProviderCredentialId,
+	max_cost_micro_usd: Schema.optionalKey(
+		PositiveInt.annotate({
+			description:
+				"The step stops after the chunk that brings its model spend to this many micro-USD. Absent, it reads until no Session has anything new.",
+		}),
+	),
+	then: Schema.Struct({
+		out: AutomationTarget,
+		none: AutomationTarget,
+		conflict: AutomationTarget,
+		error: AutomationTarget,
+	}),
+}).annotate({
+	identifier: "AutomationConsolidateNode",
+	description:
+		"Folds what an Agent's Sessions said since the last run into a notes file, a chunk at a time. A change made to the file meanwhile is merged; one that cannot be merged goes to the model once more, then to the conflict exit.",
+})
 const InlineActionFields = {
 	then: Schema.optionalKey(Schema.Never),
 	guard: Schema.optionalKey(Schema.Never),
@@ -3535,6 +3564,7 @@ const WAIT_SHAPE =
 
 export const AutomationNode = Schema.Union([
 	AutomationModelNode,
+	AutomationConsolidateNode,
 	AutomationAgentNode,
 	AutomationHttpNode,
 	AutomationToolNode,

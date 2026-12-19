@@ -16667,6 +16667,28 @@
 				"required": [],
 				"schemaHash": "b635b3e46dfba88272ba40994a9f2806e7d369d8d77b9c3ce382294697a83b0f"
 			},
+			"AutomationConsolidateNode": {
+				"fields": [
+					"agent_id",
+					"max_cost_micro_usd",
+					"memory_store_id",
+					"model",
+					"path",
+					"provider_credential_id",
+					"then",
+					"type"
+				],
+				"required": [
+					"agent_id",
+					"memory_store_id",
+					"model",
+					"path",
+					"provider_credential_id",
+					"then",
+					"type"
+				],
+				"schemaHash": "be09c7702f74295beaa5fd3fad311251af4f33063a092798a07080e1ec2542f7"
+			},
 			"AutomationCriteria": {
 				"fields": [
 					"checks",
@@ -16848,7 +16870,7 @@
 					"type",
 					"until"
 				],
-				"schemaHash": "cb6f18a53929f3d581d17064125c70baf2c41cc582bd82a4be62edd5affab3c3"
+				"schemaHash": "7792df970194bf362c6001bcdd947885f952460b958b2b0d39387fe2a10e00bb"
 			},
 			"AutomationNode_1": {
 				"fields": [
@@ -16929,7 +16951,7 @@
 					"type",
 					"until"
 				],
-				"schemaHash": "b3b1e8726376a31a82af78cff2ebe52798ef0600d9e64992c284a612fab8e50d"
+				"schemaHash": "c07a9fccd16dff9f8c164b66850d4c54fedecba39fc8ac96c95ab96005c365df"
 			},
 			"AutomationParallelNode": {
 				"fields": ["branches", "then", "type"],
@@ -16980,7 +17002,7 @@
 					"visit"
 				],
 				"required": ["exit", "node", "type"],
-				"schemaHash": "213b242e4a3806e24931646661bad1dbcb86ee0baee9dc327151f5ed72c33d9a"
+				"schemaHash": "52ac3e71847dcd6dd62c67fb3c8f63aa952ea3e6e43bc4cd8c4e254806539d44"
 			},
 			"AutomationRunStep_1": {
 				"fields": [
@@ -17011,7 +17033,7 @@
 					"visit"
 				],
 				"required": ["exit", "node", "type"],
-				"schemaHash": "213b242e4a3806e24931646661bad1dbcb86ee0baee9dc327151f5ed72c33d9a"
+				"schemaHash": "52ac3e71847dcd6dd62c67fb3c8f63aa952ea3e6e43bc4cd8c4e254806539d44"
 			},
 			"AutomationSamplePin": {
 				"fields": ["automation_id", "revision", "sample"],
@@ -19216,6 +19238,7 @@
 					"AutomationComparison",
 					"AutomationCondition",
 					"AutomationConnections",
+					"AutomationConsolidateNode",
 					"AutomationCriteria",
 					"AutomationCriteriaArtifactSource",
 					"AutomationCriterionArtifact",
@@ -20700,6 +20723,7 @@
 					"AutomationComparison",
 					"AutomationCondition",
 					"AutomationConnections",
+					"AutomationConsolidateNode",
 					"AutomationCriteria",
 					"AutomationCriteriaArtifactSource",
 					"AutomationCriterionArtifact",
@@ -28813,6 +28837,7 @@
 				"AutomationActionRetry",
 				"AutomationCondition",
 				"AutomationConnections",
+				"AutomationConsolidateNode",
 				"AutomationCriteria",
 				"AutomationEachNode",
 				"AutomationHttpNode",
@@ -28824,7 +28849,7 @@
 				"AutomationToolTarget",
 				"AutomationTransformNode"
 			],
-			"schemaHash": "1483aef3330d6ad251acc15438c3891349cc819fd55677ac11130505187a1686"
+			"schemaHash": "d0e1829bd840e6aef7c4df7c0da7496bc54c347534718573f6cf3997039485a7"
 		},
 		"channel": {
 			"fields": [
