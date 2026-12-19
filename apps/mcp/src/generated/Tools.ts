@@ -1609,7 +1609,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "sessions_searchWorkspace",
 		title: "Search a session's workspace",
 		description:
-			"Find the lines of the session's saved text files that contain the query. One search reads a bounded number of bytes; truncated says when it stopped early, and a narrower path searches the rest. The workspace is saved after each command the session's machine runs and when a run stops, so this reads the latest save, not files a running command is still writing. Files written before the machine starts are saved when the run stops. Dependency directories the machine keeps outside its saved files, such as node_modules, are not included.",
+			"Find the lines of the session's saved text files that contain the query. One search reads a bounded number of bytes; truncated says when it stopped early, and a narrower path searches the rest. The workspace is saved after each command the session's machine runs and when a run stops, so this reads the latest save, not files a running command is still writing. Files written before the machine starts are saved when the run stops. Dependency directories the machine keeps outside its saved files, such as node_modules, are not included. Files inside a .git directory are skipped unless path is inside that directory.",
 		method: "GET",
 		path: "/v1/sessions/{session_id}/workspace/search",
 		readOnly: true,
