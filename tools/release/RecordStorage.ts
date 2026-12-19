@@ -31,7 +31,5 @@ if (existsSync(fixture)) {
 	process.stdout.write(`Recorded the storage of server v${version} in ${fixture}.\n`)
 }
 
-execFileSync("bun", ["test/helpers/StorageReads.ts", `v${version}`], {
-	cwd: fileURLToPath(new URL("apps/api/", root)),
-	stdio: "inherit",
-})
+const storageReads = fileURLToPath(new URL("apps/api/test/helpers/StorageReads.ts", root))
+execFileSync("bun", [storageReads, `v${version}`], { cwd: fileURLToPath(root), stdio: "inherit" })
