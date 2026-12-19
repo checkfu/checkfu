@@ -273,6 +273,8 @@ export const sessionsDelete =
 	"sessions.delete DELETE /v1/sessions/{session_id} 0" as SdkFetchRoute<"sessions.delete">
 export const sessionsFork =
 	"sessions.fork POST /v1/sessions/{session_id}/fork 26" as SdkFetchRoute<"sessions.fork">
+export const sessionsImportHistory =
+	"sessions.importHistory POST /v1/sessions/{session_id}/import-history 24" as SdkFetchRoute<"sessions.importHistory">
 export const sessionsList =
 	"sessions.list GET /v1/sessions 0 page limit order include_archived agent_id agent_version key title automation_id memory_store_id vault_id statuses requires_action metadata created_at[gt] created_at[gte] created_at[lt] created_at[lte]" as SdkFetchRoute<"sessions.list">
 export const sessionsRetrieve =

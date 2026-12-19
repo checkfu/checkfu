@@ -28,6 +28,7 @@ import type {
 	DrainPendingInputsResult,
 	ImportForkEventsOptions,
 	OutboxFlushResult,
+	ImportHistoryResult,
 	PendingInputRow,
 	SessionDetailsRecord,
 	SessionEventPage,
@@ -228,6 +229,10 @@ export type SessionObjectShape = {
 	readonly submitUserInput: (input: SubmitUserInputRequest) => Effect.Effect<SubmitUserInputResult>
 	readonly listPendingInputs: () => Effect.Effect<ReadonlyArray<PendingInputRow>>
 	readonly countPendingInputs: () => Effect.Effect<number>
+	/** Writes one call of an imported conversation before the session's first turn. */
+	readonly importHistory: (
+		input: Parameters<SessionStore["importHistory"]>[0],
+	) => Effect.Effect<ImportHistoryResult>
 	readonly drainPendingInputs: (input: {
 		readonly runId: string
 	}) => Effect.Effect<DrainPendingInputsResult>

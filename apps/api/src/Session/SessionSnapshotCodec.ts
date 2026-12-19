@@ -260,6 +260,84 @@ export const retainPublishedTurn = (
 	return kept.toReversed()
 }
 
+/** The user side of an exchange whose imported conversation opened with the assistant. */
+export const IMPORTED_OPENING = "(The conversation continues from before this point.)"
+/** The assistant side of an imported exchange the conversation never answered. */
+export const IMPORTED_NO_REPLY = "(No reply.)"
+/** The user side of the exchange that carries an import's summary. */
+export const IMPORTED_SUMMARY_REQUEST =
+	"Summarize the conversation before the messages that follow."
+
+/**
+ * The exchanges a session's first turn seeds its conversation with after an import: the summary, then
+ * the newest exchanges that fit, the kept ones from earlier calls joined with this call's messages.
+ */
+export const importedPublished = (input: {
+	readonly summary: string | null
+	readonly kept: ReadonlyArray<PublishedTurn>
+	readonly messages: ReadonlyArray<{ readonly role: "user" | "assistant"; readonly text: string }>
+}): ReadonlyArray<PublishedTurn> => {
+	const exchanges = input.kept.filter(({ user }) => user !== IMPORTED_SUMMARY_REQUEST).slice()
+	const open = exchanges.at(-1)
+	let user: Array<string> = []
+	let assistant: Array<string> = []
+	if (open !== undefined && open.assistant === IMPORTED_NO_REPLY) {
+		exchanges.pop()
+		user = [open.user]
+	}
+	const close = () => {
+		if (user.length > 0 || assistant.length > 0) {
+			exchanges.push({
+				turn: 0,
+				user: truncateText(
+					user.length === 0 ? IMPORTED_OPENING : user.join("\n"),
+					MAX_MESSAGE_TEXT_LENGTH,
+				),
+				assistant: truncateText(
+					assistant.length === 0 ? IMPORTED_NO_REPLY : assistant.join("\n"),
+					MAX_MESSAGE_TEXT_LENGTH,
+				),
+			})
+		}
+		user = []
+		assistant = []
+	}
+	for (const message of input.messages) {
+		if (message.role === "assistant") {
+			assistant.push(message.text)
+		} else {
+			if (assistant.length > 0) {
+				close()
+			}
+			user.push(message.text)
+		}
+	}
+	close()
+	const summary =
+		input.summary === null
+			? []
+			: [
+					{
+						turn: 0,
+						user: IMPORTED_SUMMARY_REQUEST,
+						assistant: truncateText(input.summary, MAX_MESSAGE_TEXT_LENGTH),
+					},
+				]
+	let characters = summary.reduce((sum, e) => sum + e.user.length + e.assistant.length, 0)
+	const newest: Array<PublishedTurn> = []
+	for (const exchange of exchanges.toReversed()) {
+		characters += exchange.user.length + exchange.assistant.length
+		if (
+			newest.length + summary.length >= MAX_RETAINED_TURNS ||
+			characters > MAX_RETAINED_CHARACTERS
+		) {
+			break
+		}
+		newest.push(exchange)
+	}
+	return [...summary, ...newest.toReversed()]
+}
+
 /** Decodes an optional serialized `runtime_json` payload into a `SessionRuntime` object. */
 export const decodeSessionRuntimeJson = (raw: string | null): SessionRuntime | undefined => {
 	if (raw === null || raw === "") {

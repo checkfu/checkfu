@@ -17,6 +17,7 @@ import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
 import { SESSION_MIGRATIONS } from "./SessionMigrations.ts"
 import { readHistory, searchHistory } from "./SessionHistory.ts"
 import { makeSessionRuntimeStore } from "./SessionRuntimeStore.ts"
+import { decodeSessionExtendedContext, importedPublished } from "./SessionSnapshotCodec.ts"
 import type { SessionDetailsRecord } from "./SessionRuntimeStore.ts"
 import {
 	CURRENT_STEP_SCHEMA_VERSION,
@@ -180,6 +181,16 @@ export interface PendingInputRow {
 	readonly payload: SessionPendingInputPayload
 	readonly createdAt: number
 }
+
+/** One call of a history import, as the session object took it. */
+export type ImportHistoryResult =
+	| { readonly status: "imported"; readonly imported: number }
+	| { readonly status: "repeated"; readonly imported: number }
+	| { readonly status: "not_found" }
+	| { readonly status: "archived" }
+	| { readonly status: "has_turns" }
+	| { readonly status: "contradicts" }
+	| { readonly status: "out_of_order"; readonly imported: number }
 
 /** Heartbeat metadata recorded for the currently active run in `SessionDO.runs`. */
 export interface ActiveRunHeartbeat {
@@ -1032,6 +1043,97 @@ export const makeSessionStore = (
 			payload: decodeSessionPendingInputPayload(rowString(row, "payload_json")),
 			createdAt: rowNumber(row, "created_at"),
 		}))
+
+	/**
+	 * Writes one call of an imported conversation as events of turn 0, before the session's first
+	 * turn, and seeds that turn's conversation with what fits of it. A call already taken answers
+	 * as it did; one that disagrees with it is refused.
+	 */
+	const importHistory = (input: {
+		readonly append: boolean
+		readonly cursor: number
+		readonly fingerprint: string
+		readonly summary: string | null
+		readonly messages: ReadonlyArray<{
+			readonly eventId: string
+			readonly role: "user" | "assistant"
+			readonly text: string
+			readonly payloadJson: string
+			readonly atMs: number
+		}>
+	}): ImportHistoryResult =>
+		sql.transaction(() => {
+			const snapshot = getSnapshot()
+			if (snapshot === null || snapshot.details.deleted) {
+				return { status: "not_found" as const }
+			}
+			const taken = sqlOne(
+				sql,
+				"SELECT fingerprint, next_cursor FROM history_imports WHERE cursor = ?",
+				input.cursor,
+			)
+			if (taken !== undefined) {
+				return rowString(taken, "fingerprint") === input.fingerprint
+					? { status: "repeated" as const, imported: rowNumber(taken, "next_cursor") }
+					: { status: "contradicts" as const }
+			}
+			if (snapshot.details.archived || snapshot.state.status === "terminated") {
+				return { status: "archived" as const }
+			}
+			if (
+				snapshot.state.turn !== 0 ||
+				snapshot.state.status !== "idle" ||
+				sqlOne(sql, "SELECT 1 AS queued FROM pending_inputs LIMIT 1") !== undefined
+			) {
+				return { status: "has_turns" as const }
+			}
+			const last = sqlOne(
+				sql,
+				"SELECT COALESCE(MAX(next_cursor), 0) AS imported FROM history_imports",
+			)
+			const imported = last === undefined ? 0 : rowNumber(last, "imported")
+			if (!input.append && imported > 0) {
+				return { status: "contradicts" as const }
+			}
+			if (input.append && (imported === 0 || input.cursor !== imported)) {
+				return { status: "out_of_order" as const, imported }
+			}
+			for (const message of input.messages) {
+				sql.exec(
+					"INSERT INTO events (event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at) VALUES (?, 0, ?, ?, NULL, ?, NULL, ?)",
+					message.eventId,
+					message.role === "user" ? "user.message" : "agent.message",
+					message.payloadJson,
+					textEncoder.encode(message.payloadJson).byteLength,
+					message.atMs,
+				)
+			}
+			const first = sqlOne(sql, "SELECT summary FROM history_imports WHERE cursor = 0")
+			const summary =
+				input.append && first !== undefined ? rowNullableString(first, "summary") : input.summary
+			const ext = decodeSessionExtendedContext(snapshot.details.system_context_json)
+			sql.exec(
+				"UPDATE session_details SET system_context_json = ? WHERE id = 1",
+				JSON.stringify({
+					...ext,
+					published: importedPublished({
+						summary,
+						kept: input.append ? (ext.published ?? []) : [],
+						messages: input.messages,
+					}),
+					seed_published: true,
+				}),
+			)
+			const next = input.cursor + input.messages.length
+			sql.exec(
+				"INSERT INTO history_imports (cursor, fingerprint, next_cursor, summary) VALUES (?, ?, ?, ?)",
+				input.cursor,
+				input.fingerprint,
+				next,
+				input.append ? null : input.summary,
+			)
+			return { status: "imported" as const, imported: next }
+		})
 
 	const countPendingInputs = (): number => {
 		const row = sqlOne(sql, "SELECT COUNT(*) AS count FROM pending_inputs")
@@ -2230,6 +2332,7 @@ export const makeSessionStore = (
 		sql.exec("DELETE FROM run_records")
 		sql.exec("DELETE FROM steps")
 		sql.exec("DELETE FROM pending_inputs")
+		sql.exec("DELETE FROM history_imports")
 		sql.exec("DELETE FROM steered_inputs")
 		sql.exec("DELETE FROM tenant_outbox")
 		sql.exec("DELETE FROM session_meta")
@@ -2373,6 +2476,7 @@ export const makeSessionStore = (
 		submitUserInput,
 		listPendingInputs,
 		countPendingInputs,
+		importHistory,
 		clearPendingInputs,
 		drainPendingInputs,
 		heartbeatRun,

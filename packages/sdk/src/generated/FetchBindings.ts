@@ -3453,6 +3453,25 @@ export class SessionsResource {
 		)
 	}
 
+	/** Bring an existing conversation into a session that has no turn yet. The messages are written as user.message and agent.message events marked imported, at their original times, and the agent's next turn continues from them. A large conversation is imported 1000 messages a call: the first with append false, each next with append true and the cursor the previous call answered. Repeating a call returns its first answer without importing twice; a call that contradicts what was imported, or comes after the session's first turn, is refused with 409. */
+	importHistory(
+		sessionId: PromiseOperationTypes["sessions.importHistory"]["path"]["session_id"],
+		params: PromiseOperationTypes["sessions.importHistory"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.importHistory"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "sessions.importHistory",
+				method: "POST",
+				path: "/v1/sessions/{session_id}/import-history",
+				safety: "pre-commit-only",
+			},
+			{ path: { session_id: sessionId }, body: params },
+			options,
+		)
+	}
+
 	/** List sessions in creation order, newest first by default. Archived sessions are left out unless include_archived is true. */
 	list(
 		params?: PromiseOperationTypes["sessions.list"]["query"],
@@ -6929,6 +6948,12 @@ export type JsonForkSessionBodyInput = {
 	readonly at_seq?: number | undefined
 	readonly title?: string | null | undefined
 }
+export type JsonSessionHistoryImportResource = {
+	readonly type: "session_history_import"
+	readonly session_id: string
+	readonly imported: number
+	readonly cursor: string
+}
 export type JsonUpdateSessionBodyInput = {
 	readonly title?: string | null | undefined
 	readonly metadata?: JsonResourceMetadataPatchInput | null | undefined
@@ -7239,6 +7264,7 @@ export type JsonUserMessageSessionEvent = {
 	readonly created_at: string
 	readonly processed_at: string | null
 	readonly content: ReadonlyArray<JsonContentBlock>
+	readonly imported?: true
 }
 export type JsonUserInterruptSessionEvent = {
 	readonly id: string
@@ -7373,6 +7399,7 @@ export type JsonAgentMessageSessionEvent = {
 	readonly processed_at: string | null
 	readonly content: ReadonlyArray<JsonTextBlock>
 	readonly truncated?: true
+	readonly imported?: true
 }
 export type JsonSpanModelRequestEndEvent = {
 	readonly id: string
@@ -11099,6 +11126,21 @@ export interface PromiseOperationTypes {
 			>
 		}
 	}
+	"sessions.importHistory": {
+		readonly path: { readonly session_id: string }
+		readonly query: never
+		readonly body: {
+			readonly messages: ReadonlyArray<{
+				readonly role: "user" | "assistant"
+				readonly content: ReadonlyArray<JsonTextBlockInput>
+				readonly at?: string | undefined
+			}>
+			readonly append: boolean
+			readonly summary?: string | undefined
+			readonly cursor?: string | undefined
+		}
+		readonly result: JsonSessionHistoryImportResource
+	}
 	"sessions.list": {
 		readonly path: never
 		readonly query: {
@@ -11624,6 +11666,7 @@ export interface PromiseOperationTypes {
 						readonly created_at: string
 						readonly processed_at: string | null
 						readonly content: ReadonlyArray<JsonContentBlock>
+						readonly imported?: true
 				  }
 				| {
 						readonly id: string
@@ -11765,6 +11808,7 @@ export interface PromiseOperationTypes {
 						readonly processed_at: string | null
 						readonly content: ReadonlyArray<JsonTextBlock>
 						readonly truncated?: true
+						readonly imported?: true
 				  }
 				| {
 						readonly id: string

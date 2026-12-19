@@ -60,6 +60,7 @@ const makeSessionClientLayer = <E, R>(
 					submitUserInput: (input) => call("submitUserInput", (s) => s.submitUserInput(input)),
 					listPendingInputs: () => call("listPendingInputs", (s) => s.listPendingInputs()),
 					countPendingInputs: () => call("countPendingInputs", (s) => s.countPendingInputs()),
+					importHistory: (input) => call("importHistory", (s) => s.importHistory(input)),
 					drainPendingInputs: (input) =>
 						call("drainPendingInputs", (s) => s.drainPendingInputs(input)),
 					heartbeatRun: (runId) => call("heartbeatRun", (s) => s.heartbeatRun(runId)),
@@ -187,6 +188,7 @@ export const makeSessionClientFromStores = (
 			submitUserInput: (input) => Effect.promise(() => s().submitUserInput(input)),
 			listPendingInputs: () => Effect.sync(() => s().listPendingInputs()),
 			countPendingInputs: () => Effect.sync(() => s().countPendingInputs()),
+			importHistory: (input) => Effect.sync(() => s().importHistory(input)),
 			drainPendingInputs: (input) => Effect.sync(() => s().drainPendingInputs(input)),
 			heartbeatRun: (runId) => Effect.sync(() => s().heartbeatRun(runId)),
 			appendEvent: (input) => Effect.promise(() => s().appendEvent(input)),

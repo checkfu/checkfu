@@ -1540,6 +1540,7 @@ export const makeSessionObjectController = (
 			}),
 		listPendingInputs: () => Effect.sync(() => store().listPendingInputs()),
 		countPendingInputs: () => Effect.sync(() => store().countPendingInputs()),
+		importHistory: (input) => Effect.sync(() => store().importHistory(input)),
 		drainPendingInputs: (input) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
@@ -2042,6 +2043,7 @@ export const SessionDOLive = SessionDO.make(
 					submitUserInput: controller.submitUserInput,
 					listPendingInputs: controller.listPendingInputs,
 					countPendingInputs: controller.countPendingInputs,
+					importHistory: controller.importHistory,
 					drainPendingInputs: controller.drainPendingInputs,
 					heartbeatRun: controller.heartbeatRun,
 					appendEvent: controller.appendEvent,
