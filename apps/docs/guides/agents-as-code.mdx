@@ -54,7 +54,7 @@ checkfu apply . --dry-run
 checkfu apply . --yes
 ```
 
-The first apply creates the resources and writes `checkfu-lock.json`. Commit `checkfu-lock.json` so subsequent runs update those resources in place instead of creating duplicates. Omit `schedule` for an on-demand Automation.
+The first apply creates the resources and writes `checkfu-lock.json`. Commit `checkfu-lock.json` so subsequent runs update those resources in place instead of creating duplicates. Without `--lock-file`, apply uses the nearest `checkfu-lock.json` in the current folder or a folder above it, and says so when it is above; start a separate project with its own `--lock-file`. Omit `schedule` for an on-demand Automation.
 
 ## Files and schemas
 

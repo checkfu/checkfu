@@ -513,7 +513,9 @@ describe("checkfu apply with channel files", () => {
 				)
 				const ambiguous = yield* preview()
 				expect(ambiguous.exitCode).toBe(USAGE_EXIT_CODE)
-				expect(ambiguous.stderr).toContain("set environment")
+				expect(ambiguous.stderr).toContain(
+					"The project has 2 environments (./environments/cloud.yaml, ./environments/staging.yaml), counting those its lockfile tracks",
+				)
 			}).pipe(Effect.provide(layer)),
 		),
 	)

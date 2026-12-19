@@ -15,7 +15,17 @@ import { fileType } from "./Source.ts"
 
 const mutexDirectoryName = ".checkfu-apply-locks"
 
-export const locateLockfile = (override: Option.Option<string>) =>
+/** The note apply prints when the lockfile it uses sits in a folder above `cwd`. */
+export const inheritedLockfileNote = (
+	file: string,
+	cwd: string,
+	dirname: (path: string) => string,
+) =>
+	dirname(file) === cwd
+		? undefined
+		: `Using ${file}, the project lockfile of a folder above this one. Pass --lock-file to use another.`
+
+export const locateLockfile = (override: Option.Option<string>, from?: string) =>
 	Effect.gen(function* () {
 		const path = yield* Path.Path
 		if (Option.isSome(override)) {
@@ -25,7 +35,7 @@ export const locateLockfile = (override: Option.Option<string>) =>
 			}
 			return file
 		}
-		const cwd = path.resolve(".")
+		const cwd = path.resolve(from ?? ".")
 		let directory = cwd
 		for (;;) {
 			const file = path.join(directory, projectLockfileName)

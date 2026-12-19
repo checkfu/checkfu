@@ -803,7 +803,7 @@ export const loadProject = (
 			const [only, ...others] = candidates
 			if (only === undefined || others.length > 0) {
 				return yield* usageError(
-					`${key}: set environment to an environment file or ID. The project has ${only === undefined ? "no environment" : `${candidates.size} environments`}, so the channel cannot use the only one.`,
+					`${key}: set environment to an environment file or ID. The project has ${only === undefined ? "no environment" : `${candidates.size} environments (${[...candidates].join(", ")}), counting those its lockfile tracks`}, so the channel cannot use the only one.`,
 				)
 			}
 			if (!resources.has(only)) {
