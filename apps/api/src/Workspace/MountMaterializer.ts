@@ -13,6 +13,10 @@ import type { SessionArtifacts } from "./SessionArtifacts.ts"
 import type { SessionMemory } from "./SessionMemory.ts"
 
 const READ_CHUNK_BYTES = 256 * 1024
+/** Bytes of a stored file read and written at once; a larger file is staged in parts and joined. */
+export const MOUNT_PART_BYTES = 4 * 1024 * 1024
+const MOUNT_STAGING = "/tmp/checkfu-mount-"
+const JOIN_PARTS = `cat "$1"/* > "$2"`
 const MAX_MEMORY_SCAN_FILES = MAX_MEMORIES_PER_STORE
 const MAX_MEMORY_SCAN_VISITED_ENTRIES = 10_000
 const MAX_MEMORY_SCAN_DEPTH = 64
@@ -38,9 +42,18 @@ const fitsPosixPathSegments = (relativePath: string): boolean =>
 		.split("/")
 		.every((segment) => textEncoder.encode(segment).byteLength <= MAX_POSIX_SEGMENT_BYTES)
 
+/** A mounted file's bytes left in storage, read in bounded parts while it is written. */
+export interface StoredContent {
+	readonly _tag: "Stored"
+	readonly size: number
+	readonly read: (offset: number, length: number) => Effect.Effect<Uint8Array | null, SandboxError>
+}
+
+export type MountContent = string | Uint8Array | StoredContent
+
 export interface MaterializedFile {
 	readonly relativePath: string
-	readonly content: string | Uint8Array
+	readonly content: MountContent
 }
 
 export interface MaterializedMountEntry {
@@ -100,6 +113,23 @@ const readAllArtifactBytes = async (
 	return result.subarray(0, offset)
 }
 
+const storedArtifact = (
+	artifacts: SessionArtifacts,
+	mountPath: string,
+	file: { readonly path: string; readonly size: number },
+): StoredContent => ({
+	_tag: "Stored",
+	size: file.size,
+	read: (offset, length) =>
+		Effect.tryPromise({
+			try: () => artifacts.read(mountPath, file.path, offset, length),
+			catch: (cause) =>
+				new SandboxError({
+					message: `Could not read mounted file ${mountPath}/${file.path}: ${String(cause)}`,
+				}),
+		}),
+})
+
 export const loadSessionMountPlan = (
 	artifacts: SessionArtifacts,
 	memory: SessionMemory,
@@ -121,11 +151,14 @@ export const loadSessionMountPlan = (
 					let skillContent = ""
 					const extra: Array<MaterializedFile> = []
 					for (const file of files) {
-						const bytes = await readAllArtifactBytes(artifacts, mountPath, file.path, file.size)
 						if (file.path === "SKILL.md") {
+							const bytes = await readAllArtifactBytes(artifacts, mountPath, file.path, file.size)
 							skillContent = textDecoder.decode(bytes)
 						} else {
-							extra.push({ relativePath: file.path, content: bytes })
+							extra.push({
+								relativePath: file.path,
+								content: storedArtifact(artifacts, mountPath, file),
+							})
 						}
 					}
 					if (skillContent !== "" || extra.length > 0) {
@@ -140,8 +173,10 @@ export const loadSessionMountPlan = (
 				if (mountPath === FILE_MOUNT_ROOT) {
 					const files = await artifacts.files(mountPath, null)
 					for (const file of files) {
-						const bytes = await readAllArtifactBytes(artifacts, mountPath, file.path, file.size)
-						uploads.push({ relativePath: file.path, content: bytes })
+						uploads.push({
+							relativePath: file.path,
+							content: storedArtifact(artifacts, mountPath, file),
+						})
 					}
 					continue
 				}
@@ -150,8 +185,10 @@ export const loadSessionMountPlan = (
 					const files = await artifacts.files(mountPath, null)
 					const materialized: Array<MaterializedFile> = []
 					for (const file of files) {
-						const bytes = await readAllArtifactBytes(artifacts, mountPath, file.path, file.size)
-						materialized.push({ relativePath: file.path, content: bytes })
+						materialized.push({
+							relativePath: file.path,
+							content: storedArtifact(artifacts, mountPath, file),
+						})
 					}
 					artifactEntries.push({ name, files: materialized })
 				}
@@ -371,15 +408,60 @@ const parentDirectoryOf = (path: string): string => {
 	return slash <= 0 ? "/" : path.slice(0, slash)
 }
 
+const readPart = (path: string, content: StoredContent, offset: number, length: number) =>
+	content.read(offset, length).pipe(
+		Effect.filterOrFail(
+			(bytes): bytes is Uint8Array => bytes !== null && bytes.byteLength === length,
+			() => new SandboxError({ message: `Mounted file ${path} is no longer available.` }),
+		),
+	)
+
+const writeStored = (
+	sandbox: Sandbox,
+	path: string,
+	content: StoredContent,
+): Effect.Effect<void, SandboxError> => {
+	if (content.size <= MOUNT_PART_BYTES) {
+		return Effect.flatMap(readPart(path, content, 0, content.size), (bytes) =>
+			sandbox.writeFile(path, bytes),
+		)
+	}
+	const staging = `${MOUNT_STAGING}${crypto.randomUUID()}`
+	return Effect.gen(function* () {
+		yield* sandbox.exec(["mkdir", "-p", "--", staging])
+		const parts = Math.ceil(content.size / MOUNT_PART_BYTES)
+		for (let part = 0; part < parts; part += 1) {
+			const offset = part * MOUNT_PART_BYTES
+			const bytes = yield* readPart(
+				path,
+				content,
+				offset,
+				Math.min(MOUNT_PART_BYTES, content.size - offset),
+			)
+			yield* sandbox.writeFile(`${staging}/${String(part).padStart(8, "0")}`, bytes)
+		}
+		const joined = yield* sandbox.exec(["sh", "-c", JOIN_PARTS, "sh", staging, path])
+		if (joined.exitCode !== 0) {
+			return yield* new SandboxError({
+				message: `Could not write mounted file ${path}: ${joined.stderr.trim()}`,
+			})
+		}
+	}).pipe(Effect.ensuring(Effect.ignore(sandbox.exec(["rm", "-rf", "--", staging]))))
+}
+
 const ensureFileWritten = (
 	sandbox: Sandbox,
 	path: string,
-	content: string | Uint8Array,
+	content: MountContent,
 	mode: string,
 ): Effect.Effect<void, SandboxError> =>
 	Effect.gen(function* () {
 		yield* sandbox.exec(["mkdir", "-p", "--", parentDirectoryOf(path)])
-		yield* sandbox.writeFile(path, content)
+		if (typeof content !== "string" && "_tag" in content) {
+			yield* writeStored(sandbox, path, content)
+		} else {
+			yield* sandbox.writeFile(path, content)
+		}
 		yield* sandbox.exec(["chmod", mode, "--", path])
 	})
 

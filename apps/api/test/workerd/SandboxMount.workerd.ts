@@ -6,6 +6,7 @@ import { join, resolve } from "node:path"
 import { promisify } from "node:util"
 import { gzipSync } from "node:zlib"
 import { MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory"
+import { ARTIFACT_MOUNT_ROOT } from "@checkfu/domain/Session"
 import { MEMORY_MOUNT_ROOT } from "@checkfu/sdk/Schemas"
 import { createTarPacker } from "modern-tar"
 import * as Effect from "effect/Effect"
@@ -15,6 +16,7 @@ import type { Sandbox } from "../../src/Sandbox/Sandboxes.ts"
 import { runMachineCommand } from "../../src/Workspace/MachineCommand.ts"
 import { SETUP_DRIVER, runSetup } from "../../src/Workspace/MachineSetup.ts"
 import {
+	MOUNT_PART_BYTES,
 	materializeSandboxMounts,
 	syncMemoryMountsBack,
 } from "../../src/Workspace/MountMaterializer.ts"
@@ -1294,6 +1296,36 @@ assert before.st_ctime_ns != after.st_ctime_ns
 		const written = await sh("wc -l < /workspace/commands/busy.log")
 		await pause(500)
 		expect(await sh("wc -l < /workspace/commands/busy.log")).toBe(written)
+	}, 120_000)
+
+	it("mounts a stored artifact file larger than one part byte for byte, read-only and leaving no staging", async () => {
+		const size = MOUNT_PART_BYTES * 2 + 777
+		const bytes = Uint8Array.from({ length: size }, (_, index) => (index * 31 + 7) % 251)
+		await Effect.runPromise(
+			materializeSandboxMounts(sandbox, {
+				artifacts: [
+					{
+						name: "large",
+						files: [
+							{
+								relativePath: "nested/data.bin",
+								content: {
+									_tag: "Stored",
+									size,
+									read: (offset, length) => Effect.succeed(bytes.slice(offset, offset + length)),
+								},
+							},
+						],
+					},
+				],
+			}),
+		)
+		const path = `${ARTIFACT_MOUNT_ROOT}/large/nested/data.bin`
+		expect((await sh(`sha256sum ${path} | cut -d' ' -f1`)).trim()).toBe(
+			createHash("sha256").update(bytes).digest("hex"),
+		)
+		expect((await sh(`stat -c '%a %U:%G %s' ${path}`)).trim()).toBe(`444 root:root ${size}`)
+		expect((await sh("ls -d /tmp/checkfu-mount-* 2>/dev/null | wc -l")).trim()).toBe("0")
 	}, 120_000)
 
 	it("syncs writable memory mounts as unprivileged agent without following symlinks, FIFOs, or TOCTOU swaps", async () => {
