@@ -1007,6 +1007,51 @@ describe("OpenAPI toolsets on agents", () => {
 		)
 	})
 
+	it("refuses a tool with only the reasons of its own type", async () => {
+		await world((call) =>
+			Effect.gen(function* () {
+				const refusal = (tool: unknown) =>
+					Effect.map(
+						call("POST", "/v1/agents", { name: "Tools", model: "gpt-4o-mini", tools: [tool] }),
+						(response): readonly [number, string] => [
+							response.status,
+							String(response.body.error.message),
+						],
+					)
+				expect(
+					yield* refusal({
+						type: "custom",
+						name: "bash",
+						description: "d",
+						input_schema: { type: "object" },
+					}),
+				).toEqual([
+					400,
+					'The custom tool name "bash" is taken by a built-in tool.\n  at ["tools"][0]["name"]',
+				])
+				expect(
+					yield* refusal({
+						type: "custom",
+						name: "ok_tool",
+						description: "d",
+						input_schema: { type: "string" },
+					}),
+				).toEqual([
+					400,
+					'An input_schema must have type "object".\n  at ["tools"][0]["input_schema"]',
+				])
+				expect(yield* refusal({ type: "agent_toolset", bogus: 1 })).toEqual([
+					400,
+					'Expected no excess property\n  at ["tools"][0]["bogus"]',
+				])
+				expect(yield* refusal({ type: "nope" })).toEqual([
+					400,
+					'Expected one of mcp_toolset, custom, openapi_toolset, agent_toolset, browser_toolset\n  at ["tools"][0]["type"]',
+				])
+			}),
+		)
+	})
+
 	it("reads the document once, pins its operations to the version, and takes them back unchanged", async () => {
 		await world((call) =>
 			Effect.gen(function* () {
