@@ -1,3 +1,4 @@
+import { InboundChannels } from "../Incoming/InboundChannels.ts"
 import {
 	allowLoopbackMcp,
 	mcpAddressAllowed,
@@ -512,6 +513,23 @@ export const CredentialCreator = Effect.gen(function* () {
 	return { create, createFromCatalog, signIn, replaceSecret }
 })
 
+/** Refuses ending a credential, or a vault, that an inbound channel still replies with. */
+const refuseWhileChannelReplies = (
+	workspaceId: WorkspaceId,
+	reference: { readonly vault_id: string; readonly credential_id?: string },
+) =>
+	Effect.gen(function* () {
+		const channels = yield* InboundChannels
+		const channel = channels === null ? null : yield* channels.replyingWith(workspaceId, reference)
+		if (channel !== null) {
+			return yield* reject(
+				409,
+				`Inbound channel ${channel} replies with ${reference.credential_id === undefined ? `a credential of vault ${reference.vault_id}` : `credential ${reference.credential_id}`}: give the channel another credential or revoke it first.`,
+				{ resource_id: channel },
+			)
+		}
+	})
+
 export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) =>
 	Effect.gen(function* () {
 		const tenants = yield* TenantClient
@@ -815,6 +833,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.vault_id
+					yield* refuseWhileChannelReplies(workspaceId, { vault_id: id })
 					const result = yield* tenants
 						.forTenant(workspaceId)
 						.deleteVault({ id, workspace_id: workspaceId })
@@ -847,6 +866,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.vault_id
 					yield* requireVault(id)
+					yield* refuseWhileChannelReplies(workspaceId, { vault_id: id })
 					const expected = yield* expectedConfiguration(id, query.configuration_sha256)
 					const result = yield* tenants.forTenant(workspaceId).archiveVault({
 						id,
@@ -1090,6 +1110,10 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 						})
 					}
 					const id = params.credential_id
+					yield* refuseWhileChannelReplies(workspaceId, {
+						vault_id: params.vault_id,
+						credential_id: id,
+					})
 					const result = yield* tenants
 						.forTenant(workspaceId)
 						.deleteCredential({ vault_id: params.vault_id, credential_id: id })
@@ -1114,6 +1138,10 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 					const workspaceId = yield* CurrentWorkspace
 					yield* requireVault(params.vault_id)
 					const id = params.credential_id
+					yield* refuseWhileChannelReplies(workspaceId, {
+						vault_id: params.vault_id,
+						credential_id: id,
+					})
 					const result = yield* tenants
 						.forTenant(workspaceId)
 						.archiveCredential({ vault_id: params.vault_id, credential_id: id })

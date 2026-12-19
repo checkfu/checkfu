@@ -245,6 +245,8 @@ Vault secrets, OAuth grants, model provider keys, repository tokens, and caller 
 
 Archiving or deleting a Vault or Credential immediately blocks new requests and erases secrets in the background (`custody: "erasing"` → `"erased"`).
 
+A Credential an [inbound channel](/guides/incoming-integrations) replies with, or a Vault holding one, cannot be archived or deleted: the request is refused with 409 naming the channel. Give the channel another credential or revoke it first.
+
 ```ts
 await client.vaults.delete(vault.id)
 ```

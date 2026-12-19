@@ -229,6 +229,11 @@ interface Service {
 		limit: number,
 	) => Effect.Effect<ChannelPage>
 	readonly revoke: (id: string, workspace: WorkspaceId) => Effect.Effect<boolean>
+	/** The first channel of the workspace that replies with the credential, or with any of the vault when it names none. */
+	readonly replyingWith: (
+		workspace: WorkspaceId,
+		reference: { readonly vault_id: string; readonly credential_id?: string },
+	) => Effect.Effect<string | null>
 	readonly challenge: (id: string, query: string) => Effect.Effect<ChannelReply>
 	readonly customVerificationHeaders: (id: string) => Effect.Effect<ReadonlyArray<string>>
 	readonly receive: (
@@ -588,6 +593,7 @@ const ENROLLED = "enrolled:"
 const enrolledKey = (id: string) => `${ENROLLED}${id}`
 const directoryOf = (workspace: WorkspaceId) => `directory:${workspace}`
 const LIST_READS = 6
+const LIST_PAGE = 100
 const identityKey = (id: string) => `${IDENTITY}${id}`
 const SENDER_SCAN = 256
 const SENDER_VAULTS = "sender-vaults"
@@ -4413,6 +4419,14 @@ const channelObject = Effect.gen(function* () {
 					),
 				events: (workspace: WorkspaceId, before: string | undefined, limit: number) =>
 					reportDefects(Effect.orDie(events(workspace, before, limit))),
+				replyCredential: (workspace: WorkspaceId) =>
+					reportDefects(
+						Effect.orDie(
+							Effect.map(binding, (owned) =>
+								owned === undefined || owned.workspaceId !== workspace ? null : owned.credential,
+							),
+						),
+					),
 				openTest: (workspace: WorkspaceId) =>
 					reportDefects(
 						Effect.orDie(
@@ -4573,6 +4587,43 @@ export const InboundChannelsLive = Layer.effect(
 				return {
 					data: data.filter((channel) => channel !== null),
 					next: ids.length > limit ? (page.at(-1) ?? null) : null,
+				}
+			}),
+			replyingWith: Effect.fnUntraced(function* (workspace, reference) {
+				let after: string | undefined
+				while (true) {
+					const ids = yield* callPlacedObject<ReadonlyArray<string>>(
+						objects,
+						directoryOf(workspace),
+						"enrolled",
+						after,
+						LIST_PAGE,
+					)
+					const credentials = yield* Effect.forEach(
+						ids,
+						(id) =>
+							callPlacedObject<ChannelInput["credential"] | null>(
+								objects,
+								id,
+								"replyCredential",
+								workspace,
+							),
+						{ concurrency: LIST_READS },
+					)
+					const index = credentials.findIndex(
+						(credential) =>
+							credential !== null &&
+							credential.vault_id === reference.vault_id &&
+							(reference.credential_id === undefined ||
+								credential.credential_id === reference.credential_id),
+					)
+					if (index !== -1) {
+						return ids[index] ?? null
+					}
+					if (ids.length < LIST_PAGE) {
+						return null
+					}
+					after = ids.at(-1)
 				}
 			}),
 			receiveResource: (id, url, bytes) =>
