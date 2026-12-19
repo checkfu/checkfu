@@ -134,4 +134,11 @@ export const SESSION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE TABLE IF NOT EXISTS scheduled_inputs (input_id TEXT PRIMARY KEY, scheduled_for INTEGER NOT NULL, payload_json TEXT NOT NULL, event_json TEXT NOT NULL, created_at INTEGER NOT NULL)",
 		],
 	},
+	{
+		version: 19,
+		name: "session_history_imports",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS history_imports (cursor INTEGER PRIMARY KEY, fingerprint TEXT NOT NULL, next_cursor INTEGER NOT NULL, summary TEXT)",
+		],
+	},
 ]

@@ -1332,6 +1332,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: false,
 	},
 	{
+		name: "sessions_importHistory",
+		title: "Import session history",
+		description:
+			"Bring an existing conversation into a session that has no turn yet. The messages are written as user.message and agent.message events marked imported, at their original times, and the agent's next turn continues from them. A large conversation is imported 1000 messages a call: the first with append false, each next with append true and the cursor the previous call answered. Repeating a call returns its first answer without importing twice; a call that contradicts what was imported, or comes after the session's first turn, is refused with 409.",
+		method: "POST",
+		path: "/v1/sessions/{session_id}/import-history",
+		readOnly: false,
+		idempotent: false,
+		destructive: false,
+	},
+	{
 		name: "sessions_listEvents",
 		title: "List session events",
 		description:

@@ -936,6 +936,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/sessions/{session_id}/events",
 						"/v1/sessions/{session_id}/events/stream",
 						"/v1/sessions/{session_id}/fork",
+						"/v1/sessions/{session_id}/import-history",
 						"/v1/sessions/{session_id}/inputs",
 						"/v1/sessions/{session_id}/inputs/{input_id}",
 						"/v1/sessions/{session_id}/outputs",
@@ -1107,7 +1108,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 		const envelope = ["created_at", "id", "processed_at", "seq", "type"]
 		for (const [type, fields] of Object.entries({
 			"system.message": ["content"],
-			"user.message": ["content"],
+			"user.message": ["content", "imported"],
 			"user.interrupt": [],
 			"user.tool_confirmation": ["tool_use_id", "result", "deny_message"],
 			"user.custom_tool_result": ["custom_tool_use_id", "content", "is_error"],
@@ -1146,7 +1147,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 				"subagent_id",
 			],
 			"agent.custom_tool_use": ["tool_use_id", "name", "input", "mcp_server_name", "subagent_id"],
-			"agent.message": ["content", "truncated"],
+			"agent.message": ["content", "truncated", "imported"],
 			"agent.thinking": [],
 			"span.model_request_start": ["model_request_start_id"],
 			"span.model_request_end": [

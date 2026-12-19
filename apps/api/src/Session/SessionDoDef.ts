@@ -36,6 +36,7 @@ import type {
 	DrainPendingInputsResult,
 	ImportForkEventsOptions,
 	OutboxFlushResult,
+	ImportHistoryResult,
 	PendingInputRow,
 	SubagentSessionRow,
 	SessionPendingInputPayload,
@@ -278,6 +279,10 @@ export type SessionObjectShape = {
 	readonly recordSubagentSession: (sessionId: string, turn: number) => Effect.Effect<void>
 	/** The sessions subagent tools of this session started, oldest first. */
 	readonly listSubagentSessions: () => Effect.Effect<ReadonlyArray<SubagentSessionRow>>
+	/** Writes one call of an imported conversation before the session's first turn. */
+	readonly importHistory: (
+		input: Parameters<SessionStore["importHistory"]>[0],
+	) => Effect.Effect<ImportHistoryResult>
 	readonly drainPendingInputs: (input: {
 		readonly runId: string
 	}) => Effect.Effect<DrainPendingInputsResult>

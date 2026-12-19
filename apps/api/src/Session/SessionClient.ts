@@ -70,6 +70,7 @@ const makeSessionClientLayer = <E, R>(
 					recordSubagentSession: (sessionId, turn) =>
 						call("recordSubagentSession", (s) => s.recordSubagentSession(sessionId, turn)),
 					listSubagentSessions: () => call("listSubagentSessions", (s) => s.listSubagentSessions()),
+					importHistory: (input) => call("importHistory", (s) => s.importHistory(input)),
 					drainPendingInputs: (input) =>
 						call("drainPendingInputs", (s) => s.drainPendingInputs(input)),
 					heartbeatRun: (runId) => call("heartbeatRun", (s) => s.heartbeatRun(runId)),
@@ -222,6 +223,7 @@ export const makeSessionClientFromStores = (
 			recordSubagentSession: (sessionId, turn) =>
 				Effect.sync(() => s().recordSubagentSession(sessionId, turn)),
 			listSubagentSessions: () => Effect.sync(() => s().listSubagentSessions()),
+			importHistory: (input) => Effect.sync(() => s().importHistory(input)),
 			drainPendingInputs: (input) => Effect.sync(() => s().drainPendingInputs(input)),
 			heartbeatRun: (runId) => Effect.sync(() => s().heartbeatRun(runId)),
 			appendEvent: (input) => Effect.promise(() => s().appendEvent(input)),

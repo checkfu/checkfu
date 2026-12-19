@@ -162,6 +162,7 @@ describe("MCP tool projection", () => {
 			"sessions_createSession",
 			"sessions_createToken",
 			"sessions_forkSession",
+			"sessions_importHistory",
 			"vaults_createConnectSession",
 			"vaults_createVault",
 			"webhooks_createWebhook",

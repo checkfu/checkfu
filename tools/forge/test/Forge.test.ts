@@ -805,6 +805,12 @@ describe("Cloudflare Forge pipeline", () => {
 				httpMethod: "POST",
 				path: "/v1/sessions/{session_id}/fork",
 			},
+			{
+				group: "sessions",
+				name: "import-history",
+				httpMethod: "POST",
+				path: "/v1/sessions/{session_id}/import-history",
+			},
 			{ group: "sessions", name: "list", httpMethod: "GET", path: "/v1/sessions" },
 			{
 				group: "sessions",

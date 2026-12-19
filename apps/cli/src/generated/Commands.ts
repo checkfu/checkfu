@@ -9283,6 +9283,93 @@ const sessionsForkCommand = CommandMake(
 	),
 )
 
+const sessionsImportHistoryCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions import-history",
+	apiGroup: "sessions",
+	apiEndpoint: "importHistory",
+	hasBody: true,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "messages",
+			flagName: "messages",
+			wireName: "messages",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "append",
+			flagName: "append",
+			wireName: "append",
+			location: "body",
+			kind: "boolean",
+			required: false,
+		},
+		{
+			propName: "summary",
+			flagName: "summary",
+			wireName: "summary",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "cursor",
+			flagName: "cursor",
+			wireName: "cursor",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const sessionsImportHistoryCommand = CommandMake(
+	"import-history",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+		messages: FlagString("messages").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"The conversation, oldest first, up to 1000 messages a call. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		append: FlagBoolean("append").pipe(
+			FlagWithDescription(
+				"false starts the import: the messages become the start of a session that has no turn yet. true adds them after the previous call's, and needs that call's cursor.",
+			),
+			FlagOptional,
+		),
+		summary: FlagString("summary").pipe(
+			FlagWithDescription(
+				"With append false: what the conversation was about, given to the agent before the newest imported messages it keeps in context.",
+			),
+			FlagOptional,
+		),
+		cursor: FlagString("cursor").pipe(
+			FlagWithDescription("With append true: the cursor the previous call answered."),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsImportHistoryCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Bring an existing conversation into a session that has no turn yet. The messages are written as user.message and agent.message events marked imported, at their original times, and the agent's next turn continues from them. A large conversation is imported 1000 messages a call: the first with append false, each next with append true and the cursor the previous call answered. Repeating a call returns its first answer without importing twice; a call that contradicts what was imported, or comes after the session's first turn, is refused with 409. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const sessionsListCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "sessions list",
 	apiGroup: "sessions",
@@ -13712,6 +13799,7 @@ export const buildGeneratedResourceCommands = <
 				sessionsCreateTokenCommand,
 				sessionsDeleteCommand,
 				sessionsForkCommand,
+				sessionsImportHistoryCommand,
 				sessionsListCommand,
 				sessionsResetContextCommand,
 				sessionsRetrieveCommand,

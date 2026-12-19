@@ -1,8 +1,10 @@
 import * as Schema from "effect/Schema"
-import { MessageText, PositiveInt } from "./SessionFields.ts"
+import { NonNegativeInt } from "./ProtocolSchemas.ts"
+import { MessageText } from "./SessionFields.ts"
 
 export const PublishedTurn = Schema.Struct({
-	turn: PositiveInt,
+	/** 0 for an exchange imported from a conversation held before the session's first turn. */
+	turn: NonNegativeInt,
 	user: MessageText,
 	assistant: MessageText,
 })

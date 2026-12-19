@@ -627,6 +627,11 @@ await fails(
 	7,
 	/503/,
 )
+// A session that has had a turn takes no imported history.
+await fails(["sessions", "import-history", "--session-id", forkedSession.id], 5, /409/, {
+	messages: [{ role: "user", content: [{ type: "text", text: "Said elsewhere." }] }],
+	append: false,
+})
 assert.equal(
 	(
 		await run([
