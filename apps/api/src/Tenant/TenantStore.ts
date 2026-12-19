@@ -273,6 +273,15 @@ export interface TenantRunningClaimInput {
 	readonly seq: number
 	/** The workspace's running-session limit, or null to read it from this object's workspace row. */
 	readonly limit: number | null
+	/** A refused claim waits in the workspace's admission queue until this time instead of being refused. */
+	readonly queue_until?: number
+}
+
+/** Where a session waits in its workspace's admission queue, 1 for the head. */
+export interface TenantAdmissionPlace {
+	readonly position: number
+	readonly queued_at: number
+	readonly expires_at: number
 }
 
 /** Combined turn-start metadata returned by `TenantDO.readTurnContext`. */
@@ -289,6 +298,8 @@ export interface TenantTurnContextResult {
 	readonly running_at_limit: boolean
 	/** The workspace's archive setting when this read loaded the workspace, else null. */
 	readonly event_archive_after_turns: number | null
+	/** Where the refused claim waits when it asked to queue, else null. */
+	readonly admission?: TenantAdmissionPlace | null
 }
 
 /** Cursor-paginated page of workspace audit hash chain rows. */
@@ -1537,6 +1548,54 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 
 	const runningClaims = new Map<string, PendingRunningClaim>()
 
+	const admissionAhead = (workspaceId: string, sessionId: string): number => {
+		const row = sqlOne(
+			sql,
+			`SELECT COUNT(*) AS n FROM admission_queue WHERE workspace_id = ?
+			AND seq < COALESCE((SELECT seq FROM admission_queue WHERE session_id = ?), 9223372036854775807)`,
+			workspaceId,
+			sessionId,
+		)
+		return row === undefined ? 0 : rowNumber(row, "n")
+	}
+
+	const admissionPlace = (sessionId: string): TenantAdmissionPlace | null => {
+		const row = sqlOne(
+			sql,
+			"SELECT workspace_id, queued_at, expires_at FROM admission_queue WHERE session_id = ?",
+			sessionId,
+		)
+		if (row === undefined) {
+			return null
+		}
+		return {
+			position: admissionAhead(rowString(row, "workspace_id"), sessionId) + 1,
+			queued_at: rowNumber(row, "queued_at"),
+			expires_at: rowNumber(row, "expires_at"),
+		}
+	}
+
+	const joinAdmissionQueue = (
+		workspaceId: string,
+		sessionId: string,
+		nowMs: number,
+		expiresAt: number,
+	): TenantAdmissionPlace => {
+		sql.exec(
+			"INSERT OR IGNORE INTO admission_queue (workspace_id, session_id, queued_at, expires_at) VALUES (?, ?, ?, ?)",
+			workspaceId,
+			sessionId,
+			nowMs,
+			expiresAt,
+		)
+		return admissionPlace(sessionId) ?? { position: 1, queued_at: nowMs, expires_at: expiresAt }
+	}
+
+	/** Leaves the admission queue; true when the session was waiting in it. */
+	const leaveAdmissionQueue = (sessionId: string): boolean =>
+		sqlOne(sql, "DELETE FROM admission_queue WHERE session_id = ? RETURNING seq", sessionId) !==
+		undefined
+
 	const claimRunning = (
 		workspaceId: string,
 		claim: TenantRunningClaimInput,
@@ -1577,9 +1636,12 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		if (own === undefined || own.running) {
 			return { ok: true, seq: null, at_limit: running >= limit }
 		}
-		if (running >= limit) {
+		// Slots that free up go to the sessions waiting in line first, in the order they joined it.
+		const ahead = admissionAhead(workspaceId, claim.session_id)
+		if (running + ahead >= limit) {
 			return { ok: false, seq: null, at_limit: true }
 		}
+		sql.exec("DELETE FROM admission_queue WHERE session_id = ?", claim.session_id)
 		runningClaims.set(claim.session_id, {
 			session_id: claim.session_id,
 			workspace_id: workspaceId,
@@ -1627,6 +1689,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 				input.now_ms ?? now(),
 			)
 			if (!claimed.ok) {
+				const queueUntil = input.claim_running.queue_until
 				return {
 					workspace_paused: false,
 					agent_version: null,
@@ -1636,6 +1699,15 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 					running_claim_seq: null,
 					running_at_limit: true,
 					event_archive_after_turns: null,
+					admission:
+						queueUntil === undefined
+							? null
+							: joinAdmissionQueue(
+									input.workspace_id,
+									input.claim_running.session_id,
+									input.now_ms ?? now(),
+									queueUntil,
+								),
 				}
 			}
 			runningClaimSeq = claimed.seq
@@ -1670,6 +1742,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		...resources,
 		readTurnContext,
 		releaseRunningClaim,
+		leaveAdmissionQueue,
 		migrationReport,
 		createApiKey,
 		verifyApiKeyHash,

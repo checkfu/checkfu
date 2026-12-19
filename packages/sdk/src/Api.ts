@@ -1494,6 +1494,14 @@ export const WhileRunning = Schema.Literals(["queue", "steer"]).annotate({
 /** Decoded choice for a message sent while a turn is running. */
 export type WhileRunning = typeof WhileRunning.Type
 
+/** Schema for what a message does when the workspace already runs as many sessions as it may. */
+export const Admission = Schema.Literals(["reject", "queue"]).annotate({
+	description:
+		"What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. reject (default) answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout.",
+})
+/** Decoded choice for a message that meets the workspace's running-session limit. */
+export type Admission = typeof Admission.Type
+
 /** Request body schema for submitting a prompt run to a session. */
 export const CreateSessionRunBody = Schema.Struct({
 	prompt: Schema.String.check(
@@ -1517,6 +1525,7 @@ export const CreateSessionRunBody = Schema.Struct({
 		}),
 	),
 	while_running: Schema.optionalKey(WhileRunning),
+	admission: Schema.optionalKey(Admission),
 	output_schema: Schema.optionalKey(
 		Schema.JsonObject.annotate({
 			description:
@@ -2081,6 +2090,7 @@ export const SendSessionEventsBody = Schema.Struct({
 				type: Schema.Literal("user.message"),
 				content: MessageInput,
 				while_running: Schema.optionalKey(WhileRunning),
+				admission: Schema.optionalKey(Admission),
 			}),
 			Schema.Struct({
 				id: Schema.optionalKey(ClientEventId),

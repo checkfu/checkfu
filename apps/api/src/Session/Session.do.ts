@@ -114,6 +114,8 @@ export const DELETION_CLEANUP_JOB_KIND = "session_deletion_cleanup"
 export const ARCHIVE_TEARDOWN_JOB_ID = "session:archive-teardown"
 /** Stable `alarm_jobs.kind` for stopping an archived session's turn and discarding its workspace. */
 export const ARCHIVE_TEARDOWN_JOB_KIND = "session_archive_teardown"
+const ADMISSION_JOB_ID = "session:admission-wait"
+const ADMISSION_JOB_KIND = "session_admission_wait"
 const ACTION_EXPIRY_JOB_ID = "session:action-expiry"
 const ACTION_EXPIRY_JOB_KIND = "session_action_expiry"
 const TOOL_URL_JOB_KIND = "session_tool_url"
@@ -202,6 +204,11 @@ const decodeArchiveTeardownPayload = Schema.decodeUnknownSync(
 // A fork is undone until its events are in; a session past that point is published.
 const CreationPayload = Schema.Struct({ mode: Schema.Literals(["fork", "publish"]) })
 const decodeCreationPayload = Schema.decodeUnknownSync(Schema.fromJsonString(CreationPayload))
+// A session waiting for a running slot asks the workspace again this often until its wait ends.
+const ADMISSION_POLL_MS = 2000
+const decodeAdmissionJob = Schema.decodeUnknownOption(
+	Schema.fromJsonString(Schema.Struct({ expires_at: Schema.Finite })),
+)
 const decodeToolUrlJob = Schema.decodeUnknownOption(
 	Schema.fromJsonString(Schema.Struct({ id: Schema.String, tool_use_id: Schema.String })),
 )
@@ -232,6 +239,8 @@ export interface SessionObjectControllerOptions {
 	readonly harness?: Harness["Service"]
 	readonly outputsSaver?: OutputsSaver["Service"]
 	readonly recoveryDriver?: SessionRecoveryDriverService
+	/** Runs a waiting session's admission where turns run, when that is not this object's own runner. */
+	readonly admissionRunner?: Pick<SessionRunnerService, "admitQueued" | "expireAdmission">
 	readonly teardown?: SessionTeardownService
 	readonly eventBus?: SessionEventBusService
 	readonly eventBusOptions?: SessionEventBusOptions
@@ -688,6 +697,54 @@ export const makeSessionObjectController = (
 		})
 	}
 
+	// The session waits in its workspace's admission queue exactly while this job is armed.
+	const awaitingAdmission = () =>
+		alarms()
+			.list()
+			.some((job) => job.jobId === ADMISSION_JOB_ID)
+
+	const scheduleAdmissionPoll = async (expiresAt: number, nowMs: number) => {
+		await alarms().schedule({
+			jobId: ADMISSION_JOB_ID,
+			kind: ADMISSION_JOB_KIND,
+			dueAt: Math.min(expiresAt, nowMs + ADMISSION_POLL_MS),
+			payload: { expires_at: expiresAt },
+			policy: "retry",
+		})
+	}
+
+	const pollAdmission = async (payloadJson: string, nowMs: number) => {
+		const currentStore = store()
+		const meta = currentStore.getSnapshot()?.meta
+		const payload = Option.getOrUndefined(decodeAdmissionJob(payloadJson))
+		if (
+			meta === undefined ||
+			payload === undefined ||
+			currentStore.getDeletionMarker() !== null ||
+			options.tenants === undefined
+		) {
+			return
+		}
+		localSessionId = meta.sessionId
+		const sessionId = SessionId.make(meta.sessionId)
+		const workspaceId = WorkspaceId.make(meta.tenantId)
+		const viaRunner = <A>(
+			fn: (
+				runner: Pick<SessionRunnerService, "admitQueued" | "expireAdmission">,
+			) => Effect.Effect<A>,
+		) => (options.admissionRunner === undefined ? withInDoRunner(fn) : fn(options.admissionRunner))
+		if (nowMs >= payload.expires_at) {
+			await runEffect(viaRunner((runner) => runner.expireAdmission(sessionId, workspaceId)))
+			return
+		}
+		const admitted = await runEffect(
+			viaRunner((runner) => runner.admitQueued(sessionId, workspaceId)),
+		)
+		if (!admitted) {
+			await scheduleAdmissionPoll(payload.expires_at, nowMs)
+		}
+	}
+
 	const expireUnansweredActions = async (nowMs: number) => {
 		const currentStore = store()
 		const meta = currentStore.getSnapshot()?.meta
@@ -828,7 +885,8 @@ export const makeSessionObjectController = (
 		if (
 			state.status === "idle" &&
 			isAutoDrainableStopReason(state.lastStopReason) &&
-			currentStore.countPendingInputs() > 0
+			currentStore.countPendingInputs() > 0 &&
+			!awaitingAdmission()
 		) {
 			await scheduleRecoveryAlarm(nowMs + Math.min(recoveryTickMs, PENDING_DRAIN_RECOVERY_DELAY_MS))
 			return
@@ -1264,7 +1322,8 @@ export const makeSessionObjectController = (
 				return
 			}
 			const pendingCount = currentStore.countPendingInputs()
-			if (pendingCount === 0) {
+			// Messages waiting for a running slot start when the workspace admits them.
+			if (pendingCount === 0 || awaitingAdmission()) {
 				return
 			}
 			await invokeRecoveryDriver(meta.sessionId, meta.tenantId)
@@ -1356,6 +1415,9 @@ export const makeSessionObjectController = (
 			},
 			[ACTION_EXPIRY_JOB_KIND]: async () => {
 				await expireUnansweredActions(nowMs)
+			},
+			[ADMISSION_JOB_KIND]: async (job) => {
+				await pollAdmission(job.payloadJson, nowMs)
 			},
 			[TOOL_URL_JOB_KIND]: async (job) => {
 				const payload = Option.getOrUndefined(decodeToolUrlJob(job.payloadJson))
@@ -1544,6 +1606,22 @@ export const makeSessionObjectController = (
 				return result
 			}),
 		listPendingInputs: () => Effect.sync(() => store().listPendingInputs()),
+		clearPendingInputs: () =>
+			Effect.sync(() => {
+				const currentStore = store()
+				const dropped = currentStore.listPendingInputs().map((row) => row.inputId)
+				currentStore.clearPendingInputs()
+				return dropped
+			}),
+		awaitAdmission: (expiresAt) =>
+			Effect.gen(function* () {
+				const nowMs = yield* readNow(Clock.currentTimeMillis)
+				yield* Effect.promise(async () => {
+					await (expiresAt === null
+						? alarms().cancel(ADMISSION_JOB_ID)
+						: scheduleAdmissionPoll(expiresAt, nowMs))
+				})
+			}),
 		cancelPendingInput: (inputId) => Effect.promise(() => store().cancelPendingInput(inputId)),
 		countPendingInputs: () => Effect.sync(() => store().countPendingInputs()),
 		recordSubagentSession: (sessionId, turn) =>
@@ -2112,6 +2190,8 @@ export const SessionDOLive = SessionDO.make(
 					runnerArchiveSession: controller.runnerArchiveSession,
 					runnerDeleteSession: controller.runnerDeleteSession,
 					runnerWaitForTurnSettlement: controller.runnerWaitForTurnSettlement,
+					awaitAdmission: controller.awaitAdmission,
+					clearPendingInputs: controller.clearPendingInputs,
 					runnerBeginModelUsage: controller.runnerBeginModelUsage,
 					runnerSettleModelUsage: controller.runnerSettleModelUsage,
 					beginModelUsage: controller.beginModelUsage,

@@ -45,6 +45,7 @@ const LIVE_TENANT_TABLE_OWNERS = {
 	agents_v2: "agent",
 	agent_versions_v2: "agent_version",
 	agent_directory: "agent_directory",
+	admission_queue: "admission_queue",
 	environments_v2: "environment",
 	environment_directory: "environment_directory",
 	artifacts_v2: "artifact",

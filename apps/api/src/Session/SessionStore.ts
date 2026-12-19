@@ -206,6 +206,8 @@ export interface SubmitUserInputRequest {
 	readonly eventPayload?: unknown
 	/** The running turn the harness already admitted this input into; recorded in that turn when it still runs. */
 	readonly steeredTurn?: number
+	/** An idle session waits for a running slot, so the input queues instead of starting a turn. */
+	readonly awaitingAdmission?: boolean
 }
 
 /** Atomic outcome returned by `SessionStore.submitUserInput` and `SessionDO.submitUserInput`. */
@@ -2239,7 +2241,7 @@ export const makeSessionStore = (
 					}
 				}
 
-				if (before.status === "idle") {
+				if (before.status === "idle" && input.awaitingAdmission !== true) {
 					const priorRows = sqlAll(
 						sql,
 						"SELECT seq, input_id, payload_json, created_at FROM pending_inputs ORDER BY seq ASC",

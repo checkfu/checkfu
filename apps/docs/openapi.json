@@ -79991,6 +79991,11 @@
 										"enum": ["queue", "steer"],
 										"description": "What the message does when a turn is running. queue (default) holds it for the next turn. steer shows it to the running turn before its next model call. A message with images, or one the running turn can no longer read, queues."
 									},
+									"admission": {
+										"type": "string",
+										"enum": ["reject", "queue"],
+										"description": "What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. reject (default) answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout."
+									},
 									"output_schema": {
 										"type": "object",
 										"description": "A JSON Schema the agent's final reply must match. The agent is told to end with only a JSON value of this shape, the reply is checked, and the parsed value is returned as the run's output."
@@ -91668,6 +91673,11 @@
 															"type": "string",
 															"enum": ["queue", "steer"],
 															"description": "What the message does when a turn is running. queue (default) holds it for the next turn. steer shows it to the running turn before its next model call. A message with images, or one the running turn can no longer read, queues."
+														},
+														"admission": {
+															"type": "string",
+															"enum": ["reject", "queue"],
+															"description": "What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. reject (default) answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout."
 														}
 													},
 													"required": ["type", "content"],

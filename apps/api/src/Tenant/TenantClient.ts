@@ -310,6 +310,8 @@ const makeTenantClientLayer = <E, R>(
 					readTurnContext: (input) => call("readTurnContext", (s) => s.readTurnContext(input)),
 					releaseRunningClaim: (input) =>
 						call("releaseRunningClaim", (s) => s.releaseRunningClaim(input)),
+					leaveAdmissionQueue: (sessionId) =>
+						call("leaveAdmissionQueue", (s) => s.leaveAdmissionQueue(sessionId)),
 					registerWebhookDirectory: (webhookId, wsId) =>
 						call("registerWebhookDirectory", (s) => s.registerWebhookDirectory(webhookId, wsId)),
 					lookupWebhookWorkspace: (webhookId) =>
@@ -673,6 +675,7 @@ export const makeTenantClientFromStores = (
 					}),
 				),
 			releaseRunningClaim: (input) => Effect.sync(() => s().releaseRunningClaim(input)),
+			leaveAdmissionQueue: (sessionId) => Effect.sync(() => s().leaveAdmissionQueue(sessionId)),
 			registerWebhookDirectory: (webhookId, wsId) =>
 				Effect.sync(() => s().registerWebhookDirectory(webhookId, wsId)),
 			lookupWebhookWorkspace: (webhookId) =>

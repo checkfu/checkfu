@@ -6,7 +6,8 @@ import {
 	overrideAutomationSessionInputs,
 } from "@checkfu/domain/Automation"
 import { ARCHIVED, LISTED, listingSearchKey } from "@checkfu/domain/Listing"
-import { MAX_PENDING_USER_MESSAGES } from "@checkfu/sdk/Limits"
+import { ADMISSION_WAIT_MS, MAX_PENDING_USER_MESSAGES } from "@checkfu/sdk/Limits"
+import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import {
 	HARNESS_UNAVAILABLE,
 	HARNESS_UNAVAILABLE_MESSAGE,
@@ -67,6 +68,7 @@ import { RepoClient } from "../Repo/RepoClient.ts"
 import type { RepoClientService } from "../Repo/RepoClient.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type {
+	TenantAdmissionPlace,
 	TenantAgentVersionRecord,
 	TenantEnvironmentRecord,
 	TenantListingUpsertRow,
@@ -241,6 +243,8 @@ export interface SessionRunnerService {
 		readonly event_id?: string
 		/** What the message does when a turn is running; it queues unless told to steer. */
 		readonly while_running?: "queue" | "steer"
+		/** What the message does at the workspace's running-session limit; it is refused unless told to queue. */
+		readonly admission?: "reject" | "queue"
 		/** The JSON Schema the reply of the turn that reads the message must match; such a message is never steered. */
 		readonly output?: TurnOutputContract
 		readonly verify?: RunVerifyStep
@@ -329,6 +333,10 @@ export interface SessionRunnerService {
 		sessionId: SessionId,
 		workspaceId: WorkspaceId,
 	) => Effect.Effect<void>
+	/** Starts the turn of a session waiting for a running slot once the workspace has one for it; true when it no longer waits. */
+	readonly admitQueued: (sessionId: SessionId, workspaceId: WorkspaceId) => Effect.Effect<boolean>
+	/** Drops the messages of a session whose wait in the admission queue ran out. */
+	readonly expireAdmission: (sessionId: SessionId, workspaceId: WorkspaceId) => Effect.Effect<void>
 	/** Answers every call of the waiting turn whose answer is overdue as unanswered. */
 	readonly expireUnansweredActions: (
 		sessionId: SessionId,
@@ -598,6 +606,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 		).pipe(Effect.ignore)
 	}
 
+	/** The workspace's running-session limit; null lets the workspace's own object read it. */
 	const readTurnStartContext = (
 		workspaceId: string,
 		agentId: string,
@@ -607,9 +616,15 @@ export const makeSessionRunner = Effect.gen(function* () {
 		claimSessionId: string,
 		// A queued follow-up is counted but never refused, so its inputs are not stranded.
 		refusable = true,
+		// A refused claim waits in the workspace's admission queue until then instead.
+		queueUntil?: number,
 	): Effect.Effect<
 		| { readonly paused: true }
-		| { readonly paused: false; readonly limited: number }
+		| {
+				readonly paused: false
+				readonly limited: number
+				readonly admission: TenantAdmissionPlace | null
+		  }
 		| {
 				readonly paused: false
 				readonly limited: null
@@ -644,13 +659,18 @@ export const makeSessionRunner = Effect.gen(function* () {
 					session_id: claimSessionId,
 					seq: nowMs,
 					limit: refusable ? limit : Number.MAX_SAFE_INTEGER,
+					...(queueUntil === undefined ? {} : { queue_until: queueUntil }),
 				},
 			})
 			if (ctx.workspace_paused) {
 				return { paused: true as const }
 			}
 			if (ctx.concurrency_limited !== null) {
-				return { paused: false as const, limited: ctx.concurrency_limited }
+				return {
+					paused: false as const,
+					limited: ctx.concurrency_limited,
+					admission: ctx.admission ?? null,
+				}
 			}
 			// The turn takes the last slot, so its end reaches the workspace's count within one alarm tick.
 			if (ctx.running_at_limit) {
@@ -1998,10 +2018,62 @@ export const makeSessionRunner = Effect.gen(function* () {
 	): Effect.Effect<void> =>
 		Effect.gen(function* () {
 			yield* archiveOldTurns(sessionId)
-			if (!shouldDrainQueue(stopReason)) {
-				// Keep queued messages intact in SQLite so the next user message merges with them.
-				return
+			// Keep queued messages intact in SQLite so the next user message merges with them.
+			if (shouldDrainQueue(stopReason)) {
+				yield* drainPendingIntoTurn(sessionId, workspaceId, false)
 			}
+		})
+
+	const admitQueued: SessionRunnerService["admitQueued"] = (sessionId, workspaceId) =>
+		Effect.gen(function* () {
+			// Every waiting message was taken back, so there is nothing to start.
+			if ((yield* sessions.forSession(sessionId).countPendingInputs()) === 0) {
+				yield* tenants.forTenant(workspaceId).leaveAdmissionQueue(sessionId)
+				return true
+			}
+			return yield* drainPendingIntoTurn(sessionId, workspaceId, true)
+		})
+
+	const expireAdmission: SessionRunnerService["expireAdmission"] = (sessionId, workspaceId) =>
+		withSessionLock(
+			sessionId,
+			Effect.gen(function* () {
+				const stub = sessions.forSession(sessionId)
+				const left = yield* tenants.forTenant(workspaceId).leaveAdmissionQueue(sessionId)
+				const snapshot = yield* getSnapshotOrNull(stub)
+				if (!left || snapshot === null || snapshot.state.status !== "idle") {
+					return
+				}
+				const dropped = yield* stub.clearPendingInputs()
+				const first = dropped[0]
+				if (first === undefined) {
+					return
+				}
+				const turn = snapshot.state.turn
+				yield* appendAndPublish(sessionId, {
+					eventId: submittedSessionEventId(sessionId, `admission-timeout:${first}`),
+					turn,
+					type: "session.error",
+					payload: {
+						type: "session.error",
+						turn,
+						error: {
+							type: ERROR_CODES.admissionTimeout,
+							message: `${dropped.length} message(s) waited ${ADMISSION_WAIT_MS / 60_000} minutes for a running slot and were dropped: ${dropped.join(", ")}.`,
+							retry_status: { type: "terminal" },
+						},
+					},
+				})
+			}),
+		)
+
+	/** Starts a turn from the messages waiting for this session's next one; true when it started. */
+	const drainPendingIntoTurn = (
+		sessionId: SessionId,
+		workspaceId: string,
+		refusable: boolean,
+	): Effect.Effect<boolean> =>
+		Effect.gen(function* () {
 			const started = yield* withSessionLock(
 				sessionId,
 				Effect.gen(function* () {
@@ -2020,7 +2092,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 						snapshot.meta.environmentId,
 						true,
 						sessionId,
-						false,
+						refusable,
 					)
 					if (turnCtx.paused || turnCtx.limited !== null) {
 						return null
@@ -2052,17 +2124,19 @@ export const makeSessionRunner = Effect.gen(function* () {
 					return { nextTurn, batch: drained.inputs, preloadedReads: turnCtx.preloadedReads }
 				}),
 			)
-			if (started !== null) {
-				yield* forkTurnExecution(
-					sessionId,
-					started.nextTurn,
-					1,
-					started.batch,
-					undefined,
-					started.preloadedReads,
-					true,
-				)
+			if (started === null) {
+				return false
 			}
+			yield* forkTurnExecution(
+				sessionId,
+				started.nextTurn,
+				1,
+				started.batch,
+				undefined,
+				started.preloadedReads,
+				true,
+			)
+			return true
 		})
 
 	const openSession = (input: OpenSessionInput): Effect.Effect<SessionViewSnapshot> =>
@@ -2328,6 +2402,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					let preloadedReads: PreloadedTurnReadsValue | undefined
 					let preloadedWebhooks: PreloadedWebhookFirstPageValue | undefined
 					let runningClaimSeq: number | null = null
+					let admission: TenantAdmissionPlace | null = null
 					if (willStartTurn) {
 						const turnCtx = yield* readTurnStartContext(
 							input.workspace_id,
@@ -2336,19 +2411,25 @@ export const makeSessionRunner = Effect.gen(function* () {
 							snapshot.meta.environmentId,
 							true,
 							input.session_id,
+							true,
+							input.admission === "queue" ? nowMs + ADMISSION_WAIT_MS : undefined,
 						)
 						if (turnCtx.paused) {
 							return { result: { status: "workspace_paused" as const }, fork: null }
 						}
 						if (turnCtx.limited !== null) {
-							return {
-								result: { status: "concurrency_limited" as const, limit: turnCtx.limited },
-								fork: null,
+							if (turnCtx.admission === null) {
+								return {
+									result: { status: "concurrency_limited" as const, limit: turnCtx.limited },
+									fork: null,
+								}
 							}
+							admission = turnCtx.admission
+						} else {
+							preloadedReads = turnCtx.preloadedReads
+							preloadedWebhooks = turnCtx.preloadedWebhooks
+							runningClaimSeq = turnCtx.runningClaimSeq
 						}
-						preloadedReads = turnCtx.preloadedReads
-						preloadedWebhooks = turnCtx.preloadedWebhooks
-						runningClaimSeq = turnCtx.runningClaimSeq
 					} else if (yield* tenants.workspacePaused(input.workspace_id)) {
 						return { result: { status: "workspace_paused" as const }, fork: null }
 					}
@@ -2399,9 +2480,15 @@ export const makeSessionRunner = Effect.gen(function* () {
 						maxPending: MAX_PENDING_USER_MESSAGES,
 						eventPayload,
 						...(steeredTurn === undefined ? {} : { steeredTurn }),
+						...(admission === null ? {} : { awaitingAdmission: true }),
 					})
 					if (submitted.status !== "started") {
 						yield* releaseRunningClaim(input.workspace_id, input.session_id, runningClaimSeq)
+					}
+					if (admission !== null) {
+						yield* submitted.status === "queued"
+							? stub.awaitAdmission(admission.expires_at)
+							: tenants.forTenant(input.workspace_id).leaveAdmissionQueue(input.session_id)
 					}
 					if (submitted.status === "not_found") {
 						return { result: { status: "not_found" as const }, fork: null }
@@ -3480,6 +3567,8 @@ export const makeSessionRunner = Effect.gen(function* () {
 		ensureTurnActive: noopEnsureTurnActive,
 		recoverSessionFromAlarm,
 		expireUnansweredActions,
+		admitQueued,
+		expireAdmission,
 		beginModelUsage,
 		settleModelUsage,
 	} satisfies SessionRunnerService
@@ -3810,6 +3899,8 @@ export const makeSessionRunnerRemote = (
 		ensureTurnActive: () => Effect.void,
 		recoverSessionFromAlarm: () => Effect.void,
 		expireUnansweredActions: () => Effect.void,
+		admitQueued: () => Effect.succeed(false),
+		expireAdmission: () => Effect.void,
 		beginModelUsage: (input) =>
 			Effect.gen(function* () {
 				const res = yield* sessions.forSession(input.session_id).runnerBeginModelUsage(input)

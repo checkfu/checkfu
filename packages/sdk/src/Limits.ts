@@ -31,6 +31,8 @@ export const MAX_SESSION_BODY_BYTES = 2 * 1024 * 1024
 export const MAX_SESSION_EVENTS_PER_BATCH = 8
 /** How many messages may wait behind a session's running turn. */
 export const MAX_PENDING_USER_MESSAGES = 32
+/** How long a message waits in its workspace's admission queue before it is dropped. */
+export const ADMISSION_WAIT_MS = 60 * 60 * 1000
 export const MAX_QUERY_INTEGER = 999_999_999_999_999
 export const MAX_OUTPUT_HISTORY_PAGE_SIZE = 10
 export const MAX_SESSION_RUN_PAGE_SIZE = 100

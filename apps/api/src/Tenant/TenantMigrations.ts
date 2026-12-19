@@ -318,4 +318,12 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 		name: "workspace_event_archive",
 		statements: ["ALTER TABLE workspaces ADD COLUMN event_archive_after_turns INTEGER"],
 	},
+	{
+		version: 27,
+		name: "admission_queue",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS admission_queue (seq INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id TEXT NOT NULL, session_id TEXT NOT NULL UNIQUE, queued_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)",
+			"CREATE INDEX IF NOT EXISTS admission_queue_by_workspace ON admission_queue (workspace_id, seq)",
+		],
+	},
 ]

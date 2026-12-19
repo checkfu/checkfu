@@ -83,6 +83,7 @@ export interface RunnerSendUserMessageInput {
 	readonly incoming_event?: unknown
 	readonly event_id?: string
 	readonly while_running?: "queue" | "steer"
+	readonly admission?: "reject" | "queue"
 	readonly output?: TurnOutputContract
 	readonly verify?: RunVerifyStep
 }
@@ -443,6 +444,10 @@ export type SessionObjectShape = {
 		sessionId: SessionId,
 		workspaceId: WorkspaceId,
 	) => Effect.Effect<boolean>
+	/** Starts this session's wait for a running slot, tried every few seconds until that time; null ends it. */
+	readonly awaitAdmission: (expiresAt: number | null) => Effect.Effect<void>
+	/** Drops every message waiting for this session's next turn; answers their input ids. */
+	readonly clearPendingInputs: () => Effect.Effect<ReadonlyArray<string>>
 	readonly runnerWaitForTurnSettlement: (
 		sessionId: string,
 		turn: number,

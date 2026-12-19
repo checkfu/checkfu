@@ -7124,6 +7124,7 @@ export type JsonSendSessionEventsBodyInput = {
 				readonly type: "user.message"
 				readonly content: ReadonlyArray<JsonInputBlockInput>
 				readonly while_running?: "queue" | "steer" | undefined
+				readonly admission?: "reject" | "queue" | undefined
 		  }
 		| { readonly id?: string | undefined; readonly type: "user.interrupt" }
 		| {
@@ -7161,6 +7162,7 @@ export type JsonCreateSessionRunBodyInput = {
 	readonly wait?: boolean | undefined
 	readonly timeout_ms?: number | undefined
 	readonly while_running?: "queue" | "steer" | undefined
+	readonly admission?: "reject" | "queue" | undefined
 	readonly output_schema?: { readonly [key: string]: JsonValue } | undefined
 	readonly output_schema_retries?: number | undefined
 	readonly verify?:
