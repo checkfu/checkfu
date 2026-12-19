@@ -330,6 +330,26 @@ it(
 				)
 				expect(JSON.stringify(response.body)).not.toContain("input_image")
 			}
+			await deliver(
+				"Ev000005",
+				Object.assign({}, image, {
+					id: "FREPORT",
+					name: "report.pdf",
+					title: "report.pdf",
+					mimetype: "application/pdf",
+					filetype: "pdf",
+					size: 1_572_864,
+					url_private_download: `${filesOrigin}/files-pri/FREPORT/report.pdf`,
+				}),
+				"Here is the report",
+			)
+			const report = await provider.waitForRequest(
+				(request) => request.lastUserText.startsWith("Here is the report"),
+				45_000,
+			)
+			expect(report.lastUserText).toBe(
+				"Here is the report\n[Attachment not delivered: report.pdf, application/pdf, 1.5 MB. Only images reach the agent for now.]",
+			)
 			const fileGets = slack.requests.filter(({ path }) => path.startsWith("/files-pri/"))
 			expect(fileGets.map(({ status }) => status)).toEqual([200, 404, 302, 200])
 			expect(fileGets.every(({ credential: value }) => value === `Bearer ${token}`)).toBe(true)

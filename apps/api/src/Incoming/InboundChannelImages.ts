@@ -46,6 +46,42 @@ export const channelImage = (
 	return undefined
 }
 
+const sizeText = (bytes: number) =>
+	bytes < 1024
+		? `${bytes} B`
+		: bytes < 1024 * 1024
+			? `${Math.round(bytes / 1024)} KB`
+			: `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+
+/**
+ * One line for each attachment of a message that does not reach the agent, naming it and why, so
+ * neither the agent nor the sender takes the message as complete. `delivered` is the one image
+ * that `channelImage` chose.
+ */
+export const undeliveredAttachments = (
+	files: ReadonlyArray<ChannelFile>,
+	delivered: ChannelImageRequest | undefined,
+): ReadonlyArray<string> =>
+	files.flatMap((file) => {
+		if (delivered !== undefined && file.request.url === delivered.url) {
+			return []
+		}
+		const facts = [
+			file.name ?? "an unnamed file",
+			...(file.mediaType === null ? [] : [file.mediaType]),
+			...(file.size === null ? [] : [sizeText(file.size)]),
+		].join(", ")
+		const image = channelImageMediaType(file.mediaType) !== undefined
+		const reason = !image
+			? "Only images reach the agent for now."
+			: file.size !== null && file.size > MAX_CHANNEL_IMAGE_BYTES
+				? `Images over ${sizeText(MAX_CHANNEL_IMAGE_BYTES)} are not delivered.`
+				: delivered !== undefined
+					? "One image is delivered with each message."
+					: "It could not be read from the channel."
+		return [`[Attachment not delivered: ${facts}. ${reason}]`]
+	})
+
 interface ChannelImageScope {
 	readonly workspaceId: WorkspaceId
 	readonly credential: WorkspaceCredential

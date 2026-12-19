@@ -113,7 +113,11 @@ import {
 	readDiscordApplication,
 	readDiscordInteraction,
 } from "./DiscordChannel.ts"
-import { channelImage, makeInboundChannelImages } from "./InboundChannelImages.ts"
+import {
+	channelImage,
+	makeInboundChannelImages,
+	undeliveredAttachments,
+} from "./InboundChannelImages.ts"
 import { channelSendFailure, InboundChannelVault } from "./InboundChannelVault.ts"
 import type { ChannelSendOutcome } from "./InboundChannelVault.ts"
 import { InboundSecrets } from "./InboundSecrets.ts"
@@ -3800,11 +3804,16 @@ const channelObject = Effect.gen(function* () {
 							token === undefined
 								? channelImage(owned.channel.type, message.files ?? [])
 								: undefined
-						if (file === undefined && message.text === "") {
+						const undelivered = undeliveredAttachments(message.files ?? [], file)
+						if (file === undefined && message.text === "" && undelivered.length === 0) {
 							continue
 						}
-						const text =
-							file === undefined ? message.text : message.text.replaceAll(file.url, "[attachment]")
+						const text = [
+							file === undefined ? message.text : message.text.replaceAll(file.url, "[attachment]"),
+							...undelivered,
+						]
+							.filter((line) => line !== "")
+							.join("\n")
 						const deliveryId = yield* idempotentId(digest, "event", [
 							owned.channel.id,
 							route.thread,
