@@ -153,6 +153,7 @@ describe("MCP tool projection", () => {
 			"inbound_bindings_createMcpEventSubscription",
 			"memoryStores_createMemory",
 			"memoryStores_createMemoryStore",
+			"runs_create",
 			"sessions_addResource",
 			"sessions_createBrowserLiveView",
 			"sessions_createRun",
