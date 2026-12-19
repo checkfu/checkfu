@@ -19,25 +19,42 @@ const callsDirFor = (user: string | undefined): string => {
 	return user === "agent" ? AGENT_CALLS : `/tmp/checkfu-calls-${user}`
 }
 
+// The output is kept as its first head bytes and its last tail bytes, with one line between
+// them that says how much was left out. With marked streams, each stderr line starts with "stderr: ".
 const commandScript = (calls: string): string =>
-	`dir=$1; seconds=$2; bytes=$3; lines=$4; call=${calls}/$5; root=$6; signal=$7; has_stdin=$8; shift 8
+	`dir=$1; seconds=$2; head=$3; tail=$4; lines=$5; call=${calls}/$6; root=$7; signal=$8; has_stdin=$9; marked=\${10}; shift 10
 mkdir -p -m 0700 ${calls}; [ -e "$call.stop" ] && { rm -f -- "$call.stop"; echo "${NOT_STARTED}" >&2; exit 143; }
 [ "$dir" != "$root" ] || mkdir -p -- "$root" 2>/dev/null
-work=$(mktemp -d); mkfifo "$work/in" "$work/out"
+work=$(mktemp -d); mkfifo "$work/in" "$work/out" "$work/h" "$work/n"
 if [ "$has_stdin" = 1 ]; then cat >"$work/stdin"; stdin_src="$work/stdin"; else stdin_src=/dev/null; fi
 dd if="$work/in" of="$work/out" bs=65536 2>"$work/total" & copier=$!
-tail -c "$bytes" <"$work/out" >"$work/log" & keeper=$!
+{ head -c "$head" >"$work/a"; cat >/dev/null; } <"$work/h" & header=$!
+wc -l <"$work/n" >"$work/count" & counter=$!
+tee "$work/h" "$work/n" <"$work/out" | tail -c "$tail" >"$work/b" & keeper=$!
 if [ "$signal" = KILL ]; then limit=--signal=KILL; else limit=--kill-after=5; fi
-{ cd "$dir" && ${COMMAND_MARK} exec timeout --verbose "$limit" "$seconds" bash -c 'exec "$@" 2>&1' bash "$@" 2>"$work/deadline"; } >"$work/in" 2>&1 <"$stdin_src" &
+if [ "$marked" = 1 ]; then streams='exec "$@" 2> >(exec sed -u "s/^/stderr: /")'; else streams='exec "$@" 2>&1'; fi
+{ cd "$dir" && ${COMMAND_MARK} exec timeout --verbose "$limit" "$seconds" bash -c "$streams" bash "$@" 2>"$work/deadline"; } >"$work/in" 2>&1 <"$stdin_src" &
 pid=$!; echo "$pid" >"$call"
 [ -e "$call.stop" ] && { kill -s "$signal" -- "-$pid" 2>/dev/null || kill -s "$signal" "$pid" 2>/dev/null; }
 wait "$pid" 2>/dev/null; code=$?; rm -f -- "$call" "$call.stop"
 for try in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$copier" 2>/dev/null || break; sleep 0.1; done
 if kill -0 "$copier" 2>/dev/null; then kill -USR1 "$copier"; sleep 0.1; kill -TERM "$copier" 2>/dev/null; fi
-wait "$copier" "$keeper" 2>/dev/null
-total=$(sed -n '$s/ .*//p' "$work/total"); deadline=0
+wait "$copier" "$keeper" "$header" "$counter" 2>/dev/null
+total=$(sed -n '$s/ .*//p' "$work/total"); total=\${total:-0}; deadline=0
 [ ! -s "$work/deadline" ] || deadline=1
-printf '%s %s\\n' "\${total:-0}" "$deadline" >&2; tail -n "$lines" "$work/log"; rm -rf -- "$work"; exit "$code"`
+kept_a=$(wc -c <"$work/a"); kept_b=$(wc -c <"$work/b")
+if [ "$total" -le $((kept_a + kept_b)) ]; then tail -c +$((kept_a + kept_b - total + 1)) "$work/b" >>"$work/a"; : >"$work/b"; fi
+if [ $(($(wc -l <"$work/a") + $(wc -l <"$work/b"))) -gt "$lines" ]; then
+	if [ -s "$work/b" ]; then from="$work/b"; else from="$work/a"; fi
+	tail -n $((lines / 2)) "$from" >"$work/b2"; head -n $((lines / 2)) "$work/a" >"$work/a2"; mv -f -- "$work/a2" "$work/a"; mv -f -- "$work/b2" "$work/b"
+fi
+left=$((total - $(cat "$work/a" "$work/b" | wc -c)))
+printf '%s %s\\n' "$total" "$deadline" >&2; cat "$work/a"
+if [ "$left" -gt 0 ]; then
+	[ ! -s "$work/a" ] || [ -z "$(tail -c 1 "$work/a")" ] || echo
+	printf '[%s bytes and about %s lines omitted]\\n' "$left" $(($(cat "$work/count" 2>/dev/null || echo 0) - $(cat "$work/a" "$work/b" | wc -l)))
+fi
+cat "$work/b"; rm -rf -- "$work"; exit "$code"`
 
 const stopScript = (calls: string): string =>
 	`mkdir -p -m 0700 ${calls}; call=${calls}/$1; signal=$2; : >"$call.stop"
@@ -51,8 +68,12 @@ export const runMachineCommand = (
 		readonly cwd: string
 		readonly seconds: number
 		readonly root: string
-		readonly bytes: number
+		/** The output kept from its start and from its end; what lies between is left out. */
+		readonly headBytes: number
+		readonly tailBytes: number
 		readonly lines: number
+		/** Each stderr line starts with "stderr: "; otherwise stderr is merged into stdout. */
+		readonly markStderr: boolean
 		readonly env: Readonly<Record<string, string>>
 		readonly stdin?: string
 		readonly killImmediately?: true
@@ -88,12 +109,14 @@ export const runMachineCommand = (
 					"bash",
 					settings.cwd,
 					String(settings.seconds),
-					String(settings.bytes),
+					String(settings.headBytes),
+					String(settings.tailBytes),
 					String(settings.lines),
 					name,
 					settings.root,
 					stopSignal,
 					settings.stdin === undefined ? "0" : "1",
+					settings.markStderr ? "1" : "0",
 					...argv,
 				],
 				{

@@ -28,7 +28,9 @@ export const MAX_INLINE_IMAGE_BYTES = 1024 * 1024
 const RESULT_BYTES = 50 * 1024
 const RESULT_LINES = 2000
 
-export const COMMAND_OUTPUT_BYTES = RESULT_BYTES - 2 * 1024
+/** A command's output is kept as its start and its end, together within a tool result. */
+export const COMMAND_HEAD_BYTES = 16 * 1024
+export const COMMAND_TAIL_BYTES = RESULT_BYTES - 2 * 1024 - COMMAND_HEAD_BYTES
 export const COMMAND_OUTPUT_LINES = RESULT_LINES - 10
 
 export const READ_PAGE_BYTES = 48 * 1024
