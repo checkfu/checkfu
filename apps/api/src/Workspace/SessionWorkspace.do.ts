@@ -77,6 +77,7 @@ import type { MachineSetupPlan, SetupOutcome } from "./MachineSetup.ts"
 import { buildLayer, layerBuildKey, layerStoreOf, provisionFromLayer } from "./EnvironmentLayers.ts"
 import { storeInParts } from "./PartUpload.ts"
 import { AGENT_COMMIT, makeWorkspaceMachine } from "./WorkspaceMachine.ts"
+import type { StoredFiles } from "./WorkspaceMachine.ts"
 import { restoreWorkspace } from "./WorkspaceRestore.ts"
 import { copyMountedFile } from "./WorkspaceInput.ts"
 import { pinWorkspaceEnvironment } from "./WorkspaceShapes.ts"
@@ -98,7 +99,13 @@ import {
 import type { SandboxMountSnapshot } from "./MountMaterializer.ts"
 import { makeWorkspaceAgentClient, sandboxAgentTransport } from "./WorkspaceAgentBridge.ts"
 import { purgeTables } from "./WorkspaceStorage.ts"
-import { makeWorkspaceStorageProxy, workspaceAgentSaves } from "./WorkspaceStorageProxy.ts"
+import {
+	MAX_COMMIT_BODY_BYTES,
+	makeWorkspaceStorageProxy,
+	workspaceAgentSaves,
+} from "./WorkspaceStorageProxy.ts"
+import { afterLocalWrite, localAhead, saveLocalWorkspace } from "./LocalWorkspaceSave.ts"
+import type { LocalSave } from "./LocalWorkspaceSave.ts"
 import type {
 	WorkspaceStorageConfig,
 	WorkspaceStorageRepoPort,
@@ -135,6 +142,7 @@ import {
 const DISCARDED = "discarded"
 const NEWEST_TURN = "newest-turn"
 const LOCAL_WRITES = "local-writes"
+const LOCAL_SAVE = "local-save"
 
 const initializeWorkspace = async (fs: Workspace["fs"]): Promise<void> => {
 	await fs.stat(WORKING_DIRECTORY).catch(async (error: unknown) => {
@@ -756,13 +764,25 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						hasRepoToken,
 						machineEnvironment(machineCredentials(), placeholderOf),
 					)
+				// A self-hosted machine has no route to the storage proxy; it keeps saving archives.
+				const agentScope = () => {
+					const scope = resolveWorkspaceStorageScope(storage.kv, sessionId)
+					return scope === null || environmentConfig()?.type === "self_hosted" ? null : scope
+				}
+				const localFiles: StoredFiles = {
+					readdir: async (path) => (await workspace()).fs.readdir(path),
+					lstat: async (path) => (await workspace()).fs.lstat(path),
+					readlink: async (path) => (await workspace()).fs.readlink(path),
+					readFile: async (path) => (await workspace()).fs.readFile(path),
+				}
+				const localIsAhead = () =>
+					localAhead(storage.kv.get<LocalSave>(LOCAL_SAVE), storage.kv.get<string>(AGENT_COMMIT))
 				const machine = makeWorkspaceMachine({
 					sandboxes,
 					key: sessionId,
-					// A self-hosted machine has no route to the storage proxy; it keeps saving archives.
 					workspaceAgent: () => {
-						const scope = resolveWorkspaceStorageScope(storage.kv, sessionId)
-						return scope === null || environmentConfig()?.type === "self_hosted"
+						const scope = agentScope()
+						return scope === null
 							? undefined
 							: {
 									client: (sandbox) => makeWorkspaceAgentClient(sandboxAgentTransport(sandbox)),
@@ -770,6 +790,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 									depCache: {},
 								}
 					},
+					localAhead: localIsAhead,
 					store: {
 						get: (key) => storage.kv.get(key),
 						put: (key, value) => storage.kv.put(key, value),
@@ -783,12 +804,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					},
 					directory: WORKING_DIRECTORY,
 					extraDirectories: [SESSION_OUTPUTS_PATH],
-					stored: {
-						readdir: async (path) => (await workspace()).fs.readdir(path),
-						lstat: async (path) => (await workspace()).fs.lstat(path),
-						readlink: async (path) => (await workspace()).fs.readlink(path),
-						readFile: async (path) => (await workspace()).fs.readFile(path),
-					},
+					stored: localFiles,
 					settled: async () => {
 						await Promise.allSettled(stored)
 					},
@@ -919,6 +935,46 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							})
 						: Promise.resolve(false)
 				// The commit that saved the workspace by a turn's end is the session's state at that turn.
+				const noteLocalWrite = (): void => {
+					if (!machine.engaged()) {
+						storage.kv.put(LOCAL_SAVE, afterLocalWrite(storage.kv.get<LocalSave>(LOCAL_SAVE)))
+					}
+				}
+				// Files written before a machine starts are saved as the turn's commit, as a machine's are.
+				const saveLocalFiles = async (turn: number): Promise<void> => {
+					if (machine.engaged() || !localIsAhead() || !(await bindStorage()) || !localIsAhead()) {
+						return
+					}
+					const scope = agentScope()
+					if (scope === null) {
+						return
+					}
+					const repo = repoStubs(scope.lineageId)
+					const committed = await saveLocalWorkspace({
+						files: localFiles,
+						roots: [WORKING_DIRECTORY, SESSION_OUTPUTS_PATH],
+						repo: {
+							unsentBlobs: (refName, shas) => runObject(repo.unsentBlobs(refName, shas)),
+							uploadBlob: (refName, sha256, size, body) =>
+								runObject(Effect.asVoid(repo.uploadBlob(refName, sha256, size, body))),
+							commitChanges: (input, changes) => runObject(repo.commitChanges(input, changes)),
+						},
+						refName: scope.refName,
+						parentCommitId: storage.kv.get<string>(AGENT_COMMIT) ?? null,
+						turn,
+						maxBytes: MAX_COMMIT_BODY_BYTES,
+					})
+					if (!committed.committed) {
+						throw new Error(
+							`The files written in turn ${turn} were not saved: ${committed.refused}.`,
+						)
+					}
+					storage.kv.put(AGENT_COMMIT, committed.commit.commitId)
+					storage.kv.put(LOCAL_SAVE, {
+						_tag: "Saved",
+						commit: committed.commit.commitId,
+					} satisfies LocalSave)
+				}
 				const recordCommit = async (turn: number, signal: AbortSignal): Promise<void> => {
 					const commitId = storage.kv.get<string>(AGENT_COMMIT)
 					if (commitId === undefined || storage.kv.get<string>(RECORDED_COMMIT) === commitId) {
@@ -1138,6 +1194,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							interrupted,
 							async (signal, turn) => {
 								try {
+									noteLocalWrite()
 									await withCallSignal(signal, () => onActive((on) => write(on.fs)), turn)
 									return { kind: "tool", value: { content: [], isError: false } }
 								} catch (error) {
@@ -1284,9 +1341,12 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							return failed(messageOf(error))
 						})
 					}
-					if (!REPLAY_SAFE_WORKSPACE_TOOLS.has(call.name) && cachedLocalWrites !== true) {
-						storage.kv.put(LOCAL_WRITES, true)
-						cachedLocalWrites = true
+					if (!REPLAY_SAFE_WORKSPACE_TOOLS.has(call.name)) {
+						if (cachedLocalWrites !== true) {
+							storage.kv.put(LOCAL_WRITES, true)
+							cachedLocalWrites = true
+						}
+						noteLocalWrite()
 					}
 					return withCallSignal(signal, () =>
 						onActive((on) => on.tools.execute(asLiteral(call), { abortSignal: signal })),
@@ -1389,6 +1449,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 													)
 												}
 											})
+											await saveLocalFiles(token.turn)
 											await machine.checkpoint(bounded.signal)
 											await recordCommit(token.turn, bounded.signal)
 										} catch (error: unknown) {

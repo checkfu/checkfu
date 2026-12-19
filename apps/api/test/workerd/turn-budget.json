@@ -4,31 +4,33 @@
 		"plain_turn": {
 			"objects": {
 				"SessionDO": {
-					"rowsRead": 82,
-					"rowsWritten": 63,
-					"statements": 60,
+					"rowsRead": 93,
+					"rowsWritten": 64,
+					"statements": 66,
 					"kvReads": 0,
 					"kvWrites": 0
 				},
 				"PiSession": {
 					"rowsRead": 578,
 					"rowsWritten": 220,
-					"statements": 197,
+					"statements": 201,
 					"kvReads": 17,
-					"kvWrites": 6
+					"kvWrites": 7
 				},
 				"TenantDO": {
-					"rowsRead": 5,
+					"rowsRead": 6,
 					"rowsWritten": 0,
-					"statements": 9,
+					"statements": 10,
 					"kvReads": 0,
 					"kvWrites": 0
 				}
 			},
-			"totalRpcCalls": 20,
+			"totalRpcCalls": 22,
 			"rpcByEdge": {
 				"ApiWorker->SessionDO.getDetails": 1,
+				"ApiWorker->SessionDO.getMeta": 1,
 				"ApiWorker->SessionDO.getSnapshot": 2,
+				"ApiWorker->SessionDO.getState": 1,
 				"ApiWorker->SessionDO.runnerSendUserMessage": 1,
 				"ApiWorker->SessionDO.subscribeEvents": 1,
 				"PiSession->SessionDO.beginModelUsage": 1,
@@ -51,31 +53,34 @@
 		"tool_call_turn": {
 			"objects": {
 				"SessionDO": {
-					"rowsRead": 103,
-					"rowsWritten": 79,
-					"statements": 74,
+					"rowsRead": 120,
+					"rowsWritten": 83,
+					"statements": 82,
 					"kvReads": 0,
 					"kvWrites": 0
 				},
 				"PiSession": {
 					"rowsRead": 746,
 					"rowsWritten": 314,
-					"statements": 249,
+					"statements": 253,
 					"kvReads": 24,
-					"kvWrites": 10
+					"kvWrites": 11
 				},
 				"TenantDO": {
-					"rowsRead": 8,
+					"rowsRead": 10,
 					"rowsWritten": 0,
-					"statements": 11,
+					"statements": 13,
 					"kvReads": 0,
 					"kvWrites": 0
 				}
 			},
-			"totalRpcCalls": 27,
+			"totalRpcCalls": 30,
 			"rpcByEdge": {
 				"ApiWorker->SessionDO.getDetails": 1,
+				"ApiWorker->SessionDO.getMeta": 1,
 				"ApiWorker->SessionDO.getSnapshot": 2,
+				"ApiWorker->SessionDO.getState": 1,
+				"ApiWorker->SessionDO.recordStep": 1,
 				"ApiWorker->SessionDO.runnerSendUserMessage": 1,
 				"ApiWorker->SessionDO.subscribeEvents": 1,
 				"PiSession->SessionDO.beginModelUsage": 2,
@@ -101,23 +106,23 @@
 		"turn_50": {
 			"objects": {
 				"SessionDO": {
-					"rowsRead": 83,
-					"rowsWritten": 63,
-					"statements": 60,
+					"rowsRead": 92,
+					"rowsWritten": 64,
+					"statements": 64,
 					"kvReads": 0,
 					"kvWrites": 0
 				},
 				"PiSession": {
 					"rowsRead": 224,
 					"rowsWritten": 90,
-					"statements": 100,
+					"statements": 104,
 					"kvReads": 13,
-					"kvWrites": 5
+					"kvWrites": 6
 				},
 				"TenantDO": {
-					"rowsRead": 5,
+					"rowsRead": 6,
 					"rowsWritten": 0,
-					"statements": 9,
+					"statements": 10,
 					"kvReads": 0,
 					"kvWrites": 0
 				}
@@ -150,23 +155,23 @@
 		"turn_50_evicted": {
 			"objects": {
 				"SessionDO": {
-					"rowsRead": 87,
-					"rowsWritten": 63,
-					"statements": 63,
+					"rowsRead": 96,
+					"rowsWritten": 64,
+					"statements": 67,
 					"kvReads": 0,
 					"kvWrites": 0
 				},
 				"PiSession": {
 					"rowsRead": 374,
 					"rowsWritten": 91,
-					"statements": 153,
+					"statements": 157,
 					"kvReads": 17,
 					"kvWrites": 6
 				},
 				"TenantDO": {
-					"rowsRead": 8,
+					"rowsRead": 9,
 					"rowsWritten": 0,
-					"statements": 9,
+					"statements": 10,
 					"kvReads": 0,
 					"kvWrites": 0
 				}
