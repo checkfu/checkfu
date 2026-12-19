@@ -137,6 +137,7 @@ export const SessionUsageSettlementOutboxPayload = Schema.Struct({
 export type SessionUsageSettlementOutboxPayload = typeof SessionUsageSettlementOutboxPayload.Type
 
 /** Payload of a `machine_usage` row: the machine time of one tool call's result event. */
+/** Outbox payload that records a tool call's machine time in the workspace's usage. */
 export const SessionMachineUsageOutboxPayload = Schema.Struct({
 	eventId: Schema.String,
 	workspaceId: Schema.String,
@@ -145,8 +146,10 @@ export const SessionMachineUsageOutboxPayload = Schema.Struct({
 	durationMs: Schema.Int,
 	occurredAt: Schema.Int,
 })
+/** Decoded outbox payload of a tool call's machine time. */
 export type SessionMachineUsageOutboxPayload = typeof SessionMachineUsageOutboxPayload.Type
 
+/** Decodes a stored machine-time outbox payload. */
 export const decodeSessionMachineUsageOutboxPayload = Schema.decodeUnknownSync(
 	Schema.fromJsonString(SessionMachineUsageOutboxPayload),
 )
