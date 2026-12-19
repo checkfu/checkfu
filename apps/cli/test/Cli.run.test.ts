@@ -1,5 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
+import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
 import * as Schedule from "effect/Schedule"
 import {
 	ACTION_REQUIRED_EXIT_CODE,
@@ -124,6 +126,56 @@ describe("checkfu run", () => {
 					{ session_id: firstOutput.session_id, turn: 1, input: ["first message"] },
 					{ session_id: firstOutput.session_id, turn: 2, input: ["follow-up"] },
 				])
+			}),
+		),
+	)
+
+	it.live("reports its own turn when it is sent while another turn is running", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const gate = yield* Deferred.make<void>()
+				const started = yield* Deferred.make<void>()
+				const cli = yield* makeTestServer({
+					generate: (args) =>
+						Effect.gen(function* () {
+							if (args.input.includes("slow")) {
+								yield* Deferred.succeed(started, undefined)
+								yield* Deferred.await(gate)
+							}
+							return {
+								thinking: null,
+								text: `Turn ${args.turn}: ${args.input.join(" | ")}`,
+								input_tokens: 10,
+								output_tokens: 5,
+								stop_reason: { type: "end_turn" as const },
+							}
+						}),
+				})
+				const env = { CHECKFU_API_KEY: TEST_API_KEY }
+				const initial = JSON.parse((yield* cli.run(["run", "first"], { env })).stdout) as RunOutput
+				const session = initial.session_id
+
+				const slow = yield* Effect.forkChild(
+					cli.run(["run", "--session", session, "slow"], { env }),
+				)
+				yield* Deferred.await(started)
+				const queued = yield* Effect.forkChild(
+					cli.run(["run", "--session", session, "queued"], { env }),
+				)
+				yield* cli.run(["sessions", "inputs", "list", "--session-id", session], { env }).pipe(
+					Effect.repeat({
+						schedule: Schedule.spaced("10 millis"),
+						times: 300,
+						until: (result) => result.stdout.includes("queued"),
+					}),
+				)
+				yield* Deferred.succeed(gate, undefined)
+
+				const slowResult = yield* Fiber.join(slow)
+				const queuedResult = yield* Fiber.join(queued)
+				expect((JSON.parse(slowResult.stdout) as RunOutput).text).toBe("Turn 2: slow")
+				expect(queuedResult.exitCode, queuedResult.stderr).toBe(0)
+				expect((JSON.parse(queuedResult.stdout) as RunOutput).text).toBe("Turn 3: queued")
 			}),
 		),
 	)
