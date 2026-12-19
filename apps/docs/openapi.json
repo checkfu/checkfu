@@ -156931,7 +156931,8 @@
 					"machine_credential_invalid",
 					"workspace_paused",
 					"workspace_rate_limited",
-					"workspace_concurrency_limited"
+					"workspace_concurrency_limited",
+					"signal_token_mismatch"
 				]
 			},
 			"VaultCredential": {

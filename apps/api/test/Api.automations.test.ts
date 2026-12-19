@@ -3993,7 +3993,18 @@ it("consumes a signal token once and omits it from automation history", { timeou
 					node: "wait_for_ready",
 					token: candidate,
 				})
-			expect((yield* resume("guessed")).status).toBe(409)
+			const guessed = yield* resume("guessed")
+			expect(guessed.status).toBe(400)
+			expect(guessed.body).toMatchObject({
+				error: {
+					code: "signal_token_mismatch",
+					message: "The signal token does not match this wait.",
+				},
+			})
+			expect((yield* call(apiFetch, "GET", path)).body).toMatchObject({
+				status: "waiting",
+				wait: { node: "wait_for_ready", kind: "signal" },
+			})
 			expect((yield* resume(token)).body).toMatchObject({
 				run_id: queued.body.id,
 				resolution: "received",
