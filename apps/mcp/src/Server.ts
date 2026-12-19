@@ -221,7 +221,11 @@ const executeOneCall = (
 
 const HEALTH_PATH = "/health"
 
-const HealthLive = HttpRouter.add("GET", HEALTH_PATH, HttpServerResponse.json({ status: "ok" }))
+const HealthLive = HttpRouter.add(
+	"GET",
+	HEALTH_PATH,
+	HttpServerResponse.json({ status: "ok", version: GENERATED_API_VERSION }),
+)
 
 const makeCodeModeLayer = (
 	catalog: ReadonlyArray<GeneratedToolDescriptor>,

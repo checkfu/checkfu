@@ -30,7 +30,14 @@ import { AuthenticationLive } from "./ApiKeyAuth.ts"
 import { AuditLive } from "./AuditHandlers.ts"
 import { CustodyLive } from "./CustodyHandlers.ts"
 import { AutomationsLive } from "./AutomationsHandlers.ts"
-import { CheckfuApi, ERROR_CODES, REQUEST_ID_HEADER, RequestId, apiError } from "./Api.ts"
+import {
+	CheckfuApi,
+	ERROR_CODES,
+	RELEASE_VERSION,
+	REQUEST_ID_HEADER,
+	RequestId,
+	apiError,
+} from "./Api.ts"
 import { ArtifactsLive } from "./ArtifactsHandlers.ts"
 import { BudgetsLive, UsageLive } from "./BudgetsUsageHandlers.ts"
 import { FilesLive } from "./FilesHandlers.ts"
@@ -84,7 +91,9 @@ import { ToolCallbacksLive } from "./ToolCallbacksHandlers.ts"
 const OBJECT_UPDATING_RETRY_AFTER_SECONDS = 10
 
 const HealthLive = HttpApiBuilder.group(CheckfuApi, "health", (handlers) =>
-	handlers.handle("health", () => Effect.succeed({ status: "ok" as const })),
+	handlers.handle("health", () =>
+		Effect.succeed({ status: "ok" as const, version: RELEASE_VERSION }),
+	),
 )
 
 const CallerKeysHandlersLive = HttpApiBuilder.group(CheckfuApi, "caller_keys", (handlers) =>

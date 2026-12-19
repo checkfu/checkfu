@@ -15,6 +15,7 @@ import * as References from "effect/References"
 import * as Scope from "effect/Scope"
 import * as Tracer from "effect/Tracer"
 import {
+	RELEASE_VERSION,
 	REQUEST_ID_HEADER,
 	RequestId,
 	SessionEventTypes,
@@ -69,7 +70,10 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 					const healthRes = yield* sendRequest(apiFetch, { method: "GET", path: "/health" })
 					expect(healthRes.status).toBe(200)
 					expect(healthRes.headers.get("checkfu-release-revision")).toBeNull()
-					expect(yield* Effect.promise(() => healthRes.json())).toEqual({ status: "ok" })
+					expect(yield* Effect.promise(() => healthRes.json())).toEqual({
+						status: "ok",
+						version: RELEASE_VERSION,
+					})
 
 					const createAgentRes = yield* sendRequest(apiFetch, {
 						method: "POST",

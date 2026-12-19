@@ -3,7 +3,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { describe, expect, it } from "@effect/vitest"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
-import { GENERATED_TOOLS } from "../src/generated/Tools.ts"
+import { GENERATED_API_VERSION, GENERATED_TOOLS } from "../src/generated/Tools.ts"
 import { ApiBinding, credentialHeaders, hasCredential } from "../src/GeneratedRuntime.ts"
 import { CREDENTIAL_CHECK_PATH, MAX_MCP_BODY_BYTES, makeMcpWebHandler } from "../src/Server.ts"
 import { MCP_ORIGIN, MCP_URL, TEST_API_KEY, makeTestServer } from "./helpers/McpHarness.ts"
@@ -86,7 +86,10 @@ describe("Checkfu 3-tool Code Mode MCP server", () => {
 
 				const health = yield* fetch(new Request(`${MCP_ORIGIN}/health`, { method: "GET" }))
 				expect(health.status).toBe(200)
-				expect(yield* Effect.promise(() => health.json())).toEqual({ status: "ok" })
+				expect(yield* Effect.promise(() => health.json())).toEqual({
+					status: "ok",
+					version: GENERATED_API_VERSION,
+				})
 
 				const missingAuth = yield* fetch(listToolsRequest("/mcp"))
 				expect(missingAuth.status).toBe(401)

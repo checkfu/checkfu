@@ -1256,9 +1256,9 @@
 				"responses": {
 					"200": {
 						"contentTypes": ["application/json"],
-						"fields": ["status"],
+						"fields": ["status", "version"],
 						"requiredFields": ["status"],
-						"schemaHash": "2f8363e4cc7b8c4b0d19d39bf934cf8d82aa2040b3e5e714ea0b666069ff9fb1"
+						"schemaHash": "e95133ce76d5e434b0452d668399da0f14c077afe52846b4c374f0afc0c4bf69"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -17373,6 +17373,7 @@
 					"ProviderCredentialDefinition",
 					"redactApiErrorEnvelope",
 					"RegisterInboundSubscriptionBody",
+					"RELEASE_VERSION",
 					"REQUEST_ID_HEADER",
 					"RequestId",
 					"RequestValidation",
@@ -17760,6 +17761,7 @@
 					"ProviderCredentialDefinition",
 					"redactApiErrorEnvelope",
 					"RegisterInboundSubscriptionBody",
+					"RELEASE_VERSION",
 					"REQUEST_ID_HEADER",
 					"RequestId",
 					"RequestValidation",

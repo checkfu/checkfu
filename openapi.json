@@ -2,7 +2,7 @@
 	"openapi": "3.1.0",
 	"info": {
 		"title": "Checkfu API",
-		"version": "0.0.1",
+		"version": "0.0.7",
 		"description": "Managed agents API for managing agents, environments, sessions, automations, artifacts, vaults, memory stores, and outbound webhooks."
 	},
 	"paths": {
@@ -23,6 +23,10 @@
 										"status": {
 											"type": "string",
 											"enum": ["ok"]
+										},
+										"version": {
+											"type": "string",
+											"description": "The release this server runs, such as 0.0.8."
 										}
 									},
 									"required": ["status"],
