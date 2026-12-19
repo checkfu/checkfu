@@ -13,7 +13,9 @@ export const MAX_AUTOMATION_NODE_ID_LENGTH = 40
 export const MAX_AUTOMATION_CRITERIA_ATTEMPTS = 5
 
 export const AutomationNodeId = Schema.String.check(
-	Schema.isPattern(/^[a-z][a-z0-9_]*$/u),
+	Schema.isPattern(/^[a-z][a-z0-9_]*$/u, {
+		expected: "a node ID: a lowercase letter, then a-z, 0-9 or _",
+	}),
 	Schema.isMaxLength(MAX_AUTOMATION_NODE_ID_LENGTH),
 )
 export type AutomationNodeId = typeof AutomationNodeId.Type
@@ -30,7 +32,9 @@ export const AutomationRunRecoveryBranch = Schema.Struct({
 })
 
 export const AutomationScriptToolName = Schema.String.check(
-	Schema.isPattern(/^[A-Za-z][A-Za-z0-9_]{0,63}$/u),
+	Schema.isPattern(/^[A-Za-z][A-Za-z0-9_]{0,63}$/u, {
+		expected: "a name: a letter, then letters, digits or _",
+	}),
 )
 
 export const AutomationActionAttempt = Schema.Struct({
@@ -53,7 +57,9 @@ export type AutomationScriptCall = typeof AutomationScriptCall.Type
 
 export const AutomationStoredOutput = Schema.Struct({
 	size_bytes: PositiveInt,
-	sha256: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u)),
+	sha256: Schema.String.check(
+		Schema.isPattern(/^[0-9a-f]{64}$/u, { expected: "64 lowercase hexadecimal characters" }),
+	),
 	preview: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(256))),
 }).annotate({ identifier: "AutomationStoredOutput" })
 export type AutomationStoredOutput = typeof AutomationStoredOutput.Type

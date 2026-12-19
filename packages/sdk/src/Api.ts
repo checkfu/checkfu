@@ -2368,7 +2368,11 @@ const EnvironmentVariableCredentialAuthInput = Schema.Struct({
 		"A token for command line tools on the session's machine. The machine sees only a placeholder in the variable; the token is added to its HTTPS requests to allowed_hosts outside the machine.",
 })
 
-const CatalogReference = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_-]{0,79}$/u))
+const CATALOG_ID_EXPECTED = "a catalog ID: a lowercase letter, then a-z, 0-9, _ or -"
+
+const CatalogReference = Schema.String.check(
+	Schema.isPattern(/^[a-z][a-z0-9_-]{0,79}$/u, { expected: CATALOG_ID_EXPECTED }),
+)
 
 /** Request body schema for creating a credential inside a vault. */
 export const CreateCredentialBody = Schema.Struct({
@@ -3255,7 +3259,9 @@ export const WebhookDeliveryResource = Schema.Struct({
 export type WebhookDelivery = typeof WebhookDeliveryResource.Type
 
 /** Schema decoding a positive decimal path parameter string into an artifact version integer. */
-export const ArtifactVersionFromString = Schema.String.check(Schema.isPattern(/^[1-9]\d{0,8}$/u))
+export const ArtifactVersionFromString = Schema.String.check(
+	Schema.isPattern(/^[1-9]\d{0,8}$/u, { expected: "a positive whole number" }),
+)
 	.annotate({ description: "Artifact version number" })
 	.pipe(
 		Schema.decodeTo(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 999_999_999 })), {
@@ -3566,7 +3572,7 @@ export type ListSessionEventsResponse = typeof ListSessionEventsResponse.Type
 
 const MemoryListPage = Schema.String.check(
 	Schema.isMaxLength(2400),
-	Schema.isPattern(/^[A-Za-z0-9_-]+$/u),
+	Schema.isPattern(/^[A-Za-z0-9_-]+$/u, { expected: "a page token from next_page" }),
 ).annotate({
 	description: "Token from the previous response's next_page. Keep the same path filters.",
 })
@@ -3654,14 +3660,18 @@ export const ListWebhookDeliveriesResponse = listResponse(WebhookDeliveryResourc
 export type ListWebhookDeliveriesResponse = typeof ListWebhookDeliveriesResponse.Type
 
 /** Schema decoding a decimal query string into a bounded non-negative integer cursor. */
-export const CursorFromString = Schema.String.check(Schema.isPattern(/^\d{1,15}$/u)).pipe(
+export const CursorFromString = Schema.String.check(
+	Schema.isPattern(/^\d{1,15}$/u, { expected: "an event sequence number" }),
+).pipe(
 	Schema.decodeTo(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: MAX_QUERY_INTEGER })), {
 		decode: SchemaGetter.transform(Number),
 		encode: SchemaGetter.transform(String),
 	}),
 )
 
-const EventListPage = Schema.String.check(Schema.isPattern(/^\d{1,15}$/u)).annotate({
+const EventListPage = Schema.String.check(
+	Schema.isPattern(/^\d{1,15}$/u, { expected: "a page token from next_page" }),
+).annotate({
 	description: "Opaque pagination cursor from the previous response's next_page.",
 })
 
@@ -3676,7 +3686,11 @@ export const SessionEventTypes = Schema.Array(
 	Schema.Literals(SessionEvent.members.map((event) => event.fields.type.literal)),
 )
 
-const EventListLimitFromString = Schema.String.check(Schema.isPattern(/^(?:[1-9]\d?|100)$/u))
+const LIMIT_1_TO_100 = Schema.isPattern(/^(?:[1-9]\d?|100)$/u, {
+	expected: "a whole number from 1 to 100",
+})
+
+const EventListLimitFromString = Schema.String.check(LIMIT_1_TO_100)
 	.annotate({ description: "Maximum number of events to return (1-100)" })
 	.pipe(
 		Schema.decodeTo(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 })), {
@@ -3685,7 +3699,7 @@ const EventListLimitFromString = Schema.String.check(Schema.isPattern(/^(?:[1-9]
 		}),
 	)
 
-const SessionRunLimitFromString = Schema.String.check(Schema.isPattern(/^(?:[1-9]\d?|100)$/u))
+const SessionRunLimitFromString = Schema.String.check(LIMIT_1_TO_100)
 	.annotate({
 		description: `Maximum number of runs to return (1-${MAX_SESSION_RUN_PAGE_SIZE}, default 20)`,
 	})
@@ -3699,7 +3713,7 @@ const SessionRunLimitFromString = Schema.String.check(Schema.isPattern(/^(?:[1-9
 		),
 	)
 
-const ListLimitFromString = Schema.String.check(Schema.isPattern(/^(?:[1-9]\d?|100)$/u))
+const ListLimitFromString = Schema.String.check(LIMIT_1_TO_100)
 	.annotate({ description: "Maximum number of results to return (1-100, default 50)" })
 	.pipe(
 		Schema.decodeTo(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 })), {
@@ -3708,7 +3722,9 @@ const ListLimitFromString = Schema.String.check(Schema.isPattern(/^(?:[1-9]\d?|1
 		}),
 	)
 
-const OutputHistoryLimitFromString = Schema.String.check(Schema.isPattern(/^(?:[1-9]|10)$/u))
+const OutputHistoryLimitFromString = Schema.String.check(
+	Schema.isPattern(/^(?:[1-9]|10)$/u, { expected: "a whole number from 1 to 10" }),
+)
 	.annotate({ description: "Maximum number of captures to return (1-10, default 10)" })
 	.pipe(
 		Schema.decodeTo(
@@ -3717,7 +3733,7 @@ const OutputHistoryLimitFromString = Schema.String.check(Schema.isPattern(/^(?:[
 		),
 	)
 
-const ModelUsageLimitFromString = Schema.String.check(Schema.isPattern(/^(?:[1-9]\d?|100)$/u))
+const ModelUsageLimitFromString = Schema.String.check(LIMIT_1_TO_100)
 	.annotate({ description: "Maximum number of model requests to return (1-100, default 10)" })
 	.pipe(
 		Schema.decodeTo(
@@ -3730,7 +3746,7 @@ const ModelUsageLimitFromString = Schema.String.check(Schema.isPattern(/^(?:[1-9
 	)
 
 const SessionResourceLimitFromString = Schema.String.check(
-	Schema.isPattern(/^(?:[1-9]\d{0,2}|1000)$/u),
+	Schema.isPattern(/^(?:[1-9]\d{0,2}|1000)$/u, { expected: "a whole number from 1 to 1000" }),
 )
 	.annotate({
 		description: "Maximum resources to return (1–1000). Omit to return all remaining resources.",
@@ -3756,7 +3772,7 @@ const booleanQuery = (description: string) =>
 		)
 
 const positiveIntegerFromString = (description: string) =>
-	Schema.String.check(Schema.isPattern(/^[1-9]\d{0,14}$/u))
+	Schema.String.check(Schema.isPattern(/^[1-9]\d{0,14}$/u, { expected: "a positive whole number" }))
 		.annotate({ description })
 		.pipe(
 			Schema.decodeTo(
@@ -3812,6 +3828,7 @@ const sessionCreationBound = (description: string) =>
 			.check(
 				Schema.isPattern(
 					/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/u,
+					{ expected: "an ISO 8601 date and time" },
 				),
 				Schema.makeFilter(
 					(value) => {
@@ -4002,7 +4019,7 @@ const MAX_MODEL_SEARCH_LENGTH = 256
 const ModelListPage = Schema.String.check(
 	// A JSON-escaped model ID may use six bytes per code unit, then base64 expands it.
 	Schema.isMaxLength(Math.ceil(((6 * MAX_MODEL_SEARCH_LENGTH + 100) * 4) / 3)),
-	Schema.isPattern(/^[A-Za-z0-9_-]+$/u),
+	Schema.isPattern(/^[A-Za-z0-9_-]+$/u, { expected: "a page token from next_page" }),
 ).annotate({
 	description:
 		"Page token returned by a previous list request with the same harness, model search, and available providers.",
@@ -4190,7 +4207,7 @@ const MAX_CATALOG_QUERY_LENGTH = 100
 
 const CatalogListPage = Schema.String.check(
 	Schema.isMaxLength(512),
-	Schema.isPattern(/^[A-Za-z0-9_-]+$/u),
+	Schema.isPattern(/^[A-Za-z0-9_-]+$/u, { expected: "a page token from next_page" }),
 ).annotate({
 	description:
 		"Page token returned by a previous list request with the same query, kind, and tier.",
@@ -4489,7 +4506,9 @@ const ProviderCredentials = HttpApiGroup.make("provider_credentials")
 	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
-const NumericId = Schema.String.check(Schema.isPattern(/^[0-9]{1,20}$/u))
+const NumericId = Schema.String.check(
+	Schema.isPattern(/^[0-9]{1,20}$/u, { expected: "a numeric ID" }),
+)
 const OAuthClientParams = Schema.Struct({
 	oauth_client_id: OAuthClientId.annotate({ description: "OAuth client ID" }),
 })
@@ -4497,7 +4516,7 @@ const OAuthClientParams = Schema.Struct({
 const OAuthClientIdInput = Schema.String.check(
 	Schema.isMinLength(1),
 	Schema.isMaxLength(1024),
-	Schema.isPattern(/^[!-~]+$/u),
+	Schema.isPattern(/^[!-~]+$/u, { expected: "printable characters without spaces" }),
 )
 
 /** Request body schema for registering the app's own OAuth client for a catalog service. */
@@ -4672,7 +4691,9 @@ const OAuthClients = HttpApiGroup.make("oauth_clients")
 
 const InboundBindingParams = Schema.Struct({ binding_id: InboundBindingId })
 const InboundAccountId = Schema.String.check(
-	Schema.isPattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu),
+	Schema.isPattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu, {
+		expected: "a UUID",
+	}),
 )
 const NotionVerificationToken = secretText([
 	{
@@ -4698,21 +4719,31 @@ const InboundChannelVerificationToken = secretText([
 ])
 
 /** Schema for an inbound channel identifier (`inc_` followed by 24 lowercase hex characters). */
-export const InboundChannelId = Schema.String.check(Schema.isPattern(/^inc_[0-9a-f]{24}$/u))
+export const InboundChannelId = Schema.String.check(
+	Schema.isPattern(/^inc_[0-9a-f]{24}$/u, { expected: "an inbound channel ID (inc_...)" }),
+)
 const channelCoordinate = Schema.String.check(
-	Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/u),
+	Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/u, {
+		expected: "an ID of letters, digits, ., _ or -",
+	}),
 )
 const channelResource = Schema.String.check(
-	Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]*(?:={1,2})?$/u),
+	Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]*(?:={1,2})?$/u, {
+		expected: "an ID of letters, digits, ., _ or -",
+	}),
 	Schema.isMaxLength(256),
 )
-const channelPhone = Schema.String.check(Schema.isPattern(/^\+[1-9][0-9]{1,14}$/u))
-const channelSender = Schema.String.check(Schema.isPattern(/^[!-~]{1,256}$/u))
+const channelPhone = Schema.String.check(
+	Schema.isPattern(/^\+[1-9][0-9]{1,14}$/u, { expected: "a phone number such as +15551234567" }),
+)
+const channelSender = Schema.String.check(
+	Schema.isPattern(/^[!-~]{1,256}$/u, { expected: "1 to 256 printable characters without spaces" }),
+)
 /** The most vaults one inbound channel creates for its senders. */
 export const MAX_CHANNEL_SENDER_VAULTS = 10_000
 const inboundChannelTarget = {
 	type: Schema.String.check(
-		Schema.isPattern(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u),
+		Schema.isPattern(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u, { expected: "a channel ID such as slack" }),
 		Schema.isMaxLength(96),
 	).annotate({ description: "A channel identifier listed in the integration catalog." }),
 	agent_id: AgentId.annotate({ description: "Agent that answers the channel's conversations." }),
@@ -4771,7 +4802,11 @@ const inboundChannelTarget = {
 	}),
 	settings: Schema.optionalKey(
 		Schema.Record(
-			Schema.String.check(Schema.isPattern(/^[A-Za-z][A-Za-z0-9_]{0,63}$/u)),
+			Schema.String.check(
+				Schema.isPattern(/^[A-Za-z][A-Za-z0-9_]{0,63}$/u, {
+					expected: "a name: a letter, then letters, digits or _",
+				}),
+			),
 			Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
 		)
 			.check(Schema.isMaxProperties(8))
@@ -4782,7 +4817,9 @@ const inboundChannelTarget = {
 	),
 }
 const InboundCustomChannelOptions = Schema.Record(
-	Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,63}$/u)),
+	Schema.String.check(
+		Schema.isPattern(/^[a-z][a-z0-9_]{0,63}$/u, { expected: "a lowercase ID: a-z, 0-9 or _" }),
+	),
 	Schema.String.check(Schema.isMaxLength(2048)),
 ).check(Schema.isMaxProperties(32))
 const InboundChannelCredential = Schema.Struct({ vault_id: VaultId, credential_id: CredentialId })
@@ -4816,8 +4853,16 @@ export const CreateInboundChannel = Schema.Struct({
 		Schema.Struct({
 			tenant: channelCoordinate,
 			inputs: Schema.Record(
-				Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,63}$/u)),
-				Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9:@._-]{0,255}$/u)),
+				Schema.String.check(
+					Schema.isPattern(/^[a-z][a-z0-9_]{0,63}$/u, {
+						expected: "a lowercase ID: a-z, 0-9 or _",
+					}),
+				),
+				Schema.String.check(
+					Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9:@._-]{0,255}$/u, {
+						expected: "an ID of letters, digits, :, @, ., _ or -",
+					}),
+				),
 			).check(Schema.isMaxProperties(8)),
 		}).annotate({
 			description:
@@ -4914,7 +4959,9 @@ export type UpdateInboundChannel = typeof UpdateInboundChannel.Type
 const InboundChannelParams = Schema.Struct({ channel_id: InboundChannelId })
 
 /** Schema for a channel conversation identifier issued by Checkfu (`chc_` followed by 48 lowercase hex characters). */
-export const ChannelConversationId = Schema.String.check(Schema.isPattern(/^chc_[0-9a-f]{48}$/u))
+export const ChannelConversationId = Schema.String.check(
+	Schema.isPattern(/^chc_[0-9a-f]{48}$/u, { expected: "a channel conversation ID (chc_...)" }),
+)
 /** A conversation an inbound channel stored from a verified delivery. */
 export const ChannelConversation = Schema.Struct({
 	type: Schema.Literal("channel_conversation"),
@@ -4942,7 +4989,9 @@ export const ChannelConversation = Schema.Struct({
 /** Decoded type of a stored channel conversation. */
 export type ChannelConversation = typeof ChannelConversation.Type
 /** Schema for a channel event identifier issued by Checkfu (`che_` followed by 24 lowercase hex characters). */
-export const ChannelEventId = Schema.String.check(Schema.isPattern(/^che_[0-9a-f]{24}$/u))
+export const ChannelEventId = Schema.String.check(
+	Schema.isPattern(/^che_[0-9a-f]{24}$/u, { expected: "a channel event ID (che_...)" }),
+)
 /** One step of a delivery through an inbound channel. It never carries message content. */
 export const ChannelEvent = Schema.Struct({
 	type: Schema.Literal("channel_event"),
@@ -5022,7 +5071,9 @@ const ChannelConversationParams = Schema.Struct({
 })
 
 /** Schema for a channel identity identifier issued by Checkfu (`chi_` followed by 48 lowercase hex characters). */
-export const ChannelIdentityId = Schema.String.check(Schema.isPattern(/^chi_[0-9a-f]{48}$/u))
+export const ChannelIdentityId = Schema.String.check(
+	Schema.isPattern(/^chi_[0-9a-f]{48}$/u, { expected: "a channel identity ID (chi_...)" }),
+)
 /** Request body schema for linking a channel sender to the vaults that hold their accounts. */
 export const CreateChannelIdentity = Schema.Struct({
 	sender: channelSender.annotate({
@@ -5338,7 +5389,11 @@ export const InboundBindingInput = Schema.Union([
 		automation_id: AutomationId.annotate({ description: "Automation the incoming events start." }),
 		metadata: InboundBindingMetadata,
 		catalog_source: Schema.optionalKey(
-			Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,79}$/u)).annotate({
+			Schema.String.check(
+				Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,79}$/u, {
+					expected: "a catalog source ID such as github",
+				}),
+			).annotate({
 				description:
 					"Catalog source whose webhook the endpoint receives. Needed to pin an event or an account, and not accepted with verification.",
 			}),
@@ -5358,7 +5413,11 @@ export const InboundBindingInput = Schema.Union([
 			}),
 		),
 		source_account: Schema.optionalKey(
-			Schema.String.check(Schema.isPattern(/^[!-~]{1,256}$/u)).annotate({
+			Schema.String.check(
+				Schema.isPattern(/^[!-~]{1,256}$/u, {
+					expected: "1 to 256 printable characters without spaces",
+				}),
+			).annotate({
 				description:
 					"Account at the catalog source whose events are accepted. Required when the source needs one, and not accepted otherwise.",
 			}),
@@ -5853,7 +5912,11 @@ const InboundDeliveries = HttpApiGroup.make("inbound_deliveries").add(
 		params: Schema.Struct({
 			binding_id: InboundChannelId,
 			kind: Schema.Literals(["delivery", "lifecycle"]),
-			nonce: Schema.String.check(Schema.isPattern(/^[a-z0-9_-]{32,128}$/iu)),
+			nonce: Schema.String.check(
+				Schema.isPattern(/^[a-z0-9_-]{32,128}$/iu, {
+					expected: "the nonce of an incoming address",
+				}),
+			),
 		}),
 		success: [
 			Schema.String.pipe(HttpApiSchema.asText()),
@@ -8226,7 +8289,9 @@ const Automations = HttpApiGroup.make("automations")
 
 const fileParams = { file_id: FileId.annotate({ description: "File ID" }) }
 
-const FileLifetimeFromString = Schema.String.check(Schema.isPattern(/^\d{1,9}$/u))
+const FileLifetimeFromString = Schema.String.check(
+	Schema.isPattern(/^\d{1,9}$/u, { expected: "a whole number of seconds" }),
+)
 	.annotate({
 		description: `Seconds until the file is deleted automatically (${MIN_FILE_LIFETIME_SECONDS} to ${MAX_FILE_LIFETIME_SECONDS}); kept until deleted when omitted`,
 	})

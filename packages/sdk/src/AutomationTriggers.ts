@@ -26,7 +26,7 @@ const dedupeReference = /^\{\{\s*trigger\.body((?:\.[A-Za-z_][A-Za-z0-9_-]*)+)\s
 
 export const AutomationTriggerDedupe = Schema.String.check(
 	Schema.isMaxLength(256),
-	Schema.isPattern(dedupeReference),
+	Schema.isPattern(dedupeReference, { expected: "{{ trigger.body.<field> }}" }),
 )
 
 export const AutomationPlatformTrigger = Schema.Struct({
@@ -54,7 +54,9 @@ export {
 	isEndpointWebhookSource,
 } from "./InboundSources.ts"
 
-export const InboundBindingId = Schema.String.check(Schema.isPattern(/^inb_[0-9a-f]{24}$/u))
+export const InboundBindingId = Schema.String.check(
+	Schema.isPattern(/^inb_[0-9a-f]{24}$/u, { expected: "an incoming binding ID (inb_...)" }),
+)
 export const AutomationIncomingTrigger = Schema.Struct({
 	id: InboundBindingId,
 	type: InboundBindingType,
