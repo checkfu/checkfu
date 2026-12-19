@@ -4278,7 +4278,10 @@ const Models = HttpApiGroup.make("models")
 				"x-forge-method-name": "list",
 				"x-checkfu-endpoint": { group: "models", endpoint: "list" },
 				"x-checkfu-mcp": { name: "models_listModels" },
-				"x-checkfu-cli": { intQueryParams: { limit: { min: 1, max: 100 } } },
+				"x-checkfu-cli": {
+					groupDescription: "List the models agents can use",
+					intQueryParams: { limit: { min: 1, max: 100 } },
+				},
 			}),
 	)
 	.add(
@@ -4491,7 +4494,10 @@ const CatalogEntries = HttpApiGroup.make("catalog_entries")
 				"x-forge-method-name": "list",
 				"x-checkfu-endpoint": { group: "catalog_entries", endpoint: "list" },
 				"x-checkfu-mcp": { name: "catalogEntries_listCatalogEntries" },
-				"x-checkfu-cli": { intQueryParams: { limit: { min: 1, max: 100 } } },
+				"x-checkfu-cli": {
+					groupDescription: "Browse the catalog of connectable apps and servers",
+					intQueryParams: { limit: { min: 1, max: 100 } },
+				},
 			}),
 	)
 	.add(
@@ -4547,6 +4553,7 @@ const CatalogEntries = HttpApiGroup.make("catalog_entries")
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "catalogEntries.openapiDocument",
 				"x-forge-method-name": "retrieve",
+				"x-checkfu-cli": { groupDescription: "Retrieve a catalog entry's OpenAPI document" },
 				"x-checkfu-endpoint": { group: "catalog_entries", endpoint: "getOpenApiDocument" },
 				"x-checkfu-mcp": { name: "catalogEntries_getOpenApiDocument" },
 			}),
@@ -4645,6 +4652,7 @@ const ProviderCredentials = HttpApiGroup.make("provider_credentials")
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "providerCredentials",
 				"x-forge-method-name": "create",
+				"x-checkfu-cli": { groupDescription: "Store and rotate model provider keys" },
 				"x-checkfu-endpoint": { group: "provider_credentials", endpoint: "create" },
 				"x-checkfu-mcp": false,
 			}),
@@ -4822,6 +4830,7 @@ const OAuthClients = HttpApiGroup.make("oauth_clients")
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "oauthClients",
 				"x-forge-method-name": "create",
+				"x-checkfu-cli": { groupDescription: "Register the OAuth clients used to connect apps" },
 				"x-checkfu-endpoint": { group: "oauth_clients", endpoint: "create" },
 				"x-checkfu-mcp": false,
 			}),
@@ -5342,6 +5351,10 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "inboundChannels",
 				"x-forge-method-name": "create",
+				"x-checkfu-cli": {
+					groupDescription:
+						"Connect chat channels to agents, test them and read their conversations",
+				},
 				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "create" },
 				"x-checkfu-mcp": false,
 			}),
@@ -5819,6 +5832,10 @@ const InboundBindings = HttpApiGroup.make("inbound_bindings")
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "inboundBindings",
 				"x-forge-method-name": "list",
+				"x-checkfu-cli": {
+					groupDescription:
+						"Set up incoming webhooks and MCP event subscriptions that start automations",
+				},
 				"x-checkfu-endpoint": { group: "inbound_bindings", endpoint: "list" },
 				"x-checkfu-mcp": { name: "inbound_bindings_listBindings" },
 			}),
@@ -6266,6 +6283,7 @@ const Agents = HttpApiGroup.make("agents")
 				"x-checkfu-endpoint": { group: "agents", endpoint: "create" },
 				"x-checkfu-mcp": { name: "agents_createAgent", destructive: false },
 				"x-checkfu-cli": {
+					groupDescription: "Create, list, update and archive agents",
 					fileFields: ["system", "description"],
 					textOrObjectFields: ["model"],
 					examples: [
@@ -6345,7 +6363,10 @@ const Agents = HttpApiGroup.make("agents")
 				"x-forge-method-name": "list",
 				"x-checkfu-endpoint": { group: "agents", endpoint: "listVersions" },
 				"x-checkfu-mcp": { name: "agents_listVersions" },
-				"x-checkfu-cli": { intQueryParams: { limit: { min: 1, max: 100, metavar: "N" } } },
+				"x-checkfu-cli": {
+					groupDescription: "List an agent's saved versions",
+					intQueryParams: { limit: { min: 1, max: 100, metavar: "N" } },
+				},
 			}),
 	)
 	.add(
@@ -6416,6 +6437,7 @@ const Environments = HttpApiGroup.make("environments")
 				"x-checkfu-endpoint": { group: "environments", endpoint: "create" },
 				"x-checkfu-mcp": { name: "environments_createEnvironment", destructive: false },
 				"x-checkfu-cli": {
+					groupDescription: "Create, import, update and archive environments and their runner keys",
 					fileFields: ["description"],
 					examples: [
 						{
@@ -6840,6 +6862,7 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-checkfu-endpoint": { group: "sessions", endpoint: "create" },
 				"x-checkfu-mcp": { name: "sessions_createSession", destructive: false },
 				"x-checkfu-cli": {
+					groupDescription: "Create, fork, compact, archive and delete sessions",
 					textOrObjectFields: ["agent"],
 					repeatArrayField: {
 						field: "initial_events",
@@ -7048,6 +7071,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions.browser",
 				"x-forge-method-name": "createLiveView",
+				"x-checkfu-cli": { groupDescription: "Open a live view of a session's browser" },
 				"x-checkfu-endpoint": { group: "sessions", endpoint: "createBrowserLiveView" },
 				"x-checkfu-mcp": { name: "sessions_createBrowserLiveView", destructive: false },
 			}),
@@ -7675,6 +7699,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions.usage",
 				"x-forge-method-name": "retrieve",
+				"x-checkfu-cli": { groupDescription: "Read a session's model usage and cost" },
 				"x-checkfu-endpoint": { group: "sessions", endpoint: "getUsage" },
 				"x-checkfu-mcp": { name: "sessions_getUsage" },
 			}),
@@ -7704,6 +7729,7 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-checkfu-endpoint": { group: "sessions", endpoint: "listUsageRequests" },
 				"x-checkfu-mcp": { name: "sessions_listUsageRequests" },
 				"x-checkfu-cli": {
+					groupDescription: "List a session's model requests with their usage",
 					intQueryParams: { limit: { min: 1, max: MAX_MODEL_USAGE_PAGE_SIZE, metavar: "N" } },
 				},
 			}),
@@ -7857,6 +7883,9 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automations",
 				"x-forge-method-name": "test",
+				"x-checkfu-cli": {
+					groupDescription: "Create, test, edit, publish, run and pause automations",
+				},
 				"x-checkfu-endpoint": { group: "automations", endpoint: "testAutomation" },
 				"x-checkfu-mcp": { name: "automations_testAutomation", readOnly: true },
 			}),
@@ -8308,6 +8337,7 @@ const Automations = HttpApiGroup.make("automations")
 				"x-checkfu-endpoint": { group: "automations", endpoint: "listRuns" },
 				"x-checkfu-mcp": { name: "automations_listRuns" },
 				"x-checkfu-cli": {
+					groupDescription: "List and retrieve one automation's runs",
 					intQueryParams: {
 						limit: { min: 1, max: 100, metavar: "N" },
 					},
@@ -8351,6 +8381,7 @@ const Automations = HttpApiGroup.make("automations")
 				"x-checkfu-endpoint": { group: "automations", endpoint: "getRunById" },
 				"x-checkfu-mcp": { name: "automationRuns_retrieve" },
 				"x-checkfu-cli": {
+					groupDescription: "Inspect, rerun, resume, approve and cancel automation runs",
 					examples: [
 						{
 							command:
@@ -8850,6 +8881,7 @@ const Files = HttpApiGroup.make("files")
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "files",
 				"x-forge-method-name": "retrieve",
+				"x-checkfu-cli": { groupDescription: "Upload, list, retrieve and delete files" },
 				"x-checkfu-endpoint": { group: "files", endpoint: "get" },
 				"x-checkfu-mcp": { name: "files_getFile" },
 			}),
@@ -9019,6 +9051,7 @@ const Artifacts = HttpApiGroup.make("artifacts")
 				"x-checkfu-endpoint": { group: "artifacts", endpoint: "create" },
 				"x-checkfu-mcp": { name: "artifacts_createArtifact", destructive: false },
 				"x-checkfu-cli": {
+					groupDescription: "Upload, list, inspect and delete artifacts such as skills",
 					maxInputBytes: MAX_ARTIFACT_BODY_BYTES,
 					repeatArrayField: {
 						field: "files",
@@ -9244,6 +9277,7 @@ const Vaults = HttpApiGroup.make("vaults")
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "vaults",
 				"x-forge-method-name": "create",
+				"x-checkfu-cli": { groupDescription: "Create, update, archive and delete vaults" },
 				"x-checkfu-endpoint": { group: "vaults", endpoint: "create" },
 				"x-checkfu-mcp": { name: "vaults_createVault", destructive: false },
 			}),
@@ -9355,6 +9389,9 @@ const Vaults = HttpApiGroup.make("vaults")
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "vaults.credentials",
 				"x-forge-method-name": "create",
+				"x-checkfu-cli": {
+					groupDescription: "Add, update, archive and delete a vault's credentials",
+				},
 				"x-checkfu-endpoint": { group: "vaults", endpoint: "createCredential" },
 				"x-checkfu-mcp": false,
 			}),
@@ -9375,6 +9412,7 @@ const Vaults = HttpApiGroup.make("vaults")
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "vaults.catalogCredentials",
 				"x-forge-method-name": "create",
+				"x-checkfu-cli": { groupDescription: "Add a credential for a catalog app to a vault" },
 				"x-checkfu-endpoint": { group: "vaults", endpoint: "createCatalogCredential" },
 				"x-checkfu-mcp": false,
 			}),
@@ -9394,6 +9432,7 @@ const Vaults = HttpApiGroup.make("vaults")
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "vaults.connectSessions",
 				"x-forge-method-name": "create",
+				"x-checkfu-cli": { groupDescription: "Start a sign-in that stores an account in a vault" },
 				"x-checkfu-endpoint": { group: "vaults", endpoint: "createConnectSession" },
 				"x-checkfu-mcp": { name: "vaults_createConnectSession", destructive: false },
 				"x-checkfu-idempotent": true,
@@ -9510,6 +9549,7 @@ const MemoryStores = HttpApiGroup.make("memory_stores")
 				"x-checkfu-endpoint": { group: "memory_stores", endpoint: "create" },
 				"x-checkfu-mcp": { name: "memoryStores_createMemoryStore", destructive: false },
 				"x-checkfu-cli": {
+					groupDescription: "Create, update, archive and delete memory stores",
 					fileFields: ["description"],
 					examples: [
 						{
@@ -9865,6 +9905,7 @@ const Webhooks = HttpApiGroup.make("webhooks")
 				"x-checkfu-endpoint": { group: "webhooks", endpoint: "create" },
 				"x-checkfu-mcp": { name: "webhooks_createWebhook", destructive: false },
 				"x-checkfu-cli": {
+					groupDescription: "Create, pause, test and rotate outgoing webhooks",
 					examples: [
 						{
 							command:
@@ -10174,6 +10215,9 @@ const Workspaces = HttpApiGroup.make("workspaces")
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "workspaces",
 				"x-forge-method-name": "create",
+				"x-checkfu-cli": {
+					groupDescription: "Create, update, archive, restore and delete workspaces",
+				},
 				"x-checkfu-endpoint": { group: "workspaces", endpoint: "create" },
 				"x-checkfu-mcp": { name: "workspaces_createWorkspace", destructive: false },
 			}),
@@ -10322,6 +10366,7 @@ const ApiKeys = HttpApiGroup.make("api_keys")
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "apiKeys",
 				"x-forge-method-name": "create",
+				"x-checkfu-cli": { groupDescription: "Create, list and archive API keys" },
 				"x-checkfu-endpoint": { group: "api_keys", endpoint: "create" },
 				"x-checkfu-mcp": false,
 			}),
@@ -10442,6 +10487,9 @@ const Custody = HttpApiGroup.make("custody")
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "custody",
 				"x-forge-method-name": "rewrap",
+				"x-checkfu-cli": {
+					groupDescription: "Rewrap the stored secrets under the current custody key",
+				},
 				"x-checkfu-endpoint": { group: "custody", endpoint: "rewrap" },
 				"x-checkfu-mcp": false,
 			}),
@@ -10532,6 +10580,7 @@ const Budgets = HttpApiGroup.make("budgets")
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "budgets",
 				"x-forge-method-name": "create",
+				"x-checkfu-cli": { groupDescription: "Create, pause, resume and archive spending budgets" },
 				"x-checkfu-endpoint": { group: "budgets", endpoint: "create" },
 				"x-checkfu-mcp": false,
 			}),
@@ -10683,6 +10732,7 @@ const Usage = HttpApiGroup.make("usage")
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "usage",
 				"x-forge-method-name": "list",
+				"x-checkfu-cli": { groupDescription: "Read model usage and cost across the workspace" },
 				"x-checkfu-endpoint": { group: "usage", endpoint: "list" },
 				"x-checkfu-mcp": false,
 			}),
@@ -10737,6 +10787,7 @@ const Audit = HttpApiGroup.make("audit")
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "audit",
 				"x-forge-method-name": "list",
+				"x-checkfu-cli": { groupDescription: "List, verify and export the audit log" },
 				"x-checkfu-endpoint": { group: "audit", endpoint: "list" },
 				"x-checkfu-mcp": false,
 			}),

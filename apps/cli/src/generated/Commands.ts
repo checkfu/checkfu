@@ -13230,7 +13230,7 @@ export const buildGeneratedResourceCommands = <
 }) =>
 	[
 		CommandMake("agents").pipe(
-			CommandWithDescription("Manage agents"),
+			CommandWithDescription("Create, list, update and archive agents"),
 			CommandWithSubcommands([
 				agentsArchiveCommand,
 				agentsCreateCommand,
@@ -13241,14 +13241,14 @@ export const buildGeneratedResourceCommands = <
 			]),
 		),
 		CommandMake("agents:versions").pipe(
-			CommandWithDescription("Manage agents:versions"),
+			CommandWithDescription("List an agent's saved versions"),
 			CommandWithSubcommands([
 				agentsVersionsListCommand,
 				...(extras?.["agents:versions"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("api-keys").pipe(
-			CommandWithDescription("Manage api-keys"),
+			CommandWithDescription("Create, list and archive API keys"),
 			CommandWithSubcommands([
 				apiKeysArchiveCommand,
 				apiKeysCreateCommand,
@@ -13258,7 +13258,7 @@ export const buildGeneratedResourceCommands = <
 			]),
 		),
 		CommandMake("artifacts").pipe(
-			CommandWithDescription("Manage artifacts"),
+			CommandWithDescription("Upload, list, inspect and delete artifacts such as skills"),
 			CommandWithSubcommands([
 				artifactsCreateCommand,
 				artifactsDeleteCommand,
@@ -13279,7 +13279,7 @@ export const buildGeneratedResourceCommands = <
 			]),
 		),
 		CommandMake("audit").pipe(
-			CommandWithDescription("Manage audit"),
+			CommandWithDescription("List, verify and export the audit log"),
 			CommandWithSubcommands([
 				auditExportCommand,
 				auditListCommand,
@@ -13288,7 +13288,7 @@ export const buildGeneratedResourceCommands = <
 			]),
 		),
 		CommandMake("automation-runs").pipe(
-			CommandWithDescription("Manage automation-runs"),
+			CommandWithDescription("Inspect, rerun, resume, approve and cancel automation runs"),
 			CommandWithSubcommands([
 				automationRunsCancelCommand,
 				automationRunsDeleteDeliveryCommand,
@@ -13306,7 +13306,7 @@ export const buildGeneratedResourceCommands = <
 			]),
 		),
 		CommandMake("automations").pipe(
-			CommandWithDescription("Manage automations"),
+			CommandWithDescription("Create, test, edit, publish, run and pause automations"),
 			CommandWithSubcommands([
 				automationsArchiveCommand,
 				automationsCalibrationCommand,
@@ -13335,7 +13335,7 @@ export const buildGeneratedResourceCommands = <
 			]),
 		),
 		CommandMake("automations:runs").pipe(
-			CommandWithDescription("Manage automations:runs"),
+			CommandWithDescription("List and retrieve one automation's runs"),
 			CommandWithSubcommands([
 				automationsRunsListCommand,
 				automationsRunsRetrieveCommand,
@@ -13343,7 +13343,7 @@ export const buildGeneratedResourceCommands = <
 			]),
 		),
 		CommandMake("budgets").pipe(
-			CommandWithDescription("Manage budgets"),
+			CommandWithDescription("Create, pause, resume and archive spending budgets"),
 			CommandWithSubcommands([
 				budgetsArchiveCommand,
 				budgetsCreateCommand,
@@ -13356,7 +13356,7 @@ export const buildGeneratedResourceCommands = <
 			]),
 		),
 		CommandMake("catalog-entries").pipe(
-			CommandWithDescription("Manage catalog-entries"),
+			CommandWithDescription("Browse the catalog of connectable apps and servers"),
 			CommandWithSubcommands([
 				catalogEntriesListCommand,
 				catalogEntriesRetrieveCommand,
@@ -13364,18 +13364,20 @@ export const buildGeneratedResourceCommands = <
 			]),
 		),
 		CommandMake("catalog-entries:openapi-document").pipe(
-			CommandWithDescription("Manage catalog-entries:openapi-document"),
+			CommandWithDescription("Retrieve a catalog entry's OpenAPI document"),
 			CommandWithSubcommands([
 				catalogEntriesOpenapiDocumentRetrieveCommand,
 				...(extras?.["catalog-entries:openapi-document"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("custody").pipe(
-			CommandWithDescription("Manage custody"),
+			CommandWithDescription("Rewrap the stored secrets under the current custody key"),
 			CommandWithSubcommands([custodyRewrapCommand, ...(extras?.["custody"] ?? ([] as const))]),
 		),
 		CommandMake("environments").pipe(
-			CommandWithDescription("Manage environments"),
+			CommandWithDescription(
+				"Create, import, update and archive environments and their runner keys",
+			),
 			CommandWithSubcommands([
 				environmentsArchiveCommand,
 				environmentsCreateCommand,
@@ -13390,7 +13392,7 @@ export const buildGeneratedResourceCommands = <
 			]),
 		),
 		CommandMake("files").pipe(
-			CommandWithDescription("Manage files"),
+			CommandWithDescription("Upload, list, retrieve and delete files"),
 			CommandWithSubcommands([
 				filesCompleteUploadCommand,
 				filesCreateUploadCommand,
@@ -13402,7 +13404,9 @@ export const buildGeneratedResourceCommands = <
 			]),
 		),
 		CommandMake("inbound-bindings").pipe(
-			CommandWithDescription("Manage inbound-bindings"),
+			CommandWithDescription(
+				"Set up incoming webhooks and MCP event subscriptions that start automations",
+			),
 			CommandWithSubcommands([
 				inboundBindingsConfirmCommand,
 				inboundBindingsCreateCommand,
@@ -13423,7 +13427,9 @@ export const buildGeneratedResourceCommands = <
 			]),
 		),
 		CommandMake("inbound-channels").pipe(
-			CommandWithDescription("Manage inbound-channels"),
+			CommandWithDescription(
+				"Connect chat channels to agents, test them and read their conversations",
+			),
 			CommandWithSubcommands([
 				inboundChannelsCreateCommand,
 				inboundChannelsListCommand,
@@ -13448,7 +13454,7 @@ export const buildGeneratedResourceCommands = <
 			]),
 		),
 		CommandMake("memory-stores").pipe(
-			CommandWithDescription("Manage memory-stores"),
+			CommandWithDescription("Create, update, archive and delete memory stores"),
 			CommandWithSubcommands([
 				memoryStoresArchiveCommand,
 				memoryStoresCreateCommand,
@@ -13471,7 +13477,7 @@ export const buildGeneratedResourceCommands = <
 			]),
 		),
 		CommandMake("models").pipe(
-			CommandWithDescription("Manage models"),
+			CommandWithDescription("List the models agents can use"),
 			CommandWithSubcommands([
 				modelsListCommand,
 				modelsRetrieveCommand,
@@ -13479,7 +13485,7 @@ export const buildGeneratedResourceCommands = <
 			]),
 		),
 		CommandMake("oauth-clients").pipe(
-			CommandWithDescription("Manage oauth-clients"),
+			CommandWithDescription("Register the OAuth clients used to connect apps"),
 			CommandWithSubcommands([
 				oauthClientsCreateCommand,
 				oauthClientsDeleteCommand,
@@ -13490,7 +13496,7 @@ export const buildGeneratedResourceCommands = <
 			]),
 		),
 		CommandMake("provider-credentials").pipe(
-			CommandWithDescription("Manage provider-credentials"),
+			CommandWithDescription("Store and rotate model provider keys"),
 			CommandWithSubcommands([
 				providerCredentialsCreateCommand,
 				providerCredentialsDeleteCommand,
@@ -13505,7 +13511,7 @@ export const buildGeneratedResourceCommands = <
 			CommandWithSubcommands([runsCreateCommand, ...(extras?.["runs"] ?? ([] as const))]),
 		),
 		CommandMake("sessions").pipe(
-			CommandWithDescription("Manage sessions"),
+			CommandWithDescription("Create, fork, compact, archive and delete sessions"),
 			CommandWithSubcommands([
 				sessionsArchiveCommand,
 				sessionsCompactCommand,
@@ -13522,7 +13528,7 @@ export const buildGeneratedResourceCommands = <
 			]),
 		),
 		CommandMake("sessions:browser").pipe(
-			CommandWithDescription("Manage sessions:browser"),
+			CommandWithDescription("Open a live view of a session's browser"),
 			CommandWithSubcommands([
 				sessionsBrowserCreateLiveViewCommand,
 				...(extras?.["sessions:browser"] ?? ([] as const)),
@@ -13575,14 +13581,14 @@ export const buildGeneratedResourceCommands = <
 			]),
 		),
 		CommandMake("sessions:usage").pipe(
-			CommandWithDescription("Manage sessions:usage"),
+			CommandWithDescription("Read a session's model usage and cost"),
 			CommandWithSubcommands([
 				sessionsUsageRetrieveCommand,
 				...(extras?.["sessions:usage"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("sessions:usage:requests").pipe(
-			CommandWithDescription("Manage sessions:usage:requests"),
+			CommandWithDescription("List a session's model requests with their usage"),
 			CommandWithSubcommands([
 				sessionsUsageRequestsListCommand,
 				...(extras?.["sessions:usage:requests"] ?? ([] as const)),
@@ -13601,7 +13607,7 @@ export const buildGeneratedResourceCommands = <
 			]),
 		),
 		CommandMake("usage").pipe(
-			CommandWithDescription("Manage usage"),
+			CommandWithDescription("Read model usage and cost across the workspace"),
 			CommandWithSubcommands([
 				usageListCommand,
 				usageSeriesCommand,
@@ -13609,7 +13615,7 @@ export const buildGeneratedResourceCommands = <
 			]),
 		),
 		CommandMake("vaults").pipe(
-			CommandWithDescription("Manage vaults"),
+			CommandWithDescription("Create, update, archive and delete vaults"),
 			CommandWithSubcommands([
 				vaultsArchiveCommand,
 				vaultsCreateCommand,
@@ -13621,21 +13627,21 @@ export const buildGeneratedResourceCommands = <
 			]),
 		),
 		CommandMake("vaults:catalog-credentials").pipe(
-			CommandWithDescription("Manage vaults:catalog-credentials"),
+			CommandWithDescription("Add a credential for a catalog app to a vault"),
 			CommandWithSubcommands([
 				vaultsCatalogCredentialsCreateCommand,
 				...(extras?.["vaults:catalog-credentials"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("vaults:connect-sessions").pipe(
-			CommandWithDescription("Manage vaults:connect-sessions"),
+			CommandWithDescription("Start a sign-in that stores an account in a vault"),
 			CommandWithSubcommands([
 				vaultsConnectSessionsCreateCommand,
 				...(extras?.["vaults:connect-sessions"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("vaults:credentials").pipe(
-			CommandWithDescription("Manage vaults:credentials"),
+			CommandWithDescription("Add, update, archive and delete a vault's credentials"),
 			CommandWithSubcommands([
 				vaultsCredentialsArchiveCommand,
 				vaultsCredentialsCreateCommand,
@@ -13647,7 +13653,7 @@ export const buildGeneratedResourceCommands = <
 			]),
 		),
 		CommandMake("webhooks").pipe(
-			CommandWithDescription("Manage webhooks"),
+			CommandWithDescription("Create, pause, test and rotate outgoing webhooks"),
 			CommandWithSubcommands([
 				webhooksCreateCommand,
 				webhooksDeleteCommand,
@@ -13671,7 +13677,7 @@ export const buildGeneratedResourceCommands = <
 			]),
 		),
 		CommandMake("workspaces").pipe(
-			CommandWithDescription("Manage workspaces"),
+			CommandWithDescription("Create, update, archive, restore and delete workspaces"),
 			CommandWithSubcommands([
 				workspacesArchiveCommand,
 				workspacesCreateCommand,
