@@ -2688,13 +2688,14 @@ it.skipIf(!required && !chrome)(
 									() =>
 										evaluate<boolean>(`(() => {
 											const first = document.querySelector('[aria-label="Start a session"]');
-											const links = [...document.querySelectorAll('main a[href="/sessions/new"]')];
-											if (location.pathname !== "/sessions" || links.length !== 1 ||
-												!first?.contains(links[0]) || document.querySelector('form[aria-label="Sessions"]')) return false;
-											links[0].click();
+											const start = first?.querySelector('a[href="/sessions/new"]');
+											// The filters stay on an empty first page; the start action is in the header and under them.
+											if (location.pathname !== "/sessions" || !start ||
+												!document.querySelector('form[aria-label="Sessions"]')) return false;
+											start.click();
 											return true;
 										})()`),
-									"the empty Sessions page and its single New session action",
+									"the empty Sessions page, its filters and its New session action",
 								)
 								const documentStart = await evaluate<number>("performance.timeOrigin")
 								const toggleOptions = async () => {
