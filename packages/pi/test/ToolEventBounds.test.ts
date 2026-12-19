@@ -81,6 +81,33 @@ describe("ToolEventBounds and McpToolResult bounds", () => {
 		expect(results.map((event) => event.machine)).toEqual([machine, undefined])
 	})
 
+	it("lists a subagent's calls before the result of the subagent call that started it", () => {
+		const bounds = boundToolEvents(1)
+		// The engine reads the parent's transcript first, then each child's.
+		bounds.use({ id: "call_parent", name: "subagent", input: { task: "list" } })
+		bounds.result({ id: "call_parent", task_id: 15, content: [], is_error: false })
+		bounds.use({ id: "call_other", name: "read", input: {} })
+		bounds.result({ id: "call_other", task_id: 16, content: [], is_error: false })
+		bounds.round()
+		bounds.use({ id: "call_child", name: "ls", input: {}, subagent_id: toolUseId(1, 15) })
+		bounds.result({ id: "call_child", task_id: 17, content: [], is_error: false })
+		expect(
+			bounds
+				.events()
+				.map(
+					(event) =>
+						`${event.type} ${event.tool_use_id}${event.subagent_id === undefined ? "" : " child"}`,
+				),
+		).toEqual([
+			"tool_use tu_1_15",
+			"tool_use tu_1_17 child",
+			"tool_result tu_1_17 child",
+			"tool_result tu_1_15",
+			"tool_use tu_1_16",
+			"tool_result tu_1_16",
+		])
+	})
+
 	it("truncates oversized inputs and results, enforces turn text budget, and ignores ambiguous duplicate call IDs", () => {
 		const bounds = boundToolEvents(2, (name) =>
 			name === "mcp_search"
