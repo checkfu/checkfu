@@ -2965,7 +2965,7 @@ export type File = typeof FileResource.Type
 
 /** Request body that starts a file upload in parts. */
 export const CreateFileUploadBody = Schema.Struct({
-	filename: FileName,
+	filename: FileName.annotate({ description: "The file's name" }),
 	content_type: Schema.optionalKey(
 		ArtifactContentType.annotate({
 			description: "Media type; inferred from the filename extension when omitted",

@@ -5103,7 +5103,7 @@ const filesCreateUploadCommandSpec: GeneratedOperationDescriptor = {
 const filesCreateUploadCommand = CommandMake(
 	"create-upload",
 	{
-		filename: FlagString("filename").pipe(FlagWithDescription("Body field filename"), FlagOptional),
+		filename: FlagString("filename").pipe(FlagWithDescription("The file's name"), FlagOptional),
 		contentType: FlagString("content-type").pipe(
 			FlagWithDescription("Media type; inferred from the filename extension when omitted"),
 			FlagOptional,
