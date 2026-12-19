@@ -27,6 +27,11 @@
 										"version": {
 											"type": "string",
 											"description": "The release this server runs, such as 0.0.8."
+										},
+										"browser": {
+											"type": "string",
+											"enum": ["enabled", "disabled", "unknown"],
+											"description": "Whether sessions on this deployment get a browser: enabled when it was deployed with CHECKFU_BROWSER_ENABLED=true. unknown from a server too old to say."
 										}
 									},
 									"required": ["status"],

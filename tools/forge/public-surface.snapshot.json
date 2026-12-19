@@ -1313,9 +1313,9 @@
 				"responses": {
 					"200": {
 						"contentTypes": ["application/json"],
-						"fields": ["status", "version"],
+						"fields": ["browser", "status", "version"],
 						"requiredFields": ["status"],
-						"schemaHash": "e95133ce76d5e434b0452d668399da0f14c077afe52846b4c374f0afc0c4bf69"
+						"schemaHash": "3194d7857e71e6267c47c4498bb3e11cc9b4b5947c2ed78865e7d0c91356d801"
 					},
 					"400": {
 						"contentTypes": ["application/json"],

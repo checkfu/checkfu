@@ -4,6 +4,7 @@ import { EnvironmentId } from "@checkfu/domain/Environment"
 import { Harness, SessionId, MAX_IDENTIFIER_LENGTH } from "@checkfu/domain/Session"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
+import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as HttpEffect from "effect/http/HttpEffect"
@@ -73,6 +74,16 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 					expect(yield* Effect.promise(() => healthRes.json())).toEqual({
 						status: "ok",
 						version: RELEASE_VERSION,
+						browser: "disabled",
+					})
+					const { fetch: browserFetch } = yield* makeApiHandler.pipe(
+						Effect.provide(
+							ConfigProvider.layer(ConfigProvider.fromUnknown({ CHECKFU_BROWSER_ENABLED: "true" })),
+						),
+					)
+					const withBrowser = yield* sendRequest(browserFetch, { method: "GET", path: "/health" })
+					expect(yield* Effect.promise(() => withBrowser.json())).toMatchObject({
+						browser: "enabled",
 					})
 
 					const createAgentRes = yield* sendRequest(apiFetch, {

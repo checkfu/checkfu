@@ -4114,6 +4114,12 @@ const Health = HttpApiGroup.make("health").add(
 			version: Schema.String.annotate({
 				description: "The release this server runs, such as 0.0.8.",
 			}).pipe(Schema.withDecodingDefaultKey(Effect.succeed("unknown"))),
+			browser: Schema.Literals(["enabled", "disabled", "unknown"])
+				.annotate({
+					description:
+						"Whether sessions on this deployment get a browser: enabled when it was deployed with CHECKFU_BROWSER_ENABLED=true. unknown from a server too old to say.",
+				})
+				.pipe(Schema.withDecodingDefaultKey(Effect.succeed("unknown" as const))),
 		}),
 	})
 		.annotate(OpenApi.Summary, "Health check")
