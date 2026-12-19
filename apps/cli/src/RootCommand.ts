@@ -22,7 +22,7 @@ import {
 import type { CliFailure } from "./Errors.ts"
 import { readSavedConnection } from "./SavedConnection.ts"
 import { writeStdoutLine } from "./TerminalOutput.ts"
-import { OUTPUT_FORMATS, formatOutput } from "./Transform.ts"
+import { OUTPUT_FORMATS, SUPPORTED_TRANSFORMS, formatOutput, parseTransform } from "./Transform.ts"
 
 export const SharedFlags = {
 	baseUrl: Flag.String("base-url").pipe(
@@ -39,7 +39,14 @@ export const SharedFlags = {
 	transform: Flag.String("transform").pipe(
 		Flag.withMetavar("EXPR"),
 		Flag.withDescription(
-			"Extract or reshape output using a GJSON-style path expression (e.g. id, content.0.text, {id,name})",
+			"Extract or reshape output with a path (id, content.0.text, data.#.id) or a pick of paths ({id,name}, data.#.{id,name})",
+		),
+		Flag.filter(
+			(expression) => parseTransform(expression)._tag === "Supported",
+			(expression) => {
+				const parsed = parseTransform(expression)
+				return `--transform does not support '${parsed._tag === "Unsupported" ? parsed.part : expression}'. It supports ${SUPPORTED_TRANSFORMS}.`
+			},
 		),
 		Flag.optional,
 	),

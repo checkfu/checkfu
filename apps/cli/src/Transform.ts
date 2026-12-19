@@ -65,9 +65,73 @@ export const normalizeJsonValue = (value: unknown): NormalizedValue => {
 	return String(value)
 }
 
+/** A parsed --transform: a dotted path, optionally ending in a pick of named paths. */
+export interface TransformQuery {
+	readonly path: ReadonlyArray<string>
+	readonly pick?: ReadonlyArray<{ readonly key: string; readonly path: ReadonlyArray<string> }>
+}
+
+export type ParsedTransform =
+	| { readonly _tag: "Supported"; readonly query: TransformQuery }
+	| { readonly _tag: "Unsupported"; readonly part: string }
+
+export const SUPPORTED_TRANSFORMS =
+	"a dotted path (data.0.id, data.-1.type), # to count or map an array (data.#, data.#.id), and a pick of paths, alone or at a path's end ({id,model:model.id}, data.#.{id,name})"
+
+const UNSUPPORTED_SEGMENT = /[{}[\]"'\\()|*?]|^@/u
+
+const parsePath = (
+	text: string,
+):
+	| { readonly _tag: "Path"; readonly path: ReadonlyArray<string> }
+	| { readonly _tag: "Unsupported"; readonly part: string } => {
+	const path = text.trim().length === 0 ? [] : text.split(".").map((segment) => segment.trim())
+	const bad = path.find((segment) => UNSUPPORTED_SEGMENT.test(segment))
+	return bad === undefined ? { _tag: "Path", path } : { _tag: "Unsupported", part: bad }
+}
+
+export const parseTransform = (expression: string): ParsedTransform => {
+	const trimmed = expression.trim()
+	const open = trimmed.indexOf("{")
+	if (open === -1) {
+		const parsed = parsePath(trimmed)
+		return parsed._tag === "Path" ? { _tag: "Supported", query: { path: parsed.path } } : parsed
+	}
+	const prefix = trimmed.slice(0, open).trim()
+	if (prefix.length > 0 && !prefix.endsWith(".")) {
+		return { _tag: "Unsupported", part: trimmed }
+	}
+	if (!trimmed.endsWith("}")) {
+		return { _tag: "Unsupported", part: trimmed.slice(open) }
+	}
+	const head = parsePath(prefix)
+	if (head._tag === "Unsupported") {
+		return head
+	}
+	const pick: Array<{ readonly key: string; readonly path: ReadonlyArray<string> }> = []
+	for (const entry of trimmed.slice(open + 1, -1).split(",")) {
+		const text = entry.trim()
+		if (text.length === 0) {
+			continue
+		}
+		const colon = text.indexOf(":")
+		const parsed = parsePath(colon === -1 ? text : text.slice(colon + 1))
+		if (parsed._tag === "Unsupported") {
+			return parsed
+		}
+		const key = colon === -1 ? (parsed.path.at(-1) ?? "") : text.slice(0, colon).trim()
+		if (/[{}[\]"'\\]/u.test(key)) {
+			return { _tag: "Unsupported", part: key }
+		}
+		pick.push({ key, path: parsed.path })
+	}
+	return { _tag: "Supported", query: { path: head.path, pick } }
+}
+
 const evaluatePath = (
 	value: NormalizedValue,
 	path: ReadonlyArray<string>,
+	tail: ((value: NormalizedValue) => NormalizedValue) | undefined,
 	start: number = 0,
 ): NormalizedValue => {
 	let current = value
@@ -75,7 +139,7 @@ const evaluatePath = (
 		if (current === null || current === undefined) {
 			return undefined
 		}
-		const segment = (path[index] ?? "").trim()
+		const segment = path[index] ?? ""
 		if (segment.length === 0) {
 			continue
 		}
@@ -83,10 +147,10 @@ const evaluatePath = (
 			if (!isNormalizedArray(current)) {
 				return undefined
 			}
-			return index === path.length - 1
+			return index === path.length - 1 && tail === undefined
 				? current.length
 				: current
-						.map((item) => evaluatePath(item, path, index + 1))
+						.map((item) => evaluatePath(item, path, tail, index + 1))
 						.filter((item) => item !== undefined)
 		}
 		if (isNormalizedArray(current)) {
@@ -102,51 +166,32 @@ const evaluatePath = (
 					: undefined
 		}
 	}
-	return current
+	return tail === undefined ? current : tail(current)
 }
 
-const pathOf = (text: string): ReadonlyArray<string> => {
-	const trimmed = text.trim()
-	return trimmed.length === 0 ? [] : trimmed.split(".")
+const evaluateQuery = (value: NormalizedValue, query: TransformQuery): NormalizedValue => {
+	const pick = query.pick
+	if (pick === undefined) {
+		return evaluatePath(value, query.path, undefined)
+	}
+	return evaluatePath(value, query.path, (target) => {
+		if (target === null || target === undefined) {
+			return undefined
+		}
+		const picked: MutableNormalizedObject = {}
+		for (const entry of pick) {
+			setOwnProperty(picked, entry.key, evaluatePath(target, entry.path, undefined))
+		}
+		return picked
+	})
 }
-
-const UNSUPPORTED_SYNTAX = /[{}[\]"'\\]/
 
 const evaluateNormalizedTransform = (
 	value: NormalizedValue,
 	expression: string,
 ): NormalizedValue => {
-	const trimmed = expression.trim()
-	const pick = trimmed.startsWith("{") && trimmed.endsWith("}")
-	const body = pick ? trimmed.slice(1, -1) : trimmed
-	if (UNSUPPORTED_SYNTAX.test(body)) {
-		return undefined
-	}
-	const entries = (pick ? body.split(",") : [body])
-		.map((entry) => entry.trim())
-		.filter((entry) => !pick || entry.length > 0)
-		.map((entry) => {
-			const colon = pick ? entry.indexOf(":") : -1
-			const path = pathOf(colon === -1 ? entry : entry.slice(colon + 1))
-			return {
-				key: colon === -1 ? (path.at(-1) ?? "").trim() : entry.slice(0, colon).trim(),
-				path,
-			}
-		})
-	if (entries.some((entry) => entry.path.some((segment) => segment.trim() === "@this"))) {
-		return undefined
-	}
-	if (!pick) {
-		return evaluatePath(value, entries[0]?.path ?? [])
-	}
-	if (value === null || value === undefined) {
-		return undefined
-	}
-	const picked: MutableNormalizedObject = {}
-	for (const entry of entries) {
-		setOwnProperty(picked, entry.key, evaluatePath(value, entry.path))
-	}
-	return picked
+	const parsed = parseTransform(expression)
+	return parsed._tag === "Supported" ? evaluateQuery(value, parsed.query) : undefined
 }
 
 export const evaluateTransform = (value: unknown, expression: string): NormalizedValue =>

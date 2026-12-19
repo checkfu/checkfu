@@ -27,13 +27,13 @@ Run `checkfu <command> --help` for full flag help, or `checkfu deploy` to [deplo
 
 ## Global flags
 
-| Flag                               | Description                                                                                                                                    |
-| :--------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--base-url URL`                   | Target API URL.                                                                                                                                |
-| `--format FORMAT`                  | `auto` (default), `json`, `jsonl`, `yaml`, `pretty`, or `raw`. `auto` picks `pretty` in a terminal, `json` in a pipe, and `jsonl` for streams. |
-| `--transform EXPR`                 | Extract fields using a GJSON-style path expression.                                                                                            |
-| `--raw-output`, `-r`               | Print string values without JSON quotes.                                                                                                       |
-| `--help`, `-h` / `--version`, `-v` | Print help or version.                                                                                                                         |
+| Flag                               | Description                                                                                                                                                   |
+| :--------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--base-url URL`                   | Target API URL.                                                                                                                                               |
+| `--format FORMAT`                  | `auto` (default), `json`, `jsonl`, `yaml`, `pretty`, or `raw`. `auto` picks `pretty` in a terminal, `json` in a pipe, and `jsonl` for streams.                |
+| `--transform EXPR`                 | Extract fields: a dotted path (`data.0.id`), `#` to count or map an array (`data.#.id`), and a pick (`{id,name}`, `data.#.{id,name}`). Anything else exits 2. |
+| `--raw-output`, `-r`               | Print string values without JSON quotes.                                                                                                                      |
+| `--help`, `-h` / `--version`, `-v` | Print help or version.                                                                                                                                        |
 
 ```sh
 checkfu agents list --transform 'data.#.id'
