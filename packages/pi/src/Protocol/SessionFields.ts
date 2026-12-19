@@ -124,6 +124,12 @@ const EXECUTE_TOOLS = new Set([
 	"local_shell",
 	"command_status",
 	"send_command_input",
+	"process_start",
+	"process_read",
+	"process_write",
+	"process_stop",
+	"process_list",
+	"process_watch",
 ])
 const WEB_TOOLS = new Set([
 	"web_search",

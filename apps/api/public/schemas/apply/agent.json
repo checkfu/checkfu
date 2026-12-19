@@ -1132,6 +1132,12 @@
 												"edit",
 												"delete",
 												"bash",
+												"process_start",
+												"process_read",
+												"process_write",
+												"process_stop",
+												"process_list",
+												"process_watch",
 												"copy_file",
 												"save_artifact",
 												"workspace_history",
@@ -1164,7 +1170,7 @@
 									"required": ["name"],
 									"additionalProperties": false
 								},
-								"maxItems": 19,
+								"maxItems": 25,
 								"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 							}
 						},
