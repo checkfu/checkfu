@@ -179,6 +179,33 @@ describe("SessionDO SQLite store", () => {
 		}
 	})
 
+	it("hands an outbox item of a kind a newer release wrote to delivery as that, not as a status sync", async () => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			const store = makeSessionStore(sql, { now: () => 1000 })
+			store.initSession({
+				sessionId: "sess_outbox",
+				tenantId: "t_1",
+				agentId: "agnt_1",
+				agentVersion: 1,
+				environmentId: "env_1",
+				harness: "pi",
+				model: "anthropic/claude-sonnet-4-5",
+			})
+			sql.exec(
+				"INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) VALUES ('from_the_next_release', '{}', 0, 0, 0, NULL)",
+			)
+			const kinds: Array<string> = []
+			await store.flushTenantOutbox(async (item) => {
+				kinds.push(item.kind)
+			}, 1000)
+			expect(kinds).toContain("newer_release")
+			expect(kinds.filter((kind) => kind === "status_sync").length).toBe(kinds.length - 1)
+		} finally {
+			close()
+		}
+	})
+
 	it("flushes the outbox to TenantStore", async () => {
 		const sessionDb = makeTestDoSql()
 		const tenantDb = makeTestDoSql()
