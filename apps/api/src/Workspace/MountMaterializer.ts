@@ -8,6 +8,7 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { AGENT_UNIX_USER, SandboxError } from "../Sandbox/Sandboxes.ts"
 import type { ExecResult, Sandbox } from "../Sandbox/Sandboxes.ts"
+import { decodeStoredOrThrow } from "../Sqlite/StoredValue.ts"
 import type { SessionArtifacts } from "./SessionArtifacts.ts"
 import type { SessionMemory } from "./SessionMemory.ts"
 
@@ -266,7 +267,10 @@ export interface DecodedMountState {
 	readonly snapshot: SandboxMountSnapshot | undefined
 }
 
-const decodePersistedMountStateOption = Schema.decodeUnknownOption(PersistedMountStateSchema)
+const decodePersistedMountStateOrThrow = decodeStoredOrThrow(
+	PersistedMountStateSchema,
+	"mount_state",
+)
 
 export const encodePersistedMountState = (
 	materialized: boolean,
@@ -287,11 +291,10 @@ export const encodePersistedMountState = (
 })
 
 export const decodePersistedMountState = (raw: unknown): DecodedMountState => {
-	const decoded = decodePersistedMountStateOption(raw)
-	if (Option.isNone(decoded)) {
+	if (raw === undefined) {
 		return { materialized: false, snapshot: undefined }
 	}
-	const { materialized, snapshot } = decoded.value
+	const { materialized, snapshot } = decodePersistedMountStateOrThrow(raw)
 	if (snapshot === null || snapshot.memoryStores.length === 0) {
 		return { materialized, snapshot: undefined }
 	}

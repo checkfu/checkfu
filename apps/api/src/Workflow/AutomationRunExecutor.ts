@@ -120,6 +120,7 @@ import type {
 	StartAutomationRunInput,
 	StartAutomationRunResult,
 } from "./AutomationRunExecutorService.ts"
+import { decodeStoredOrThrow } from "../Sqlite/StoredValue.ts"
 import { deterministicScheduleSlotId } from "./AutomationStore.ts"
 import type {
 	AutomationConfigRecord,
@@ -471,11 +472,13 @@ const decodeRunTriggerJson = Schema.decodeUnknownOption(
 const decodeRunOutcomeJson = Schema.decodeUnknownOption(
 	Schema.fromJsonString(StoredRunOutcomeSchema),
 )
-const decodeRunPositionJson = Schema.decodeUnknownOption(
+const decodeRunPositionJson = decodeStoredOrThrow(
 	Schema.fromJsonString(StoredRunPositionSchema),
+	"position_json",
 )
-const decodeRunProgressJson = Schema.decodeUnknownOption(
+const decodeRunProgressJson = decodeStoredOrThrow(
 	Schema.fromJsonString(StoredRunProgressSchema),
+	"progress_json",
 )
 const decodeRunRecoveryJson = Schema.decodeUnknownOption(
 	Schema.fromJsonString(StoredRunRecoveryMetaSchema),
@@ -719,17 +722,14 @@ export const parseRunPosition = (raw: string): StoredRunPosition => {
 	if (raw === "") {
 		return {}
 	}
-	return Option.getOrElse(decodeRunPositionJson(raw), () => ({}))
+	return decodeRunPositionJson(raw)
 }
 
 export const parseRunProgress = (raw: string): StoredRunProgress => {
 	if (raw === "") {
 		return { steps: [] }
 	}
-	const parsed = Option.getOrUndefined(decodeRunProgressJson(raw))
-	if (parsed === undefined) {
-		return { steps: [] }
-	}
+	const parsed = decodeRunProgressJson(raw)
 	return {
 		steps: parsed.steps ?? [],
 		...(parsed.branch_steps === undefined ? {} : { branch_steps: parsed.branch_steps }),
