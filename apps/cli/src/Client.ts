@@ -185,11 +185,19 @@ const probeProtectedRoute = (baseUrl: string, apiKey: Option.Option<string>) =>
 	)
 
 const HealthAnswer = Schema.fromJsonString(
-	Schema.Struct({ version: Schema.optionalKey(Schema.String) }),
+	Schema.Struct({
+		version: Schema.optionalKey(Schema.String),
+		browser: Schema.optionalKey(Schema.Literals(["enabled", "disabled", "unknown"])),
+	}),
 )
 
-/** The release a deployment reports on /health, or "unknown" when it does not say or cannot be reached. */
-export const readServerVersion = (baseUrl: string) =>
+const UNKNOWN_HEALTH = { version: "unknown", browser: "unknown" } as const
+
+/**
+ * The release a deployment reports on /health and whether its sessions get a browser, each "unknown"
+ * when it does not say or cannot be reached.
+ */
+export const readServerHealth = (baseUrl: string) =>
 	Effect.gen(function* () {
 		const http = yield* HttpClient.HttpClient
 		const response = yield* http.execute(HttpClientRequest.get(`${baseUrl}/health`))
@@ -199,11 +207,14 @@ export const readServerVersion = (baseUrl: string) =>
 			VERIFY_BODY_TIMEOUT_MS,
 		)
 		const answer = yield* Schema.decodeEffect(HealthAnswer)(text)
-		return answer.version ?? "unknown"
+		return {
+			version: answer.version ?? UNKNOWN_HEALTH.version,
+			browser: answer.browser ?? UNKNOWN_HEALTH.browser,
+		}
 	}).pipe(
 		Effect.scoped,
 		Effect.timeout(VERIFY_TIMEOUT),
-		Effect.orElseSucceed(() => "unknown"),
+		Effect.orElseSucceed(() => UNKNOWN_HEALTH),
 	)
 
 export const isSendableApiKey = (apiKey: string): boolean => /^[!-~]+$/.test(apiKey)

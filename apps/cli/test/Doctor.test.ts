@@ -17,6 +17,8 @@ describe("checkfu doctor", () => {
 				auth: string
 				cli_version: string
 				server_version: string
+				browser: string
+				browser_note: string
 				config: {
 					required_secrets: ReadonlyArray<string>
 					provider_secrets: ReadonlyArray<string>
@@ -33,6 +35,10 @@ describe("checkfu doctor", () => {
 			expect([report.cli_version, report.server_version]).toEqual([
 				RELEASE_VERSION,
 				RELEASE_VERSION,
+			])
+			expect([report.browser, report.browser_note]).toEqual([
+				"disabled",
+				"Sessions on this deployment get no browser, so browser tools refuse. Deploy with CHECKFU_BROWSER_ENABLED=true to turn it on.",
 			])
 			expect(report.config.required_secrets).toContain("CHECKFU_API_KEY")
 			expect(report.config.provider_secrets).toContain("OPENAI_API_KEY")

@@ -11,7 +11,7 @@ import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import * as Result from "effect/Result"
 import * as Schedule from "effect/Schedule"
-import { readServerVersion, resolveApiKey, resolveBaseUrl, verifyApiKey } from "../Client.ts"
+import { readServerHealth, resolveApiKey, resolveBaseUrl, verifyApiKey } from "../Client.ts"
 import type { CheckfuClient } from "../Client.ts"
 import { failure, formatClientError, usageError } from "../Errors.ts"
 import { COMMAND } from "../Invocation.ts"
@@ -253,7 +253,7 @@ export const doctorCommand = Command.make("doctor", doctorFlags, (input) =>
 		const baseUrl = yield* resolveBaseUrl(root.baseUrl, readSavedConnection)
 		const apiKey = yield* resolveApiKey(baseUrl, readSavedConnection)
 		yield* verifyApiKey(baseUrl, Redacted.value(apiKey))
-		const serverVersion = yield* readServerVersion(baseUrl)
+		const health = yield* readServerHealth(baseUrl)
 		const client = yield* getClient
 
 		const credentialsResult = yield* client.api.provider_credentials
@@ -333,7 +333,14 @@ export const doctorCommand = Command.make("doctor", doctorFlags, (input) =>
 			base_url: baseUrl,
 			auth: "ok" as const,
 			cli_version: RELEASE_VERSION,
-			server_version: serverVersion,
+			server_version: health.version,
+			browser: health.browser,
+			...(health.browser === "disabled"
+				? {
+						browser_note:
+							"Sessions on this deployment get no browser, so browser tools refuse. Deploy with CHECKFU_BROWSER_ENABLED=true to turn it on.",
+					}
+				: {}),
 			config: DEPLOY_CONFIG_REQUIREMENTS,
 			provider_credentials: credentialsResult.credentials,
 			...(credentialsResult.warning === undefined
