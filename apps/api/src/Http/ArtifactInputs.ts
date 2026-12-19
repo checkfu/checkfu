@@ -46,7 +46,9 @@ export const makeArtifactInputs = Effect.gen(function* () {
 			artifact.status !== "active" ||
 			(workspaceId !== undefined && artifact.workspace_id !== workspaceId)
 		) {
-			return yield* reject(404, `Artifact ${wanted.artifact_id} not found.`)
+			return yield* reject(404, `Artifact ${wanted.artifact_id} not found.`, {
+				resource_id: wanted.artifact_id,
+			})
 		}
 		const version = wanted.version ?? artifact.version
 		if (version > artifact.version) {
@@ -58,7 +60,9 @@ export const makeArtifactInputs = Effect.gen(function* () {
 			),
 		)
 		if (manifest === null) {
-			return yield* reject(404, `Artifact ${wanted.artifact_id} not found.`)
+			return yield* reject(404, `Artifact ${wanted.artifact_id} not found.`, {
+				resource_id: wanted.artifact_id,
+			})
 		}
 		return {
 			artifact_id: wanted.artifact_id,
@@ -72,7 +76,9 @@ export const makeArtifactInputs = Effect.gen(function* () {
 		readonly artifact_id: ArtifactId
 		readonly manifest: string
 	}) {
-		const gone = reject(404, `Artifact ${pinned.artifact_id} not found.`)
+		const gone = reject(404, `Artifact ${pinned.artifact_id} not found.`, {
+			resource_id: pinned.artifact_id,
+		})
 		const manifest = yield* stored(store.getManifest(pinned.artifact_id, pinned.manifest))
 		if (!(yield* isActiveArtifact(pinned.artifact_id))) {
 			return yield* gone

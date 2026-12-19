@@ -36,7 +36,8 @@ const registry = Effect.gen(function* () {
 
 const loadSource = Effect.promise(() => import("../Connection/StoredProviderSource.ts"))
 
-const notFound = (id: string) => reject(404, `Provider credential ${id} not found.`)
+const notFound = (id: string) =>
+	reject(404, `Provider credential ${id} not found.`, { resource_id: id })
 
 const keyRefused = reject(
 	400,

@@ -30,7 +30,7 @@ import {
 import type { TenantWorkspaceMutationError, TenantWorkspaceRecord } from "../Tenant/TenantStore.ts"
 import { ApiCaller, CheckfuApi } from "./Api.ts"
 import { AuthenticatedApiKeyWorkspace } from "./ApiKeyAuth.ts"
-import { handled, randomId, reject, reusedKey, sha256Json } from "./HttpHelpers.ts"
+import { handled, randomId, reject, reusedKey, sha256Json, rejectArchived } from "./HttpHelpers.ts"
 import { byResourceName } from "./Listing.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 
@@ -73,11 +73,11 @@ const keyedWorkspaceId = (digest: Digest.Digest["Service"], idempotencyKey: stri
 const rejectWorkspaceMutation = (id: WorkspaceId, error: TenantWorkspaceMutationError) => {
 	switch (error) {
 		case "not_found":
-			return reject(404, `Workspace ${id} not found.`)
+			return reject(404, `Workspace ${id} not found.`, { resource_id: id })
 		case "erasing":
 			return reject(409, `Workspace ${id} is being erased.`)
 		case "archived":
-			return reject(409, `Workspace ${id} is archived and cannot be modified.`)
+			return rejectArchived(`Workspace ${id} is archived and cannot be modified.`, id)
 		case "default_protected":
 			return reject(409, "The default workspace cannot be archived or deleted.")
 		case "not_paused":
@@ -151,7 +151,7 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 						? yield* directory.ensureDefaultWorkspace()
 						: yield* directory.getWorkspace(id)
 				if (state === null || state.status === "erased") {
-					return yield* reject(404, `Workspace ${id} not found.`)
+					return yield* reject(404, `Workspace ${id} not found.`, { resource_id: id })
 				}
 				return state
 			})
@@ -216,7 +216,9 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 								return yield* reusedKey
 							}
 							if (result.workspace.status === "erased") {
-								return yield* reject(404, `Workspace ${workspaceId} not found.`)
+								return yield* reject(404, `Workspace ${workspaceId} not found.`, {
+									resource_id: workspaceId,
+								})
 							}
 							if (result.created) {
 								yield* appendWorkspaceAudit({

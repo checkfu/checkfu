@@ -287,13 +287,13 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 					state.internal ||
 					state.workspace_id !== workspaceId
 				) {
-					return yield* reject(404, `File ${id} not found.`)
+					return yield* reject(404, `File ${id} not found.`, { resource_id: id })
 				}
 				if (state.expires_at !== null) {
 					const now = yield* Clock.currentTimeMillis
 					if (state.expires_at <= now) {
 						yield* expireFile(tenant, state, workspaceId)
-						return yield* reject(404, `File ${id} not found.`)
+						return yield* reject(404, `File ${id} not found.`, { resource_id: id })
 					}
 				}
 				return state
@@ -444,7 +444,7 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 						state.internal ||
 						state.workspace_id !== workspaceId
 					) {
-						return yield* reject(404, `File ${id} not found.`)
+						return yield* reject(404, `File ${id} not found.`, { resource_id: id })
 					}
 					let deleteAttempted = state.status === "deleted"
 					let purgeHandled = false

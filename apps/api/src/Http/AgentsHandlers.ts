@@ -73,7 +73,15 @@ import {
 import { CheckfuApi } from "./Api.ts"
 import { checkAutomationArchiveConflict } from "./ArchiveInventory.ts"
 import { makeArtifactInputs } from "./ArtifactInputs.ts"
-import { handled, idempotentId, randomId, recordedAt, reject, reusedKey } from "./HttpHelpers.ts"
+import {
+	handled,
+	idempotentId,
+	randomId,
+	recordedAt,
+	reject,
+	reusedKey,
+	rejectArchived,
+} from "./HttpHelpers.ts"
 import { LIST_PAGE_BYTES, hydratePage, listPage, pageBytesWith } from "./Listing.ts"
 import { OpenApiDocumentFetch, importedTools } from "./OpenApiTools.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
@@ -706,7 +714,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					const tenant = tenants.forTenant(workspaceId)
 					const head = yield* tenant.getAgentV2(id)
 					if (head === null || head.workspace_id !== workspaceId) {
-						return yield* reject(404, `Agent ${id} not found.`)
+						return yield* reject(404, `Agent ${id} not found.`, { resource_id: id })
 					}
 					if (query.version === undefined) {
 						return agentResource(head)
@@ -728,7 +736,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					const tenant = tenants.forTenant(workspaceId)
 					const head = yield* tenant.getAgentV2(id)
 					if (head === null || head.workspace_id !== workspaceId) {
-						return yield* reject(404, `Agent ${id} not found.`)
+						return yield* reject(404, `Agent ${id} not found.`, { resource_id: id })
 					}
 					const start =
 						query.page === undefined
@@ -778,10 +786,10 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					} = payload
 					const head = yield* tenant.getAgentV2(id)
 					if (head === null || head.workspace_id !== workspaceId) {
-						return yield* reject(404, "Agent does not exist.")
+						return yield* reject(404, "Agent does not exist.", { resource_id: id })
 					}
 					if (head.status !== "active") {
-						return yield* reject(409, "Agent is archived and cannot be modified.")
+						return yield* rejectArchived("Agent is archived and cannot be modified.", id)
 					}
 					if (version !== undefined && head.version !== version) {
 						return yield* reject(409, "Agent version does not match.")
@@ -932,10 +940,10 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						metadata_json: nextMetadataJson,
 					})
 					if (updated.status === "not_found") {
-						return yield* reject(404, "Agent does not exist.")
+						return yield* reject(404, "Agent does not exist.", { resource_id: id })
 					}
 					if (updated.status === "archived") {
-						return yield* reject(409, "Agent is archived and cannot be modified.")
+						return yield* rejectArchived("Agent is archived and cannot be modified.", id)
 					}
 					if (updated.status === "version_conflict") {
 						return yield* reject(409, "Agent version does not match.")
@@ -962,7 +970,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					const tenant = tenants.forTenant(workspaceId)
 					const head = yield* tenant.getAgentV2(id)
 					if (head === null || head.workspace_id !== workspaceId) {
-						return yield* reject(404, "Agent does not exist.")
+						return yield* reject(404, "Agent does not exist.", { resource_id: id })
 					}
 					if (head.status === "archived") {
 						return agentResource(head)
@@ -978,7 +986,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						expected_version: version ?? null,
 					})
 					if (archived.status === "not_found") {
-						return yield* reject(404, "Agent does not exist.")
+						return yield* reject(404, "Agent does not exist.", { resource_id: id })
 					}
 					if (archived.status === "version_conflict") {
 						return yield* reject(409, "Agent version does not match.")

@@ -145,7 +145,7 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 				const workspaceId = yield* CurrentWorkspace
 				const state = yield* tenants.forTenant(workspaceId).getWebhookEndpoint(id)
 				if (state === null || state.status === "deleted" || state.workspace_id !== workspaceId) {
-					return yield* reject(404, `Webhook ${id} not found.`)
+					return yield* reject(404, `Webhook ${id} not found.`, { resource_id: id })
 				}
 				return state
 			})
@@ -227,7 +227,9 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 						}
 						const state = created.webhook
 						if (state.status === "deleted") {
-							return yield* reject(404, `Webhook ${webhookId} not found.`)
+							return yield* reject(404, `Webhook ${webhookId} not found.`, {
+								resource_id: webhookId,
+							})
 						}
 						if (idempotencyKey !== undefined && state.secret_revision !== 1) {
 							return yield* reject(
@@ -288,7 +290,9 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 									"Webhook URL must be a public HTTPS URL without embedded credentials or fragments.",
 								)
 							}
-							return yield* reject(404, `Webhook ${params.webhook_id} not found.`)
+							return yield* reject(404, `Webhook ${params.webhook_id} not found.`, {
+								resource_id: params.webhook_id,
+							})
 						}
 						return webhookResource(updated.webhook)
 					}),
@@ -302,7 +306,9 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 							.forTenant(workspaceId)
 							.pauseWebhookEndpoint(params.webhook_id, workspaceId)
 						if (!result.ok) {
-							return yield* reject(404, `Webhook ${params.webhook_id} not found.`)
+							return yield* reject(404, `Webhook ${params.webhook_id} not found.`, {
+								resource_id: params.webhook_id,
+							})
 						}
 						return webhookResource(result.webhook)
 					}),
@@ -316,7 +322,9 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 							.forTenant(workspaceId)
 							.resumeWebhookEndpoint(params.webhook_id, workspaceId)
 						if (!result.ok) {
-							return yield* reject(404, `Webhook ${params.webhook_id} not found.`)
+							return yield* reject(404, `Webhook ${params.webhook_id} not found.`, {
+								resource_id: params.webhook_id,
+							})
 						}
 						return webhookResource(result.webhook)
 					}),
@@ -363,7 +371,9 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 									`A previous signing secret is still active until ${DateTime.formatIso(DateTime.makeUnsafe(rotated.previous_secret_expires_at ?? nowMillis))}; wait until its grace period expires before rotating again.`,
 								)
 							}
-							return yield* reject(404, `Webhook ${params.webhook_id} not found.`)
+							return yield* reject(404, `Webhook ${params.webhook_id} not found.`, {
+								resource_id: params.webhook_id,
+							})
 						}
 						if (
 							idempotencyKey !== undefined &&
@@ -431,7 +441,9 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 							.forTenant(workspaceId)
 							.getWebhookEndpoint(params.webhook_id)
 						if (state === null || state.workspace_id !== workspaceId) {
-							return yield* reject(404, `Webhook ${params.webhook_id} not found.`)
+							return yield* reject(404, `Webhook ${params.webhook_id} not found.`, {
+								resource_id: params.webhook_id,
+							})
 						}
 						if (state.status !== "deleted") {
 							yield* tenants
@@ -465,7 +477,9 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 							deliveries.getDelivery(params.webhook_id, params.delivery_id),
 						)
 						if (record === null) {
-							return yield* reject(404, `Webhook delivery ${params.delivery_id} not found.`)
+							return yield* reject(404, `Webhook delivery ${params.delivery_id} not found.`, {
+								resource_id: params.delivery_id,
+							})
 						}
 						return deliveryResource(record)
 					}),
@@ -486,7 +500,9 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 							deliveries.redeliver(params.webhook_id, params.delivery_id, newDeliveryId),
 						)
 						if (record === null) {
-							return yield* reject(404, `Webhook delivery ${params.delivery_id} not found.`)
+							return yield* reject(404, `Webhook delivery ${params.delivery_id} not found.`, {
+								resource_id: params.delivery_id,
+							})
 						}
 						return deliveryResource(record)
 					}),

@@ -10,6 +10,7 @@ import * as Effect from "effect/Effect"
 import * as Base64 from "effect/encoding/Base64"
 import type { RepoStub } from "../Repo/RepoClient.ts"
 import { isDirectoryMode } from "../Repo/RepoStore.ts"
+import { ERROR_CODES } from "./Api.ts"
 import { reject } from "./HttpHelpers.ts"
 import { listPage } from "./Listing.ts"
 
@@ -55,7 +56,9 @@ export const listWorkspaceFiles = (
 			...(query.page === undefined ? {} : { after: query.page }),
 		})
 		if (page === null) {
-			return yield* reject(404, `No saved directory at ${machinePath(directory)}.`)
+			return yield* reject(404, `No saved directory at ${machinePath(directory)}.`, {
+				code: ERROR_CODES.workspacePathNotSaved,
+			})
 		}
 		return listPage(
 			page.entries.map((entry): SessionWorkspaceEntry => ({
@@ -71,7 +74,9 @@ export const listWorkspaceFiles = (
 export const readWorkspaceFile = (saved: SavedWorkspace, path: string) =>
 	Effect.gen(function* () {
 		const treePath = yield* treePathOf(path)
-		const missing = reject(404, `No saved file at ${path}.`)
+		const missing = reject(404, `No saved file at ${path}.`, {
+			code: ERROR_CODES.workspacePathNotSaved,
+		})
 		if (treePath === "") {
 			return yield* missing
 		}

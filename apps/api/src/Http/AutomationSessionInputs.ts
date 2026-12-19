@@ -21,7 +21,7 @@ export const agentOf = (
 		const raw = typeof agent === "string" ? agent : agent.id
 		const agent_id = Schema.decodeOption(AgentId)(raw)
 		if (Option.isNone(agent_id)) {
-			return yield* reject(404, `Agent ${raw} not found.`)
+			return yield* reject(404, `Agent ${raw} not found.`, { resource_id: raw })
 		}
 		return {
 			agent_id: agent_id.value,
@@ -33,7 +33,7 @@ export const environmentOf = (raw: string) =>
 	Effect.gen(function* () {
 		const environment_id = Schema.decodeOption(EnvironmentId)(raw)
 		if (Option.isNone(environment_id)) {
-			return yield* reject(404, `Environment ${raw} not found.`)
+			return yield* reject(404, `Environment ${raw} not found.`, { resource_id: raw })
 		}
 		return environment_id.value
 	})

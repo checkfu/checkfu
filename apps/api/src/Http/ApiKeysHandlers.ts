@@ -35,7 +35,7 @@ export const ApiKeysLive = HttpApiBuilder.group(CheckfuApi, "api_keys", (handler
 			Effect.gen(function* () {
 				const record = yield* directory.getNamedApiKey(id)
 				if (record === null) {
-					return yield* reject(404, `API key ${id} not found.`)
+					return yield* reject(404, `API key ${id} not found.`, { resource_id: id })
 				}
 				return apiKeyResource(record)
 			})
@@ -52,7 +52,9 @@ export const ApiKeysLive = HttpApiBuilder.group(CheckfuApi, "api_keys", (handler
 						if (scopedWorkspace !== undefined && scopedWorkspace !== DEFAULT_WORKSPACE_ID) {
 							const ws = yield* directory.getWorkspace(scopedWorkspace)
 							if (ws === null || ws.status === "erased") {
-								return yield* reject(404, `Workspace ${scopedWorkspace} not found.`)
+								return yield* reject(404, `Workspace ${scopedWorkspace} not found.`, {
+									resource_id: scopedWorkspace,
+								})
 							}
 							if (ws.status === "erasing") {
 								return yield* reject(409, `Workspace ${scopedWorkspace} is being erased.`)
@@ -101,7 +103,9 @@ export const ApiKeysLive = HttpApiBuilder.group(CheckfuApi, "api_keys", (handler
 					Effect.gen(function* () {
 						const archived = yield* directory.archiveNamedApiKey(params.api_key_id)
 						if (archived === null) {
-							return yield* reject(404, `API key ${params.api_key_id} not found.`)
+							return yield* reject(404, `API key ${params.api_key_id} not found.`, {
+								resource_id: params.api_key_id,
+							})
 						}
 						yield* appendWorkspaceAudit({
 							workspace_id:

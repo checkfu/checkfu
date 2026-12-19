@@ -463,6 +463,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -511,6 +515,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -1018,6 +1026,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -1066,6 +1078,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -1607,6 +1623,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -1655,6 +1675,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -2402,6 +2426,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -2450,6 +2478,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -3007,6 +3039,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -3055,6 +3091,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -3601,6 +3641,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -3649,6 +3693,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -4250,6 +4298,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -4298,6 +4350,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -4846,6 +4902,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -4894,6 +4954,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -5443,6 +5507,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -5491,6 +5559,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -5923,6 +5995,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -5971,6 +6047,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -6600,6 +6680,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -6648,6 +6732,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -7098,6 +7186,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -7146,6 +7238,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -7587,6 +7683,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -7635,6 +7735,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -8045,6 +8149,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -8093,6 +8201,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -8697,6 +8809,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -8745,6 +8861,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -9450,6 +9570,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -9498,6 +9622,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -10004,6 +10132,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -10052,6 +10184,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -10547,6 +10683,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -10595,6 +10735,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -11224,6 +11368,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -11272,6 +11420,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -11770,6 +11922,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -11818,6 +11974,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -12316,6 +12476,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -12364,6 +12528,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -13037,6 +13205,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -13085,6 +13257,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -13612,6 +13788,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -13660,6 +13840,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -14148,6 +14332,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -14196,6 +14384,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -14623,6 +14815,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -14671,6 +14867,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -15148,6 +15348,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -15196,6 +15400,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -16650,6 +16858,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -16698,6 +16910,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -19684,6 +19900,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -19732,6 +19952,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -21205,6 +21429,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -21253,6 +21481,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -22713,6 +22945,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -22761,6 +22997,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -25746,6 +25986,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -25794,6 +26038,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -27267,6 +27515,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -27318,6 +27570,10 @@
 														"code": {
 															"$ref": "#/components/schemas/ErrorCode"
 														},
+														"resource_id": {
+															"type": "string",
+															"description": "ID of the resource the error is about, when the request named one."
+														},
 														"automation_id": {
 															"type": "string",
 															"minLength": 1,
@@ -27363,6 +27619,10 @@
 														},
 														"code": {
 															"$ref": "#/components/schemas/ErrorCode"
+														},
+														"resource_id": {
+															"type": "string",
+															"description": "ID of the resource the error is about, when the request named one."
 														}
 													},
 													"required": ["type", "message"],
@@ -28016,6 +28276,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -28064,6 +28328,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -28649,6 +28917,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -28697,6 +28969,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -29142,6 +29418,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -29190,6 +29470,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -29584,6 +29868,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -29632,6 +29920,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -30039,6 +30331,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -30087,6 +30383,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -30474,6 +30774,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -30522,6 +30826,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -31138,6 +31446,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -31186,6 +31498,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -31580,6 +31896,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -31628,6 +31948,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -32011,6 +32335,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -32059,6 +32387,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -32604,6 +32936,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -32652,6 +32988,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -33039,6 +33379,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -33087,6 +33431,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -33707,6 +34055,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -33755,6 +34107,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -34149,6 +34505,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -34197,6 +34557,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -34580,6 +34944,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -34628,6 +34996,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -35227,6 +35599,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -35275,6 +35651,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -35769,6 +36149,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -35817,6 +36201,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -36281,6 +36669,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -36329,6 +36721,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -37120,6 +37516,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -37168,6 +37568,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -37639,6 +38043,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -37687,6 +38095,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -38219,6 +38631,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -38267,6 +38683,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -38660,6 +39080,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -38708,6 +39132,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -39179,6 +39607,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -39227,6 +39659,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -39814,6 +40250,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -39862,6 +40302,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -40435,6 +40879,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -40483,6 +40931,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -40867,6 +41319,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -40915,6 +41371,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -41485,6 +41945,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -41533,6 +41997,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -41963,6 +42431,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -42011,6 +42483,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -42584,6 +43060,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -42632,6 +43112,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -43058,6 +43542,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -43106,6 +43594,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -43578,6 +44070,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -43626,6 +44122,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -44354,6 +44854,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -44402,6 +44906,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -45534,6 +46042,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -45582,6 +46094,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -46171,6 +46687,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -46219,6 +46739,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -46796,6 +47320,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -46844,6 +47372,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -47434,6 +47966,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -47482,6 +48018,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -47959,6 +48499,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -48007,6 +48551,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -48490,6 +49038,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -48538,6 +49090,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -48929,6 +49485,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -48977,6 +49537,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -49508,6 +50072,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -49556,6 +50124,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -50084,6 +50656,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -50132,6 +50708,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -50717,6 +51297,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -50765,6 +51349,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -51195,6 +51783,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -51243,6 +51835,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -51643,6 +52239,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -51691,6 +52291,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -51997,6 +52601,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -52045,6 +52653,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -52426,6 +53038,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -52474,6 +53090,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -53430,6 +54050,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -53478,6 +54102,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -54441,6 +55069,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -54489,6 +55121,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -55109,6 +55745,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -55157,6 +55797,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -55766,6 +56410,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -55814,6 +56462,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -56501,6 +57153,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -56549,6 +57205,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -57170,6 +57830,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -57221,6 +57885,10 @@
 														"code": {
 															"$ref": "#/components/schemas/ErrorCode"
 														},
+														"resource_id": {
+															"type": "string",
+															"description": "ID of the resource the error is about, when the request named one."
+														},
 														"automation_id": {
 															"type": "string",
 															"minLength": 1,
@@ -57266,6 +57934,10 @@
 														},
 														"code": {
 															"$ref": "#/components/schemas/ErrorCode"
+														},
+														"resource_id": {
+															"type": "string",
+															"description": "ID of the resource the error is about, when the request named one."
 														}
 													},
 													"required": ["type", "message"],
@@ -57688,6 +58360,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -57736,6 +58412,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -58345,6 +59025,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -58393,6 +59077,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -61293,6 +61981,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -61341,6 +62033,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -66299,6 +66995,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -66347,6 +67047,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -69263,6 +69967,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -69311,6 +70019,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -72208,6 +72920,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -72256,6 +72972,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -74027,6 +74747,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -74075,6 +74799,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -76974,6 +77702,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -77022,6 +77754,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -77568,6 +78304,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -77616,6 +78356,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -78141,6 +78885,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -78189,6 +78937,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -78588,6 +79340,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -78636,6 +79392,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -79214,6 +79974,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -79262,6 +80026,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -79666,6 +80434,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -79714,6 +80486,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -80109,6 +80885,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -80157,6 +80937,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -80592,6 +81376,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -80640,6 +81428,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -81045,6 +81837,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -81093,6 +81889,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -81509,6 +82309,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -81557,6 +82361,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -81992,6 +82800,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -82040,6 +82852,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -82435,6 +83251,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -82483,6 +83303,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -85511,6 +86335,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -85559,6 +86387,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -88586,6 +89418,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -88634,6 +89470,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -89043,6 +89883,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -89091,6 +89935,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -90028,6 +90876,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -90076,6 +90928,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -90593,6 +91449,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -90641,6 +91501,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -91225,6 +92089,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -91273,6 +92141,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -91784,6 +92656,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -91832,6 +92708,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -92564,6 +93444,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -92612,6 +93496,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -93228,6 +94116,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -93276,6 +94168,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -94052,6 +94948,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -94100,6 +95000,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -94826,6 +95730,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -94874,6 +95782,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -95422,6 +96334,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -95470,6 +96386,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -96205,6 +97125,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -96253,6 +97177,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -96987,6 +97915,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -97035,6 +97967,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -97529,6 +98465,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -97577,6 +98517,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -98156,6 +99100,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -98204,6 +99152,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -99554,6 +100506,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -99602,6 +100558,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -101610,6 +102570,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -101658,6 +102622,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -102884,6 +103852,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -102932,6 +103904,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -104147,6 +105123,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -104195,6 +105175,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -105338,6 +106322,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -105386,6 +106374,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -105773,6 +106765,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -105821,6 +106817,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -106206,6 +107206,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -106254,6 +107258,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -106767,6 +107775,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -106815,6 +107827,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -107200,6 +108216,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -107248,6 +108268,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -107761,6 +108785,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -107809,6 +108837,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -108311,6 +109343,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -108359,6 +109395,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -108893,6 +109933,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -108941,6 +109985,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -109456,6 +110504,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -109504,6 +110556,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -109896,6 +110952,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -109944,6 +111004,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -111162,6 +112226,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -111210,6 +112278,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -112427,6 +113499,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -112475,6 +113551,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -113702,6 +114782,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -113750,6 +114834,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -114209,6 +115297,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -114257,6 +115349,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -114715,6 +115811,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -114763,6 +115863,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -115797,6 +116901,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -115845,6 +116953,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -116697,6 +117809,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -116745,6 +117861,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -117587,6 +118707,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -117635,6 +118759,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -118053,6 +119181,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -118101,6 +119233,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -118486,6 +119622,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -118534,6 +119674,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -118925,6 +120069,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -118973,6 +120121,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -119432,6 +120584,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -119480,6 +120636,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -119929,6 +121089,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -119977,6 +121141,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -120375,6 +121543,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -120423,6 +121595,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -120966,6 +122142,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -121014,6 +122194,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -121524,6 +122708,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -121572,6 +122760,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -121975,6 +123167,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -122023,6 +123219,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -122436,6 +123636,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -122484,6 +123688,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -122879,6 +124087,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -122927,6 +124139,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -123486,6 +124702,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -123534,6 +124754,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -124486,6 +125710,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -124534,6 +125762,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -125030,6 +126262,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -125078,6 +126314,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -125798,6 +127038,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -125846,6 +127090,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -126340,6 +127588,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -126388,6 +127640,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -126782,6 +128038,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -126830,6 +128090,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -127267,6 +128531,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -127315,6 +128583,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -127790,6 +129062,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -127838,6 +129114,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -128561,6 +129841,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -128609,6 +129893,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -129103,6 +130391,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -129151,6 +130443,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -129599,6 +130895,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -129647,6 +130947,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -130058,6 +131362,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -130106,6 +131414,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -130639,6 +131951,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -130687,6 +132003,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -131352,6 +132672,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -131400,6 +132724,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -131899,6 +133227,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -131947,6 +133279,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -132341,6 +133677,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -132389,6 +133729,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -132792,6 +134136,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -132840,6 +134188,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -133234,6 +134586,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -133282,6 +134638,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -133846,6 +135206,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -133894,6 +135258,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -134288,6 +135656,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -134336,6 +135708,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -134719,6 +136095,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -134767,6 +136147,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -135326,6 +136710,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -135374,6 +136762,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -135769,6 +137161,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -135817,6 +137213,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -136228,6 +137628,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -136276,6 +137680,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -137715,6 +139123,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -137763,6 +139175,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -138173,6 +139589,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -138221,6 +139641,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -138771,6 +140195,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -138819,6 +140247,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -139359,6 +140791,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -139407,6 +140843,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -139813,6 +141253,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -139861,6 +141305,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -140477,6 +141925,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -140525,6 +141977,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -140933,6 +142389,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -140981,6 +142441,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -141740,6 +143204,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -141788,6 +143256,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -142497,6 +143969,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -142545,6 +144021,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -143031,6 +144511,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -143079,6 +144563,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -143554,6 +145042,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -143602,6 +145094,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -144176,6 +145672,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -144224,6 +145724,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -144701,6 +146205,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -144749,6 +146257,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -145227,6 +146739,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -145275,6 +146791,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -145771,6 +147291,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -145819,6 +147343,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -146337,6 +147865,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -146385,6 +147917,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -146946,6 +148482,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -146994,6 +148534,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -147535,6 +149079,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -147583,6 +149131,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -148114,6 +149666,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -148162,6 +149718,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -148608,6 +150168,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -148656,6 +150220,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -149293,6 +150861,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -149341,6 +150913,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -149795,6 +151371,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -149843,6 +151423,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -150286,6 +151870,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -150334,6 +151922,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -150895,6 +152487,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -150943,6 +152539,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -151398,6 +152998,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -151446,6 +153050,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -151892,6 +153500,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -151940,6 +153552,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -152564,6 +154180,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -152612,6 +154232,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -153077,6 +154701,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -153125,6 +154753,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -153579,6 +155211,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -153627,6 +155263,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -154176,6 +155816,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -154224,6 +155868,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -154646,6 +156294,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -154694,6 +156346,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -155126,6 +156782,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -155174,6 +156834,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -155652,6 +157316,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -155700,6 +157368,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -156165,6 +157837,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -156213,6 +157889,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -156620,6 +158300,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -156668,6 +158352,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],

@@ -82,7 +82,7 @@ export const offeredSignIns = Effect.fnUntraced(function* (
 	return offered
 })
 
-const notFound = (id: string) => reject(404, `OAuth client ${id} not found.`)
+const notFound = (id: string) => reject(404, `OAuth client ${id} not found.`, { resource_id: id })
 
 /** The connect page callback a service sends end users back to for one OAuth client. */
 export const connectCallbackUrl = (origin: string, authorizationEndpoint: string) =>

@@ -319,6 +319,13 @@ export const ErrorCodeField = Schema.optionalKey(ErrorCodeSchema).pipe(
 	Schema.catchDecoding(() => Effect.succeedNone),
 )
 
+/** The ID of the resource a not-found or archived answer is about, when the request named one. */
+const ResourceIdField = Schema.optionalKey(
+	Schema.String.annotate({
+		description: "ID of the resource the error is about, when the request named one.",
+	}),
+)
+
 const errorEnvelope = <const S extends ErrorStatus, const Details extends Schema.Struct.Fields>(
 	status: S,
 	details: Details,
@@ -342,9 +349,9 @@ export const ERRORS = {
 	400: errorEnvelope(400, {}),
 	401: errorEnvelope(401, {}),
 	403: errorEnvelope(403, {}),
-	404: errorEnvelope(404, {}),
+	404: errorEnvelope(404, { resource_id: ResourceIdField }),
 	406: errorEnvelope(406, {}),
-	409: errorEnvelope(409, {}),
+	409: errorEnvelope(409, { resource_id: ResourceIdField }),
 	413: errorEnvelope(413, {}),
 	415: errorEnvelope(415, {}),
 	429: errorEnvelope(429, {}),
@@ -359,6 +366,7 @@ export type HandlerError = (typeof ERRORS)[HandlerErrorStatus]["Type"]
 
 interface ApiErrorExtra {
 	readonly code?: ErrorCode
+	readonly resource_id?: string
 	readonly automation_id?: AutomationId
 	readonly accepted?: ReadonlyArray<unknown>
 	readonly failed_index?: number
@@ -370,13 +378,14 @@ const makeError =
 	(
 		message: string,
 		request_id: RequestId,
-		{ code, automation_id, ...extra }: ApiErrorExtra = {},
+		{ code, resource_id, automation_id, ...extra }: ApiErrorExtra = {},
 	) => ({
 		type: "error" as const,
 		error: {
 			type: ERROR_TYPES[status],
 			message,
 			...(code === undefined ? {} : { code }),
+			...((status === 404 || status === 409) && resource_id !== undefined ? { resource_id } : {}),
 			...(status === 409 && automation_id !== undefined ? { automation_id } : {}),
 		},
 		request_id: RequestId.make(request_id),
@@ -479,6 +488,7 @@ const HandlerErrorInput = Schema.Struct({
 		]),
 		message: Schema.String,
 		code: Schema.optional(ErrorCodeSchema),
+		resource_id: Schema.optional(Schema.String),
 		automation_id: Schema.optional(AutomationId),
 	}),
 	accepted: Schema.optional(ErrorAccepted),
@@ -501,6 +511,7 @@ export const parseHandlerError = (
 	const status = HANDLER_ERROR_STATUS_BY_TYPE.get(error.type) ?? 500
 	return apiError(status, error.message, request_id, {
 		...(error.code === undefined ? {} : { code: error.code }),
+		...(error.resource_id === undefined ? {} : { resource_id: error.resource_id }),
 		...(error.automation_id === undefined ? {} : { automation_id: error.automation_id }),
 		...(accepted === undefined ? {} : { accepted }),
 		...(failed_index === undefined ? {} : { failed_index }),
@@ -555,7 +566,10 @@ const handlerErrors = <Conflict extends Schema.Constraint>(conflict: Conflict) =
 ]
 const HandlerErrors = handlerErrors(ERRORS[409])
 const GuardedArchiveErrors = handlerErrors(
-	errorEnvelope(409, { automation_id: Schema.optionalKey(AutomationId) }),
+	errorEnvelope(409, {
+		resource_id: ResourceIdField,
+		automation_id: Schema.optionalKey(AutomationId),
+	}),
 )
 const BodyErrors = [...HandlerErrors, ERRORS[413], ERRORS[415]]
 

@@ -150,6 +150,7 @@ import {
 	reject,
 	rejectWorkspacePaused,
 	reusedKey,
+	rejectArchived,
 } from "./HttpHelpers.ts"
 import { byResourceName, creationTimeRange, hydratePage, listPage } from "./Listing.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
@@ -395,11 +396,11 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				const stub = automations.forAutomation(id)
 				const config = yield* stub.getConfig()
 				if (config === null || config.tenantId !== ws) {
-					return yield* reject(404, `Automation ${id} not found.`)
+					return yield* reject(404, `Automation ${id} not found.`, { resource_id: id })
 				}
 				const awaitingReceipt = yield* stub.getPollingCursor("$internal:awaiting_receipt")
 				if (awaitingReceipt === "1") {
-					return yield* reject(404, `Automation ${id} not found.`)
+					return yield* reject(404, `Automation ${id} not found.`, { resource_id: id })
 				}
 				const [details, stats] = yield* Effect.all([stub.getDetails(), readAutomationStats(stub)])
 				return { config, details, stats }
@@ -693,12 +694,12 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const ws = workspaceId ?? (yield* CurrentWorkspace)
 			const position = automationRunPosition(raw)
 			if (position === undefined) {
-				return yield* reject(404, `Automation run ${raw} not found.`)
+				return yield* reject(404, `Automation run ${raw} not found.`, { resource_id: raw })
 			}
 			const stub = automations.forRun(raw)
 			const meta = yield* stub.getRun()
 			if (meta === null || meta.tenantId !== ws || meta.automationId !== position.id) {
-				return yield* reject(404, `Automation run ${raw} not found.`)
+				return yield* reject(404, `Automation run ${raw} not found.`, { resource_id: raw })
 			}
 			const details = yield* stub.getDetails()
 			return { position, meta, details }
@@ -1845,7 +1846,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 
 			const storedInputs = yield* storedSessionInputs(inputs)
 			if (current.config.status === "archived") {
-				return yield* reject(409, `Automation ${id} is archived.`)
+				return yield* rejectArchived(`Automation ${id} is archived.`, id)
 			}
 			if (payload.revision !== undefined && payload.revision !== current.details.revision) {
 				return yield* reject(
@@ -1953,7 +1954,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const workspaceId = yield* CurrentWorkspace
 			const current = yield* loadAutomation(id, workspaceId)
 			if (current.config.status === "archived") {
-				return yield* reject(409, `Automation ${id} is archived.`)
+				return yield* rejectArchived(`Automation ${id} is archived.`, id)
 			}
 			const stub = automations.forAutomation(id)
 			const updatedConfig = yield* stub.upsertConfig({
@@ -1997,7 +1998,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const workspaceId = yield* CurrentWorkspace
 			const current = yield* loadAutomation(id, workspaceId)
 			if (current.config.status === "archived") {
-				return yield* reject(409, `Automation ${id} is archived.`)
+				return yield* rejectArchived(`Automation ${id} is archived.`, id)
 			}
 			const stub = automations.forAutomation(id)
 			const updatedConfig = yield* stub.upsertConfig({
@@ -2119,10 +2120,10 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			}
 			const result = yield* params.start()
 			if (result.status === "not_found") {
-				return yield* reject(404, `Automation ${params.id} not found.`)
+				return yield* reject(404, `Automation ${params.id} not found.`, { resource_id: params.id })
 			}
 			if (result.status === "archived") {
-				return yield* reject(409, `Automation ${params.id} is archived.`)
+				return yield* rejectArchived(`Automation ${params.id} is archived.`, params.id)
 			}
 			if (result.status === "paused") {
 				return yield* reject(409, `Automation ${params.id} is paused.`)

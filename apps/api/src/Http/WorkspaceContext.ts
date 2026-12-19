@@ -16,7 +16,7 @@ import * as Schema from "effect/Schema"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { ERROR_CODES, WorkspaceScope } from "./Api.ts"
 import { AuthenticatedApiKeyWorkspace } from "./ApiKeyAuth.ts"
-import { rateLimited, reject, requestPath } from "./HttpHelpers.ts"
+import { rateLimited, reject, requestPath, rejectArchived } from "./HttpHelpers.ts"
 import { WorkspaceRateLimiter } from "./WorkspaceRateLimit.ts"
 
 export interface WorkspaceContextService {
@@ -142,7 +142,9 @@ export const WorkspaceScopeLive = Layer.effect(
 					}
 					const state = yield* directory.getWorkspace(keyWorkspace)
 					if (state === null || state.status === "erased") {
-						return yield* reject(404, `Workspace ${keyWorkspace} not found.`)
+						return yield* reject(404, `Workspace ${keyWorkspace} not found.`, {
+							resource_id: keyWorkspace,
+						})
 					}
 					if (state.status === "erasing") {
 						return yield* reject(409, `Workspace ${keyWorkspace} is being erased.`)
@@ -152,9 +154,9 @@ export const WorkspaceScopeLive = Layer.effect(
 						isMutatingMethod(request.method) &&
 						!isWorkspaceLifecyclePath(path, keyWorkspace)
 					) {
-						return yield* reject(
-							409,
+						return yield* rejectArchived(
 							`Workspace ${keyWorkspace} is archived and cannot be mutated until restored.`,
+							keyWorkspace,
 						)
 					}
 					return yield* admitted(httpEffect, keyWorkspace, state.requests_per_minute)
@@ -178,7 +180,9 @@ export const WorkspaceScopeLive = Layer.effect(
 				}
 				const state = yield* directory.getWorkspace(workspaceId)
 				if (state === null || state.status === "erased") {
-					return yield* reject(404, `Workspace ${workspaceId} not found.`)
+					return yield* reject(404, `Workspace ${workspaceId} not found.`, {
+						resource_id: workspaceId,
+					})
 				}
 				if (state.status === "erasing") {
 					return yield* reject(409, `Workspace ${workspaceId} is being erased.`)
@@ -189,9 +193,9 @@ export const WorkspaceScopeLive = Layer.effect(
 					isMutatingMethod(request.method) &&
 					!isWorkspaceLifecyclePath(path, workspaceId)
 				) {
-					return yield* reject(
-						409,
+					return yield* rejectArchived(
 						`Workspace ${workspaceId} is archived and cannot be mutated until restored.`,
+						workspaceId,
 					)
 				}
 				return yield* admitted(httpEffect, workspaceId, state.requests_per_minute)
