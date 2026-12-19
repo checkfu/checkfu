@@ -338,6 +338,7 @@ describe("TenantDO SQLite store", () => {
 			expect(settle(25, 25, 60, 200, 100, baseNow + 100).every(Boolean)).toBe(true)
 			expect(store.listUsageLedgerRows({ workspace_id: "ws_fanin" }).totals).toEqual({
 				requests: 50,
+				unpriced_requests: 0,
 				input_tokens: 7500,
 				output_tokens: 3750,
 				total_tokens: 11_250,
@@ -434,6 +435,7 @@ describe("TenantDO SQLite store", () => {
 				{
 					key: "agnt_a",
 					requests: 2,
+					unpriced_requests: 0,
 					input_tokens: 20,
 					output_tokens: 10,
 					total_tokens: 30,
@@ -442,6 +444,7 @@ describe("TenantDO SQLite store", () => {
 				{
 					key: "agnt_b",
 					requests: 2,
+					unpriced_requests: 0,
 					input_tokens: 20,
 					output_tokens: 10,
 					total_tokens: 30,
@@ -520,6 +523,67 @@ describe("TenantDO SQLite store", () => {
 			nowMs = today + (USAGE_DAILY_RETENTION_DAYS + 1) * DAY
 			expect(store.pruneExpiredRetentionData(nowMs).usage_daily_pruned).toBe(3)
 			expect(store.listUsageLedgerRows({ workspace_id: "ws_roll" }).totals.requests).toBe(0)
+		} finally {
+			close()
+		}
+	})
+
+	it("counts requests of unknown price apart from the known cost, in totals, entries, groups and series, before and after the raw rows are pruned", () => {
+		const { sql, close } = makeTestDoSql()
+		const DAY = 86_400_000
+		const today = Date.UTC(2026, 11, 11)
+		let nowMs = today + 12 * 3_600_000
+		const request = (id: string, unpriced: boolean) => ({
+			id,
+			workspace_id: "ws_unpriced",
+			session_id: "sesn_1",
+			agent_id: "agnt_a",
+			model: unpriced ? "custom/fake-1" : "lab/small",
+			input_tokens: 10,
+			output_tokens: 5,
+			total_tokens: 15,
+			cost_micro_usd: unpriced ? 0 : 700,
+			...(unpriced ? { unpriced: true } : {}),
+			occurred_at_ms: today + 1000,
+		})
+		try {
+			const store = makeTenantStore(sql, () => nowMs)
+			store.recordUsageSettlement(request("priced", false))
+			store.recordUsageSettlement(request("unknown", true))
+			store.recordUsageSettlement(request("unknown", true))
+			const counted = { requests: 2, unpriced_requests: 1, cost_micro_usd: 700 }
+
+			const listed = store.listUsageLedgerRows(
+				{ workspace_id: "ws_unpriced" },
+				{ group_by: "model" },
+			)
+			expect(listed.totals).toMatchObject(counted)
+			expect(listed.entries.map((entry) => [entry.id, entry.unpriced])).toEqual(
+				expect.arrayContaining([
+					["priced", false],
+					["unknown", true],
+				]),
+			)
+			expect(listed.groups?.map((group) => [group.key, group.unpriced_requests])).toEqual(
+				expect.arrayContaining([
+					["custom/fake-1", 1],
+					["lab/small", 0],
+				]),
+			)
+			for (const granularity of ["hour", "day"] as const) {
+				const series = store.aggregateUsageLedgerSeries(
+					{ workspace_id: "ws_unpriced" },
+					granularity,
+				)
+				expect([granularity, series.totals]).toMatchObject([granularity, counted])
+				expect([granularity, series.buckets]).toMatchObject([granularity, [counted]])
+			}
+
+			nowMs = today + (USAGE_LEDGER_RETENTION_DAYS + 1) * DAY
+			expect(store.pruneExpiredRetentionData(nowMs).usage_ledger_pruned).toBe(2)
+			expect(store.listUsageLedgerRows({ workspace_id: "ws_unpriced" }).totals).toMatchObject(
+				counted,
+			)
 		} finally {
 			close()
 		}
@@ -1384,13 +1448,14 @@ describe("TenantDO SQLite store", () => {
 					const usageStore = yield* UsageStore
 					const daySeries = yield* usageStore.series({ workspace_id: wsId }, "day")
 					expect(seriesCalls).toBe(1)
-					expect(daySeries.totals).toEqual(expectedTotals)
+					expect(daySeries.totals).toEqual({ ...expectedTotals, unpriced_requests: 0 })
 					expect(daySeries.buckets).toEqual(
 						[...expectedDayBuckets.entries()]
 							.toSorted(([a], [b]) => a - b)
 							.map(([bucket_start_ms, b]) => ({
 								bucket_start_ms,
 								...b,
+								unpriced_requests: 0,
 								machine_ms: 0,
 								agent_ms: 0,
 								storage: null,
@@ -1399,13 +1464,14 @@ describe("TenantDO SQLite store", () => {
 					expect(daySeries.buckets).toHaveLength(3)
 
 					const hourSeries = yield* usageStore.series({ workspace_id: wsId }, "hour")
-					expect(hourSeries.totals).toEqual(expectedTotals)
+					expect(hourSeries.totals).toEqual({ ...expectedTotals, unpriced_requests: 0 })
 					expect(hourSeries.buckets).toEqual(
 						[...expectedHourBuckets.entries()]
 							.toSorted(([a], [b]) => a - b)
 							.map(([bucket_start_ms, b]) => ({
 								bucket_start_ms,
 								...b,
+								unpriced_requests: 0,
 								machine_ms: 0,
 								agent_ms: 0,
 								storage: null,

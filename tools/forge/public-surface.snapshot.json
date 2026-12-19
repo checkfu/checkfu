@@ -7686,7 +7686,7 @@
 							"workspace_id"
 						],
 						"requiredFields": ["data", "next_page", "totals", "workspace_id"],
-						"schemaHash": "bb01fade1a9143a588a5c68b5c48019246f03affb44eed239ee809d8cfcf38b6"
+						"schemaHash": "afc078d38cd68b4903c4bd0efd85e7559776077c13a02499a92bd79a150c0fdd"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -7767,7 +7767,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["agent", "buckets", "granularity", "machine", "totals", "workspace_id"],
 						"requiredFields": ["buckets", "granularity", "totals", "workspace_id"],
-						"schemaHash": "237b0431658337100a1a2a254284f60c0d83b73b2a4156062fc3c0f01599ade3"
+						"schemaHash": "5ca8327bda557de4e4a87a9f51a25396d9eb3127247de1c2ddbb25a8c5499558"
 					},
 					"400": {
 						"contentTypes": ["application/json"],

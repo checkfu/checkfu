@@ -29,6 +29,7 @@ export interface UsageLedgerRow {
 	readonly output_tokens: number
 	readonly total_tokens: number
 	readonly cost_micro_usd: number
+	readonly unpriced?: boolean
 	readonly occurred_at_ms: number
 }
 
@@ -66,6 +67,7 @@ export interface UsageListResult {
 export interface UsageSeriesBucket {
 	readonly bucket_start_ms: number
 	readonly requests: number
+	readonly unpriced_requests: number
 	readonly input_tokens: number
 	readonly output_tokens: number
 	readonly total_tokens: number
@@ -112,18 +114,20 @@ const bucketStartMs = (timestampMs: number, granularity: UsageSeriesGranularity)
 
 const aggregateTotals = (rows: ReadonlyArray<UsageLedgerRow>): UsageTotals => {
 	let requests = 0
+	let unpriced_requests = 0
 	let input_tokens = 0
 	let output_tokens = 0
 	let total_tokens = 0
 	let cost_micro_usd = 0
 	for (const row of rows) {
 		requests += 1
+		unpriced_requests += row.unpriced === true ? 1 : 0
 		input_tokens += row.input_tokens
 		output_tokens += row.output_tokens
 		total_tokens += row.total_tokens
 		cost_micro_usd += row.cost_micro_usd
 	}
-	return { requests, input_tokens, output_tokens, total_tokens, cost_micro_usd }
+	return { requests, unpriced_requests, input_tokens, output_tokens, total_tokens, cost_micro_usd }
 }
 
 const buildSeries = (
@@ -138,6 +142,7 @@ const buildSeries = (
 			map.set(start, {
 				bucket_start_ms: start,
 				requests: 1,
+				unpriced_requests: row.unpriced === true ? 1 : 0,
 				input_tokens: row.input_tokens,
 				output_tokens: row.output_tokens,
 				total_tokens: row.total_tokens,
@@ -150,6 +155,7 @@ const buildSeries = (
 			map.set(start, {
 				bucket_start_ms: start,
 				requests: prev.requests + 1,
+				unpriced_requests: prev.unpriced_requests + (row.unpriced === true ? 1 : 0),
 				input_tokens: prev.input_tokens + row.input_tokens,
 				output_tokens: prev.output_tokens + row.output_tokens,
 				total_tokens: prev.total_tokens + row.total_tokens,
