@@ -23,7 +23,46 @@ const reply = (seq: number, truncated: boolean): JsonSessionEvent => ({
 	...(truncated ? { truncated: true as const } : {}),
 })
 
+const budgetIdle = (
+	seq: number,
+	type: "budget_reached" | "budget_unavailable",
+	budget_stop?: Extract<JsonSessionEvent, { type: "session.status_idle" }>["budget_stop"],
+): JsonSessionEvent => ({
+	id: `evt_${seq}`,
+	seq,
+	type: "session.status_idle",
+	turn: seq,
+	created_at: "2026-11-24T00:00:00.000Z",
+	processed_at: "2026-11-24T00:00:00.000Z",
+	stop_details: null,
+	stop_reason: { type },
+	...(budget_stop === undefined ? {} : { budget_stop }),
+})
+
 describe("transcript view", () => {
+	it("names the budget that stopped a turn and how to let the next one run", async () => {
+		const html = await renderTranscript([
+			budgetIdle(1, "budget_unavailable", {
+				reason: "unpriced_request",
+				budget: { id: "bdg_team", name: "Team spend", scope_kind: "agent" },
+			}),
+			budgetIdle(2, "budget_reached", {
+				reason: "limit_reached",
+				budget: { id: "bdg_all", name: "All spend", scope_kind: "workspace" },
+			}),
+			budgetIdle(3, "budget_reached", { reason: "limit_reached", budget: null }),
+			budgetIdle(4, "budget_unavailable"),
+		])
+		const lines = [...html.matchAll(/Turn \d ended[^<]*(?:<[^>]+>[^<]*<\/[^>]+>)?[^<]*/gu)].map(
+			(match) => match[0].replaceAll(/<[^>]+>/gu, ""),
+		)
+		expect(lines).toEqual([
+			"Turn 1 ended · The agent budget “Team spend” stopped it: a request of unknown price settled under it this window. Raise its hard limit or pause it to continue.",
+			"Turn 2 ended · The workspace budget “All spend” reached its hard limit. Raise its hard limit or pause it to continue.",
+			"Turn 3 ended · This session's spend limit was reached. Raise the limit to continue.",
+			"Turn 4 ended · Model spend could not be confirmed. Review Model usage before continuing.",
+		])
+	})
 	it("marks only the replies reported as incomplete", async () => {
 		const html = await renderTranscript([reply(1, false), reply(2, true)])
 		expect(html.match(/This reply is incomplete\./gu)).toHaveLength(1)
