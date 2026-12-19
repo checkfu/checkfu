@@ -1,5 +1,5 @@
 import { RepositoryCheckout } from "@checkfu/domain/Session"
-import { EnvironmentConfig, RepositoryAccess } from "@checkfu/sdk/Schemas"
+import { EnvironmentConfig, RepositoryAccess, RepositoryCloneDepth } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { MachineCredentialBinding } from "./MachineCredentials.ts"
 
@@ -13,6 +13,7 @@ export const RepositoryMount = Schema.Struct({
 	checkout: Schema.NullOr(RepositoryCheckout),
 	access: RepositoryAccess,
 	requires_token: Schema.optionalKey(Schema.Literal(true)),
+	depth: Schema.optionalKey(RepositoryCloneDepth),
 })
 export type RepositoryMount = typeof RepositoryMount.Type
 

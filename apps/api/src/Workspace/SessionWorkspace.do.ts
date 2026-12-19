@@ -53,6 +53,7 @@ import {
 } from "./MachineEgress.ts"
 import {
 	GITHUB_HOST,
+	cloneDepthOf,
 	cloneRepository,
 	githubApiBaseUrl,
 	githubBaseUrl,
@@ -1072,14 +1073,14 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						}
 						await initializeWorkspace((await workspace()).fs)
 						// Let the caller retry a sandbox failure before a clone result is available.
-						const cloned = await cloneRepository(machine, repository, signal).catch(
-							(error: unknown) => {
-								if (signal.aborted) {
-									return null
-								}
-								throw error
-							},
-						)
+						const cloned = await cloneRepository(machine, repository, signal, {
+							depth: cloneDepthOf(repository.depth),
+						}).catch((error: unknown) => {
+							if (signal.aborted) {
+								return null
+							}
+							throw error
+						})
 						if (cloned === null || signal.aborted) {
 							return INTERRUPTED
 						}
