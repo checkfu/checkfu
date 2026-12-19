@@ -19,6 +19,8 @@ export const MAX_ARTIFACT_CONTENT_TYPE_LENGTH = 128
 export const MAX_TITLE_LENGTH = 1024
 export const MAX_AGENT_SYSTEM_LENGTH = 100_000
 export const MAX_DENY_MESSAGE_LENGTH = 4096
+/** The longest one-line summary an approval request carries, in characters. */
+export const MAX_APPROVAL_SUMMARY_LENGTH = 200
 export const MAX_SESSION_VAULTS = 20
 export const MAX_MACHINE_CREDENTIALS = 16
 export const MAX_SESSION_INITIAL_MESSAGES_BYTES = 1024 * 1024

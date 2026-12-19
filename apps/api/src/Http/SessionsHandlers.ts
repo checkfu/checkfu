@@ -644,6 +644,7 @@ export type DomainSessionEvent = {
 	readonly tool_kind?: unknown
 	readonly input?: unknown
 	readonly evaluated_permission?: unknown
+	readonly approval_summary?: unknown
 	readonly display?: unknown
 	readonly result?: unknown
 	readonly deny_message?: unknown
@@ -1146,6 +1147,9 @@ const serializeStoredEventRow = (
 				...(parsed.evaluated_permission === undefined
 					? {}
 					: { evaluated_permission: parsed.evaluated_permission }),
+				...(parsed.approval_summary === undefined
+					? {}
+					: { approval_summary: parsed.approval_summary }),
 				...(parsed.permission_source === undefined
 					? {}
 					: { permission_source: parsed.permission_source }),

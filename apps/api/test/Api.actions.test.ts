@@ -828,6 +828,7 @@ describe("tool calls that wait on an answer", () => {
 					name: "deploy",
 					input: { target: "prod" },
 					evaluated_permission: "ask",
+					approval_summary: '{"target":"prod"}',
 				})
 				expect(idles(paused).at(-1)).toMatchObject({
 					stop_reason: { type: "requires_action", event_ids: [use.id] },

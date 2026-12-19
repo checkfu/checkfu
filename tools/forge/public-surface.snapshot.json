@@ -17324,6 +17324,7 @@
 			},
 			"SessionEvent": {
 				"fields": [
+					"approval_summary",
 					"cancelled_event_id",
 					"cancelled_event_ids",
 					"content",
@@ -17381,7 +17382,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "6fff699f018de7fc170d3e9dee4324fadad4112c73990765d73917535c766db1"
+				"schemaHash": "a728fe2d18f01de858e46c878d2fd438d03a5af8746affc60ff1eb59053768a5"
 			},
 			"SessionEventPreview": {
 				"fields": ["delta", "event", "event_id", "type"],
@@ -17594,6 +17595,7 @@
 			},
 			"agent.mcp_tool_use": {
 				"fields": [
+					"approval_summary",
 					"created_at",
 					"evaluated_permission",
 					"id",
@@ -17621,7 +17623,7 @@
 					"tool_use_id",
 					"type"
 				],
-				"schemaHash": "b5dd703783b41c52daa53536da4e0440099ace3bafd5545db4ef39d7ab089da9"
+				"schemaHash": "62506aeff391c1b23599a50d7fa5052c270e7b0111d4b835fcd94a94be3d5d99"
 			},
 			"agent.message": {
 				"fields": ["content", "created_at", "id", "processed_at", "seq", "truncated", "type"],
@@ -20476,6 +20478,7 @@
 					"FILE_UPLOAD_WINDOW_SECONDS",
 					"IMAGE_MEDIA_TYPES",
 					"MAX_AGENT_SYSTEM_LENGTH",
+					"MAX_APPROVAL_SUMMARY_LENGTH",
 					"MAX_ARTIFACT_CONTENT_TYPE_LENGTH",
 					"MAX_ARTIFACT_FILE_BYTES",
 					"MAX_ARTIFACT_FILES",
