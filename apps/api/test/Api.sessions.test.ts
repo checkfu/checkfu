@@ -12,6 +12,7 @@ import {
 import {
 	MAX_EVENTS_BODY_BYTES,
 	MAX_MESSAGE_TEXT_LENGTH,
+	MAX_PENDING_USER_MESSAGES,
 	MAX_SESSION_BODY_BYTES,
 	MAX_SESSION_EVENTS_PER_BATCH,
 	MAX_SESSION_INITIAL_MESSAGES_BYTES,
@@ -1670,13 +1671,23 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						type: "user.message",
 						content: [{ type: "text", text }],
 					})
-					const queuedRes = yield* sendRequest(apiFetch, {
-						method: "POST",
-						path: `/v1/sessions/${session.id}/events`,
-						headers: AUTH_HEADERS,
-						body: { events: Array.from({ length: 7 }, (_, n) => message(`queued-${n}`)) },
-					})
-					expect(queuedRes.status).toBe(200)
+					// The queue holds MAX_PENDING_USER_MESSAGES; one batch sends at most MAX_SESSION_EVENTS_PER_BATCH.
+					for (let sent = 0; sent < MAX_PENDING_USER_MESSAGES - 1;) {
+						const count = Math.min(
+							MAX_SESSION_EVENTS_PER_BATCH,
+							MAX_PENDING_USER_MESSAGES - 1 - sent,
+						)
+						const queuedRes = yield* sendRequest(apiFetch, {
+							method: "POST",
+							path: `/v1/sessions/${session.id}/events`,
+							headers: AUTH_HEADERS,
+							body: {
+								events: Array.from({ length: count }, (_, n) => message(`queued-${sent + n}`)),
+							},
+						})
+						expect(queuedRes.status).toBe(200)
+						sent += count
+					}
 					const overflowRes = yield* sendRequest(apiFetch, {
 						method: "POST",
 						path: `/v1/sessions/${session.id}/events`,
