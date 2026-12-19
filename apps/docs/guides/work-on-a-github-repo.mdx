@@ -117,3 +117,7 @@ await client.sessions.resources.update(repository.id, {
 ```
 
 The next `git` or `gh` request uses the new token immediately. Archiving the Session discards both the clone and its token—push any work before archiving.
+
+## When a clone fails
+
+A repository that cannot be cloned (a wrong URL, an expired token, a GitHub outage) does not stop the turn. The turn runs without that mount: the agent is told the mount is missing and why, and the Session's events carry a `session.error` with `type: "repository_unavailable"`, the clone's message, `resource_id` naming the mount, and `retry_status: { type: "retrying" }`. The next turn tries the clone again, so after you fix the token with the update above, send the next message.

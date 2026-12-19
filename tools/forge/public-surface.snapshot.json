@@ -16386,7 +16386,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "1c455c2d7b5aec810c93d56c1b6d5a55903328ccc2ab81393e3f3c746788c552"
+				"schemaHash": "e8e1141b00dd372cba4676890b70b49a7a40e1cea598efc1a09766f2a0fec106"
 			},
 			"SessionEventPreview": {
 				"fields": ["delta", "event", "event_id", "type"],
@@ -16698,7 +16698,7 @@
 			"session.error": {
 				"fields": ["created_at", "error", "id", "processed_at", "seq", "type"],
 				"required": ["created_at", "error", "id", "processed_at", "seq", "type"],
-				"schemaHash": "5aced9707f5b59ec3b218de6f60870cfaad71628cabefd0af343a1dd027fde81"
+				"schemaHash": "f27408841db58d3741366176b799baba0334bc7313e17e2aa080160d26c2f66b"
 			},
 			"session.status_idle": {
 				"fields": [

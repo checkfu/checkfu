@@ -2195,6 +2195,55 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		expect(done.status).toBe(200)
 	}, 900_000)
 
+	it("runs a turn without a repository that could not be cloned, and records why", async () => {
+		fakeOpenAI.setHandler((req) =>
+			req.toolOutputs.length > 0
+				? { kind: "reply", text: `Seen: ${req.toolOutputs.at(-1) ?? ""}` }
+				: { kind: "tool_call", name: "bash", arguments: { command: "ls /workspace" } },
+		)
+		const session = await createResource<
+			SessionResource & {
+				readonly resources: ReadonlyArray<{ readonly id: string; readonly mount_path: string }>
+			}
+		>("/v1/sessions", {
+			agent: agentId,
+			environment_id: environmentId,
+			initial_events: [userMessage("List the workspace.")],
+			resources: [
+				{
+					type: "github_repository",
+					url: "https://github.com/acme/api",
+					mount_path: "/workspace/api",
+					authorization_token: TEST_GITHUB_TOKEN,
+				},
+				{
+					type: "github_repository",
+					url: "https://github.com/acme/missing",
+					mount_path: "/workspace/missing",
+					authorization_token: TEST_GITHUB_TOKEN,
+				},
+			],
+		})
+		await waitForSession(session.id, (s) => s.status === "idle" && s.turn === 1, 240_000)
+		const events = await listAllEvents(session.id)
+		const missing = session.resources.find(({ mount_path }) => mount_path === "/workspace/missing")
+		expect(events.filter((event) => event.type === "session.error").map((e) => e.error)).toEqual([
+			expect.objectContaining({
+				type: "repository_unavailable",
+				resource_id: missing?.id,
+				retry_status: { type: "retrying" },
+			}),
+		])
+		expect(events.findLast((event) => event.type === "session.status_idle")?.stop_reason).toEqual({
+			type: "end_turn",
+		})
+		const reply = events.findLast((event) => event.type === "agent.message")?.content?.[0]?.text
+		expect(reply).toContain("api")
+		expect(reply).not.toContain("missing")
+		const done = await apiFetch(`/v1/sessions/${session.id}/archive`, { method: "POST" })
+		expect(done.status).toBe(200)
+	}, 600_000)
+
 	it("clones a repository mounted without a token through the machine credential for it, and keeps read-only and own-token mounts to their rules", async () => {
 		const commands = new Map([
 			["Read the keys.", "cat /workspace/secret/KEYS.md"],

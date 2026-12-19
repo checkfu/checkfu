@@ -443,9 +443,12 @@ describe("Session resources", () => {
 					}
 
 					preparations.push({
-						ok: false,
-						resource_id: repository?.id ?? "",
-						message: "HTTP Error: 401 Unauthorized",
+						ok: true,
+						environment_config: null,
+						machine_credentials: [],
+						unavailable_repositories: [
+							{ resource_id: repository?.id ?? "", message: "HTTP Error: 401 Unauthorized" },
+						],
 					})
 					const send = (text: string) =>
 						request(apiFetch, "POST", `/v1/sessions/${session.id}/events`, {
@@ -454,14 +457,27 @@ describe("Session resources", () => {
 					expect((yield* send("first")).status).toBe(200)
 					yield* waitForSession(apiFetch, session.id, (s) => s.status === "idle" && s.turn === 1)
 					const events = yield* json<{
-						data: ReadonlyArray<{ type: string; error?: { type: string; message: string } }>
+						data: ReadonlyArray<{
+							type: string
+							stop_reason?: { type: string }
+							error?: { type: string; message: string }
+						}>
 					}>(yield* request(apiFetch, "GET", `/v1/sessions/${session.id}/events`))
 					expect(events.data.find((event) => event.type === "session.error")?.error).toEqual({
 						type: "repository_unavailable",
 						message: "Could not clone https://github.com/acme/api: HTTP Error: 401 Unauthorized",
-						retry_status: { type: "exhausted" },
+						retry_status: { type: "retrying" },
+						resource_id: repository?.id,
 					})
-					expect(systems).toEqual([])
+					expect(
+						events.data.findLast((event) => event.type === "session.status_idle")?.stop_reason,
+					).toEqual({ type: "end_turn" })
+					expect(systems).toHaveLength(1)
+					expect(systems[0]).not.toContain("Repositories mounted in your workspace")
+					expect(systems[0]).toContain(
+						"- /workspace/api: https://github.com/acme/api (HTTP Error: 401 Unauthorized)",
+					)
+					systems.length = 0
 
 					yield* sendAndSettle(apiFetch, session.id, ["second"], 2)
 					expect(preparedWorkspaces).toEqual([

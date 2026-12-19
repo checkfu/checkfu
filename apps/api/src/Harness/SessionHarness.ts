@@ -345,6 +345,18 @@ const describeStore = (store: MemoryStoreResource): string =>
 		.filter((part) => part.length > 0)
 		.join(" ")
 
+export const describeUnavailableRepositories = (
+	unavailable: ReadonlyArray<{ readonly repository: RepositoryMount; readonly message: string }>,
+): string | null =>
+	unavailable.length === 0
+		? null
+		: [
+				"Repositories that could not be cloned this turn, so their mounts are missing; the next turn tries again:",
+				...unavailable.map(
+					({ repository, message }) => `- ${repository.mount_path}: ${repository.url} (${message})`,
+				),
+			].join("\n")
+
 export const describeMounts = (
 	system: string | null,
 	repositories: ReadonlyArray<RepositoryMount>,
@@ -615,6 +627,46 @@ export const SessionHarnessLive = boundedHarness(
 					),
 				})
 			})
+
+		// A repository that could not be cloned is told once a turn; the next turn tries the clone again.
+		const recordUnavailableRepositories = (
+			args: TurnArgs,
+			unavailable: ReadonlyArray<{
+				readonly repository: RepositoryMount
+				readonly message: string
+			}>,
+		) =>
+			Effect.forEach(
+				unavailable,
+				({ repository, message }) =>
+					Effect.gen(function* () {
+						const row = yield* retryRecording(
+							sessionClient.forSession(args.session_id).appendEvent({
+								eventId: submittedSessionEventId(
+									args.session_id,
+									`repo-err:${args.turn}:${repository.id}`,
+								),
+								turn: args.turn,
+								type: "session.error",
+								payload: {
+									type: "session.error",
+									turn: args.turn,
+									error: {
+										type: "repository_unavailable",
+										message: `Could not clone ${repository.url}: ${message}`,
+										retry_status: { type: "retrying" as const },
+										resource_id: repository.id,
+									},
+								},
+							}),
+							args.session_id,
+						)
+						if (bus !== undefined) {
+							yield* bus.publish(args.session_id, row)
+						}
+					}),
+				{ discard: true },
+			)
 
 		const record = (
 			args: TurnArgs,
@@ -1187,6 +1239,16 @@ export const SessionHarnessLive = boundedHarness(
 							terminal: false,
 						})
 					}
+					const unavailableRepositories = (prepared.unavailable_repositories ?? []).flatMap(
+						(failure) => {
+							const repository = repositories.find(({ id }) => id === failure.resource_id)
+							return repository === undefined ? [] : [{ repository, message: failure.message }]
+						},
+					)
+					yield* recordUnavailableRepositories(args, unavailableRepositories)
+					const mountedRepositories = repositories.filter(
+						({ id }) => !unavailableRepositories.some(({ repository }) => repository.id === id),
+					)
 					const attachedStores = memoryStoresOf(args.resources)
 					const [stores, { artifacts, skills, files }] = yield* Effect.all(
 						[
@@ -1199,16 +1261,25 @@ export const SessionHarnessLive = boundedHarness(
 						],
 						{ concurrency: 2 },
 					)
-					const mounts = describeMounts(null, repositories, stores, artifacts, skills, files, {
-						repliesOnly,
-						hasUnavailableMemoryStores: stores.length < attachedStores.length,
-					})
+					const mounts = describeMounts(
+						null,
+						mountedRepositories,
+						stores,
+						artifacts,
+						skills,
+						files,
+						{
+							repliesOnly,
+							hasUnavailableMemoryStores: stores.length < attachedStores.length,
+						},
+					)
 					const machine = repliesOnly
 						? null
 						: describeMachineCredentials(prepared.machine_credentials)
 					const systemContext = [
 						repliesOnly ? null : WORKSPACE_PROMPT,
 						mounts,
+						describeUnavailableRepositories(unavailableRepositories),
 						machine,
 						args.system_context,
 					]
