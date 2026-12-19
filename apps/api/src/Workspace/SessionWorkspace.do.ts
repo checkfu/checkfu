@@ -140,6 +140,7 @@ import {
 	RESTORE_TOOL,
 	WORKSPACE_TOOL_OPTIONS,
 	asLiteral,
+	grepPatternRefusal,
 	boundWorkspaceResult,
 	decodeBashToolArguments,
 	decodeCopyFileArguments,
@@ -1408,6 +1409,10 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							cachedLocalWrites = true
 						}
 						noteLocalWrite()
+					}
+					const refused = grepPatternRefusal(call)
+					if (refused !== undefined) {
+						return failed(refused)
 					}
 					return withCallSignal(signal, () =>
 						onActive((on) => on.tools.execute(asLiteral(call), { abortSignal: signal })),

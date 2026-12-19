@@ -2118,6 +2118,61 @@ describe("PiSession real Durable Object under workerd", () => {
 		])
 	}, 60_000)
 
+	it("greps with a regular expression when asked, keeps a plain query literal, and refuses a bad pattern", async () => {
+		const grep = (query: string, regex?: boolean) =>
+			({
+				kind: "tool_call",
+				name: "grep",
+				arguments: { path: "/workspace/src", query, ...(regex === undefined ? {} : { regex }) },
+			}) as const
+		const steps = new Map<string, FakeOpenAIAction>(
+			Object.entries({
+				"Make a file.": {
+					kind: "tool_call",
+					name: "write",
+					arguments: {
+						path: "/workspace/src/lib.rs",
+						content: "fn alpha() {}\nlet fn beta = 1\nfn gamma2() {}\nfn [a-z]+\\(\n",
+					},
+				},
+				"Pattern.": grep("^fn [a-z]+\\(", true),
+				"Literal.": grep("fn [a-z]+\\("),
+				"Broken.": grep("fn (", true),
+				"Runaway.": grep("(a+)+$", true),
+			}),
+		)
+		fakeOpenAI.setHandler((req) => {
+			const output = req.toolOutputs.at(-1)
+			return output === undefined
+				? (steps.get(req.lastUserText) ?? { kind: "reply", text: "No step." })
+				: { kind: "reply", text: `Result: ${output}` }
+		})
+		const session = await createSession()
+		let number = 0
+		const turn = async (text: string) => {
+			number += 1
+			const sent = await apiJson(`/v1/sessions/${session.id}/events`, {
+				method: "POST",
+				body: { events: [{ type: "user.message", content: [{ type: "text", text }] }] },
+			})
+			expect(sent.status).toBe(200)
+			await waitForSession(session.id, (s) => s.status === "idle" && s.turn === number)
+			return (
+				(await listAllEvents(session.id)).findLast((e) => e.type === "agent.message")?.content?.[0]
+					?.text ?? ""
+			).slice("Result: ".length)
+		}
+		const lines = (output: string) =>
+			(
+				JSON.parse(output) as { readonly matches: ReadonlyArray<{ readonly text: string }> }
+			).matches.map(({ text }) => text)
+		await turn("Make a file.")
+		expect(lines(await turn("Pattern."))).toEqual(["fn alpha() {}"])
+		expect(lines(await turn("Literal."))).toEqual(["fn [a-z]+\\("])
+		expect(await turn("Broken.")).toContain("Invalid regular expression")
+		expect(await turn("Runaway.")).toContain("repeats a group that itself repeats")
+	}, 60_000)
+
 	it("gives the working directory back, empty, after the agent deletes it", async () => {
 		fakeOpenAI.setHandler((req) => {
 			const [output] = req.toolOutputs

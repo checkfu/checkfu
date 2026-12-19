@@ -14,8 +14,11 @@ import { makeTurnFence } from "../src/Workspace/WorkspaceFence.ts"
 import type { FencedTurn, TurnToken } from "../src/Workspace/WorkspaceFence.ts"
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context"
 import {
+	MAX_GREP_PATTERN_LENGTH,
 	MAX_INLINE_IMAGE_BYTES,
 	WORKSPACE_TOOL_OPTIONS,
+	asLiteral,
+	grepPatternRefusal,
 	workspaceExtension,
 	workspaceToolDeclarations,
 } from "../src/Workspace/WorkspaceTools.ts"
@@ -482,13 +485,44 @@ describe("session workspace", () => {
 			"query",
 			"include",
 			"exclude",
+			"regex",
 			"ignoreCase",
 			"context",
 			"limit",
 			"offset",
 		])
-		expect(JSON.stringify(grep?.parameters)).not.toContain("regular expression")
+		expect(grep?.parameters.properties?.["regex"]).toEqual({
+			type: "boolean",
+			description: "Read query as a JavaScript regular expression. False by default.",
+		})
 		expect(grep?.description).toContain("matched as written")
+	})
+
+	it("matches a grep query as written unless the call asks for a regular expression, and refuses a pattern that can run away", () => {
+		const grep = (args: Record<string, string | boolean>) => ({
+			id: "c",
+			name: "grep",
+			arguments: args,
+		})
+		expect(asLiteral(grep({ query: "a.b" })).arguments).toEqual({ query: "a.b", regex: false })
+		expect(asLiteral(grep({ query: "a.b", regex: "yes" })).arguments).toEqual({
+			query: "a.b",
+			regex: false,
+		})
+		expect(asLiteral(grep({ query: "a.b", regex: true })).arguments).toEqual({
+			query: "a.b",
+			regex: true,
+		})
+		expect(grepPatternRefusal(grep({ query: "^fn [a-z]+\\(", regex: true }))).toBeUndefined()
+		expect(grepPatternRefusal(grep({ query: "(a+)+$" }))).toBeUndefined()
+		for (const runaway of ["(a+)+$", "(\\w*)*x", "(ab|a+){2,}"]) {
+			expect(grepPatternRefusal(grep({ query: runaway, regex: true })), runaway).toContain(
+				"repeats a group that itself repeats",
+			)
+		}
+		expect(
+			grepPatternRefusal(grep({ query: "x".repeat(MAX_GREP_PATTERN_LENGTH + 1), regex: true })),
+		).toContain(`at most ${MAX_GREP_PATTERN_LENGTH} characters`)
 	})
 
 	it("sends nothing to the workspace for a call whose turn was interrupted", async () => {
