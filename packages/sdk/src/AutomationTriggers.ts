@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema"
+import * as SchemaGetter from "effect/SchemaGetter"
 import { InboundBindingType } from "./InboundSources.ts"
 import { PositiveInt, ResourceId } from "./SchemaPrimitives.ts"
-import { SessionStatusIdle } from "./SessionEventNames.ts"
 
 export const AUTOMATION_PLATFORM_EVENTS = [
 	"session.status_idled",
@@ -30,7 +30,14 @@ export const AutomationTriggerDedupe = Schema.String.check(
 )
 
 export const AutomationPlatformTrigger = Schema.Struct({
-	event: Schema.Union([Schema.Literals(AUTOMATION_PLATFORM_EVENTS), SessionStatusIdle]),
+	event: Schema.Literals([...AUTOMATION_PLATFORM_EVENTS, "session.status_idle"]).pipe(
+		Schema.decodeTo(Schema.Literals(AUTOMATION_PLATFORM_EVENTS), {
+			decode: SchemaGetter.transform((event) =>
+				event === "session.status_idle" ? "session.status_idled" : event,
+			),
+			encode: SchemaGetter.passthroughSupertype(),
+		}),
+	),
 	dedupe: Schema.optionalKey(AutomationTriggerDedupe),
 })
 

@@ -1,10 +1,10 @@
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
+import * as SchemaGetter from "effect/SchemaGetter"
 import { InboundBindingType } from "./InboundSources.ts"
 import * as Struct from "effect/Struct"
 import * as Tuple from "effect/Tuple"
 import { secretText } from "./Secret.ts"
-import { SessionStatusIdle, SessionStatusRunning } from "./SessionEventNames.ts"
 import { WEBHOOK_EVENT_TYPES } from "./WebhookEventTypes.ts"
 import {
 	MAX_IDENTIFIER_LENGTH,
@@ -2380,11 +2380,25 @@ export { WEBHOOK_EVENT_TYPES }
 export const WebhookEventType = Schema.Literals(WEBHOOK_EVENT_TYPES)
 export type WebhookEventType = typeof WebhookEventType.Type
 
-export const WebhookEventSubscription = Schema.Union([
-	Schema.Literals(["*", ...WEBHOOK_EVENT_TYPES]),
-	SessionStatusIdle,
-	SessionStatusRunning,
-])
+const WEBHOOK_SUBSCRIPTIONS = ["*", ...WEBHOOK_EVENT_TYPES] as const
+
+/** A subscribed event type; the event stream's session.status_idle and session.status_running name the reported moments. */
+export const WebhookEventSubscription = Schema.Literals([
+	...WEBHOOK_SUBSCRIPTIONS,
+	"session.status_idle",
+	"session.status_running",
+]).pipe(
+	Schema.decodeTo(Schema.Literals(WEBHOOK_SUBSCRIPTIONS), {
+		decode: SchemaGetter.transform((name) =>
+			name === "session.status_idle"
+				? "session.status_idled"
+				: name === "session.status_running"
+					? "session.status_run_started"
+					: name,
+		),
+		encode: SchemaGetter.passthroughSupertype(),
+	}),
+)
 export type WebhookEventSubscription = typeof WebhookEventSubscription.Type
 
 export const WebhookEndpointStatus = Schema.Literals([
