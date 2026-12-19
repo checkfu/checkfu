@@ -86,7 +86,7 @@ export const COPY_FILE_TOOL: WorkspaceTool = {
 
 export const ARTIFACT_TOOL: WorkspaceTool = {
 	name: "save_artifact",
-	description: `Save files from /workspace or /mnt/session/outputs as an artifact. Pass an absolute directory and a name. Reusing the name adds a version when the files or source change. To start from an attached artifact, pass its mount path as made_from, such as /mnt/artifacts/document. Read its README.md for the content it expects. Leave inherited paths out of your directory. Use an existing empty directory if the active source supplies every file. Include source files in the limits of ${MAX_TOOL_ARTIFACT_FILES} regular files, ${MAX_TOOL_ARTIFACT_FILE_BYTES / MEBIBYTE} MiB each and ${MAX_TOOL_ARTIFACT_TOTAL_BYTES / MEBIBYTE} MiB total.`,
+	description: `Save files from /workspace or /mnt/session/outputs as an artifact. Pass an absolute directory and a name. Reusing the name adds a version when the files or source change. To start from an attached artifact, pass its mount path as made_from, such as /mnt/artifacts/document. Read its README.md for the content it expects. Leave inherited paths out of your directory. A .git folder is left out. Use an existing empty directory if the active source supplies every file. Include source files in the limits of ${MAX_TOOL_ARTIFACT_FILES} regular files, ${MAX_TOOL_ARTIFACT_FILE_BYTES / MEBIBYTE} MiB each and ${MAX_TOOL_ARTIFACT_TOTAL_BYTES / MEBIBYTE} MiB total.`,
 	parameters: toolParameters(ArtifactToolArguments),
 }
 

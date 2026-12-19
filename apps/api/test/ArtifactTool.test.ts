@@ -299,3 +299,32 @@ describe("the save_artifact tool", () => {
 		expect([second.isError, textOf(second)]).toEqual([true, 'The artifact named "A" was deleted.'])
 	})
 })
+
+describe("saving a folder that holds a cloned repository", () => {
+	it("leaves out its git data and says so", async () => {
+		const { ports, saved, artifacts } = workspace(
+			new Map<string, number>([
+				["/workspace/Hello-World/README", 13],
+				["/workspace/Hello-World/.git/HEAD", 21],
+				["/workspace/Hello-World/.git/config", 300],
+				["/workspace/Hello-World/.git/hooks/pre-commit.sample", 1600],
+				["/workspace/Hello-World/.git/objects/pack/pack-1.pack", 4000],
+				["/workspace/Hello-World/lib/.git", 30],
+			]),
+		)
+		const result = await saveArtifact({ name: "rep", directory: "/workspace/Hello-World" }, ports)
+		expect(textOf(result)).toBe(
+			'Saved "rep" as artifact art_1, version 1, with 1 file; .git was left out.',
+		)
+		expect(result.isError).toBe(false)
+		expect(saved).toEqual(["README"])
+		expect(artifacts).toEqual([{ name: "rep", paths: ["README"] }])
+	})
+
+	it("refuses a folder that holds nothing but git data", async () => {
+		const { ports } = workspace(new Map([["/workspace/empty/.git/HEAD", 21]]))
+		const result = await saveArtifact({ name: "rep", directory: "/workspace/empty" }, ports)
+		expect(textOf(result)).toBe("/workspace/empty holds no files besides .git, which is left out.")
+		expect(result.isError).toBe(true)
+	})
+})
