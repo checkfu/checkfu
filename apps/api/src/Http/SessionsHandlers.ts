@@ -25,6 +25,7 @@ import {
 	initialMessagesBytes,
 	ToolResultContent,
 	decodeMachineCredentials,
+	toolConfirmationId,
 } from "@checkfu/domain/Session"
 import type {
 	MessageImage,
@@ -41,7 +42,10 @@ import { MAX_MODEL_ID_LENGTH, resolveModelSpecifier } from "@checkfu/pi/provider
 import { providersForModel } from "../Connection/WorkspaceProviders.ts"
 import { configuredApiCustomProviders } from "../Pi/PiCatalog.ts"
 import {
+	ASK_USER_TOOL,
+	AskUserInput,
 	MachineTime,
+	askUserAnswerFault,
 	conversationName,
 	subagentCredentialConflict,
 } from "@checkfu/pi/session-protocol"
@@ -283,6 +287,8 @@ type PreparedEvent =
 			readonly content: ToolResultContent
 			readonly is_error: boolean
 	  }
+
+const decodeAskUserInput = Schema.decodeUnknownOption(Schema.fromJsonString(AskUserInput))
 
 const readToolUseId = (sessionId: string, eventId: string) =>
 	Schema.decodeEffect(ResourceId)(toolUseIdFromEvent(sessionId, eventId)).pipe(
@@ -2821,6 +2827,42 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								tool_use_id: yield* readToolUseId(id, event.tool_use_id),
 								result: event.result,
 								deny_message: event.deny_message ?? "",
+							})
+							continue
+						}
+						if (event.type === "user.answer") {
+							const toolUseId = yield* readToolUseId(id, event.question_id)
+							const asked = yield* sessions
+								.forSession(id)
+								.getToolConfirmation(toolConfirmationId(id, toolUseId))
+							const question =
+								asked === null ||
+								asked.tool_name !== ASK_USER_TOOL ||
+								asked.kind !== "custom_tool" ||
+								asked.status !== "pending"
+									? undefined
+									: Option.getOrUndefined(decodeAskUserInput(asked.input_json))
+							if (question === undefined) {
+								return yield* reject(
+									409,
+									`events[${index}] answers ${event.question_id}, which is not an open question.`,
+								)
+							}
+							const answer = {
+								selection: event.selection,
+								...(event.text === undefined ? {} : { text: event.text }),
+							}
+							const fault = askUserAnswerFault(question, answer)
+							if (fault !== undefined) {
+								return yield* reject(400, `events[${index}]: ${fault}`)
+							}
+							prepared.push({
+								type: "user.custom_tool_result",
+								eventId: event.id,
+								commandId,
+								custom_tool_use_id: toolUseId,
+								content: [{ type: "text", text: JSON.stringify(answer) }],
+								is_error: false,
 							})
 							continue
 						}

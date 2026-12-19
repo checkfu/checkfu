@@ -632,6 +632,7 @@ export const BUILTIN_TOOL_NAMES = [
 	"web_search",
 	"search_history",
 	"read_history",
+	"ask_user",
 ] as const
 export const BuiltinToolName = Schema.Literals(BUILTIN_TOOL_NAMES)
 export type BuiltinToolName = typeof BuiltinToolName.Type
@@ -641,7 +642,7 @@ export const AgentToolset = Schema.Struct({
 	type: Schema.Literal("agent_toolset"),
 	default_config: Schema.optionalKey(PermissionConfig).annotate({
 		description:
-			"Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch and web_search, which this default never turns on.",
+			"Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_search and ask_user, which this default never turns on.",
 	}),
 	configs: Schema.optionalKey(
 		Schema.Array(Schema.Struct({ name: BuiltinToolName, ...PermissionConfig.fields }))

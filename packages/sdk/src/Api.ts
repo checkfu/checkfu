@@ -2039,6 +2039,22 @@ export const SendSessionEventsBody = Schema.Struct({
 					}),
 				is_error: Schema.optionalKey(Schema.Boolean),
 			}),
+			Schema.Struct({
+				id: Schema.optionalKey(ClientEventId),
+				type: Schema.Literal("user.answer"),
+				question_id: ToolUseEventId.annotate({
+					description:
+						"The agent.custom_tool_use event of the ask_user call this answers. It is recorded as that call's user.custom_tool_result.",
+				}),
+				selection: Schema.Array(Schema.String.check(Schema.isMaxLength(200)))
+					.check(Schema.isMaxLength(20))
+					.annotate({ description: "The values of the options picked, in any order." }),
+				text: Schema.optionalKey(
+					Schema.String.check(Schema.isMaxLength(MAX_CUSTOM_TOOL_RESULT_LENGTH - 4096)).annotate({
+						description: "The person's own words, when the question allows text.",
+					}),
+				),
+			}),
 		]),
 	)
 		.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_SESSION_EVENTS_PER_BATCH))

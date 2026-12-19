@@ -58,6 +58,7 @@ import type { ModelUsageRecorder, SettleUsageInput } from "./ModelUsageCalls.ts"
 import { compactionShortCircuitFor, withCompactionShortCircuit } from "./Compaction.ts"
 import { PI_HARNESS_SETTINGS, capOutputTokens } from "./PiContextBudget.ts"
 import { actionsExtension, customToolsExtension } from "./PiActions.ts"
+import { ASK_USER_TOOL, withAskUser } from "../Protocol/AskUser.ts"
 import {
 	abortOperation,
 	abortPiDurableTurn,
@@ -630,7 +631,7 @@ export const makePiSession = (
 					saveFiles: (files, turn, taskId, signal) =>
 						workspace.saveToolResultFiles(turn, files, taskId, signal),
 				}) ?? []),
-				customToolsExtension(customTools()),
+				customToolsExtension(withAskUser(customTools())),
 				webExtension(
 					sessionWebTools,
 					customTools().map(({ name }) => name),
@@ -651,7 +652,9 @@ export const makePiSession = (
 				actionsExtension(
 					gatedToolOf,
 					{ admit: (taskId) => turnCalls(admittedTurn()).admit(taskId) },
-					(name) => agentTools().some((tool) => tool.type === "custom" && tool.name === name),
+					(name) =>
+						name === ASK_USER_TOOL ||
+						agentTools().some((tool) => tool.type === "custom" && tool.name === name),
 					readUnattended,
 					() => {
 						const operation = currentOperationId()
