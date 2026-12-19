@@ -1226,10 +1226,24 @@ describe("Memory stores in a session", () => {
 				const exclusive = yield* Effect.promise(() =>
 					sessionMemoryCalls(session.id).write("team-notes", "/rules.md", "Be kind.", true),
 				)
-				expect(exclusive).toMatchObject({ ok: false, code: "EEXIST" })
+				expect(exclusive).toMatchObject({
+					ok: false,
+					code: "EEXIST",
+					message:
+						"/rules.md was created by someone else after this session read the store, so this change was not saved. Read it again.",
+				})
 				expect(
 					(yield* request(apiFetch, "POST", `/v1/memory_stores/${store.id}/archive`)).status,
 				).toBe(200)
+				expect(
+					yield* Effect.promise(() =>
+						sessionMemoryCalls(session.id).write("team-notes", "/later.md", "Too late.", true),
+					),
+				).toEqual({
+					ok: false,
+					code: "EROFS",
+					message: "The memory store team-notes was archived, so changes to it are not saved.",
+				})
 				yield* sendAndSettle(apiFetch, session.id, ["Read the notes again."], 2)
 				expect(systems[1]).toContain(`- ${MOUNT} (read-only): Team Notes.`)
 				expect(systems[1]).not.toContain("(read and write)")
@@ -1542,7 +1556,12 @@ describe("Memory stores in a session", () => {
 					"v2",
 					"0".repeat(64),
 				)
-				expect(wrongHash).toMatchObject({ ok: false, code: "EEXIST" })
+				expect(wrongHash).toMatchObject({
+					ok: false,
+					code: "EEXIST",
+					message:
+						"/doc.md was changed by someone else after this session read it, so this change was not saved. Read it again.",
+				})
 
 				const replaced = yield* access.memoryReplace(
 					session.id,

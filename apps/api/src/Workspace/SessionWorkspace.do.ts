@@ -150,6 +150,7 @@ import {
 	filePathRefusal,
 	grepPatternRefusal,
 	boundWorkspaceResult,
+	commandThenMemory,
 	oversizedWorkspaceText,
 	savedWorkspaceResult,
 	decodeBashToolArguments,
@@ -1242,16 +1243,20 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					let snapshot: SandboxMountSnapshot | undefined
 					try {
 						snapshot = await prepareMachineMounts(signal)
-						const result = await machine.command(
-							["bash", "-c", decoded.value.command],
-							{
-								cwd: decoded.value.cwd ?? WORKING_DIRECTORY,
-								seconds: decoded.value.timeout ?? BASH_SECONDS,
-							},
+						const mounted = snapshot
+						return await commandThenMemory(
+							() =>
+								machine.command(
+									["bash", "-c", decoded.value.command],
+									{
+										cwd: decoded.value.cwd ?? WORKING_DIRECTORY,
+										seconds: decoded.value.timeout ?? BASH_SECONDS,
+									},
+									signal,
+								),
+							() => syncActiveMemoryMounts(mounted, signal),
 							signal,
 						)
-						await syncActiveMemoryMounts(snapshot, signal)
-						return result
 					} catch (error) {
 						if (snapshot !== undefined && !signal.aborted) {
 							await syncActiveMemoryMounts(snapshot).catch(() => undefined)
