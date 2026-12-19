@@ -32,6 +32,27 @@ describe("catalog credential checks", () => {
 		expect(fetcher).toHaveBeenCalledTimes(1)
 	})
 
+	it("names a host setting written with a scheme, a path or a port before any check", async () => {
+		const fetcher = vi.fn<typeof fetch>(async () => Response.json({}))
+		const message =
+			"Enter the ActiveCampaign API host as a host name only, such as youraccount.api-us1.com, without https:// or a path."
+		for (const api_host of [
+			"https://x.api-us1.com/path",
+			"x.api-us1.com/path",
+			"x.api-us1.com:8443",
+			"not a host",
+		]) {
+			expect(
+				await checkCatalogCredential(
+					{ service: "activecampaign", credential: "api_key", token, settings: { api_host } },
+					fetcher,
+				),
+				api_host,
+			).toEqual({ ok: false, message })
+		}
+		expect(fetcher).not.toHaveBeenCalled()
+	})
+
 	it("checks a catalog credential whose token is attached to the request path", async () => {
 		const botToken = "12345:bot_fixture"
 		const fetcher = vi.fn<typeof fetch>(async (input) => {

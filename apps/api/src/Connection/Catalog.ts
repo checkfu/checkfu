@@ -8,6 +8,7 @@ import { providers } from "@checkfu/integrations/providers"
 import type { ProviderDefinition } from "@checkfu/integrations/providers"
 import { setupSteps } from "@checkfu/integrations/webhooks"
 import { MAX_CREDENTIAL_DISPLAY_NAME_LENGTH } from "@checkfu/sdk/Schemas"
+import { hostSettingProblem } from "./HostSettings.ts"
 import { channelCreation, tokenChannel } from "../Incoming/CatalogChannels.ts"
 import { tokenGrant } from "../Incoming/TokenChannels.ts"
 import { catalogCredentialCheckable, checkCatalogCredential } from "./CatalogCredential.ts"
@@ -283,6 +284,10 @@ export const connectService = (id: string) => {
 	)
 	return { id, name: summary.name, settings: api.settings.map(setting), credentials }
 }
+
+/** Why the settings given for a curated API cannot name its host, or undefined. */
+export const connectSettingProblem = (id: string, settings: Readonly<Record<string, string>>) =>
+	hostSettingProblem(apiSetup(id)?.settings ?? [], settings)
 
 let services: ReadonlyArray<NonNullable<ReturnType<typeof connectService>>> | undefined
 
