@@ -15,7 +15,7 @@ import * as Schema from "effect/Schema"
 import type { AgentGitIdentity } from "@checkfu/sdk/Schemas"
 import { AGENT_UNIX_USER, TIMED_OUT } from "../Sandbox/Sandboxes.ts"
 import type { Sandbox, Sandboxes } from "../Sandbox/Sandboxes.ts"
-import { currentTurnSignal, unmetered } from "./CallSignal.ts"
+import { asMachineSetup, currentTurnSignal, noteMachineSetup } from "./CallSignal.ts"
 import { COMMAND_MARK, commandReport, runMachineCommand } from "./MachineCommand.ts"
 import { hasSetup, runSetup, setupNotice } from "./MachineSetup.ts"
 import type { MachineSetupPlan, SetupOutcome } from "./MachineSetup.ts"
@@ -454,6 +454,7 @@ export const makeWorkspaceMachine = (options: {
 			await refuseWhenPaused()
 			starting()
 		}
+		const openedAt = clock()
 		try {
 			const sandbox = await run(options.sandboxes.open(options.key), signal)
 			const fresh = sandbox.incarnation !== before.incarnation
@@ -555,6 +556,9 @@ export const makeWorkspaceMachine = (options: {
 				}
 			}
 			write(machineStarted(pending, sandbox.incarnation))
+			if (fresh) {
+				noteMachineSetup(openedAt, Math.max(0, clock() - openedAt))
+			}
 			return { sandbox, fresh }
 		} catch (error) {
 			if (record().phase === "starting") {
@@ -883,7 +887,7 @@ export const makeWorkspaceMachine = (options: {
 		}
 		const lifetime = currentTurnSignal() ?? signal
 		const next = setupTurn.then(() =>
-			unmetered(() =>
+			asMachineSetup(() =>
 				inMachine(
 					(sandbox) =>
 						Effect.gen(function* () {

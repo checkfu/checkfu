@@ -168,7 +168,10 @@ export const decodeSessionTimeUsageOutboxPayload = Schema.decodeUnknownSync(
 )
 
 const EventMachineTime = Schema.Struct({
-	machine: Schema.Struct({ duration_ms: Schema.Int.check(Schema.isGreaterThan(0)) }),
+	machine: Schema.Struct({
+		duration_ms: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+		setup_ms: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+	}),
 })
 const decodeEventMachineTime = Schema.decodeUnknownOption(EventMachineTime)
 
@@ -1175,7 +1178,10 @@ export const makeSessionStore = (
 	): { readonly meter: "machine" | "agent"; readonly durationMs: number } | undefined => {
 		const machine = decodeEventMachineTime(input.payload)
 		if (machine._tag === "Some") {
-			return { meter: "machine", durationMs: machine.value.machine.duration_ms }
+			const { duration_ms, setup_ms = 0 } = machine.value.machine
+			return duration_ms + setup_ms > 0
+				? { meter: "machine", durationMs: duration_ms + setup_ms }
+				: undefined
 		}
 		if (input.type !== "session.status_idle" && input.type !== "session.status_terminated") {
 			return undefined
