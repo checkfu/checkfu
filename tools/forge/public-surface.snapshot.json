@@ -17379,7 +17379,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "e8e1141b00dd372cba4676890b70b49a7a40e1cea598efc1a09766f2a0fec106"
+				"schemaHash": "44e2c460db75e4320b1a1a0fde6830cd70a7a610ba9b7e7fcad957f255ebab3f"
 			},
 			"SessionEventPreview": {
 				"fields": ["delta", "event", "event_id", "type"],
@@ -17542,6 +17542,7 @@
 					"created_at",
 					"id",
 					"input",
+					"mcp_server_name",
 					"name",
 					"processed_at",
 					"seq",
@@ -17559,7 +17560,7 @@
 					"tool_use_id",
 					"type"
 				],
-				"schemaHash": "147e0a16677b78543349c3c3ae1879b49f040e3ebf1fdc74d6f12f89dc2f6419"
+				"schemaHash": "0edbf53fb1fa67253bea0989dd21a2ccc695c21d5f39b5942531be42055e276a"
 			},
 			"agent.mcp_tool_result": {
 				"fields": [

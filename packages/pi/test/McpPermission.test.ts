@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { mcpPermission } from "../src/Pi/PiActions.ts"
+import { continuationOf } from "../src/Pi/PiMcp.ts"
 import { builtinPermission, builtinToolOf } from "../src/Protocol/BuiltinTools.ts"
 
 const reads = { name: "search", annotations: { readOnlyHint: true } }
@@ -67,5 +68,37 @@ describe("send_channel_message's permission", () => {
 				"send_channel_message",
 			),
 		).toBeNull()
+	})
+})
+
+describe("the answers a person's result gives an MCP call paused for input", () => {
+	const one = { input_requests: { seat: { method: "elicitation/create" } }, request_state: "s1" }
+	const two = {
+		input_requests: {
+			seat: { method: "elicitation/create" },
+			meal: { method: "elicitation/create" },
+		},
+	}
+	it("takes one elicitation result for a server that asked one thing", () => {
+		expect(
+			continuationOf(one, JSON.stringify({ action: "accept", content: { seat: "12A" } })),
+		).toEqual({
+			inputResponses: { seat: { action: "accept", content: { seat: "12A" } } },
+			requestState: "s1",
+		})
+	})
+	it("takes results keyed as the server keyed its requests, and declines a key left out", () => {
+		expect(continuationOf(two, JSON.stringify({ seat: { action: "cancel" } }))).toEqual({
+			inputResponses: { seat: { action: "cancel" }, meal: { action: "decline" } },
+		})
+	})
+	it("declines every request for text that is not a result, or no answer", () => {
+		expect(continuationOf(one, "window please").inputResponses).toEqual({
+			seat: { action: "decline" },
+		})
+		expect(continuationOf(two, undefined).inputResponses).toEqual({
+			seat: { action: "decline" },
+			meal: { action: "decline" },
+		})
 	})
 })

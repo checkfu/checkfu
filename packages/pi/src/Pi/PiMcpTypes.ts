@@ -112,7 +112,41 @@ export const McpListOutcome = Schema.Union([
 /** Decoded outcome of an MCP tool-listing operation. */
 export type McpListOutcome = typeof McpListOutcome.Type
 
-/** Schema for the result of invoking an MCP tool, either content blocks or failure. */
+/** A server's requests for more input, keyed as it sent them: `elicitation/create` with a form for a person. */
+export const McpInputRequests = Schema.Record(
+	Schema.String,
+	Schema.Struct({ method: Schema.String, params: Schema.optionalKey(Schema.JsonObject) }),
+)
+/** A server's input requests. */
+export type McpInputRequests = typeof McpInputRequests.Type
+
+/** A tool call the server paused until the client answers its input requests (protocol 2026-07-28). */
+export const McpInputRequired = Schema.Struct({
+	ok: Schema.Literal(false),
+	kind: Schema.Literal("input_required"),
+	inputRequests: McpInputRequests,
+	requestState: Schema.optionalKey(Schema.String),
+})
+/** A tool call paused for input. */
+export type McpInputRequired = typeof McpInputRequired.Type
+
+/** The answers to a paused call's input requests, sent back with its unchanged request state. */
+export const McpContinuation = Schema.Struct({
+	inputResponses: Schema.Record(Schema.String, Schema.JsonObject),
+	requestState: Schema.optionalKey(Schema.String),
+})
+/** The answers to a paused call. */
+export type McpContinuation = typeof McpContinuation.Type
+
+/** Declines every input request of a paused call, for a caller no person answers. */
+export const declineInput = (paused: McpInputRequired): McpContinuation => ({
+	inputResponses: Object.fromEntries(
+		Object.keys(paused.inputRequests).map((key) => [key, { action: "decline" }]),
+	),
+	...(paused.requestState === undefined ? {} : { requestState: paused.requestState }),
+})
+
+/** Schema for the result of invoking an MCP tool: content blocks, a pause for input, or failure. */
 export const McpCallOutcome = Schema.Union([
 	Schema.Struct({
 		ok: Schema.Literal(true),
@@ -120,6 +154,7 @@ export const McpCallOutcome = Schema.Union([
 		structuredContent: Schema.optionalKey(Schema.Json),
 		isError: Schema.Boolean,
 	}),
+	McpInputRequired,
 	McpFailure,
 ])
 /** Decoded outcome of an MCP tool invocation. */

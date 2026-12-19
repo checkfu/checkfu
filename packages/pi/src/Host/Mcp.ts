@@ -9,12 +9,14 @@ export {
 	McpCallOutcome,
 	McpFailureKind,
 	McpListOutcome,
+	declineInput,
 	mcpCallScope,
 	unconfirmedMcp,
 } from "../Pi/PiMcpTypes.ts"
 export type {
 	CallerClaims,
 	McpCallScope,
+	McpContinuation,
 	McpExit,
 	McpRefusal,
 	McpToolDescriptor,

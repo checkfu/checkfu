@@ -31,6 +31,7 @@ import {
 } from "./PiMcpTypes.ts"
 import type {
 	McpCallOutcome,
+	McpContinuation,
 	McpCallScope,
 	McpExit,
 	McpFailure,
@@ -283,9 +284,10 @@ export const makeMcpCaller = (options: {
 			scope: McpCallScope,
 			tool: McpToolDescriptor,
 			args: Schema.JsonObject,
+			continuation?: McpContinuation,
 		): Promise<McpCallOutcome> =>
 			run(key, peer, scope, options.callTimeoutMs ?? MCP_CALL_TIMEOUT_MS, (client) =>
-				callMcpTool(client, tool, args),
+				callMcpTool(client, tool, args, continuation),
 			),
 		drop: (matches: (key: string) => boolean): Promise<void> =>
 			runtime.runPromise(

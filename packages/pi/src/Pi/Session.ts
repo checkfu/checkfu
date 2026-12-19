@@ -634,6 +634,7 @@ export const makePiSession = (
 						sessionModels().getModel(provider, modelId)?.input.includes("image") === true,
 					saveFiles: (files, turn, taskId, signal) =>
 						workspace.saveToolResultFiles(turn, files, taskId, signal),
+					nobodyAnswers: () => readUnattended()?.custom_tools === "refuse",
 				}) ?? []),
 				customToolsExtension(withAskUser(customTools())),
 				webExtension(

@@ -1737,6 +1737,12 @@ export const SessionEventFields = {
 		tool_use_id: ResourceId,
 		name: ResourceId,
 		input: Schema.JsonObject,
+		mcp_server_name: Schema.optionalKey(
+			McpServerName.annotate({
+				description:
+					"Set when a call to this MCP server's tool waits for the person's input (elicitation). `input.input_requests` holds the server's requests, and the answer is a user.custom_tool_result whose text is the JSON elicitation result.",
+			}),
+		),
 		subagent_id: SubagentId,
 	},
 	"agent.thinking": {},

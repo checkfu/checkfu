@@ -19,7 +19,7 @@ import type { ProviderCredentialChange } from "./ProviderCredentials.ts"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Schema from "effect/Schema"
-import type { CallerClaims, McpToolDescriptor } from "@checkfu/pi/mcp"
+import type { CallerClaims, McpContinuation, McpToolDescriptor } from "@checkfu/pi/mcp"
 import type { ApiRequest } from "@checkfu/pi/openapi"
 import { ApiWorker, bindApiAs } from "../Api.ts"
 import type { CredentialAccess } from "../Api.ts"
@@ -580,6 +580,7 @@ const makeConnection = connectionInit.pipe(
 				expectedAuthorization?: string,
 				idempotencyKey?: string,
 				callerToken?: string,
+				continuation?: McpContinuation,
 			): Effect.Effect<Schema.Json> =>
 				Effect.promise(() =>
 					mcp().call(
@@ -592,6 +593,7 @@ const makeConnection = connectionInit.pipe(
 						expectedAuthorization,
 						idempotencyKey,
 						callerToken,
+						continuation,
 					),
 				),
 			mcpEventRpc: (

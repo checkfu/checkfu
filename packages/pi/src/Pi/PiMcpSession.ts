@@ -50,7 +50,7 @@ import {
 	unconfirmedMcp,
 	withMcpDeadline,
 } from "./PiMcpTypes.ts"
-import type { CallerClaims, McpFailure, McpToolDescriptor } from "./PiMcpTypes.ts"
+import type { CallerClaims, McpContinuation, McpFailure, McpToolDescriptor } from "./PiMcpTypes.ts"
 import { toolUseId } from "../Protocol/ToolEventBounds.ts"
 import { MCP_TURN_KEY } from "./Admission.ts"
 import {
@@ -146,6 +146,7 @@ export interface SessionVaults {
 		expectedAuthorization?: string,
 		idempotencyKey?: string,
 		callerToken?: string,
+		continuation?: McpContinuation,
 	) => Promise<McpCallOutcome>
 	readonly api: (
 		vaultId: string,
@@ -180,6 +181,7 @@ export interface VaultMcpRemote {
 		expectedAuthorization?: string,
 		idempotencyKey?: string,
 		callerToken?: string,
+		continuation?: McpContinuation,
 	) => Promise<Schema.Json>
 	readonly mcpCancel: (callId: string) => Promise<void>
 	readonly apiCall: (
@@ -329,6 +331,7 @@ export const vaultsOver = (
 			expectedAuthorization,
 			idempotencyKey,
 			callerToken,
+			continuation,
 		) =>
 			asked(
 				vaultId,
@@ -346,6 +349,7 @@ export const vaultsOver = (
 						expectedAuthorization,
 						idempotencyKey,
 						callerToken,
+						continuation,
 					),
 				{ type: "call" },
 			),
@@ -818,7 +822,7 @@ export const makeSessionMcp = (options: {
 	}
 
 	const dispatch: McpDispatch = async (binding, tool, args, signal, call) => {
-		const { authorization } = call
+		const { authorization, continuation } = call
 		const idempotencyKey =
 			call.callId === undefined
 				? undefined
@@ -848,7 +852,7 @@ export const makeSessionMcp = (options: {
 		}
 		if (binding.credential_id === null) {
 			const scope = mcpCallScope(turn, MAX_MCP_RESPONSE_BYTES, signal, idempotencyKey, callerToken)
-			return (await loaded()).call(binding.name, peerOf(binding), scope, tool, args)
+			return (await loaded()).call(binding.name, peerOf(binding), scope, tool, args, continuation)
 		}
 		const { vault_id, credential_id, url } = binding
 		return vault_id === null
@@ -863,6 +867,7 @@ export const makeSessionMcp = (options: {
 					generation,
 					idempotencyKey,
 					callerToken,
+					continuation,
 				)
 	}
 
