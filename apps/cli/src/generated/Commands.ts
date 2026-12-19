@@ -166,6 +166,14 @@ const agentsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "defaultModelSpendLimitMicroUsd",
+			flagName: "default-model-spend-limit-micro-usd",
+			wireName: "default_model_spend_limit_micro_usd",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
 			propName: "idempotencyKey",
 			flagName: "idempotency-key",
 			wireName: "idempotency-key",
@@ -242,6 +250,13 @@ const agentsCreateCommand = CommandMake(
 			FlagWithMetavar("INT"),
 			FlagWithDescription(
 				"How long a call may wait for a tool confirmation or a custom tool result, in seconds (60 to 2592000). When it passes, the call does not run (a custom tool returns an error), the model is told nobody answered, and the turn goes on. A later answer is refused. Defaults to no limit.",
+			),
+			FlagOptional,
+		),
+		defaultModelSpendLimitMicroUsd: FlagInt("default-model-spend-limit-micro-usd").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"The model spend limit in millionths of a US dollar that each new session of this agent starts with, unless the session is created with its own model_spend_limit_micro_usd. Pinned into each agent version; a session keeps the limit it started with.",
 			),
 			FlagOptional,
 		),
@@ -510,6 +525,14 @@ const agentsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "int",
 			required: false,
 		},
+		{
+			propName: "defaultModelSpendLimitMicroUsd",
+			flagName: "default-model-spend-limit-micro-usd",
+			wireName: "default_model_spend_limit_micro_usd",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
 	],
 }
 
@@ -585,6 +608,13 @@ const agentsUpdateCommand = CommandMake(
 			FlagWithMetavar("INT"),
 			FlagWithDescription(
 				"How long a call may wait for a tool confirmation or a custom tool result, in seconds (60 to 2592000). When it passes, the call does not run (a custom tool returns an error), the model is told nobody answered, and the turn goes on. A later answer is refused. Defaults to no limit. null removes the limit.",
+			),
+			FlagOptional,
+		),
+		defaultModelSpendLimitMicroUsd: FlagInt("default-model-spend-limit-micro-usd").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"Replacement default model spend limit for new sessions, in millionths of a US dollar. null removes it.",
 			),
 			FlagOptional,
 		),

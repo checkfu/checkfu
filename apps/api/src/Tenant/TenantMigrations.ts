@@ -313,4 +313,12 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"ALTER TABLE workspace_budgets ADD COLUMN unpriced_period_key TEXT NOT NULL DEFAULT ''",
 		],
 	},
+	{
+		version: 26,
+		name: "agent_default_spend_limit",
+		statements: [
+			"ALTER TABLE agents_v2 ADD COLUMN default_model_spend_limit_micro_usd INTEGER",
+			"ALTER TABLE agent_versions_v2 ADD COLUMN default_model_spend_limit_micro_usd INTEGER",
+		],
+	},
 ]

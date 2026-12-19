@@ -552,6 +552,8 @@ export interface OpenSessionInput {
 	readonly machine_credentials: ReadonlyArray<MachineCredential>
 	readonly vault_ids: ReadonlyArray<string>
 	readonly model_spend_limit_micro_usd?: number
+	/** The pinned agent version's default spend limit, which the session takes when it sets none of its own. */
+	readonly agent_default_model_spend_limit_micro_usd: number | null
 	readonly key?: string
 	readonly lineage_id?: string
 	readonly ref_name?: string

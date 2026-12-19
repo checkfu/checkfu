@@ -1421,6 +1421,8 @@ const channelObject = Effect.gen(function* () {
 						environment_id: owned.channel.environment_id,
 						harness: agentVersion?.harness ?? agentHead.harness,
 						model: agentVersion?.model_id ?? agentHead.model_id,
+						agent_default_model_spend_limit_micro_usd: (agentVersion ?? agentHead)
+							.default_model_spend_limit_micro_usd,
 						title: null,
 						metadata_json: "{}",
 						resources: prepared.success.resources,

@@ -94,6 +94,7 @@ export const agentDefinitionYaml = ({
 	skills,
 	subagents,
 	requires_action_timeout_seconds,
+	default_model_spend_limit_micro_usd,
 }: CreateAgentBody): string =>
 	YAML.stringify(
 		{
@@ -114,6 +115,9 @@ export const agentDefinitionYaml = ({
 			...(skills?.length ? { skills } : {}),
 			...(subagents ? { subagents } : {}),
 			...(requires_action_timeout_seconds === undefined ? {} : { requires_action_timeout_seconds }),
+			...(default_model_spend_limit_micro_usd === undefined
+				? {}
+				: { default_model_spend_limit_micro_usd }),
 		},
 		{ lineWidth: 0 },
 	)

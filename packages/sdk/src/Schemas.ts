@@ -773,6 +773,11 @@ export const RequiresActionTimeoutSeconds = Schema.Int.check(
 	}),
 )
 
+export const AgentDefaultModelSpendLimit = MicroUsd.annotate({
+	description:
+		"The model spend limit in millionths of a US dollar that each new session of this agent starts with, unless the session is created with its own model_spend_limit_micro_usd. Pinned into each agent version; a session keeps the limit it started with.",
+})
+
 export const AgentSnapshot = Schema.Struct({
 	id: AgentId,
 	type: Schema.Literal("agent"),
@@ -789,6 +794,7 @@ export const AgentSnapshot = Schema.Struct({
 	skills: AgentSkills,
 	subagents: Schema.NullOr(AgentSubagents),
 	requires_action_timeout_seconds: Schema.optionalKey(RequiresActionTimeoutSeconds),
+	default_model_spend_limit_micro_usd: Schema.optionalKey(AgentDefaultModelSpendLimit),
 	metadata: ResourceMetadata,
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,

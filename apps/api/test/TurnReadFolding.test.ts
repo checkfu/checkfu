@@ -409,6 +409,7 @@ const runDoFixture = async <E>(
 							agent_version: 1,
 							environment_id,
 							harness: "pi",
+							agent_default_model_spend_limit_micro_usd: null,
 							model: "openai/gpt-4o-mini",
 							title: "Fold",
 							metadata_json: "{}",

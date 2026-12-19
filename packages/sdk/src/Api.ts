@@ -170,6 +170,7 @@ import {
 	AgentSkills,
 	AgentSubagents,
 	RequiresActionTimeoutSeconds,
+	AgentDefaultModelSpendLimit,
 	MIN_REQUIRES_ACTION_TIMEOUT_SECONDS,
 	MAX_REQUIRES_ACTION_TIMEOUT_SECONDS,
 	MAX_AGENT_SKILLS,
@@ -1021,6 +1022,7 @@ export const CreateAgentBody = Schema.Struct({
 	requires_action_timeout_seconds: Schema.optionalKey(
 		RequiresActionTimeoutSeconds.annotate({ description: REQUIRES_ACTION_TIMEOUT_DESCRIPTION }),
 	),
+	default_model_spend_limit_micro_usd: Schema.optionalKey(AgentDefaultModelSpendLimit),
 })
 /** Decoded request body type for creating a new agent. */
 export type CreateAgentBody = typeof CreateAgentBody.Type
@@ -1074,6 +1076,12 @@ export const UpdateAgentBody = Schema.Struct({
 	requires_action_timeout_seconds: Schema.optionalKey(
 		Schema.NullOr(RequiresActionTimeoutSeconds).annotate({
 			description: `${REQUIRES_ACTION_TIMEOUT_DESCRIPTION} null removes the limit.`,
+		}),
+	),
+	default_model_spend_limit_micro_usd: Schema.optionalKey(
+		Schema.NullOr(AgentDefaultModelSpendLimit).annotate({
+			description:
+				"Replacement default model spend limit for new sessions, in millionths of a US dollar. null removes it.",
 		}),
 	),
 })

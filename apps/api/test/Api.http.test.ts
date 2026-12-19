@@ -1328,6 +1328,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						agent_version: 1,
 						environment_id: longEnvId,
 						harness: "pi",
+						agent_default_model_spend_limit_micro_usd: null,
 						model: "gpt-4o-mini",
 						title: "Long ID Session",
 						metadata_json: "{}",
