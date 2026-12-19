@@ -1,5 +1,7 @@
+import type { JsonSession } from "@checkfu/sdk/client"
 import { afterEach, expect, it, vi } from "vitest"
-import { readStartingEvents } from "../src/session-schedule.ts"
+import { loadSessionSchedule, readStartingEvents } from "../src/session-schedule.ts"
+import { loadSessionWorkspace } from "../src/session-workspace-copy.ts"
 import { stubApi } from "./native-dom.ts"
 
 afterEach(() => vi.unstubAllGlobals())
@@ -41,4 +43,45 @@ it("refuses a repeated history cursor instead of fetching indefinitely", async (
 it("allows a session with no messages to start an empty task draft", async () => {
 	stubApi(() => ({ body: { data: [], next_page: null } }))
 	expect(await readStartingEvents("sess_source")).toEqual([])
+})
+
+it("names an untitled session by its short id when scheduling it or reusing its workspace", async () => {
+	const at = "2026-12-19T00:00:00.000Z"
+	const untitled: JsonSession = {
+		type: "session",
+		id: "sess_18e1aaaaaaaaaaaa80257260c0281255c2a3",
+		title: null,
+		status: "idle",
+		turn: 1,
+		agent: {
+			type: "agent",
+			id: "agent_1",
+			version: 2,
+			name: "Developer",
+			harness: "pi",
+			model: { id: "fixture" },
+			system: null,
+			description: null,
+			tools: [],
+			mcp_servers: [],
+		},
+		environment_id: "env_1",
+		resources: [],
+		mcp_server_credentials: [],
+		machine_credentials: [],
+		vault_ids: [],
+		metadata: {},
+		usage: { input_tokens: 0, output_tokens: 0 },
+		created_at: at,
+		updated_at: at,
+		archived_at: null,
+	}
+	stubApi(({ path }) => ({
+		body: path.includes("/events") ? { data: [], next_page: null } : untitled,
+	}))
+	const scheduled = await loadSessionSchedule(untitled.id)
+	expect(scheduled.title).toBe("sess_…255c2a3")
+	expect(scheduled.draft.name).toBe("Scheduled session")
+	const reused = await loadSessionWorkspace(untitled.id, new AbortController().signal)
+	expect(reused.title).toBe(scheduled.title)
 })
