@@ -468,7 +468,9 @@ describe("interrupted turns and turn recovery", () => {
 						),
 						Effect.provide(restartedProviderLayer),
 					)
-					expect(replayed).toEqual(initialReply)
+					// A replayed turn reports no timing: only the run that streamed it measured it.
+					const { timing: _measured, ...settled } = initialReply
+					expect(replayed).toEqual(settled)
 					expect(modelCalls).toBe(1)
 
 					const brokenViewTurn2 = yield* Effect.flip(

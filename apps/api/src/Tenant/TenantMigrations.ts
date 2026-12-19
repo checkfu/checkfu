@@ -371,4 +371,16 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE INDEX IF NOT EXISTS machine_usage_by_time ON machine_usage (occurred_at_ms)",
 		],
 	},
+	{
+		version: 33,
+		name: "runs_index",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS runs_index (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, session_id TEXT NOT NULL, agent_id TEXT NOT NULL, agent_version INTEGER NOT NULL, turn INTEGER NOT NULL, status TEXT NOT NULL, stop_reason TEXT, error_type TEXT, actor TEXT, cost_micro_usd INTEGER NOT NULL DEFAULT 0, input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0, tool_calls INTEGER NOT NULL DEFAULT 0, started_at INTEGER, finished_at INTEGER NOT NULL, duration_ms INTEGER, first_token_ms INTEGER, first_tool_ms INTEGER)",
+			"CREATE INDEX IF NOT EXISTS runs_index_by_workspace_time ON runs_index (workspace_id, finished_at, id)",
+			"CREATE INDEX IF NOT EXISTS runs_index_by_agent_time ON runs_index (workspace_id, agent_id, finished_at, id)",
+			"CREATE INDEX IF NOT EXISTS runs_index_by_status ON runs_index (workspace_id, status, finished_at, id)",
+			"CREATE INDEX IF NOT EXISTS runs_index_by_session ON runs_index (session_id, finished_at)",
+			"CREATE INDEX IF NOT EXISTS runs_index_by_time ON runs_index (finished_at)",
+		],
+	},
 ]

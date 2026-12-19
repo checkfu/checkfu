@@ -22,6 +22,7 @@ import type {
 import { TENANT_MIGRATIONS } from "./TenantMigrations.ts"
 import { makeTenantResourceStore } from "./TenantResourceStore.ts"
 import type { TenantAgentVersionRecord, TenantEnvironmentRecord } from "./TenantResourceStore.ts"
+import { makeTenantRunIndex } from "./TenantRunIndex.ts"
 import { makeTenantVaultStore } from "./TenantVaultStore.ts"
 
 export * from "./TenantControlPlaneStore.ts"
@@ -1100,6 +1101,8 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		})
 	}
 
+	const runIndex = makeTenantRunIndex(sql)
+
 	const recordMachineUsage = (entry: TenantMachineUsageRow): void => {
 		sql.exec(
 			`INSERT INTO machine_usage (id, workspace_id, session_id, agent_id, duration_ms, occurred_at_ms)
@@ -1505,6 +1508,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 			usageDay - USAGE_LEDGER_RETENTION_DAYS * DAY_MS,
 			limit,
 		)
+		runIndex.pruneRunIndex(nowMs, limit)
 		const usageDailyPruned = sqlAll(
 			sql,
 			`DELETE FROM usage_day_totals
@@ -1578,6 +1582,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		sql.exec("DELETE FROM usage_ledger WHERE workspace_id = ?", workspaceId)
 		sql.exec("DELETE FROM usage_day_totals WHERE workspace_id = ?", workspaceId)
 		sql.exec("DELETE FROM machine_usage WHERE workspace_id = ?", workspaceId)
+		runIndex.deleteWorkspaceRunIndex(workspaceId)
 		return countRow === undefined ? 0 : rowNumber(countRow, "n")
 	}
 
@@ -1797,6 +1802,9 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		recordUsageSettlement,
 		listUsageLedgerRows,
 		recordMachineUsage,
+		recordRunIndex: runIndex.recordRunIndex,
+		listRunIndex: runIndex.listRunIndex,
+		groupRunIndex: runIndex.groupRunIndex,
 		aggregateUsageLedgerSeries,
 		pruneExpiredRetentionData,
 		deleteUsageLedgerRowsByWorkspace,

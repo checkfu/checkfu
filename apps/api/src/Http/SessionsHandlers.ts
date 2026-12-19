@@ -220,6 +220,8 @@ import {
 	decodeSessionRuntimeJson,
 } from "../Session/SessionSnapshotCodec.ts"
 import type { SessionEventRow, SessionRunRecord } from "../Session/SessionStore.ts"
+import { sessionRunStatus } from "../Session/SessionRunStatus.ts"
+import { makeListRunIndex } from "./RunsHandlers.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
 import {
@@ -1182,46 +1184,13 @@ const RUN_TOOL_CALL_TYPES = [
 	"agent.custom_tool_use",
 ] as const
 
-// A terminated session ends its running turn: archiving it stops the run, a terminal error fails it.
-const runStatus = (
-	run: SessionRunRecord,
-	stopType: string | undefined,
-): SessionRunResource["status"] => {
-	if (run.status === "queued" || run.status === "running" || run.status === "stopped") {
-		return run.status
-	}
-	if (run.status === "paused") {
-		return "requires_action"
-	}
-	// A user interrupt is end_turn on the wire, but it stopped the run rather than completing it.
-	if (
-		run.settledBy !== null &&
-		parseJsonObj(run.settledBy.payloadJson).interrupted_by_user === true
-	) {
-		return "stopped"
-	}
-	switch (stopType) {
-		case "requires_action":
-			return "requires_action"
-		case "end_turn":
-		case "refusal":
-			return "completed"
-		case "retries_exhausted":
-			return "failed"
-		case undefined:
-			return run.error === null ? "stopped" : "failed"
-		default:
-			return "stopped"
-	}
-}
-
 const serializeSessionRun = (sessionId: SessionId, run: SessionRunRecord): SessionRunResource => {
 	const settledBy =
 		run.settledBy === null ? null : serializeStoredEventRow(sessionId, run.settledBy)
 	const idle = settledBy?.type === "session.status_idle" ? settledBy : null
 	const message = run.message === null ? null : serializeStoredEventRow(sessionId, run.message)
 	const failure = run.error === null ? null : serializeStoredEventRow(sessionId, run.error)
-	const status = runStatus(run, idle?.stop_reason.type)
+	const status = sessionRunStatus(run, idle?.stop_reason.type)
 	return {
 		type: "session_run",
 		id: sessionRunId(sessionId, run.turn),
@@ -1402,6 +1371,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 	Effect.gen(function* () {
 		const tenants = yield* TenantClient
 		const sessions = yield* SessionClient
+		const listRunIndex = yield* makeListRunIndex
 		const mountFile = yield* makeMountSessionFile
 		const repos = yield* RepoClient
 		const runner = yield* SessionRunner
@@ -3595,6 +3565,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					}).pipe(Effect.ensuring(Effect.ignore(runner.deleteSession(sessionId, workspaceId))))
 				}).pipe(handled),
 			)
+			.handle("listRunIndex", ({ query }) => listRunIndex(query).pipe(handled))
 			.handle("listRuns", ({ params, query }) =>
 				Effect.gen(function* () {
 					yield* existing(params.session_id)

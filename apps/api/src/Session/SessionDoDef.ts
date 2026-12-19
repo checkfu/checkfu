@@ -1,6 +1,12 @@
 import type { ToolUrlRequest } from "../Harness/ToolUrlRequest.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import type { MessageImage, SessionId, TextBlock, ToolResultContent } from "@checkfu/domain/Session"
+import type {
+	HarnessTurnTiming,
+	MessageImage,
+	SessionId,
+	TextBlock,
+	ToolResultContent,
+} from "@checkfu/domain/Session"
 import type {
 	HistoryReadInput,
 	HistorySearchInput,
@@ -270,6 +276,7 @@ export type SessionObjectShape = {
 		readonly runOutput?: TurnOutput
 		/** On a settle event: what the run's verify step found, kept on its run. */
 		readonly runVerification?: RunVerification
+		readonly runTiming?: HarnessTurnTiming
 	}) => Effect.Effect<SessionEventRow>
 	readonly listEvents: (options?: {
 		readonly afterSeq?: number

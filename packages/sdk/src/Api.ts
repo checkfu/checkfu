@@ -1789,6 +1789,81 @@ export const SessionRunResource = Schema.Struct({
 /** Decoded response type for a session run. */
 export type SessionRunResource = typeof SessionRunResource.Type
 
+/** One settled run in the workspace's run index. */
+export const RunIndexItem = Schema.Struct({
+	type: Schema.Literal("run"),
+	id: Schema.String,
+	session_id: SessionId,
+	agent_id: AgentId,
+	agent_version: PositiveInt,
+	turn: PositiveInt,
+	status: SessionRunStatus,
+	stop_reason: Schema.NullOr(Schema.String).annotate({
+		description: "The type of the stop reason on the run's session.status_idle event.",
+	}),
+	error_type: Schema.NullOr(Schema.String).annotate({
+		description: "The type of the session.error that ended a failed run.",
+	}),
+	actor: Schema.NullOr(Schema.String).annotate({
+		description: "Who the run acted for. Null until sessions record an actor.",
+	}),
+	cost_micro_usd: NonNegativeInt.annotate({
+		description: "What the run's model requests cost, in millionths of a US dollar.",
+	}),
+	input_tokens: NonNegativeInt,
+	output_tokens: NonNegativeInt,
+	tool_calls: NonNegativeInt,
+	started_at: Schema.NullOr(Schema.DateTimeUtc),
+	finished_at: Schema.DateTimeUtc,
+	first_token_ms: Schema.NullOr(NonNegativeInt).annotate({
+		description: "Milliseconds from the run's start to its model's first streamed output.",
+	}),
+	first_tool_ms: Schema.NullOr(NonNegativeInt).annotate({
+		description:
+			"Milliseconds from the run's start to its first tool call. Null when it made none.",
+	}),
+}).annotate({ identifier: "RunIndexItem" })
+/** A decoded run in the workspace's run index. */
+export type RunIndexItem = typeof RunIndexItem.Type
+
+/** What GET /v1/runs groups runs by. */
+export const RunIndexGroupBy = Schema.Literals(["agent", "version", "status", "error_type", "day"])
+/** A value GET /v1/runs groups runs by. */
+export type RunIndexGroupBy = typeof RunIndexGroupBy.Type
+
+/** The runs that share one group_by value, and how they went. */
+export const RunIndexGroup = Schema.Struct({
+	key: Schema.NullOr(Schema.String).annotate({
+		description:
+			"The agent ID, agent_id:version, status, error type, or UTC day (YYYY-MM-DD). Null holds runs with no such value, such as runs that did not fail when grouping by error type.",
+	}),
+	runs: NonNegativeInt,
+	completed: NonNegativeInt,
+	failed: NonNegativeInt,
+	cost_micro_usd: NonNegativeInt,
+	p50_duration_ms: Schema.NullOr(NonNegativeInt),
+	p90_duration_ms: Schema.NullOr(NonNegativeInt),
+	p90_first_token_ms: Schema.NullOr(NonNegativeInt),
+}).annotate({ identifier: "RunIndexGroup" })
+/** Decoded runs per group_by value. */
+export type RunIndexGroup = typeof RunIndexGroup.Type
+
+/** Response of GET /v1/runs: runs newest first, and groups when group_by is set. */
+export const ListRunIndexResponse = Schema.Struct({
+	data: Schema.Array(RunIndexItem),
+	next_page: Schema.NullOr(Schema.String).annotate({
+		description: "Token for the next page, or null when there are no more results.",
+	}),
+	groups: Schema.optionalKey(
+		Schema.Array(RunIndexGroup).annotate({
+			description:
+				"Runs per group_by value, most runs first, at most 100. Present only when group_by is set.",
+		}),
+	),
+})
+/** A decoded answer of GET /v1/runs. */
+export type ListRunIndexResponse = typeof ListRunIndexResponse.Type
+
 /** Response schema for the workspace changes one session run saved. */
 export const SessionRunDiffResource = Schema.Struct({
 	type: Schema.Literal("session_run_diff"),
@@ -7164,6 +7239,59 @@ const Sessions = HttpApiGroup.make("sessions")
 				},
 			})
 			.annotate(SessionTokenAccess, ["events:read"]),
+	)
+	.add(
+		HttpApiEndpoint.get("listRunIndex", "/v1/runs", {
+			query: {
+				from: Schema.optionalKey(
+					Schema.DateTimeUtcFromString.pipe(
+						Schema.annotateEncoded({
+							description: "Runs that finished at or after this RFC 3339 UTC time.",
+						}),
+					),
+				),
+				to: Schema.optionalKey(
+					Schema.DateTimeUtcFromString.pipe(
+						Schema.annotateEncoded({
+							description: "Runs that finished before this RFC 3339 UTC time.",
+						}),
+					),
+				),
+				session_id: Schema.optionalKey(SessionId),
+				agent_id: Schema.optionalKey(AgentId),
+				agent_version: Schema.optionalKey(
+					positiveIntegerFromString("Agent version as a positive integer"),
+				),
+				status: Schema.optionalKey(SessionRunStatus),
+				stop_reason: Schema.optionalKey(Schema.String),
+				error_type: Schema.optionalKey(Schema.String),
+				actor: Schema.optionalKey(Schema.String),
+				group_by: Schema.optionalKey(
+					RunIndexGroupBy.annotate({
+						description:
+							'Also return runs per "agent", "version", "status", "error_type" or "day".',
+					}),
+				),
+				limit: Schema.optionalKey(ListLimitFromString),
+				page: Schema.optionalKey(Schema.String),
+			},
+			success: ListRunIndexResponse,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List runs across sessions")
+			.annotate(
+				OpenApi.Description,
+				"List the workspace's settled runs, newest first, filtered by session, agent, version, status, stop reason, error type, actor and time. A run is listed within seconds of its turn's end and kept for 90 days. With group_by, also return counts, cost and latency per group.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "runs",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "listRunIndex" },
+				"x-checkfu-mcp": { name: "runs_list" },
+				"x-checkfu-cli": {
+					intQueryParams: { limit: { min: 1, max: 100, metavar: "N" } },
+				},
+			}),
 	)
 	.add(
 		HttpApiEndpoint.get("listInputs", "/v1/sessions/:session_id/inputs", {

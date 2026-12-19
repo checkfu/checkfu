@@ -75,6 +75,12 @@ export const HarnessTurnInput = Schema.Struct({
 })
 export type HarnessTurnInput = typeof HarnessTurnInput.Type
 
+/** Milliseconds from a turn's start to its model's first streamed delta and to its first tool call. */
+export interface HarnessTurnTiming {
+	readonly first_token_ms?: number
+	readonly first_tool_ms?: number
+}
+
 export interface HarnessReply extends ModelUsage {
 	readonly response_started_at?: number
 	readonly thinking: string | null
@@ -87,6 +93,7 @@ export interface HarnessReply extends ModelUsage {
 	readonly replies_only?: true
 	readonly output?: TurnOutput
 	readonly verification?: RunVerification
+	readonly timing?: HarnessTurnTiming
 }
 
 export interface HarnessService {

@@ -120,4 +120,11 @@ export const SESSION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"ALTER TABLE session_model_requests ADD COLUMN reserved_micro_usd INTEGER NOT NULL DEFAULT 0",
 		],
 	},
+	{
+		version: 17,
+		name: "session_model_requests_by_turn",
+		statements: [
+			"CREATE INDEX IF NOT EXISTS session_model_requests_turn_idx ON session_model_requests (turn)",
+		],
+	},
 ]

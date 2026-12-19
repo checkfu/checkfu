@@ -11,6 +11,7 @@ export {
 } from "./Session/Harness.external.ts"
 export type {
 	HarnessReply,
+	HarnessTurnTiming,
 	HarnessUnavailable,
 	TurnFailed,
 	TurnInterrupted,

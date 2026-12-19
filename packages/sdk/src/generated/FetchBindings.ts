@@ -2892,6 +2892,41 @@ export class RunsResource {
 			options,
 		)
 	}
+
+	/** List the workspace's settled runs, newest first, filtered by session, agent, version, status, stop reason, error type, actor and time. A run is listed within seconds of its turn's end and kept for 90 days. With group_by, also return counts, cost and latency per group. */
+	list(
+		params?: PromiseOperationTypes["runs.list"]["query"],
+		options?: PromiseRequestOptions<never>,
+	): PagePromise<
+		CursorPage<ItemOf<PromiseOperationTypes["runs.list"]["result"]>>,
+		ItemOf<PromiseOperationTypes["runs.list"]["result"]>
+	> {
+		return listOperation(
+			this.#runtime,
+			{
+				id: "runs.list",
+				method: "GET",
+				path: "/v1/runs",
+				safety: "idempotent",
+				query: [
+					"from",
+					"to",
+					"session_id",
+					"agent_id",
+					"agent_version",
+					"status",
+					"stop_reason",
+					"error_type",
+					"actor",
+					"group_by",
+					"limit",
+					"page",
+				],
+			},
+			{ query: params },
+			options,
+		)
+	}
 }
 
 export class SessionsBrowserResource {
@@ -7228,6 +7263,16 @@ export type JsonCreateStatelessRunBodyInput = {
 	readonly output_schema_retries?: number | undefined
 	readonly timeout_ms?: number | undefined
 }
+export type JsonRunIndexGroup = {
+	readonly key: string | null
+	readonly runs: number
+	readonly completed: number
+	readonly failed: number
+	readonly cost_micro_usd: number
+	readonly p50_duration_ms: number | null
+	readonly p90_duration_ms: number | null
+	readonly p90_first_token_ms: number | null
+}
 export type JsonSessionStatus = "idle" | "running" | "terminated"
 export type JsonAgentModel = { readonly id: string }
 export type JsonMcpServerCredential = {
@@ -11361,6 +11406,55 @@ export interface PromiseOperationTypes {
 				readonly duration_ms: number
 				readonly output_excerpt: string
 			} | null
+		}
+	}
+	"runs.list": {
+		readonly path: never
+		readonly query: {
+			readonly from?: string | undefined
+			readonly to?: string | undefined
+			readonly session_id?: string | undefined
+			readonly agent_id?: string | undefined
+			readonly agent_version?: number | undefined
+			readonly status?:
+				| "queued"
+				| "running"
+				| "requires_action"
+				| "completed"
+				| "stopped"
+				| "failed"
+				| undefined
+			readonly stop_reason?: string | undefined
+			readonly error_type?: string | undefined
+			readonly actor?: string | undefined
+			readonly group_by?: "agent" | "version" | "status" | "error_type" | "day" | undefined
+			readonly limit?: number | undefined
+			readonly page?: string | undefined
+		}
+		readonly body: never
+		readonly result: {
+			readonly data: ReadonlyArray<{
+				readonly type: "run"
+				readonly id: string
+				readonly session_id: string
+				readonly agent_id: string
+				readonly agent_version: number
+				readonly turn: number
+				readonly status: JsonSessionRunStatus
+				readonly stop_reason: string | null
+				readonly error_type: string | null
+				readonly actor: string | null
+				readonly cost_micro_usd: number
+				readonly input_tokens: number
+				readonly output_tokens: number
+				readonly tool_calls: number
+				readonly started_at: string | null
+				readonly finished_at: string
+				readonly first_token_ms: number | null
+				readonly first_tool_ms: number | null
+			}>
+			readonly next_page: string | null
+			readonly groups?: ReadonlyArray<JsonRunIndexGroup>
 		}
 	}
 	"sessions.archive": {

@@ -1,0 +1,258 @@
+import {
+	rowNullableNumber,
+	rowNullableString,
+	rowNumber,
+	rowString,
+	sqlAll,
+	sqlOne,
+} from "../Sqlite/SqlStorage.ts"
+import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
+
+/** One settled run of a session, as the workspace's run index keeps it. */
+export interface TenantRunIndexRow {
+	readonly id: string
+	readonly workspace_id: string
+	readonly session_id: string
+	readonly agent_id: string
+	readonly agent_version: number
+	readonly turn: number
+	readonly status: string
+	readonly stop_reason: string | null
+	readonly error_type: string | null
+	readonly actor: string | null
+	readonly cost_micro_usd: number
+	readonly input_tokens: number
+	readonly output_tokens: number
+	readonly tool_calls: number
+	readonly started_at: number | null
+	readonly finished_at: number
+	readonly first_token_ms: number | null
+	readonly first_tool_ms: number | null
+}
+
+/** Which runs a list or a grouping reads. Every field narrows it. */
+export interface TenantRunIndexFilter {
+	readonly workspace_id: string
+	readonly session_id?: string
+	readonly agent_id?: string
+	readonly agent_version?: number
+	readonly status?: string
+	readonly stop_reason?: string
+	readonly error_type?: string
+	readonly actor?: string
+	readonly finished_after_ms?: number
+	readonly finished_before_ms?: number
+}
+
+/** What runs are grouped by. */
+export type TenantRunIndexGroupBy = "agent" | "version" | "status" | "error_type" | "day"
+
+/** The runs that share one key, and how they went. */
+export interface TenantRunIndexGroup {
+	readonly key: string | null
+	readonly runs: number
+	readonly completed: number
+	readonly failed: number
+	readonly cost_micro_usd: number
+	readonly p50_duration_ms: number | null
+	readonly p90_duration_ms: number | null
+	readonly p90_first_token_ms: number | null
+}
+
+/** Newest first; `after` is the last row of the page before. */
+export interface TenantRunIndexPage {
+	readonly data: ReadonlyArray<TenantRunIndexRow>
+	readonly next: { readonly finished_at: number; readonly id: string } | null
+}
+
+/** How long runs stay in the index, from when they finished. */
+export const RUN_INDEX_RETENTION_MS = 90 * 24 * 60 * 60 * 1000
+const MAX_GROUPS = 100
+const DAY_MS = 24 * 60 * 60 * 1000
+
+const GROUP_KEY: Record<TenantRunIndexGroupBy, string> = {
+	agent: "agent_id",
+	version: "agent_id || ':' || agent_version",
+	status: "status",
+	error_type: "error_type",
+	day: `CAST((finished_at / ${DAY_MS}) * ${DAY_MS} AS TEXT)`,
+}
+
+const decodeRow = (row: SqlRow): TenantRunIndexRow => ({
+	id: rowString(row, "id"),
+	workspace_id: rowString(row, "workspace_id"),
+	session_id: rowString(row, "session_id"),
+	agent_id: rowString(row, "agent_id"),
+	agent_version: rowNumber(row, "agent_version"),
+	turn: rowNumber(row, "turn"),
+	status: rowString(row, "status"),
+	stop_reason: rowNullableString(row, "stop_reason"),
+	error_type: rowNullableString(row, "error_type"),
+	actor: rowNullableString(row, "actor"),
+	cost_micro_usd: rowNumber(row, "cost_micro_usd"),
+	input_tokens: rowNumber(row, "input_tokens"),
+	output_tokens: rowNumber(row, "output_tokens"),
+	tool_calls: rowNumber(row, "tool_calls"),
+	started_at: rowNullableNumber(row, "started_at"),
+	finished_at: rowNumber(row, "finished_at"),
+	first_token_ms: rowNullableNumber(row, "first_token_ms"),
+	first_tool_ms: rowNullableNumber(row, "first_tool_ms"),
+})
+
+const whereOf = (filter: TenantRunIndexFilter) => {
+	const clauses = ["workspace_id = ?"]
+	const bindings: Array<string | number> = [filter.workspace_id]
+	const equal = (column: string, value: string | number | undefined) => {
+		if (value !== undefined) {
+			clauses.push(`${column} = ?`)
+			bindings.push(value)
+		}
+	}
+	equal("session_id", filter.session_id)
+	equal("agent_id", filter.agent_id)
+	equal("agent_version", filter.agent_version)
+	equal("status", filter.status)
+	equal("stop_reason", filter.stop_reason)
+	equal("error_type", filter.error_type)
+	equal("actor", filter.actor)
+	if (filter.finished_after_ms !== undefined) {
+		clauses.push("finished_at >= ?")
+		bindings.push(filter.finished_after_ms)
+	}
+	if (filter.finished_before_ms !== undefined) {
+		clauses.push("finished_at < ?")
+		bindings.push(filter.finished_before_ms)
+	}
+	return { clauses, bindings }
+}
+
+/** The workspace's index of settled runs: recorded once a run settles, listed and grouped by filter. */
+export const makeTenantRunIndex = (sql: DoSql) => {
+	const recordRun = (row: TenantRunIndexRow): void => {
+		sql.exec(
+			`INSERT INTO runs_index (id, workspace_id, session_id, agent_id, agent_version, turn, status, stop_reason, error_type, actor, cost_micro_usd, input_tokens, output_tokens, tool_calls, started_at, finished_at, duration_ms, first_token_ms, first_tool_ms)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT (id) DO UPDATE SET status = excluded.status, stop_reason = excluded.stop_reason, error_type = excluded.error_type, cost_micro_usd = excluded.cost_micro_usd, input_tokens = excluded.input_tokens, output_tokens = excluded.output_tokens, tool_calls = excluded.tool_calls, finished_at = excluded.finished_at, duration_ms = excluded.duration_ms, first_token_ms = COALESCE(excluded.first_token_ms, runs_index.first_token_ms), first_tool_ms = COALESCE(excluded.first_tool_ms, runs_index.first_tool_ms)
+			WHERE excluded.finished_at >= runs_index.finished_at`,
+			row.id,
+			row.workspace_id,
+			row.session_id,
+			row.agent_id,
+			row.agent_version,
+			row.turn,
+			row.status,
+			row.stop_reason,
+			row.error_type,
+			row.actor,
+			row.cost_micro_usd,
+			row.input_tokens,
+			row.output_tokens,
+			row.tool_calls,
+			row.started_at,
+			row.finished_at,
+			row.started_at === null ? null : Math.max(0, row.finished_at - row.started_at),
+			row.first_token_ms,
+			row.first_tool_ms,
+		)
+	}
+
+	const listRuns = (
+		filter: TenantRunIndexFilter,
+		after: { readonly finished_at: number; readonly id: string } | null,
+		limit: number,
+	): TenantRunIndexPage => {
+		const { clauses, bindings } = whereOf(filter)
+		if (after !== null) {
+			clauses.push("(finished_at < ? OR (finished_at = ? AND id < ?))")
+			bindings.push(after.finished_at, after.finished_at, after.id)
+		}
+		const rows = sqlAll(
+			sql,
+			`SELECT * FROM runs_index WHERE ${clauses.join(" AND ")} ORDER BY finished_at DESC, id DESC LIMIT ?`,
+			...bindings,
+			limit + 1,
+		).map(decodeRow)
+		const data = rows.slice(0, limit)
+		const last = data.at(-1)
+		return {
+			data,
+			next:
+				rows.length > limit && last !== undefined
+					? { finished_at: last.finished_at, id: last.id }
+					: null,
+		}
+	}
+
+	const percentile = (
+		column: "duration_ms" | "first_token_ms",
+		where: {
+			readonly clauses: ReadonlyArray<string>
+			readonly bindings: ReadonlyArray<string | number>
+		},
+		key: string,
+		value: string | null,
+		fraction: number,
+	): number | null => {
+		const keyClause = value === null ? `${key} IS NULL` : `${key} = ?`
+		const scope = [...where.clauses, keyClause, `${column} IS NOT NULL`].join(" AND ")
+		const scoped = value === null ? [...where.bindings] : [...where.bindings, value]
+		const count = sqlOne(sql, `SELECT COUNT(*) AS n FROM runs_index WHERE ${scope}`, ...scoped)
+		const n = count === undefined ? 0 : rowNumber(count, "n")
+		if (n === 0) {
+			return null
+		}
+		const row = sqlOne(
+			sql,
+			`SELECT ${column} AS v FROM runs_index WHERE ${scope} ORDER BY ${column} LIMIT 1 OFFSET ?`,
+			...scoped,
+			Math.min(n - 1, Math.floor(fraction * n)),
+		)
+		return row === undefined ? null : rowNumber(row, "v")
+	}
+
+	const groupRuns = (
+		filter: TenantRunIndexFilter,
+		groupBy: TenantRunIndexGroupBy,
+	): ReadonlyArray<TenantRunIndexGroup> => {
+		const where = whereOf(filter)
+		const key = GROUP_KEY[groupBy]
+		return sqlAll(
+			sql,
+			`SELECT ${key} AS key, COUNT(*) AS runs, SUM(status = 'completed') AS completed, SUM(status = 'failed') AS failed, COALESCE(SUM(cost_micro_usd), 0) AS cost FROM runs_index WHERE ${where.clauses.join(" AND ")} GROUP BY ${key} ORDER BY runs DESC, key LIMIT ?`,
+			...where.bindings,
+			MAX_GROUPS,
+		).map((row) => {
+			const value = rowNullableString(row, "key")
+			return {
+				key: value,
+				runs: rowNumber(row, "runs"),
+				completed: rowNumber(row, "completed"),
+				failed: rowNumber(row, "failed"),
+				cost_micro_usd: rowNumber(row, "cost"),
+				p50_duration_ms: percentile("duration_ms", where, key, value, 0.5),
+				p90_duration_ms: percentile("duration_ms", where, key, value, 0.9),
+				p90_first_token_ms: percentile("first_token_ms", where, key, value, 0.9),
+			}
+		})
+	}
+
+	const pruneRuns = (nowMs: number, limit: number): void => {
+		sql.exec(
+			"DELETE FROM runs_index WHERE id IN (SELECT id FROM runs_index WHERE finished_at < ? LIMIT ?)",
+			nowMs - RUN_INDEX_RETENTION_MS,
+			limit,
+		)
+	}
+
+	const deleteWorkspaceRuns = (workspaceId: string): void => {
+		sql.exec("DELETE FROM runs_index WHERE workspace_id = ?", workspaceId)
+	}
+
+	return {
+		recordRunIndex: recordRun,
+		listRunIndex: listRuns,
+		groupRunIndex: groupRuns,
+		pruneRunIndex: pruneRuns,
+		deleteWorkspaceRunIndex: deleteWorkspaceRuns,
+	}
+}

@@ -1,0 +1,241 @@
+import { describe, expect, it } from "vitest"
+import {
+	decodeSessionRunSummaryOutboxPayload,
+	makeSessionStore,
+} from "../src/Session/SessionStore.ts"
+import type { SessionRunSummaryOutboxPayload } from "../src/Session/SessionStore.ts"
+import { RUN_INDEX_RETENTION_MS } from "../src/Tenant/TenantRunIndex.ts"
+import { makeTenantStore } from "../src/Tenant/TenantStore.ts"
+import { makeTestDoSql } from "./helpers/DoSqlite.ts"
+
+const settledRuns = async (
+	store: ReturnType<typeof makeSessionStore>,
+	nowMs: number,
+): Promise<ReadonlyArray<SessionRunSummaryOutboxPayload>> => {
+	const runs: Array<SessionRunSummaryOutboxPayload> = []
+	await store.flushTenantOutbox(async (item) => {
+		if (item.kind === "run_summary") {
+			runs.push(decodeSessionRunSummaryOutboxPayload(item.payloadJson))
+		}
+	}, nowMs)
+	return runs
+}
+
+describe("run summaries", () => {
+	it("sends each settled run once with its cost, tokens, outcome and timing, and none for a paused one", async () => {
+		const { sql, close } = makeTestDoSql()
+		let clock = 1000
+		try {
+			const store = makeSessionStore(sql, { now: () => (clock += 10) })
+			store.initSession({
+				sessionId: "sess_runs",
+				tenantId: "ws_runs",
+				agentId: "agnt_runs",
+				agentVersion: 3,
+				environmentId: "env_runs",
+				harness: "pi",
+				model: "openai/gpt-4o-mini",
+			})
+			const append = (
+				turn: number,
+				eventId: string,
+				type: string,
+				payload: {
+					readonly stop_reason?: { readonly type: string }
+					readonly tool_use_id?: string
+					readonly name?: string
+					readonly error?: { readonly type: string; readonly message: string }
+				},
+			) => store.appendEvent({ eventId, turn, type, payload: { type, turn, ...payload } })
+			const spend = (requestId: string, turn: number, cost: number) => {
+				store.beginModelRequest({
+					request_id: requestId,
+					turn,
+					provider: "openai",
+					model: "openai/gpt-4o-mini",
+				})
+				store.settleModelRequest({
+					request_id: requestId,
+					status: "settled",
+					input_tokens: 10,
+					output_tokens: 5,
+					total_tokens: 15,
+					cost_micro_usd: cost,
+					priced: true,
+				})
+			}
+
+			await append(1, "run_1", "session.status_running", {})
+			spend("req_1a", 1, 300)
+			await append(1, "use_1", "agent.tool_use", { tool_use_id: "call_1", name: "bash" })
+			spend("req_1b", 1, 200)
+			await append(1, "paused_1", "session.status_idle", {
+				stop_reason: { type: "requires_action" },
+			})
+			expect(await settledRuns(store, clock + 1)).toEqual([])
+
+			await append(1, "resumed_1", "session.status_running", {})
+			const idle = await store.appendEvent({
+				eventId: "idle_1",
+				turn: 1,
+				type: "session.status_idle",
+				payload: {
+					type: "session.status_idle",
+					turn: 1,
+					stop_reason: { type: "end_turn" },
+					usage: { input_tokens: 20, output_tokens: 10 },
+				},
+				runTiming: { first_token_ms: 120, first_tool_ms: 450 },
+			})
+
+			await append(2, "run_2", "session.status_running", {})
+			spend("req_2", 2, 50)
+			await append(2, "error_2", "session.error", {
+				error: { type: "model_overloaded_error", message: "Busy." },
+			})
+			await append(2, "idle_2", "session.status_idle", {
+				stop_reason: { type: "retries_exhausted" },
+			})
+
+			const runs = await settledRuns(store, clock + 1)
+			expect(runs).toEqual([
+				expect.objectContaining({
+					runId: "srun_sess_runs_1",
+					workspaceId: "ws_runs",
+					agentId: "agnt_runs",
+					agentVersion: 3,
+					status: "completed",
+					stopReason: "end_turn",
+					errorType: null,
+					costMicroUsd: 500,
+					inputTokens: 20,
+					outputTokens: 10,
+					toolCalls: 1,
+					finishedAt: idle.createdAt,
+					firstTokenMs: 120,
+					firstToolMs: 450,
+				}),
+				expect.objectContaining({
+					runId: "srun_sess_runs_2",
+					status: "failed",
+					stopReason: "retries_exhausted",
+					errorType: "model_overloaded_error",
+					costMicroUsd: 50,
+					inputTokens: 0,
+					firstTokenMs: null,
+				}),
+			])
+			expect(await settledRuns(store, clock + 1)).toEqual([])
+		} finally {
+			close()
+		}
+	})
+
+	it("keeps the newest copy of a run, lists by filter a page at a time, groups with latency, and forgets old runs", () => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			const tenant = makeTenantStore(sql, () => 0)
+			const day = 24 * 60 * 60 * 1000
+			const run = (
+				id: string,
+				fields: Partial<Parameters<typeof tenant.recordRunIndex>[0]> & { finished_at: number },
+			) =>
+				tenant.recordRunIndex({
+					id,
+					workspace_id: "ws_1",
+					session_id: "sess_1",
+					agent_id: "agnt_a",
+					agent_version: 1,
+					turn: 1,
+					status: "completed",
+					stop_reason: "end_turn",
+					error_type: null,
+					actor: null,
+					cost_micro_usd: 10,
+					input_tokens: 1,
+					output_tokens: 1,
+					tool_calls: 0,
+					started_at: fields.finished_at - 1000,
+					first_token_ms: 100,
+					first_tool_ms: null,
+					...fields,
+				})
+			const start = 400 * day
+			run("r1", { finished_at: start + 1, started_at: start - 999 })
+			run("r2", { finished_at: start + 2, agent_id: "agnt_b", started_at: start - 2998 })
+			run("r3", {
+				finished_at: start + 3,
+				status: "failed",
+				error_type: "tool_error",
+				started_at: start - 4997,
+				first_token_ms: 900,
+			})
+			run("r4", { finished_at: day + 5, agent_id: "agnt_b" })
+			run("other", { finished_at: start + 4, workspace_id: "ws_2" })
+			// An older copy of a run arriving late changes nothing.
+			run("r1", { finished_at: start, status: "failed", error_type: "stale" })
+
+			const ids = (page: { readonly data: ReadonlyArray<{ readonly id: string }> }) =>
+				page.data.map((row) => row.id)
+			const first = tenant.listRunIndex({ workspace_id: "ws_1" }, null, 2)
+			expect(ids(first)).toEqual(["r3", "r2"])
+			const second = tenant.listRunIndex({ workspace_id: "ws_1" }, first.next, 2)
+			expect(ids(second)).toEqual(["r1", "r4"])
+			expect(second.next).toBeNull()
+			expect(
+				ids(tenant.listRunIndex({ workspace_id: "ws_1", agent_id: "agnt_b" }, null, 10)),
+			).toEqual(["r2", "r4"])
+			expect(
+				ids(
+					tenant.listRunIndex(
+						{ workspace_id: "ws_1", error_type: "tool_error", finished_after_ms: start },
+						null,
+						10,
+					),
+				),
+			).toEqual(["r3"])
+
+			expect(
+				tenant.groupRunIndex({ workspace_id: "ws_1", finished_after_ms: start }, "agent"),
+			).toEqual([
+				{
+					key: "agnt_a",
+					runs: 2,
+					completed: 1,
+					failed: 1,
+					cost_micro_usd: 20,
+					p50_duration_ms: 5000,
+					p90_duration_ms: 5000,
+					p90_first_token_ms: 900,
+				},
+				{
+					key: "agnt_b",
+					runs: 1,
+					completed: 1,
+					failed: 0,
+					cost_micro_usd: 10,
+					p50_duration_ms: 3000,
+					p90_duration_ms: 3000,
+					p90_first_token_ms: 100,
+				},
+			])
+			expect(
+				tenant
+					.groupRunIndex({ workspace_id: "ws_1" }, "day")
+					.map((group) => [group.key, group.runs]),
+			).toEqual([
+				[String(start - (start % day)), 3],
+				[String(day), 1],
+			])
+
+			tenant.pruneExpiredRetentionData(day + 5 + RUN_INDEX_RETENTION_MS + 1)
+			expect(ids(tenant.listRunIndex({ workspace_id: "ws_1" }, null, 10))).toEqual([
+				"r3",
+				"r2",
+				"r1",
+			])
+		} finally {
+			close()
+		}
+	})
+})

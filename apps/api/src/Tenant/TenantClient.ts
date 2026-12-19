@@ -252,6 +252,11 @@ const makeTenantClientLayer = <E, R>(
 						call("recordUsageSettlement", (s) => s.recordUsageSettlement(entry)),
 					recordMachineUsage: (entry) =>
 						call("recordMachineUsage", (s) => s.recordMachineUsage(entry)),
+					recordRunIndex: (row) => call("recordRunIndex", (s) => s.recordRunIndex(row)),
+					listRunIndex: (filter, after, limit) =>
+						call("listRunIndex", (s) => s.listRunIndex(filter, after, limit)),
+					groupRunIndex: (filter, groupBy) =>
+						call("groupRunIndex", (s) => s.groupRunIndex(filter, groupBy)),
 					listUsageLedgerRows: (filter, options) =>
 						call("listUsageLedgerRows", (s) => s.listUsageLedgerRows(filter, options)),
 					aggregateUsageLedgerSeries: (filter, granularity) =>
@@ -587,6 +592,10 @@ export const makeTenantClientFromStores = (
 				Effect.sync(() => s().deleteAuditChainRowsByWorkspace(wsId)),
 			recordUsageSettlement: (entry) => Effect.sync(() => s().recordUsageSettlement(entry).alerts),
 			recordMachineUsage: (entry) => Effect.sync(() => s().recordMachineUsage(entry)),
+			recordRunIndex: (row) => Effect.sync(() => s().recordRunIndex(row)),
+			listRunIndex: (filter, after, limit) =>
+				Effect.sync(() => s().listRunIndex(filter, after, limit)),
+			groupRunIndex: (filter, groupBy) => Effect.sync(() => s().groupRunIndex(filter, groupBy)),
 			listUsageLedgerRows: (filter, options) =>
 				Effect.sync(() => s().listUsageLedgerRows(filter, options)),
 			aggregateUsageLedgerSeries: (filter, granularity) =>

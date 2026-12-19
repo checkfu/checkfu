@@ -22,6 +22,7 @@ import {
 	usageOf,
 } from "@checkfu/domain/Session"
 import type {
+	HarnessTurnTiming,
 	HarnessReply,
 	HarnessTurnInput,
 	MessageImage,
@@ -772,6 +773,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 			readonly commitId?: string | null
 			readonly runOutput?: TurnOutput
 			readonly runVerification?: RunVerification
+			readonly runTiming?: HarnessTurnTiming
 		},
 	): Effect.Effect<SessionEventRow> =>
 		Effect.gen(function* () {
@@ -1540,6 +1542,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 						},
 						...(reply.output === undefined ? {} : { runOutput: reply.output }),
 						...(reply.verification === undefined ? {} : { runVerification: reply.verification }),
+						...(reply.timing === undefined ? {} : { runTiming: reply.timing }),
 					})
 					yield* updateExtendedContext(sessionId, (cur) => ({
 						...cur,

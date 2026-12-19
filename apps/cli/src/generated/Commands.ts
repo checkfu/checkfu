@@ -8674,6 +8674,180 @@ const runsCreateCommand = CommandMake(
 	),
 )
 
+const runsListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "runs list",
+	apiGroup: "sessions",
+	apiEndpoint: "listRunIndex",
+	hasBody: false,
+	flags: [
+		{
+			propName: "from",
+			flagName: "from",
+			wireName: "from",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "to",
+			flagName: "to",
+			wireName: "to",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "agentId",
+			flagName: "agent-id",
+			wireName: "agent_id",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "agentVersion",
+			flagName: "agent-version",
+			wireName: "agent_version",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "status",
+			flagName: "status",
+			wireName: "status",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "stopReason",
+			flagName: "stop-reason",
+			wireName: "stop_reason",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "errorType",
+			flagName: "error-type",
+			wireName: "error_type",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "actor",
+			flagName: "actor",
+			wireName: "actor",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "groupBy",
+			flagName: "group-by",
+			wireName: "group_by",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "int",
+			required: false,
+			min: 1,
+			max: 100,
+		},
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const runsListCommand = CommandMake(
+	"list",
+	{
+		from: FlagString("from").pipe(
+			FlagWithDescription("Runs that finished at or after this RFC 3339 UTC time."),
+			FlagOptional,
+		),
+		to: FlagString("to").pipe(
+			FlagWithDescription("Runs that finished before this RFC 3339 UTC time."),
+			FlagOptional,
+		),
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Query parameter session_id"),
+			FlagOptional,
+		),
+		agentId: FlagString("agent-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Query parameter agent_id"),
+			FlagOptional,
+		),
+		agentVersion: FlagString("agent-version").pipe(
+			FlagWithDescription("Agent version as a positive integer"),
+			FlagOptional,
+		),
+		status: FlagLiterals("status", [
+			"queued",
+			"running",
+			"requires_action",
+			"completed",
+			"stopped",
+			"failed",
+		]).pipe(
+			FlagWithDescription(
+				"queued: its messages wait for the running turn to end. running: the agent is working. requires_action: paused until the calls in stop_reason.event_ids are answered. completed: the agent ended its turn or refused. stopped: an interrupt, a spend limit or archiving the session ended it, or the session was archived before it started. A fork stops its copy of a run that had not ended. failed: an error ended it.",
+			),
+			FlagOptional,
+		),
+		stopReason: FlagString("stop-reason").pipe(
+			FlagWithDescription("Query parameter stop_reason"),
+			FlagOptional,
+		),
+		errorType: FlagString("error-type").pipe(
+			FlagWithDescription("Query parameter error_type"),
+			FlagOptional,
+		),
+		actor: FlagString("actor").pipe(FlagWithDescription("Query parameter actor"), FlagOptional),
+		groupBy: FlagLiterals("group-by", ["agent", "version", "status", "error_type", "day"]).pipe(
+			FlagWithDescription(
+				'Also return runs per "agent", "version", "status", "error_type" or "day".',
+			),
+			FlagOptional,
+		),
+		limit: FlagInt("limit").pipe(
+			FlagWithMetavar("N"),
+			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
+			FlagOptional,
+		),
+		page: FlagString("page").pipe(FlagWithDescription("Query parameter page"), FlagOptional),
+	},
+	(flags) => invokeGeneratedOperation(runsListCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List the workspace's settled runs, newest first, filtered by session, agent, version, status, stop reason, error type, actor and time. A run is listed within seconds of its turn's end and kept for 90 days. With group_by, also return counts, cost and latency per group.",
+	),
+)
+
 const sessionsArchiveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "sessions archive",
 	apiGroup: "sessions",
@@ -13523,7 +13697,11 @@ export const buildGeneratedResourceCommands = <
 		),
 		CommandMake("runs").pipe(
 			CommandWithDescription("Run a prompt without keeping a session"),
-			CommandWithSubcommands([runsCreateCommand, ...(extras?.["runs"] ?? ([] as const))]),
+			CommandWithSubcommands([
+				runsCreateCommand,
+				runsListCommand,
+				...(extras?.["runs"] ?? ([] as const)),
+			]),
 		),
 		CommandMake("sessions").pipe(
 			CommandWithDescription("Create, fork, compact, archive and delete sessions"),

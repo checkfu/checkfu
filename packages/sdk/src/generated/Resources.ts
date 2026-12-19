@@ -1158,6 +1158,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"sessions", "createStatelessRun">,
 		EndpointJsonBody<"sessions", "createStatelessRun">
 	>
+	readonly "runs.list": OperationShape<
+		EndpointParams<"sessions", "listRunIndex">,
+		RelaxOptionalProps<EndpointQuery<"sessions", "listRunIndex">>,
+		RequestBody<"sessions", "listRunIndex">,
+		EndpointSuccess<"sessions", "listRunIndex">,
+		EndpointJsonSuccess<"sessions", "listRunIndex">,
+		EndpointJsonBody<"sessions", "listRunIndex">
+	>
 	readonly "sessions.archive": OperationShape<
 		EndpointParams<"sessions", "archive">,
 		EndpointQuery<"sessions", "archive">,
@@ -8425,6 +8433,84 @@ export class EffectRunsResource {
 			),
 			options,
 		)
+	}
+
+	/** List the workspace's settled runs, newest first, filtered by session, agent, version, status, stop reason, error type, actor and time. A run is listed within seconds of its turn's end and kept for 90 days. With group_by, also return counts, cost and latency per group. */
+	list(
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "listRunIndex">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "listRunIndex">>, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listRunIndex">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "listRunIndex">, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listRunIndex">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "listRunIndex">
+		| WithResponse<EndpointSuccess<"sessions", "listRunIndex">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("runs.list", options), () =>
+				executeWithRetries(this.#runtime, "checkfu.runs.list", "idempotent", options, () =>
+					this.#runtime.raw.sessions.listRunIndex({
+						query: {
+							...(params?.["from"] === undefined ? {} : { from: params["from"] }),
+							...(params?.["to"] === undefined ? {} : { to: params["to"] }),
+							...(params?.["session_id"] === undefined ? {} : { session_id: params["session_id"] }),
+							...(params?.["agent_id"] === undefined ? {} : { agent_id: params["agent_id"] }),
+							...(params?.["agent_version"] === undefined
+								? {}
+								: { agent_version: params["agent_version"] }),
+							...(params?.["status"] === undefined ? {} : { status: params["status"] }),
+							...(params?.["stop_reason"] === undefined
+								? {}
+								: { stop_reason: params["stop_reason"] }),
+							...(params?.["error_type"] === undefined ? {} : { error_type: params["error_type"] }),
+							...(params?.["actor"] === undefined ? {} : { actor: params["actor"] }),
+							...(params?.["group_by"] === undefined ? {} : { group_by: params["group_by"] }),
+							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
+						},
+						responseMode: "decoded-and-response",
+					}),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Auto-paginate pages for List the workspace's settled runs, newest first, filtered by session, agent, version, status, stop reason, error type, actor and time. A run is listed within seconds of its turn's end and kept for 90 days. With group_by, also return counts, cost and latency per group. */
+	listPages(
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listRunIndex">>,
+		options?: RequestOptions<never>,
+	): Stream<EndpointSuccess<"sessions", "listRunIndex">, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedPagesEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
+	}
+
+	/** Auto-paginate items for List the workspace's settled runs, newest first, filtered by session, agent, version, status, stop reason, error type, actor and time. A run is listed within seconds of its turn's end and kept for 90 days. With group_by, also return counts, cost and latency per group. */
+	listStream(
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listRunIndex">>,
+		options?: RequestOptions<never>,
+	): Stream<ItemOf<EndpointSuccess<"sessions", "listRunIndex">>, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedStreamEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
 	}
 }
 

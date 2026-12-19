@@ -616,6 +616,9 @@ const statelessRun = await run([
 	"One CLI run that keeps no session",
 ])
 assert.equal(statelessRun.status, "completed")
+const runIndex = await run(["runs", "list", "--group-by", "status", "--limit", "5"])
+assert.ok(Array.isArray(runIndex.data))
+assert.ok(Array.isArray(runIndex.groups))
 await fails(["sessions", "retrieve", "--session-id", statelessRun.session_id], 4, /404/)
 // This backend serves sessions without the agent runtime that holds a context, so both reach the API and answer 503.
 await fails(["sessions", "compact", "--session-id", forkedSession.id], 7, /503/)
