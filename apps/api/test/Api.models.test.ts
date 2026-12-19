@@ -199,6 +199,20 @@ it("lists only authenticated catalog suggestions and accepts a listed or manuall
 						unusable_reason: null,
 						pricing: { type: "catalog", currency: "USD" },
 					})
+					const prefixed = yield* list(
+						`/v1/models/${encodeURIComponent("anthropic/claude-sonnet-5-5")}`,
+					)
+					expect(prefixed.status).toBe(200)
+					expect(decodeModel(yield* Effect.promise(() => prefixed.json()))).toEqual(known)
+					const searched = yield* list(
+						`/v1/models?search=${encodeURIComponent("anthropic/claude-sonnet-5-5")}`,
+					)
+					expect(
+						modelPage(yield* Effect.promise(() => searched.json())).data.map(({ id }) => id),
+					).toContain("claude-sonnet-5-5")
+					expect(
+						(yield* list(`/v1/models/${encodeURIComponent("openai/claude-sonnet-5-5")}`)).status,
+					).toBe(404)
 					expect(known.context_window).toBeGreaterThan(0)
 					expect(known.max_output_tokens).toBeGreaterThan(0)
 					if (known.pricing.type !== "catalog") {
