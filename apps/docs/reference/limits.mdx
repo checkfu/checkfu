@@ -74,6 +74,7 @@ Custom tools cannot reuse reserved names (`read`, `ls`, `find`, `grep`, `write`,
 | One `user.message`                        | 16,384 UTF-16 code units (blocks joined with `\n`)                                       |
 | One `user.custom_tool_result`             | 16,384 UTF-16 code units (up to 64 blocks)                                               |
 | Images per message or tool result         | 8 (`image/png`, `image/jpeg`, `image/gif`, `image/webp`); max 1,500,000 JSON bytes total |
+| Base64 images in an events send           | Count toward the 802,816-byte body; send larger images as Files by `file_id`             |
 | `system.message`                          | 1,000 blocks per event; 100,000 cumulative JSON chars per Session                        |
 | Event `id`, `Idempotency-Key`             | 1 to 128                                                                                 |
 | Queued messages during a turn             | 8 (9th returns `429`)                                                                    |

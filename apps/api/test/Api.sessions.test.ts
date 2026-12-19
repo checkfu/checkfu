@@ -37,7 +37,7 @@ import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import { SessionEvent, SessionEventTypes } from "../src/Http/Api.ts"
-import { idempotentId } from "../src/Http/HttpHelpers.ts"
+import { EVENTS_BODY_TOO_LARGE_MESSAGE, idempotentId } from "../src/Http/HttpHelpers.ts"
 import {
 	asInitialEvents,
 	fullAsciiInitialMessages,
@@ -1189,8 +1189,10 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					const rejected = yield* post("fragmented", raw)
 					expect(rejected.status).toBe(413)
 					expect(yield* Effect.promise(() => rejected.json())).toMatchObject({
-						error: { type: "payload_too_large", message: "Request body is too large." },
+						error: { type: "payload_too_large", message: EVENTS_BODY_TOO_LARGE_MESSAGE },
 					})
+					expect(EVENTS_BODY_TOO_LARGE_MESSAGE).toContain(`at most ${MAX_EVENTS_BODY_BYTES} bytes`)
+					expect(EVENTS_BODY_TOO_LARGE_MESSAGE).toContain('"source": {"type": "file", "file_id"')
 
 					const compact = fragmented.map(({ id, type, content }) => ({
 						id,
