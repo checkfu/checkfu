@@ -2640,6 +2640,7 @@ describe("@checkfu/sdk", () => {
 				"connect_pages.show",
 				"connect_pages.submit",
 				"files.upload",
+				"files.uploadPart",
 				"inbound_deliveries.challenge",
 				"inbound_deliveries.receive",
 				"inbound_deliveries.receiveResource",
