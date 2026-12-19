@@ -11,7 +11,12 @@ import * as Stdio from "effect/Stdio"
 import { channelStatusLines } from "../ChannelSetup.ts"
 import { usageError } from "../Errors.ts"
 import { executePlan } from "../Project/Execute.ts"
-import { locateLockfile, readLockfile, withProjectLock } from "../Project/Lockfile.ts"
+import {
+	inheritedLockfileNote,
+	locateLockfile,
+	readLockfile,
+	withProjectLock,
+} from "../Project/Lockfile.ts"
 import { detailedPlan, planProject } from "../Project/Plan.ts"
 import { loadProject } from "../Project/Source.ts"
 import { RootCommand, getClient, renderOutput } from "../RootCommand.ts"
@@ -162,6 +167,13 @@ const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof
 export const applyCommand = Command.make("apply", flags, (options) =>
 	Effect.gen(function* () {
 		const lockFile = yield* locateLockfile(options.lockFile)
+		const path = yield* Path.Path
+		const note = Option.isSome(options.lockFile)
+			? undefined
+			: inheritedLockfileNote(lockFile, path.resolve("."), path.dirname)
+		if (note !== undefined) {
+			yield* writeStderrLine(note)
+		}
 		yield* options.dryRun
 			? runApply(lockFile, options)
 			: withProjectLock(lockFile, (physicalFile) => runApply(physicalFile, options))
