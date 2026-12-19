@@ -230,6 +230,33 @@ export const boundToolEvents = (
 			}
 			return placed !== undefined && placed.every((taskId) => settled.has(taskId))
 		},
-		events: () => slots.flat(),
+		events: () => nestSubagentEvents(slots.flat()),
 	}
+}
+
+/** Puts the calls a subagent made before the result of the `subagent` call that started it. */
+const nestSubagentEvents = (events: ReadonlyArray<ToolEvent>): Array<ToolEvent> => {
+	const children = new Map<string, Array<ToolEvent>>()
+	for (const event of events) {
+		if (event.subagent_id !== undefined) {
+			children.set(event.subagent_id, [...(children.get(event.subagent_id) ?? []), event])
+		}
+	}
+	const settledParents = new Set(
+		events.flatMap((event) =>
+			event.type === "tool_result" &&
+			event.subagent_id === undefined &&
+			children.has(event.tool_use_id)
+				? [event.tool_use_id]
+				: [],
+		),
+	)
+	return events.flatMap((event) => {
+		if (event.subagent_id !== undefined) {
+			return settledParents.has(event.subagent_id) ? [] : [event]
+		}
+		return event.type === "tool_result" && settledParents.has(event.tool_use_id)
+			? [...(children.get(event.tool_use_id) ?? []), event]
+			: [event]
+	})
 }
