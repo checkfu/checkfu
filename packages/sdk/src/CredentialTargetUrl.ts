@@ -54,9 +54,13 @@ export const canonicalCredentialTarget = (input: string): string => {
 
 export const credentialHostTarget = (host: string): string => `https://${host}/`
 
+/** The host an input names, lowercased; the HTTPS port, :443, is the bare host. */
 export const credentialHost = (input: string): string | undefined => {
 	const url = input.includes("*") ? undefined : parsedUrl(credentialHostTarget(input), false)
-	return url !== undefined && url.host === input.toLowerCase() && url.pathname === "/"
+	const written = input.toLowerCase()
+	return url !== undefined &&
+		(url.host === written || `${url.host}:443` === written) &&
+		url.pathname === "/"
 		? url.host
 		: undefined
 }

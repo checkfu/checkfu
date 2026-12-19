@@ -280,6 +280,12 @@ export const relayDestination = (rawUrl: string | undefined, target: URL): URL |
 	return new URL(`${path}${target.search}`, origin)
 }
 
+const HTTPS_PORT = 443
+
+/** An allowed host as a tunnel to port 443 is matched: an entry naming that port is the bare host. */
+const tunnelHost = (entry: string): string =>
+	entry.endsWith(`:${HTTPS_PORT}`) ? entry.slice(0, -`:${HTTPS_PORT}`.length) : entry
+
 const parseConnectAuthority = (
 	authority: string | undefined,
 ): { readonly host: string; readonly hostname: string; readonly port: number } | null => {
@@ -293,7 +299,7 @@ const parseConnectAuthority = (
 			return null
 		}
 		return {
-			host: parsed.port === "" ? parsed.hostname : `${parsed.hostname}:${port}`,
+			host: port === HTTPS_PORT ? parsed.hostname : `${parsed.hostname}:${port}`,
 			hostname: parsed.hostname,
 			port,
 		}
@@ -975,8 +981,9 @@ export const startRunnerEgressProxy = async (
 			clientSocket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n")
 			return
 		}
+		const allowedHosts = options.allowedHosts(authResult.sessionId)
 		const verdict = await resolveAndCheckEgress(
-			options.allowedHosts(authResult.sessionId),
+			allowedHosts === null ? null : allowedHosts.map(tunnelHost),
 			target.host,
 			target.hostname,
 		)

@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import { CreateCredentialBody } from "../src/Api.ts"
+import { EnvironmentNetworkingInput } from "../src/Schemas.ts"
 import {
 	BEARER_SEND,
 	CredentialSendInput,
@@ -366,5 +367,18 @@ describe("an OAuth client sent as client_credentials", () => {
 		]) {
 			expect(accepts(refused), JSON.stringify(refused)).toBe(false)
 		}
+	})
+})
+
+describe("an environment's allowed hosts", () => {
+	it("takes a host with the HTTPS port as the bare host, and keeps any other port", () => {
+		expect(
+			Schema.decodeSync(EnvironmentNetworkingInput)({
+				type: "limited",
+				allow_mcp_servers: false,
+				allow_package_managers: false,
+				allowed_hosts: ["Example.com:443", "api.example:8443", "plain.example"],
+			}),
+		).toMatchObject({ allowed_hosts: ["example.com", "api.example:8443", "plain.example"] })
 	})
 })
