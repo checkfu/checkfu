@@ -6452,7 +6452,7 @@ const Environments = HttpApiGroup.make("environments")
 					fileFields: ["dockerfile"],
 					examples: [
 						{
-							command: "checkfu environments import-dockerfile --dockerfile Dockerfile",
+							command: "checkfu environments import-dockerfile --dockerfile @Dockerfile",
 							description: "Print the environment config a Dockerfile makes",
 						},
 					],

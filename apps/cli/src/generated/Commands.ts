@@ -4995,7 +4995,7 @@ const environmentsImportDockerfileCommand = CommandMake(
 	),
 	CommandWithExamples([
 		{
-			command: "checkfu environments import-dockerfile --dockerfile Dockerfile",
+			command: "checkfu environments import-dockerfile --dockerfile @Dockerfile",
 			description: "Print the environment config a Dockerfile makes",
 		},
 	]),

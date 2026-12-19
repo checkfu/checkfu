@@ -288,6 +288,16 @@ assert.equal(
 	null,
 )
 await run(["environments", "delete", ...runnerEnvironmentId])
+const dockerfilePath = join(project, "Dockerfile")
+await writeFile(dockerfilePath, "FROM node:22\nRUN apt-get update && apt-get install -y ripgrep\n")
+const imported = await run([
+	"environments",
+	"import-dockerfile",
+	"--dockerfile",
+	`@${dockerfilePath}`,
+])
+assert.equal(imported.base_image, "node:22")
+assert.deepEqual(imported.config.packages.apt, ["ripgrep"])
 
 const store = await run(["memory-stores", "create", "--name", "CLI memory"])
 const storeId = ["--memory-store-id", store.id]
