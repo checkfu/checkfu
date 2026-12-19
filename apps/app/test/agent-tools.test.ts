@@ -563,6 +563,39 @@ describe("agent revision navigation", () => {
 		expect(view.container.textContent).not.toMatch(/read-only/iu)
 	})
 
+	it("lists the built-in tools with their policy and overrides, and a browser toolset", async () => {
+		const asking = await openRoute(agentPath, {
+			...agent,
+			mcp_servers: [],
+			tools: [
+				{
+					type: "agent_toolset",
+					default_config: { permission_policy: { type: "always_ask" } },
+					configs: [
+						{ name: "bash", enabled: false },
+						{ name: "read", permission_policy: { type: "always_allow" } },
+						{ name: "web_search", enabled: true },
+					],
+				},
+				{ type: "browser_toolset" },
+			],
+		})
+		await asking.findByText("Built-in tools", undefined, routeRenderWait)
+		expect(asking.container.textContent).not.toContain("No tools configured.")
+		expect(asking.container.textContent).toContain(
+			"Ask before each call · bash off · read runs without asking · web_search on",
+		)
+		expect(asking.container.textContent).toContain("Browser tools")
+		expect(asking.container.textContent).toContain("Run without asking (default)")
+	})
+
+	it("says built-in tools are on with their defaults for an agent with no tools entry", async () => {
+		const bare = await openRoute(agentPath, { ...agent, mcp_servers: [], tools: [] })
+		await bare.findByText("Built-in tools", undefined, routeRenderWait)
+		expect(bare.container.textContent).not.toContain("No tools configured.")
+		expect(bare.container.textContent).toContain("On, with their defaults")
+	})
+
 	it("refreshes the shown version after archive refusal and preserves dependency errors", async () => {
 		const view = await openRoute(agentPath)
 		await click(await view.findByRole("button", { name: "Archive" }, routeRenderWait))

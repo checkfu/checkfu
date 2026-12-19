@@ -994,57 +994,89 @@ function savedResourceLink(
 	)
 }
 
+type BuiltinToolsets = Extract<
+	Agent["tools"][number],
+	{ type: "agent_toolset" | "browser_toolset" }
+>
+
+const policyText = (config: BuiltinToolsets["default_config"]): string =>
+	config?.enabled === false
+		? "Off"
+		: config?.permission_policy?.type === "always_ask"
+			? "Ask before each call"
+			: config?.permission_policy?.type === "always_allow"
+				? "Run without asking"
+				: "Run without asking (default)"
+
+const overrideText = ({
+	name,
+	enabled,
+	permission_policy,
+}: NonNullable<BuiltinToolsets["configs"]>[number]): string =>
+	enabled === false
+		? `${name} off`
+		: permission_policy?.type === "always_ask"
+			? `${name} asks first`
+			: permission_policy?.type === "always_allow"
+				? `${name} runs without asking`
+				: `${name} on`
+
+const toolsetText = (toolset: BuiltinToolsets | undefined): string =>
+	toolset === undefined
+		? "On, with their defaults"
+		: [policyText(toolset.default_config), ...(toolset.configs ?? []).map(overrideText)].join(" · ")
+
 function toolSummary(h: Html.H<Message>, agent: Agent) {
 	const custom = agent.tools.filter((tool) => tool.type === "custom")
 	const apis = agent.tools.filter((tool) => tool.type === "openapi_toolset")
+	const builtins = agent.tools.find((tool) => tool.type === "agent_toolset")
+	const browser = agent.tools.find((tool) => tool.type === "browser_toolset")
 	return h.section.attrs(sx(toolStyles.toolSummary)).children(
 		h.h2.attrs(sx(ui.label)).children("Tools"),
-		agent.mcp_servers.length === 0 && custom.length === 0 && apis.length === 0
-			? h.p.attrs(sx(ui.controlHint)).children("No tools configured.")
-			: DescriptionList(h, [
-					...agent.mcp_servers.flatMap((server) =>
-						Description(h, `MCP server ${server.name}`, [
-							h.span.attrs(sx(ui.codeSmall)).children(server.url),
-							h.span.attrs(sx(toolStyles.description)).children(policySummary(agent, server.name)),
-						]),
-					),
-					...custom.flatMap((tool) =>
-						Description(h, `Custom tool ${tool.name}`, [tool.description]),
-					),
-					...apis.flatMap((api) =>
-						Description(h, `OpenAPI toolset ${api.name}`, [
-							h.span.attrs(sx(ui.codeSmall)).children(api.base_url),
-							h.details.attrs(sx(toolStyles.stack)).children(
-								h.summary
-									.attrs(sx(toolStyles.operationsToggle))
-									.children(
-										`${api.operations.length} operation${api.operations.length === 1 ? "" : "s"}`,
-									),
-								h.ul.attrs(sx(toolStyles.previewList)).children(
-									api.operations.map(({ name, method, path, effect }) => {
-										const permission = configuredToolPermission(api, name, method, effect)
-										return h.li
-											.key(name)
-											.attrs(sx(toolStyles.operation))
-											.children(
-												h.span.attrs(sx(ui.label)).children(name),
-												h.code.attrs(sx(ui.codeSmall)).children(`${method.toUpperCase()} ${path}`),
-												h.span
-													.attrs(sx(ui.hint))
-													.children(
-														permission === null
-															? "Disabled"
-															: permission === "allow"
-																? "Always run"
-																: "Ask first",
-													),
-											)
-									}),
-								),
+		DescriptionList(h, [
+			...Description(h, "Built-in tools", [toolsetText(builtins)]),
+			...(browser === undefined ? [] : Description(h, "Browser tools", [toolsetText(browser)])),
+			...agent.mcp_servers.flatMap((server) =>
+				Description(h, `MCP server ${server.name}`, [
+					h.span.attrs(sx(ui.codeSmall)).children(server.url),
+					h.span.attrs(sx(toolStyles.description)).children(policySummary(agent, server.name)),
+				]),
+			),
+			...custom.flatMap((tool) => Description(h, `Custom tool ${tool.name}`, [tool.description])),
+			...apis.flatMap((api) =>
+				Description(h, `OpenAPI toolset ${api.name}`, [
+					h.span.attrs(sx(ui.codeSmall)).children(api.base_url),
+					h.details.attrs(sx(toolStyles.stack)).children(
+						h.summary
+							.attrs(sx(toolStyles.operationsToggle))
+							.children(
+								`${api.operations.length} operation${api.operations.length === 1 ? "" : "s"}`,
 							),
-						]),
+						h.ul.attrs(sx(toolStyles.previewList)).children(
+							api.operations.map(({ name, method, path, effect }) => {
+								const permission = configuredToolPermission(api, name, method, effect)
+								return h.li
+									.key(name)
+									.attrs(sx(toolStyles.operation))
+									.children(
+										h.span.attrs(sx(ui.label)).children(name),
+										h.code.attrs(sx(ui.codeSmall)).children(`${method.toUpperCase()} ${path}`),
+										h.span
+											.attrs(sx(ui.hint))
+											.children(
+												permission === null
+													? "Disabled"
+													: permission === "allow"
+														? "Always run"
+														: "Ask first",
+											),
+									)
+							}),
+						),
 					),
 				]),
+			),
+		]),
 	)
 }
 
