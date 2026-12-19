@@ -137365,7 +137365,9 @@
 											"type": "string"
 										},
 										"mime_type": {
-											"type": "string"
+											"type": "string",
+											"description": "Deprecated: the same value as content_type, which is the field to read.",
+											"deprecated": true
 										},
 										"size": {
 											"type": "integer",
@@ -137375,8 +137377,15 @@
 										},
 										"size_bytes": {
 											"type": "integer",
-											"minimum": 0,
-											"maximum": 9007199254740991
+											"minimum": -9007199254740991,
+											"maximum": 9007199254740991,
+											"allOf": [
+												{
+													"minimum": 0,
+													"description": "Deprecated: the same value as size, which is the field to read.",
+													"deprecated": true
+												}
+											]
 										},
 										"sha256": {
 											"type": "string",

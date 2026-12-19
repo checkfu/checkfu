@@ -56,6 +56,10 @@ const unionText = (members: ReadonlyArray<string>): string => {
 	return unique.length === 0 ? "never" : unique.map(wrap).join(" | ")
 }
 
+// A union's members with every nested union opened, so a member two of them share is written once.
+const unionMembers = (ast: AST.Union): ReadonlyArray<AST.AST> =>
+	ast.types.flatMap((member) => (AST.isUnion(member) ? unionMembers(member) : [member]))
+
 const declarationKind = (ast: AST.Declaration): string => {
 	const annotations = ast.annotations ?? {}
 	const constructor = annotations["typeConstructor"]
@@ -155,7 +159,7 @@ const makePrinter = (): Printer => {
 			case "TemplateLiteral":
 				return `\`${ast.parts.map((part) => (AST.isLiteral(part) ? String(part.literal) : `\${${print(part, mode)}}`)).join("")}\``
 			case "Union":
-				return unionText(ast.types.map((member) => print(member, mode)))
+				return unionText(unionMembers(ast).map((member) => print(member, mode)))
 			case "Arrays": {
 				// A result reads a tuple as an array of its members, as the schema-derived types do.
 				if (mode === "result") {

@@ -4482,10 +4482,9 @@ export type JsonValue =
 	| null
 	| ReadonlyArray<JsonValue>
 	| { readonly [key: string]: JsonValue }
-export type JsonAgentEffort = "low" | "medium" | "high" | "xhigh" | "max"
 export type JsonAgentModelWithCredential = {
 	readonly id: string
-	readonly effort?: JsonAgentEffort | null
+	readonly effort?: "low" | "medium" | "high" | "xhigh" | "max" | null
 	readonly provider_credential_id?: string | null
 }
 export type JsonMcpServer = {
@@ -4670,7 +4669,6 @@ export type JsonAgentSubagents = {
 	readonly agents?: ReadonlyArray<{ readonly agent_id: string; readonly version?: number }>
 }
 export type JsonResourceMetadata = { readonly [key: string]: string }
-export type JsonAgentEffortInput = "low" | "medium" | "high" | "xhigh" | "max"
 export type JsonConnectorPermissionPolicyInput = "always_allow" | "always_ask" | "allow_read_only"
 export type JsonOpenApiMethodInput =
 	| "get"
@@ -4962,7 +4960,7 @@ export type JsonCreateAgentBodyInput = {
 		| string
 		| {
 				readonly id: string
-				readonly effort?: JsonAgentEffortInput | null | undefined
+				readonly effort?: "low" | "medium" | "high" | "xhigh" | "max" | null | undefined
 				readonly provider_credential_id?: string | null | undefined
 		  }
 	readonly system?: string | null | undefined
@@ -4991,7 +4989,7 @@ export type JsonUpdateAgentBodyInput = {
 		| string
 		| {
 				readonly id: string
-				readonly effort?: JsonAgentEffortInput | null | undefined
+				readonly effort?: "low" | "medium" | "high" | "xhigh" | "max" | null | undefined
 				readonly provider_credential_id?: string | null | undefined
 		  }
 		| undefined
@@ -5186,15 +5184,14 @@ export type JsonAutomationCronSchedule = {
 	readonly timezone: string
 }
 export type JsonAutomationOnceSchedule = { readonly type: "once"; readonly at: string }
-export type JsonAutomationSchedule = JsonAutomationCronSchedule | JsonAutomationOnceSchedule
-export type JsonRepositoryCheckout =
-	| { readonly type: "branch"; readonly name: string }
-	| { readonly type: "commit"; readonly sha: string }
 export type JsonAutomationRepositoryParams = {
 	readonly type: "github_repository"
 	readonly url: string
 	readonly access?: "read_write" | "read_only"
-	readonly checkout?: JsonRepositoryCheckout | null
+	readonly checkout?:
+		| { readonly type: "branch"; readonly name: string }
+		| { readonly type: "commit"; readonly sha: string }
+		| null
 	readonly mount_path?: string
 }
 export type JsonMemoryStoreParams = {
@@ -5694,25 +5691,22 @@ export type JsonAutomationNode =
 	  }
 export type JsonAutomationPlatformTrigger = {
 	readonly event:
-		| (
-				| "session.status_idled"
-				| "session.status_terminated"
-				| "automation_run.succeeded"
-				| "automation_run.failed"
-				| "automation_run.skipped"
-				| "automation_run.cancelled"
-				| "artifact.created"
-				| "artifact.version_added"
-				| "artifact.published"
-				| "artifact.unpublished"
-				| "artifact.deleted"
-				| "memory_store.created"
-				| "memory_store.archived"
-				| "memory_store.deleted"
-				| "file.created"
-				| "file.deleted"
-		  )
 		| "session.status_idled"
+		| "session.status_terminated"
+		| "automation_run.succeeded"
+		| "automation_run.failed"
+		| "automation_run.skipped"
+		| "automation_run.cancelled"
+		| "artifact.created"
+		| "artifact.version_added"
+		| "artifact.published"
+		| "artifact.unpublished"
+		| "artifact.deleted"
+		| "memory_store.created"
+		| "memory_store.archived"
+		| "memory_store.deleted"
+		| "file.created"
+		| "file.deleted"
 	readonly dedupe?: string
 }
 export type JsonAutomationCatalogPolling = {
@@ -5756,17 +5750,15 @@ export type JsonAutomationCronScheduleInput = {
 	readonly timezone: string
 }
 export type JsonAutomationOnceScheduleInput = { readonly type: "once"; readonly at: string }
-export type JsonAutomationScheduleInput =
-	| JsonAutomationCronScheduleInput
-	| JsonAutomationOnceScheduleInput
-export type JsonRepositoryCheckoutInput =
-	| { readonly type: "branch"; readonly name: string }
-	| { readonly type: "commit"; readonly sha: string }
 export type JsonAutomationRepositoryParamsInput = {
 	readonly type: "github_repository"
 	readonly url: string
 	readonly access?: "read_write" | "read_only" | undefined
-	readonly checkout?: JsonRepositoryCheckoutInput | null | undefined
+	readonly checkout?:
+		| { readonly type: "branch"; readonly name: string }
+		| { readonly type: "commit"; readonly sha: string }
+		| null
+		| undefined
 	readonly mount_path?: string | undefined
 }
 export type JsonMemoryStoreParamsInput = {
@@ -6342,25 +6334,22 @@ export type JsonAutomationNodeInput =
 	  }
 export type JsonAutomationPlatformTriggerInput = {
 	readonly event:
-		| (
-				| "session.status_idled"
-				| "session.status_terminated"
-				| "automation_run.succeeded"
-				| "automation_run.failed"
-				| "automation_run.skipped"
-				| "automation_run.cancelled"
-				| "artifact.created"
-				| "artifact.version_added"
-				| "artifact.published"
-				| "artifact.unpublished"
-				| "artifact.deleted"
-				| "memory_store.created"
-				| "memory_store.archived"
-				| "memory_store.deleted"
-				| "file.created"
-				| "file.deleted"
-		  )
 		| "session.status_idled"
+		| "session.status_terminated"
+		| "automation_run.succeeded"
+		| "automation_run.failed"
+		| "automation_run.skipped"
+		| "automation_run.cancelled"
+		| "artifact.created"
+		| "artifact.version_added"
+		| "artifact.published"
+		| "artifact.unpublished"
+		| "artifact.deleted"
+		| "memory_store.created"
+		| "memory_store.archived"
+		| "memory_store.deleted"
+		| "file.created"
+		| "file.deleted"
 	readonly dedupe?: string | undefined
 }
 export type JsonAutomationCatalogPollingInput = {
@@ -6372,16 +6361,6 @@ export type JsonAutomationCatalogPollingInput = {
 	readonly inputs?: { readonly [key: string]: string } | undefined
 	readonly credential: { readonly vault_id: string; readonly credential_id: string }
 }
-export type JsonAutomationPollingInput =
-	| JsonAutomationCatalogPollingInput
-	| {
-			readonly url: string
-			readonly every_seconds: number
-			readonly cursor_parameter?: string | undefined
-			readonly credential?:
-				| { readonly vault_id: string; readonly credential_id: string }
-				| undefined
-	  }
 export type JsonCreateAutomationBodyInput = {
 	readonly name: string
 	readonly description?: string | null | undefined
@@ -6396,7 +6375,11 @@ export type JsonCreateAutomationBodyInput = {
 				readonly content: ReadonlyArray<{ readonly type: "text"; readonly text: string }>
 		  }>
 		| undefined
-	readonly schedule?: JsonAutomationScheduleInput | null | undefined
+	readonly schedule?:
+		| JsonAutomationCronScheduleInput
+		| JsonAutomationOnceScheduleInput
+		| null
+		| undefined
 	readonly resources?: ReadonlyArray<JsonAutomationSessionResourceInputInput> | undefined
 	readonly vault_ids?: ReadonlyArray<string> | undefined
 	readonly mcp_server_credentials?:
@@ -6412,7 +6395,18 @@ export type JsonCreateAutomationBodyInput = {
 	readonly nodes?: { readonly [key: string]: JsonAutomationNodeInput } | undefined
 	readonly connections?: { readonly [key: string]: string } | undefined
 	readonly platform_triggers?: ReadonlyArray<JsonAutomationPlatformTriggerInput> | undefined
-	readonly polling?: JsonAutomationPollingInput | null | undefined
+	readonly polling?:
+		| JsonAutomationCatalogPollingInput
+		| {
+				readonly url: string
+				readonly every_seconds: number
+				readonly cursor_parameter?: string | undefined
+				readonly credential?:
+					| { readonly vault_id: string; readonly credential_id: string }
+					| undefined
+		  }
+		| null
+		| undefined
 }
 export type JsonFileMountParams = {
 	readonly type: "file"
@@ -6425,14 +6419,6 @@ export type JsonAutomationSessionResourceInput2 =
 	| JsonArtifactMountParams
 	| JsonSkillMountParams
 	| JsonFileMountParams
-export type JsonAutomationPolling =
-	| JsonAutomationCatalogPolling
-	| {
-			readonly url: string
-			readonly every_seconds: number
-			readonly cursor_parameter?: string
-			readonly credential?: { readonly vault_id: string; readonly credential_id: string }
-	  }
 export type JsonAutomationDraftDocument = {
 	readonly name: string
 	readonly description?: string | null
@@ -6444,7 +6430,7 @@ export type JsonAutomationDraftDocument = {
 		readonly type: "user.message"
 		readonly content: ReadonlyArray<{ readonly type: "text"; readonly text: string }>
 	}>
-	readonly schedule?: JsonAutomationSchedule | null
+	readonly schedule?: JsonAutomationCronSchedule | JsonAutomationOnceSchedule | null
 	readonly resources?: ReadonlyArray<JsonAutomationSessionResourceInput2>
 	readonly vault_ids?: ReadonlyArray<string>
 	readonly mcp_server_credentials?: ReadonlyArray<{
@@ -6461,7 +6447,15 @@ export type JsonAutomationDraftDocument = {
 	readonly nodes?: { readonly [key: string]: JsonAutomationNode }
 	readonly connections?: { readonly [key: string]: string }
 	readonly platform_triggers?: ReadonlyArray<JsonAutomationPlatformTrigger>
-	readonly polling?: JsonAutomationPolling | null
+	readonly polling?:
+		| JsonAutomationCatalogPolling
+		| {
+				readonly url: string
+				readonly every_seconds: number
+				readonly cursor_parameter?: string
+				readonly credential?: { readonly vault_id: string; readonly credential_id: string }
+		  }
+		| null
 }
 export type JsonRestoreAutomationDraftBodyInput = {
 	readonly revision: number
@@ -6482,7 +6476,11 @@ export type JsonAutomationDraftDocumentInput = {
 				readonly content: ReadonlyArray<{ readonly type: "text"; readonly text: string }>
 		  }>
 		| undefined
-	readonly schedule?: JsonAutomationScheduleInput | null | undefined
+	readonly schedule?:
+		| JsonAutomationCronScheduleInput
+		| JsonAutomationOnceScheduleInput
+		| null
+		| undefined
 	readonly resources?: ReadonlyArray<JsonAutomationSessionResourceInputInput> | undefined
 	readonly vault_ids?: ReadonlyArray<string> | undefined
 	readonly mcp_server_credentials?:
@@ -6497,7 +6495,18 @@ export type JsonAutomationDraftDocumentInput = {
 	readonly nodes?: { readonly [key: string]: JsonAutomationNodeInput } | undefined
 	readonly connections?: { readonly [key: string]: string } | undefined
 	readonly platform_triggers?: ReadonlyArray<JsonAutomationPlatformTriggerInput> | undefined
-	readonly polling?: JsonAutomationPollingInput | null | undefined
+	readonly polling?:
+		| JsonAutomationCatalogPollingInput
+		| {
+				readonly url: string
+				readonly every_seconds: number
+				readonly cursor_parameter?: string | undefined
+				readonly credential?:
+					| { readonly vault_id: string; readonly credential_id: string }
+					| undefined
+		  }
+		| null
+		| undefined
 }
 export type JsonSaveAutomationDraftBodyInput = {
 	readonly revision: number
@@ -6515,7 +6524,7 @@ export type JsonAutomationTestResult = {
 		readonly arguments: { readonly [key: string]: JsonValue } | null
 	}
 	readonly http_request?: {
-		readonly method: JsonAutomationHttpMethod | "OPTIONS"
+		readonly method: "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS"
 		readonly url: string
 		readonly header_names: ReadonlyArray<string>
 		readonly body: string | null
@@ -6535,10 +6544,8 @@ export type JsonUpdateAutomationBodyInput = {
 	readonly name?: string | undefined
 	readonly description?: string | null | undefined
 	readonly agent?:
-		| (
-				| string
-				| { readonly type: "agent"; readonly id: string; readonly version?: number | undefined }
-		  )
+		| string
+		| { readonly type: "agent"; readonly id: string; readonly version?: number | undefined }
 		| null
 		| undefined
 	readonly environment_id?: string | null | undefined
@@ -6573,7 +6580,18 @@ export type JsonUpdateAutomationBodyInput = {
 	readonly nodes?: { readonly [key: string]: JsonAutomationNodeInput } | undefined
 	readonly connections?: { readonly [key: string]: string } | undefined
 	readonly platform_triggers?: ReadonlyArray<JsonAutomationPlatformTriggerInput> | undefined
-	readonly polling?: JsonAutomationPollingInput | null | undefined
+	readonly polling?:
+		| JsonAutomationCatalogPollingInput
+		| {
+				readonly url: string
+				readonly every_seconds: number
+				readonly cursor_parameter?: string | undefined
+				readonly credential?:
+					| { readonly vault_id: string; readonly credential_id: string }
+					| undefined
+		  }
+		| null
+		| undefined
 }
 export type JsonBudgetScopeKind = "workspace" | "agent" | "session"
 export type JsonBudgetMetric = "total_spend_micro_usd" | "total_tokens"
@@ -6924,10 +6942,6 @@ export type JsonListOAuthClientsResponse = {
 	readonly data: ReadonlyArray<JsonOAuthClient>
 	readonly next_page: string | null
 }
-export type JsonProviderWireFormat =
-	| "openai-completions"
-	| "openai-responses"
-	| "anthropic-messages"
 export type JsonProviderCredentialDeleted = {
 	readonly id: string
 	readonly type: "provider_credential_deleted"
@@ -6939,7 +6953,7 @@ export type JsonProviderCredential = {
 	readonly display_name: string
 	readonly source: "curated" | "indexed" | "custom"
 	readonly base_url: string | null
-	readonly format: JsonProviderWireFormat | null
+	readonly format: "openai-completions" | "openai-responses" | "anthropic-messages" | null
 	readonly metadata: JsonResourceMetadata
 	readonly created_at: string
 	readonly updated_at: string
@@ -6981,7 +6995,11 @@ export type JsonGitHubRepositoryParamsInput = {
 	readonly url: string
 	readonly authorization_token?: string | undefined
 	readonly access?: "read_write" | "read_only" | undefined
-	readonly checkout?: JsonRepositoryCheckoutInput | null | undefined
+	readonly checkout?:
+		| { readonly type: "branch"; readonly name: string }
+		| { readonly type: "commit"; readonly sha: string }
+		| null
+		| undefined
 	readonly mount_path?: string | undefined
 }
 export type JsonCreateSessionResourceInput =
@@ -7246,52 +7264,48 @@ export type JsonCredentialDeleted = {
 	readonly type: "vault_credential_deleted"
 }
 export type JsonWebhookEventSubscriptionInput =
-	| (
-			| "*"
-			| "agent.created"
-			| "agent.updated"
-			| "agent.archived"
-			| "environment.created"
-			| "environment.updated"
-			| "environment.archived"
-			| "environment.deleted"
-			| "session.status_run_started"
-			| "session.status_idled"
-			| "session.status_terminated"
-			| "session.outputs_recorded"
-			| "automation.created"
-			| "automation.updated"
-			| "automation.paused"
-			| "automation.unpaused"
-			| "automation.archived"
-			| "automation_run.started"
-			| "automation_run.succeeded"
-			| "automation_run.failed"
-			| "automation_run.skipped"
-			| "automation_run.waiting"
-			| "automation_run.cancelled"
-			| "artifact.created"
-			| "artifact.version_added"
-			| "artifact.deleted"
-			| "vault.created"
-			| "vault.archived"
-			| "vault.deleted"
-			| "vault_credential.created"
-			| "vault_credential.archived"
-			| "vault_credential.deleted"
-			| "vault_credential.reconnect_required"
-			| "memory_store.created"
-			| "memory_store.archived"
-			| "memory_store.deleted"
-			| "file.created"
-			| "file.deleted"
-			| "inbound_channel.delivery_failed"
-			| "budget.threshold_reached"
-			| "budget.exceeded"
-			| "webhook.test"
-	  )
-	| "session.status_idled"
+	| "*"
+	| "agent.created"
+	| "agent.updated"
+	| "agent.archived"
+	| "environment.created"
+	| "environment.updated"
+	| "environment.archived"
+	| "environment.deleted"
 	| "session.status_run_started"
+	| "session.status_idled"
+	| "session.status_terminated"
+	| "session.outputs_recorded"
+	| "automation.created"
+	| "automation.updated"
+	| "automation.paused"
+	| "automation.unpaused"
+	| "automation.archived"
+	| "automation_run.started"
+	| "automation_run.succeeded"
+	| "automation_run.failed"
+	| "automation_run.skipped"
+	| "automation_run.waiting"
+	| "automation_run.cancelled"
+	| "artifact.created"
+	| "artifact.version_added"
+	| "artifact.deleted"
+	| "vault.created"
+	| "vault.archived"
+	| "vault.deleted"
+	| "vault_credential.created"
+	| "vault_credential.archived"
+	| "vault_credential.deleted"
+	| "vault_credential.reconnect_required"
+	| "memory_store.created"
+	| "memory_store.archived"
+	| "memory_store.deleted"
+	| "file.created"
+	| "file.deleted"
+	| "inbound_channel.delivery_failed"
+	| "budget.threshold_reached"
+	| "budget.exceeded"
+	| "webhook.test"
 export type JsonCreateWebhookBodyInput = {
 	readonly url: string
 	readonly description?: string | undefined
@@ -7305,14 +7319,6 @@ export type JsonWebhookEndpointStatus =
 	| "deleted"
 export type JsonWebhookDeletedResource = { readonly id: string; readonly type: "webhook_deleted" }
 export type JsonWebhookDeliveryStatus = "pending" | "succeeded" | "failed" | "skipped"
-export type JsonWebhookDeliveryOutcome =
-	| "http_2xx"
-	| "http_redirect"
-	| "http_4xx"
-	| "http_5xx"
-	| "timeout"
-	| "network_error"
-	| "invalid_destination"
 export type JsonUpdateWebhookBodyInput = {
 	readonly url?: string | undefined
 	readonly description?: string | undefined
@@ -7592,7 +7598,39 @@ export type JsonSessionEventPreview =
 				readonly content: { readonly type: "text"; readonly text: string }
 			}
 	  }
-export type JsonSessionStreamEvent = JsonSessionEvent | JsonSessionEventPreview
+export type JsonSessionStreamEvent =
+	| JsonSystemMessageSessionEvent
+	| JsonUserMessageSessionEvent
+	| JsonUserInterruptSessionEvent
+	| JsonUserToolConfirmationSessionEvent
+	| JsonUserCustomToolResultSessionEvent
+	| JsonSessionStatusRunningEvent
+	| JsonSpanModelRequestStartEvent
+	| JsonAgentToolUseSessionEvent
+	| JsonAgentToolResultSessionEvent
+	| JsonAgentMcpToolUseSessionEvent
+	| JsonAgentMcpToolResultSessionEvent
+	| JsonAgentCustomToolUseSessionEvent
+	| JsonAgentThinkingSessionEvent
+	| JsonAgentMessageSessionEvent
+	| JsonSpanModelRequestEndEvent
+	| JsonSessionStatusIdleEvent
+	| JsonSessionErrorSessionEvent
+	| JsonSessionStatusTerminatedEvent
+	| JsonSessionArchivedEvent
+	| {
+			readonly type: "event_start"
+			readonly event: { readonly id: string; readonly type: "agent.message" | "agent.thinking" }
+	  }
+	| {
+			readonly type: "event_delta"
+			readonly event_id: string
+			readonly delta: {
+				readonly type: "content_delta"
+				readonly index: number
+				readonly content: { readonly type: "text"; readonly text: string }
+			}
+	  }
 export type JsonListSessionEventsResponse = {
 	readonly data: ReadonlyArray<JsonSessionEvent>
 	readonly next_page: string | null
@@ -8298,15 +8336,13 @@ export interface PromiseOperationTypes {
 				readonly first_turn?: {
 					readonly status: JsonAutomationRunFirstTurnStatus
 					readonly stop_reason:
-						| (
-								| "end_turn"
-								| "interrupted"
-								| "retries_exhausted"
-								| "budget_reached"
-								| "budget_unavailable"
-								| "refusal"
-								| "requires_action"
-						  )
+						| "end_turn"
+						| "interrupted"
+						| "retries_exhausted"
+						| "budget_reached"
+						| "budget_unavailable"
+						| "refusal"
+						| "requires_action"
 						| null
 					readonly event_seq: number
 					readonly updated_at: string
@@ -8438,15 +8474,13 @@ export interface PromiseOperationTypes {
 			readonly first_turn?: {
 				readonly status: JsonAutomationRunFirstTurnStatus
 				readonly stop_reason:
-					| (
-							| "end_turn"
-							| "interrupted"
-							| "retries_exhausted"
-							| "budget_reached"
-							| "budget_unavailable"
-							| "refusal"
-							| "requires_action"
-					  )
+					| "end_turn"
+					| "interrupted"
+					| "retries_exhausted"
+					| "budget_reached"
+					| "budget_unavailable"
+					| "refusal"
+					| "requires_action"
 					| null
 				readonly event_seq: number
 				readonly updated_at: string
@@ -8477,7 +8511,7 @@ export interface PromiseOperationTypes {
 			readonly name: string
 			readonly description: string | null
 			readonly environment_id: string | null
-			readonly schedule: JsonAutomationSchedule | null
+			readonly schedule: JsonAutomationCronSchedule | JsonAutomationOnceSchedule | null
 			readonly status: "active" | "paused" | "archived"
 			readonly pause_reason: string | null
 			readonly revision: number
@@ -8517,7 +8551,7 @@ export interface PromiseOperationTypes {
 				  }
 			readonly triggers?: {
 				readonly manual: true
-				readonly schedule: JsonAutomationSchedule | null
+				readonly schedule: JsonAutomationCronSchedule | JsonAutomationOnceSchedule | null
 				readonly platform: ReadonlyArray<JsonAutomationPlatformTrigger>
 				readonly polling: boolean
 				readonly incoming: ReadonlyArray<JsonAutomationIncomingTrigger>
@@ -8557,7 +8591,7 @@ export interface PromiseOperationTypes {
 			readonly name: string
 			readonly description: string | null
 			readonly environment_id: string | null
-			readonly schedule: JsonAutomationSchedule | null
+			readonly schedule: JsonAutomationCronSchedule | JsonAutomationOnceSchedule | null
 			readonly status: "active" | "paused" | "archived"
 			readonly pause_reason: string | null
 			readonly revision: number
@@ -8597,7 +8631,7 @@ export interface PromiseOperationTypes {
 				  }
 			readonly triggers?: {
 				readonly manual: true
-				readonly schedule: JsonAutomationSchedule | null
+				readonly schedule: JsonAutomationCronSchedule | JsonAutomationOnceSchedule | null
 				readonly platform: ReadonlyArray<JsonAutomationPlatformTrigger>
 				readonly polling: boolean
 				readonly incoming: ReadonlyArray<JsonAutomationIncomingTrigger>
@@ -8651,7 +8685,7 @@ export interface PromiseOperationTypes {
 				readonly name: string
 				readonly description: string | null
 				readonly environment_id: string | null
-				readonly schedule: JsonAutomationSchedule | null
+				readonly schedule: JsonAutomationCronSchedule | JsonAutomationOnceSchedule | null
 				readonly status: "active" | "paused" | "archived"
 				readonly pause_reason: string | null
 				readonly revision: number
@@ -8691,7 +8725,7 @@ export interface PromiseOperationTypes {
 					  }
 				readonly triggers?: {
 					readonly manual: true
-					readonly schedule: JsonAutomationSchedule | null
+					readonly schedule: JsonAutomationCronSchedule | JsonAutomationOnceSchedule | null
 					readonly platform: ReadonlyArray<JsonAutomationPlatformTrigger>
 					readonly polling: boolean
 					readonly incoming: ReadonlyArray<JsonAutomationIncomingTrigger>
@@ -8721,7 +8755,7 @@ export interface PromiseOperationTypes {
 			readonly name: string
 			readonly description: string | null
 			readonly environment_id: string | null
-			readonly schedule: JsonAutomationSchedule | null
+			readonly schedule: JsonAutomationCronSchedule | JsonAutomationOnceSchedule | null
 			readonly status: "active" | "paused" | "archived"
 			readonly pause_reason: string | null
 			readonly revision: number
@@ -8761,7 +8795,7 @@ export interface PromiseOperationTypes {
 				  }
 			readonly triggers?: {
 				readonly manual: true
-				readonly schedule: JsonAutomationSchedule | null
+				readonly schedule: JsonAutomationCronSchedule | JsonAutomationOnceSchedule | null
 				readonly platform: ReadonlyArray<JsonAutomationPlatformTrigger>
 				readonly polling: boolean
 				readonly incoming: ReadonlyArray<JsonAutomationIncomingTrigger>
@@ -8823,7 +8857,7 @@ export interface PromiseOperationTypes {
 			readonly name: string
 			readonly description: string | null
 			readonly environment_id: string | null
-			readonly schedule: JsonAutomationSchedule | null
+			readonly schedule: JsonAutomationCronSchedule | JsonAutomationOnceSchedule | null
 			readonly status: "active" | "paused" | "archived"
 			readonly pause_reason: string | null
 			readonly revision: number
@@ -8863,7 +8897,7 @@ export interface PromiseOperationTypes {
 				  }
 			readonly triggers?: {
 				readonly manual: true
-				readonly schedule: JsonAutomationSchedule | null
+				readonly schedule: JsonAutomationCronSchedule | JsonAutomationOnceSchedule | null
 				readonly platform: ReadonlyArray<JsonAutomationPlatformTrigger>
 				readonly polling: boolean
 				readonly incoming: ReadonlyArray<JsonAutomationIncomingTrigger>
@@ -8929,7 +8963,7 @@ export interface PromiseOperationTypes {
 			readonly name: string
 			readonly description: string | null
 			readonly environment_id: string | null
-			readonly schedule: JsonAutomationSchedule | null
+			readonly schedule: JsonAutomationCronSchedule | JsonAutomationOnceSchedule | null
 			readonly created_at: string
 			readonly agent: { readonly id: string; readonly version: number } | null
 			readonly initial_events: ReadonlyArray<{
@@ -9050,7 +9084,7 @@ export interface PromiseOperationTypes {
 			readonly name: string
 			readonly description: string | null
 			readonly environment_id: string | null
-			readonly schedule: JsonAutomationSchedule | null
+			readonly schedule: JsonAutomationCronSchedule | JsonAutomationOnceSchedule | null
 			readonly status: "active" | "paused" | "archived"
 			readonly pause_reason: string | null
 			readonly revision: number
@@ -9090,7 +9124,7 @@ export interface PromiseOperationTypes {
 				  }
 			readonly triggers?: {
 				readonly manual: true
-				readonly schedule: JsonAutomationSchedule | null
+				readonly schedule: JsonAutomationCronSchedule | JsonAutomationOnceSchedule | null
 				readonly platform: ReadonlyArray<JsonAutomationPlatformTrigger>
 				readonly polling: boolean
 				readonly incoming: ReadonlyArray<JsonAutomationIncomingTrigger>
@@ -9118,7 +9152,7 @@ export interface PromiseOperationTypes {
 			readonly name: string
 			readonly description: string | null
 			readonly environment_id: string | null
-			readonly schedule: JsonAutomationSchedule | null
+			readonly schedule: JsonAutomationCronSchedule | JsonAutomationOnceSchedule | null
 			readonly status: "active" | "paused" | "archived"
 			readonly pause_reason: string | null
 			readonly revision: number
@@ -9158,7 +9192,7 @@ export interface PromiseOperationTypes {
 				  }
 			readonly triggers?: {
 				readonly manual: true
-				readonly schedule: JsonAutomationSchedule | null
+				readonly schedule: JsonAutomationCronSchedule | JsonAutomationOnceSchedule | null
 				readonly platform: ReadonlyArray<JsonAutomationPlatformTrigger>
 				readonly polling: boolean
 				readonly incoming: ReadonlyArray<JsonAutomationIncomingTrigger>
@@ -9304,15 +9338,13 @@ export interface PromiseOperationTypes {
 				readonly first_turn?: {
 					readonly status: JsonAutomationRunFirstTurnStatus
 					readonly stop_reason:
-						| (
-								| "end_turn"
-								| "interrupted"
-								| "retries_exhausted"
-								| "budget_reached"
-								| "budget_unavailable"
-								| "refusal"
-								| "requires_action"
-						  )
+						| "end_turn"
+						| "interrupted"
+						| "retries_exhausted"
+						| "budget_reached"
+						| "budget_unavailable"
+						| "refusal"
+						| "requires_action"
 						| null
 					readonly event_seq: number
 					readonly updated_at: string
@@ -9410,15 +9442,13 @@ export interface PromiseOperationTypes {
 			readonly first_turn?: {
 				readonly status: JsonAutomationRunFirstTurnStatus
 				readonly stop_reason:
-					| (
-							| "end_turn"
-							| "interrupted"
-							| "retries_exhausted"
-							| "budget_reached"
-							| "budget_unavailable"
-							| "refusal"
-							| "requires_action"
-					  )
+					| "end_turn"
+					| "interrupted"
+					| "retries_exhausted"
+					| "budget_reached"
+					| "budget_unavailable"
+					| "refusal"
+					| "requires_action"
 					| null
 				readonly event_seq: number
 				readonly updated_at: string
@@ -10470,7 +10500,7 @@ export interface PromiseOperationTypes {
 			readonly session_id: string
 			readonly turn: number
 			readonly status: JsonSessionRunStatus
-			readonly stop_reason: (JsonStopReason | JsonRequiresActionStopReason) | null
+			readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
 			readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
@@ -10902,7 +10932,7 @@ export interface PromiseOperationTypes {
 			readonly display_name: string
 			readonly source: "curated" | "indexed" | "custom"
 			readonly base_url: string | null
-			readonly format: JsonProviderWireFormat | null
+			readonly format: "openai-completions" | "openai-responses" | "anthropic-messages" | null
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -10994,7 +11024,10 @@ export interface PromiseOperationTypes {
 						readonly type: "github_repository"
 						readonly url: string
 						readonly mount_path: string
-						readonly checkout: JsonRepositoryCheckout | null
+						readonly checkout:
+							| { readonly type: "branch"; readonly name: string }
+							| { readonly type: "commit"; readonly sha: string }
+							| null
 						readonly access: JsonRepositoryAccess
 						readonly created_at: string
 						readonly updated_at: string
@@ -11105,7 +11138,10 @@ export interface PromiseOperationTypes {
 						readonly type: "github_repository"
 						readonly url: string
 						readonly mount_path: string
-						readonly checkout: JsonRepositoryCheckout | null
+						readonly checkout:
+							| { readonly type: "branch"; readonly name: string }
+							| { readonly type: "commit"; readonly sha: string }
+							| null
 						readonly access: JsonRepositoryAccess
 						readonly created_at: string
 						readonly updated_at: string
@@ -11234,7 +11270,10 @@ export interface PromiseOperationTypes {
 						readonly type: "github_repository"
 						readonly url: string
 						readonly mount_path: string
-						readonly checkout: JsonRepositoryCheckout | null
+						readonly checkout:
+							| { readonly type: "branch"; readonly name: string }
+							| { readonly type: "commit"; readonly sha: string }
+							| null
 						readonly access: JsonRepositoryAccess
 						readonly created_at: string
 						readonly updated_at: string
@@ -11365,7 +11404,10 @@ export interface PromiseOperationTypes {
 							readonly type: "github_repository"
 							readonly url: string
 							readonly mount_path: string
-							readonly checkout: JsonRepositoryCheckout | null
+							readonly checkout:
+								| { readonly type: "branch"; readonly name: string }
+								| { readonly type: "commit"; readonly sha: string }
+								| null
 							readonly access: JsonRepositoryAccess
 							readonly created_at: string
 							readonly updated_at: string
@@ -11479,7 +11521,10 @@ export interface PromiseOperationTypes {
 						readonly type: "github_repository"
 						readonly url: string
 						readonly mount_path: string
-						readonly checkout: JsonRepositoryCheckout | null
+						readonly checkout:
+							| { readonly type: "branch"; readonly name: string }
+							| { readonly type: "commit"; readonly sha: string }
+							| null
 						readonly access: JsonRepositoryAccess
 						readonly created_at: string
 						readonly updated_at: string
@@ -11590,7 +11635,10 @@ export interface PromiseOperationTypes {
 						readonly type: "github_repository"
 						readonly url: string
 						readonly mount_path: string
-						readonly checkout: JsonRepositoryCheckout | null
+						readonly checkout:
+							| { readonly type: "branch"; readonly name: string }
+							| { readonly type: "commit"; readonly sha: string }
+							| null
 						readonly access: JsonRepositoryAccess
 						readonly created_at: string
 						readonly updated_at: string
@@ -11701,7 +11749,10 @@ export interface PromiseOperationTypes {
 						readonly type: "github_repository"
 						readonly url: string
 						readonly mount_path: string
-						readonly checkout: JsonRepositoryCheckout | null
+						readonly checkout:
+							| { readonly type: "branch"; readonly name: string }
+							| { readonly type: "commit"; readonly sha: string }
+							| null
 						readonly access: JsonRepositoryAccess
 						readonly created_at: string
 						readonly updated_at: string
@@ -12162,7 +12213,10 @@ export interface PromiseOperationTypes {
 					readonly type: "github_repository"
 					readonly url: string
 					readonly mount_path: string
-					readonly checkout: JsonRepositoryCheckout | null
+					readonly checkout:
+						| { readonly type: "branch"; readonly name: string }
+						| { readonly type: "commit"; readonly sha: string }
+						| null
 					readonly access: JsonRepositoryAccess
 					readonly created_at: string
 					readonly updated_at: string
@@ -12230,7 +12284,10 @@ export interface PromiseOperationTypes {
 						readonly type: "github_repository"
 						readonly url: string
 						readonly mount_path: string
-						readonly checkout: JsonRepositoryCheckout | null
+						readonly checkout:
+							| { readonly type: "branch"; readonly name: string }
+							| { readonly type: "commit"; readonly sha: string }
+							| null
 						readonly access: JsonRepositoryAccess
 						readonly created_at: string
 						readonly updated_at: string
@@ -12294,7 +12351,10 @@ export interface PromiseOperationTypes {
 					readonly type: "github_repository"
 					readonly url: string
 					readonly mount_path: string
-					readonly checkout: JsonRepositoryCheckout | null
+					readonly checkout:
+						| { readonly type: "branch"; readonly name: string }
+						| { readonly type: "commit"; readonly sha: string }
+						| null
 					readonly access: JsonRepositoryAccess
 					readonly created_at: string
 					readonly updated_at: string
@@ -12355,7 +12415,10 @@ export interface PromiseOperationTypes {
 					readonly type: "github_repository"
 					readonly url: string
 					readonly mount_path: string
-					readonly checkout: JsonRepositoryCheckout | null
+					readonly checkout:
+						| { readonly type: "branch"; readonly name: string }
+						| { readonly type: "commit"; readonly sha: string }
+						| null
 					readonly access: JsonRepositoryAccess
 					readonly created_at: string
 					readonly updated_at: string
@@ -12416,7 +12479,7 @@ export interface PromiseOperationTypes {
 			readonly session_id: string
 			readonly turn: number
 			readonly status: JsonSessionRunStatus
-			readonly stop_reason: (JsonStopReason | JsonRequiresActionStopReason) | null
+			readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
 			readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
@@ -12455,7 +12518,7 @@ export interface PromiseOperationTypes {
 				readonly session_id: string
 				readonly turn: number
 				readonly status: JsonSessionRunStatus
-				readonly stop_reason: (JsonStopReason | JsonRequiresActionStopReason) | null
+				readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
 				readonly text: string | null
 				readonly usage: JsonModelUsage | null
 				readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
@@ -12485,7 +12548,7 @@ export interface PromiseOperationTypes {
 			readonly session_id: string
 			readonly turn: number
 			readonly status: JsonSessionRunStatus
-			readonly stop_reason: (JsonStopReason | JsonRequiresActionStopReason) | null
+			readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
 			readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
@@ -13761,7 +13824,15 @@ export interface PromiseOperationTypes {
 			readonly next_attempt_at: string | null
 			readonly last_attempt_at: string | null
 			readonly last_http_status: number | null
-			readonly last_outcome: JsonWebhookDeliveryOutcome | null
+			readonly last_outcome:
+				| "http_2xx"
+				| "http_redirect"
+				| "http_4xx"
+				| "http_5xx"
+				| "timeout"
+				| "network_error"
+				| "invalid_destination"
+				| null
 			readonly last_error: string | null
 			readonly created_at: string
 			readonly updated_at: string
@@ -13805,7 +13876,15 @@ export interface PromiseOperationTypes {
 				readonly next_attempt_at: string | null
 				readonly last_attempt_at: string | null
 				readonly last_http_status: number | null
-				readonly last_outcome: JsonWebhookDeliveryOutcome | null
+				readonly last_outcome:
+					| "http_2xx"
+					| "http_redirect"
+					| "http_4xx"
+					| "http_5xx"
+					| "timeout"
+					| "network_error"
+					| "invalid_destination"
+					| null
 				readonly last_error: string | null
 				readonly created_at: string
 				readonly updated_at: string
@@ -13830,7 +13909,15 @@ export interface PromiseOperationTypes {
 			readonly next_attempt_at: string | null
 			readonly last_attempt_at: string | null
 			readonly last_http_status: number | null
-			readonly last_outcome: JsonWebhookDeliveryOutcome | null
+			readonly last_outcome:
+				| "http_2xx"
+				| "http_redirect"
+				| "http_4xx"
+				| "http_5xx"
+				| "timeout"
+				| "network_error"
+				| "invalid_destination"
+				| null
 			readonly last_error: string | null
 			readonly created_at: string
 			readonly updated_at: string
@@ -13853,7 +13940,15 @@ export interface PromiseOperationTypes {
 			readonly next_attempt_at: string | null
 			readonly last_attempt_at: string | null
 			readonly last_http_status: number | null
-			readonly last_outcome: JsonWebhookDeliveryOutcome | null
+			readonly last_outcome:
+				| "http_2xx"
+				| "http_redirect"
+				| "http_4xx"
+				| "http_5xx"
+				| "timeout"
+				| "network_error"
+				| "invalid_destination"
+				| null
 			readonly last_error: string | null
 			readonly created_at: string
 			readonly updated_at: string

@@ -11239,7 +11239,7 @@
 							"size",
 							"type"
 						],
-						"schemaHash": "2ef0e37e6829cce98a41afe2432abd7d3d321341281a72928b6ba01a476a05b5"
+						"schemaHash": "139fea2c9cf3830f81f1478fccbd8b46089933b5de643620cdf96bbc96734055"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
