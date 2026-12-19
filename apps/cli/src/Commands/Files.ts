@@ -208,14 +208,13 @@ const downloadCommand = Command.make(
 			const target = downloadTarget(input.output, file.filename)
 			const size = yield* downloadTo(
 				target,
-				file,
 				Effect.gen(function* () {
 					const response = yield* client.api.files.content({
 						params: { file_id },
 						responseMode: "response-only",
 					})
 					if (response.status === 200) {
-						return streamResponseBody(response)
+						return { body: streamResponseBody(response), file }
 					}
 					if (response.status === 206 || response.status === 304) {
 						yield* cancelResponseBody(response)

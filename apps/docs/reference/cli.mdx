@@ -81,7 +81,10 @@ FILE_ID=$(checkfu --transform id -r files upload ./report.pdf) &&
 
 ```sh
 checkfu artifacts download --artifact-id "$ARTIFACT_ID" --file index.html --at-version 2 -o ./downloaded-index.html
+checkfu sessions:workspace download-file --session-id "$SESSION_ID" --path /workspace/out/report.bin -o ./report.bin
 ```
+
+`sessions:workspace download-file` downloads a file of the session's saved workspace of any size; `--at-commit COMMIT`, from `sessions:workspace list-commits`, downloads it as it was at that commit.
 
 Downloads refuse to overwrite existing files and verify byte length and SHA-256 before writing. See [Files](/concepts/files) for `curl` equivalents.
 

@@ -13,6 +13,7 @@ import type * as Option from "effect/Option"
 import type * as Redacted from "effect/Redacted"
 import { CheckfuApi } from "./Api.ts"
 import { EffectFiles } from "./FileTransfer.ts"
+import { EffectSessionsWithDownload } from "./WorkspaceFileDownload.ts"
 import { EffectWebhooks } from "./Webhooks.ts"
 import type { CheckfuHttpApiClient } from "./Api.ts"
 import type { CheckfuConfigError, CheckfuSdkError } from "./Errors.ts"
@@ -116,6 +117,8 @@ export class CheckfuSdkClient extends EffectResources {
 	override readonly artifacts: EffectArtifactsWithContent
 	/** Generated file methods plus hand-written `upload` and `content` (see FileTransfer.ts). */
 	override readonly files: EffectFiles
+	/** Generated session methods plus a hand-written `workspace.download` (see WorkspaceFileDownload.ts). */
+	override readonly sessions: EffectSessionsWithDownload
 	/** Generated webhook methods plus hand-written `unwrap` and `verifySignature` (see Webhooks.ts). */
 	override readonly webhooks: EffectWebhooks
 	readonly baseURL: string
@@ -135,6 +138,7 @@ export class CheckfuSdkClient extends EffectResources {
 	) {
 		super(runtime)
 		this.files = new EffectFiles(runtime)
+		this.sessions = new EffectSessionsWithDownload(runtime)
 		this.webhooks = new EffectWebhooks(runtime, webhookSecret)
 		this.artifacts = new EffectArtifactsWithContent(runtime)
 		this[INTERNAL_EFFECT_RUNTIME] = runtime

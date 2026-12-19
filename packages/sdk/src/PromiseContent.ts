@@ -7,6 +7,8 @@ import {
 	ArtifactsResource,
 	ArtifactsVersionsResource,
 	FilesResource,
+	SessionsResource,
+	SessionsWorkspaceResource,
 	WebhooksResource,
 } from "./generated/FetchBindings.ts"
 import type { PromiseOperationTypes } from "./generated/FetchBindings.ts"
@@ -164,6 +166,38 @@ const pathSegment = (value: string | number, name: string): string => {
 const isFileContentStatus = (status: number): boolean =>
 	(status >= 200 && status < 300) || status === 304
 
+// A download answers 200, a 206 for the byte range asked for, or 304 when the validator matched.
+const checkDownload = (
+	runtime: PromiseSdkRuntime,
+	response: Response,
+	options: TransportRequestOptions<never> | undefined,
+	what: "file" | "workspace file",
+): void => {
+	const { status } = response
+	if (status === 304) {
+		return
+	}
+	if (status !== 200 && status !== 206) {
+		cancelBody(response)
+		throw new CheckfuConfigError({ message: `Unexpected ${what} download response.` })
+	}
+	const range = lookupHeader(
+		mergeHeaderMaps(runtime.config.defaultHeaders, options?.headers),
+		"range",
+	)
+	const requested = requestedRange(typeof range === "string" ? range : undefined)
+	if (requested === undefined || status !== 206) {
+		return
+	}
+	const received = contentRange(response.headers.get("content-range") ?? undefined)
+	if (received === undefined || !matchesRange(requested, received)) {
+		cancelBody(response)
+		throw permanent(
+			`${what === "file" ? "File content" : "Workspace file"} has a Content-Range that does not match the requested byte range.`,
+		)
+	}
+}
+
 // An upload returns the File that `files.retrieve` reads.
 type UploadedFile = WithRequestId<PromiseOperationTypes["files.retrieve"]["result"]>
 type FileId = string
@@ -316,29 +350,7 @@ export class Files extends FilesResource {
 	}
 
 	#checkContent(response: Response, options: TransportRequestOptions<never> | undefined): void {
-		const { status } = response
-		if (status === 304) {
-			return
-		}
-		if (status !== 200 && status !== 206) {
-			cancelBody(response)
-			throw new CheckfuConfigError({ message: "Unexpected file download response." })
-		}
-		const range = lookupHeader(
-			mergeHeaderMaps(this.#runtime.config.defaultHeaders, options?.headers),
-			"range",
-		)
-		const requested = requestedRange(typeof range === "string" ? range : undefined)
-		if (requested === undefined || status !== 206) {
-			return
-		}
-		const received = contentRange(response.headers.get("content-range") ?? undefined)
-		if (received === undefined || !matchesRange(requested, received)) {
-			cancelBody(response)
-			throw permanent(
-				"File content has a Content-Range that does not match the requested byte range.",
-			)
-		}
+		checkDownload(this.#runtime, response, options, "file")
 	}
 }
 
@@ -437,6 +449,109 @@ class ArtifactFileVersions extends ArtifactsVersionsResource {
 					context,
 				),
 		)
+	}
+}
+
+type SessionId = string
+interface WorkspaceFileDownloadQuery {
+	/** Absolute path of the file to download. */
+	readonly path: string
+	/** A commit id from `sessions.workspace.listCommits`: the file as it was at that commit. */
+	readonly at_commit?: string | undefined
+}
+
+const prepareWorkspaceDownload = (
+	sessionId: SessionId,
+	query: WorkspaceFileDownloadQuery,
+	options: TransportRequestOptions<never> | undefined,
+): PreparedRequest => {
+	forbidIdempotencyKey("sessions.workspace.download", options)
+	return {
+		method: "GET",
+		path: `/v1/sessions/${pathSegment(sessionId, "session_id")}/workspace/files/raw`,
+		query: [
+			["path", query.path],
+			...(query.at_commit === undefined ? [] : [["at_commit", query.at_commit] as const]),
+		],
+		headers: snapshotHeaders(options?.headers),
+		label: "checkfu.sessions.workspace.download",
+		safety: "idempotent",
+	}
+}
+
+class SessionsWorkspaceWithDownload extends SessionsWorkspaceResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		super(runtime)
+		this.#runtime = runtime
+	}
+
+	/**
+	 * Download one file of the session's saved workspace as a streamable `Response`, of any size, or
+	 * one byte range of it with a `Range` header. Pass `at_commit` for the file as it was at an
+	 * earlier commit. An unchanged response (`If-None-Match`) has status 304 and no body.
+	 */
+	download(
+		sessionId: SessionId,
+		query: WorkspaceFileDownloadQuery,
+		rawOptions?: PromiseRequestOptions<never>,
+	): APIPromise<Response> {
+		const runtime = this.#runtime
+		const options = snapshotRequestOptions(rawOptions)
+		const file = { path: query.path, at_commit: query.at_commit }
+		return responseOperation(
+			runtime,
+			() => prepareWorkspaceDownload(sessionId, file, options),
+			options,
+			isFileContentStatus,
+			(response) => checkDownload(runtime, response, options, "workspace file"),
+		)
+	}
+
+	/** Download one file of the session's saved workspace into memory, at most `maxBytes`. */
+	downloadBytes(
+		sessionId: SessionId,
+		query: WorkspaceFileDownloadQuery,
+		rawOptions?: PromiseRequestOptions<never> & DownloadLimits,
+	): APIPromise<Uint8Array> {
+		const runtime = this.#runtime
+		const options = snapshotRequestOptions(rawOptions)
+		const file = { path: query.path, at_commit: query.at_commit }
+		const maxBytes = options?.maxBytes
+		return readOperation(
+			runtime,
+			() => {
+				const request = prepareWorkspaceDownload(sessionId, file, options)
+				downloadByteLimit(maxBytes, MAX_PART_UPLOAD_FILE_BYTES)
+				return request
+			},
+			options,
+			async (response, context) => {
+				checkDownload(runtime, response, options, "workspace file")
+				if (response.status === 304) {
+					cancelBody(response)
+					return new Uint8Array(0)
+				}
+				return collectBinaryContent(
+					response,
+					downloadByteLimit(maxBytes, MAX_PART_UPLOAD_FILE_BYTES),
+					"Workspace file",
+					context,
+				)
+			},
+			isFileContentStatus,
+		)
+	}
+}
+
+/** Generated session methods, with `workspace.download` and `workspace.downloadBytes` for raw file bytes. */
+export class SessionsWithDownload extends SessionsResource {
+	override readonly workspace: SessionsWorkspaceWithDownload
+
+	constructor(runtime: PromiseSdkRuntime) {
+		super(runtime)
+		this.workspace = new SessionsWorkspaceWithDownload(runtime)
 	}
 }
 
