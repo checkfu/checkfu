@@ -239,6 +239,57 @@ describe("Session runs", () => {
 		}
 	})
 
+	it("refuses a repeated idempotency key with a different prompt and adds no message", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer((model, context) =>
+			Promise.resolve(makeAssistantReply(model, null, `Re: ${extractLastUserText(context)}`, 8, 4)),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(apiFetch)
+					const first = yield* createRun(
+						apiFetch,
+						session.id,
+						{ prompt: "idem a", wait: true, timeout_ms: 400 },
+						"run-key-2",
+					)
+					expect(first).toMatchObject({ turn: 1, status: "completed", text: "Re: idem a" })
+					const again = yield* createRun(
+						apiFetch,
+						session.id,
+						{ prompt: "idem a", wait: false },
+						"run-key-2",
+					)
+					expect(again.id).toBe(first.id)
+					for (const body of [
+						{ prompt: "idem b" },
+						{ prompt: "idem a", while_running: "steer" as const },
+						{ prompt: "idem a", output_schema: { type: "object" } },
+					]) {
+						const res = yield* sendRequest(apiFetch, {
+							method: "POST",
+							path: `/v1/sessions/${session.id}/runs`,
+							headers: { ...AUTH_HEADERS, "idempotency-key": "run-key-2" },
+							body,
+						})
+						expect(res.status, JSON.stringify(body)).toBe(409)
+						expect(yield* Effect.promise(() => res.json())).toMatchObject({
+							error: { code: "idempotency_key_reused" },
+						})
+					}
+					const after = yield* getJson<{ readonly turn: number }>(
+						apiFetch,
+						`/v1/sessions/${session.id}`,
+					)
+					expect(after.body.turn).toBe(1)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	it("returns a run still running when the wait times out, and a queued run for a message sent behind it", async () => {
 		const released = Promise.withResolvers<void>()
 		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
