@@ -57,6 +57,7 @@ export const AgentVersionSnapshot = Schema.Struct({
 	skills: AgentSkills,
 	subagents: Schema.NullOr(AgentSubagents),
 	requires_action_timeout_seconds: Schema.optionalKey(PositiveInt),
+	handoff_tools: Schema.optionalKey(Schema.Array(Schema.String)),
 	metadata: AgentMetadata,
 	created_at: Schema.DateTimeUtc,
 })

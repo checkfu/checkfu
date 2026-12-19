@@ -1315,6 +1315,16 @@
 			"maximum": 2592000,
 			"description": "How long a call may wait for a tool confirmation or a custom tool result, in seconds (60 to 2592000). When it passes, the call does not run (a custom tool returns an error), the model is told nobody answered, and the turn goes on. A later answer is refused. Defaults to no limit."
 		},
+		"handoff_tools": {
+			"type": "array",
+			"items": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 128
+			},
+			"maxItems": 32,
+			"description": "Tool names, custom tools included, that hand the work to a person. A run whose last successful tool call is one of them is marked handed_off. Up to 32. Defaults to none."
+		},
 		"type": {
 			"type": "string",
 			"enum": ["agent"]

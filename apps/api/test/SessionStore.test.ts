@@ -481,6 +481,14 @@ describe("SessionDO SQLite store", () => {
 					},
 				],
 				toolCallCount: 3,
+				// The failed bash call is not a success, so the custom tool's result is the last one.
+				lastSucceeded: {
+					type: "agent.custom_tool_use",
+					toolUseId: "call_c",
+					name: "lookup",
+					serverName: null,
+					isError: false,
+				},
 			}
 			expect(store.getRun(1)).toEqual(settled)
 			expect(storedTurns()).toEqual([1])

@@ -166,6 +166,14 @@ const agentsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "handoffTools",
+			flagName: "handoff-tools",
+			wireName: "handoff_tools",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "idempotencyKey",
 			flagName: "idempotency-key",
 			wireName: "idempotency-key",
@@ -242,6 +250,13 @@ const agentsCreateCommand = CommandMake(
 			FlagWithMetavar("INT"),
 			FlagWithDescription(
 				"How long a call may wait for a tool confirmation or a custom tool result, in seconds (60 to 2592000). When it passes, the call does not run (a custom tool returns an error), the model is told nobody answered, and the turn goes on. A later answer is refused. Defaults to no limit.",
+			),
+			FlagOptional,
+		),
+		handoffTools: FlagString("handoff-tools").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Tool names, custom tools included, that hand the work to a person. A run whose last successful tool call is one of them is marked handed_off. Up to 32. Defaults to none. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -510,6 +525,14 @@ const agentsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "int",
 			required: false,
 		},
+		{
+			propName: "handoffTools",
+			flagName: "handoff-tools",
+			wireName: "handoff_tools",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
 	],
 }
 
@@ -585,6 +608,13 @@ const agentsUpdateCommand = CommandMake(
 			FlagWithMetavar("INT"),
 			FlagWithDescription(
 				"How long a call may wait for a tool confirmation or a custom tool result, in seconds (60 to 2592000). When it passes, the call does not run (a custom tool returns an error), the model is told nobody answered, and the turn goes on. A later answer is refused. Defaults to no limit. null removes the limit.",
+			),
+			FlagOptional,
+		),
+		handoffTools: FlagString("handoff-tools").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Replacement list. Tool names, custom tools included, that hand the work to a person. A run whose last successful tool call is one of them is marked handed_off. Up to 32. Defaults to none. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -9777,6 +9807,14 @@ const sessionsRunsListCommandSpec: GeneratedOperationDescriptor = {
 			kind: "literals",
 			required: false,
 		},
+		{
+			propName: "handedOff",
+			flagName: "handed-off",
+			wireName: "handed_off",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
 	],
 }
 
@@ -9798,6 +9836,12 @@ const sessionsRunsListCommand = CommandMake(
 		),
 		order: FlagLiterals("order", ["asc", "desc"]).pipe(
 			FlagWithDescription("Query parameter order"),
+			FlagOptional,
+		),
+		handedOff: FlagLiterals("handed-off", ["true", "false"]).pipe(
+			FlagWithDescription(
+				"true lists only the runs handed to a person through one of the agent's handoff_tools; false only the others.",
+			),
 			FlagOptional,
 		),
 	},

@@ -8942,6 +8942,9 @@ export class EffectSessionsRunsResource {
 										...(params?.["page"] === undefined ? {} : { page: params["page"] }),
 										...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
 										...(params?.["order"] === undefined ? {} : { order: params["order"] }),
+										...(params?.["handed_off"] === undefined
+											? {}
+											: { handed_off: params["handed_off"] }),
 									},
 									responseMode: "decoded-and-response",
 								}),

@@ -773,6 +773,12 @@ export const RequiresActionTimeoutSeconds = Schema.Int.check(
 	}),
 )
 
+export const MAX_HANDOFF_TOOLS = 32
+
+export const HandoffTools = Schema.Array(
+	Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)),
+).check(Schema.isMaxLength(MAX_HANDOFF_TOOLS))
+
 export const AgentSnapshot = Schema.Struct({
 	id: AgentId,
 	type: Schema.Literal("agent"),
@@ -789,6 +795,7 @@ export const AgentSnapshot = Schema.Struct({
 	skills: AgentSkills,
 	subagents: Schema.NullOr(AgentSubagents),
 	requires_action_timeout_seconds: Schema.optionalKey(RequiresActionTimeoutSeconds),
+	handoff_tools: Schema.optionalKey(HandoffTools),
 	metadata: ResourceMetadata,
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,

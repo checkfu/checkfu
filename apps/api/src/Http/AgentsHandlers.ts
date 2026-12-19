@@ -78,6 +78,7 @@ import { LIST_PAGE_BYTES, hydratePage, listPage, pageBytesWith } from "./Listing
 import { OpenApiDocumentFetch, importedTools } from "./OpenApiTools.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
+import { encodeHandoffTools, handoffToolsField } from "../Tenant/TenantResourceHelpers.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
 const NO_AGENT_SKILLS = "[]"
@@ -209,6 +210,7 @@ const agentResource = (record: TenantAgentRecord) => ({
 	...(record.requires_action_timeout_seconds === 0
 		? {}
 		: { requires_action_timeout_seconds: record.requires_action_timeout_seconds }),
+	...handoffToolsField(record.handoff_tools),
 	...resourceMetadataFields(StoredResourceMetadata.make(record.metadata_json)),
 	created_at: recordedAt(record.created_at),
 	updated_at: recordedAt(record.updated_at),
@@ -236,6 +238,7 @@ const agentVersionResource = (head: TenantAgentRecord, snapshot: TenantAgentVers
 	...(snapshot.requires_action_timeout_seconds === 0
 		? {}
 		: { requires_action_timeout_seconds: snapshot.requires_action_timeout_seconds }),
+	...handoffToolsField(snapshot.handoff_tools),
 	...resourceMetadataFields(StoredResourceMetadata.make(snapshot.metadata_json)),
 	created_at: recordedAt(head.created_at),
 	updated_at: recordedAt(snapshot.created_at),
@@ -546,6 +549,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						skills,
 						subagents,
 						requires_action_timeout_seconds: actionTimeout,
+						handoff_tools: handoffTools,
 					} = normalizeAgentCreateBody(payload)
 					const mcpServers = yield* declaredMcpServers(mcp_servers ?? [])
 					const serverNames = mcpServers.servers.map((server) => server.name)
@@ -568,6 +572,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 							...(actionTimeout === undefined
 								? {}
 								: { requires_action_timeout_seconds: actionTimeout }),
+							...(handoffTools === undefined ? {} : { handoff_tools: handoffTools }),
 							...(metadata === undefined ? {} : { metadata }),
 						},
 					})
@@ -637,6 +642,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						skill_history: appendSkillHistory(NO_SKILL_HISTORY, NO_AGENT_SKILLS, 1, skillsText),
 						subagents: subagentsText,
 						requires_action_timeout_seconds: actionTimeout ?? 0,
+						handoff_tools: encodeHandoffTools(handoffTools ?? []),
 						metadata_json: metadataJson,
 						...(identity.options === undefined
 							? {}
@@ -878,6 +884,10 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						named.requires_action_timeout_seconds === undefined
 							? head.requires_action_timeout_seconds
 							: (named.requires_action_timeout_seconds ?? 0)
+					const nextHandoffTools =
+						named.handoff_tools === undefined
+							? head.handoff_tools
+							: encodeHandoffTools(named.handoff_tools)
 					const nextMetadataJson =
 						metadataPatch === undefined
 							? head.metadata_json
@@ -899,6 +909,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						nextSkills === head.skills &&
 						nextSubagents === head.subagents &&
 						nextActionTimeout === head.requires_action_timeout_seconds &&
+						nextHandoffTools === head.handoff_tools &&
 						nextMetadataJson === head.metadata_json
 					if (unchanged) {
 						return agentResource(head)
@@ -929,6 +940,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						),
 						subagents: nextSubagents,
 						requires_action_timeout_seconds: nextActionTimeout,
+						handoff_tools: nextHandoffTools,
 						metadata_json: nextMetadataJson,
 					})
 					if (updated.status === "not_found") {

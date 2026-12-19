@@ -3139,7 +3139,7 @@ export class SessionsRunsResource {
 				method: "GET",
 				path: "/v1/sessions/{session_id}/runs",
 				safety: "idempotent",
-				query: ["page", "limit", "order"],
+				query: ["page", "limit", "order", "handed_off"],
 			},
 			{ path: { session_id: sessionId }, query: params },
 			options,
@@ -4876,6 +4876,7 @@ export type JsonCreateAgentBodyInput = {
 	readonly skills?: ReadonlyArray<JsonSkillMountParamsInput> | undefined
 	readonly subagents?: JsonAgentSubagentsInput | null | undefined
 	readonly requires_action_timeout_seconds?: number | undefined
+	readonly handoff_tools?: ReadonlyArray<string> | undefined
 }
 export type JsonResourceMetadataPatchInput = { readonly [key: string]: string | null }
 export type JsonUpdateAgentBodyInput = {
@@ -4906,6 +4907,7 @@ export type JsonUpdateAgentBodyInput = {
 	readonly skills?: ReadonlyArray<JsonSkillMountParamsInput> | undefined
 	readonly subagents?: JsonAgentSubagentsInput | null | undefined
 	readonly requires_action_timeout_seconds?: number | null | undefined
+	readonly handoff_tools?: ReadonlyArray<string> | undefined
 }
 export type JsonApiKeyStatus = "active" | "archived"
 export type JsonCreateApiKeyBodyInput = {
@@ -7615,6 +7617,7 @@ export interface PromiseOperationTypes {
 			readonly skills: ReadonlyArray<JsonSkillMountParams>
 			readonly subagents: JsonAgentSubagents | null
 			readonly requires_action_timeout_seconds?: number
+			readonly handoff_tools?: ReadonlyArray<string>
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -7640,6 +7643,7 @@ export interface PromiseOperationTypes {
 			readonly skills: ReadonlyArray<JsonSkillMountParams>
 			readonly subagents: JsonAgentSubagents | null
 			readonly requires_action_timeout_seconds?: number
+			readonly handoff_tools?: ReadonlyArray<string>
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -7672,6 +7676,7 @@ export interface PromiseOperationTypes {
 				readonly skills: ReadonlyArray<JsonSkillMountParams>
 				readonly subagents: JsonAgentSubagents | null
 				readonly requires_action_timeout_seconds?: number
+				readonly handoff_tools?: ReadonlyArray<string>
 				readonly metadata: JsonResourceMetadata
 				readonly created_at: string
 				readonly updated_at: string
@@ -7699,6 +7704,7 @@ export interface PromiseOperationTypes {
 			readonly skills: ReadonlyArray<JsonSkillMountParams>
 			readonly subagents: JsonAgentSubagents | null
 			readonly requires_action_timeout_seconds?: number
+			readonly handoff_tools?: ReadonlyArray<string>
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -7724,6 +7730,7 @@ export interface PromiseOperationTypes {
 			readonly skills: ReadonlyArray<JsonSkillMountParams>
 			readonly subagents: JsonAgentSubagents | null
 			readonly requires_action_timeout_seconds?: number
+			readonly handoff_tools?: ReadonlyArray<string>
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -7750,6 +7757,7 @@ export interface PromiseOperationTypes {
 				readonly skills: ReadonlyArray<JsonSkillMountParams>
 				readonly subagents: JsonAgentSubagents | null
 				readonly requires_action_timeout_seconds?: number
+				readonly handoff_tools?: ReadonlyArray<string>
 				readonly metadata: JsonResourceMetadata
 				readonly created_at: string
 				readonly updated_at: string
@@ -10287,6 +10295,7 @@ export interface PromiseOperationTypes {
 			readonly usage: JsonModelUsage | null
 			readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
 			readonly tool_call_count: number
+			readonly handed_off: boolean
 			readonly error: { readonly type: string; readonly message: string } | null
 			readonly first_event_seq: number | null
 			readonly last_event_seq: number | null
@@ -12212,6 +12221,7 @@ export interface PromiseOperationTypes {
 			readonly usage: JsonModelUsage | null
 			readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
 			readonly tool_call_count: number
+			readonly handed_off: boolean
 			readonly error: { readonly type: string; readonly message: string } | null
 			readonly first_event_seq: number | null
 			readonly last_event_seq: number | null
@@ -12237,6 +12247,7 @@ export interface PromiseOperationTypes {
 			readonly page?: string | undefined
 			readonly limit?: number | undefined
 			readonly order?: "asc" | "desc" | undefined
+			readonly handed_off?: boolean | undefined
 		}
 		readonly body: never
 		readonly result: {
@@ -12251,6 +12262,7 @@ export interface PromiseOperationTypes {
 				readonly usage: JsonModelUsage | null
 				readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
 				readonly tool_call_count: number
+				readonly handed_off: boolean
 				readonly error: { readonly type: string; readonly message: string } | null
 				readonly first_event_seq: number | null
 				readonly last_event_seq: number | null
@@ -12281,6 +12293,7 @@ export interface PromiseOperationTypes {
 			readonly usage: JsonModelUsage | null
 			readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
 			readonly tool_call_count: number
+			readonly handed_off: boolean
 			readonly error: { readonly type: string; readonly message: string } | null
 			readonly first_event_seq: number | null
 			readonly last_event_seq: number | null

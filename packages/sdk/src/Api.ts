@@ -170,6 +170,8 @@ import {
 	AgentSkills,
 	AgentSubagents,
 	RequiresActionTimeoutSeconds,
+	HandoffTools,
+	MAX_HANDOFF_TOOLS,
 	MIN_REQUIRES_ACTION_TIMEOUT_SECONDS,
 	MAX_REQUIRES_ACTION_TIMEOUT_SECONDS,
 	MAX_AGENT_SKILLS,
@@ -960,6 +962,7 @@ const RepliesOnlyInput = Schema.optionalKey(
 	}),
 )
 
+const HANDOFF_TOOLS_DESCRIPTION = `Tool names, custom tools included, that hand the work to a person. A run whose last successful tool call is one of them is marked handed_off. Up to ${MAX_HANDOFF_TOOLS}. Defaults to none.`
 const REQUIRES_ACTION_TIMEOUT_DESCRIPTION = `How long a call may wait for a tool confirmation or a custom tool result, in seconds (${MIN_REQUIRES_ACTION_TIMEOUT_SECONDS} to ${MAX_REQUIRES_ACTION_TIMEOUT_SECONDS}). When it passes, the call does not run (a custom tool returns an error), the model is told nobody answered, and the turn goes on. A later answer is refused. Defaults to no limit.`
 
 /** Request body schema for creating a new agent. */
@@ -1006,6 +1009,9 @@ export const CreateAgentBody = Schema.Struct({
 	),
 	requires_action_timeout_seconds: Schema.optionalKey(
 		RequiresActionTimeoutSeconds.annotate({ description: REQUIRES_ACTION_TIMEOUT_DESCRIPTION }),
+	),
+	handoff_tools: Schema.optionalKey(
+		HandoffTools.annotate({ description: HANDOFF_TOOLS_DESCRIPTION }),
 	),
 })
 /** Decoded request body type for creating a new agent. */
@@ -1060,6 +1066,11 @@ export const UpdateAgentBody = Schema.Struct({
 	requires_action_timeout_seconds: Schema.optionalKey(
 		Schema.NullOr(RequiresActionTimeoutSeconds).annotate({
 			description: `${REQUIRES_ACTION_TIMEOUT_DESCRIPTION} null removes the limit.`,
+		}),
+	),
+	handoff_tools: Schema.optionalKey(
+		HandoffTools.annotate({
+			description: `Replacement list. ${HANDOFF_TOOLS_DESCRIPTION}`,
 		}),
 	),
 })
@@ -1565,6 +1576,10 @@ export const SessionRunResource = Schema.Struct({
 		description: `The tool calls the run made, oldest first, up to ${MAX_SESSION_RUN_TOOL_CALLS}. tool_call_count counts them all.`,
 	}),
 	tool_call_count: NonNegativeInt,
+	handed_off: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))).annotate({
+		description:
+			"Whether the run completed with its last successful tool call to one of the agent's handoff_tools, handing the work to a person.",
+	}),
 	error: Schema.NullOr(
 		Schema.Struct({
 			type: Schema.String,
@@ -6435,6 +6450,11 @@ const Sessions = HttpApiGroup.make("sessions")
 				page: Schema.optionalKey(EventListPage),
 				limit: Schema.optionalKey(SessionRunLimitFromString),
 				order: Schema.optionalKey(Schema.Literals(["asc", "desc"])),
+				handed_off: Schema.optionalKey(
+					booleanQuery(
+						"true lists only the runs handed to a person through one of the agent's handoff_tools; false only the others.",
+					),
+				),
 			},
 			success: listResponse(SessionRunResource),
 			error: HandlerErrors,

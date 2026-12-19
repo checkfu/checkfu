@@ -94,6 +94,7 @@ export const agentDefinitionYaml = ({
 	skills,
 	subagents,
 	requires_action_timeout_seconds,
+	handoff_tools,
 }: CreateAgentBody): string =>
 	YAML.stringify(
 		{
@@ -114,6 +115,7 @@ export const agentDefinitionYaml = ({
 			...(skills?.length ? { skills } : {}),
 			...(subagents ? { subagents } : {}),
 			...(requires_action_timeout_seconds === undefined ? {} : { requires_action_timeout_seconds }),
+			...(handoff_tools?.length ? { handoff_tools } : {}),
 		},
 		{ lineWidth: 0 },
 	)

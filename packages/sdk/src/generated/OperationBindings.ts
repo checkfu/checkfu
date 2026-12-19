@@ -2076,7 +2076,7 @@ export const SDK_FETCH_BINDINGS = [
 		httpMethod: "GET",
 		path: "/v1/sessions/{session_id}/runs",
 		pathParams: ["session_id"],
-		queryParams: ["page", "limit", "order"],
+		queryParams: ["page", "limit", "order", "handed_off"],
 		requiredQueryParams: [],
 		kind: "paginated",
 		supportsIdempotencyKey: false,

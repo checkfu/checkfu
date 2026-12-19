@@ -308,7 +308,7 @@ export const sessionsRunsCreate =
 export const sessionsRunsDiff =
 	"sessions.runs.diff GET /v1/sessions/{session_id}/runs/{run_id}/diff 0" as SdkFetchRoute<"sessions.runs.diff">
 export const sessionsRunsList =
-	"sessions.runs.list GET /v1/sessions/{session_id}/runs 0 page limit order" as SdkFetchRoute<"sessions.runs.list">
+	"sessions.runs.list GET /v1/sessions/{session_id}/runs 0 page limit order handed_off" as SdkFetchRoute<"sessions.runs.list">
 export const sessionsRunsRetrieve =
 	"sessions.runs.retrieve GET /v1/sessions/{session_id}/runs/{run_id} 0" as SdkFetchRoute<"sessions.runs.retrieve">
 export const sessionsUsageRetrieve =

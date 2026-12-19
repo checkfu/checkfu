@@ -134,6 +134,7 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 			updated_at: { default: null },
 		},
 	},
+	"inboundChannels.test": { object: { handed_off: { default: false } } },
 	"sessions.archive": { object: { vault_ids: { default: [] }, metadata: { default: {} } } },
 	"sessions.create": { object: { vault_ids: { default: [] }, metadata: { default: {} } } },
 	"sessions.events.list": {
@@ -171,6 +172,11 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 		object: { files: { plan: { array: { object: { expires_at: { default: null } } } } } },
 	},
 	"sessions.retrieve": { object: { vault_ids: { default: [] }, metadata: { default: {} } } },
+	"sessions.runs.create": { object: { handed_off: { default: false } } },
+	"sessions.runs.list": {
+		object: { data: { plan: { array: { object: { handed_off: { default: false } } } } } },
+	},
+	"sessions.runs.retrieve": { object: { handed_off: { default: false } } },
 	"sessions.selectRuntime": { object: { vault_ids: { default: [] }, metadata: { default: {} } } },
 	"sessions.update": { object: { vault_ids: { default: [] }, metadata: { default: {} } } },
 }

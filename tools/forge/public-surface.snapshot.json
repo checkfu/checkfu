@@ -1309,7 +1309,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "721345929dc80eafcb23e99830ed0bc49b552b66422ad1697e05d06595698e80"
+						"schemaHash": "55c988b3a1f42ef5b862d9306a0ad718e9bf1d818b462ab6e98267929a006fcd"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -1368,6 +1368,7 @@
 							"archived_at",
 							"created_at",
 							"description",
+							"handoff_tools",
 							"harness",
 							"id",
 							"mcp_servers",
@@ -1400,7 +1401,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "009f37f9af43d7c7b3ecd880c73000d74c51e8ebca5cd82cbd28be4427ed23c0"
+						"schemaHash": "b23830d2aafff5e7c2e0d5ae5b7ba5f5b0ad0d2d42bc2ed9676f8d123447e027"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -1463,7 +1464,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "8b03307acbc0691569174fb6a4ad5e74e7afd0f50cdbad41f2d9f0c2e3b48050"
+						"schemaHash": "ecd36e7da495f3f44593b9346fa4f2d9d3e74223cee7be02390d8ca418877078"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -6222,6 +6223,12 @@
 					},
 					{
 						"in": "query",
+						"name": "handed_off",
+						"required": false,
+						"schemaHash": "0f7f8954a95005c4bfbc53d1c9d649bd453eae9160976187f4ea881dd479f13a"
+					},
+					{
+						"in": "query",
 						"name": "limit",
 						"required": false,
 						"schemaHash": "3986917f9f24defc9a71f36eba30c8f4b6372366c7d09893c89738ad6068099f"
@@ -7749,6 +7756,7 @@
 					"contentTypes": ["application/json"],
 					"fields": [
 						"description",
+						"handoff_tools",
 						"harness",
 						"mcp_servers",
 						"metadata",
@@ -7762,7 +7770,7 @@
 						"tools"
 					],
 					"requiredFields": ["model", "name"],
-					"schemaHash": "187cccfec2bfa978ff492e13883ca2c66d0d9ff40cb992d973fbaa56c071419e"
+					"schemaHash": "70374535dbe0bd15e674a26d16e6978273dd4b5f8be0fa24f5584d00729ea45e"
 				},
 				"responses": {
 					"201": {
@@ -7771,6 +7779,7 @@
 							"archived_at",
 							"created_at",
 							"description",
+							"handoff_tools",
 							"harness",
 							"id",
 							"mcp_servers",
@@ -7803,7 +7812,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "009f37f9af43d7c7b3ecd880c73000d74c51e8ebca5cd82cbd28be4427ed23c0"
+						"schemaHash": "b23830d2aafff5e7c2e0d5ae5b7ba5f5b0ad0d2d42bc2ed9676f8d123447e027"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -7862,6 +7871,7 @@
 					"contentTypes": ["application/json"],
 					"fields": [
 						"description",
+						"handoff_tools",
 						"harness",
 						"mcp_servers",
 						"metadata",
@@ -7876,7 +7886,7 @@
 						"version"
 					],
 					"requiredFields": [],
-					"schemaHash": "21847ccea08373d5ccbbad1463e516bd10574222ca0c8f26d6e36af8a4c2a0e4"
+					"schemaHash": "cef67afe404f10fbaed7d6f49a121817f66a835c301550ac810dc4ae8a35ab1e"
 				},
 				"responses": {
 					"200": {
@@ -7885,6 +7895,7 @@
 							"archived_at",
 							"created_at",
 							"description",
+							"handoff_tools",
 							"harness",
 							"id",
 							"mcp_servers",
@@ -7917,7 +7928,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "009f37f9af43d7c7b3ecd880c73000d74c51e8ebca5cd82cbd28be4427ed23c0"
+						"schemaHash": "b23830d2aafff5e7c2e0d5ae5b7ba5f5b0ad0d2d42bc2ed9676f8d123447e027"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -7984,6 +7995,7 @@
 							"archived_at",
 							"created_at",
 							"description",
+							"handoff_tools",
 							"harness",
 							"id",
 							"mcp_servers",
@@ -8016,7 +8028,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "009f37f9af43d7c7b3ecd880c73000d74c51e8ebca5cd82cbd28be4427ed23c0"
+						"schemaHash": "b23830d2aafff5e7c2e0d5ae5b7ba5f5b0ad0d2d42bc2ed9676f8d123447e027"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -16423,6 +16435,7 @@
 					"completed_at",
 					"error",
 					"first_event_seq",
+					"handed_off",
 					"id",
 					"last_event_seq",
 					"output",
@@ -16457,7 +16470,7 @@
 					"type",
 					"usage"
 				],
-				"schemaHash": "3aacc1b14981f64b1d241c58794ae482d2d2ca3fd619667e548804e0309c5f1f"
+				"schemaHash": "7bec0a94291da07aaabc786ae85b71ec0bbe9a680b1a3780e00df8ac001ffc63"
 			},
 			"SessionWorkspaceCommit": {
 				"fields": ["created_at", "id", "message", "type"],
@@ -18271,6 +18284,7 @@
 					"GitHubRepositoryParams",
 					"GitHubRepositoryResource",
 					"GitHubWebhookEvents",
+					"HandoffTools",
 					"HOST_CREDENTIAL_PROVIDER",
 					"IdleStopReason",
 					"IMAGE_MEDIA_TYPES",
@@ -18388,6 +18402,7 @@
 					"MAX_ERROR_TYPE_LENGTH",
 					"MAX_FILE_BYTES",
 					"MAX_FILE_NAME_LENGTH",
+					"MAX_HANDOFF_TOOLS",
 					"MAX_IDENTIFIER_LENGTH",
 					"MAX_IMAGE_INPUT_BYTES",
 					"MAX_INLINE_FILE_BYTES",
@@ -19654,6 +19669,7 @@
 					"GitHubRepositoryParams",
 					"GitHubRepositoryResource",
 					"GitHubWebhookEvents",
+					"HandoffTools",
 					"HOST_CREDENTIAL_PROVIDER",
 					"IdleStopReason",
 					"IMAGE_MEDIA_TYPES",
@@ -19758,6 +19774,7 @@
 					"MAX_ERROR_TYPE_LENGTH",
 					"MAX_FILE_BYTES",
 					"MAX_FILE_NAME_LENGTH",
+					"MAX_HANDOFF_TOOLS",
 					"MAX_IDENTIFIER_LENGTH",
 					"MAX_IMAGE_INPUT_BYTES",
 					"MAX_INLINE_FILE_BYTES",
@@ -21335,6 +21352,12 @@
 					"type": "TEXT|@FILE"
 				},
 				{
+					"name": "handoff-tools",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
 					"name": "harness",
 					"aliases": [],
 					"required": false,
@@ -21483,6 +21506,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "TEXT|@FILE"
+				},
+				{
+					"name": "handoff-tools",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
 				},
 				{
 					"name": "harness",
@@ -26024,6 +26053,12 @@
 			"args": [],
 			"flags": [
 				{
+					"name": "handed-off",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
+				},
+				{
 					"name": "limit",
 					"aliases": [],
 					"required": false,
@@ -27130,6 +27165,7 @@
 			"fields": [
 				"$schema",
 				"description",
+				"handoff_tools",
 				"harness",
 				"mcp_servers",
 				"metadata",
@@ -27145,7 +27181,7 @@
 			],
 			"required": ["model", "name"],
 			"defs": [],
-			"schemaHash": "d67e8eb42cf6b7333662d9f15c28ad16454c36c4901bc4f63f1eb881edce2f6a"
+			"schemaHash": "6b7bbea50ae8d91507e56c7aeff0c5542086f4ea49476012873c5e94184776a7"
 		},
 		"automation": {
 			"fields": [

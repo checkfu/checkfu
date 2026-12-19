@@ -205,10 +205,12 @@ import {
 	decodeSessionResourcesJson,
 	decodeSessionRuntimeJson,
 } from "../Session/SessionSnapshotCodec.ts"
+import { runHandedOff } from "../Session/SessionStore.ts"
 import type { SessionEventRow, SessionRunRecord } from "../Session/SessionStore.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
 import {
+	decodeHandoffTools,
 	tenantAgentHeadToVersionSnapshot,
 	tenantAgentVersionToSnapshot,
 } from "../Tenant/TenantResourceHelpers.ts"
@@ -1167,7 +1169,11 @@ const runStatus = (
 	}
 }
 
-const serializeSessionRun = (sessionId: SessionId, run: SessionRunRecord): SessionRunResource => {
+const serializeSessionRun = (
+	sessionId: SessionId,
+	run: SessionRunRecord,
+	handoffTools: ReadonlyArray<string>,
+): SessionRunResource => {
 	const settledBy =
 		run.settledBy === null ? null : serializeStoredEventRow(sessionId, run.settledBy)
 	const idle = settledBy?.type === "session.status_idle" ? settledBy : null
@@ -1196,6 +1202,7 @@ const serializeSessionRun = (sessionId: SessionId, run: SessionRunRecord): Sessi
 			is_error: call.isError,
 		})),
 		tool_call_count: run.toolCallCount,
+		handed_off: runHandedOff(run, handoffTools),
 		error:
 			status === "failed" && failure?.type === "session.error"
 				? { type: failure.error.type, message: failure.error.message }
@@ -1252,10 +1259,31 @@ const askedResource = (resource: CreateSessionResource) => {
 	}
 }
 
+/** The tools that hand a run to a person, as the session's agent version names them; none when unread. */
+export const sessionHandoffTools = (
+	sessions: SessionClient["Service"],
+	tenants: TenantClient["Service"],
+	sessionId: SessionId,
+	workspaceId: WorkspaceId,
+) =>
+	Effect.gen(function* () {
+		const meta = yield* sessions.forSession(sessionId).getMeta()
+		const tenant = tenants.forTenant(workspaceId)
+		const version = yield* tenant.getAgentVersionV2(meta.agentId, meta.agentVersion)
+		if (version !== null) {
+			return decodeHandoffTools(version.handoff_tools)
+		}
+		const head = yield* tenant.getAgentV2(meta.agentId)
+		return head !== null && head.version === meta.agentVersion
+			? decodeHandoffTools(head.handoff_tools)
+			: []
+	}).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+
 /** Sends a prompt to a session and reads its run, held until the run settles when a wait is given. */
 export const runSessionPrompt = Effect.fnUntraced(function* (
 	runner: SessionRunner["Service"],
 	sessions: SessionClient["Service"],
+	tenants: TenantClient["Service"],
 	input: {
 		readonly sessionId: SessionId
 		readonly workspaceId: WorkspaceId
@@ -1319,7 +1347,11 @@ export const runSessionPrompt = Effect.fnUntraced(function* (
 	if (run === null) {
 		return yield* reject(404, `Session ${sessionId} not found.`)
 	}
-	return serializeSessionRun(sessionId, run)
+	return serializeSessionRun(
+		sessionId,
+		run,
+		yield* sessionHandoffTools(sessions, tenants, sessionId, workspaceId),
+	)
 })
 
 export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handlers) =>
@@ -1383,6 +1415,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					...(tools === undefined ? {} : { tools }),
 				}
 			})
+
+		const handoffToolsOf = (id: SessionId) =>
+			Effect.flatMap(CurrentWorkspace, (workspaceId) =>
+				sessionHandoffTools(sessions, tenants, id, workspaceId),
+			)
 
 		const resolvePinnedAgent = (
 			agentId: string,
@@ -3321,7 +3358,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							? yield* randomId(random, "run")
 							: yield* idempotentCommandId(digest, "run", [params.session_id, idempotencyKey])
 					const eventId = submittedSessionEventId(params.session_id, commandId)
-					return yield* runSessionPrompt(runner, sessions, {
+					return yield* runSessionPrompt(runner, sessions, tenants, {
 						sessionId: params.session_id,
 						workspaceId,
 						prompt: payload.prompt,
@@ -3343,13 +3380,17 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			.handle("listRuns", ({ params, query }) =>
 				Effect.gen(function* () {
 					yield* existing(params.session_id)
+					const tools = yield* handoffToolsOf(params.session_id)
 					const page = yield* sessions.forSession(params.session_id).listRuns({
 						...(query.page === undefined ? {} : { afterTurn: Number(query.page) }),
 						limit: query.limit ?? 20,
 						order: query.order ?? "asc",
+						...(query.handed_off === undefined
+							? {}
+							: { handedOff: { value: query.handed_off, tools } }),
 					})
 					return listPage(
-						page.data.map((run) => serializeSessionRun(params.session_id, run)),
+						page.data.map((run) => serializeSessionRun(params.session_id, run, tools)),
 						page.nextAfterTurn,
 					)
 				}).pipe(handled),
@@ -3363,7 +3404,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					if (run === null) {
 						return yield* reject(404, `Session run ${params.run_id} not found.`)
 					}
-					return serializeSessionRun(params.session_id, run)
+					return serializeSessionRun(
+						params.session_id,
+						run,
+						yield* handoffToolsOf(params.session_id),
+					)
 				}).pipe(handled),
 			)
 			.handle("getRunDiff", ({ params }) =>

@@ -16433,6 +16433,15 @@
 											"minimum": 60,
 											"maximum": 2592000
 										},
+										"handoff_tools": {
+											"type": "array",
+											"items": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 128
+											},
+											"maxItems": 32
+										},
 										"metadata": {
 											"type": "object",
 											"additionalProperties": {
@@ -18292,6 +18301,16 @@
 										"minimum": 60,
 										"maximum": 2592000,
 										"description": "How long a call may wait for a tool confirmation or a custom tool result, in seconds (60 to 2592000). When it passes, the call does not run (a custom tool returns an error), the model is told nobody answered, and the turn goes on. A later answer is refused. Defaults to no limit."
+									},
+									"handoff_tools": {
+										"type": "array",
+										"items": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 128
+										},
+										"maxItems": 32,
+										"description": "Tool names, custom tools included, that hand the work to a person. A run whose last successful tool call is one of them is marked handed_off. Up to 32. Defaults to none."
 									}
 								},
 								"required": ["name", "model"],
@@ -19450,6 +19469,15 @@
 														"type": "integer",
 														"minimum": 60,
 														"maximum": 2592000
+													},
+													"handoff_tools": {
+														"type": "array",
+														"items": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 128
+														},
+														"maxItems": 32
 													},
 													"metadata": {
 														"type": "object",
@@ -20988,6 +21016,15 @@
 											"minimum": 60,
 											"maximum": 2592000
 										},
+										"handoff_tools": {
+											"type": "array",
+											"items": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 128
+											},
+											"maxItems": 32
+										},
 										"metadata": {
 											"type": "object",
 											"additionalProperties": {
@@ -22495,6 +22532,15 @@
 											"type": "integer",
 											"minimum": 60,
 											"maximum": 2592000
+										},
+										"handoff_tools": {
+											"type": "array",
+											"items": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 128
+											},
+											"maxItems": 32
 										},
 										"metadata": {
 											"type": "object",
@@ -24382,6 +24428,16 @@
 											}
 										],
 										"description": "How long a call may wait for a tool confirmation or a custom tool result, in seconds (60 to 2592000). When it passes, the call does not run (a custom tool returns an error), the model is told nobody answered, and the turn goes on. A later answer is refused. Defaults to no limit. null removes the limit."
+									},
+									"handoff_tools": {
+										"type": "array",
+										"items": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 128
+										},
+										"maxItems": 32,
+										"description": "Replacement list. Tool names, custom tools included, that hand the work to a person. A run whose last successful tool call is one of them is marked handed_off. Up to 32. Defaults to none."
 									}
 								},
 								"additionalProperties": false
@@ -25510,6 +25566,15 @@
 														"type": "integer",
 														"minimum": 60,
 														"maximum": 2592000
+													},
+													"handoff_tools": {
+														"type": "array",
+														"items": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 128
+														},
+														"maxItems": 32
 													},
 													"metadata": {
 														"type": "object",
@@ -27049,6 +27114,15 @@
 											"type": "integer",
 											"minimum": 60,
 											"maximum": 2592000
+										},
+										"handoff_tools": {
+											"type": "array",
+											"items": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 128
+											},
+											"maxItems": 32
 										},
 										"metadata": {
 											"type": "object",
@@ -79003,6 +79077,16 @@
 						"schema": {
 							"type": "string",
 							"enum": ["asc", "desc"]
+						},
+						"required": false
+					},
+					{
+						"name": "handed_off",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"enum": ["true", "false"],
+							"description": "true lists only the runs handed to a person through one of the agent's handoff_tools; false only the others."
 						},
 						"required": false
 					}
@@ -168454,6 +168538,9 @@
 						"type": "integer",
 						"minimum": 0,
 						"maximum": 9007199254740991
+					},
+					"handed_off": {
+						"type": "boolean"
 					},
 					"error": {
 						"anyOf": [
