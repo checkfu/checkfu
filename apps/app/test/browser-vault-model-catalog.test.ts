@@ -32,7 +32,9 @@ it.skipIf(!required && !chrome)(
 						const credential = "Library model key"
 						const model = "openrouter/anthropic/claude-sonnet-5.5"
 						const readModels = async () =>
-							(await owner.models.list({ harness: "pi" })).data.map(({ id }) => id)
+							(await owner.models.list({ harness: "pi", search: "sonnet-5" })).data.map(
+								({ id }) => id,
+							)
 						yield* Effect.promise(async () => {
 							expect(await readModels()).not.toContain(model)
 							await withDashboard(apiFetch, (origin) =>
@@ -45,19 +47,24 @@ it.skipIf(!required && !chrome)(
 									await send("Page.navigate", { url: `${origin}/sessions/new` })
 									await enterDashboardKey(browser, TEST_API_KEY)
 									await click("Sign in")
-									await click("Browse models")
-									await text("gpt-6.2-sol")
+									const browseSonnets = async () => {
+										await click("Browse models")
+										await fill("#session-setup-model", "sonnet-5")
+										await text("claude-sonnet-5-5")
+									}
+									await browseSonnets()
 									expect(await catalogHasModel()).toBe(false)
 									const document = await evaluate<number>("performance.timeOrigin")
 									const returnToCatalog = async () => {
 										await evaluate("history.back()")
-										await click("Browse models")
+										await browseSonnets()
 										expect(await evaluate("[location.pathname, performance.timeOrigin]")).toEqual([
 											"/sessions/new",
 											document,
 										])
 									}
 									await click("Vaults", "a")
+									await click("Discard and leave")
 									await choose("provider-credential-provider", "openrouter")
 									await fill("#provider-credential-name", credential)
 									await fill("#provider-credential-key", "fixture-library-model-key")
@@ -68,12 +75,12 @@ it.skipIf(!required && !chrome)(
 									await until(catalogHasModel, "the new provider's model in the open catalog", 8000)
 
 									await click("Vaults", "a")
+									await click("Discard and leave")
 									await click(`Revoke ${credential} · OpenRouter`)
 									await click("Revoke credential")
 									await text("No model credentials yet.")
 									expect(await readModels()).not.toContain(model)
 									await returnToCatalog()
-									await text("gpt-6.2-sol")
 									await until(
 										async () => !(await catalogHasModel()),
 										"the revoked provider's model removed from the catalog",
