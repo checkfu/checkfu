@@ -157,9 +157,47 @@ const PACKAGE_PATTERN: Record<Manager, RegExp> = {
 	pip: PipPackage,
 }
 
+/**
+ * The options each manager's install may carry and still map to packages: none of them takes a value, so every other
+ * word is a package. An install with any other option, such as pip's -r requirements.txt, stays a setup step.
+ */
+const VALUELESS_OPTIONS: Record<Manager, ReadonlySet<string>> = {
+	apt: new Set([
+		"-y",
+		"--yes",
+		"--assume-yes",
+		"-q",
+		"-qq",
+		"-qy",
+		"-yq",
+		"--quiet",
+		"--no-install-recommends",
+		"--no-install-suggests",
+		"--fix-missing",
+	]),
+	npm: new Set(["-g", "--global", "--no-fund", "--no-audit", "--silent", "-s", "--unsafe-perm"]),
+	pip: new Set([
+		"--no-cache-dir",
+		"-U",
+		"--upgrade",
+		"-q",
+		"--quiet",
+		"--user",
+		"--no-deps",
+		"--pre",
+		"--break-system-packages",
+		"--disable-pip-version-check",
+		"--no-warn-script-location",
+		"--root-user-action=ignore",
+	]),
+}
+
 const packagesAfter = (manager: Manager, words: ReadonlyArray<string>): PackageCommand | null => {
+	const options = words.filter((word) => word.startsWith("-"))
 	const packages = words.filter((word) => !word.startsWith("-"))
-	return packages.length > 0 && packages.every((name) => PACKAGE_PATTERN[manager].test(name))
+	return options.every((option) => VALUELESS_OPTIONS[manager].has(option)) &&
+		packages.length > 0 &&
+		packages.every((name) => PACKAGE_PATTERN[manager].test(name))
 		? { manager, packages }
 		: null
 }
