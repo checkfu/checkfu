@@ -18,15 +18,19 @@ export function EnvironmentSetupFields<M>(
 	{
 		idPrefix,
 		setup,
+		steps = 0,
 		problem,
 		change,
 	}: {
 		readonly idPrefix: string
 		readonly setup: SetupDraft
+		/** How many setup steps the environment runs; the form edits a script only when it runs none. */
+		readonly steps?: number
 		readonly problem: string | undefined
 		readonly change: (field: SetupField, value: string) => M
 	},
 ) {
+	const stepCount = `${steps} setup step${steps === 1 ? "" : "s"}`
 	const configured = setupInput(setup)
 	const count = Object.values(configured?.packages ?? {}).reduce(
 		(total, packages) => total + packages.length,
@@ -35,7 +39,11 @@ export function EnvironmentSetupFields<M>(
 	const summary =
 		[
 			...(count === 0 ? [] : [`${count} package${count === 1 ? "" : "s"}`]),
-			...(configured?.setup?.script === undefined ? [] : ["Setup script"]),
+			...(steps > 0
+				? [stepCount]
+				: configured?.setup?.script === undefined
+					? []
+					: ["Setup script"]),
 		].join(" · ") || "Optional"
 	const field = (key: SetupField, label: string, description: string, rows: string) =>
 		Field(h, { id: `${idPrefix}-${key}`, label, description }, (attrs) => [
@@ -61,7 +69,13 @@ export function EnvironmentSetupFields<M>(
 				MANAGERS.map(({ key, label, example }) =>
 					field(key, label, `One per line, such as ${example}.`, "2"),
 				),
-				field("script", "Setup script", "Bash, run after the packages install.", "4"),
+				steps > 0
+					? h.p
+							.attrs(sx(ui.controlHint))
+							.children(
+								`This environment runs ${stepCount} after the packages install. Edit them with the API, the CLI or a project file; saving here keeps them.`,
+							)
+					: field("script", "Setup script", "Bash, run after the packages install.", "4"),
 			),
 		),
 		problem === undefined ? null : Callout(h, "error", [problem]),
