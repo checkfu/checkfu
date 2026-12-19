@@ -3889,6 +3889,25 @@ export class SessionsResource {
 		)
 	}
 
+	/** Fork the session just before the turn's message and send that message again. The model runs anew, but no tool runs: each tool call is answered with the result the same call got in the recorded turn, and a call the turn did not make gets an error. The fork carries replay_of_session_id and replay_of_turn metadata; read its runs and events to compare. */
+	replayTurn(
+		sessionId: PromiseOperationTypes["sessions.replayTurn"]["path"]["session_id"],
+		params: PromiseOperationTypes["sessions.replayTurn"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.replayTurn"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "sessions.replayTurn",
+				method: "POST",
+				path: "/v1/sessions/{session_id}/replay",
+				safety: "pre-commit-only",
+			},
+			{ path: { session_id: sessionId }, body: params },
+			options,
+		)
+	}
+
 	/** Start the model's context over: the next turn sees only the summary given here, then its own message. Refused with 409 while a turn runs or waits for an action. Every event stays readable. */
 	resetContext(
 		sessionId: PromiseOperationTypes["sessions.resetContext"]["path"]["session_id"],
@@ -7690,6 +7709,7 @@ export type JsonSessionHistoryImportResource = {
 	readonly imported: number
 	readonly cursor: string
 }
+export type JsonReplaySessionTurnBodyInput = { readonly turn: number }
 export type JsonResetSessionContextBodyInput = { readonly summary?: string | undefined }
 export type JsonUpdateSessionBodyInput = {
 	readonly title?: string | null | undefined
@@ -12406,6 +12426,121 @@ export interface PromiseOperationTypes {
 			}>
 			readonly next_page: string | null
 			readonly prev_page?: string | null
+		}
+	}
+	"sessions.replayTurn": {
+		readonly path: { readonly session_id: string }
+		readonly query: never
+		readonly body: JsonReplaySessionTurnBodyInput
+		readonly result: {
+			readonly id: string
+			readonly type: "session"
+			readonly status: JsonSessionStatus
+			readonly requires_action?: boolean
+			readonly runtime?: {
+				readonly harness: "pi"
+				readonly model: JsonAgentModel
+				readonly generation: number
+			}
+			readonly overrides?: {
+				readonly model?: { readonly id: string }
+				readonly effort?: "low" | "medium" | "high" | "xhigh" | "max"
+				readonly system?: string | null
+				readonly mcp_servers?: ReadonlyArray<JsonMcpServer>
+				readonly tools?: ReadonlyArray<JsonAgentTool>
+			}
+			readonly environment_id: string
+			readonly automation_run?: {
+				readonly run_id: string
+				readonly automation_id: string
+				readonly branch_id?: string
+				readonly node: string
+			}
+			readonly key?: string
+			readonly title: string | null
+			readonly model_spend_limit_micro_usd?: number
+			readonly turn: number
+			readonly usage: JsonModelUsage
+			readonly vault_ids: ReadonlyArray<string>
+			readonly mcp_server_credentials: ReadonlyArray<JsonMcpServerCredential>
+			readonly machine_credentials: ReadonlyArray<JsonMachineCredential>
+			readonly metadata: JsonResourceMetadata
+			readonly created_at: string
+			readonly updated_at: string
+			readonly archived_at: string | null
+			readonly agent: {
+				readonly id: string
+				readonly type: "agent"
+				readonly version: number
+				readonly name: string
+				readonly harness: string
+				readonly model: JsonAgentModelWithCredential
+				readonly system: string | null
+				readonly description: string | null
+				readonly mcp_servers: ReadonlyArray<JsonMcpServer>
+				readonly tools: ReadonlyArray<JsonAgentTool>
+			}
+			readonly resources: ReadonlyArray<
+				| {
+						readonly id: string
+						readonly type: "github_repository"
+						readonly url: string
+						readonly mount_path: string
+						readonly checkout:
+							| { readonly type: "branch"; readonly name: string }
+							| { readonly type: "commit"; readonly sha: string }
+							| null
+						readonly access: JsonRepositoryAccess
+						readonly depth?: number
+						readonly created_at: string
+						readonly updated_at: string
+				  }
+				| {
+						readonly id: string
+						readonly type: "memory_store"
+						readonly memory_store_id: string
+						readonly access: JsonMemoryAccess
+						readonly instructions: string | null
+						readonly name: string
+						readonly description: string
+						readonly mount_path: string
+						readonly created_at: string
+						readonly updated_at: string
+				  }
+				| {
+						readonly id: string
+						readonly type: "artifact"
+						readonly artifact_id: string
+						readonly version: number
+						readonly manifest: string
+						readonly name: string
+						readonly mount_path: string
+						readonly created_at: string
+						readonly updated_at: string
+				  }
+				| {
+						readonly id: string
+						readonly type: "skill"
+						readonly artifact_id: string
+						readonly version: number
+						readonly manifest: string
+						readonly name: string
+						readonly mount_path: string
+						readonly description: string
+						readonly created_at: string
+						readonly updated_at: string
+				  }
+				| {
+						readonly id: string
+						readonly type: "file"
+						readonly file_id: string
+						readonly size: number
+						readonly sha256: string
+						readonly mount_path: string
+						readonly created_at: string
+						readonly updated_at: string
+				  }
+			>
 		}
 	}
 	"sessions.resetContext": {

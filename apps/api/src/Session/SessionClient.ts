@@ -82,6 +82,7 @@ const makeSessionClientLayer = <E, R>(
 					readHistory: (input) => call("readHistory", (s) => s.readHistory(input)),
 					getRun: (turn) => call("getRun", (s) => s.getRun(turn)),
 					getRunForEvent: (eventId) => call("getRunForEvent", (s) => s.getRunForEvent(eventId)),
+					readTurnEvents: (turn) => call("readTurnEvents", (s) => s.readTurnEvents(turn)),
 					getRunCommits: (turn) => call("getRunCommits", (s) => s.getRunCommits(turn)),
 					listRuns: (options) => call("listRuns", (s) => s.listRuns(options)),
 					subscribeEvents: (sid) =>
@@ -234,6 +235,7 @@ export const makeSessionClientFromStores = (
 			readHistory: (input) => Effect.sync(() => s().readHistory(input)),
 			getRun: (turn) => Effect.sync(() => s().getRun(turn)),
 			getRunForEvent: (eventId) => Effect.sync(() => s().getRunForEvent(eventId)),
+			readTurnEvents: (turn) => Effect.promise(() => s().readTurnEvents(turn)),
 			getRunCommits: (turn) => Effect.sync(() => s().getRunCommits(turn)),
 			listRuns: (options) => Effect.sync(() => s().listRuns(options)),
 			subscribeEvents: () =>

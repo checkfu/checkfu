@@ -2,6 +2,7 @@ export { loadToolSurface, scriptOutputEnv } from "../Pi/Codemode.ts"
 export { withAskUser } from "../Protocol/AskUser.ts"
 export { actionsExtension, customToolsExtension, gateDecision } from "../Pi/PiActions.ts"
 export { loadWebTools, webExtension } from "../Pi/PiWeb.ts"
+export { replayAnswersExtension, replayGateExtension, replayLog } from "../Pi/PiReplay.ts"
 export {
 	AbortGrace,
 	abortPiDurableTurn,

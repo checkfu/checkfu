@@ -596,6 +596,7 @@ const sessionToken = await run(["sessions", "create-token", ...sessionId])
 assert.match(sessionToken.token, /^ses_tok_/u)
 const forkedSession = await run(["sessions", "fork", ...sessionId, "--title", "CLI Fork"])
 assert.equal(forkedSession.title, "CLI Fork")
+await fails(["sessions", "replay-turn", ...sessionId, "--turn", "99"], 4, /404/)
 const singleRun = await run([
 	"sessions:runs",
 	"create",

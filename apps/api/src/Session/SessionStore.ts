@@ -2018,6 +2018,16 @@ export const makeSessionStore = (
 		toCommitId: commitSavedBy(turn),
 	})
 
+	/** Every event of one turn in order, archived payloads read back: what a replay of the turn reads. */
+	const readTurnEvents = async (turn: number): Promise<ReadonlyArray<SessionEventRow>> =>
+		restoreArchived(
+			sqlAll(
+				sql,
+				"SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE turn = ? ORDER BY seq ASC",
+				turn,
+			).map(decodeEventRow),
+		)
+
 	/** Reads the run that holds a submitted event: a message carried into a later turn reads as that turn. */
 	const getRunForEvent = (eventId: string): SessionRunRecord | null => {
 		const row = sqlOne(sql, "SELECT turn FROM events WHERE event_id = ?", eventId)
@@ -3117,6 +3127,7 @@ export const makeSessionStore = (
 		readHistory: (input: Parameters<typeof readHistory>[1]) => readHistory(sql, input),
 		getRun,
 		getRunForEvent,
+		readTurnEvents,
 		getRunCommits,
 		listRuns,
 		recordStep,

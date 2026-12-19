@@ -190,6 +190,7 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 	"sessions.outputs.retrieve": {
 		object: { files: { plan: { array: { object: { expires_at: { default: null } } } } } },
 	},
+	"sessions.replayTurn": { object: { vault_ids: { default: [] }, metadata: { default: {} } } },
 	"sessions.retrieve": { object: { vault_ids: { default: [] }, metadata: { default: {} } } },
 	"sessions.runs.create": {
 		object: { handed_off: { default: false }, verification: { default: null } },

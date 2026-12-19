@@ -1529,6 +1529,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: false,
 	},
 	{
+		name: "sessions_replayTurn",
+		title: "Replay a turn",
+		description:
+			"Fork the session just before the turn's message and send that message again. The model runs anew, but no tool runs: each tool call is answered with the result the same call got in the recorded turn, and a call the turn did not make gets an error. The fork carries replay_of_session_id and replay_of_turn metadata; read its runs and events to compare.",
+		method: "POST",
+		path: "/v1/sessions/{session_id}/replay",
+		readOnly: false,
+		idempotent: false,
+		destructive: false,
+	},
+	{
 		name: "sessions_resetContext",
 		title: "Start a session's context over",
 		description:

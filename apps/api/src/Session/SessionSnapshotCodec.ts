@@ -10,7 +10,12 @@ import type {
 	SessionRuntime,
 	SessionViewSnapshot,
 } from "@checkfu/domain/Session"
-import { RunVerifyStep, TurnOutputContract, Unattended } from "@checkfu/pi/session-protocol"
+import {
+	RunVerifyStep,
+	TurnOutputContract,
+	TurnReplayCall,
+	Unattended,
+} from "@checkfu/pi/session-protocol"
 import type { PublishedTurn } from "@checkfu/pi/session-protocol"
 import {
 	AutomationId,
@@ -70,6 +75,7 @@ export interface SessionExtendedContext {
 	readonly verify_steps?: Readonly<Record<string, RunVerifyStep>>
 	/** The spend cap in micro-USD of each turn whose run asked for one, by turn number. */
 	readonly run_spend_limits?: Readonly<Record<string, number>>
+	readonly replay_calls?: Readonly<Record<string, ReadonlyArray<TurnReplayCall>>>
 }
 
 /** Zero-initialized model token usage baseline. */
@@ -166,6 +172,7 @@ const StoredExtendedContextSchema = Schema.Struct({
 	output_contracts: Schema.optionalKey(Schema.Record(Schema.String, TurnOutputContract)),
 	verify_steps: Schema.optionalKey(Schema.Record(Schema.String, RunVerifyStep)),
 	run_spend_limits: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
+	replay_calls: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(TurnReplayCall))),
 })
 
 const decodeSessionResources = decodeStoredOrThrow(
@@ -237,6 +244,7 @@ export const decodeSessionExtendedContext = (raw: string): SessionExtendedContex
 		...(record.output_contracts === undefined ? {} : { output_contracts: record.output_contracts }),
 		...(record.verify_steps === undefined ? {} : { verify_steps: record.verify_steps }),
 		...(record.run_spend_limits === undefined ? {} : { run_spend_limits: record.run_spend_limits }),
+		...(record.replay_calls === undefined ? {} : { replay_calls: record.replay_calls }),
 	}
 }
 

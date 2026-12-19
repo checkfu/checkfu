@@ -10125,6 +10125,51 @@ const sessionsListCommand = CommandMake(
 	),
 )
 
+const sessionsReplayTurnCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions replay-turn",
+	apiGroup: "sessions",
+	apiEndpoint: "replayTurn",
+	hasBody: true,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "turn",
+			flagName: "turn",
+			wireName: "turn",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+	],
+}
+
+const sessionsReplayTurnCommand = CommandMake(
+	"replay-turn",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+		turn: FlagInt("turn").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("The turn to replay. It must have ended."),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsReplayTurnCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Fork the session just before the turn's message and send that message again. The model runs anew, but no tool runs: each tool call is answered with the result the same call got in the recorded turn, and a call the turn did not make gets an error. The fork carries replay_of_session_id and replay_of_turn metadata; read its runs and events to compare. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const sessionsResetContextCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "sessions reset-context",
 	apiGroup: "sessions",
@@ -14335,6 +14380,7 @@ export const buildGeneratedResourceCommands = <
 				sessionsForkCommand,
 				sessionsImportHistoryCommand,
 				sessionsListCommand,
+				sessionsReplayTurnCommand,
 				sessionsResetContextCommand,
 				sessionsRetrieveCommand,
 				sessionsSelectRuntimeCommand,

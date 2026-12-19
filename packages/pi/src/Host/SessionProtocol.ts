@@ -39,6 +39,9 @@ export {
 	MCP_CONNECTION_FAILED,
 	McpServerError,
 	McpTurn,
+	NOT_RECORDED,
+	REPLAYED,
+	TurnReplayCall,
 	turnOperationId,
 	unpublishedTurns,
 } from "../Harness/TurnContract.ts"
