@@ -18,6 +18,11 @@ export {
 } from "./Agent/AgentTypes.ts"
 export { AgentVersionId } from "./Agent/AgentVersion.id.ts"
 export {
+	NO_AGENT_MEMORY_STORES,
+	decodeAgentMemoryStores,
+	encodeAgentMemoryStores,
+} from "./Agent/AgentMemoryStores.ts"
+export {
 	AgentSkills,
 	MAX_AGENT_SKILLS_TEXT_LENGTH,
 	NO_AGENT_SKILLS,

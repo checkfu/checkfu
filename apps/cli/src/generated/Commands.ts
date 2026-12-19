@@ -182,6 +182,14 @@ const agentsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "memoryStores",
+			flagName: "memory-stores",
+			wireName: "memory_stores",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "idempotencyKey",
 			flagName: "idempotency-key",
 			wireName: "idempotency-key",
@@ -274,6 +282,13 @@ const agentsCreateCommand = CommandMake(
 			FlagWithMetavar("INT"),
 			FlagWithDescription(
 				"The model spend limit in millionths of a US dollar that each new session of this agent starts with, unless the session is created with its own model_spend_limit_micro_usd. Pinned into each agent version; a session keeps the limit it started with.",
+			),
+			FlagOptional,
+		),
+		memoryStores: FlagString("memory-stores").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				'Memory stores mounted into every session of this agent, up to 8. {"type":"default"} is the agent\'s own store, made the first time a session needs it. A session\'s own mount of the same store replaces the agent\'s. (JSON, YAML, or @file)',
 			),
 			FlagOptional,
 		),
@@ -558,6 +573,14 @@ const agentsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "int",
 			required: false,
 		},
+		{
+			propName: "memoryStores",
+			flagName: "memory-stores",
+			wireName: "memory_stores",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
 	],
 }
 
@@ -647,6 +670,13 @@ const agentsUpdateCommand = CommandMake(
 			FlagWithMetavar("INT"),
 			FlagWithDescription(
 				"Replacement default model spend limit for new sessions, in millionths of a US dollar. null removes it.",
+			),
+			FlagOptional,
+		),
+		memoryStores: FlagString("memory-stores").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Replacement list of the agent's memory stores. [] removes them. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),

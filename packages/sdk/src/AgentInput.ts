@@ -30,6 +30,7 @@ export const normalizeAgentCreateBody = ({
 	requires_action_timeout_seconds,
 	git_identity,
 	default_model_spend_limit_micro_usd,
+	memory_stores,
 }: CreateAgentBody) => ({
 	name,
 	harness: harness ?? DEFAULT_AGENT_HARNESS,
@@ -47,4 +48,5 @@ export const normalizeAgentCreateBody = ({
 	...(default_model_spend_limit_micro_usd === undefined
 		? {}
 		: { default_model_spend_limit_micro_usd }),
+	...(memory_stores?.length ? { memory_stores } : {}),
 })

@@ -1567,4 +1567,123 @@ describe("Memory stores in a session", () => {
 				expect(read !== "busy" && read?.content).toBe("v2")
 			}),
 		))
+
+	it("gives every session of an agent the agent's stores with no mount of its own, and makes the agent's default store once", () =>
+		withSessions((apiFetch, { memoryFiles, systems, onTurn }) =>
+			Effect.gen(function* () {
+				const { store } = yield* setUp(apiFetch, { "/rules.md": "Be kind." })
+				const environment = yield* json<{ id: string }>(
+					yield* request(apiFetch, "POST", "/v1/environments", { name: "Env" }),
+				)
+				type Agent = {
+					readonly id: string
+					readonly version: number
+					readonly memory_stores?: ReadonlyArray<object>
+				}
+				const agent = yield* json<Agent>(
+					yield* request(apiFetch, "POST", "/v1/agents", {
+						name: "Helper",
+						model: "gpt-4o-mini",
+						memory_stores: [
+							{ type: "default" },
+							{ type: "memory_store", memory_store_id: store.id, access: "read_only" },
+						],
+					}),
+				)
+				expect(agent.memory_stores).toEqual([
+					{ type: "default" },
+					{ type: "memory_store", memory_store_id: store.id, access: "read_only" },
+				])
+				type Session = {
+					readonly id: string
+					readonly resources: ReadonlyArray<{
+						readonly type: string
+						readonly memory_store_id?: string
+						readonly access?: string
+						readonly mount_path?: string
+						readonly instructions?: string | null
+					}>
+				}
+				type SessionBody = {
+					readonly agent?: { readonly type: "agent"; readonly id: string; readonly version: number }
+					readonly resources?: ReadonlyArray<{
+						readonly type: "memory_store"
+						readonly memory_store_id: string
+					}>
+				}
+				const open = (body: SessionBody = {}) =>
+					Effect.flatMap(
+						request(apiFetch, "POST", "/v1/sessions", {
+							agent: agent.id,
+							environment_id: environment.id,
+							...body,
+						}),
+						(response) => json<Session>(response),
+					)
+				const stores = (session: Session) =>
+					session.resources.filter((resource) => resource.type === "memory_store")
+
+				const first = yield* open()
+				const [own, shared] = stores(first)
+				expect(shared).toMatchObject({ memory_store_id: store.id, access: "read_only" })
+				expect(own).toMatchObject({ access: "read_write", mount_path: "/mnt/memory/helper-notes" })
+				expect(own?.instructions).toContain("notes.md")
+				const notes = `${own?.mount_path}/notes.md`
+				onTurn(() => memoryFiles(first.id).write(notes, "The customer prefers email."))
+				yield* sendAndSettle(apiFetch, first.id, ["Remember this."], 1)
+				expect(systems[0]).toContain("- /mnt/memory/helper-notes (read and write): Helper notes.")
+				expect(systems[0]).toContain("Read notes.md here before you start")
+
+				const second = yield* open()
+				expect(stores(second).map((resource) => resource.memory_store_id)).toEqual([
+					own?.memory_store_id,
+					store.id,
+				])
+				let seen: string | null = null
+				onTurn(async () => {
+					seen = await memoryFiles(second.id).read(notes)
+				})
+				yield* sendAndSettle(apiFetch, second.id, ["What do we know?"], 1)
+				expect(seen).toBe("The customer prefers email.")
+
+				// A session's own mount of a store replaces the agent's.
+				const writer = yield* open({
+					resources: [{ type: "memory_store", memory_store_id: store.id }],
+				})
+				expect(
+					stores(writer).map(({ memory_store_id, access }) => [memory_store_id, access]),
+				).toEqual([
+					[store.id, "read_write"],
+					[own?.memory_store_id, "read_write"],
+				])
+
+				// The stores are pinned per version: a session of version 1 keeps them after they are removed.
+				const removed = yield* json<Agent>(
+					yield* request(apiFetch, "POST", `/v1/agents/${agent.id}`, { memory_stores: [] }),
+				)
+				expect(removed.version).toBe(2)
+				expect(removed.memory_stores).toBeUndefined()
+				expect(stores(yield* open())).toEqual([])
+				const pinned = yield* open({ agent: { type: "agent", id: agent.id, version: 1 } })
+				expect(stores(pinned).map((resource) => resource.memory_store_id)).toEqual([
+					own?.memory_store_id,
+					store.id,
+				])
+
+				// Once someone archives the default store, sessions go without it.
+				yield* request(apiFetch, "POST", `/v1/memory_stores/${own?.memory_store_id}/archive`)
+				const afterArchive = yield* open({ agent: { type: "agent", id: agent.id, version: 1 } })
+				expect(stores(afterArchive).map((resource) => resource.memory_store_id)).toEqual([store.id])
+
+				const missing = yield* request(apiFetch, "POST", "/v1/agents", {
+					name: "Lost",
+					model: "gpt-4o-mini",
+					memory_stores: [{ type: "memory_store", memory_store_id: "memstore_missing" }],
+				})
+				expect(missing.status).toBe(404)
+				expect(yield* json<{ error: { code: string } }>(missing)).toMatchObject({
+					error: { code: "resource_not_found" },
+				})
+			}),
+		))
 })

@@ -85,6 +85,7 @@ const printed = (agent: CreateAgentBody) => ({
 	mcp_servers: agent.mcp_servers?.length ? agent.mcp_servers : undefined,
 	tools: agent.tools?.length ? agent.tools : undefined,
 	skills: agent.skills?.length ? agent.skills : undefined,
+	memory_stores: agent.memory_stores?.length ? agent.memory_stores : undefined,
 	subagents: agent.subagents ?? undefined,
 	model:
 		typeof agent.model !== "string" &&

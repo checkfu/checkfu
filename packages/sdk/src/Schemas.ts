@@ -758,6 +758,58 @@ export const AgentSkills = Schema.Array(SkillMountParams).check(
 )
 export type AgentSkills = typeof AgentSkills.Type
 
+export const MAX_MEMORY_INSTRUCTIONS_LENGTH = 4096
+
+export const MemoryAccess = Schema.Literals(["read_write", "read_only"])
+export type MemoryAccess = typeof MemoryAccess.Type
+
+export const MemoryInstructions = Schema.String.check(
+	Schema.isMaxLength(MAX_MEMORY_INSTRUCTIONS_LENGTH),
+)
+
+export const MAX_AGENT_MEMORY_STORES = 8
+
+export const AgentMemoryStore = Schema.Union([
+	Schema.Struct({
+		type: Schema.Literal("memory_store"),
+		memory_store_id: ResourceId.annotate({ description: "Memory store to mount" }),
+		access: Schema.optionalKey(
+			MemoryAccess.annotate({
+				description: "read_write (default) saves the session's changes; read_only does not",
+			}),
+		),
+		instructions: Schema.optionalKey(
+			Schema.NullOr(MemoryInstructions).annotate({
+				description: "How the agent should use the store. Shown to the agent.",
+			}),
+		),
+	}).annotate({ title: "AgentMemoryStoreMount" }),
+	Schema.Struct({
+		type: Schema.Literal("default"),
+		access: Schema.optionalKey(
+			MemoryAccess.annotate({
+				description: "read_write (default) saves the session's changes; read_only does not",
+			}),
+		),
+	}).annotate({
+		title: "AgentDefaultMemoryStore",
+		description:
+			"The agent's own store, made the first time a session needs it. The agent is told to keep its notes in notes.md at the store's root.",
+	}),
+])
+export type AgentMemoryStore = typeof AgentMemoryStore.Type
+
+export const AgentMemoryStores = Schema.Array(AgentMemoryStore).check(
+	Schema.makeFilter((stores) => {
+		const ids = stores.flatMap((store) =>
+			store.type === "memory_store" ? [store.memory_store_id] : ["default"],
+		)
+		return new Set(ids).size === ids.length || "Each memory store can be listed once."
+	}),
+	Schema.isMaxLength(MAX_AGENT_MEMORY_STORES),
+)
+export type AgentMemoryStores = typeof AgentMemoryStores.Type
+
 export const MAX_CONCURRENT_SUBAGENTS = 8
 export const MAX_SUBAGENT_AGENTS = 8
 
@@ -840,6 +892,7 @@ export const AgentSnapshot = Schema.Struct({
 	requires_action_timeout_seconds: Schema.optionalKey(RequiresActionTimeoutSeconds),
 	git_identity: Schema.optionalKey(AgentGitIdentity),
 	default_model_spend_limit_micro_usd: Schema.optionalKey(AgentDefaultModelSpendLimit),
+	memory_stores: Schema.optionalKey(AgentMemoryStores),
 	metadata: ResourceMetadata,
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,
@@ -1557,15 +1610,7 @@ export const GitHubRepositoryResource = Schema.Struct({
 export type GitHubRepositoryResource = typeof GitHubRepositoryResource.Type
 
 export const MAX_SESSION_MEMORY_STORES = 8
-export const MAX_MEMORY_INSTRUCTIONS_LENGTH = 4096
 export const MEMORY_MOUNT_ROOT = "/mnt/memory"
-
-export const MemoryAccess = Schema.Literals(["read_write", "read_only"])
-export type MemoryAccess = typeof MemoryAccess.Type
-
-export const MemoryInstructions = Schema.String.check(
-	Schema.isMaxLength(MAX_MEMORY_INSTRUCTIONS_LENGTH),
-)
 
 export const MemoryMountPath = MountPath.check(
 	Schema.isPattern(/^\/mnt\/memory\/[^/]+$/u, {

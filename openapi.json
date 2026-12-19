@@ -16757,6 +16757,67 @@
 											"maximum": 999999999999999,
 											"description": "The model spend limit in millionths of a US dollar that each new session of this agent starts with, unless the session is created with its own model_spend_limit_micro_usd. Pinned into each agent version; a session keeps the limit it started with."
 										},
+										"memory_stores": {
+											"type": "array",
+											"items": {
+												"anyOf": [
+													{
+														"type": "object",
+														"properties": {
+															"type": {
+																"type": "string",
+																"enum": ["memory_store"]
+															},
+															"memory_store_id": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 256,
+																"description": "Memory store to mount"
+															},
+															"access": {
+																"type": "string",
+																"enum": ["read_write", "read_only"],
+																"description": "read_write (default) saves the session's changes; read_only does not"
+															},
+															"instructions": {
+																"anyOf": [
+																	{
+																		"type": "string",
+																		"maxLength": 4096
+																	},
+																	{
+																		"type": "null"
+																	}
+																],
+																"description": "How the agent should use the store. Shown to the agent."
+															}
+														},
+														"required": ["type", "memory_store_id"],
+														"additionalProperties": false,
+														"title": "AgentMemoryStoreMount"
+													},
+													{
+														"type": "object",
+														"properties": {
+															"type": {
+																"type": "string",
+																"enum": ["default"]
+															},
+															"access": {
+																"type": "string",
+																"enum": ["read_write", "read_only"],
+																"description": "read_write (default) saves the session's changes; read_only does not"
+															}
+														},
+														"required": ["type"],
+														"additionalProperties": false,
+														"title": "AgentDefaultMemoryStore",
+														"description": "The agent's own store, made the first time a session needs it. The agent is told to keep its notes in notes.md at the store's root."
+													}
+												]
+											},
+											"maxItems": 8
+										},
 										"metadata": {
 											"type": "object",
 											"additionalProperties": {
@@ -18642,6 +18703,68 @@
 										"minimum": 0,
 										"maximum": 999999999999999,
 										"description": "The model spend limit in millionths of a US dollar that each new session of this agent starts with, unless the session is created with its own model_spend_limit_micro_usd. Pinned into each agent version; a session keeps the limit it started with."
+									},
+									"memory_stores": {
+										"type": "array",
+										"items": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"type": {
+															"type": "string",
+															"enum": ["memory_store"]
+														},
+														"memory_store_id": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 256,
+															"description": "Memory store to mount"
+														},
+														"access": {
+															"type": "string",
+															"enum": ["read_write", "read_only"],
+															"description": "read_write (default) saves the session's changes; read_only does not"
+														},
+														"instructions": {
+															"anyOf": [
+																{
+																	"type": "string",
+																	"maxLength": 4096
+																},
+																{
+																	"type": "null"
+																}
+															],
+															"description": "How the agent should use the store. Shown to the agent."
+														}
+													},
+													"required": ["type", "memory_store_id"],
+													"additionalProperties": false,
+													"title": "AgentMemoryStoreMount"
+												},
+												{
+													"type": "object",
+													"properties": {
+														"type": {
+															"type": "string",
+															"enum": ["default"]
+														},
+														"access": {
+															"type": "string",
+															"enum": ["read_write", "read_only"],
+															"description": "read_write (default) saves the session's changes; read_only does not"
+														}
+													},
+													"required": ["type"],
+													"additionalProperties": false,
+													"title": "AgentDefaultMemoryStore",
+													"description": "The agent's own store, made the first time a session needs it. The agent is told to keep its notes in notes.md at the store's root."
+												}
+											]
+										},
+										"maxItems": 8,
+										"description": "Memory stores mounted into every session of this agent, up to 8. {\"type\":\"default\"} is the agent's own store, made the first time a session needs it. A session's own mount of the same store replaces the agent's."
 									}
 								},
 								"required": ["name", "model"],
@@ -19817,6 +19940,67 @@
 														"minimum": 0,
 														"maximum": 999999999999999,
 														"description": "The model spend limit in millionths of a US dollar that each new session of this agent starts with, unless the session is created with its own model_spend_limit_micro_usd. Pinned into each agent version; a session keeps the limit it started with."
+													},
+													"memory_stores": {
+														"type": "array",
+														"items": {
+															"anyOf": [
+																{
+																	"type": "object",
+																	"properties": {
+																		"type": {
+																			"type": "string",
+																			"enum": ["memory_store"]
+																		},
+																		"memory_store_id": {
+																			"type": "string",
+																			"minLength": 1,
+																			"maxLength": 256,
+																			"description": "Memory store to mount"
+																		},
+																		"access": {
+																			"type": "string",
+																			"enum": ["read_write", "read_only"],
+																			"description": "read_write (default) saves the session's changes; read_only does not"
+																		},
+																		"instructions": {
+																			"anyOf": [
+																				{
+																					"type": "string",
+																					"maxLength": 4096
+																				},
+																				{
+																					"type": "null"
+																				}
+																			],
+																			"description": "How the agent should use the store. Shown to the agent."
+																		}
+																	},
+																	"required": ["type", "memory_store_id"],
+																	"additionalProperties": false,
+																	"title": "AgentMemoryStoreMount"
+																},
+																{
+																	"type": "object",
+																	"properties": {
+																		"type": {
+																			"type": "string",
+																			"enum": ["default"]
+																		},
+																		"access": {
+																			"type": "string",
+																			"enum": ["read_write", "read_only"],
+																			"description": "read_write (default) saves the session's changes; read_only does not"
+																		}
+																	},
+																	"required": ["type"],
+																	"additionalProperties": false,
+																	"title": "AgentDefaultMemoryStore",
+																	"description": "The agent's own store, made the first time a session needs it. The agent is told to keep its notes in notes.md at the store's root."
+																}
+															]
+														},
+														"maxItems": 8
 													},
 													"metadata": {
 														"type": "object",
@@ -21380,6 +21564,67 @@
 											"maximum": 999999999999999,
 											"description": "The model spend limit in millionths of a US dollar that each new session of this agent starts with, unless the session is created with its own model_spend_limit_micro_usd. Pinned into each agent version; a session keeps the limit it started with."
 										},
+										"memory_stores": {
+											"type": "array",
+											"items": {
+												"anyOf": [
+													{
+														"type": "object",
+														"properties": {
+															"type": {
+																"type": "string",
+																"enum": ["memory_store"]
+															},
+															"memory_store_id": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 256,
+																"description": "Memory store to mount"
+															},
+															"access": {
+																"type": "string",
+																"enum": ["read_write", "read_only"],
+																"description": "read_write (default) saves the session's changes; read_only does not"
+															},
+															"instructions": {
+																"anyOf": [
+																	{
+																		"type": "string",
+																		"maxLength": 4096
+																	},
+																	{
+																		"type": "null"
+																	}
+																],
+																"description": "How the agent should use the store. Shown to the agent."
+															}
+														},
+														"required": ["type", "memory_store_id"],
+														"additionalProperties": false,
+														"title": "AgentMemoryStoreMount"
+													},
+													{
+														"type": "object",
+														"properties": {
+															"type": {
+																"type": "string",
+																"enum": ["default"]
+															},
+															"access": {
+																"type": "string",
+																"enum": ["read_write", "read_only"],
+																"description": "read_write (default) saves the session's changes; read_only does not"
+															}
+														},
+														"required": ["type"],
+														"additionalProperties": false,
+														"title": "AgentDefaultMemoryStore",
+														"description": "The agent's own store, made the first time a session needs it. The agent is told to keep its notes in notes.md at the store's root."
+													}
+												]
+											},
+											"maxItems": 8
+										},
 										"metadata": {
 											"type": "object",
 											"additionalProperties": {
@@ -22912,6 +23157,67 @@
 											"minimum": 0,
 											"maximum": 999999999999999,
 											"description": "The model spend limit in millionths of a US dollar that each new session of this agent starts with, unless the session is created with its own model_spend_limit_micro_usd. Pinned into each agent version; a session keeps the limit it started with."
+										},
+										"memory_stores": {
+											"type": "array",
+											"items": {
+												"anyOf": [
+													{
+														"type": "object",
+														"properties": {
+															"type": {
+																"type": "string",
+																"enum": ["memory_store"]
+															},
+															"memory_store_id": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 256,
+																"description": "Memory store to mount"
+															},
+															"access": {
+																"type": "string",
+																"enum": ["read_write", "read_only"],
+																"description": "read_write (default) saves the session's changes; read_only does not"
+															},
+															"instructions": {
+																"anyOf": [
+																	{
+																		"type": "string",
+																		"maxLength": 4096
+																	},
+																	{
+																		"type": "null"
+																	}
+																],
+																"description": "How the agent should use the store. Shown to the agent."
+															}
+														},
+														"required": ["type", "memory_store_id"],
+														"additionalProperties": false,
+														"title": "AgentMemoryStoreMount"
+													},
+													{
+														"type": "object",
+														"properties": {
+															"type": {
+																"type": "string",
+																"enum": ["default"]
+															},
+															"access": {
+																"type": "string",
+																"enum": ["read_write", "read_only"],
+																"description": "read_write (default) saves the session's changes; read_only does not"
+															}
+														},
+														"required": ["type"],
+														"additionalProperties": false,
+														"title": "AgentDefaultMemoryStore",
+														"description": "The agent's own store, made the first time a session needs it. The agent is told to keep its notes in notes.md at the store's root."
+													}
+												]
+											},
+											"maxItems": 8
 										},
 										"metadata": {
 											"type": "object",
@@ -24841,6 +25147,68 @@
 											}
 										],
 										"description": "Replacement default model spend limit for new sessions, in millionths of a US dollar. null removes it."
+									},
+									"memory_stores": {
+										"type": "array",
+										"items": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"type": {
+															"type": "string",
+															"enum": ["memory_store"]
+														},
+														"memory_store_id": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 256,
+															"description": "Memory store to mount"
+														},
+														"access": {
+															"type": "string",
+															"enum": ["read_write", "read_only"],
+															"description": "read_write (default) saves the session's changes; read_only does not"
+														},
+														"instructions": {
+															"anyOf": [
+																{
+																	"type": "string",
+																	"maxLength": 4096
+																},
+																{
+																	"type": "null"
+																}
+															],
+															"description": "How the agent should use the store. Shown to the agent."
+														}
+													},
+													"required": ["type", "memory_store_id"],
+													"additionalProperties": false,
+													"title": "AgentMemoryStoreMount"
+												},
+												{
+													"type": "object",
+													"properties": {
+														"type": {
+															"type": "string",
+															"enum": ["default"]
+														},
+														"access": {
+															"type": "string",
+															"enum": ["read_write", "read_only"],
+															"description": "read_write (default) saves the session's changes; read_only does not"
+														}
+													},
+													"required": ["type"],
+													"additionalProperties": false,
+													"title": "AgentDefaultMemoryStore",
+													"description": "The agent's own store, made the first time a session needs it. The agent is told to keep its notes in notes.md at the store's root."
+												}
+											]
+										},
+										"maxItems": 8,
+										"description": "Replacement list of the agent's memory stores. [] removes them."
 									}
 								},
 								"additionalProperties": false
@@ -25986,6 +26354,67 @@
 														"minimum": 0,
 														"maximum": 999999999999999,
 														"description": "The model spend limit in millionths of a US dollar that each new session of this agent starts with, unless the session is created with its own model_spend_limit_micro_usd. Pinned into each agent version; a session keeps the limit it started with."
+													},
+													"memory_stores": {
+														"type": "array",
+														"items": {
+															"anyOf": [
+																{
+																	"type": "object",
+																	"properties": {
+																		"type": {
+																			"type": "string",
+																			"enum": ["memory_store"]
+																		},
+																		"memory_store_id": {
+																			"type": "string",
+																			"minLength": 1,
+																			"maxLength": 256,
+																			"description": "Memory store to mount"
+																		},
+																		"access": {
+																			"type": "string",
+																			"enum": ["read_write", "read_only"],
+																			"description": "read_write (default) saves the session's changes; read_only does not"
+																		},
+																		"instructions": {
+																			"anyOf": [
+																				{
+																					"type": "string",
+																					"maxLength": 4096
+																				},
+																				{
+																					"type": "null"
+																				}
+																			],
+																			"description": "How the agent should use the store. Shown to the agent."
+																		}
+																	},
+																	"required": ["type", "memory_store_id"],
+																	"additionalProperties": false,
+																	"title": "AgentMemoryStoreMount"
+																},
+																{
+																	"type": "object",
+																	"properties": {
+																		"type": {
+																			"type": "string",
+																			"enum": ["default"]
+																		},
+																		"access": {
+																			"type": "string",
+																			"enum": ["read_write", "read_only"],
+																			"description": "read_write (default) saves the session's changes; read_only does not"
+																		}
+																	},
+																	"required": ["type"],
+																	"additionalProperties": false,
+																	"title": "AgentDefaultMemoryStore",
+																	"description": "The agent's own store, made the first time a session needs it. The agent is told to keep its notes in notes.md at the store's root."
+																}
+															]
+														},
+														"maxItems": 8
 													},
 													"metadata": {
 														"type": "object",
@@ -27550,6 +27979,67 @@
 											"minimum": 0,
 											"maximum": 999999999999999,
 											"description": "The model spend limit in millionths of a US dollar that each new session of this agent starts with, unless the session is created with its own model_spend_limit_micro_usd. Pinned into each agent version; a session keeps the limit it started with."
+										},
+										"memory_stores": {
+											"type": "array",
+											"items": {
+												"anyOf": [
+													{
+														"type": "object",
+														"properties": {
+															"type": {
+																"type": "string",
+																"enum": ["memory_store"]
+															},
+															"memory_store_id": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 256,
+																"description": "Memory store to mount"
+															},
+															"access": {
+																"type": "string",
+																"enum": ["read_write", "read_only"],
+																"description": "read_write (default) saves the session's changes; read_only does not"
+															},
+															"instructions": {
+																"anyOf": [
+																	{
+																		"type": "string",
+																		"maxLength": 4096
+																	},
+																	{
+																		"type": "null"
+																	}
+																],
+																"description": "How the agent should use the store. Shown to the agent."
+															}
+														},
+														"required": ["type", "memory_store_id"],
+														"additionalProperties": false,
+														"title": "AgentMemoryStoreMount"
+													},
+													{
+														"type": "object",
+														"properties": {
+															"type": {
+																"type": "string",
+																"enum": ["default"]
+															},
+															"access": {
+																"type": "string",
+																"enum": ["read_write", "read_only"],
+																"description": "read_write (default) saves the session's changes; read_only does not"
+															}
+														},
+														"required": ["type"],
+														"additionalProperties": false,
+														"title": "AgentDefaultMemoryStore",
+														"description": "The agent's own store, made the first time a session needs it. The agent is told to keep its notes in notes.md at the store's root."
+													}
+												]
+											},
+											"maxItems": 8
 										},
 										"metadata": {
 											"type": "object",

@@ -4756,6 +4756,14 @@ export type JsonAgentSubagents = {
 	readonly max_concurrent: number
 	readonly agents?: ReadonlyArray<{ readonly agent_id: string; readonly version?: number }>
 }
+export type JsonAgentMemoryStore =
+	| {
+			readonly type: "memory_store"
+			readonly memory_store_id: string
+			readonly access?: "read_write" | "read_only"
+			readonly instructions?: string | null
+	  }
+	| { readonly type: "default"; readonly access?: "read_write" | "read_only" }
 export type JsonResourceMetadata = { readonly [key: string]: string }
 export type JsonConnectorPermissionPolicyInput = "always_allow" | "always_ask" | "allow_read_only"
 export type JsonOpenApiMethodInput =
@@ -5048,6 +5056,14 @@ export type JsonAgentSubagentsInput = {
 		| ReadonlyArray<{ readonly agent_id: string; readonly version?: number | undefined }>
 		| undefined
 }
+export type JsonAgentMemoryStoreInput =
+	| {
+			readonly type: "memory_store"
+			readonly memory_store_id: string
+			readonly access?: "read_write" | "read_only" | undefined
+			readonly instructions?: string | null | undefined
+	  }
+	| { readonly type: "default"; readonly access?: "read_write" | "read_only" | undefined }
 export type JsonCreateAgentBodyInput = {
 	readonly name: string
 	readonly replies_only?: boolean | undefined
@@ -5076,6 +5092,7 @@ export type JsonCreateAgentBodyInput = {
 	readonly requires_action_timeout_seconds?: number | undefined
 	readonly git_identity?: { readonly name: string; readonly email: string } | undefined
 	readonly default_model_spend_limit_micro_usd?: number | undefined
+	readonly memory_stores?: ReadonlyArray<JsonAgentMemoryStoreInput> | undefined
 }
 export type JsonResourceMetadataPatchInput = { readonly [key: string]: string | null }
 export type JsonAgentGitIdentityInput = { readonly name: string; readonly email: string }
@@ -5109,6 +5126,7 @@ export type JsonUpdateAgentBodyInput = {
 	readonly requires_action_timeout_seconds?: number | null | undefined
 	readonly git_identity?: JsonAgentGitIdentityInput | null | undefined
 	readonly default_model_spend_limit_micro_usd?: number | null | undefined
+	readonly memory_stores?: ReadonlyArray<JsonAgentMemoryStoreInput> | undefined
 }
 export type JsonApiKeyStatus = "active" | "archived"
 export type JsonCreateApiKeyBodyInput = {
@@ -7948,6 +7966,7 @@ export interface PromiseOperationTypes {
 			readonly requires_action_timeout_seconds?: number
 			readonly git_identity?: { readonly name: string; readonly email: string }
 			readonly default_model_spend_limit_micro_usd?: number
+			readonly memory_stores?: ReadonlyArray<JsonAgentMemoryStore>
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -7975,6 +7994,7 @@ export interface PromiseOperationTypes {
 			readonly requires_action_timeout_seconds?: number
 			readonly git_identity?: { readonly name: string; readonly email: string }
 			readonly default_model_spend_limit_micro_usd?: number
+			readonly memory_stores?: ReadonlyArray<JsonAgentMemoryStore>
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -8009,6 +8029,7 @@ export interface PromiseOperationTypes {
 				readonly requires_action_timeout_seconds?: number
 				readonly git_identity?: { readonly name: string; readonly email: string }
 				readonly default_model_spend_limit_micro_usd?: number
+				readonly memory_stores?: ReadonlyArray<JsonAgentMemoryStore>
 				readonly metadata: JsonResourceMetadata
 				readonly created_at: string
 				readonly updated_at: string
@@ -8038,6 +8059,7 @@ export interface PromiseOperationTypes {
 			readonly requires_action_timeout_seconds?: number
 			readonly git_identity?: { readonly name: string; readonly email: string }
 			readonly default_model_spend_limit_micro_usd?: number
+			readonly memory_stores?: ReadonlyArray<JsonAgentMemoryStore>
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -8065,6 +8087,7 @@ export interface PromiseOperationTypes {
 			readonly requires_action_timeout_seconds?: number
 			readonly git_identity?: { readonly name: string; readonly email: string }
 			readonly default_model_spend_limit_micro_usd?: number
+			readonly memory_stores?: ReadonlyArray<JsonAgentMemoryStore>
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -8093,6 +8116,7 @@ export interface PromiseOperationTypes {
 				readonly requires_action_timeout_seconds?: number
 				readonly git_identity?: { readonly name: string; readonly email: string }
 				readonly default_model_spend_limit_micro_usd?: number
+				readonly memory_stores?: ReadonlyArray<JsonAgentMemoryStore>
 				readonly metadata: JsonResourceMetadata
 				readonly created_at: string
 				readonly updated_at: string

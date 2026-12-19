@@ -342,4 +342,12 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"ALTER TABLE agent_versions_v2 ADD COLUMN default_model_spend_limit_micro_usd INTEGER",
 		],
 	},
+	{
+		version: 30,
+		name: "agent_memory_stores",
+		statements: [
+			"ALTER TABLE agents_v2 ADD COLUMN memory_stores TEXT NOT NULL DEFAULT '[]'",
+			"ALTER TABLE agent_versions_v2 ADD COLUMN memory_stores TEXT NOT NULL DEFAULT '[]'",
+		],
+	},
 ]

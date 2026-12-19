@@ -176,6 +176,8 @@ import {
 	RequiresActionTimeoutSeconds,
 	AgentGitIdentity,
 	AgentDefaultModelSpendLimit,
+	AgentMemoryStores,
+	MAX_AGENT_MEMORY_STORES,
 	MIN_REQUIRES_ACTION_TIMEOUT_SECONDS,
 	MAX_REQUIRES_ACTION_TIMEOUT_SECONDS,
 	MAX_AGENT_SKILLS,
@@ -1054,6 +1056,11 @@ export const CreateAgentBody = Schema.Struct({
 	),
 	git_identity: Schema.optionalKey(AgentGitIdentity),
 	default_model_spend_limit_micro_usd: Schema.optionalKey(AgentDefaultModelSpendLimit),
+	memory_stores: Schema.optionalKey(
+		AgentMemoryStores.annotate({
+			description: `Memory stores mounted into every session of this agent, up to ${MAX_AGENT_MEMORY_STORES}. {"type":"default"} is the agent's own store, made the first time a session needs it. A session's own mount of the same store replaces the agent's.`,
+		}),
+	),
 })
 /** Decoded request body type for creating a new agent. */
 export type CreateAgentBody = typeof CreateAgentBody.Type
@@ -1120,6 +1127,11 @@ export const UpdateAgentBody = Schema.Struct({
 		Schema.NullOr(AgentDefaultModelSpendLimit).annotate({
 			description:
 				"Replacement default model spend limit for new sessions, in millionths of a US dollar. null removes it.",
+		}),
+	),
+	memory_stores: Schema.optionalKey(
+		AgentMemoryStores.annotate({
+			description: "Replacement list of the agent's memory stores. [] removes them.",
 		}),
 	),
 })

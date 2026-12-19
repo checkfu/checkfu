@@ -6,6 +6,7 @@ import {
 	NO_AGENT_SUBAGENTS,
 	decodeAgentGitIdentity,
 	decodeAgentSkills,
+	encodeAgentMemoryStores,
 	decodeAgentSubagents,
 	encodeAgentGitIdentity,
 	encodeAgentSkills,
@@ -43,7 +44,12 @@ import {
 } from "@checkfu/sdk/AgentInput"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { AgentEffort, AutomationId, ProviderCredentialId } from "@checkfu/sdk/Schemas"
-import type { AgentHarness, AgentModelWithCredential, WorkspaceId } from "@checkfu/sdk/Schemas"
+import type {
+	AgentHarness,
+	AgentMemoryStores,
+	AgentModelWithCredential,
+	WorkspaceId,
+} from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -66,6 +72,7 @@ import {
 	resolveCatalogModel,
 } from "../Pi/PiCatalog.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
+import { agentMemoryStoresField } from "../Tenant/TenantResourceHelpers.ts"
 import type {
 	TenantAgentRecord,
 	TenantAgentVersionRecord,
@@ -243,6 +250,7 @@ const agentResource = (record: TenantAgentRecord) => ({
 	...(record.default_model_spend_limit_micro_usd === null
 		? {}
 		: { default_model_spend_limit_micro_usd: record.default_model_spend_limit_micro_usd }),
+	...agentMemoryStoresField(record.memory_stores),
 	...resourceMetadataFields(StoredResourceMetadata.make(record.metadata_json)),
 	created_at: recordedAt(record.created_at),
 	updated_at: recordedAt(record.updated_at),
@@ -274,6 +282,7 @@ const agentVersionResource = (head: TenantAgentRecord, snapshot: TenantAgentVers
 	...(snapshot.default_model_spend_limit_micro_usd === null
 		? {}
 		: { default_model_spend_limit_micro_usd: snapshot.default_model_spend_limit_micro_usd }),
+	...agentMemoryStoresField(snapshot.memory_stores),
 	...resourceMetadataFields(StoredResourceMetadata.make(snapshot.metadata_json)),
 	created_at: recordedAt(head.created_at),
 	updated_at: recordedAt(snapshot.created_at),
@@ -322,6 +331,31 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					})
 					.pipe(Effect.ignore)
 			})
+
+		const declaredMemoryStores = Effect.fnUntraced(function* (
+			stores: AgentMemoryStores,
+			workspaceId: WorkspaceId,
+		) {
+			for (const store of stores) {
+				if (store.type === "default") {
+					continue
+				}
+				const found = yield* tenants.forTenant(workspaceId).getMemoryStoreV2(store.memory_store_id)
+				if (found === null || found.status === "deleted" || found.workspace_id !== workspaceId) {
+					return yield* reject(404, `Memory store ${store.memory_store_id} not found.`, {
+						code: ERROR_CODES.resourceNotFound,
+						resource_id: store.memory_store_id,
+					})
+				}
+				if (found.status !== "active") {
+					return yield* reject(409, `Memory store ${store.memory_store_id} is archived.`, {
+						code: ERROR_CODES.resourceArchived,
+						resource_id: store.memory_store_id,
+					})
+				}
+			}
+			return encodeAgentMemoryStores(stores)
+		})
 
 		const declaredSkills = Effect.fnUntraced(function* (
 			skills: AgentSkills,
@@ -590,6 +624,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						requires_action_timeout_seconds: actionTimeout,
 						git_identity: gitIdentity,
 						default_model_spend_limit_micro_usd: defaultSpendLimit,
+						memory_stores: memoryStores,
 					} = normalizeAgentCreateBody(payload)
 					const mcpServers = yield* declaredMcpServers(mcp_servers ?? [])
 					const serverNames = mcpServers.servers.map((server) => server.name)
@@ -616,6 +651,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 							...(defaultSpendLimit === undefined
 								? {}
 								: { default_model_spend_limit_micro_usd: defaultSpendLimit }),
+							...(memoryStores === undefined ? {} : { memory_stores: memoryStores }),
 							...(metadata === undefined ? {} : { metadata }),
 						},
 					})
@@ -636,10 +672,12 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					let toolsText: string
 					let skillsText: string
 					let subagentsText: string
+					let memoryStoresText: string
 					if (existing !== null) {
 						toolsText = existing.tools
 						skillsText = existing.skills
 						subagentsText = existing.subagents
+						memoryStoresText = existing.memory_stores
 					} else {
 						resolvedModel = yield* validateExecution(model, workspaceId, {
 							emptyCreate: idempotencyKey !== undefined,
@@ -652,6 +690,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						yield* validateBuiltinToolset(repliesOnly, declared.tools)
 						toolsText = declared.text
 						skillsText = yield* declaredSkills(skills ?? [], workspaceId)
+						memoryStoresText = yield* declaredMemoryStores(memoryStores ?? [], workspaceId)
 						subagentsText = yield* declaredSubagents(
 							subagents ?? null,
 							{
@@ -687,6 +726,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						requires_action_timeout_seconds: actionTimeout ?? 0,
 						git_identity: encodeAgentGitIdentity(gitIdentity),
 						default_model_spend_limit_micro_usd: defaultSpendLimit ?? null,
+						memory_stores: memoryStoresText,
 						metadata_json: metadataJson,
 						...(identity.options === undefined
 							? {}
@@ -823,6 +863,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						tools: toolsInput,
 						skills: skillsInput,
 						subagents: subagentsInput,
+						memory_stores: memoryStoresInput,
 						metadata: metadataPatch,
 						...named
 					} = payload
@@ -936,6 +977,10 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						named.default_model_spend_limit_micro_usd === undefined
 							? head.default_model_spend_limit_micro_usd
 							: named.default_model_spend_limit_micro_usd
+					const nextMemoryStores =
+						memoryStoresInput === undefined
+							? head.memory_stores
+							: yield* declaredMemoryStores(memoryStoresInput, workspaceId)
 					const nextMetadataJson =
 						metadataPatch === undefined
 							? head.metadata_json
@@ -959,6 +1004,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						nextActionTimeout === head.requires_action_timeout_seconds &&
 						nextGitIdentity === head.git_identity &&
 						nextDefaultSpendLimit === head.default_model_spend_limit_micro_usd &&
+						nextMemoryStores === head.memory_stores &&
 						nextMetadataJson === head.metadata_json
 					if (unchanged) {
 						return agentResource(head)
@@ -991,6 +1037,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						requires_action_timeout_seconds: nextActionTimeout,
 						git_identity: nextGitIdentity,
 						default_model_spend_limit_micro_usd: nextDefaultSpendLimit,
+						memory_stores: nextMemoryStores,
 						metadata_json: nextMetadataJson,
 					})
 					if (updated.status === "not_found") {

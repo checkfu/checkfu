@@ -2,6 +2,7 @@ import {
 	AgentGitIdentity,
 	AgentDescription,
 	AgentHarness,
+	AgentMemoryStores,
 	AgentName,
 	AgentSystem,
 	MAX_AGENT_DESCRIPTION_LENGTH,
@@ -60,6 +61,7 @@ export const AgentVersionSnapshot = Schema.Struct({
 	requires_action_timeout_seconds: Schema.optionalKey(PositiveInt),
 	git_identity: Schema.optionalKey(AgentGitIdentity),
 	default_model_spend_limit_micro_usd: Schema.optionalKey(NonNegativeInt),
+	memory_stores: Schema.optionalKey(AgentMemoryStores),
 	metadata: AgentMetadata,
 	created_at: Schema.DateTimeUtc,
 })

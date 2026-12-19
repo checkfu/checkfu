@@ -2,6 +2,7 @@ import {
 	AgentId,
 	AgentVersionId,
 	decodeAgentGitIdentity,
+	decodeAgentMemoryStores,
 	decodeAgentSkills,
 	decodeAgentSubagents,
 } from "@checkfu/domain/Agent"
@@ -23,6 +24,12 @@ const gitIdentityField = (text: string) => {
 }
 
 const decodeEnvironmentConfig = Schema.decodeUnknownOption(Schema.fromJsonString(EnvironmentConfig))
+
+/** The agent's memory stores as a field, left out when it has none. */
+export const agentMemoryStoresField = (text: string) => {
+	const stores = decodeAgentMemoryStores(text)
+	return stores.length === 0 ? {} : { memory_stores: stores }
+}
 
 /** Parses the JSON `config_json` field of a `TenantEnvironmentRecord` into an `EnvironmentConfig`. */
 export const parseTenantEnvironmentConfig = (
@@ -59,6 +66,7 @@ export const tenantAgentVersionToSnapshot = (
 	...(record.default_model_spend_limit_micro_usd === null
 		? {}
 		: { default_model_spend_limit_micro_usd: record.default_model_spend_limit_micro_usd }),
+	...agentMemoryStoresField(record.memory_stores),
 	metadata: record.metadata_json,
 	created_at: DateTime.makeUnsafe(record.created_at),
 })
@@ -92,6 +100,7 @@ export const tenantAgentHeadToVersionSnapshot = (
 	...(record.default_model_spend_limit_micro_usd === null
 		? {}
 		: { default_model_spend_limit_micro_usd: record.default_model_spend_limit_micro_usd }),
+	...agentMemoryStoresField(record.memory_stores),
 	metadata: record.metadata_json,
 	created_at: DateTime.makeUnsafe(record.updated_at),
 })
