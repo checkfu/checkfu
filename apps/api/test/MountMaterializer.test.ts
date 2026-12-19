@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process"
+import { createHash } from "node:crypto"
 import {
 	existsSync,
 	mkdirSync,
@@ -17,13 +18,18 @@ import * as Effect from "effect/Effect"
 import { afterEach, describe, expect, it } from "vitest"
 import { SandboxError } from "../src/Sandbox/Sandboxes.ts"
 import type { ExecResult, Sandbox, SandboxExecOptions } from "../src/Sandbox/Sandboxes.ts"
+import { ARTIFACT_MOUNT_ROOT } from "@checkfu/domain/Session"
 import {
+	MOUNT_PART_BYTES,
 	decodePersistedMountState,
 	encodePersistedMountState,
 	isSafeMountRelativePath,
+	loadSessionMountPlan,
 	materializeSandboxMounts,
 	syncMemoryMountsBack,
 } from "../src/Workspace/MountMaterializer.ts"
+import type { SessionArtifacts } from "../src/Workspace/SessionArtifacts.ts"
+import type { SessionMemory } from "../src/Workspace/SessionMemory.ts"
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
@@ -176,6 +182,78 @@ const makeFakeSandbox = (controls: FakeSandboxControls = {}) => {
 }
 
 describe("Sandbox mount materialization and memory write-back", () => {
+	it("mounts a 1 GiB artifact file byte for byte while holding one part at a time", async () => {
+		const size = 1024 * 1024 * 1024 + 123
+		const period = 251
+		const pattern = Uint8Array.from(
+			{ length: MOUNT_PART_BYTES + period },
+			(_, index) => (index * 31 + 7) % period,
+		)
+		const source = (offset: number, length: number) =>
+			pattern.subarray(offset % period, (offset % period) + length)
+		const expected = createHash("sha256")
+		for (let offset = 0; offset < size; offset += MOUNT_PART_BYTES) {
+			expected.update(source(offset, Math.min(MOUNT_PART_BYTES, size - offset)))
+		}
+		let loading = true
+		let readDuringLoad = false
+		let largestRead = 0
+		const artifacts: SessionArtifacts = {
+			mounts: async () => [`${ARTIFACT_MOUNT_ROOT}/big`],
+			files: async () => [{ path: "data.bin", size }],
+			read: async (_mount, _path, offset, length) => {
+				readDuringLoad ||= loading
+				largestRead = Math.max(largestRead, length)
+				return source(offset, length).slice()
+			},
+		}
+		const memory = { mounts: async () => [] } as unknown as SessionMemory
+		const plan = await Effect.runPromise(loadSessionMountPlan(artifacts, memory))
+		loading = false
+		expect(readDuringLoad).toBe(false)
+
+		const staged = new Map<string, { hash: ReturnType<typeof createHash>; parts: number }>()
+		const files = new Map<string, string>()
+		let largestWrite = 0
+		const ok = { exitCode: 0, stdout: "", stderr: "" }
+		const sandbox: Sandbox = {
+			incarnation: "inc-large",
+			exec: (command) =>
+				Effect.sync(() => {
+					const argv = typeof command === "string" ? ["sh", "-c", command] : [...command]
+					if (argv[0] === "sh" && argv[1] === "-c" && argv[2]?.startsWith("cat ")) {
+						const parts = staged.get(argv[4] ?? "")
+						if (parts !== undefined) {
+							files.set(argv[5] ?? "", parts.hash.digest("hex"))
+						}
+					}
+					return ok
+				}),
+			readFile: () => Effect.die("not read"),
+			readTextFile: () => Effect.die("not read"),
+			writeFile: (path, content) =>
+				Effect.sync(() => {
+					const bytes = typeof content === "string" ? encoder.encode(content) : content
+					largestWrite = Math.max(largestWrite, bytes.byteLength)
+					const slash = path.lastIndexOf("/")
+					const dir = path.slice(0, slash)
+					if (dir.startsWith("/tmp/checkfu-mount-")) {
+						const entry = staged.get(dir) ?? { hash: createHash("sha256"), parts: 0 }
+						expect(path.slice(slash + 1)).toBe(String(entry.parts).padStart(8, "0"))
+						entry.hash.update(bytes)
+						entry.parts += 1
+						staged.set(dir, entry)
+					} else {
+						files.set(path, createHash("sha256").update(bytes).digest("hex"))
+					}
+				}),
+		}
+		await Effect.runPromise(materializeSandboxMounts(sandbox, plan))
+		expect(files.get(`${ARTIFACT_MOUNT_ROOT}/big/data.bin`)).toBe(expected.digest("hex"))
+		expect(largestRead).toBeLessThanOrEqual(MOUNT_PART_BYTES)
+		expect(largestWrite).toBeLessThanOrEqual(MOUNT_PART_BYTES)
+	}, 120_000)
+
 	it("materializes skills, uploads, and artifacts as read-only root-owned files and writable memory stores for the agent user", async () => {
 		const { sandbox, files, commands } = makeFakeSandbox()
 		const snapshot = await Effect.runPromise(
