@@ -78,6 +78,21 @@ Mount a store on Session create with `read_only` or `read_write` access (`"User 
 }
 ```
 
+### Stores every session of an agent mounts
+
+An Agent's `memory_stores` (up to 8) are mounted by every session of it, including sessions opened by automations and channels, so no session create has to list them. `{"type":"default"}` gives the Agent its own `read_write` store, made the first time a session needs it and named after the Agent; the Agent is told to keep its notes in `notes.md` at its root. The list is pinned into each agent version. A session's own mount of the same store replaces the Agent's.
+
+```json
+{
+	"name": "Support",
+	"model": "anthropic/claude-sonnet-5-5",
+	"memory_stores": [
+		{ "type": "default" },
+		{ "type": "memory_store", "memory_store_id": "memstore_...", "access": "read_only" }
+	]
+}
+```
+
 In `read_write` mounts, file edits sync back to the store on command exit and idle sleep. Automations can also read, write, list, and delete entries directly via `memory` workflow steps ([Automation workflows](/reference/automation-workflows)).
 
 Manage stores with `list`, `update`, `archive`, and `delete` under `/v1/memory_stores`. See [Limits](/reference/limits#memory-stores-and-files) for size and count caps.
