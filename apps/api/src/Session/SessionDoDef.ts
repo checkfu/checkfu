@@ -164,13 +164,22 @@ export interface RunnerReturnCustomToolResultInput {
 	readonly images?: ReadonlyArray<MessageImage>
 	readonly is_error?: boolean
 	readonly event_id?: string
+	/** `user.answer` when the result is an answer already checked against its ask_user question. */
+	readonly source?: CustomToolResultSource
 }
 
-/** Wire-safe outcome returned by `SessionDO.runnerReturnCustomToolResult`. */
+/** Where a custom tool result came from: a checked `user.answer`, or a plain `user.custom_tool_result`. */
+export type CustomToolResultSource = "user.answer" | "user.custom_tool_result"
+
+/**
+ * Wire-safe outcome returned by `SessionDO.runnerReturnCustomToolResult`. `question` refuses a plain
+ * custom tool result for an open ask_user question, which only a checked `user.answer` may answer.
+ */
 export type RunnerReturnCustomToolResultResult =
 	| { readonly status: "ok"; readonly event: SessionEventRow; readonly resumed: boolean }
 	| { readonly status: "not_found" }
 	| { readonly status: "not_pending" }
+	| { readonly status: "question" }
 	| { readonly status: "terminated" }
 
 /** Wire-safe outcome returned by `SessionDO.runnerWaitForTurnSettlement` (plain JSON snapshot, no `DateTime`). */
