@@ -454,6 +454,11 @@ it.skipIf(!required && !chrome)(
 					withDashboard(apiFetch, (origin) =>
 						withChrome(chrome, async (browser) => {
 							const { evaluate, send } = browser
+							// The browser is never idle here: the dashboard warms no screen on its own, so the first
+							// script the page asks for next is the visited route's.
+							await send("Page.addScriptToEvaluateOnNewDocument", {
+								source: "window.requestIdleCallback = () => 0",
+							})
 							await send("Page.navigate", { url: origin + "/sessions" })
 							await enterDashboardKey(browser, TEST_API_KEY)
 							await evaluate(`document.querySelector('button[type="submit"]').click()`)
