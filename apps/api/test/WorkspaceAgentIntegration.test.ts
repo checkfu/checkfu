@@ -66,6 +66,24 @@ const makeUnixSocketTransport = (socketPath: string): WorkspaceAgentTransport =>
 })
 
 describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () => {
+	it("checks blobs in requests the storage proxy takes", () => {
+		const syncer = readFileSync(
+			fileURLToPath(
+				new URL(
+					"../../../packages/pi/container/workspace-agent/internal/syncer/syncer.go",
+					import.meta.url,
+				),
+			),
+			"utf8",
+		)
+		const batch = Number(
+			/^const MaxBlobsCheck = ([\d_]+)$/mu.exec(syncer)?.[1]?.replaceAll("_", ""),
+		)
+		expect(batch).toBe(MAX_BLOBS_CHECK_COUNT)
+		const fullest = JSON.stringify({ sha256s: Array.from({ length: batch }, () => "f".repeat(64)) })
+		expect(Buffer.byteLength(fullest)).toBeLessThanOrEqual(MAX_BLOBS_CHECK_BODY_BYTES)
+	})
+
 	it("hydrates, commits before step journaling, saves/restores per-session dep cache, and enforces seed trust boundary without credentials", async () => {
 		const tempRoot = mkdtempSync(join(tmpdir(), "checkfu-ws-agent-e2e-"))
 		const controlDir = join(tempRoot, "control")

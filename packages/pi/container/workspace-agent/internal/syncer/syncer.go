@@ -991,7 +991,28 @@ type checkBlobsResponse struct {
 	Missing []string `json:"missing"`
 }
 
+// MaxBlobsCheck is how many digests one POST /blobs/check carries: the storage proxy's
+// MAX_BLOBS_CHECK_COUNT. That many digests fit its 1 MiB body limit.
+const MaxBlobsCheck = 10_000
+
+// checkMissingBlobs asks which of shas the lineage lacks, MaxBlobsCheck digests a request.
 func (s *Syncer) checkMissingBlobs(
+	ctx context.Context,
+	baseURL *url.URL,
+	shas []string,
+) ([]string, bool, error) {
+	missing := make([]string, 0, len(shas))
+	for start := 0; start < len(shas); start += MaxBlobsCheck {
+		checked, ok, err := s.checkMissingBatch(ctx, baseURL, shas[start:min(start+MaxBlobsCheck, len(shas))])
+		if err != nil || !ok {
+			return nil, ok, err
+		}
+		missing = append(missing, checked...)
+	}
+	return missing, true, nil
+}
+
+func (s *Syncer) checkMissingBatch(
 	ctx context.Context,
 	baseURL *url.URL,
 	shas []string,
