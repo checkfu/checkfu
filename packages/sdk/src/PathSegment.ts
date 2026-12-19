@@ -35,6 +35,15 @@ const SEGMENT_START = String.raw`[^/\\.\u0000-\u001f\u007f-\u009f]`
 const NAMED_SEGMENT = String.raw`(?:${SEGMENT_START}${SEGMENT_CHAR}*|\.${SEGMENT_START}${SEGMENT_CHAR}*|\.\.${SEGMENT_CHAR}+)`
 export const ABSOLUTE_MOUNT_PATH = new RegExp(`^(?:/${NAMED_SEGMENT})+$`, "u")
 export const ARTIFACT_MOUNT_ROOT = "/mnt/artifacts"
+
+/** The directory name a resource mounts under when no path is given: its name in lower case with dashes, or the fallback. */
+export const mountSegment = (name: string, fallback: string): string => {
+	const slug = name
+		.toLowerCase()
+		.replaceAll(/[^\p{L}\p{N}]+/gu, "-")
+		.replaceAll(/^-+|-+$/gu, "")
+	return slug.length === 0 ? fallback : slug
+}
 export const MAX_ARTIFACT_MOUNT_NAME_CODE_POINTS = Math.floor(
 	(MAX_MOUNT_PATH_LENGTH - ARTIFACT_MOUNT_ROOT.length - 1) / 2,
 )

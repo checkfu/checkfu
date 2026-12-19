@@ -6,14 +6,15 @@ export type ResourceDraftRow = ResourceDraft & { readonly key: string }
 
 export const resourceMountErrors = (
 	drafts: ReadonlyArray<ResourceDraftRow>,
-	checks: ReadonlyMap<string, string>,
+	/** The directory a File or Artifact mounts at when its own is left empty, by row key. */
+	defaultPaths: ReadonlyMap<string, string>,
 ) => {
 	const errors = new Map<string, string>()
 	const owners = new Map<string, string>()
 	const files = new Map<string, string>()
 	for (const draft of drafts) {
 		if (draft.type === "file") {
-			const path = draft.mountPath || (checks.get(draft.key) ?? "")
+			const path = draft.mountPath || (defaultPaths.get(draft.key) ?? "")
 			if (path === "") {
 				continue
 			}
@@ -31,20 +32,21 @@ export const resourceMountErrors = (
 			files.set(draft.key, path)
 			continue
 		}
-		if (draft.type !== "artifact" || draft.mountPath === "") {
+		if (draft.type !== "artifact") {
 			continue
 		}
-		const error = artifactMountError(draft.mountPath)
+		const error = draft.mountPath === "" ? undefined : artifactMountError(draft.mountPath)
 		if (error !== undefined) {
 			errors.set(draft.key, error)
 			continue
 		}
-		if (draft.artifactId === "") {
+		const path = draft.mountPath || (defaultPaths.get(draft.key) ?? "")
+		if (draft.artifactId === "" || path === "") {
 			continue
 		}
-		const owner = owners.get(draft.mountPath)
+		const owner = owners.get(path)
 		if (owner === undefined) {
-			owners.set(draft.mountPath, draft.key)
+			owners.set(path, draft.key)
 		} else {
 			const duplicate = "Choose a different directory for each Artifact."
 			errors.set(owner, duplicate)

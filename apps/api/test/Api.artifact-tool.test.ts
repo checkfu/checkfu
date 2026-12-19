@@ -359,7 +359,7 @@ describe("An artifact the agent saves", () => {
 				])
 				expect(collision.status).toBe(400)
 				expect(yield* Effect.promise(() => collision.text())).toContain(
-					"Expected mount paths that are neither equal nor inside one another",
+					"resources[0], the artifact resource at /mnt/artifacts/daily-report, and resources[1], the artifact resource at /mnt/artifacts/daily-report. Set a different mount_path on one of them.",
 				)
 				const longest = "🙂".repeat(504)
 				expect(

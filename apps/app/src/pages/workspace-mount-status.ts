@@ -1,3 +1,4 @@
+import { mountSegment } from "@checkfu/sdk/PathSegment"
 import { isRepositoryMountPath, isRepositoryUrl } from "@checkfu/sdk/Repository"
 import { mountKey, mountReferenceKey } from "../effect-ui/WorkspaceData.ts"
 import type { MountStatus, ResourceRow } from "../effect-ui/WorkspaceData.ts"
@@ -14,7 +15,7 @@ export const mountStatus = (
 ) => {
 	const found = new Map(lookups.map(({ ref, result }) => [mountReferenceKey(ref), result] as const))
 	const checks = new Map<string, MountStatus>()
-	const fileNames = new Map<string, string>()
+	const defaultPaths = new Map<string, string>()
 	for (const row of resources) {
 		const ref = mountKey(row)
 		const result = ref === undefined ? undefined : found.get(mountReferenceKey(ref))
@@ -22,10 +23,13 @@ export const mountStatus = (
 			checks.set(row.key, result)
 		}
 		if (result?._tag === "Active" && row.type === "file") {
-			fileNames.set(row.key, result.label)
+			defaultPaths.set(row.key, result.label)
+		}
+		if (result?._tag === "Active" && row.type === "artifact" && result.name !== undefined) {
+			defaultPaths.set(row.key, mountSegment(result.name, row.artifactId))
 		}
 	}
-	const errors = resourceMountErrors(resources, fileNames)
+	const errors = resourceMountErrors(resources, defaultPaths)
 	const valid =
 		errors.size === 0 &&
 		resources.every(
