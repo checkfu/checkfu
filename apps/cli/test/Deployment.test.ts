@@ -47,7 +47,7 @@ import {
 	readRevisions,
 	readVerified,
 } from "../src/Deployment/Revision.ts"
-import { sha256Digest } from "../src/Deployment/Release.ts"
+import { decodeRelease, sha256Digest } from "../src/Deployment/Release.ts"
 import type { DeploymentRelease } from "../src/Deployment/Release.ts"
 
 const first = "a".repeat(40)
@@ -232,6 +232,9 @@ describe("managed deployment lifecycle", () => {
 		await expect(distribution.release?.(undefined, signal())).rejects.toThrow(
 			"failed its integrity check",
 		)
+		expect(() => decodeRelease(JSON.stringify({ ...manifest, version: 2 }))).toThrow(
+			"This release needs a newer Checkfu CLI: run `npx checkfu@latest deploy`",
+		)
 	})
 
 	it("pins qualified releases, retries readiness without reapplying, and allows only a verified rollback", async () => {
@@ -254,8 +257,12 @@ describe("managed deployment lifecycle", () => {
 		let candidate = release("v1.1.0", second)
 		let latest = prior
 		let selections = 0
+		const said: Array<string> = []
 		const options = {
 			...f.options,
+			announce: (line: string) => {
+				said.push(line)
+			},
 			distribution: {
 				...f.distribution,
 				release: async (tag: string | undefined) => {
@@ -280,6 +287,7 @@ describe("managed deployment lifecycle", () => {
 				signal(),
 			)
 		const installed = await select()
+		expect(said).toContain("This stage has no release yet; the latest release is v1.0.0.")
 		expect(installed.rollbackTo).toEqual({
 			unavailable: "this stage has no earlier verified release",
 		})
@@ -302,7 +310,9 @@ describe("managed deployment lifecycle", () => {
 		await expect(select()).rejects.toThrow("has no verified upgrade")
 		candidate = { ...candidate, upgrade_from: [first], rollback_to: [first] }
 		latest = candidate
+		said.length = 0
 		const next = await select()
+		expect(said).toContain("This stage is on v1.0.0; the latest release is v1.1.0.")
 		expect(next.rollbackTo).toEqual({ tag: prior.tag })
 		await applyRevision(next)
 		await expect(readVerified(next.dataRoot)).resolves.toEqual({

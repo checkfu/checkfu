@@ -300,6 +300,16 @@ const prepareSource = async (
 			"Finish verifying the recorded deployment before selecting a different release.",
 		)
 	}
+	if (retained === null && release !== undefined && request.release === undefined) {
+		const latest = `the latest release is ${release.tag}`
+		options.announce(
+			from !== undefined
+				? `This stage is on ${from.tag}; ${latest}.`
+				: applied === null
+					? `This stage has no release yet; ${latest}.`
+					: `This stage is on ${applied.revision.slice(0, 12)}, which is not a release; ${latest}.`,
+		)
+	}
 	if (
 		release !== undefined &&
 		retained !== null &&

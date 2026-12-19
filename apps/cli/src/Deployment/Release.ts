@@ -29,7 +29,21 @@ export const DeploymentRelease = Schema.Struct({
 })
 
 export type DeploymentRelease = typeof DeploymentRelease.Type
-export const decodeRelease = Schema.decodeUnknownSync(Schema.fromJsonString(DeploymentRelease))
+const decodeManifest = Schema.decodeUnknownSync(Schema.fromJsonString(DeploymentRelease))
+const manifestVersion = Schema.decodeUnknownOption(
+	Schema.fromJsonString(Schema.Struct({ version: Schema.Finite })),
+)
+
+/** A manifest in a newer format than this CLI reads names the fix, not the schema's complaint. */
+export const decodeRelease = (contents: string): DeploymentRelease => {
+	const version = manifestVersion(contents)
+	if (version._tag === "Some" && version.value.version > 1) {
+		throw new Error(
+			"This release needs a newer Checkfu CLI: run `npx checkfu@latest deploy` with the same options.",
+		)
+	}
+	return decodeManifest(contents)
+}
 
 export const releaseAsset = (tag: string, file: string) =>
 	`https://github.com/checkfu/checkfu/releases/download/${tag}/${file}`
