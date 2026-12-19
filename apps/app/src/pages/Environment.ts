@@ -105,6 +105,8 @@ const EnvironmentConfig = Schema.Struct({
 			apt: Schema.optionalKey(Packages),
 			npm: Schema.optionalKey(Packages),
 			pip: Schema.optionalKey(Packages),
+			cargo: Schema.optionalKey(Packages),
+			go: Schema.optionalKey(Packages),
 		}),
 	),
 	env: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
@@ -156,7 +158,7 @@ const EditTrigger = Html.ref("Environment.editTrigger", "button")
 const EditorForm = Html.ref("Environment.editor", "form")
 const archiveConfirmationId = "environment-archive-confirmation"
 const Mode = Schema.Literals(["unrestricted", "limited"])
-const SetupKey = Schema.Literals(["apt", "npm", "pip", "script"])
+const SetupKey = Schema.Literals(["apt", "npm", "pip", "cargo", "go", "script"])
 const Choice = Schema.Literals(["saved", "draft"])
 const Draft = Schema.Struct({
 	name: Schema.String,
@@ -171,6 +173,8 @@ const Draft = Schema.Struct({
 		apt: Schema.String,
 		npm: Schema.String,
 		pip: Schema.String,
+		cargo: Schema.String,
+		go: Schema.String,
 		script: Schema.String,
 	}),
 })
@@ -184,6 +188,8 @@ const Edit = Schema.Struct({
 		apt: Schema.optionalKey(Choice),
 		npm: Schema.optionalKey(Choice),
 		pip: Schema.optionalKey(Choice),
+		cargo: Schema.optionalKey(Choice),
+		go: Schema.optionalKey(Choice),
 		script: Schema.optionalKey(Choice),
 	}),
 })

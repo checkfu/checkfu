@@ -60,7 +60,7 @@ const NetworkMode = Schema.Literals(["unrestricted", "limited"])
 const Execution = Schema.Literals(["cloud", "self_hosted"] satisfies ReadonlyArray<
 	EnvironmentConfig["type"]
 >)
-const PackageField = Schema.Literals(["apt", "npm", "pip", "script"])
+const PackageField = Schema.Literals(["apt", "npm", "pip", "cargo", "go", "script"])
 const Draft = Schema.Struct({
 	name: Schema.String,
 	description: Schema.String,
@@ -75,6 +75,8 @@ const Draft = Schema.Struct({
 		apt: Schema.String,
 		npm: Schema.String,
 		pip: Schema.String,
+		cargo: Schema.String,
+		go: Schema.String,
 		script: Schema.String,
 	}),
 })

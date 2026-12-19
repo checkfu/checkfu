@@ -308,6 +308,36 @@ it("keeps edits across a conflict and waits for review before saving to a newer 
 	}
 })
 
+it("keeps the saved variables, files, setup steps, crates and machine when only an allowance changes", async () => {
+	const kept = {
+		packages: { cargo: ["tokei"], go: ["golang.org/x/tools/gopls@v0.16.2"] },
+		env: { NODE_ENV: "test" },
+		files: [{ path: "/etc/app.toml", content: "a = 1\n" }],
+		setup: { steps: [{ command: "make", cwd: "/workspace/app" }] },
+		machine: { instance_type: "standard-2" as const },
+	}
+	const networking = {
+		type: "limited" as const,
+		allowed_hosts: ["reports.example.test"],
+		allow_mcp_servers: false,
+		allow_package_managers: true,
+	}
+	const page = await editor({
+		...environment,
+		config: { type: "cloud", networking, ...kept },
+	})
+	try {
+		await click(field(page.container, "Allow MCP servers"))
+		await submit(page.container.querySelector("form"))
+		expect(page.writes()[0]?.body).toEqual({
+			version: 1,
+			config: { type: "cloud", networking: { ...networking, allow_mcp_servers: true }, ...kept },
+		})
+	} finally {
+		await page.unmount()
+	}
+})
+
 it("preserves the exact saved hosts when only an allowance changes", async () => {
 	const allowedHosts = [" reports.example.test ", "one.example.test,two.example.test"]
 	const page = await editor({
