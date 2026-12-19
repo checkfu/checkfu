@@ -163,6 +163,26 @@ describe("an environment's files", () => {
 })
 
 describe("environment setup contract", () => {
+	it("accepts pinned apt packages, cargo crates and go packages with exact versions", () => {
+		for (const packages of [
+			{ apt: ["ripgrep=14.1.1-1", "libssl3=3.0.15-1~deb12u1"] },
+			{ cargo: ["ripgrep", "just@1.36.0"] },
+			{ go: ["golang.org/x/tools/gopls@v0.16.2"] },
+		]) {
+			expect(decodeConfig(configWith({ packages }))._tag).toBe("Success")
+		}
+		for (const packages of [
+			{ apt: ["ripgrep="] },
+			{ cargo: ["--git"] },
+			{ cargo: ["just@latest"] },
+			{ go: ["golang.org/x/tools/gopls"] },
+			{ go: ["golang.org/x/tools/gopls@latest"] },
+			{ go: ["./cmd@v1.0.0"] },
+		]) {
+			expect(decodeConfig(configWith({ packages }))._tag, JSON.stringify(packages)).toBe("Failure")
+		}
+	})
+
 	it("accepts registry names, exact versions and a script", () => {
 		expect(
 			decodeConfig(
@@ -296,6 +316,8 @@ describe("the setup command", () => {
 			"0",
 			"1",
 			"httpie==3.2.4",
+			"0",
+			"0",
 			"/tmp/s.sh",
 		])
 	})
@@ -521,7 +543,7 @@ describe("the setup driver, run by bash", () => {
 	const stubbed = (failing?: string) => {
 		directory = realpathSync(mkdtempSync(join(tmpdir(), "checkfu-setup-")))
 		const log = join(directory, "log")
-		for (const name of ["apt-get", "dpkg", "npm", "python3"]) {
+		for (const name of ["apt-get", "dpkg", "npm", "python3", "cargo", "go"]) {
 			const path = join(directory, name)
 			writeFileSync(
 				path,
@@ -601,6 +623,48 @@ describe("the setup driver, run by bash", () => {
 		])
 		expect(existsSync(join(directory, "pwned"))).toBe(false)
 		expect(readSetupResult(result, 0)).toEqual({ ok: true, seconds: 0 })
+	})
+
+	it("installs cargo crates and then go packages after pip, each go package on its own", () => {
+		const { command, exec, driverOnly } = stubbed()
+		const argv = command(
+			{
+				packages: {
+					apt: ["ripgrep=14.1.1-1"],
+					cargo: ["just@1.36.0", "tokei"],
+					go: ["golang.org/x/tools/gopls@v0.16.2", "github.com/acme/cli/cmd/acme@v1.0.0"],
+				},
+			},
+			undefined,
+		)
+		const result = exec(hasWrapper ? argv : driverOnly(argv))
+		expect(readSetupResult(result, 0)).toEqual({ ok: true, seconds: 0 })
+		expect(result.calls).toEqual([
+			"dpkg|--configure|-a",
+			"apt-get|update|-qq",
+			"apt-get|install|-y|-qq|--no-install-recommends|--|ripgrep=14.1.1-1",
+			"cargo|install|--locked|--root|/usr/local|just@1.36.0|tokei",
+			"go|install|golang.org/x/tools/gopls@v0.16.2",
+			"go|install|github.com/acme/cli/cmd/acme@v1.0.0",
+		])
+	})
+
+	it("installs Debian's cargo first when the machine has none, and names the cargo step when it still fails", () => {
+		const { command, exec, driverOnly } = stubbed()
+		rmSync(join(directory, "cargo"))
+		const argv = command(
+			{ packages: { cargo: ["tokei"], go: ["golang.org/x/a/b@v1.0.0"] } },
+			undefined,
+		)
+		const result = exec(hasWrapper ? argv : driverOnly(argv))
+		const installs = result.calls.filter((call) => call.startsWith("apt-get|install"))
+		const hostHasCargo =
+			spawnSync("sh", ["-c", "PATH=/usr/local/bin:/usr/bin:/bin command -v cargo"]).status === 0
+		if (hostHasCargo) {
+			return
+		}
+		expect(installs).toEqual(["apt-get|install|-y|-qq|--no-install-recommends|cargo"])
+		expect(readSetupResult(result, 0)).toMatchObject({ ok: false, step: "cargo" })
 	})
 
 	it("creates the lock's missing directory before taking the lock", () => {

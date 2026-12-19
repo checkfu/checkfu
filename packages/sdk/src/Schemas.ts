@@ -968,7 +968,11 @@ const setupPackages = (pattern: RegExp, expected: string, maxLength: number, arc
 			: Schema.String.check(Schema.isMaxLength(maxLength), Schema.isPattern(pattern, { expected })),
 	).check(Schema.isMaxLength(MAX_SETUP_PACKAGES))
 
-export const AptPackage = /^[a-z0-9][a-z0-9+.-]*[a-z0-9+]$/u
+export const AptPackage = /^[a-z0-9][a-z0-9+.-]*[a-z0-9+](?:=[0-9][A-Za-z0-9.+~:-]*)?$/u
+export const CargoPackage =
+	/^[A-Za-z0-9][A-Za-z0-9_-]*(?:@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)?$/u
+export const GoPackage =
+	/^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}(?:\/[A-Za-z0-9._~-]+)+@v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u
 export const NpmPackage =
 	/^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*(?:@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)?$/u
 export const PipPackage =
@@ -976,8 +980,12 @@ export const PipPackage =
 
 export const EnvironmentPackages = Schema.Struct({
 	apt: Schema.optionalKey(
-		setupPackages(AptPackage, "a Debian package name, such as ripgrep", 100).annotate({
-			description: "Debian packages installed with apt-get",
+		setupPackages(
+			AptPackage,
+			"a Debian package name, optionally with an exact =version, such as ripgrep or ripgrep=14.1.1-1",
+			200,
+		).annotate({
+			description: "Debian packages installed with apt-get, each optionally pinned as name=version",
 		}),
 	),
 	npm: Schema.optionalKey(
@@ -996,9 +1004,29 @@ export const EnvironmentPackages = Schema.Struct({
 			true,
 		).annotate({ description: "Python packages installed with pip" }),
 	),
+	cargo: Schema.optionalKey(
+		setupPackages(
+			CargoPackage,
+			"a crates.io crate name, optionally with an exact @version, such as ripgrep@14.1.1",
+			100,
+		).annotate({
+			description:
+				"Rust crates installed with cargo install into /usr/local/bin. Debian's cargo is installed first when the machine lacks it.",
+		}),
+	),
+	go: Schema.optionalKey(
+		setupPackages(
+			GoPackage,
+			"a Go package path with an exact @version, such as golang.org/x/tools/gopls@v0.16.2",
+			300,
+		).annotate({
+			description:
+				"Go packages installed with go install into /usr/local/bin. Debian's Go is installed first when the machine lacks it.",
+		}),
+	),
 }).annotate({
 	description:
-		"Packages installed as root each time the session's machine starts, before the agent's first command and before the setup script: apt, then npm, then pip.",
+		"Packages installed as root each time the session's machine starts, before the agent's first command and before the setup script: apt, then npm, then pip, then cargo, then go.",
 })
 export type EnvironmentPackages = typeof EnvironmentPackages.Type
 

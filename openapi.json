@@ -54570,11 +54570,11 @@
 															"type": "array",
 															"items": {
 																"type": "string",
-																"maxLength": 100,
-																"pattern": "^[a-z0-9][a-z0-9+.-]*[a-z0-9+]$"
+																"maxLength": 200,
+																"pattern": "^[a-z0-9][a-z0-9+.-]*[a-z0-9+](?:=[0-9][A-Za-z0-9.+~:-]*)?$"
 															},
 															"maxItems": 64,
-															"description": "Debian packages installed with apt-get"
+															"description": "Debian packages installed with apt-get, each optionally pinned as name=version"
 														},
 														"npm": {
 															"type": "array",
@@ -54595,10 +54595,30 @@
 															},
 															"maxItems": 64,
 															"description": "Python packages installed with pip"
+														},
+														"cargo": {
+															"type": "array",
+															"items": {
+																"type": "string",
+																"maxLength": 100,
+																"pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*(?:@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?)?$"
+															},
+															"maxItems": 64,
+															"description": "Rust crates installed with cargo install into /usr/local/bin. Debian's cargo is installed first when the machine lacks it."
+														},
+														"go": {
+															"type": "array",
+															"items": {
+																"type": "string",
+																"maxLength": 300,
+																"pattern": "^[a-z0-9][a-z0-9.-]*\\.[a-z]{2,}(?:\\/[A-Za-z0-9._~-]+)+@v\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$"
+															},
+															"maxItems": 64,
+															"description": "Go packages installed with go install into /usr/local/bin. Debian's Go is installed first when the machine lacks it."
 														}
 													},
 													"additionalProperties": false,
-													"description": "Packages installed as root each time the session's machine starts, before the agent's first command and before the setup script: apt, then npm, then pip."
+													"description": "Packages installed as root each time the session's machine starts, before the agent's first command and before the setup script: apt, then npm, then pip, then cargo, then go."
 												},
 												"env": {
 													"type": "object",
@@ -55376,11 +55396,11 @@
 														"type": "array",
 														"items": {
 															"type": "string",
-															"maxLength": 100,
-															"pattern": "^[a-z0-9][a-z0-9+.-]*[a-z0-9+]$"
+															"maxLength": 200,
+															"pattern": "^[a-z0-9][a-z0-9+.-]*[a-z0-9+](?:=[0-9][A-Za-z0-9.+~:-]*)?$"
 														},
 														"maxItems": 64,
-														"description": "Debian packages installed with apt-get"
+														"description": "Debian packages installed with apt-get, each optionally pinned as name=version"
 													},
 													"npm": {
 														"type": "array",
@@ -55401,10 +55421,30 @@
 														},
 														"maxItems": 64,
 														"description": "Python packages installed with pip"
+													},
+													"cargo": {
+														"type": "array",
+														"items": {
+															"type": "string",
+															"maxLength": 100,
+															"pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*(?:@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?)?$"
+														},
+														"maxItems": 64,
+														"description": "Rust crates installed with cargo install into /usr/local/bin. Debian's cargo is installed first when the machine lacks it."
+													},
+													"go": {
+														"type": "array",
+														"items": {
+															"type": "string",
+															"maxLength": 300,
+															"pattern": "^[a-z0-9][a-z0-9.-]*\\.[a-z]{2,}(?:\\/[A-Za-z0-9._~-]+)+@v\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$"
+														},
+														"maxItems": 64,
+														"description": "Go packages installed with go install into /usr/local/bin. Debian's Go is installed first when the machine lacks it."
 													}
 												},
 												"additionalProperties": false,
-												"description": "Packages installed as root each time the session's machine starts, before the agent's first command and before the setup script: apt, then npm, then pip."
+												"description": "Packages installed as root each time the session's machine starts, before the agent's first command and before the setup script: apt, then npm, then pip, then cargo, then go."
 											},
 											"env": {
 												"type": "object",
@@ -55725,11 +55765,11 @@
 																		"type": "array",
 																		"items": {
 																			"type": "string",
-																			"maxLength": 100,
-																			"pattern": "^[a-z0-9][a-z0-9+.-]*[a-z0-9+]$"
+																			"maxLength": 200,
+																			"pattern": "^[a-z0-9][a-z0-9+.-]*[a-z0-9+](?:=[0-9][A-Za-z0-9.+~:-]*)?$"
 																		},
 																		"maxItems": 64,
-																		"description": "Debian packages installed with apt-get"
+																		"description": "Debian packages installed with apt-get, each optionally pinned as name=version"
 																	},
 																	"npm": {
 																		"type": "array",
@@ -55750,10 +55790,30 @@
 																		},
 																		"maxItems": 64,
 																		"description": "Python packages installed with pip"
+																	},
+																	"cargo": {
+																		"type": "array",
+																		"items": {
+																			"type": "string",
+																			"maxLength": 100,
+																			"pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*(?:@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?)?$"
+																		},
+																		"maxItems": 64,
+																		"description": "Rust crates installed with cargo install into /usr/local/bin. Debian's cargo is installed first when the machine lacks it."
+																	},
+																	"go": {
+																		"type": "array",
+																		"items": {
+																			"type": "string",
+																			"maxLength": 300,
+																			"pattern": "^[a-z0-9][a-z0-9.-]*\\.[a-z]{2,}(?:\\/[A-Za-z0-9._~-]+)+@v\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$"
+																		},
+																		"maxItems": 64,
+																		"description": "Go packages installed with go install into /usr/local/bin. Debian's Go is installed first when the machine lacks it."
 																	}
 																},
 																"additionalProperties": false,
-																"description": "Packages installed as root each time the session's machine starts, before the agent's first command and before the setup script: apt, then npm, then pip."
+																"description": "Packages installed as root each time the session's machine starts, before the agent's first command and before the setup script: apt, then npm, then pip, then cargo, then go."
 															},
 															"env": {
 																"type": "object",
@@ -56500,11 +56560,11 @@
 															"type": "array",
 															"items": {
 																"type": "string",
-																"maxLength": 100,
-																"pattern": "^[a-z0-9][a-z0-9+.-]*[a-z0-9+]$"
+																"maxLength": 200,
+																"pattern": "^[a-z0-9][a-z0-9+.-]*[a-z0-9+](?:=[0-9][A-Za-z0-9.+~:-]*)?$"
 															},
 															"maxItems": 64,
-															"description": "Debian packages installed with apt-get"
+															"description": "Debian packages installed with apt-get, each optionally pinned as name=version"
 														},
 														"npm": {
 															"type": "array",
@@ -56525,10 +56585,30 @@
 															},
 															"maxItems": 64,
 															"description": "Python packages installed with pip"
+														},
+														"cargo": {
+															"type": "array",
+															"items": {
+																"type": "string",
+																"maxLength": 100,
+																"pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*(?:@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?)?$"
+															},
+															"maxItems": 64,
+															"description": "Rust crates installed with cargo install into /usr/local/bin. Debian's cargo is installed first when the machine lacks it."
+														},
+														"go": {
+															"type": "array",
+															"items": {
+																"type": "string",
+																"maxLength": 300,
+																"pattern": "^[a-z0-9][a-z0-9.-]*\\.[a-z]{2,}(?:\\/[A-Za-z0-9._~-]+)+@v\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$"
+															},
+															"maxItems": 64,
+															"description": "Go packages installed with go install into /usr/local/bin. Debian's Go is installed first when the machine lacks it."
 														}
 													},
 													"additionalProperties": false,
-													"description": "Packages installed as root each time the session's machine starts, before the agent's first command and before the setup script: apt, then npm, then pip."
+													"description": "Packages installed as root each time the session's machine starts, before the agent's first command and before the setup script: apt, then npm, then pip, then cargo, then go."
 												},
 												"env": {
 													"type": "object",
@@ -57243,11 +57323,11 @@
 															"type": "array",
 															"items": {
 																"type": "string",
-																"maxLength": 100,
-																"pattern": "^[a-z0-9][a-z0-9+.-]*[a-z0-9+]$"
+																"maxLength": 200,
+																"pattern": "^[a-z0-9][a-z0-9+.-]*[a-z0-9+](?:=[0-9][A-Za-z0-9.+~:-]*)?$"
 															},
 															"maxItems": 64,
-															"description": "Debian packages installed with apt-get"
+															"description": "Debian packages installed with apt-get, each optionally pinned as name=version"
 														},
 														"npm": {
 															"type": "array",
@@ -57268,10 +57348,30 @@
 															},
 															"maxItems": 64,
 															"description": "Python packages installed with pip"
+														},
+														"cargo": {
+															"type": "array",
+															"items": {
+																"type": "string",
+																"maxLength": 100,
+																"pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*(?:@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?)?$"
+															},
+															"maxItems": 64,
+															"description": "Rust crates installed with cargo install into /usr/local/bin. Debian's cargo is installed first when the machine lacks it."
+														},
+														"go": {
+															"type": "array",
+															"items": {
+																"type": "string",
+																"maxLength": 300,
+																"pattern": "^[a-z0-9][a-z0-9.-]*\\.[a-z]{2,}(?:\\/[A-Za-z0-9._~-]+)+@v\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$"
+															},
+															"maxItems": 64,
+															"description": "Go packages installed with go install into /usr/local/bin. Debian's Go is installed first when the machine lacks it."
 														}
 													},
 													"additionalProperties": false,
-													"description": "Packages installed as root each time the session's machine starts, before the agent's first command and before the setup script: apt, then npm, then pip."
+													"description": "Packages installed as root each time the session's machine starts, before the agent's first command and before the setup script: apt, then npm, then pip, then cargo, then go."
 												},
 												"env": {
 													"type": "object",
@@ -58062,11 +58162,11 @@
 														"type": "array",
 														"items": {
 															"type": "string",
-															"maxLength": 100,
-															"pattern": "^[a-z0-9][a-z0-9+.-]*[a-z0-9+]$"
+															"maxLength": 200,
+															"pattern": "^[a-z0-9][a-z0-9+.-]*[a-z0-9+](?:=[0-9][A-Za-z0-9.+~:-]*)?$"
 														},
 														"maxItems": 64,
-														"description": "Debian packages installed with apt-get"
+														"description": "Debian packages installed with apt-get, each optionally pinned as name=version"
 													},
 													"npm": {
 														"type": "array",
@@ -58087,10 +58187,30 @@
 														},
 														"maxItems": 64,
 														"description": "Python packages installed with pip"
+													},
+													"cargo": {
+														"type": "array",
+														"items": {
+															"type": "string",
+															"maxLength": 100,
+															"pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*(?:@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?)?$"
+														},
+														"maxItems": 64,
+														"description": "Rust crates installed with cargo install into /usr/local/bin. Debian's cargo is installed first when the machine lacks it."
+													},
+													"go": {
+														"type": "array",
+														"items": {
+															"type": "string",
+															"maxLength": 300,
+															"pattern": "^[a-z0-9][a-z0-9.-]*\\.[a-z]{2,}(?:\\/[A-Za-z0-9._~-]+)+@v\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$"
+														},
+														"maxItems": 64,
+														"description": "Go packages installed with go install into /usr/local/bin. Debian's Go is installed first when the machine lacks it."
 													}
 												},
 												"additionalProperties": false,
-												"description": "Packages installed as root each time the session's machine starts, before the agent's first command and before the setup script: apt, then npm, then pip."
+												"description": "Packages installed as root each time the session's machine starts, before the agent's first command and before the setup script: apt, then npm, then pip, then cargo, then go."
 											},
 											"env": {
 												"type": "object",
@@ -58819,11 +58939,11 @@
 															"type": "array",
 															"items": {
 																"type": "string",
-																"maxLength": 100,
-																"pattern": "^[a-z0-9][a-z0-9+.-]*[a-z0-9+]$"
+																"maxLength": 200,
+																"pattern": "^[a-z0-9][a-z0-9+.-]*[a-z0-9+](?:=[0-9][A-Za-z0-9.+~:-]*)?$"
 															},
 															"maxItems": 64,
-															"description": "Debian packages installed with apt-get"
+															"description": "Debian packages installed with apt-get, each optionally pinned as name=version"
 														},
 														"npm": {
 															"type": "array",
@@ -58844,10 +58964,30 @@
 															},
 															"maxItems": 64,
 															"description": "Python packages installed with pip"
+														},
+														"cargo": {
+															"type": "array",
+															"items": {
+																"type": "string",
+																"maxLength": 100,
+																"pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*(?:@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?)?$"
+															},
+															"maxItems": 64,
+															"description": "Rust crates installed with cargo install into /usr/local/bin. Debian's cargo is installed first when the machine lacks it."
+														},
+														"go": {
+															"type": "array",
+															"items": {
+																"type": "string",
+																"maxLength": 300,
+																"pattern": "^[a-z0-9][a-z0-9.-]*\\.[a-z]{2,}(?:\\/[A-Za-z0-9._~-]+)+@v\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$"
+															},
+															"maxItems": 64,
+															"description": "Go packages installed with go install into /usr/local/bin. Debian's Go is installed first when the machine lacks it."
 														}
 													},
 													"additionalProperties": false,
-													"description": "Packages installed as root each time the session's machine starts, before the agent's first command and before the setup script: apt, then npm, then pip."
+													"description": "Packages installed as root each time the session's machine starts, before the agent's first command and before the setup script: apt, then npm, then pip, then cargo, then go."
 												},
 												"env": {
 													"type": "object",
@@ -60092,11 +60232,11 @@
 															"type": "array",
 															"items": {
 																"type": "string",
-																"maxLength": 100,
-																"pattern": "^[a-z0-9][a-z0-9+.-]*[a-z0-9+]$"
+																"maxLength": 200,
+																"pattern": "^[a-z0-9][a-z0-9+.-]*[a-z0-9+](?:=[0-9][A-Za-z0-9.+~:-]*)?$"
 															},
 															"maxItems": 64,
-															"description": "Debian packages installed with apt-get"
+															"description": "Debian packages installed with apt-get, each optionally pinned as name=version"
 														},
 														"npm": {
 															"type": "array",
@@ -60117,10 +60257,30 @@
 															},
 															"maxItems": 64,
 															"description": "Python packages installed with pip"
+														},
+														"cargo": {
+															"type": "array",
+															"items": {
+																"type": "string",
+																"maxLength": 100,
+																"pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*(?:@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?)?$"
+															},
+															"maxItems": 64,
+															"description": "Rust crates installed with cargo install into /usr/local/bin. Debian's cargo is installed first when the machine lacks it."
+														},
+														"go": {
+															"type": "array",
+															"items": {
+																"type": "string",
+																"maxLength": 300,
+																"pattern": "^[a-z0-9][a-z0-9.-]*\\.[a-z]{2,}(?:\\/[A-Za-z0-9._~-]+)+@v\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$"
+															},
+															"maxItems": 64,
+															"description": "Go packages installed with go install into /usr/local/bin. Debian's Go is installed first when the machine lacks it."
 														}
 													},
 													"additionalProperties": false,
-													"description": "Packages installed as root each time the session's machine starts, before the agent's first command and before the setup script: apt, then npm, then pip."
+													"description": "Packages installed as root each time the session's machine starts, before the agent's first command and before the setup script: apt, then npm, then pip, then cargo, then go."
 												},
 												"env": {
 													"type": "object",

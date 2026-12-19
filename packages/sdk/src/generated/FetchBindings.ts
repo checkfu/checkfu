@@ -6772,6 +6772,8 @@ export type JsonEnvironmentConfig = {
 		readonly apt?: ReadonlyArray<string>
 		readonly npm?: ReadonlyArray<string>
 		readonly pip?: ReadonlyArray<string>
+		readonly cargo?: ReadonlyArray<string>
+		readonly go?: ReadonlyArray<string>
 	}
 	readonly env?: { readonly [key: string]: string }
 	readonly files?: ReadonlyArray<JsonEnvironmentFile>
@@ -6818,6 +6820,8 @@ export type JsonCreateEnvironmentBodyInput = {
 							readonly apt?: ReadonlyArray<string> | undefined
 							readonly npm?: ReadonlyArray<string> | undefined
 							readonly pip?: ReadonlyArray<string> | undefined
+							readonly cargo?: ReadonlyArray<string> | undefined
+							readonly go?: ReadonlyArray<string> | undefined
 					  }
 					| undefined
 				readonly env?: { readonly [key: string]: string } | undefined
@@ -6866,6 +6870,8 @@ export type JsonUpdateEnvironmentBodyInput = {
 							readonly apt?: ReadonlyArray<string> | undefined
 							readonly npm?: ReadonlyArray<string> | undefined
 							readonly pip?: ReadonlyArray<string> | undefined
+							readonly cargo?: ReadonlyArray<string> | undefined
+							readonly go?: ReadonlyArray<string> | undefined
 					  }
 					| undefined
 				readonly env?: { readonly [key: string]: string } | undefined

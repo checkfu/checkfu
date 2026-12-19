@@ -1,4 +1,8 @@
-import { blockedSetupRegistries } from "@checkfu/authoring/environment-setup"
+import {
+	SETUP_PACKAGE_MANAGERS,
+	blockedSetupRegistries,
+} from "@checkfu/authoring/environment-setup"
+import type { SetupPackageManager } from "@checkfu/authoring/environment-setup"
 import type {
 	EnvironmentConfig,
 	EnvironmentFile,
@@ -22,7 +26,7 @@ const KILLED = 137
 const STEP = "checkfu-setup-step "
 const FAILED = "checkfu-setup-failed "
 
-export type SetupStepName = "start" | "apt" | "npm" | "pip" | "script"
+export type SetupStepName = "start" | SetupPackageManager | "script"
 
 export type SetupOutcome =
 	| { readonly ok: true; readonly seconds: number }
@@ -111,7 +115,7 @@ export const machineSetupOf = (
 }
 
 const managersOf = (plan: MachineSetupPlan | undefined) =>
-	(["apt", "npm", "pip"] as const).filter((manager) => (plan?.packages?.[manager] ?? []).length > 0)
+	SETUP_PACKAGE_MANAGERS.filter((manager) => (plan?.packages?.[manager] ?? []).length > 0)
 
 export const setupNetworkingProblem = (config: EnvironmentConfig): string | undefined => {
 	const blocked = blockedSetupRegistries(config.networking, config.packages)
@@ -140,6 +144,8 @@ const DRIVER = [
 	'n=$1; shift; apt=("${@:1:$n}"); shift "$n"',
 	'n=$1; shift; npm=("${@:1:$n}"); shift "$n"',
 	'n=$1; shift; pip=("${@:1:$n}"); shift "$n"',
+	'n=$1; shift; cargo=("${@:1:$n}"); shift "$n"',
+	'n=$1; shift; go=("${@:1:$n}"); shift "$n"',
 	"script=$1",
 	'if [ "${#apt[@]}" -gt 0 ]; then',
 	"\tstep apt",
@@ -152,6 +158,15 @@ const DRIVER = [
 	'if [ "${#pip[@]}" -gt 0 ]; then',
 	"\tstep pip",
 	'\tpython3 -P -m pip install --break-system-packages --no-input --disable-pip-version-check -- "${pip[@]}" 3>&- || fail pip $?',
+	"fi",
+	'toolchain() { command -v "$1" >/dev/null || { dpkg --configure -a && apt-get update -qq && apt-get install -y -qq --no-install-recommends "$2"; }; }',
+	'if [ "${#cargo[@]}" -gt 0 ]; then',
+	"\tstep cargo",
+	'\t{ toolchain cargo cargo && cargo install --locked --root /usr/local "${cargo[@]}"; } 3>&- || fail cargo $?',
+	"fi",
+	'if [ "${#go[@]}" -gt 0 ]; then',
+	"\tstep go",
+	'\t{ toolchain go golang-go && for module in "${go[@]}"; do GOBIN=/usr/local/bin go install "$module" || exit; done; } 3>&- || fail go $?',
 	"fi",
 	'if [ -n "$script" ]; then',
 	"\tstep script",
@@ -173,7 +188,7 @@ export const setupCommand = (
 	stateDirectory: string = SETUP_STATE,
 	lock: string = SETUP_LOCK,
 ): ReadonlyArray<string> => {
-	const packages = (manager: "apt" | "npm" | "pip") => {
+	const packages = (manager: SetupPackageManager) => {
 		const names = plan.packages?.[manager] ?? []
 		return [String(names.length), ...names]
 	}
@@ -191,11 +206,13 @@ export const setupCommand = (
 		...packages("apt"),
 		...packages("npm"),
 		...packages("pip"),
+		...packages("cargo"),
+		...packages("go"),
 		plan.script === undefined ? "" : scriptPath,
 	]
 }
 
-const STEP_NAMES: ReadonlyArray<SetupStepName> = ["start", "apt", "npm", "pip", "script"]
+const STEP_NAMES: ReadonlyArray<SetupStepName> = ["start", ...SETUP_PACKAGE_MANAGERS, "script"]
 const stepNamed = (name: string | undefined): SetupStepName | undefined =>
 	STEP_NAMES.find((step) => step === name)
 

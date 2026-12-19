@@ -1,3 +1,4 @@
+import { SETUP_PACKAGE_MANAGERS } from "@checkfu/authoring/environment-setup"
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Predicate from "effect/Predicate"
@@ -61,7 +62,7 @@ export type LayerManifest = typeof LayerManifest.Type
 
 /** Stored record of a layer whose build failed, and when it may be built again. */
 export const LayerFailure = Schema.Struct({
-	step: Schema.Literals(["start", "apt", "npm", "pip", "script"]),
+	step: Schema.Literals(["start", ...SETUP_PACKAGE_MANAGERS, "script"]),
 	tail: Schema.String,
 	failures: Schema.Int,
 	retry_at: Schema.Int,
@@ -145,6 +146,8 @@ export const planDigest = async (plan: MachineSetupPlan): Promise<string> => {
 		apt: plan.packages?.apt ?? [],
 		npm: plan.packages?.npm ?? [],
 		pip: plan.packages?.pip ?? [],
+		...((plan.packages?.cargo ?? []).length === 0 ? {} : { cargo: plan.packages?.cargo }),
+		...((plan.packages?.go ?? []).length === 0 ? {} : { go: plan.packages?.go }),
 		script: plan.script ?? null,
 		...(plan.env === undefined
 			? {}
