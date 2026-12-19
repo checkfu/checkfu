@@ -2011,6 +2011,9 @@
 				},
 				"x-forge-group-name": "workspaces",
 				"x-forge-method-name": "create",
+				"x-checkfu-cli": {
+					"groupDescription": "Create, update, archive, restore and delete workspaces"
+				},
 				"x-checkfu-endpoint": {
 					"group": "workspaces",
 					"endpoint": "create"
@@ -6442,6 +6445,9 @@
 				},
 				"x-forge-group-name": "apiKeys",
 				"x-forge-method-name": "create",
+				"x-checkfu-cli": {
+					"groupDescription": "Create, list and archive API keys"
+				},
 				"x-checkfu-endpoint": {
 					"group": "api_keys",
 					"endpoint": "create"
@@ -8593,6 +8599,9 @@
 				},
 				"x-forge-group-name": "custody",
 				"x-forge-method-name": "rewrap",
+				"x-checkfu-cli": {
+					"groupDescription": "Rewrap the stored secrets under the current custody key"
+				},
 				"x-checkfu-endpoint": {
 					"group": "custody",
 					"endpoint": "rewrap"
@@ -9295,6 +9304,9 @@
 				},
 				"x-forge-group-name": "budgets",
 				"x-forge-method-name": "create",
+				"x-checkfu-cli": {
+					"groupDescription": "Create, pause, resume and archive spending budgets"
+				},
 				"x-checkfu-endpoint": {
 					"group": "budgets",
 					"endpoint": "create"
@@ -13546,6 +13558,9 @@
 				"summary": "List workspace usage",
 				"x-forge-group-name": "usage",
 				"x-forge-method-name": "list",
+				"x-checkfu-cli": {
+					"groupDescription": "Read model usage and cost across the workspace"
+				},
 				"x-checkfu-endpoint": {
 					"group": "usage",
 					"endpoint": "list"
@@ -14675,6 +14690,9 @@
 				"summary": "List audit records",
 				"x-forge-group-name": "audit",
 				"x-forge-method-name": "list",
+				"x-checkfu-cli": {
+					"groupDescription": "List, verify and export the audit log"
+				},
 				"x-checkfu-endpoint": {
 					"group": "audit",
 					"endpoint": "list"
@@ -18835,6 +18853,7 @@
 					"destructive": false
 				},
 				"x-checkfu-cli": {
+					"groupDescription": "Create, list, update and archive agents",
 					"fileFields": ["system", "description"],
 					"textOrObjectFields": ["model"],
 					"examples": [
@@ -27053,6 +27072,7 @@
 					"name": "agents_listVersions"
 				},
 				"x-checkfu-cli": {
+					"groupDescription": "List an agent's saved versions",
 					"intQueryParams": {
 						"limit": {
 							"min": 1,
@@ -29443,6 +29463,7 @@
 					"name": "models_listModels"
 				},
 				"x-checkfu-cli": {
+					"groupDescription": "List the models agents can use",
 					"intQueryParams": {
 						"limit": {
 							"min": 1,
@@ -30589,6 +30610,7 @@
 					"name": "catalogEntries_listCatalogEntries"
 				},
 				"x-checkfu-cli": {
+					"groupDescription": "Browse the catalog of connectable apps and servers",
 					"intQueryParams": {
 						"limit": {
 							"min": 1,
@@ -31494,6 +31516,9 @@
 				"summary": "Retrieve a catalog entry's OpenAPI tools",
 				"x-forge-group-name": "catalogEntries.openapiDocument",
 				"x-forge-method-name": "retrieve",
+				"x-checkfu-cli": {
+					"groupDescription": "Retrieve a catalog entry's OpenAPI document"
+				},
 				"x-checkfu-endpoint": {
 					"group": "catalog_entries",
 					"endpoint": "getOpenApiDocument"
@@ -32141,6 +32166,9 @@
 				},
 				"x-forge-group-name": "providerCredentials",
 				"x-forge-method-name": "create",
+				"x-checkfu-cli": {
+					"groupDescription": "Store and rotate model provider keys"
+				},
 				"x-checkfu-endpoint": {
 					"group": "provider_credentials",
 					"endpoint": "create"
@@ -34741,6 +34769,9 @@
 				},
 				"x-forge-group-name": "oauthClients",
 				"x-forge-method-name": "create",
+				"x-checkfu-cli": {
+					"groupDescription": "Register the OAuth clients used to connect apps"
+				},
 				"x-checkfu-endpoint": {
 					"group": "oauth_clients",
 					"endpoint": "create"
@@ -37313,6 +37344,9 @@
 				"summary": "List incoming endpoints without credential material",
 				"x-forge-group-name": "inboundBindings",
 				"x-forge-method-name": "list",
+				"x-checkfu-cli": {
+					"groupDescription": "Set up incoming webhooks and MCP event subscriptions that start automations"
+				},
 				"x-checkfu-endpoint": {
 					"group": "inbound_bindings",
 					"endpoint": "list"
@@ -46595,6 +46629,9 @@
 				},
 				"x-forge-group-name": "inboundChannels",
 				"x-forge-method-name": "create",
+				"x-checkfu-cli": {
+					"groupDescription": "Connect chat channels to agents, test them and read their conversations"
+				},
 				"x-checkfu-endpoint": {
 					"group": "inbound_channels",
 					"endpoint": "create"
@@ -55772,6 +55809,7 @@
 					"destructive": false
 				},
 				"x-checkfu-cli": {
+					"groupDescription": "Create, import, update and archive environments and their runner keys",
 					"fileFields": ["description"],
 					"examples": [
 						{
@@ -66694,6 +66732,7 @@
 					"destructive": false
 				},
 				"x-checkfu-cli": {
+					"groupDescription": "Create, fork, compact, archive and delete sessions",
 					"textOrObjectFields": ["agent"],
 					"repeatArrayField": {
 						"field": "initial_events",
@@ -81895,6 +81934,9 @@
 				"summary": "Get a live view link for a session's browser",
 				"x-forge-group-name": "sessions.browser",
 				"x-forge-method-name": "createLiveView",
+				"x-checkfu-cli": {
+					"groupDescription": "Open a live view of a session's browser"
+				},
 				"x-checkfu-endpoint": {
 					"group": "sessions",
 					"endpoint": "createBrowserLiveView"
@@ -100903,6 +100945,9 @@
 				"summary": "Retrieve recorded model usage and cost",
 				"x-forge-group-name": "sessions.usage",
 				"x-forge-method-name": "retrieve",
+				"x-checkfu-cli": {
+					"groupDescription": "Read a session's model usage and cost"
+				},
 				"x-checkfu-endpoint": {
 					"group": "sessions",
 					"endpoint": "getUsage"
@@ -101699,6 +101744,7 @@
 					"name": "sessions_listUsageRequests"
 				},
 				"x-checkfu-cli": {
+					"groupDescription": "List a session's model requests with their usage",
 					"intQueryParams": {
 						"limit": {
 							"min": 1,
@@ -106953,6 +106999,9 @@
 				},
 				"x-forge-group-name": "automations",
 				"x-forge-method-name": "test",
+				"x-checkfu-cli": {
+					"groupDescription": "Create, test, edit, publish, run and pause automations"
+				},
 				"x-checkfu-endpoint": {
 					"group": "automations",
 					"endpoint": "testAutomation"
@@ -125289,6 +125338,7 @@
 					"name": "automations_listRuns"
 				},
 				"x-checkfu-cli": {
+					"groupDescription": "List and retrieve one automation's runs",
 					"intQueryParams": {
 						"limit": {
 							"min": 1,
@@ -127096,6 +127146,7 @@
 					"name": "automationRuns_retrieve"
 				},
 				"x-checkfu-cli": {
+					"groupDescription": "Inspect, rerun, resume, approve and cancel automation runs",
 					"examples": [
 						{
 							"command": "SESSION_ID=$(checkfu automation-runs retrieve --automation-run-id \"$AUTOMATION_RUN_ID\" --transform session_id -r)\n  checkfu sessions:outputs retrieve --session-id \"$SESSION_ID\"",
@@ -134904,6 +134955,7 @@
 					"destructive": false
 				},
 				"x-checkfu-cli": {
+					"groupDescription": "Upload, list, inspect and delete artifacts such as skills",
 					"maxInputBytes": 16183296,
 					"repeatArrayField": {
 						"field": "files",
@@ -141688,6 +141740,9 @@
 				"summary": "Retrieve a file",
 				"x-forge-group-name": "files",
 				"x-forge-method-name": "retrieve",
+				"x-checkfu-cli": {
+					"groupDescription": "Upload, list, retrieve and delete files"
+				},
 				"x-checkfu-endpoint": {
 					"group": "files",
 					"endpoint": "get"
@@ -145589,6 +145644,9 @@
 				},
 				"x-forge-group-name": "vaults",
 				"x-forge-method-name": "create",
+				"x-checkfu-cli": {
+					"groupDescription": "Create, update, archive and delete vaults"
+				},
 				"x-checkfu-endpoint": {
 					"group": "vaults",
 					"endpoint": "create"
@@ -149486,6 +149544,9 @@
 				},
 				"x-forge-group-name": "vaults.credentials",
 				"x-forge-method-name": "create",
+				"x-checkfu-cli": {
+					"groupDescription": "Add, update, archive and delete a vault's credentials"
+				},
 				"x-checkfu-endpoint": {
 					"group": "vaults",
 					"endpoint": "createCredential"
@@ -150630,6 +150691,9 @@
 				},
 				"x-forge-group-name": "vaults.catalogCredentials",
 				"x-forge-method-name": "create",
+				"x-checkfu-cli": {
+					"groupDescription": "Add a credential for a catalog app to a vault"
+				},
 				"x-checkfu-endpoint": {
 					"group": "vaults",
 					"endpoint": "createCatalogCredential"
@@ -151199,6 +151263,9 @@
 				},
 				"x-forge-group-name": "vaults.connectSessions",
 				"x-forge-method-name": "create",
+				"x-checkfu-cli": {
+					"groupDescription": "Start a sign-in that stores an account in a vault"
+				},
 				"x-checkfu-endpoint": {
 					"group": "vaults",
 					"endpoint": "createConnectSession"
@@ -154263,6 +154330,7 @@
 					"destructive": false
 				},
 				"x-checkfu-cli": {
+					"groupDescription": "Create, pause, test and rotate outgoing webhooks",
 					"examples": [
 						{
 							"command": "checkfu webhooks create --url \"https://hooks.example.com/checkfu\" --event-types '[\"session.status_idled\",\"automation_run.failed\"]'",
@@ -161189,6 +161257,7 @@
 					"destructive": false
 				},
 				"x-checkfu-cli": {
+					"groupDescription": "Create, update, archive and delete memory stores",
 					"fileFields": ["description"],
 					"examples": [
 						{

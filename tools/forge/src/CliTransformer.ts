@@ -561,6 +561,7 @@ export const generateCliFiles = (forge: Forge): ReadonlyArray<GeneratedFile> => 
 	const GeneratedOperationDescriptor = runtimeMod.ident("GeneratedOperationDescriptor").ty()
 
 	const undescribed: Array<string> = []
+	const ungrouped: Array<string> = []
 	const operations = buildSurfaceCatalog(forge).operations.filter((op) => op.cliGroup !== "")
 	const groups = Map.groupBy(operations, (op) => op.group)
 
@@ -717,9 +718,12 @@ export const generateCliFiles = (forge: Forge): ReadonlyArray<GeneratedFile> => 
 			out()
 		}
 
+		if (!groupDescription) {
+			ungrouped.push(cliName)
+		}
 		groupEntries.push({
 			cliName,
-			description: groupDescription || `Manage ${cliName}`,
+			description: groupDescription,
 			extrasTypeParam: groupExtrasTypeParam(group),
 			methodVars,
 		})
@@ -763,6 +767,11 @@ export const generateCliFiles = (forge: Forge): ReadonlyArray<GeneratedFile> => 
 	})
 	out("] as const")
 
+	if (ungrouped.length > 0) {
+		throw new Error(
+			`Each CLI command group needs a groupDescription under x-checkfu-cli on one of its endpoints in packages/sdk/src/Api.ts, saying what its commands do. Missing:\n${ungrouped.join("\n")}`,
+		)
+	}
 	if (undescribed.length > 0) {
 		throw new Error(
 			`Each request body field a CLI flag sends needs a description in packages/sdk/src. Missing:\n${undescribed.join("\n")}`,

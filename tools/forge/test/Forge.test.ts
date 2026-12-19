@@ -1395,6 +1395,34 @@ describe("Cloudflare Forge pipeline", () => {
 		expect(() => generateCliFiles(forge)).not.toThrow(/rename name$/mu)
 	})
 
+	it("refuses a CLI command group that says nothing about its commands, naming the group", () => {
+		const spec = JSON.parse(exportDeterministicOpenApiJson()) as {
+			paths: Record<string, Record<string, Json>>
+		}
+		spec.paths["/v1/gadgets"] = {
+			get: {
+				operationId: "gadgets.list",
+				summary: "List gadgets",
+				"x-forge-group-name": "gadgets",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": { group: "gadgets", endpoint: "list" },
+				responses: {
+					"200": {
+						description: "Success",
+						content: { "application/json": { schema: { type: "object" } } },
+					},
+				},
+			},
+		}
+
+		expect(() => generateCliFiles(parse(JSON.stringify(spec)))).toThrow(/Missing:\ngadgets$/u)
+		const commands =
+			generateCliFiles(parse(exportDeterministicOpenApiJson())).find(
+				(file) => file.path === "Commands.ts",
+			)?.content ?? ""
+		expect(commands).not.toContain('CommandWithDescription("Manage ')
+	})
+
 	it("writes the docs reference tables from the surface catalog, with hand-written CLI commands last", () => {
 		const openApi = exportDeterministicOpenApiJson()
 		const [cli, sdk] = generateDocsTables(parse(openApi), openApi)
