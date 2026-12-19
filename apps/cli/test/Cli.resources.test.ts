@@ -1106,6 +1106,32 @@ describe("CLI help, errors, and resource commands", () => {
 						yield* untilListed(cli.run(["sessions", "list", "--agent-id", agentId]), session.id),
 					).toContain(session.id)
 
+					const tagged = yield* cli.run([
+						"sessions",
+						"update",
+						"--session-id",
+						session.id,
+						"--metadata",
+						'{"team":"x","a":"1"}',
+					])
+					expect(tagged.exitCode, tagged.stderr).toBe(0)
+					expect(
+						yield* untilListed(cli.run(["sessions", "list", "--metadata", "team=x"]), session.id),
+					).toEqual([session.id])
+					const both = yield* cli.run([
+						"sessions",
+						"list",
+						"--metadata",
+						"team=x",
+						"--metadata",
+						"a=1",
+					])
+					expect(both.exitCode, both.stderr).toBe(0)
+					expect(listedIds(both)).toEqual([session.id])
+					const other = yield* cli.run(["sessions", "list", "--metadata", "team=y"])
+					expect(other.exitCode, other.stderr).toBe(0)
+					expect(listedIds(other)).toEqual([])
+
 					const archived = yield* cli.run(["sessions", "archive", "--session-id", session.id])
 					expect(archived.exitCode).toBe(0)
 					expect(JSON.parse(archived.stdout).status).toBe("terminated")
