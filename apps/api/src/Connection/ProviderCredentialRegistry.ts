@@ -14,7 +14,7 @@ import {
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
-import { runtimeCall } from "../HarnessCall.ts"
+import { runtimeCall } from "../RuntimeCall.ts"
 
 export const PROVIDER_CREDENTIAL_REGISTRY = "model-provider-credentials"
 export const MODEL_PROVIDER_HEADER = "x-checkfu-model-provider"

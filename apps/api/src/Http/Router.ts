@@ -1,7 +1,7 @@
 import * as ByteSize from "effect/ByteSize"
 import { CallerKeys } from "../Connection/CallerSigning.ts"
 import { isObjectUpdating } from "../Placement.ts"
-import { isRuntimeUnreachable } from "../HarnessCall.ts"
+import { isRuntimeUnreachable } from "../RuntimeCall.ts"
 import * as Cause from "effect/Cause"
 import * as Config from "effect/Config"
 import * as Context from "effect/Context"
