@@ -1727,6 +1727,15 @@ describe("Cloudflare Forge pipeline", () => {
 		}
 	})
 
+	it("repeats every query field a method lists as repeatable", () => {
+		const commands =
+			generateCliFiles(parse(exportDeterministicOpenApiJson())).find(
+				(file) => file.path === "Commands.ts",
+			)?.content ?? ""
+		const sessionsList = commands.slice(commands.indexOf("Only sessions whose metadata holds"))
+		expect(sessionsList.slice(0, sessionsList.indexOf("FlagString("))).toContain("FlagAtLeast(0)")
+	})
+
 	it("rejects two fields mapped to the same CLI flag", () => {
 		const spec = JSON.parse(exportDeterministicOpenApiJson()) as {
 			paths: Record<string, { get: Record<string, Json> }>

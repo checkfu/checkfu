@@ -6682,7 +6682,10 @@ const Sessions = HttpApiGroup.make("sessions")
 						...resourceListCli.intQueryParams,
 						agent_version: { min: 1, metavar: "N" },
 					},
-					repeatArrayField: { field: "statuses", flag: "status" },
+					repeatArrayField: [
+						{ field: "statuses", flag: "status" },
+						{ field: "metadata", flag: "metadata" },
+					],
 				},
 			}),
 	)
