@@ -132,6 +132,25 @@ export class AgentsResource {
 		)
 	}
 
+	/** Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out. */
+	message(
+		agentId: PromiseOperationTypes["agents.message"]["path"]["agent_id"],
+		params: PromiseOperationTypes["agents.message"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["agents.message"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "agents.message",
+				method: "POST",
+				path: "/v1/agents/{agent_id}/message",
+				safety: "pre-commit-only",
+			},
+			{ path: { agent_id: agentId }, body: params },
+			options,
+		)
+	}
+
 	/** Retrieve an agent by ID */
 	retrieve(
 		agentId: PromiseOperationTypes["agents.retrieve"]["path"]["agent_id"],
@@ -4877,6 +4896,19 @@ export type JsonCreateAgentBodyInput = {
 	readonly subagents?: JsonAgentSubagentsInput | null | undefined
 	readonly requires_action_timeout_seconds?: number | undefined
 }
+export type JsonMessageAgentBodyInput = {
+	readonly input: string
+	readonly key?: string | undefined
+	readonly wait?: boolean | undefined
+	readonly timeout_ms?: number | undefined
+}
+export type JsonAgentMessageResource = {
+	readonly type: "agent_message"
+	readonly session_id: string
+	readonly run_id: string
+	readonly status: "queued" | "running" | "requires_action" | "completed" | "stopped" | "failed"
+	readonly text: string | null
+}
 export type JsonResourceMetadataPatchInput = { readonly [key: string]: string | null }
 export type JsonUpdateAgentBodyInput = {
 	readonly version?: number | undefined
@@ -7679,6 +7711,12 @@ export interface PromiseOperationTypes {
 			}>
 			readonly next_page: string | null
 		}
+	}
+	"agents.message": {
+		readonly path: { readonly agent_id: string }
+		readonly query: never
+		readonly body: JsonMessageAgentBodyInput
+		readonly result: JsonAgentMessageResource
 	}
 	"agents.retrieve": {
 		readonly path: { readonly agent_id: string }

@@ -15,7 +15,7 @@ export interface CodeModeApiCall {
 }
 
 export interface CodeModeToolDefinition {
-	readonly name: "search" | "execute_read" | "execute_write"
+	readonly name: "search" | "execute_read" | "execute_write" | "message"
 	readonly title: string
 	readonly description: string
 	readonly readOnly: boolean
@@ -133,6 +133,26 @@ export const CODE_MODE_TOOLS: ReadonlyArray<CodeModeToolDefinition> = [
 						},
 					},
 				},
+			},
+		},
+	},
+	{
+		name: "message",
+		title: "Message a Checkfu agent",
+		description:
+			"Send one message to an agent and get its answer in the same call. Pass the same key to continue the conversation. A status of requires_action means the agent waits for a confirmation or tool result instead of answering.",
+		readOnly: false,
+		idempotent: false,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			additionalProperties: false,
+			required: ["agent_id", "input"],
+			properties: {
+				agent_id: { type: "string" },
+				input: { type: "string", minLength: 1 },
+				key: { type: "string", description: "Your name for the conversation, to continue it." },
+				timeout_ms: { type: "integer", minimum: 100, maximum: 120_000 },
 			},
 		},
 	},

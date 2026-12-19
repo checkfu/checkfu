@@ -58,6 +58,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: false,
 	},
 	{
+		name: "agents_message",
+		title: "Message an agent",
+		description:
+			"Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out.",
+		method: "POST",
+		path: "/v1/agents/{agent_id}/message",
+		readOnly: false,
+		idempotent: false,
+		destructive: false,
+	},
+	{
 		name: "agents_updateAgent",
 		title: "Update an agent",
 		description:

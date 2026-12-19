@@ -97,6 +97,15 @@ const ExecuteWriteInputSchema = Schema.Struct({
 	calls: Schema.Array(WriteCallSchema),
 })
 
+const MessageInputSchema = Schema.Struct({
+	agent_id: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,128}$/u)),
+	input: Schema.String.check(Schema.isMinLength(1)),
+	key: Schema.optionalKey(Schema.String),
+	timeout_ms: Schema.optionalKey(Schema.Int),
+})
+
+const decodeMessageInput = Schema.decodeUnknownEffect(MessageInputSchema)
+const isJsonObject = Schema.is(Schema.JsonObject)
 const decodeSearchInput = Schema.decodeUnknownEffect(SearchInputSchema)
 const decodeExecuteReadInput = Schema.decodeUnknownEffect(ExecuteReadInputSchema)
 const decodeExecuteWriteInput = Schema.decodeUnknownEffect(ExecuteWriteInputSchema)
@@ -322,6 +331,33 @@ const makeCodeModeLayer = (
 						results.push(yield* executeOneCall(client, call, true))
 					}
 					return { results }
+				}),
+
+			message: (input: unknown): Effect.Effect<Schema.JsonObject, Schema.Json> =>
+				Effect.gen(function* () {
+					const args = yield* decodeMessageInput(input, { onExcessProperty: "error" }).pipe(
+						Effect.mapError((error) => toolError("invalid_request_error", error.message)),
+					)
+					const path = `/v1/agents/${args.agent_id}/message`
+					const refused = refusal("POST", path)
+					if (refused !== undefined) {
+						return yield* Effect.fail(toolError("permission_error", refused))
+					}
+					const result = yield* executeOneCall(
+						client,
+						{
+							method: "POST",
+							path,
+							body: {
+								input: args.input,
+								...(args.key === undefined ? {} : { key: args.key }),
+								...(args.timeout_ms === undefined ? {} : { timeout_ms: args.timeout_ms }),
+							},
+						},
+						false,
+					)
+					const answer = result["body"]
+					return isJsonObject(answer) ? answer : result
 				}),
 
 			execute_write: (input: unknown): Effect.Effect<Schema.JsonObject, Schema.Json> =>

@@ -593,3 +593,104 @@ describe("Session runs", () => {
 		}
 	})
 })
+
+describe("Messaging an agent", () => {
+	it("answers in one call, continues the session its key holds, and says when the agent waits for an answer", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(
+			(model, context) => {
+				const text = extractLastUserText(context)
+				return Promise.resolve(
+					text.startsWith("Look") && toolResultCount(context) === 0
+						? {
+								...makeAssistantReply(model, null, "", 3, 2),
+								content: [
+									{
+										type: "toolCall" as const,
+										id: "call-1",
+										name: "lookup_order",
+										arguments: { key: "a" },
+									},
+								],
+								stopReason: "toolUse" as const,
+							}
+						: makeAssistantReply(model, null, `Reply to ${text}`, 8, 4),
+				)
+			},
+			{ mcpTools: [] },
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const post = <A>(path: string, body: unknown) =>
+						Effect.flatMap(
+							sendRequest(apiFetch, { method: "POST", path, headers: AUTH_HEADERS, body }),
+							(response) =>
+								Effect.promise(async () => ({
+									status: response.status,
+									body: (await response.json()) as A,
+								})),
+						)
+					const agent = yield* post<{ readonly id: string }>("/v1/agents", {
+						name: "Agent",
+						model: "gpt-4o-mini",
+						tools: [
+							{
+								type: "custom",
+								name: "lookup_order",
+								description: "Look a key up.",
+								input_schema: { type: "object", properties: { key: { type: "string" } } },
+							},
+						],
+					})
+					type Answer = {
+						readonly type: string
+						readonly session_id: string
+						readonly run_id: string
+						readonly status: string
+						readonly text: string | null
+					}
+					const message = (body: unknown) =>
+						post<Answer>(`/v1/agents/${agent.body.id}/message`, body)
+
+					const first = yield* message({ input: "Hello", key: "thread-1" })
+					expect(first.status).toBe(200)
+					expect(first.body).toMatchObject({
+						type: "agent_message",
+						status: "completed",
+						text: "Reply to Hello",
+					})
+					const second = yield* message({ input: "Again", key: "thread-1" })
+					expect(second.body).toMatchObject({
+						session_id: first.body.session_id,
+						status: "completed",
+						text: "Reply to Again",
+					})
+					expect(second.body.run_id).not.toBe(first.body.run_id)
+					const other = yield* message({ input: "Hello" })
+					expect(other.body.session_id).not.toBe(first.body.session_id)
+
+					const waiting = yield* message({
+						input: "Look a up",
+						key: "thread-2",
+						timeout_ms: 10_000,
+					})
+					expect(waiting.body).toMatchObject({ status: "requires_action", text: null })
+
+					const stranger = yield* post<{ readonly id: string }>("/v1/agents", {
+						name: "Other",
+						model: "gpt-4o-mini",
+					})
+					expect(
+						(yield* post(`/v1/agents/${stranger.body.id}/message`, {
+							input: "Hi",
+							key: "thread-1",
+						})).status,
+					).toBe(409)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+})

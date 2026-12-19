@@ -52,30 +52,34 @@ const connectMcp = async (
 }
 
 describe("Checkfu 3-tool Code Mode MCP server", () => {
-	it.live("exposes strictly 3 tools (search, execute_read, execute_write) under 5 KB total", () =>
-		Effect.gen(function* () {
-			const { fetchWeb } = yield* makeTestServer
-			yield* Effect.promise(async () => {
-				const client = await connectMcp(fetchWeb)
-				try {
-					const { tools } = await client.listTools()
-					expect(tools.map((tool) => tool.name).toSorted()).toEqual([
-						"execute_read",
-						"execute_write",
-						"search",
-					])
-					const payloadBytes = new TextEncoder().encode(JSON.stringify(tools)).byteLength
-					expect(payloadBytes).toBeLessThan(5 * 1024)
+	it.live(
+		"exposes its 4 tools (search, execute_read, execute_write, message) under 6 KB total",
+		() =>
+			Effect.gen(function* () {
+				const { fetchWeb } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const client = await connectMcp(fetchWeb)
+					try {
+						const { tools } = await client.listTools()
+						expect(tools.map((tool) => tool.name).toSorted()).toEqual([
+							"execute_read",
+							"execute_write",
+							"message",
+							"search",
+						])
+						const payloadBytes = new TextEncoder().encode(JSON.stringify(tools)).byteLength
+						expect(payloadBytes).toBeLessThan(6 * 1024)
 
-					const byName = new Map(tools.map((tool) => [tool.name, tool]))
-					expect(byName.get("search")?.annotations?.readOnlyHint).toBe(true)
-					expect(byName.get("execute_read")?.annotations?.readOnlyHint).toBe(true)
-					expect(byName.get("execute_write")?.annotations?.readOnlyHint).toBe(false)
-				} finally {
-					await client.close()
-				}
-			})
-		}).pipe(Effect.scoped),
+						const byName = new Map(tools.map((tool) => [tool.name, tool]))
+						expect(byName.get("search")?.annotations?.readOnlyHint).toBe(true)
+						expect(byName.get("execute_read")?.annotations?.readOnlyHint).toBe(true)
+						expect(byName.get("execute_write")?.annotations?.readOnlyHint).toBe(false)
+						expect(byName.get("message")?.annotations?.readOnlyHint).toBe(false)
+					} finally {
+						await client.close()
+					}
+				})
+			}).pipe(Effect.scoped),
 	)
 
 	it.live(

@@ -7,15 +7,20 @@ import {
 } from "../src/CodeMode.ts"
 import { GENERATED_TOOLS } from "../src/generated/Tools.ts"
 
-describe("3-tool Code Mode MCP (search, execute_read, execute_write)", () => {
-	it("exposes strictly 3 tools with total descriptor payload under 5 KB", () => {
-		expect(CODE_MODE_TOOLS.map((t) => t.name)).toEqual(["search", "execute_read", "execute_write"])
+describe("Code Mode MCP (search, execute_read, execute_write, message)", () => {
+	it("exposes its 4 tools with total descriptor payload under 6 KB", () => {
+		expect(CODE_MODE_TOOLS.map((t) => t.name)).toEqual([
+			"search",
+			"execute_read",
+			"execute_write",
+			"message",
+		])
 		expect(CODE_MODE_TOOLS[0]?.readOnly).toBe(true)
 		expect(CODE_MODE_TOOLS[1]?.readOnly).toBe(true)
 		expect(CODE_MODE_TOOLS[2]?.readOnly).toBe(false)
 
 		const bytes = new TextEncoder().encode(JSON.stringify(CODE_MODE_TOOLS)).byteLength
-		expect(bytes).toBeLessThan(5 * 1024)
+		expect(bytes).toBeLessThan(6 * 1024)
 	})
 
 	it("searches Forge-generated OpenAPI endpoints and returns compact descriptors", () => {

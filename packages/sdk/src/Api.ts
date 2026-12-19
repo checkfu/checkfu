@@ -1607,6 +1607,47 @@ export const SessionRunResource = Schema.Struct({
 /** Decoded response type for a session run. */
 export type SessionRunResource = typeof SessionRunResource.Type
 
+/** Request body schema for sending one message to an agent. */
+export const MessageAgentBody = Schema.Struct({
+	input: MessageText.annotate({ description: "The message to send." }),
+	key: Schema.optionalKey(
+		SessionKey.annotate({
+			description:
+				"Your own name for the conversation. The first message with a key starts its session; a later one with the same key continues it. Without a key each message starts a new session.",
+		}),
+	),
+	wait: Schema.optionalKey(
+		Schema.Boolean.annotate({
+			description:
+				"When true (the default), holds the request until the run settles, asks for an answer, or timeout_ms passes.",
+		}),
+	),
+	timeout_ms: Schema.optionalKey(
+		Schema.Int.check(
+			Schema.isGreaterThanOrEqualTo(100),
+			Schema.isLessThanOrEqualTo(120_000),
+		).annotate({ description: "Maximum wait time in milliseconds (default 60000)." }),
+	),
+})
+/** Decoded request body type for sending one message to an agent. */
+export type MessageAgentBody = typeof MessageAgentBody.Type
+
+/** Response schema for one message sent to an agent. */
+export const AgentMessageResource = Schema.Struct({
+	type: Schema.Literal("agent_message"),
+	session_id: SessionId,
+	run_id: Schema.String,
+	status: SessionRunStatus.annotate({
+		description:
+			"completed: text is the answer. requires_action: the agent waits for a tool confirmation or result; the run says which. queued or running: the wait ended first; follow the run by ID.",
+	}),
+	text: Schema.NullOr(Schema.String).annotate({
+		description: "The last message the agent wrote in the run, or null when it wrote none.",
+	}),
+}).annotate({ identifier: "AgentMessageResource" })
+/** Decoded response type for one message sent to an agent. */
+export type AgentMessageResource = typeof AgentMessageResource.Type
+
 /** Response schema for the workspace changes one session run saved. */
 export const SessionRunDiffResource = Schema.Struct({
 	type: Schema.Literal("session_run_diff"),
@@ -6426,6 +6467,26 @@ const Sessions = HttpApiGroup.make("sessions")
 				},
 			})
 			.annotate(SessionTokenAccess, ["events:write"])
+			.middleware(SessionBodyLimit),
+	)
+	.add(
+		HttpApiEndpoint.post("messageAgent", "/v1/agents/:agent_id/message", {
+			params: { agent_id: ResourceId },
+			payload: MessageAgentBody,
+			success: AgentMessageResource,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Message an agent")
+			.annotate(
+				OpenApi.Description,
+				"Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "agents",
+				"x-forge-method-name": "message",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "messageAgent" },
+				"x-checkfu-mcp": { name: "agents_message", destructive: false },
+			})
 			.middleware(SessionBodyLimit),
 	)
 	.add(

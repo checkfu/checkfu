@@ -9,6 +9,8 @@ export type AgentArchiveParams = PromiseOperationTypes["agents.archive"]["query"
 export type AgentCreateParams = PromiseOperationTypes["agents.create"]["body"]
 /** Parameters for `agents.list`. */
 export type AgentListParams = PromiseOperationTypes["agents.list"]["query"]
+/** Parameters for `agents.message`. */
+export type AgentMessageParams = PromiseOperationTypes["agents.message"]["body"]
 /** Parameters for `agents.retrieve`. */
 export type AgentRetrieveParams = PromiseOperationTypes["agents.retrieve"]["query"]
 /** Parameters for `agents.update`. */
@@ -312,6 +314,7 @@ export interface ParamsByOperation {
 	readonly "agents.archive": AgentArchiveParams
 	readonly "agents.create": AgentCreateParams
 	readonly "agents.list": AgentListParams
+	readonly "agents.message": AgentMessageParams
 	readonly "agents.retrieve": AgentRetrieveParams
 	readonly "agents.update": AgentUpdateParams
 	readonly "agents.versions.list": AgentVersionsListParams
