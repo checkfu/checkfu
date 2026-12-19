@@ -2,7 +2,7 @@ import { spawn } from "node:child_process"
 import { mkdirSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { MACHINES, plan, SLOTS } from "./Lanes.ts"
-import type { Command, Event, Item, Lane } from "./Lanes.ts"
+import type { Command, Event, Item, Lane, Need } from "./Lanes.ts"
 
 // `bun tools/release/LaneRun.ts <event> plan` prints every lane; `... run <n>` runs lane n's items,
 // two at a time, and fails when any item did. `... needs <n> <chrome|docker|machines>` tells the
@@ -11,7 +11,7 @@ import type { Command, Event, Item, Lane } from "./Lanes.ts"
 const root = resolve(import.meta.dirname, "../..")
 
 const isEvent = (text: string | undefined): text is Event =>
-	text === "push" || text === "pull_request" || text === "merge_group"
+	text === "push" || text === "pull_request" || text === "merge_group" || text === "nightly"
 
 interface Outcome {
 	readonly item: Item
@@ -19,6 +19,8 @@ interface Outcome {
 	readonly seconds: number
 	readonly output: string
 }
+
+const isNeed = (text: string | undefined): text is Need => text === "chrome" || text === "docker"
 
 const runCommand = (command: Command, limitMs: number, sink: (text: string) => void) =>
 	new Promise<number>((done) => {
@@ -107,7 +109,7 @@ const table = (lanes: ReadonlyArray<Lane>) =>
 const [event, action, number, need] = process.argv.slice(2)
 if (!isEvent(event)) {
 	throw new Error(
-		"Usage: LaneRun.ts <push|pull_request|merge_group> <plan|run <n>|needs <n> <need>|count>",
+		"Usage: LaneRun.ts <push|pull_request|merge_group|nightly> <plan|run <n>|needs <n> <need>|count>",
 	)
 }
 const lanes = plan(event)
@@ -117,7 +119,10 @@ if (action === "plan") {
 	process.stdout.write(`${MACHINES[event]}\n`)
 } else if (action === "needs") {
 	const lane = lanes[Number(number) - 1]
-	process.stdout.write(`${lane?.needs.has(need === "chrome" ? "chrome" : "docker") === true}\n`)
+	if (!isNeed(need)) {
+		throw new Error("Ask for a need: chrome or docker.")
+	}
+	process.stdout.write(`${lane?.needs.has(need) === true}\n`)
 } else if (action === "run") {
 	const lane = lanes[Number(number) - 1]
 	if (lane === undefined) {

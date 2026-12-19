@@ -1,0 +1,89 @@
+name: Alarm tests
+
+# The tests that wait on real Durable Object alarms for ten minutes. They are not part of a CI run:
+# a run must finish in minutes. They run here instead, once a night on main, on any push or pull
+# request that changes the code they cover, and by hand. A failure on main opens or comments on the
+# issue "main is red: alarm tests", the way Main triage does for CI, and a green run closes it.
+# Which files these are is `NIGHTLY` in tools/release/Lanes.ts; `bun tools/release/LaneRun.ts
+# nightly plan` prints them.
+
+on:
+  schedule:
+    - cron: "23 7 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - apps/api/src/Workflow/**
+      - apps/api/src/Sqlite/**
+      - apps/api/test/workerd/Automation*
+      - apps/api/test/workerd/WorkerdStack.ts
+      - tools/release/Lanes.ts
+      - tools/release/Journeys.ts
+      - .github/workflows/alarm-tests.yml
+  pull_request:
+    paths:
+      - apps/api/src/Workflow/**
+      - apps/api/src/Sqlite/**
+      - apps/api/test/workerd/Automation*
+      - apps/api/test/workerd/WorkerdStack.ts
+      - tools/release/Lanes.ts
+      - tools/release/Journeys.ts
+      - .github/workflows/alarm-tests.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: alarm-tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  TURBO_TELEMETRY_DISABLED: 1
+
+jobs:
+  alarms:
+    name: alarm tests
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          turbo-cache: alarms
+          machine-images: "true"
+      - name: Run the alarm tests
+        run: bun tools/release/LaneRun.ts nightly run 1
+        timeout-minutes: 25
+        env:
+          CHECKFU_LOG_DOCKER_READINESS: "1"
+      - if: ${{ !cancelled() }}
+        name: Fail if a test changed any tracked file
+        run: git diff --exit-code
+      - name: Record the result on main
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RESULT: ${{ job.status }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          EVENT: ${{ github.event_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          title="main is red: alarm tests"
+          open="$(gh issue list --state open --search "\"$title\" in:title" --json number,title \
+            --jq "[.[] | select(.title == \"$title\")][0].number // empty")"
+          if [ "$RESULT" = success ]; then
+            if [ -n "$open" ]; then
+              gh issue close "$open" --comment "Green again at $SHA: $RUN_URL"
+            fi
+          elif [ -z "$open" ]; then
+            gh issue create --title "$title" --body "The alarm tests failed on $EVENT at $SHA: $RUN_URL"
+          else
+            gh issue comment "$open" --body "Still failing on $EVENT at $SHA: $RUN_URL"
+          fi

@@ -3,6 +3,26 @@ name: Workspace packages
 on:
   push:
     branches: [main]
+    # What the packed packages are made from: the packages tools/release/PackWorkspace.ts lists, the
+    # lockfile and the catalog in the root manifest, and the packing itself.
+    paths:
+      - packages/sdk/**
+      - packages/pi/**
+      - packages/ui/**
+      - packages/authoring/**
+      - packages/domain/**
+      - apps/mcp/**
+      - apps/api/src/**
+      - apps/api/public/**
+      - apps/api/package.json
+      - apps/app/src/**
+      - apps/app/session-scope.ts
+      - apps/app/package.json
+      - package.json
+      - bun.lock
+      - tools/release/PackWorkspace.ts
+      - tools/release/PublishWorkspace.ts
+      - .github/workflows/workspace-packages.yml
   workflow_dispatch:
 
 permissions:

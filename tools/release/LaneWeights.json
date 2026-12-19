@@ -195,7 +195,8 @@
 	"workerd:WorkerRetirement": 32,
 	"workerd:WorkflowJudgment": 143,
 	"workerd:WorkflowModel": 231,
-	"workerd:WorkflowTools": 598,
+	"workerd:WorkflowTools/ci-recipe-alarm": 380,
+	"workerd:WorkflowTools/scoped-mcp-step": 230,
 	"workerd:WorkspaceAdmission": 24,
 	"workerd:WorkspaceAgentMachine": 5,
 	"workerd:WorkspaceLimits": 27

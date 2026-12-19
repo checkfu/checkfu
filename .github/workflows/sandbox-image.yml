@@ -3,6 +3,13 @@ name: Sandbox images
 on:
   push:
     branches: [main]
+    # What the image is built from: its context is packages/pi, and the scripts name and publish it.
+    paths:
+      - packages/pi/**
+      - apps/cli/scripts/Image.ts
+      - apps/cli/scripts/SandboxPublication.ts
+      - bun.lock
+      - .github/workflows/sandbox-image.yml
   workflow_dispatch:
 
 jobs:

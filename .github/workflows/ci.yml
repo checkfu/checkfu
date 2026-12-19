@@ -178,11 +178,52 @@ jobs:
         env:
           LANES: ${{ needs.main.result }}
 
-  # Beside the lanes, not after them: it is three machines for four minutes, and with the eight lanes
-  # a run holds ten.
+  # Beside the lanes, not after them, on one machine: the packages built once, then qualified by
+  # a consumer on the oldest and on the newest supported Node. With the eight lanes a run holds nine.
+  # npm-packages.yml keeps the same steps as three jobs for the scheduled macOS run.
   cli-platforms:
     if: github.event_name == 'push'
-    uses: ./.github/workflows/npm-packages.yml
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: "22.0.0"
+      - name: Record the oldest consumer Node
+        run: echo "NODE_OLDEST=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: "22"
+      - name: Record the newest consumer Node
+        run: echo "NODE_NEWEST=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: "24"
+      - run: bun install --frozen-lockfile
+        env:
+          BUN_CONFIG_HTTP_IDLE_TIMEOUT: "30"
+      - name: Build one package candidate, qualify it on each consumer, and verify the bytes
+        shell: bash
+        run: |
+          packages="$RUNNER_TEMP/checkfu-npm"
+          bun run release:build --prepare "$packages" | tee "$RUNNER_TEMP/checkfu-pack.log"
+          integrity="$(sed -n 's/^Candidate record integrity: //p' "$RUNNER_TEMP/checkfu-pack.log")"
+          [[ "$integrity" =~ ^sha512-[A-Za-z0-9+/]{86}==$ ]]
+          for consumer in "$NODE_OLDEST" "$NODE_NEWEST"; do
+            "$consumer" --version
+            CHECKFU_TEST_NODE="$consumer" bun run release:build --qualify-prepared "$packages" "$integrity"
+            cmp "$packages/candidates.json" "$packages/qualified.json"
+            rm "$packages/qualified.json"
+          done
+          set -o noclobber
+          cat "$packages/candidates.json" > "$packages/qualified.json"
+          bun run release:build --verify "$packages" "$integrity"
 
   # Runs last in every main run that was not cancelled or replaced. The Main triage workflow reads a
   # run as a result for its commit only when this job succeeded, then reruns what failed.

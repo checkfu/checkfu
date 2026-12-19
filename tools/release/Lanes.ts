@@ -6,11 +6,11 @@ import weightsOf from "./LaneWeights.json" with { type: "json" }
 // The CI lane plan, in one place. A run of CI is a handful of machines, not a job per test group:
 // the workflow lists lane numbers only, and `LaneRun.ts` runs the items this file puts on each. An
 // item is one unit of work (a test file, a group of files that must stay in order, a check); a
-// machine has two slots and runs two items side by side, since a Workerd file leaves most of
-// a four-core runner idle. Weights are seconds on an idle machine, measured from a green main run
+// machine has three slots and runs three items side by side, since a Workerd file keeps under one
+// core of a four-core runner busy and spends most of its time waiting on alarms and requests. Weights are seconds on an idle machine, measured from a green main run
 // (`LaneWeights.json`); an item without one weighs the median of its kind.
 
-export type Event = "push" | "pull_request" | "merge_group"
+export type Event = "push" | "pull_request" | "merge_group" | "nightly"
 
 /** What an item needs of its machine beyond the repository. */
 export type Need = "docker" | "chrome"
@@ -26,7 +26,7 @@ export interface Item {
 	readonly id: string
 	readonly seconds: number
 	/** how many of a machine's slots it holds while it runs: a check that needs the memory holds all */
-	readonly slots: 1 | 2
+	readonly slots: 1 | 2 | 3
 	/** run in order; every command runs even when an earlier one failed, as the separate steps did */
 	readonly commands: ReadonlyArray<Command>
 	readonly needs: ReadonlyArray<Need>
@@ -34,9 +34,9 @@ export interface Item {
 	readonly limitMinutes: number
 }
 
-export const SLOTS = 2
-export const SETUP_SECONDS = 60
-export const CHROME_SECONDS = 60
+export const SLOTS = 3 as const
+const SETUP_SECONDS = 60
+const CHROME_SECONDS = 60
 
 const weights: Readonly<Record<string, number>> = weightsOf
 
@@ -75,8 +75,34 @@ export const FULL: ReadonlySet<Group> = new Set<Group>([
 	"provider-turns",
 ])
 
+/**
+ * Groups that leave the per-push run, named for what they wait on: real alarms for ten minutes.
+ * They run on a schedule, when the code they cover changes, and by hand (`alarm-tests.yml`).
+ */
+export const NIGHTLY: ReadonlySet<Group> = new Set<Group>(["workflow-long-delay"])
+
 /** Groups whose files share Docker state: one item runs them in order. */
 const IN_ORDER: ReadonlySet<Group> = new Set<Group>(["machines", "sandboxes"])
+
+/**
+ * A file of tests that each start a stack of their own and together take longer than a lane's share
+ * runs as one item for each test, picked by a pattern of its name (`-t`). A test in
+ * Lanes.test.ts reads the file and requires every test to match exactly one pattern.
+ */
+interface Part {
+	readonly label: string
+	readonly pattern: string
+}
+
+export const SPLIT = {
+	WorkflowTools: [
+		{ label: "scoped-mcp-step", pattern: "runs a scoped MCP step" },
+		{ label: "ci-recipe-alarm", pattern: "applies the CI recipe" },
+	],
+} satisfies Record<string, ReadonlyArray<Part>>
+
+const partsOf = (name: string): ReadonlyArray<Part> | undefined =>
+	Object.entries<ReadonlyArray<Part>>(SPLIT).find(([key]) => key === name)?.[1]
 
 const itemName = (file: string) => fileId(file).replace(/^workerd\//u, "")
 
@@ -84,7 +110,7 @@ const fileId = (file: string) => file.replace(/^test\//u, "").replace(/\.workerd
 
 const reportDirectory = process.env["CHECKFU_JOURNEY_REPORT_DIR"]
 
-const workerdCommand = (group: Group, files: ReadonlyArray<string>): Command => {
+const workerdCommand = (group: Group, files: ReadonlyArray<string>, pattern?: string): Command => {
 	const { cwd, script, tag } = groups[group]
 	return {
 		argv: [
@@ -95,6 +121,7 @@ const workerdCommand = (group: Group, files: ReadonlyArray<string>): Command => 
 			script,
 			...files,
 			...(FULL.has(group) ? [] : ["--tagsFilter", tag]),
+			...(pattern === undefined ? [] : ["-t", pattern]),
 			// the Automation harness keeps its results for a week, one file for each test file
 			...(group === "harness-automations" && reportDirectory !== undefined
 				? [
@@ -108,9 +135,9 @@ const workerdCommand = (group: Group, files: ReadonlyArray<string>): Command => 
 	}
 }
 
-const workerdItems = (): ReadonlyArray<Item> =>
+const workerdItems = (nightly: boolean): ReadonlyArray<Item> =>
 	groupNames
-		.filter((group) => groups[group].script === "test:workerd")
+		.filter((group) => groups[group].script === "test:workerd" && NIGHTLY.has(group) === nightly)
 		.flatMap((group) => {
 			const files: ReadonlyArray<string> = groups[group].files
 			return IN_ORDER.has(group)
@@ -121,11 +148,13 @@ const workerdItems = (): ReadonlyArray<Item> =>
 							{ commands: [workerdCommand(group, files)], needs: ["docker"] },
 						),
 					]
-				: files.map((file) =>
-						item(`workerd:${itemName(file)}`, 60, {
-							commands: [workerdCommand(group, [file])],
-							needs: ["docker"],
-						}),
+				: files.flatMap((file) =>
+						(partsOf(itemName(file)) ?? [{ label: "", pattern: undefined }]).map((part) =>
+							item(`workerd:${itemName(file)}${part.label === "" ? "" : `/${part.label}`}`, 60, {
+								commands: [workerdCommand(group, [file], part.pattern)],
+								needs: ["docker"],
+							}),
+						),
 					)
 		})
 
@@ -231,7 +260,7 @@ const packageItems = (event: Event): ReadonlyArray<Item> => [
 
 const staticItem = (event: Event): Item =>
 	item("static", 150, {
-		slots: 2,
+		slots: SLOTS,
 		commands: [
 			...(event === "push"
 				? []
@@ -303,17 +332,19 @@ const prItems = (): ReadonlyArray<Item> =>
 
 /** Every item an event runs. */
 export const catalog = (event: Event): ReadonlyArray<Item> =>
-	event === "push"
-		? unique([
-				staticItem(event),
-				typecheckItem(),
-				...packageItems(event),
-				domainItem(),
-				...journeyItems(),
-				...workerdItems(),
-				...browserItems(),
-			])
-		: [staticItem(event), typecheckItem(), ...packageItems(event), ...prItems()]
+	event === "nightly"
+		? unique(workerdItems(true))
+		: event === "push"
+			? unique([
+					staticItem(event),
+					typecheckItem(),
+					...packageItems(event),
+					domainItem(),
+					...journeyItems(),
+					...workerdItems(false),
+					...browserItems(),
+				])
+			: [staticItem(event), typecheckItem(), ...packageItems(event), ...prItems()]
 
 export interface Lane {
 	readonly number: number
@@ -363,7 +394,7 @@ const fill = (
  * only those install Chrome and build the app; the rest fill every machine, longest item first.
  * The browser share is the one that makes the slowest machine soonest done.
  */
-export const pack = (items: ReadonlyArray<Item>, machines: number): ReadonlyArray<Lane> => {
+const pack = (items: ReadonlyArray<Item>, machines: number): ReadonlyArray<Lane> => {
 	const browser = items.filter((each) => each.needs.includes("chrome"))
 	const others = items.filter((each) => !each.needs.includes("chrome"))
 	const attempt = (share: number) => {
@@ -388,6 +419,7 @@ export const MACHINES: Readonly<Record<Event, number>> = {
 	push: 8,
 	pull_request: 4,
 	merge_group: 4,
+	nightly: 1,
 }
 
 export const plan = (event: Event): ReadonlyArray<Lane> => pack(catalog(event), MACHINES[event])

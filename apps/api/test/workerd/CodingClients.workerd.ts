@@ -21,8 +21,14 @@ import { clientGroup } from "../../../../tools/release/Journeys.ts"
 import { withStaticMcpConnection } from "./StaticMcpRevocationJourney.ts"
 import { stripAnsi } from "./WorkerdStack.ts"
 
-const mcpAddress = (logs: ReadonlyArray<string>) =>
-	stripAnsi(logs.join("")).match(/\[McpWorker\] ready at (http:\/\/[^\s]+)/u)?.[1]
+// The stack is ready once the API and the harness are; McpWorker starts after the API and, on a
+// machine that runs other stacks, may announce itself seconds after the first test starts.
+const mcpAddress = async (logs: ReadonlyArray<string>) => {
+	const find = () =>
+		stripAnsi(logs.join("")).match(/\[McpWorker\] ready at (http:\/\/[^\s]+)/u)?.[1]
+	await expect.poll(find, { timeout: 60_000 }).toBeDefined()
+	return find()
+}
 const readStreamEvent = Schema.decodeUnknownSync(
 	Schema.fromJsonString(Schema.toCodecJson(SessionStreamEvent)),
 )
@@ -127,7 +133,7 @@ describe("coding through real clients and native Workers", () => {
 			expect(await clients.searchSessionsFromSdk(query)).toEqual([...first.data, ...second.data])
 			expect(await clients.searchSessionsFromCli(query)).toEqual(first)
 			expect(await clients.searchSessionsFromCli({ ...query, page: cursor })).toEqual(second)
-			const address = mcpAddress(worker.logs)
+			const address = await mcpAddress(worker.logs)
 			assert.ok(address, "The MCP Worker announced its address")
 			const mcp = await codingMcpClient(`${address}/mcp`, worker.baseUrl, agentId, environmentId)
 			try {
@@ -182,7 +188,7 @@ describe("coding through real clients and native Workers", () => {
 			expect(await clients.searchFilesFromSdk(query)).toEqual([...first.data, ...second.data])
 			expect(await clients.searchFilesFromCli(query)).toEqual(first)
 			expect(await clients.searchFilesFromCli(next)).toEqual(second)
-			const address = mcpAddress(worker.logs)
+			const address = await mcpAddress(worker.logs)
 			assert.ok(address, "The MCP Worker announced its address")
 			const mcp = await codingMcpClient(`${address}/mcp`, worker.baseUrl, agentId, environmentId)
 			try {
@@ -238,7 +244,7 @@ describe("coding through real clients and native Workers", () => {
 			expect((await apiJson(`${path}?version=1`)).body).toEqual(pinned)
 			expect((await apiJson(`${path}?version=3`)).status).toBe(404)
 			const clients = await installed.connect(worker.baseUrl, agentId, environmentId, signal)
-			const address = mcpAddress(worker.logs)
+			const address = await mcpAddress(worker.logs)
 			assert.ok(address, "The MCP Worker announced its address")
 			const mcp = await codingMcpClient(`${address}/mcp`, worker.baseUrl, agentId, environmentId)
 			try {
@@ -303,7 +309,7 @@ describe("coding through real clients and native Workers", () => {
 					})
 				}
 				if (surface === "mcp") {
-					const address = mcpAddress(worker.logs)
+					const address = await mcpAddress(worker.logs)
 					if (address === undefined) {
 						throw new Error("MCP Worker did not announce its address")
 					}
@@ -347,7 +353,7 @@ describe("coding through real clients and native Workers", () => {
 						mcp_server_credentials: [{ mcp_server_name: "reading", credential_id: credential }],
 					}
 					if (surface === "mcp") {
-						const mcpUrl = mcpAddress(worker.logs)
+						const mcpUrl = await mcpAddress(worker.logs)
 						if (mcpUrl === undefined) {
 							throw new Error("MCP Worker did not announce its address")
 						}
@@ -392,7 +398,7 @@ describe("coding through real clients and native Workers", () => {
 							mcp_server_credentials: [{ mcp_server_name: "reading", credential_id: credential }],
 						}
 						if (surface === "mcp") {
-							const address = mcpAddress(worker.logs)
+							const address = await mcpAddress(worker.logs)
 							if (address === undefined) {
 								throw new Error("MCP Worker did not announce its address")
 							}
@@ -448,7 +454,7 @@ describe("coding through real clients and native Workers", () => {
 				}
 				const { worker, fakeOpenAI, agentId, environmentId } = stack
 				const clients = await installed.connect(worker.baseUrl, agentId, environmentId, signal)
-				const mcpUrl = mcpAddress(worker.logs)
+				const mcpUrl = await mcpAddress(worker.logs)
 				if (surface === "mcp" && mcpUrl === undefined) {
 					throw new Error("MCP Worker did not announce its address")
 				}
@@ -603,7 +609,7 @@ describe("coding through real clients and native Workers", () => {
 					return
 				}
 				const clients = await installed.connect(worker.baseUrl, agentId, environmentId, signal)
-				const mcpUrl = mcpAddress(worker.logs)
+				const mcpUrl = await mcpAddress(worker.logs)
 				if (surface === "mcp" && mcpUrl === undefined) {
 					throw new Error("MCP Worker did not announce its address")
 				}
@@ -684,7 +690,7 @@ describe("coding through real clients and native Workers", () => {
 					throw new Error("The native automation stack did not start")
 				}
 				const { worker, fakeOpenAI, agentId, environmentId } = stack
-				const url = mcpAddress(worker.logs)
+				const url = await mcpAddress(worker.logs)
 				if (surface === "mcp" && url === undefined) {
 					throw new Error("MCP Worker did not announce its address")
 				}

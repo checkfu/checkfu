@@ -13,6 +13,9 @@
 		"apps/cli": {
 			"entry": ["scripts/*.ts"]
 		},
+		"tools/forge": {
+			"entry": ["src/CheckPrPolicy.ts"]
+		},
 		"tools/release": {
 			"ignoreDependencies": ["@checkfu/cli", "@checkfu/mcp"]
 		},
