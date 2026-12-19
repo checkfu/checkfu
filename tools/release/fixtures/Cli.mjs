@@ -671,6 +671,21 @@ await fails(
 	4,
 	/404/,
 )
+const messaged = await run([
+	"agents",
+	"message",
+	"--agent-id",
+	agent.id,
+	"--input",
+	"A message to the agent",
+	"--timeout-ms",
+	"10000",
+])
+assert.equal(messaged.type, "agent_message")
+assert.equal(
+	(await run(["sessions", "retrieve", "--session-id", messaged.session_id])).agent.id,
+	agent.id,
+)
 assert.deepEqual((await run(["sessions:workspace", "list-files", ...sessionId])).data, [])
 assert.deepEqual((await run(["sessions:workspace", "list-commits", ...sessionId])).data, [])
 assert.deepEqual(

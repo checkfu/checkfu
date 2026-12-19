@@ -86,6 +86,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"agents", "list">,
 		EndpointJsonBody<"agents", "list">
 	>
+	readonly "agents.message": OperationShape<
+		EndpointParams<"sessions", "messageAgent">,
+		EndpointQuery<"sessions", "messageAgent">,
+		RequestBody<"sessions", "messageAgent">,
+		EndpointSuccess<"sessions", "messageAgent">,
+		EndpointJsonSuccess<"sessions", "messageAgent">,
+		EndpointJsonBody<"sessions", "messageAgent">
+	>
 	readonly "agents.retrieve": OperationShape<
 		EndpointParams<"agents", "get">,
 		RelaxOptionalProps<EndpointQuery<"agents", "get">>,
@@ -1983,6 +1991,51 @@ export class EffectAgentsResource {
 				query?.page,
 			)
 		})
+	}
+
+	/** Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out. */
+	message(
+		agentId: PathParam<"sessions", "messageAgent", "agent_id">,
+		params: RequestBody<"sessions", "messageAgent">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "messageAgent">>, CheckfuSdkError>
+	message(
+		agentId: PathParam<"sessions", "messageAgent", "agent_id">,
+		params: RequestBody<"sessions", "messageAgent">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "messageAgent">, CheckfuSdkError>
+	message(
+		agentId: PathParam<"sessions", "messageAgent", "agent_id">,
+		params: RequestBody<"sessions", "messageAgent">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "messageAgent">
+		| WithResponse<EndpointSuccess<"sessions", "messageAgent">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "messageAgent", { agent_id: agentId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("agents.message", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.agents.message",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.sessions.messageAgent({
+									params: pathParams,
+									payload: requestPayload("sessions", "messageAgent", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "messageAgent" }),
+						),
+					),
+			),
+			options,
+		)
 	}
 
 	/** Retrieve an agent by ID */

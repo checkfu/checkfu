@@ -89,6 +89,12 @@ describe("Cloudflare Forge pipeline", () => {
 			},
 			{ group: "agents", name: "create", httpMethod: "POST", path: "/v1/agents" },
 			{ group: "agents", name: "list", httpMethod: "GET", path: "/v1/agents" },
+			{
+				group: "agents",
+				name: "message",
+				httpMethod: "POST",
+				path: "/v1/agents/{agent_id}/message",
+			},
 			{ group: "agents", name: "retrieve", httpMethod: "GET", path: "/v1/agents/{agent_id}" },
 			{ group: "agents", name: "update", httpMethod: "POST", path: "/v1/agents/{agent_id}" },
 			{

@@ -7,6 +7,8 @@ export const agentsArchive =
 export const agentsCreate = "agents.create POST /v1/agents 26" as SdkFetchRoute<"agents.create">
 export const agentsList =
 	"agents.list GET /v1/agents 0 page limit order include_archived name" as SdkFetchRoute<"agents.list">
+export const agentsMessage =
+	"agents.message POST /v1/agents/{agent_id}/message 24" as SdkFetchRoute<"agents.message">
 export const agentsRetrieve =
 	"agents.retrieve GET /v1/agents/{agent_id} 0 version" as SdkFetchRoute<"agents.retrieve">
 export const agentsUpdate =
