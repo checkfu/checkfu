@@ -662,6 +662,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"environments", "deleteRunnerKey">,
 		EndpointJsonBody<"environments", "deleteRunnerKey">
 	>
+	readonly "environments.importDockerfile": OperationShape<
+		EndpointParams<"environments", "importDockerfile">,
+		EndpointQuery<"environments", "importDockerfile">,
+		RequestBody<"environments", "importDockerfile">,
+		EndpointSuccess<"environments", "importDockerfile">,
+		EndpointJsonSuccess<"environments", "importDockerfile">,
+		EndpointJsonBody<"environments", "importDockerfile">
+	>
 	readonly "environments.list": OperationShape<
 		EndpointParams<"environments", "list">,
 		RelaxOptionalProps<EndpointQuery<"environments", "list">>,
@@ -5306,6 +5314,43 @@ export class EffectEnvironmentsResource {
 								}),
 						),
 					),
+			),
+			options,
+		)
+	}
+
+	/** Turn a Dockerfile into an environment config without saving anything. FROM is recorded and not pulled; apt-get install, pip install and npm install -g become packages; ENV becomes env; COPY of a file given in context_files becomes one of the files; WORKDIR sets the directory of the setup steps after it; every other RUN becomes one setup step. Lines that do not map are listed, or refused with strict. */
+	importDockerfile(
+		params: RequestBody<"environments", "importDockerfile">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"environments", "importDockerfile">>, CheckfuSdkError>
+	importDockerfile(
+		params: RequestBody<"environments", "importDockerfile">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"environments", "importDockerfile">, CheckfuSdkError>
+	importDockerfile(
+		params: RequestBody<"environments", "importDockerfile">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"environments", "importDockerfile">
+		| WithResponse<EndpointSuccess<"environments", "importDockerfile">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("environments.importDockerfile", options), () =>
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.environments.importDockerfile",
+					"pre-commit-only",
+					options,
+					() =>
+						this.#runtime.raw.environments.importDockerfile({
+							payload: requestPayload("environments", "importDockerfile", params),
+							responseMode: "decoded-and-response",
+						}),
+					decodeResponse(CheckfuApi, { group: "environments", endpoint: "importDockerfile" }),
+				),
 			),
 			options,
 		)

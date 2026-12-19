@@ -11267,6 +11267,65 @@
 					}
 				}
 			},
+			"POST /v1/environments/import-dockerfile": {
+				"operationId": "environments.importDockerfile",
+				"parameters": [],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": ["context_files", "dockerfile", "strict"],
+					"requiredFields": ["dockerfile"],
+					"schemaHash": "6f7d6acbf5022556e4722bd92145b7fcf0a5c219e8b42ed094333dd9983e4403"
+				},
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["base_image", "config", "type", "unmapped"],
+						"requiredFields": ["base_image", "config", "type", "unmapped"],
+						"schemaHash": "c2d95ebb45e768faa6bbcb3f5325ea46a3bf6a0d750279a83fa555bc11caf56c"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"POST /v1/files": {
 				"operationId": "files.upload",
 				"parameters": [
@@ -17986,6 +18045,7 @@
 					"Environment",
 					"EnvironmentArchiveParams",
 					"EnvironmentCreateParams",
+					"EnvironmentImportDockerfileParams",
 					"EnvironmentListParams",
 					"EnvironmentUpdateParams",
 					"ErrorCode",
@@ -19226,6 +19286,8 @@
 					"defaultAutomationReplayNode",
 					"DeletedWorkspace",
 					"DenyMessage",
+					"DockerfileImportResult",
+					"DockerfileUnmappedLine",
 					"EffectAgentsResource",
 					"EffectEnvironmentsResource",
 					"EffectResources",
@@ -19275,6 +19337,7 @@
 					"ImageBlock",
 					"ImageInputBlock",
 					"ImageMediaType",
+					"ImportDockerfileBody",
 					"InboundBinding",
 					"InboundBindingCreated",
 					"InboundBindingDeleted",
@@ -19382,6 +19445,7 @@
 					"MAX_CUSTOM_TOOL_RESULT_LENGTH",
 					"MAX_CUSTOM_TOOLS",
 					"MAX_DENY_MESSAGE_LENGTH",
+					"MAX_DOCKERFILE_BYTES",
 					"MAX_ENVIRONMENT_DESCRIPTION_LENGTH",
 					"MAX_ENVIRONMENT_FILE_BYTES",
 					"MAX_ENVIRONMENT_FILES",
@@ -19817,6 +19881,8 @@
 					"CustodyRewrapParams",
 					"CustomTool",
 					"DeletedWorkspace",
+					"DockerfileImportResult",
+					"DockerfileUnmappedLine",
 					"EndpointBody",
 					"EndpointJsonSuccess",
 					"EndpointParams",
@@ -19832,6 +19898,7 @@
 					"EnvironmentFile",
 					"EnvironmentFiles",
 					"EnvironmentId",
+					"EnvironmentImportDockerfileParams",
 					"EnvironmentInstanceType",
 					"EnvironmentListParams",
 					"EnvironmentMachine",
@@ -19859,6 +19926,7 @@
 					"ImageBlock",
 					"ImageInputBlock",
 					"ImageMediaType",
+					"ImportDockerfileBody",
 					"InboundBinding",
 					"InboundBindingConfirmParams",
 					"InboundBindingCreated",
@@ -20210,6 +20278,7 @@
 					"environmentsCreateRunnerKey",
 					"environmentsDelete",
 					"environmentsDeleteRunnerKey",
+					"environmentsImportDockerfile",
 					"environmentsList",
 					"environmentsRetrieve",
 					"environmentsUpdate",
@@ -20673,6 +20742,8 @@
 					"defaultAutomationReplayNode",
 					"DeletedWorkspace",
 					"DenyMessage",
+					"DockerfileImportResult",
+					"DockerfileUnmappedLine",
 					"ENVIRONMENT_VARIABLE_NAME",
 					"EnvironmentBrowser",
 					"EnvironmentConfig",
@@ -20714,6 +20785,7 @@
 					"ImageBlock",
 					"ImageInputBlock",
 					"ImageMediaType",
+					"ImportDockerfileBody",
 					"InboundBinding",
 					"InboundBindingCreated",
 					"InboundBindingDeleted",
@@ -20808,6 +20880,7 @@
 					"MAX_CUSTOM_TOOL_RESULT_LENGTH",
 					"MAX_CUSTOM_TOOLS",
 					"MAX_DENY_MESSAGE_LENGTH",
+					"MAX_DOCKERFILE_BYTES",
 					"MAX_ENVIRONMENT_DESCRIPTION_LENGTH",
 					"MAX_ENVIRONMENT_FILE_BYTES",
 					"MAX_ENVIRONMENT_FILES",
@@ -21134,6 +21207,8 @@
 					"CredentialSnapshot",
 					"CustomTool",
 					"DeletedWorkspace",
+					"DockerfileImportResult",
+					"DockerfileUnmappedLine",
 					"EnvironmentBrowser",
 					"EnvironmentConfig",
 					"EnvironmentConfigInput",
@@ -21159,6 +21234,7 @@
 					"ImageBlock",
 					"ImageInputBlock",
 					"ImageMediaType",
+					"ImportDockerfileBody",
 					"InboundBinding",
 					"InboundBindingCreated",
 					"InboundBindingDeleted",
@@ -21712,6 +21788,11 @@
 			"environments.deleteRunnerKey": {
 				"httpMethod": "DELETE",
 				"path": "/v1/environments/{environment_id}/runner_key",
+				"kind": "unary"
+			},
+			"environments.importDockerfile": {
+				"httpMethod": "POST",
+				"path": "/v1/environments/import-dockerfile",
 				"kind": "unary"
 			},
 			"environments.list": {
@@ -24822,6 +24903,30 @@
 					"aliases": [],
 					"required": true,
 					"type": "ID"
+				}
+			]
+		},
+		"checkfu environments import-dockerfile": {
+			"command": "checkfu environments import-dockerfile",
+			"args": [],
+			"flags": [
+				{
+					"name": "context-files",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "dockerfile",
+					"aliases": [],
+					"required": false,
+					"type": "TEXT|@FILE"
+				},
+				{
+					"name": "strict",
+					"aliases": [],
+					"required": false,
+					"type": "boolean"
 				}
 			]
 		},
@@ -29097,6 +29202,13 @@
 				"path": "/v1/environments/{environment_id}",
 				"readOnly": true,
 				"idempotent": true,
+				"destructive": false
+			},
+			"environments_importDockerfile": {
+				"method": "POST",
+				"path": "/v1/environments/import-dockerfile",
+				"readOnly": true,
+				"idempotent": false,
 				"destructive": false
 			},
 			"environments_listEnvironments": {

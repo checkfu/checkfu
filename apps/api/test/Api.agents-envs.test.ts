@@ -434,6 +434,98 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 		}
 	})
 
+	it("imports a Dockerfile as an environment config that saves, listing or refusing the lines it cannot map", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		const dockerfile = [
+			"# syntax=docker/dockerfile:1",
+			"FROM node:22-bookworm AS app",
+			"ENV NODE_ENV=production PORT=3000",
+			"RUN apt-get update && \\",
+			"    apt-get install -y --no-install-recommends git ripgrep=14.1.1-1 && \\",
+			"    rm -rf /var/lib/apt/lists/*",
+			"RUN npm install -g pnpm@9.12.0 && pip install httpie==3.2.4",
+			"WORKDIR /srv/app",
+			"COPY --chmod=755 start.sh ./bin/",
+			"RUN pnpm config set store-dir /tmp/store",
+			'RUN ["node", "--version"]',
+			"EXPOSE 3000",
+			'CMD ["node", "server.js"]',
+		].join("\n")
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const post = (path: string, body: Schema.JsonObject) =>
+						Effect.flatMap(
+							sendRequest(fetch, { method: "POST", path, headers: AUTH_HEADERS, body }),
+							(response) =>
+								Effect.promise(async () => ({
+									status: response.status,
+									body: (await response.json()) as Schema.JsonObject & {
+										config: Schema.JsonObject
+										error: { message: string }
+									},
+								})),
+						)
+					const imported = yield* post("/v1/environments/import-dockerfile", {
+						dockerfile,
+						context_files: { "start.sh": "#!/bin/sh\nexec node server.js\n" },
+					})
+					expect(imported.status).toBe(200)
+					expect(imported.body).toEqual({
+						type: "dockerfile_import",
+						base_image: "node:22-bookworm",
+						config: {
+							type: "cloud",
+							packages: {
+								apt: ["git", "ripgrep=14.1.1-1"],
+								npm: ["pnpm@9.12.0"],
+								pip: ["httpie==3.2.4"],
+							},
+							env: { NODE_ENV: "production", PORT: "3000" },
+							files: [
+								{
+									path: "/srv/app/bin/start.sh",
+									content: "#!/bin/sh\nexec node server.js\n",
+									executable: true,
+								},
+							],
+							setup: {
+								steps: [
+									{ command: "mkdir -p /srv/app" },
+									{ command: "pnpm config set store-dir /tmp/store", cwd: "/srv/app" },
+									{ command: "node --version", cwd: "/srv/app" },
+								],
+							},
+						},
+						unmapped: [
+							{ line: 12, instruction: "EXPOSE", reason: expect.any(String) },
+							{ line: 13, instruction: "CMD", reason: expect.any(String) },
+						],
+					})
+					const saved = yield* post("/v1/environments", {
+						name: "Imported",
+						config: imported.body.config,
+					})
+					expect(saved.status).toBe(201)
+					expect(saved.body.config).toMatchObject(imported.body.config)
+
+					const strict = yield* post("/v1/environments/import-dockerfile", {
+						dockerfile,
+						strict: true,
+					})
+					expect(strict.status).toBe(400)
+					expect(strict.body.error.message).toContain("line 9 (COPY)")
+					expect(strict.body.error.message).toContain("line 13 (CMD)")
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	it("keeps a self_hosted environment's type fixed, refuses machine credentials and takes a repository token", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 1, 1),

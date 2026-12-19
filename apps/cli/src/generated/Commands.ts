@@ -4933,6 +4933,74 @@ const environmentsDeleteRunnerKeyCommand = CommandMake(
 	),
 )
 
+const environmentsImportDockerfileCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "environments import-dockerfile",
+	apiGroup: "environments",
+	apiEndpoint: "importDockerfile",
+	hasBody: true,
+	flags: [
+		{
+			propName: "dockerfile",
+			flagName: "dockerfile",
+			wireName: "dockerfile",
+			location: "body",
+			kind: "file-text",
+			required: false,
+		},
+		{
+			propName: "strict",
+			flagName: "strict",
+			wireName: "strict",
+			location: "body",
+			kind: "boolean",
+			required: false,
+		},
+		{
+			propName: "contextFiles",
+			flagName: "context-files",
+			wireName: "context_files",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+	],
+}
+
+const environmentsImportDockerfileCommand = CommandMake(
+	"import-dockerfile",
+	{
+		dockerfile: FlagString("dockerfile").pipe(
+			FlagWithMetavar("TEXT|@FILE"),
+			FlagWithDescription("Body field dockerfile (supports @file)"),
+			FlagOptional,
+		),
+		strict: FlagBoolean("strict").pipe(
+			FlagWithDescription(
+				"Refuse the Dockerfile, naming the lines, when any line does not map. Defaults to false, which answers the config and lists those lines.",
+			),
+			FlagOptional,
+		),
+		contextFiles: FlagString("context-files").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Text of build-context files by their path in the context, so a COPY of one becomes one of the config's files (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(environmentsImportDockerfileCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Turn a Dockerfile into an environment config without saving anything. FROM is recorded and not pulled; apt-get install, pip install and npm install -g become packages; ENV becomes env; COPY of a file given in context_files becomes one of the files; WORKDIR sets the directory of the setup steps after it; every other RUN becomes one setup step. Lines that do not map are listed, or refused with strict. (accepts flags and/or JSON/YAML on stdin)",
+	),
+	CommandWithExamples([
+		{
+			command: "checkfu environments import-dockerfile --dockerfile Dockerfile",
+			description: "Print the environment config a Dockerfile makes",
+		},
+	]),
+)
+
 const environmentsListCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "environments list",
 	apiGroup: "environments",
@@ -13228,6 +13296,7 @@ export const buildGeneratedResourceCommands = <
 				environmentsCreateRunnerKeyCommand,
 				environmentsDeleteCommand,
 				environmentsDeleteRunnerKeyCommand,
+				environmentsImportDockerfileCommand,
 				environmentsListCommand,
 				environmentsRetrieveCommand,
 				environmentsUpdateCommand,

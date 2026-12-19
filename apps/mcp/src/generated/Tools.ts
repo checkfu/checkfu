@@ -635,6 +635,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: false,
 	},
 	{
+		name: "environments_importDockerfile",
+		title: "Import a Dockerfile as an environment config",
+		description:
+			"Turn a Dockerfile into an environment config without saving anything. FROM is recorded and not pulled; apt-get install, pip install and npm install -g become packages; ENV becomes env; COPY of a file given in context_files becomes one of the files; WORKDIR sets the directory of the setup steps after it; every other RUN becomes one setup step. Lines that do not map are listed, or refused with strict.",
+		method: "POST",
+		path: "/v1/environments/import-dockerfile",
+		readOnly: true,
+		idempotent: false,
+		destructive: false,
+	},
+	{
 		name: "environments_listEnvironments",
 		title: "List environments",
 		description:

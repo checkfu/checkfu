@@ -1601,6 +1601,24 @@ export class EnvironmentsResource {
 		)
 	}
 
+	/** Turn a Dockerfile into an environment config without saving anything. FROM is recorded and not pulled; apt-get install, pip install and npm install -g become packages; ENV becomes env; COPY of a file given in context_files becomes one of the files; WORKDIR sets the directory of the setup steps after it; every other RUN becomes one setup step. Lines that do not map are listed, or refused with strict. */
+	importDockerfile(
+		params: PromiseOperationTypes["environments.importDockerfile"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["environments.importDockerfile"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "environments.importDockerfile",
+				method: "POST",
+				path: "/v1/environments/import-dockerfile",
+				safety: "pre-commit-only",
+			},
+			{ body: params },
+			options,
+		)
+	}
+
 	/** List environments in creation order, newest first by default. Archived environments are left out unless include_archived is true; deleted ones never appear. */
 	list(
 		params?: PromiseOperationTypes["environments.list"]["query"],
@@ -6848,6 +6866,50 @@ export type JsonCreateEnvironmentBodyInput = {
 		| undefined
 }
 export type JsonEnvironmentDeleted = { readonly id: string; readonly type: "environment_deleted" }
+export type JsonImportDockerfileBodyInput = {
+	readonly dockerfile: string
+	readonly strict?: boolean | undefined
+	readonly context_files?: { readonly [key: string]: string } | undefined
+}
+export type JsonDockerfileUnmappedLine = {
+	readonly line: number
+	readonly instruction: string
+	readonly reason: string
+}
+export type JsonDockerfileImportResult = {
+	readonly type: "dockerfile_import"
+	readonly config: {
+		readonly type: JsonEnvironmentType
+		readonly networking?:
+			| { readonly type: "unrestricted" }
+			| {
+					readonly type: "limited"
+					readonly allow_mcp_servers: boolean
+					readonly allow_package_managers: boolean
+					readonly allowed_hosts: ReadonlyArray<string>
+			  }
+		readonly packages?: {
+			readonly apt?: ReadonlyArray<string>
+			readonly npm?: ReadonlyArray<string>
+			readonly pip?: ReadonlyArray<string>
+			readonly cargo?: ReadonlyArray<string>
+			readonly go?: ReadonlyArray<string>
+		}
+		readonly env?: { readonly [key: string]: string }
+		readonly files?: ReadonlyArray<JsonEnvironmentFile>
+		readonly setup?: {
+			readonly script?: string
+			readonly steps?: ReadonlyArray<JsonEnvironmentSetupStep>
+		}
+		readonly browser?: { readonly type: "cloud" }
+		readonly machine?: {
+			readonly instance_type?: "standard-1" | "standard-2" | "standard-3" | "standard-4"
+			readonly idle_timeout_seconds?: number
+		}
+	}
+	readonly base_image: string | null
+	readonly unmapped: ReadonlyArray<JsonDockerfileUnmappedLine>
+}
 export type JsonUpdateEnvironmentBodyInput = {
 	readonly version?: number | undefined
 	readonly name?: string | undefined
@@ -10098,6 +10160,12 @@ export interface PromiseOperationTypes {
 			readonly updated_at: string
 			readonly archived_at: string | null
 		}
+	}
+	"environments.importDockerfile": {
+		readonly path: never
+		readonly query: never
+		readonly body: JsonImportDockerfileBodyInput
+		readonly result: JsonDockerfileImportResult
 	}
 	"environments.list": {
 		readonly path: never

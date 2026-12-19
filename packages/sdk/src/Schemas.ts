@@ -1236,6 +1236,56 @@ export const EnvironmentConfig = Schema.Struct({
 })
 export type EnvironmentConfig = typeof EnvironmentConfig.Type
 
+export const MAX_DOCKERFILE_BYTES = 262_144
+
+export const ImportDockerfileBody = Schema.Struct({
+	dockerfile: Schema.String.check(
+		Schema.isMinLength(1),
+		Schema.makeFilter(
+			(text: string) =>
+				utf8Bytes(text) <= MAX_DOCKERFILE_BYTES ||
+				`A Dockerfile holds at most ${MAX_DOCKERFILE_BYTES} bytes`,
+		),
+	).annotate({ description: "The Dockerfile's text" }),
+	strict: Schema.optionalKey(
+		Schema.Boolean.annotate({
+			description:
+				"Refuse the Dockerfile, naming the lines, when any line does not map. Defaults to false, which answers the config and lists those lines.",
+		}),
+	),
+	context_files: Schema.optionalKey(
+		Schema.Record(Schema.String, Schema.String)
+			.check(Schema.isMaxProperties(MAX_ENVIRONMENT_FILES))
+			.annotate({
+				description:
+					"Text of build-context files by their path in the context, so a COPY of one becomes one of the config's files",
+			}),
+	),
+})
+export type ImportDockerfileBody = typeof ImportDockerfileBody.Type
+
+export const DockerfileUnmappedLine = Schema.Struct({
+	line: Schema.Int.annotate({ description: "The line the instruction starts on, from 1" }),
+	instruction: Schema.String,
+	reason: Schema.String,
+})
+export type DockerfileUnmappedLine = typeof DockerfileUnmappedLine.Type
+
+export const DockerfileImportResult = Schema.Struct({
+	type: Schema.Literal("dockerfile_import"),
+	config: EnvironmentConfigInput.annotate({
+		description: "A cloud environment config to create or update an environment with",
+	}),
+	base_image: Schema.NullOr(Schema.String).annotate({
+		description:
+			"The first FROM's image, which is recorded and not pulled: every environment starts from Checkfu's machine image",
+	}),
+	unmapped: Schema.Array(DockerfileUnmappedLine).annotate({
+		description: "Lines that are not in the config, each with why",
+	}),
+})
+export type DockerfileImportResult = typeof DockerfileImportResult.Type
+
 export const EnvironmentRunnerKey = Schema.Struct({
 	created_at: Schema.DateTimeUtc,
 })

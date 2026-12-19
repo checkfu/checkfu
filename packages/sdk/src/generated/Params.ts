@@ -101,6 +101,9 @@ export type CustodyRewrapParams = PromiseOperationTypes["custody.rewrap"]["body"
 export type EnvironmentArchiveParams = PromiseOperationTypes["environments.archive"]["query"]
 /** Parameters for `environments.create`. */
 export type EnvironmentCreateParams = PromiseOperationTypes["environments.create"]["body"]
+/** Parameters for `environments.importDockerfile`. */
+export type EnvironmentImportDockerfileParams =
+	PromiseOperationTypes["environments.importDockerfile"]["body"]
 /** Parameters for `environments.list`. */
 export type EnvironmentListParams = PromiseOperationTypes["environments.list"]["query"]
 /** Parameters for `environments.update`. */
@@ -368,6 +371,7 @@ export interface ParamsByOperation {
 	readonly "custody.rewrap": CustodyRewrapParams
 	readonly "environments.archive": EnvironmentArchiveParams
 	readonly "environments.create": EnvironmentCreateParams
+	readonly "environments.importDockerfile": EnvironmentImportDockerfileParams
 	readonly "environments.list": EnvironmentListParams
 	readonly "environments.update": EnvironmentUpdateParams
 	readonly "files.completeUpload": FileCompleteUploadParams
