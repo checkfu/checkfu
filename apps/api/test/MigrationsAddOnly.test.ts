@@ -43,6 +43,10 @@ const SHIPPED_BEFORE_THE_RULE = new Set([
 	"AUTOMATION_RUN:3",
 ])
 
+/** A column added NOT NULL with no DEFAULT: the release before, which doesn't know it, can't INSERT. */
+const requiredColumnWithoutDefault = (statement: string) =>
+	/\bADD\s+(COLUMN\s+)?\w+[^,]*\bNOT\s+NULL\b/iu.test(statement) && !/\bDEFAULT\b/iu.test(statement)
+
 const destructiveSteps = () =>
 	Object.entries(LISTS).flatMap(([list, migrations]) =>
 		migrations
@@ -77,6 +81,31 @@ describe("storage migrations only add", () => {
 				expect(migration.contract.afterRelease, key).toMatch(/^v\d+\.\d+\.\d+$/u)
 			}
 		}
+	})
+
+	it("adds a NOT NULL column only with a DEFAULT, so the release before can still write the table", () => {
+		const offending = Object.entries(LISTS).flatMap(([list, migrations]) =>
+			migrations.flatMap((migration) =>
+				migration.statements
+					.filter(requiredColumnWithoutDefault)
+					.map((statement) => `${list}:${migration.version} ${statement}`),
+			),
+		)
+		expect(offending, "Give the added column a DEFAULT, or leave it nullable.").toEqual([])
+	})
+
+	it("tells a required column without a default from the ones the release before can write", () => {
+		expect(requiredColumnWithoutDefault("ALTER TABLE items ADD COLUMN note TEXT NOT NULL")).toBe(
+			true,
+		)
+		expect(requiredColumnWithoutDefault("alter table items add note text not null")).toBe(true)
+		expect(
+			requiredColumnWithoutDefault("ALTER TABLE items ADD COLUMN note TEXT NOT NULL DEFAULT ''"),
+		).toBe(false)
+		expect(requiredColumnWithoutDefault("ALTER TABLE items ADD COLUMN note TEXT")).toBe(false)
+		expect(
+			requiredColumnWithoutDefault("CREATE TABLE items (id TEXT PRIMARY KEY, note TEXT NOT NULL)"),
+		).toBe(false)
 	})
 
 	it("refuses a destructive step the rule does not know", () => {
