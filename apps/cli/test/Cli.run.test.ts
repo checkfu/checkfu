@@ -1,7 +1,12 @@
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Schedule from "effect/Schedule"
-import { ACTION_REQUIRED_EXIT_CODE, NOT_FOUND_EXIT_CODE, USAGE_EXIT_CODE } from "../src/Errors.ts"
+import {
+	ACTION_REQUIRED_EXIT_CODE,
+	AUTH_EXIT_CODE,
+	NOT_FOUND_EXIT_CODE,
+	USAGE_EXIT_CODE,
+} from "../src/Errors.ts"
 import { TEST_API_KEY, makeTestServer } from "./helpers/CliHarness.ts"
 import type { CliRunResult } from "./helpers/CliHarness.ts"
 
@@ -12,6 +17,7 @@ interface RunOutput {
 	readonly text: string | null
 	readonly stop_reason: string | null
 	readonly event_id: string
+	readonly error?: { readonly type: string; readonly message: string } | null
 }
 
 const listedAgents = (
@@ -287,6 +293,41 @@ describe("checkfu run", () => {
 					expect(transformed.stdout).toBe("Echo: transform check\n")
 				}),
 			),
+	)
+
+	it.live("fails with the turn's error when the turn ends in a session.error", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer({
+					generate: () =>
+						Effect.fail({
+							_tag: "TurnFailed" as const,
+							error_type: "model_authentication_error",
+							message: "The provider returned 401: API key expired.",
+							terminal: false,
+						}),
+				})
+				const env = { CHECKFU_API_KEY: TEST_API_KEY }
+
+				const json = yield* cli.run(["run", "Reply PONG."], { env })
+				expect(json.exitCode, json.stderr).toBe(AUTH_EXIT_CODE)
+				const output = JSON.parse(json.stdout) as RunOutput
+				expect(output.stop_reason).toBe("retries_exhausted")
+				expect(output.error).toEqual({
+					type: "model_authentication_error",
+					message: "The provider returned 401: API key expired.",
+				})
+				expect(json.errorMessage).toContain("The provider returned 401: API key expired.")
+
+				const raw = yield* cli.run(
+					["run", "--session", output.session_id, "--format", "raw", "Again."],
+					{ env },
+				)
+				expect(raw.exitCode).toBe(AUTH_EXIT_CODE)
+				expect(raw.stdout).toBe("")
+				expect(raw.errorMessage).toContain("model_authentication_error")
+			}),
+		),
 	)
 
 	it.live("exits with the action-required code when the turn waits for a tool call", () =>

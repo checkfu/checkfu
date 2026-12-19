@@ -12,16 +12,19 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Stdio from "effect/Stdio"
 import type { CheckfuClient } from "../Client.ts"
-import { actionRequired, formatClientError, networkFailure, usageError } from "../Errors.ts"
-import type { CliFailure } from "../Errors.ts"
+import {
+	AUTH_EXIT_CODE,
+	CliFailure,
+	FAILURE_EXIT_CODE,
+	actionRequired,
+	formatClientError,
+	networkFailure,
+	usageError,
+} from "../Errors.ts"
 import { decodePayload } from "../Input.ts"
 import { COMMAND } from "../Invocation.ts"
 import { RootCommand, getClient, renderOutput } from "../RootCommand.ts"
-import {
-	escapeTerminalControlCharacters,
-	writeStderrLine,
-	writeStdoutLine,
-} from "../TerminalOutput.ts"
+import { escapeTerminalControlCharacters, writeStdoutLine } from "../TerminalOutput.ts"
 
 const DEFAULT_AGENT_NAME = "default"
 const AGENT_ID_PREFIX = "agent_"
@@ -80,6 +83,39 @@ interface SettledRun {
 	readonly text: string | null
 	readonly stop_reason: string | null
 	readonly event_id: string
+	/** The last session.error of the turn, which says why a turn that did not end normally ended. */
+	readonly error: { readonly type: string; readonly message: string } | null
+}
+
+/** How a settled run ends the command: a reply, a wait for an answer, or a turn that did not finish. */
+type RunEnding =
+	| { readonly _tag: "Replied" }
+	| { readonly _tag: "Paused" }
+	| { readonly _tag: "Failed"; readonly message: string; readonly exitCode: number }
+
+const runEnding = (settled: SettledRun): RunEnding => {
+	if (settled.status === "paused") {
+		return { _tag: "Paused" }
+	}
+	if (
+		settled.status === "idle" &&
+		(settled.stop_reason === "end_turn" || settled.stop_reason === "refusal")
+	) {
+		return { _tag: "Replied" }
+	}
+	const reason = settled.stop_reason === null ? "" : ` (${settled.stop_reason})`
+	return settled.error === null
+		? {
+				_tag: "Failed",
+				message: `Session ${settled.session_id} settled with status ${settled.status}${reason}.`,
+				exitCode: FAILURE_EXIT_CODE,
+			}
+		: {
+				_tag: "Failed",
+				message: `Session ${settled.session_id} turn failed${reason}: ${settled.error.type}: ${settled.error.message}`,
+				exitCode:
+					settled.error.type === "model_authentication_error" ? AUTH_EXIT_CODE : FAILURE_EXIT_CODE,
+			}
 }
 
 const optionalTrimmed = (
@@ -269,8 +305,11 @@ const collectTurnOutcomeAfterEvent = (
 		let text: string | null = null
 		let stopReason: string | null = null
 		let status: "idle" | "paused" | "terminated" = snapshotStatus
+		let error: SettledRun["error"] = null
 		for (const event of collected.toReversed()) {
-			if (event.type === "agent.message") {
+			if (event.type === "session.error") {
+				error = { type: event.error.type, message: event.error.message }
+			} else if (event.type === "agent.message") {
 				text = event.content.map((block) => block.text).join("")
 			} else if (event.type === "session.status_idle") {
 				stopReason = event.stop_reason.type
@@ -286,6 +325,7 @@ const collectTurnOutcomeAfterEvent = (
 			text,
 			stop_reason: stopReason,
 			event_id: runEventId,
+			error,
 		} satisfies SettledRun
 	})
 
@@ -452,18 +492,20 @@ export const runCommand = Command.make("run", runFlags, (input) =>
 				yield* writeStdoutLine(
 					isTerminal ? escapeTerminalControlCharacters(settled.text) : settled.text,
 				)
-			} else if (settled.status === "terminated") {
-				yield* writeStderrLine(
-					`Session ${sessionId} settled with status ${settled.status}${settled.stop_reason === null ? "" : ` (${settled.stop_reason})`}.`,
-				)
 			}
 		} else {
 			yield* renderOutput(settled)
 		}
-		if (settled.status === "paused") {
-			return yield* actionRequired(
-				`Session ${sessionId} is waiting for a tool call to be answered. Send the answer with ${COMMAND} sessions:events send --session-id ${sessionId}, and the turn continues.`,
-			)
+		const ending = runEnding(settled)
+		switch (ending._tag) {
+			case "Replied":
+				return
+			case "Paused":
+				return yield* actionRequired(
+					`Session ${sessionId} is waiting for a tool call to be answered. Send the answer with ${COMMAND} sessions:events send --session-id ${sessionId}, and the turn continues.`,
+				)
+			case "Failed":
+				return yield* new CliFailure({ message: ending.message, exitCode: ending.exitCode })
 		}
 	}),
 ).pipe(
