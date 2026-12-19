@@ -481,6 +481,12 @@ const renderConnectEvent = (
 				}
 				break
 			}
+			case "user.message_cancelled": {
+				if (!rawStructuredMode) {
+					yield* writeStderrLine(`[user message taken back] ${event.cancelled_event_id}`)
+				}
+				break
+			}
 			case "session.error": {
 				if (!rawStructuredMode) {
 					yield* writeStderrLine(`[error] ${event.error.type}: ${event.error.message}`)

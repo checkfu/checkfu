@@ -3,6 +3,7 @@ import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Schedule from "effect/Schedule"
+import * as Stream from "effect/Stream"
 import {
 	ACTION_REQUIRED_EXIT_CODE,
 	AUTH_EXIT_CODE,
@@ -162,7 +163,7 @@ describe("checkfu run", () => {
 				const queued = yield* Effect.forkChild(
 					cli.run(["run", "--session", session, "queued"], { env }),
 				)
-				yield* cli.run(["sessions", "inputs", "list", "--session-id", session], { env }).pipe(
+				yield* cli.run(["sessions:inputs", "list", "--session-id", session], { env }).pipe(
 					Effect.repeat({
 						schedule: Schedule.spaced("10 millis"),
 						times: 300,
@@ -214,6 +215,79 @@ describe("checkfu run", () => {
 				expect(teapot.exitCode).not.toBe(0)
 				expect(teapot.stderr).toContain("The API answered HTTP 418")
 				expect(teapot.stderr).not.toContain("undeclared status code")
+			}),
+		),
+	)
+
+	it.live("connect replays a queued message's take-back", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const gate = yield* Deferred.make<void>()
+				const started = yield* Deferred.make<void>()
+				const cli = yield* makeTestServer({
+					generate: (args) =>
+						Effect.gen(function* () {
+							if (args.input.includes("slow")) {
+								yield* Deferred.succeed(started, undefined)
+								yield* Deferred.await(gate)
+							}
+							return {
+								thinking: null,
+								text: `Turn ${args.turn}`,
+								input_tokens: 10,
+								output_tokens: 5,
+								stop_reason: { type: "end_turn" as const },
+							}
+						}),
+				})
+				const env = { CHECKFU_API_KEY: TEST_API_KEY }
+				const session = (
+					JSON.parse((yield* cli.run(["run", "first"], { env })).stdout) as RunOutput
+				).session_id
+				const slow = yield* Effect.forkChild(
+					cli.run(["run", "--session", session, "slow"], { env }),
+				)
+				yield* Deferred.await(started)
+				yield* Effect.forkChild(cli.run(["run", "--session", session, "take me back"], { env }))
+				const listed = yield* cli
+					.run(["sessions:inputs", "list", "--session-id", session], { env })
+					.pipe(
+						Effect.repeat({
+							schedule: Schedule.spaced("10 millis"),
+							times: 300,
+							until: (result) => result.stdout.includes("take me back"),
+						}),
+					)
+				const input = (JSON.parse(listed.stdout) as { data: ReadonlyArray<{ id: string }> }).data[0]
+					?.id
+				expect(input).toBeDefined()
+				const cancelled = yield* cli.run(
+					["sessions:inputs", "cancel", "--session-id", session, "--input-id", input ?? ""],
+					{ env },
+				)
+				expect(cancelled.exitCode, cancelled.stderr).toBe(0)
+				yield* Deferred.succeed(gate, undefined)
+				yield* Fiber.join(slow)
+
+				const shown = yield* Deferred.make<void>()
+				let stderr = ""
+				const connected = yield* Effect.forkChild(
+					cli.run(["sessions", "connect", "--session-id", session, "--after", "0"], {
+						env,
+						stdin: Stream.never,
+						onStderrChunk: (chunk) =>
+							Effect.suspend(() => {
+								stderr += chunk
+								return stderr.includes(`[user message taken back] ${input}`)
+									? Deferred.succeed(shown, undefined)
+									: Effect.void
+							}),
+					}),
+				)
+				yield* Deferred.await(shown).pipe(Effect.timeout("10 seconds"))
+				yield* cli.run(["sessions", "archive", "--session-id", session], { env })
+				const replay = yield* Fiber.join(connected)
+				expect(replay.stdout).not.toContain("take me back")
 			}),
 		),
 	)

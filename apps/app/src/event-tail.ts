@@ -64,5 +64,11 @@ export const transcriptEvents = (
 ): ReadonlyArray<JsonSessionEvent> => {
 	const newest = history.at(-1)?.seq ?? 0
 	const start = tail.findIndex((event) => event.seq > newest)
-	return start === -1 ? history : history.concat(tail.slice(start))
+	const joined = start === -1 ? history : history.concat(tail.slice(start))
+	const taken = new Set(
+		joined.flatMap((event) =>
+			event.type === "user.message_cancelled" ? [event.cancelled_event_id] : [],
+		),
+	)
+	return taken.size === 0 ? joined : joined.filter((event) => !taken.has(event.id))
 }

@@ -50,6 +50,29 @@ describe("transcript", () => {
 		expect(seqs(transcriptEvents([1, 2, 3, 4].map(message), merged))).toEqual([1, 2, 3, 4, 5, 6])
 	})
 
+	it("drops a queued message once its take-back arrives, whether it came with the history or live", () => {
+		const queued = (seq: number): JsonSessionEvent => ({
+			id: `evt_${seq}`,
+			seq,
+			type: "user.message",
+			created_at: at,
+			processed_at: null,
+			content: [{ type: "text", text: "take me back" }],
+		})
+		const takeBack = (seq: number, of: number): JsonSessionEvent => ({
+			id: `evt_${seq}`,
+			seq,
+			type: "user.message_cancelled",
+			created_at: at,
+			processed_at: at,
+			cancelled_event_id: `evt_${of}`,
+		})
+		expect(seqs(transcriptEvents([message(1), queued(2)], [takeBack(3, 2)]))).toEqual([1, 3])
+		expect(seqs(transcriptEvents([message(1)], [queued(2), message(3), takeBack(4, 2)]))).toEqual([
+			1, 3, 4,
+		])
+	})
+
 	it("keeps a live event that arrives while an older page is loading", async () => {
 		const older = Promise.withResolvers<EventPage>()
 		let tail: ReadonlyArray<JsonSessionEvent> = []
