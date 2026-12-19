@@ -1,3 +1,4 @@
+import { PRICE_REFRESH_CRON, PRICE_REFRESH_ENV } from "../src/Pi/PriceRefresh.ts"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -16,6 +17,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as Layer from "effect/Layer"
 import * as Path from "effect/Path"
 import * as Schema from "effect/Schema"
+import * as Option from "effect/Option"
 import type * as Scope from "effect/Scope"
 import stack, {
 	CLOUDFLARE_STATE_OBSERVABILITY,
@@ -37,6 +39,8 @@ const UNENFORCEABLE = "R2 cannot keep artifact files in that jurisdiction"
 
 const bucketPropsFor = (env: Record<string, string>) =>
 	artifactBucketProps.parse(ConfigProvider.fromUnknown(env, { preserveEmptyStrings: true }))
+
+const CronBinding = Schema.Struct({ crons: Schema.Array(Schema.String) })
 
 const BASE_BUCKET = {
 	forceDestroy: true,
@@ -258,6 +262,50 @@ describe("Alchemy stack and worker entry", () => {
 					)
 				expect(yield* bucketPolicy("production")).toBe("protect")
 				expect(yield* bucketPolicy("staging")).toBe("destroy")
+			}),
+		60_000,
+	)
+
+	it.live(
+		"adds the daily price refresh to the API Worker only when the deployment turns it on",
+		() =>
+			Effect.gen(function* () {
+				const scratch = yield* Effect.acquireRelease(
+					Effect.promise(() => mkdtemp(join(tmpdir(), "checkfu-stack-"))),
+					(dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
+				)
+				yield* Effect.acquireRelease(
+					Effect.sync(() => vi.stubEnv("ALCHEMY_HOME", join(scratch, "home"))),
+					() => Effect.sync(() => vi.unstubAllEnvs()),
+				)
+				const crons = (setting: string, stage: string) =>
+					Effect.sync(() => vi.stubEnv(PRICE_REFRESH_ENV, setting)).pipe(
+						Effect.andThen(
+							Alchemist.plan({
+								stack: checkfuStack(Effect.void),
+								stage,
+								operation: "deploy",
+								dev: true,
+							}),
+						),
+						Effect.map((plan) => {
+							const planned = plan.native.resources["ApiWorker"]
+							return planned?.bindings.flatMap((binding) =>
+								Schema.decodeUnknownOption(CronBinding)(binding.data).pipe(
+									Option.match({ onNone: () => [], onSome: ({ crons }) => crons }),
+								),
+							)
+						}),
+						Effect.scoped,
+						Effect.provide(Alchemist.layer()),
+						Effect.provideService(Alchemy.AlchemyContext, {
+							dotAlchemy: join(scratch, stage),
+							dev: true,
+							adopt: false,
+						}),
+					)
+				expect(yield* crons("off", "prices-off")).toEqual([])
+				expect(yield* crons("openrouter", "prices-on")).toEqual([PRICE_REFRESH_CRON])
 			}),
 		60_000,
 	)

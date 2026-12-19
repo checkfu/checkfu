@@ -25,6 +25,9 @@ import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Mac from "effect/crypto/Mac"
 import * as Effect from "effect/Effect"
+import * as FetchHttpClient from "effect/http/FetchHttpClient"
+import { PRICE_REFRESH_CRON, priceRefreshSource, refreshPrices } from "./Pi/PriceRefresh.ts"
+import { ArtifactBucket } from "./Artifacts/ArtifactBucket.ts"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Scope from "effect/Scope"
@@ -575,6 +578,23 @@ export const ApiWorkerLive = Layer.mergeAll(
 	Layer.provideMerge(SecureRandom.layerWebCrypto),
 )
 
+const schedulePriceRefresh = (runtime: RuntimeContext["Service"]) =>
+	Effect.gen(function* () {
+		if ((yield* Effect.orDie(priceRefreshSource)) === "off") {
+			return
+		}
+		const bucket = yield* Cloudflare.R2.ReadWriteBucket(yield* Effect.orDie(ArtifactBucket))
+		yield* Cloudflare.Workers.cron(PRICE_REFRESH_CRON, () =>
+			refreshPrices(bucket, runtime).pipe(
+				Effect.flatMap((models) => Effect.logInfo("Refreshed model prices", { models })),
+				Effect.catchCause((cause) => Effect.logError("Model prices were not refreshed", cause)),
+				Effect.provide(FetchHttpClient.layer),
+			),
+		)
+	}).pipe(
+		Effect.provide([Cloudflare.Workers.CronEventSourceLive, Cloudflare.R2.ReadWriteBucketBinding]),
+	)
+
 export const apiWorkerImplementation = Effect.gen(function* () {
 	const scope = Option.getOrUndefined(yield* Effect.serviceOption(Scope.Scope))
 	if (scope === undefined) {
@@ -586,6 +606,7 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 	workspaceDeletionStep = (step) => runWorkspaceDeletionStep(step).pipe(Effect.provide(services))
 	mcpEventRecoveryRunner = yield* McpEventRunner.pipe(Effect.provide(services))
 	const runtime = yield* Cloudflare.Worker
+	yield* schedulePriceRefresh(runtime)
 	const handler = yield* makeApiHandler.pipe(
 		Scope.provide(scope),
 		Effect.provide(services),
