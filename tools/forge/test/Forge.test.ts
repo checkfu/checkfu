@@ -436,9 +436,22 @@ describe("Cloudflare Forge pipeline", () => {
 				httpMethod: "POST",
 				path: "/v1/environments/{environment_id}",
 			},
+			{
+				group: "files",
+				name: "complete-upload",
+				httpMethod: "POST",
+				path: "/v1/files/{file_id}/complete",
+			},
+			{ group: "files", name: "create-upload", httpMethod: "POST", path: "/v1/files/uploads" },
 			{ group: "files", name: "delete", httpMethod: "DELETE", path: "/v1/files/{file_id}" },
 			{ group: "files", name: "list", httpMethod: "GET", path: "/v1/files" },
 			{ group: "files", name: "retrieve", httpMethod: "GET", path: "/v1/files/{file_id}" },
+			{
+				group: "files",
+				name: "retrieve-upload",
+				httpMethod: "GET",
+				path: "/v1/files/{file_id}/upload",
+			},
 			{
 				group: "inbound-bindings",
 				name: "confirm",
@@ -1335,7 +1348,7 @@ describe("Cloudflare Forge pipeline", () => {
 		expect(cli?.path).toBe("cli-resource-commands.mdx")
 		expect(cli?.content).toContain("| `sessions:usage:requests` | `list` |\n")
 		expect(cli?.content).toContain(
-			"| `files` | `delete`, `list`, `retrieve`, `upload`, `download` |\n",
+			"| `files` | `complete-upload`, `create-upload`, `delete`, `list`, `retrieve`, `retrieve-upload`, `upload`, `download` |\n",
 		)
 		expect(sdk?.path).toBe("sdk-resources.mdx")
 		expect(sdk?.content).toContain(

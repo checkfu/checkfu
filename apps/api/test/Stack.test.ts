@@ -42,6 +42,11 @@ const BASE_BUCKET = {
 	forceDestroy: true,
 	lifecycleRules: [
 		{
+			id: "abort-unfinished-file-uploads",
+			prefix: "files/",
+			abortMultipartUploadsTransition: { condition: { type: "Age", maxAge: 86_400 } },
+		},
+		{
 			id: "expire-environment-layers",
 			prefix: "env-layers/",
 			deleteObjectsTransition: { condition: { type: "Age", maxAge: 2_592_000 } },

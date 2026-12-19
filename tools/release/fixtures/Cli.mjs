@@ -1126,6 +1126,14 @@ assert.deepEqual(await readFile(downloadPath), uploadedBytes)
 await fails(["files", "download", ...fileId, "--output", downloadPath], 2, /already exists/)
 await run(["files", "delete", ...fileId])
 await fails(["files", "retrieve", ...fileId], 4, /404/)
+const partUpload = await run(["files", "create-upload", "--filename", "parts.bin", "--size", "10"])
+const partUploadId = ["--file-id", partUpload.id]
+assert.deepEqual((await run(["files", "retrieve-upload", ...partUploadId])).uploaded_parts, [])
+await fails(
+	["files", "complete-upload", ...partUploadId, "--sha256", "0".repeat(64)],
+	5,
+	/missing parts 1/,
+)
 
 await run(["artifacts", "delete", ...artifactId])
 await run(["memory-stores:memories", "delete", ...memoryId], { precondition: { type: "none" } })
