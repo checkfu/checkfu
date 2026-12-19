@@ -11,6 +11,7 @@ import {
 	createInMemoryPiDurableBackend,
 	createPiTestRegistry,
 	customToolsExtension,
+	changePiContext,
 	exportPiContext,
 	importPiContext,
 	makeScriptedPiModels,
@@ -954,6 +955,10 @@ export const makePiDurableTestLayer = (
 					yield* onObject(target, (backend) => importPiContext(backend, cut.turn, messages))
 					return true
 				}),
+			changeContext: (conversation, change) =>
+				objects.has(conversation)
+					? onObject(conversation, (backend) => changePiContext(backend, change))
+					: Effect.succeed("no_context" as const),
 			steerTurn: (_conversation, _operationId, _steerOperationId, text) =>
 				Effect.sync(() => steer?.(text) ?? "idle"),
 			abortTurn: (conversation, operationId) =>

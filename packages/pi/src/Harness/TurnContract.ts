@@ -120,6 +120,23 @@ export const ConversationCut = Schema.Struct({
 })
 export type ConversationCut = typeof ConversationCut.Type
 
+/** A change to a conversation's context between turns: a summary of its older part, or a fresh start. */
+export const ContextChange = Schema.Union([
+	Schema.TaggedStruct("Compact", {
+		instructions: Schema.optionalKey(
+			Schema.String.check(Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH)),
+		),
+	}),
+	Schema.TaggedStruct("Reset", {
+		summary: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH))),
+	}),
+])
+export type ContextChange = typeof ContextChange.Type
+
+/** `unchanged`: a compaction found nothing old enough to summarize; `no_context`: the conversation never ran. */
+export const ContextChangeResult = Schema.Literals(["changed", "unchanged", "no_context"])
+export type ContextChangeResult = typeof ContextChangeResult.Type
+
 export const HarnessTurnReply = Schema.Struct({
 	response_started_at: Schema.optionalKey(Schema.Int),
 	thinking: Schema.NullOr(Schema.String.check(Schema.isMaxLength(MAX_THINKING_TEXT_LENGTH))),

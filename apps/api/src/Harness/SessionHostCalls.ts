@@ -8,6 +8,8 @@ import {
 } from "@checkfu/sdk/Schemas"
 import { ModelUsage, PositiveInt } from "@checkfu/domain/Session"
 import {
+	ContextChange,
+	ContextChangeResult,
 	ConversationCut,
 	HarnessActionAnswer,
 	HarnessRecoveredTurn,
@@ -76,6 +78,10 @@ export const SessionHostCalls = {
 	forkConversation: {
 		args: Schema.Tuple([Schema.String, Schema.String, ConversationCut]),
 		result: Schema.Boolean,
+	},
+	changeContext: {
+		args: Schema.Tuple([Schema.String, ContextChange]),
+		result: ContextChangeResult,
 	},
 	browserLiveView: { args: Schema.Tuple([Schema.String]), result: SessionBrowserLiveView },
 	listOutputs: {

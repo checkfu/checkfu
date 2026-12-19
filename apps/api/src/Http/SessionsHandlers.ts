@@ -48,7 +48,7 @@ import {
 	conversationName,
 	subagentCredentialConflict,
 } from "@checkfu/pi/session-protocol"
-import type { SubagentAgent } from "@checkfu/pi/session-protocol"
+import type { ContextChange, SubagentAgent } from "@checkfu/pi/session-protocol"
 import { subagentAgentOf } from "../Harness/Subagents.ts"
 import { relativeFileMountPath } from "@checkfu/sdk/PathSegment"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
@@ -1823,6 +1823,42 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				return match === undefined ? undefined : match.eventId
 			})
 
+		const changeContext = (sessionId: SessionId, change: ContextChange) =>
+			Effect.gen(function* () {
+				const workspaceId = yield* CurrentWorkspace
+				const result = yield* runner.changeContext({
+					session_id: sessionId,
+					workspace_id: workspaceId,
+					change,
+				})
+				switch (result.status) {
+					case "changed":
+					case "unchanged":
+						return {
+							type: "session_context_changed" as const,
+							session_id: sessionId,
+							change: change._tag === "Compact" ? ("compact" as const) : ("reset" as const),
+							changed: result.status === "changed",
+						}
+					case "not_found":
+						return yield* reject(404, `Session ${sessionId} not found.`)
+					case "terminated":
+						return yield* reject(409, `Session ${sessionId} is terminated.`)
+					case "running":
+						return yield* reject(
+							409,
+							`Session ${sessionId} is running a turn. Try again when it is idle.`,
+						)
+					case "no_context":
+						return yield* reject(
+							409,
+							`Session ${sessionId} has no context yet: it has not run a turn.`,
+						)
+					case "unavailable":
+						return yield* reject(503, "The session's context could not be reached. Try again.")
+				}
+			})
+
 		const createSession = (payload: CreateSessionBody, idempotencyKey: string | undefined) =>
 			Effect.gen(function* () {
 				const workspaceId = yield* CurrentWorkspace
@@ -2543,6 +2579,18 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					})
 					const updated = yield* existing(sessionId)
 					return serializeSession(updated, agent)
+				}).pipe(handled),
+			)
+			.handle("compact", ({ params, payload }) =>
+				changeContext(params.session_id, {
+					_tag: "Compact",
+					...(payload.instructions === undefined ? {} : { instructions: payload.instructions }),
+				}).pipe(handled),
+			)
+			.handle("resetContext", ({ params, payload }) =>
+				changeContext(params.session_id, {
+					_tag: "Reset",
+					...(payload.summary === undefined ? {} : { summary: payload.summary }),
 				}).pipe(handled),
 			)
 			.handle("archive", ({ params }) =>

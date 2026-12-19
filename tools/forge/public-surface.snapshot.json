@@ -13513,6 +13513,72 @@
 					}
 				}
 			},
+			"POST /v1/sessions/{session_id}/compact": {
+				"operationId": "sessions.compact",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "session_id",
+						"required": true,
+						"schemaHash": "22ccdeb48f624bafdacfb712e743ec4657e45ec75873bfb84d42d95a29ada24c"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": ["instructions"],
+					"requiredFields": [],
+					"schemaHash": "e09a8d6a39443821fef3e844850bbb75b766ab873c521d1c5f7d2d82504d2733"
+				},
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["change", "changed", "session_id", "type"],
+						"requiredFields": ["change", "changed", "session_id", "type"],
+						"schemaHash": "a475f996044451da335c4c503646ce277b3a45727e3951ff1e06e0f731b70e94"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"POST /v1/sessions/{session_id}/events": {
 				"operationId": "sessions.sendEvents",
 				"parameters": [
@@ -13652,6 +13718,72 @@
 							"usage"
 						],
 						"schemaHash": "dcefa82a9b14b68e2cd7551d49993fc9eb9f470ed533a38ba8af035c4ced7137"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"POST /v1/sessions/{session_id}/reset-context": {
+				"operationId": "sessions.resetContext",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "session_id",
+						"required": true,
+						"schemaHash": "22ccdeb48f624bafdacfb712e743ec4657e45ec75873bfb84d42d95a29ada24c"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": ["summary"],
+					"requiredFields": [],
+					"schemaHash": "e79b482658921d10a66baea7ce986855555475494bb1abc0111a3404446b6be1"
+				},
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["change", "changed", "session_id", "type"],
+						"requiredFields": ["change", "changed", "session_id", "type"],
+						"schemaHash": "a475f996044451da335c4c503646ce277b3a45727e3951ff1e06e0f731b70e94"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -17694,6 +17826,7 @@
 					"SdkRetrySafety",
 					"Secret",
 					"Session",
+					"SessionCompactParams",
 					"SessionCreateParams",
 					"SessionCreateTokenParams",
 					"SessionEvent",
@@ -17708,6 +17841,7 @@
 					"SessionListParams",
 					"SessionMessagePreview",
 					"SessionOutputsHistoryParams",
+					"SessionResetContextParams",
 					"SessionResourcesAddParams",
 					"SessionResourcesDeleteParams",
 					"SessionResourcesListParams",
@@ -17827,6 +17961,7 @@
 					"ChannelMessage",
 					"CheckfuApi",
 					"ClientEventId",
+					"CompactSessionBody",
 					"CompleteFileUploadBody",
 					"CreateAgentBody",
 					"CreateApiKeyBody",
@@ -17921,6 +18056,7 @@
 					"RequestId",
 					"RequestValidation",
 					"RESERVED_TOOL_NAMES",
+					"ResetSessionContextBody",
 					"RestoreAutomationDraftBody",
 					"RestoreSessionWorkspaceBody",
 					"RewrapCustodyBody",
@@ -17935,6 +18071,7 @@
 					"SessionArchivedEvent",
 					"SessionBodyLimit",
 					"SessionBrowserLiveViewResource",
+					"SessionContextChanged",
 					"SessionDeleted",
 					"SessionErrorSessionEvent",
 					"SessionEvent",
@@ -18042,6 +18179,7 @@
 					"ChannelMessage",
 					"CheckfuHttpApiClient",
 					"ClientEventId",
+					"CompactSessionBody",
 					"CompleteFileUploadBody",
 					"CreateAgentBody",
 					"CreateApiKeyBody",
@@ -18113,6 +18251,7 @@
 					"ProviderCredentialDefinition",
 					"RegisterInboundSubscriptionBody",
 					"RequestId",
+					"ResetSessionContextBody",
 					"RestoreAutomationDraftBody",
 					"RestoreSessionWorkspaceBody",
 					"RewrapCustodyBody",
@@ -18125,6 +18264,7 @@
 					"SendSessionEventsResponse",
 					"Session",
 					"SessionBrowserLiveViewResource",
+					"SessionContextChanged",
 					"SessionDeleted",
 					"SessionEvent",
 					"SessionEventPreview",
@@ -18229,6 +18369,7 @@
 					"ChannelMessage",
 					"CheckfuApi",
 					"ClientEventId",
+					"CompactSessionBody",
 					"CompleteFileUploadBody",
 					"CreateAgentBody",
 					"CreateApiKeyBody",
@@ -18323,6 +18464,7 @@
 					"RequestId",
 					"RequestValidation",
 					"RESERVED_TOOL_NAMES",
+					"ResetSessionContextBody",
 					"RestoreAutomationDraftBody",
 					"RestoreSessionWorkspaceBody",
 					"RewrapCustodyBody",
@@ -18337,6 +18479,7 @@
 					"SessionArchivedEvent",
 					"SessionBodyLimit",
 					"SessionBrowserLiveViewResource",
+					"SessionContextChanged",
 					"SessionDeleted",
 					"SessionErrorSessionEvent",
 					"SessionEvent",
@@ -18444,6 +18587,7 @@
 					"ChannelMessage",
 					"CheckfuHttpApiClient",
 					"ClientEventId",
+					"CompactSessionBody",
 					"CompleteFileUploadBody",
 					"CreateAgentBody",
 					"CreateApiKeyBody",
@@ -18515,6 +18659,7 @@
 					"ProviderCredentialDefinition",
 					"RegisterInboundSubscriptionBody",
 					"RequestId",
+					"ResetSessionContextBody",
 					"RestoreAutomationDraftBody",
 					"RestoreSessionWorkspaceBody",
 					"RewrapCustodyBody",
@@ -18527,6 +18672,7 @@
 					"SendSessionEventsResponse",
 					"Session",
 					"SessionBrowserLiveViewResource",
+					"SessionContextChanged",
 					"SessionDeleted",
 					"SessionEvent",
 					"SessionEventPreview",
@@ -19516,6 +19662,7 @@
 					"SdkRetrySafety",
 					"Session",
 					"SessionAgentOverrides",
+					"SessionCompactParams",
 					"SessionCreateParams",
 					"SessionCreateTokenParams",
 					"SessionErrorBody",
@@ -19531,6 +19678,7 @@
 					"SessionMount",
 					"SessionMounts",
 					"SessionOutputsHistoryParams",
+					"SessionResetContextParams",
 					"SessionResourceId",
 					"SessionResourcesAddParams",
 					"SessionResourcesDeleteParams",
@@ -19821,6 +19969,7 @@
 					"runsCreate",
 					"sessionsArchive",
 					"sessionsBrowserCreateLiveView",
+					"sessionsCompact",
 					"sessionsCreate",
 					"sessionsCreateToken",
 					"sessionsDelete",
@@ -19833,6 +19982,7 @@
 					"sessionsList",
 					"sessionsOutputsHistory",
 					"sessionsOutputsRetrieve",
+					"sessionsResetContext",
 					"sessionsResourcesAdd",
 					"sessionsResourcesDelete",
 					"sessionsResourcesList",
@@ -21541,6 +21691,11 @@
 				"path": "/v1/sessions/{session_id}/browser/live_view",
 				"kind": "unary"
 			},
+			"sessions.compact": {
+				"httpMethod": "POST",
+				"path": "/v1/sessions/{session_id}/compact",
+				"kind": "unary"
+			},
 			"sessions.create": {
 				"httpMethod": "POST",
 				"path": "/v1/sessions",
@@ -21599,6 +21754,11 @@
 			"sessions.outputs.retrieve": {
 				"httpMethod": "GET",
 				"path": "/v1/sessions/{session_id}/outputs",
+				"kind": "unary"
+			},
+			"sessions.resetContext": {
+				"httpMethod": "POST",
+				"path": "/v1/sessions/{session_id}/reset-context",
 				"kind": "unary"
 			},
 			"sessions.resources.add": {
@@ -26048,6 +26208,24 @@
 				}
 			]
 		},
+		"checkfu sessions compact": {
+			"command": "checkfu sessions compact",
+			"args": [],
+			"flags": [
+				{
+					"name": "instructions",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "session-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
 		"checkfu sessions connect": {
 			"command": "checkfu sessions connect",
 			"args": [
@@ -26327,6 +26505,24 @@
 					"aliases": [],
 					"required": false,
 					"type": "ID"
+				}
+			]
+		},
+		"checkfu sessions reset-context": {
+			"command": "checkfu sessions reset-context",
+			"args": [],
+			"flags": [
+				{
+					"name": "session-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "summary",
+					"aliases": [],
+					"required": false,
+					"type": "string"
 				}
 			]
 		},
@@ -28752,6 +28948,13 @@
 				"idempotent": true,
 				"destructive": true
 			},
+			"sessions_compact": {
+				"method": "POST",
+				"path": "/v1/sessions/{session_id}/compact",
+				"readOnly": false,
+				"idempotent": false,
+				"destructive": false
+			},
 			"sessions_createBrowserLiveView": {
 				"method": "POST",
 				"path": "/v1/sessions/{session_id}/browser/live_view",
@@ -28912,6 +29115,13 @@
 				"readOnly": true,
 				"idempotent": true,
 				"destructive": false
+			},
+			"sessions_resetContext": {
+				"method": "POST",
+				"path": "/v1/sessions/{session_id}/reset-context",
+				"readOnly": false,
+				"idempotent": false,
+				"destructive": true
 			},
 			"sessions_restoreWorkspace": {
 				"method": "POST",

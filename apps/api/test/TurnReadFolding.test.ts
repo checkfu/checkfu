@@ -249,6 +249,7 @@ const makeFakeExecutor = (
 	answerCall: () => Effect.succeed("delivered" as const),
 	eraseConversation: () => Effect.void,
 	forkConversation: () => Effect.succeed(false),
+	changeContext: () => Effect.succeed("no_context" as const),
 	toolEvents: () => Effect.sync(() => hooks?.onToolEvents?.() ?? []),
 })
 

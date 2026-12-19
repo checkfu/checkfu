@@ -1825,6 +1825,19 @@ export const SDK_FETCH_BINDINGS = [
 		bodyRequired: false,
 	},
 	{
+		operationId: "sessions.compact",
+		httpMethod: "POST",
+		path: "/v1/sessions/{session_id}/compact",
+		pathParams: ["session_id"],
+		queryParams: [],
+		requiredQueryParams: [],
+		kind: "unary",
+		supportsIdempotencyKey: false,
+		requiresIdempotencyKey: false,
+		hasBody: true,
+		bodyRequired: true,
+	},
+	{
 		operationId: "sessions.create",
 		httpMethod: "POST",
 		path: "/v1/sessions",
@@ -1907,6 +1920,19 @@ export const SDK_FETCH_BINDINGS = [
 		requiresIdempotencyKey: false,
 		hasBody: false,
 		bodyRequired: false,
+	},
+	{
+		operationId: "sessions.resetContext",
+		httpMethod: "POST",
+		path: "/v1/sessions/{session_id}/reset-context",
+		pathParams: ["session_id"],
+		queryParams: [],
+		requiredQueryParams: [],
+		kind: "unary",
+		supportsIdempotencyKey: false,
+		requiresIdempotencyKey: false,
+		hasBody: true,
+		bodyRequired: true,
 	},
 	{
 		operationId: "sessions.retrieve",
@@ -3826,10 +3852,17 @@ export const SDK_OPERATION_BINDINGS = [
 	{
 		...SDK_FETCH_BINDINGS[136],
 		apiGroup: "sessions",
+<<<<<<< HEAD
 		apiEndpoint: "archive",
 		member: SDK_FETCH_BINDINGS[136].operationId,
 		cliCommand: "sessions archive",
 		retrySafety: "idempotent",
+=======
+		apiEndpoint: "compact",
+		member: SDK_FETCH_BINDINGS[136].operationId,
+		cliCommand: "sessions compact",
+		retrySafety: "pre-commit-only",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 	},
 	{
 		...SDK_FETCH_BINDINGS[137],
@@ -3874,214 +3907,382 @@ export const SDK_OPERATION_BINDINGS = [
 	{
 		...SDK_FETCH_BINDINGS[142],
 		apiGroup: "sessions",
+<<<<<<< HEAD
 		apiEndpoint: "get",
 		member: SDK_FETCH_BINDINGS[142].operationId,
 		cliCommand: "sessions retrieve",
 		retrySafety: "idempotent",
+=======
+		apiEndpoint: "resetContext",
+		member: SDK_FETCH_BINDINGS[142].operationId,
+		cliCommand: "sessions reset-context",
+		retrySafety: "pre-commit-only",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 	},
 	{
 		...SDK_FETCH_BINDINGS[143],
 		apiGroup: "sessions",
+<<<<<<< HEAD
 		apiEndpoint: "selectRuntime",
 		member: SDK_FETCH_BINDINGS[143].operationId,
 		cliCommand: "sessions select-runtime",
 		retrySafety: "pre-commit-only",
+=======
+		apiEndpoint: "get",
+		member: SDK_FETCH_BINDINGS[143].operationId,
+		cliCommand: "sessions retrieve",
+		retrySafety: "idempotent",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 	},
 	{
 		...SDK_FETCH_BINDINGS[144],
 		apiGroup: "sessions",
+<<<<<<< HEAD
 		apiEndpoint: "update",
 		member: SDK_FETCH_BINDINGS[144].operationId,
 		cliCommand: "sessions update",
+=======
+		apiEndpoint: "selectRuntime",
+		member: SDK_FETCH_BINDINGS[144].operationId,
+		cliCommand: "sessions select-runtime",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 		retrySafety: "pre-commit-only",
 	},
 	{
 		...SDK_FETCH_BINDINGS[145],
 		apiGroup: "sessions",
+<<<<<<< HEAD
 		apiEndpoint: "createBrowserLiveView",
 		member: SDK_FETCH_BINDINGS[145].operationId,
 		cliCommand: "sessions:browser create-live-view",
+=======
+		apiEndpoint: "update",
+		member: SDK_FETCH_BINDINGS[145].operationId,
+		cliCommand: "sessions update",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 		retrySafety: "pre-commit-only",
 	},
 	{
 		...SDK_FETCH_BINDINGS[146],
 		apiGroup: "sessions",
+<<<<<<< HEAD
 		apiEndpoint: "listEvents",
 		member: SDK_FETCH_BINDINGS[146].operationId,
 		cliCommand: "sessions:events list",
 		retrySafety: "idempotent",
+=======
+		apiEndpoint: "createBrowserLiveView",
+		member: SDK_FETCH_BINDINGS[146].operationId,
+		cliCommand: "sessions:browser create-live-view",
+		retrySafety: "pre-commit-only",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 	},
 	{
 		...SDK_FETCH_BINDINGS[147],
 		apiGroup: "sessions",
+<<<<<<< HEAD
 		apiEndpoint: "sendEvents",
 		member: SDK_FETCH_BINDINGS[147].operationId,
 		cliCommand: "sessions:events send",
 		retrySafety: "idempotency-key-gated",
+=======
+		apiEndpoint: "listEvents",
+		member: SDK_FETCH_BINDINGS[147].operationId,
+		cliCommand: "sessions:events list",
+		retrySafety: "idempotent",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 	},
 	{
 		...SDK_FETCH_BINDINGS[148],
 		apiGroup: "sessions",
+<<<<<<< HEAD
 		apiEndpoint: "streamEvents",
 		member: SDK_FETCH_BINDINGS[148].operationId,
 		cliCommand: "sessions:events stream",
 		retrySafety: "idempotent",
+=======
+		apiEndpoint: "sendEvents",
+		member: SDK_FETCH_BINDINGS[148].operationId,
+		cliCommand: "sessions:events send",
+		retrySafety: "idempotency-key-gated",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 	},
 	{
 		...SDK_FETCH_BINDINGS[149],
 		apiGroup: "sessions",
+<<<<<<< HEAD
 		apiEndpoint: "cancelInput",
 		member: SDK_FETCH_BINDINGS[149].operationId,
 		cliCommand: "sessions:inputs cancel",
+=======
+		apiEndpoint: "streamEvents",
+		member: SDK_FETCH_BINDINGS[149].operationId,
+		cliCommand: "sessions:events stream",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[150],
 		apiGroup: "sessions",
+<<<<<<< HEAD
 		apiEndpoint: "listInputs",
 		member: SDK_FETCH_BINDINGS[150].operationId,
 		cliCommand: "sessions:inputs list",
+=======
+		apiEndpoint: "cancelInput",
+		member: SDK_FETCH_BINDINGS[150].operationId,
+		cliCommand: "sessions:inputs cancel",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[151],
 		apiGroup: "sessions",
+<<<<<<< HEAD
 		apiEndpoint: "listOutputHistory",
 		member: SDK_FETCH_BINDINGS[151].operationId,
 		cliCommand: "sessions:outputs history",
+=======
+		apiEndpoint: "listInputs",
+		member: SDK_FETCH_BINDINGS[151].operationId,
+		cliCommand: "sessions:inputs list",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[152],
 		apiGroup: "sessions",
+<<<<<<< HEAD
 		apiEndpoint: "getOutputs",
 		member: SDK_FETCH_BINDINGS[152].operationId,
 		cliCommand: "sessions:outputs retrieve",
+=======
+		apiEndpoint: "listOutputHistory",
+		member: SDK_FETCH_BINDINGS[152].operationId,
+		cliCommand: "sessions:outputs history",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[153],
 		apiGroup: "sessions",
+<<<<<<< HEAD
 		apiEndpoint: "addResource",
 		member: SDK_FETCH_BINDINGS[153].operationId,
 		cliCommand: "sessions:resources add",
 		retrySafety: "pre-commit-only",
+=======
+		apiEndpoint: "getOutputs",
+		member: SDK_FETCH_BINDINGS[153].operationId,
+		cliCommand: "sessions:outputs retrieve",
+		retrySafety: "idempotent",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 	},
 	{
 		...SDK_FETCH_BINDINGS[154],
 		apiGroup: "sessions",
+<<<<<<< HEAD
 		apiEndpoint: "deleteResource",
 		member: SDK_FETCH_BINDINGS[154].operationId,
 		cliCommand: "sessions:resources delete",
+=======
+		apiEndpoint: "addResource",
+		member: SDK_FETCH_BINDINGS[154].operationId,
+		cliCommand: "sessions:resources add",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 		retrySafety: "pre-commit-only",
 	},
 	{
 		...SDK_FETCH_BINDINGS[155],
 		apiGroup: "sessions",
+<<<<<<< HEAD
 		apiEndpoint: "listResources",
 		member: SDK_FETCH_BINDINGS[155].operationId,
 		cliCommand: "sessions:resources list",
 		retrySafety: "idempotent",
+=======
+		apiEndpoint: "deleteResource",
+		member: SDK_FETCH_BINDINGS[155].operationId,
+		cliCommand: "sessions:resources delete",
+		retrySafety: "pre-commit-only",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 	},
 	{
 		...SDK_FETCH_BINDINGS[156],
 		apiGroup: "sessions",
+<<<<<<< HEAD
 		apiEndpoint: "getResource",
 		member: SDK_FETCH_BINDINGS[156].operationId,
 		cliCommand: "sessions:resources retrieve",
+=======
+		apiEndpoint: "listResources",
+		member: SDK_FETCH_BINDINGS[156].operationId,
+		cliCommand: "sessions:resources list",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[157],
 		apiGroup: "sessions",
+<<<<<<< HEAD
 		apiEndpoint: "updateResource",
 		member: SDK_FETCH_BINDINGS[157].operationId,
 		cliCommand: "sessions:resources update",
 		retrySafety: "pre-commit-only",
+=======
+		apiEndpoint: "getResource",
+		member: SDK_FETCH_BINDINGS[157].operationId,
+		cliCommand: "sessions:resources retrieve",
+		retrySafety: "idempotent",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 	},
 	{
 		...SDK_FETCH_BINDINGS[158],
 		apiGroup: "sessions",
+<<<<<<< HEAD
 		apiEndpoint: "createRun",
 		member: SDK_FETCH_BINDINGS[158].operationId,
 		cliCommand: "sessions:runs create",
 		retrySafety: "idempotency-key-gated",
+=======
+		apiEndpoint: "updateResource",
+		member: SDK_FETCH_BINDINGS[158].operationId,
+		cliCommand: "sessions:resources update",
+		retrySafety: "pre-commit-only",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 	},
 	{
 		...SDK_FETCH_BINDINGS[159],
 		apiGroup: "sessions",
+<<<<<<< HEAD
 		apiEndpoint: "getRunDiff",
 		member: SDK_FETCH_BINDINGS[159].operationId,
 		cliCommand: "sessions:runs diff",
 		retrySafety: "idempotent",
+=======
+		apiEndpoint: "createRun",
+		member: SDK_FETCH_BINDINGS[159].operationId,
+		cliCommand: "sessions:runs create",
+		retrySafety: "idempotency-key-gated",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 	},
 	{
 		...SDK_FETCH_BINDINGS[160],
 		apiGroup: "sessions",
+<<<<<<< HEAD
 		apiEndpoint: "listRuns",
 		member: SDK_FETCH_BINDINGS[160].operationId,
 		cliCommand: "sessions:runs list",
+=======
+		apiEndpoint: "getRunDiff",
+		member: SDK_FETCH_BINDINGS[160].operationId,
+		cliCommand: "sessions:runs diff",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[161],
 		apiGroup: "sessions",
+<<<<<<< HEAD
 		apiEndpoint: "getRun",
 		member: SDK_FETCH_BINDINGS[161].operationId,
 		cliCommand: "sessions:runs retrieve",
+=======
+		apiEndpoint: "listRuns",
+		member: SDK_FETCH_BINDINGS[161].operationId,
+		cliCommand: "sessions:runs list",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[162],
 		apiGroup: "sessions",
+<<<<<<< HEAD
 		apiEndpoint: "getUsage",
 		member: SDK_FETCH_BINDINGS[162].operationId,
 		cliCommand: "sessions:usage retrieve",
+=======
+		apiEndpoint: "getRun",
+		member: SDK_FETCH_BINDINGS[162].operationId,
+		cliCommand: "sessions:runs retrieve",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[163],
 		apiGroup: "sessions",
+<<<<<<< HEAD
 		apiEndpoint: "listUsageRequests",
 		member: SDK_FETCH_BINDINGS[163].operationId,
 		cliCommand: "sessions:usage:requests list",
+=======
+		apiEndpoint: "getUsage",
+		member: SDK_FETCH_BINDINGS[163].operationId,
+		cliCommand: "sessions:usage retrieve",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[164],
 		apiGroup: "sessions",
+<<<<<<< HEAD
 		apiEndpoint: "listWorkspaceCommits",
 		member: SDK_FETCH_BINDINGS[164].operationId,
 		cliCommand: "sessions:workspace list-commits",
+=======
+		apiEndpoint: "listUsageRequests",
+		member: SDK_FETCH_BINDINGS[164].operationId,
+		cliCommand: "sessions:usage:requests list",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[165],
 		apiGroup: "sessions",
+<<<<<<< HEAD
 		apiEndpoint: "listWorkspaceFiles",
 		member: SDK_FETCH_BINDINGS[165].operationId,
 		cliCommand: "sessions:workspace list-files",
+=======
+		apiEndpoint: "listWorkspaceCommits",
+		member: SDK_FETCH_BINDINGS[165].operationId,
+		cliCommand: "sessions:workspace list-commits",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[166],
 		apiGroup: "sessions",
+<<<<<<< HEAD
 		apiEndpoint: "getWorkspaceFile",
 		member: SDK_FETCH_BINDINGS[166].operationId,
 		cliCommand: "sessions:workspace read-file",
+=======
+		apiEndpoint: "listWorkspaceFiles",
+		member: SDK_FETCH_BINDINGS[166].operationId,
+		cliCommand: "sessions:workspace list-files",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[167],
 		apiGroup: "sessions",
+<<<<<<< HEAD
 		apiEndpoint: "restoreWorkspace",
 		member: SDK_FETCH_BINDINGS[167].operationId,
 		cliCommand: "sessions:workspace restore",
 		retrySafety: "pre-commit-only",
+=======
+		apiEndpoint: "getWorkspaceFile",
+		member: SDK_FETCH_BINDINGS[167].operationId,
+		cliCommand: "sessions:workspace read-file",
+		retrySafety: "idempotent",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 	},
 	{
 		...SDK_FETCH_BINDINGS[168],
 		apiGroup: "sessions",
+<<<<<<< HEAD
 		apiEndpoint: "searchWorkspace",
 		member: SDK_FETCH_BINDINGS[168].operationId,
 		cliCommand: "sessions:workspace search",
@@ -4093,137 +4294,263 @@ export const SDK_OPERATION_BINDINGS = [
 		apiEndpoint: "list",
 		member: SDK_FETCH_BINDINGS[169].operationId,
 		cliCommand: "usage list",
+=======
+		apiEndpoint: "restoreWorkspace",
+		member: SDK_FETCH_BINDINGS[168].operationId,
+		cliCommand: "sessions:workspace restore",
+		retrySafety: "pre-commit-only",
+	},
+	{
+		...SDK_FETCH_BINDINGS[169],
+		apiGroup: "sessions",
+		apiEndpoint: "searchWorkspace",
+		member: SDK_FETCH_BINDINGS[169].operationId,
+		cliCommand: "sessions:workspace search",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[170],
 		apiGroup: "usage",
+<<<<<<< HEAD
 		apiEndpoint: "series",
 		member: SDK_FETCH_BINDINGS[170].operationId,
 		cliCommand: "usage series",
+=======
+		apiEndpoint: "list",
+		member: SDK_FETCH_BINDINGS[170].operationId,
+		cliCommand: "usage list",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[171],
+<<<<<<< HEAD
 		apiGroup: "vaults",
 		apiEndpoint: "archive",
 		member: SDK_FETCH_BINDINGS[171].operationId,
 		cliCommand: "vaults archive",
+=======
+		apiGroup: "usage",
+		apiEndpoint: "series",
+		member: SDK_FETCH_BINDINGS[171].operationId,
+		cliCommand: "usage series",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[172],
 		apiGroup: "vaults",
+<<<<<<< HEAD
 		apiEndpoint: "create",
 		member: SDK_FETCH_BINDINGS[172].operationId,
 		cliCommand: "vaults create",
 		retrySafety: "idempotency-key-gated",
+=======
+		apiEndpoint: "archive",
+		member: SDK_FETCH_BINDINGS[172].operationId,
+		cliCommand: "vaults archive",
+		retrySafety: "idempotent",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 	},
 	{
 		...SDK_FETCH_BINDINGS[173],
 		apiGroup: "vaults",
+<<<<<<< HEAD
 		apiEndpoint: "delete",
 		member: SDK_FETCH_BINDINGS[173].operationId,
 		cliCommand: "vaults delete",
 		retrySafety: "idempotent",
+=======
+		apiEndpoint: "create",
+		member: SDK_FETCH_BINDINGS[173].operationId,
+		cliCommand: "vaults create",
+		retrySafety: "idempotency-key-gated",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 	},
 	{
 		...SDK_FETCH_BINDINGS[174],
 		apiGroup: "vaults",
+<<<<<<< HEAD
 		apiEndpoint: "list",
 		member: SDK_FETCH_BINDINGS[174].operationId,
 		cliCommand: "vaults list",
+=======
+		apiEndpoint: "delete",
+		member: SDK_FETCH_BINDINGS[174].operationId,
+		cliCommand: "vaults delete",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[175],
 		apiGroup: "vaults",
+<<<<<<< HEAD
 		apiEndpoint: "get",
 		member: SDK_FETCH_BINDINGS[175].operationId,
 		cliCommand: "vaults retrieve",
+=======
+		apiEndpoint: "list",
+		member: SDK_FETCH_BINDINGS[175].operationId,
+		cliCommand: "vaults list",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[176],
 		apiGroup: "vaults",
+<<<<<<< HEAD
 		apiEndpoint: "update",
 		member: SDK_FETCH_BINDINGS[176].operationId,
 		cliCommand: "vaults update",
 		retrySafety: "pre-commit-only",
+=======
+		apiEndpoint: "get",
+		member: SDK_FETCH_BINDINGS[176].operationId,
+		cliCommand: "vaults retrieve",
+		retrySafety: "idempotent",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 	},
 	{
 		...SDK_FETCH_BINDINGS[177],
 		apiGroup: "vaults",
+<<<<<<< HEAD
 		apiEndpoint: "createCatalogCredential",
 		member: SDK_FETCH_BINDINGS[177].operationId,
 		cliCommand: "vaults:catalog-credentials create",
 		retrySafety: "idempotency-key-gated",
+=======
+		apiEndpoint: "update",
+		member: SDK_FETCH_BINDINGS[177].operationId,
+		cliCommand: "vaults update",
+		retrySafety: "pre-commit-only",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 	},
 	{
 		...SDK_FETCH_BINDINGS[178],
 		apiGroup: "vaults",
+<<<<<<< HEAD
 		apiEndpoint: "createConnectSession",
 		member: SDK_FETCH_BINDINGS[178].operationId,
 		cliCommand: "vaults:connect-sessions create",
 		retrySafety: "idempotent",
+=======
+		apiEndpoint: "createCatalogCredential",
+		member: SDK_FETCH_BINDINGS[178].operationId,
+		cliCommand: "vaults:catalog-credentials create",
+		retrySafety: "idempotency-key-gated",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 	},
 	{
 		...SDK_FETCH_BINDINGS[179],
 		apiGroup: "vaults",
+<<<<<<< HEAD
 		apiEndpoint: "archiveCredential",
 		member: SDK_FETCH_BINDINGS[179].operationId,
 		cliCommand: "vaults:credentials archive",
+=======
+		apiEndpoint: "createConnectSession",
+		member: SDK_FETCH_BINDINGS[179].operationId,
+		cliCommand: "vaults:connect-sessions create",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[180],
 		apiGroup: "vaults",
+<<<<<<< HEAD
 		apiEndpoint: "createCredential",
 		member: SDK_FETCH_BINDINGS[180].operationId,
 		cliCommand: "vaults:credentials create",
 		retrySafety: "idempotency-key-gated",
+=======
+		apiEndpoint: "archiveCredential",
+		member: SDK_FETCH_BINDINGS[180].operationId,
+		cliCommand: "vaults:credentials archive",
+		retrySafety: "idempotent",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 	},
 	{
 		...SDK_FETCH_BINDINGS[181],
 		apiGroup: "vaults",
+<<<<<<< HEAD
 		apiEndpoint: "deleteCredential",
 		member: SDK_FETCH_BINDINGS[181].operationId,
 		cliCommand: "vaults:credentials delete",
 		retrySafety: "idempotent",
+=======
+		apiEndpoint: "createCredential",
+		member: SDK_FETCH_BINDINGS[181].operationId,
+		cliCommand: "vaults:credentials create",
+		retrySafety: "idempotency-key-gated",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 	},
 	{
 		...SDK_FETCH_BINDINGS[182],
 		apiGroup: "vaults",
+<<<<<<< HEAD
 		apiEndpoint: "listCredentials",
 		member: SDK_FETCH_BINDINGS[182].operationId,
 		cliCommand: "vaults:credentials list",
+=======
+		apiEndpoint: "deleteCredential",
+		member: SDK_FETCH_BINDINGS[182].operationId,
+		cliCommand: "vaults:credentials delete",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[183],
 		apiGroup: "vaults",
+<<<<<<< HEAD
 		apiEndpoint: "getCredential",
 		member: SDK_FETCH_BINDINGS[183].operationId,
 		cliCommand: "vaults:credentials retrieve",
+=======
+		apiEndpoint: "listCredentials",
+		member: SDK_FETCH_BINDINGS[183].operationId,
+		cliCommand: "vaults:credentials list",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[184],
 		apiGroup: "vaults",
+<<<<<<< HEAD
 		apiEndpoint: "updateCredential",
 		member: SDK_FETCH_BINDINGS[184].operationId,
+=======
+		apiEndpoint: "getCredential",
+		member: SDK_FETCH_BINDINGS[184].operationId,
+		cliCommand: "vaults:credentials retrieve",
+		retrySafety: "idempotent",
+	},
+	{
+		...SDK_FETCH_BINDINGS[185],
+		apiGroup: "vaults",
+		apiEndpoint: "updateCredential",
+		member: SDK_FETCH_BINDINGS[185].operationId,
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 		cliCommand: "vaults:credentials update",
 		retrySafety: "pre-commit-only",
 	},
 	{
+<<<<<<< HEAD
 		...SDK_FETCH_BINDINGS[185],
 		apiGroup: "webhooks",
 		apiEndpoint: "create",
 		member: SDK_FETCH_BINDINGS[185].operationId,
+=======
+		...SDK_FETCH_BINDINGS[186],
+		apiGroup: "webhooks",
+		apiEndpoint: "create",
+		member: SDK_FETCH_BINDINGS[186].operationId,
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 		cliCommand: "webhooks create",
 		retrySafety: "idempotency-key-gated",
 	},
 	{
+<<<<<<< HEAD
 		...SDK_FETCH_BINDINGS[186],
 		apiGroup: "webhooks",
 		apiEndpoint: "delete",
@@ -4237,75 +4564,135 @@ export const SDK_OPERATION_BINDINGS = [
 		apiEndpoint: "list",
 		member: SDK_FETCH_BINDINGS[187].operationId,
 		cliCommand: "webhooks list",
+=======
+		...SDK_FETCH_BINDINGS[187],
+		apiGroup: "webhooks",
+		apiEndpoint: "delete",
+		member: SDK_FETCH_BINDINGS[187].operationId,
+		cliCommand: "webhooks delete",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[188],
 		apiGroup: "webhooks",
+<<<<<<< HEAD
 		apiEndpoint: "pause",
 		member: SDK_FETCH_BINDINGS[188].operationId,
 		cliCommand: "webhooks pause",
+=======
+		apiEndpoint: "list",
+		member: SDK_FETCH_BINDINGS[188].operationId,
+		cliCommand: "webhooks list",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[189],
 		apiGroup: "webhooks",
+<<<<<<< HEAD
 		apiEndpoint: "resume",
 		member: SDK_FETCH_BINDINGS[189].operationId,
 		cliCommand: "webhooks resume",
+=======
+		apiEndpoint: "pause",
+		member: SDK_FETCH_BINDINGS[189].operationId,
+		cliCommand: "webhooks pause",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[190],
 		apiGroup: "webhooks",
+<<<<<<< HEAD
 		apiEndpoint: "get",
 		member: SDK_FETCH_BINDINGS[190].operationId,
 		cliCommand: "webhooks retrieve",
+=======
+		apiEndpoint: "resume",
+		member: SDK_FETCH_BINDINGS[190].operationId,
+		cliCommand: "webhooks resume",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[191],
 		apiGroup: "webhooks",
+<<<<<<< HEAD
 		apiEndpoint: "rotateSecret",
 		member: SDK_FETCH_BINDINGS[191].operationId,
 		cliCommand: "webhooks rotate-secret",
 		retrySafety: "idempotency-key-gated",
+=======
+		apiEndpoint: "get",
+		member: SDK_FETCH_BINDINGS[191].operationId,
+		cliCommand: "webhooks retrieve",
+		retrySafety: "idempotent",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 	},
 	{
 		...SDK_FETCH_BINDINGS[192],
 		apiGroup: "webhooks",
+<<<<<<< HEAD
 		apiEndpoint: "test",
 		member: SDK_FETCH_BINDINGS[192].operationId,
 		cliCommand: "webhooks test",
 		retrySafety: "pre-commit-only",
+=======
+		apiEndpoint: "rotateSecret",
+		member: SDK_FETCH_BINDINGS[192].operationId,
+		cliCommand: "webhooks rotate-secret",
+		retrySafety: "idempotency-key-gated",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 	},
 	{
 		...SDK_FETCH_BINDINGS[193],
 		apiGroup: "webhooks",
+<<<<<<< HEAD
 		apiEndpoint: "update",
 		member: SDK_FETCH_BINDINGS[193].operationId,
 		cliCommand: "webhooks update",
+=======
+		apiEndpoint: "test",
+		member: SDK_FETCH_BINDINGS[193].operationId,
+		cliCommand: "webhooks test",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 		retrySafety: "pre-commit-only",
 	},
 	{
 		...SDK_FETCH_BINDINGS[194],
 		apiGroup: "webhooks",
+<<<<<<< HEAD
 		apiEndpoint: "listDeliveries",
 		member: SDK_FETCH_BINDINGS[194].operationId,
 		cliCommand: "webhooks:deliveries list",
 		retrySafety: "idempotent",
+=======
+		apiEndpoint: "update",
+		member: SDK_FETCH_BINDINGS[194].operationId,
+		cliCommand: "webhooks update",
+		retrySafety: "pre-commit-only",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 	},
 	{
 		...SDK_FETCH_BINDINGS[195],
 		apiGroup: "webhooks",
+<<<<<<< HEAD
 		apiEndpoint: "redeliver",
 		member: SDK_FETCH_BINDINGS[195].operationId,
 		cliCommand: "webhooks:deliveries redeliver",
 		retrySafety: "pre-commit-only",
+=======
+		apiEndpoint: "listDeliveries",
+		member: SDK_FETCH_BINDINGS[195].operationId,
+		cliCommand: "webhooks:deliveries list",
+		retrySafety: "idempotent",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 	},
 	{
 		...SDK_FETCH_BINDINGS[196],
 		apiGroup: "webhooks",
+<<<<<<< HEAD
 		apiEndpoint: "getDelivery",
 		member: SDK_FETCH_BINDINGS[196].operationId,
 		cliCommand: "webhooks:deliveries retrieve",
@@ -4317,53 +4704,111 @@ export const SDK_OPERATION_BINDINGS = [
 		apiEndpoint: "archive",
 		member: SDK_FETCH_BINDINGS[197].operationId,
 		cliCommand: "workspaces archive",
+=======
+		apiEndpoint: "redeliver",
+		member: SDK_FETCH_BINDINGS[196].operationId,
+		cliCommand: "webhooks:deliveries redeliver",
+		retrySafety: "pre-commit-only",
+	},
+	{
+		...SDK_FETCH_BINDINGS[197],
+		apiGroup: "webhooks",
+		apiEndpoint: "getDelivery",
+		member: SDK_FETCH_BINDINGS[197].operationId,
+		cliCommand: "webhooks:deliveries retrieve",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[198],
 		apiGroup: "workspaces",
+<<<<<<< HEAD
 		apiEndpoint: "create",
 		member: SDK_FETCH_BINDINGS[198].operationId,
 		cliCommand: "workspaces create",
 		retrySafety: "idempotency-key-gated",
+=======
+		apiEndpoint: "archive",
+		member: SDK_FETCH_BINDINGS[198].operationId,
+		cliCommand: "workspaces archive",
+		retrySafety: "idempotent",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 	},
 	{
 		...SDK_FETCH_BINDINGS[199],
 		apiGroup: "workspaces",
+<<<<<<< HEAD
 		apiEndpoint: "delete",
 		member: SDK_FETCH_BINDINGS[199].operationId,
 		cliCommand: "workspaces delete",
 		retrySafety: "idempotent",
+=======
+		apiEndpoint: "create",
+		member: SDK_FETCH_BINDINGS[199].operationId,
+		cliCommand: "workspaces create",
+		retrySafety: "idempotency-key-gated",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 	},
 	{
 		...SDK_FETCH_BINDINGS[200],
 		apiGroup: "workspaces",
+<<<<<<< HEAD
 		apiEndpoint: "list",
 		member: SDK_FETCH_BINDINGS[200].operationId,
 		cliCommand: "workspaces list",
+=======
+		apiEndpoint: "delete",
+		member: SDK_FETCH_BINDINGS[200].operationId,
+		cliCommand: "workspaces delete",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[201],
 		apiGroup: "workspaces",
+<<<<<<< HEAD
 		apiEndpoint: "restore",
 		member: SDK_FETCH_BINDINGS[201].operationId,
 		cliCommand: "workspaces restore",
+=======
+		apiEndpoint: "list",
+		member: SDK_FETCH_BINDINGS[201].operationId,
+		cliCommand: "workspaces list",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[202],
 		apiGroup: "workspaces",
+<<<<<<< HEAD
 		apiEndpoint: "get",
 		member: SDK_FETCH_BINDINGS[202].operationId,
 		cliCommand: "workspaces retrieve",
+=======
+		apiEndpoint: "restore",
+		member: SDK_FETCH_BINDINGS[202].operationId,
+		cliCommand: "workspaces restore",
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[203],
 		apiGroup: "workspaces",
+<<<<<<< HEAD
 		apiEndpoint: "update",
 		member: SDK_FETCH_BINDINGS[203].operationId,
+=======
+		apiEndpoint: "get",
+		member: SDK_FETCH_BINDINGS[203].operationId,
+		cliCommand: "workspaces retrieve",
+		retrySafety: "idempotent",
+	},
+	{
+		...SDK_FETCH_BINDINGS[204],
+		apiGroup: "workspaces",
+		apiEndpoint: "update",
+		member: SDK_FETCH_BINDINGS[204].operationId,
+>>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 		cliCommand: "workspaces update",
 		retrySafety: "pre-commit-only",
 	},
