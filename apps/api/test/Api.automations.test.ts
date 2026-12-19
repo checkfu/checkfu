@@ -7445,6 +7445,22 @@ describe("Automations API", () => {
 					...schedule("* * * * *"),
 				})
 				expect(everyMinute.body.error.message).toContain("fires at most once per clock hour")
+				for (const [overrides, reason] of [
+					[schedule("0 9 * * *", "Mars/Olympus"), "Mars/Olympus is not an IANA time zone name"],
+					[schedule("61 * * * *"), 'unusable at "61": expected a value between 0 and 59'],
+					[schedule("0 9 * *"), '"0 9 * *" has 4.'],
+					[schedule("0 0 31 2 *"), "never fires"],
+				] as const) {
+					const refused = yield* call<ErrorBody>(apiFetch, "POST", "/v1/automations", {
+						...base,
+						...overrides,
+					})
+					expect([refused.status, refused.body.error.message]).toEqual([
+						400,
+						expect.stringContaining(reason),
+					])
+					expect(refused.body.error.message).not.toContain("fires at most once per clock hour")
+				}
 				for (const [label, overrides, status] of refusals) {
 					const refused = yield* call<ErrorBody>(apiFetch, "POST", "/v1/automations", {
 						...base,
@@ -7565,7 +7581,10 @@ describe("Automations API", () => {
 					key,
 				)
 				expect(unusableUnderTheSameKey.status).toBe(400)
-				expect(unusableUnderTheSameKey.body.error).toEqual(unusable.body.error)
+				expect(unusableUnderTheSameKey.body.error).toMatchObject({
+					code: unusable.body.error.code,
+					message: "Mars/Olympus is not an IANA time zone name such as America/New_York.",
+				})
 			}),
 		))
 
