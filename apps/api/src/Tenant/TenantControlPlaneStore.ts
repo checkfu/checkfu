@@ -25,12 +25,10 @@ export const RUNAWAY_BUDGET_ABORT_MULTIPLIER = 2
 export type WorkspaceStatusValue = "active" | "archived" | "erasing" | "erased"
 
 /**
- * How the blocking workspace budgets that apply to a session stand: none apply (`open`), at least
- * one applies and none is spent (`guarded`), or one is spent (`blocked`).
- */
-/**
- * Whether blocking budgets let a model request start: none applies, some apply and have room, one
- * is spent, or one priced in money covered a request of unknown price in its current period.
+ * Whether blocking budgets let a model request start: none priced in money applies (`open`), one
+ * priced in money applies and has room (`guarded`, so a request of unknown price stops the session),
+ * one of any metric is spent (`blocked`), or one priced in money covered a request of unknown price
+ * in its current period (`unpriced`).
  */
 export type WorkspaceBudgetAdmission = "open" | "guarded" | "blocked" | "unpriced"
 
@@ -1397,8 +1395,10 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			input.session_id,
 		)
 		let unpriced = false
+		let priced = false
 		for (const row of rows) {
 			const budget = decodeWorkspaceBudget(row)
+			priced ||= budget.metric === "total_spend_micro_usd"
 			const currentPeriod = computeBudgetPeriodKey(budget.window_kind, ts)
 			const effectiveSpent =
 				budget.window_kind === "lifetime" || budget.period_key === currentPeriod
@@ -1413,7 +1413,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			}
 			unpriced ||= rowString(row, "unpriced_period_key") === currentPeriod
 		}
-		return mode === "block" && unpriced ? "unpriced" : rows.length > 0 ? "guarded" : "open"
+		return mode === "block" && unpriced ? "unpriced" : priced ? "guarded" : "open"
 	}
 
 	// Until it is raised, paused or cleared, a blocking money budget that covered a request of unknown

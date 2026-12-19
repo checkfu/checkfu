@@ -222,6 +222,57 @@ describe("TenantDO SQLite store", () => {
 		}
 	})
 
+	it("guards a request of unknown price only under a blocking budget priced in money, and blocks once a token budget is spent", () => {
+		const { sql, close } = makeTestDoSql()
+		const at = Date.UTC(2026, 11, 11, 12, 0, 0)
+		const scope = (session_id: string) => ({
+			workspace_id: "ws_tok",
+			agent_id: "agnt_1",
+			session_id,
+			now_ms: at,
+		})
+		const store = makeTenantStore(sql, () => at)
+		const budget = (session: string, metric: "total_tokens" | "total_spend_micro_usd") =>
+			store.createWorkspaceBudget({
+				id: `bdg_${session}`,
+				workspace_id: "ws_tok",
+				name: session,
+				scope_kind: "session",
+				scope_resource_id: session,
+				metric,
+				window_kind: "lifetime",
+				soft_limit: 10,
+				hard_limit: 20,
+				action: "block",
+				period_key: "lifetime",
+				now_ms: at,
+			}).ok
+		const settle = (id: string, tokens: number) =>
+			store.recordUsageSettlement({
+				id,
+				workspace_id: "ws_tok",
+				session_id: "sess_tokens",
+				agent_id: "agnt_1",
+				model: "fake/fake-1",
+				input_tokens: tokens,
+				output_tokens: 0,
+				total_tokens: tokens,
+				cost_micro_usd: 0,
+				occurred_at_ms: at,
+			})
+		try {
+			expect(budget("sess_tokens", "total_tokens")).toBe(true)
+			expect(budget("sess_money", "total_spend_micro_usd")).toBe(true)
+			expect(store.workspaceBudgetAdmission(scope("sess_money"))).toBe("guarded")
+			settle("req_1", 15)
+			expect(store.workspaceBudgetAdmission(scope("sess_tokens"))).toBe("open")
+			settle("req_2", 5)
+			expect(store.workspaceBudgetAdmission(scope("sess_tokens"))).toBe("blocked")
+		} finally {
+			close()
+		}
+	})
+
 	it("handles 50 concurrent workspace budget spend settlements idempotently and flags 2x runaway", () => {
 		const { sql, close } = makeTestDoSql()
 		const baseNow = Date.UTC(2026, 11, 11, 12, 0, 0)
