@@ -254,6 +254,107 @@ const repeatsAnAmbiguousGroup = (pattern: string): boolean => {
 }
 
 /** Why a grep pattern is refused before it reaches the workspace, or undefined when it may run. */
+const OVERLAP_SAMPLES = [
+	...Array.from({ length: 256 }, (_, code) => String.fromCodePoint(code)),
+	"\u2028",
+	"\u3000",
+	"\u4e2d",
+]
+
+/** The atom as a pattern of one character; a group, a backreference or an atom that does not compile gives none. */
+const oneCharacter = (atom: string) => {
+	if (atom.startsWith("(") || /^\\[1-9k]/u.test(atom)) {
+		return undefined
+	}
+	try {
+		return new RegExp(`^(?:${atom})$`, "i")
+	} catch {
+		return undefined
+	}
+}
+
+/** Whether some character matches both atoms; an atom with no one-character pattern matches all. */
+const atomsOverlap = (left: string, right: string): boolean => {
+	const a = oneCharacter(left)
+	const b = oneCharacter(right)
+	return a === undefined || b === undefined || OVERLAP_SAMPLES.some((c) => a.test(c) && b.test(c))
+}
+
+/**
+ * Whether two unbounded repeats follow each other, with nothing required between them that the first cannot match,
+ * and can match the same characters, such as \d*\d*x or .*.*x: a backtracking engine tries every way they can share a
+ * line, which takes the line's length to the power of their count.
+ */
+const repeatsTwiceInARow = (pattern: string): boolean => {
+	const opened: Array<ReadonlyArray<string>> = []
+	let run: ReadonlyArray<string> = []
+	let at = 0
+	while (at < pattern.length) {
+		const start = at
+		const char = pattern[at]
+		if (char === "(") {
+			opened.push(run)
+			at += 1
+			if (pattern[at] === "?") {
+				const named = /^\?(?::|=|!|<=|<!|<[^>]*>)/u.exec(pattern.slice(at))
+				at += named?.[0].length ?? 1
+			}
+			continue
+		}
+		if (char === "|") {
+			run = opened.at(-1) ?? []
+			at += 1
+			continue
+		}
+		let atom: string
+		if (char === ")") {
+			const before = opened.pop() ?? []
+			at += 1
+			if (quantifierAt(pattern, at) === undefined) {
+				continue
+			}
+			run = before
+			atom = "()"
+		} else {
+			if (char === "\\") {
+				at += 2
+			} else if (char === "[") {
+				at += 1
+				while (at < pattern.length && pattern[at] !== "]") {
+					at += pattern[at] === "\\" ? 2 : 1
+				}
+				at += 1
+			} else {
+				at += 1
+			}
+			atom = pattern.slice(start, at)
+			if (char === "^" || char === "$" || /^\\[bB]$/u.test(atom)) {
+				continue
+			}
+		}
+		const found = QUANTIFIER.exec(pattern.slice(at))
+		const [text = "", least = "", comma = "", most = ""] = found ?? []
+		at += text.length
+		if (pattern[at] === "?" && text !== "") {
+			at += 1
+		}
+		const unbounded = text === "*" || text === "+" || (comma === "," && most === "")
+		const optional = text === "?" || text === "*" || (text.startsWith("{") && Number(least) === 0)
+		if (!unbounded) {
+			if (!optional) {
+				run = []
+			}
+			continue
+		}
+		const overlapping = run.some((repeat) => atomsOverlap(repeat, atom))
+		if (overlapping) {
+			return true
+		}
+		run = optional ? [...run, atom] : [atom]
+	}
+	return false
+}
+
 export const grepPatternRefusal = (call: WorkspaceToolCall): string | undefined => {
 	if (
 		call.name !== "grep" ||
@@ -274,8 +375,11 @@ export const grepPatternRefusal = (call: WorkspaceToolCall): string | undefined 
 	} catch (error) {
 		return `${error instanceof Error ? error.message : String(error)}. Fix the pattern, or search for the text as written without regex: true.`
 	}
-	return repeatsAnAmbiguousGroup(query)
-		? "This regular expression repeats a group that holds a repeat or a choice, such as (a+)+ or (a|b)*, which can take too long on one line. Write it without that, for example with a character class such as [ab]*, or run rg with bash."
+	if (repeatsAnAmbiguousGroup(query)) {
+		return "This regular expression repeats a group that holds a repeat or a choice, such as (a+)+ or (a|b)*, which can take too long on one line. Write it without that, for example with a character class such as [ab]*, or run rg with bash."
+	}
+	return repeatsTwiceInARow(query)
+		? String.raw`This regular expression has two repeats in a row that can match the same characters, such as \d*\d* or .*.*, which can take too long on one line. Put a required character between them, bound one such as {0,20}, or run rg with bash.`
 		: undefined
 }
 
