@@ -16,7 +16,7 @@ import {
 } from "../src/SelfHosted/Docker.ts"
 import type { ContainerLimits, Machines } from "../src/SelfHosted/Docker.ts"
 import { startRunnerEgressProxy } from "../src/SelfHosted/EgressProxy.ts"
-import { serve } from "../src/SelfHosted/Serve.ts"
+import { machineFailure, serve } from "../src/SelfHosted/Serve.ts"
 import { sessionAllowlists } from "../src/SelfHosted/SessionAllowlists.ts"
 import type { WorkClient } from "../src/SelfHosted/Work.ts"
 
@@ -286,6 +286,75 @@ describe("dockerMachines bounded output and per-session proxy tokens", () => {
 		expect(describePlatform("linux/amd64", "x64")).toBe("linux/amd64")
 		expect(describePlatform(undefined, "arm64")).toBe("the host's platform")
 	})
+
+	it.live("serve prints each machine it could not start with docker's reason", () =>
+		Effect.gen(function* () {
+			const logged: Array<string> = []
+			const reports: Array<RunnerWorkResult> = []
+			let leased = false
+			const work: WorkClient = {
+				lease: () => {
+					if (leased) {
+						return Effect.as(Effect.sleep("20 millis"), [])
+					}
+					leased = true
+					return Effect.succeed([
+						{
+							id: "work_start",
+							session_id: "ses_1",
+							op: "start",
+							argv: [],
+							cwd: null,
+							env: {},
+							stdin_base64: null,
+							stdin_file: null,
+						} satisfies RunnerWorkItem,
+					])
+				},
+				heartbeat: () => Effect.succeed({ cancel: [], expired: [] }),
+				report: (_id, result) => Effect.sync(() => void reports.push(result)),
+				input: () => Effect.succeed(new Uint8Array()),
+				output: () => Effect.succeed("file_unused"),
+			}
+			const machines: Machines = {
+				start: () =>
+					Effect.succeed({
+						exitCode: 125,
+						stdout: new Uint8Array(),
+						stderr: utf8.encode(
+							"Unable to find image 'ghcr.io/checkfu/sandbox:abc' locally\ndocker: Error response from daemon: no matching manifest for linux/arm64/v8 in the manifest list entries\n\nRun 'docker run --help' for more information\n",
+						),
+					}),
+				exec: () => Effect.die(new Error("unused")),
+				remove: () => Effect.die(new Error("unused")),
+				removeAll: Effect.void,
+			}
+			const stop = yield* Deferred.make<void>()
+			const fiber = yield* Effect.forkChild(
+				serve({
+					work,
+					machines,
+					capacity: 1,
+					heartbeatEvery: "1 hour",
+					retryAfter: "5 millis",
+					stop: Deferred.await(stop),
+					log: (line) => Effect.sync(() => void logged.push(line)),
+				}),
+			)
+			while (reports.length === 0) {
+				yield* Effect.sleep("5 millis")
+			}
+			yield* Deferred.succeed(stop, undefined)
+			yield* Fiber.join(fiber)
+
+			expect(reports[0]).toMatchObject({ exit_code: 125 })
+			expect(logged).toContain(
+				"Could not start the machine of session ses_1: Unable to find image 'ghcr.io/checkfu/sandbox:abc' locally / docker: Error response from daemon: no matching manifest for linux/arm64/v8 in the manifest list entries",
+			)
+			expect(machineFailure({ error: "Docker is not running" })).toBe("Docker is not running")
+			expect(machineFailure({ exit_code: 0, stdout: "", stderr: "" })).toBeUndefined()
+		}),
+	)
 
 	it.live("serve reports an error instead of uploading truncated stdout", () =>
 		Effect.gen(function* () {
