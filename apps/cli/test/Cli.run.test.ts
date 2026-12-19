@@ -351,6 +351,14 @@ describe("checkfu run", () => {
 				expect(raw.exitCode).toBe(AUTH_EXIT_CODE)
 				expect(raw.stdout).toBe("")
 				expect(raw.errorMessage).toContain("model_authentication_error")
+
+				const transformed = yield* cli.run(
+					["run", "--session", output.session_id, "--transform", "text", "-r", "Once more."],
+					{ env },
+				)
+				expect(transformed.exitCode).toBe(AUTH_EXIT_CODE)
+				expect(transformed.stdout).toBe("")
+				expect(transformed.errorMessage).toContain("model_authentication_error")
 			}),
 		),
 	)
