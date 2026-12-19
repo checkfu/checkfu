@@ -419,7 +419,9 @@ const pinnedAgent = ({
 	harness,
 	model: {
 		id: model.id,
-		provider_credential_id: model.provider_credential_id,
+		...(model.provider_credential_id === ""
+			? {}
+			: { provider_credential_id: model.provider_credential_id }),
 		...(isAgentEffort(model.effort) ? { effort: model.effort } : {}),
 	},
 	system,

@@ -480,4 +480,50 @@ describe("Provider credentials", () => {
 			close()
 		}
 	})
+	it("shows a session's agent model as the agent shows it, with a credential only when there is one", async () => {
+		const { run, close } = world()
+		try {
+			await run((call) =>
+				Effect.gen(function* () {
+					const credential = yield* call("POST", "/v1/provider_credentials", {
+						provider: "openai",
+						display_name: "Research",
+						key: KEY,
+					})
+					const credentialId = (credential.body as CredentialBody).id
+					const environment = yield* call("POST", "/v1/environments", { name: "Env" })
+					const environmentId = (environment.body as { readonly id: string }).id
+					const sessionModel = (model: Readonly<Record<string, string>>) =>
+						Effect.gen(function* () {
+							const agent = yield* call("POST", "/v1/agents", { name: "Agent", model })
+							const session = yield* call("POST", "/v1/sessions", {
+								agent: (agent.body as { readonly id: string }).id,
+								environment_id: environmentId,
+							})
+							expect(session.status).toBe(201)
+							const id = (session.body as { readonly id: string }).id
+							const retrieved = yield* call("GET", `/v1/sessions/${id}`)
+							const listed = yield* call("GET", "/v1/sessions")
+							const row = (
+								listed.body as {
+									readonly data: ReadonlyArray<{ readonly id: string; readonly agent: unknown }>
+								}
+							).data.find((each) => each.id === id)
+							return [
+								(agent.body as { readonly model: unknown }).model,
+								(session.body as { readonly agent: { readonly model: unknown } }).agent.model,
+								(retrieved.body as { readonly agent: { readonly model: unknown } }).agent.model,
+								(row?.agent as { readonly model: unknown } | undefined)?.model,
+							]
+						})
+					const plain = { id: "gpt-4o-mini" }
+					expect(yield* sessionModel(plain)).toEqual([plain, plain, plain, plain])
+					const keyed = { id: "gpt-4o-mini", provider_credential_id: credentialId }
+					expect(yield* sessionModel(keyed)).toEqual([keyed, keyed, keyed, keyed])
+				}),
+			)
+		} finally {
+			close()
+		}
+	})
 })
