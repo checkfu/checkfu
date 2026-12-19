@@ -153,7 +153,7 @@ import {
 	validateBuiltinToolset,
 } from "./AgentToolInputs.ts"
 import { fileResource } from "./FileResources.ts"
-import { makeSessionInputs, repositoryName, withAgentSkills } from "./SessionInputs.ts"
+import { makeSessionInputs, repositoryName, withAgentMounts } from "./SessionInputs.ts"
 import {
 	CheckfuApi,
 	CursorFromString,
@@ -2159,7 +2159,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				if (askedTools !== undefined && overrides === undefined) {
 					return yield* reject(400, "The session's overrides could not be stored.")
 				}
-				const mounting = withAgentSkills(payload.resources ?? [], given.skills)
+				const mounting = withAgentMounts(payload.resources ?? [], given)
 				const exceeded = mountLimitExceeded(mounting)
 				if (exceeded !== undefined) {
 					return yield* reject(400, exceeded)

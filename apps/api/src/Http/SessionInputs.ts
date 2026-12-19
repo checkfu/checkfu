@@ -23,10 +23,14 @@ import { credentialBinding } from "@checkfu/sdk/CredentialTarget"
 import type { ApiError } from "@checkfu/sdk/Api"
 import { relativeFileMountPath } from "@checkfu/sdk/PathSegment"
 import { DEFAULT_WORKSPACE_ID, WorkspaceId } from "@checkfu/sdk/Schemas"
-import type { AutomationSessionInputs } from "@checkfu/sdk/Schemas"
+import type { AgentMemoryStores, AutomationSessionInputs } from "@checkfu/sdk/Schemas"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
-import { AgentId, decodeAgentSkills } from "@checkfu/domain/Agent"
+import { AgentId, decodeAgentMemoryStores, decodeAgentSkills } from "@checkfu/domain/Agent"
 import type { AgentSkills, AgentVersionSnapshot } from "@checkfu/domain/Agent"
+import {
+	agentNotesInstructions,
+	makeAgentDefaultMemoryStore,
+} from "../Memory/AgentDefaultMemoryStore.ts"
 import type { AutomationId } from "@checkfu/domain/Automation"
 import {
 	decodeSessionInputs,
@@ -86,14 +90,33 @@ const SELF_HOSTED_MACHINE_CREDENTIALS =
 const selfHostedProblem = (payload: { readonly machine_credentials?: ReadonlyArray<unknown> }) =>
 	(payload.machine_credentials ?? []).length > 0 ? SELF_HOSTED_MACHINE_CREDENTIALS : undefined
 
-export const withAgentSkills = (
+type MemoryStoreMountRequest = Extract<CreateSessionResource, { readonly type: "memory_store" }>
+
+/** What every session of an agent mounts: its skills and its memory stores, each unless the session mounts the same one itself. */
+export type AgentMounts = {
+	readonly skills: AgentSkills
+	readonly memory: ReadonlyArray<MemoryStoreMountRequest>
+}
+
+const NO_AGENT_MOUNTS: AgentMounts = { skills: [], memory: [] }
+
+export const withAgentMounts = (
 	resources: ReadonlyArray<CreateSessionResource>,
-	skills: AgentSkills,
+	{ skills, memory }: AgentMounts,
 ): ReadonlyArray<CreateSessionResource> => {
-	const chosen = new Set(
+	const chosenSkills = new Set(
 		resources.flatMap((resource) => (resource.type === "skill" ? [resource.artifact_id] : [])),
 	)
-	return [...resources, ...skills.filter((skill) => !chosen.has(skill.artifact_id))]
+	const chosenStores = new Set(
+		resources.flatMap((resource) =>
+			resource.type === "memory_store" ? [resource.memory_store_id] : [],
+		),
+	)
+	return [
+		...resources,
+		...skills.filter((skill) => !chosenSkills.has(skill.artifact_id)),
+		...memory.filter((store) => !chosenStores.has(store.memory_store_id)),
+	]
 }
 
 export const makeSessionInputs = Effect.gen(function* () {
@@ -101,6 +124,43 @@ export const makeSessionInputs = Effect.gen(function* () {
 	const digest = yield* Digest.Digest
 	const tenants = yield* TenantClient
 	const readWorkspaceCredential = yield* makeWorkspaceCredentialReader
+	const agentDefaultMemoryStore = yield* makeAgentDefaultMemoryStore
+
+	// The agent's memory stores as mounts; its default store is made here the first time, and left out once someone archived or deleted it.
+	const agentMemoryMounts = (
+		agentId: AgentId,
+		agentName: string,
+		stores: AgentMemoryStores,
+		workspaceId: WorkspaceId,
+	) =>
+		Effect.map(
+			Effect.forEach(stores, (store) =>
+				store.type === "memory_store"
+					? Effect.succeed<ReadonlyArray<MemoryStoreMountRequest>>([
+							{
+								type: "memory_store",
+								memory_store_id: store.memory_store_id,
+								...(store.access === undefined ? {} : { access: store.access }),
+								...(store.instructions === undefined ? {} : { instructions: store.instructions }),
+							},
+						])
+					: Effect.map(
+							agentDefaultMemoryStore(agentId, agentName, workspaceId),
+							(id): ReadonlyArray<MemoryStoreMountRequest> =>
+								id === null
+									? []
+									: [
+											{
+												type: "memory_store",
+												memory_store_id: id,
+												access: store.access ?? "read_write",
+												instructions: agentNotesInstructions,
+											},
+										],
+						),
+			),
+			(mounts) => mounts.flat(),
+		)
 
 	const placeOf = (credentialId: string, workspaceId: WorkspaceId) =>
 		Effect.gen(function* () {
@@ -313,6 +373,12 @@ export const makeSessionInputs = Effect.gen(function* () {
 			const implied = (yield* Effect.forEach(new Set(payload.vault_ids), (vaultId) =>
 				variablesIn(vaultId, workspaceId),
 			)).flat()
+			const memory = yield* agentMemoryMounts(
+				agentId,
+				version.name,
+				version.memory_stores ?? [],
+				workspaceId,
+			)
 			if (requested.length === 0 && implied.length === 0) {
 				return {
 					agent_version: pinned,
@@ -320,6 +386,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 					text,
 					machine: undefined,
 					skills: version.skills,
+					memory,
 					overrides,
 				}
 			}
@@ -349,6 +416,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 				text,
 				machine: machineText,
 				skills: version.skills,
+				memory,
 				overrides,
 			}
 		})
@@ -478,7 +546,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 				...(given.machine === undefined ? {} : { machine_credentials: given.machine }),
 				resources: yield* placeResources(
 					ownerId,
-					withAgentSkills(inputs.resources, given.skills),
+					withAgentMounts(inputs.resources, given),
 					purpose,
 					workspaceId,
 				),
@@ -506,18 +574,18 @@ export const makeSessionInputs = Effect.gen(function* () {
 			)
 		})
 
-	// The Agent's pinned Skills, mounted in a Session that an Automation opens with no inputs of its own.
-	const agentSkillResources = (
+	// The Agent's pinned Skills and memory stores, mounted in a Session that an Automation opens with no inputs of its own.
+	const agentMountResources = (
 		ownerId: SessionId | AutomationId,
 		agentId: AgentId,
 		agentVersion: number | null,
 		workspaceId: WorkspaceId,
 	) =>
-		Effect.flatMap(pinnedSkills(agentId, agentVersion, workspaceId), (skills) =>
-			placeResources(ownerId, withAgentSkills([], skills), undefined, workspaceId),
+		Effect.flatMap(pinnedMounts(agentId, agentVersion, workspaceId), (mounts) =>
+			placeResources(ownerId, withAgentMounts([], mounts), undefined, workspaceId),
 		)
 
-	const pinnedSkills = (
+	const pinnedMounts = (
 		agentId: AgentId,
 		agentVersion: number | null,
 		workspaceId: WorkspaceId = DEFAULT_WORKSPACE_ID,
@@ -526,21 +594,29 @@ export const makeSessionInputs = Effect.gen(function* () {
 			const tenant = tenants.forTenant(workspaceId)
 			const head = yield* tenant.getAgentV2(agentId)
 			if (head === null) {
-				return []
+				return NO_AGENT_MOUNTS
 			}
 			const pinned = agentVersion ?? head.version
-			if (pinned === head.version) {
-				return decodeAgentSkills(head.skills)
+			const version =
+				pinned === head.version ? head : yield* tenant.getAgentVersionV2(agentId, pinned)
+			if (version === null) {
+				return NO_AGENT_MOUNTS
 			}
-			const version = yield* tenant.getAgentVersionV2(agentId, pinned)
-			return version === null ? [] : decodeAgentSkills(version.skills)
+			return {
+				skills: decodeAgentSkills(version.skills),
+				memory: yield* agentMemoryMounts(
+					agentId,
+					version.name,
+					decodeAgentMemoryStores(version.memory_stores),
+					workspaceId,
+				),
+			}
 		})
 
 	return {
 		credentialsFor,
 		mcpCredentialsFor,
-		pinnedSkills,
-		agentSkillResources,
+		agentMountResources,
 		requestedResource: (
 			resource: CreateSessionResource,
 			workspaceId: WorkspaceId = DEFAULT_WORKSPACE_ID,
@@ -584,11 +660,11 @@ export const SessionInputsLive = SessionInputs.toLayer(
 					if (existing !== null) {
 						return
 					}
-					// Default inputs carry no credentials to check: the Session gets the Agent's Skills.
+					// Default inputs carry no credentials to check: the Session gets the Agent's Skills and memory stores.
 					const given = isDefaultSessionInputs(asked)
 						? {
 								mcp_server_credentials: "",
-								resources: yield* inputs.agentSkillResources(
+								resources: yield* inputs.agentMountResources(
 									args.session_id,
 									AgentId.make(args.agent_id),
 									args.agent_version,

@@ -1,12 +1,10 @@
-import { ARCHIVED, DELETED, LISTED, listingSearchKey } from "@checkfu/domain/Listing"
+import { ARCHIVED, DELETED, LISTED } from "@checkfu/domain/Listing"
 import {
 	EMPTY_RESOURCE_METADATA,
 	StoredResourceMetadata,
 	encodeResourceMetadata,
 	resourceMetadataFields,
 } from "@checkfu/domain/ResourceMetadata"
-import { WebhookEvents } from "@checkfu/domain/Webhook"
-import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
 import { memoryStoreProjectDefinition } from "@checkfu/sdk/ResourceConfiguration"
 import { MAX_MEMORY_CONTENT_BYTES, MemoryId, MemoryPath, MemoryStoreId } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId, WritePrecondition } from "@checkfu/sdk/Schemas"
@@ -20,11 +18,11 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
+import { makeMemoryStoreEvents, memoryStoreListingRow } from "../Memory/MemoryStoreRecords.ts"
 import { MemoryAccess } from "../MemoryAccess.ts"
 import { measureContent, memoryIdOf } from "../MemoryIdentity.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
-import type { TenantListingUpsertRow, TenantMemoryStoreRecord } from "../Tenant/TenantStore.ts"
-import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
+import type { TenantMemoryStoreRecord } from "../Tenant/TenantStore.ts"
 import { CheckfuApi } from "./Api.ts"
 import {
 	canonicalJsonDigest,
@@ -63,74 +61,13 @@ const storeResource = (record: TenantMemoryStoreRecord) => ({
 	...resourceMetadataFields(StoredResourceMetadata.make(record.metadata_json)),
 })
 
-const memoryStoreListingRow = (
-	record: TenantMemoryStoreRecord,
-	status: typeof LISTED | typeof ARCHIVED | typeof DELETED,
-): TenantListingUpsertRow => ({
-	kind: "memory_store",
-	id: record.id,
-	workspace_id: record.workspace_id,
-	created_at: record.created_at,
-	agent_id: null,
-	status,
-	resource_created_at: record.created_at,
-	resource_name_search: listingSearchKey(record.name),
-	resource_name_version: record.configuration_version + 1,
-	session_agent_version: null,
-	session_title_search: null,
-	file_name_search: null,
-	file_session_id: null,
-	deployment_id: null,
-	run_trigger: null,
-	run_has_error: null,
-	run_status: null,
-	session_status: null,
-	session_status_seq: null,
-	session_requires_action: null,
-})
-
 export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores", (handlers) =>
 	Effect.gen(function* () {
 		const tenants = yield* TenantClient
 		const access = yield* MemoryAccess
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
-		const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
-		const automationExecutor = Option.getOrUndefined(
-			yield* Effect.serviceOption(AutomationRunExecutor),
-		)
-
-		const publishMemoryStoreEvent = (input: {
-			readonly event_id: string
-			readonly event_type: WebhookPublicationEventType
-			readonly resource_id: string
-			readonly workspace_id: WorkspaceId
-			readonly occurred_at: number
-		}) =>
-			Effect.gen(function* () {
-				if (webhookEvents !== undefined) {
-					yield* webhookEvents
-						.publish({
-							event_id: input.event_id,
-							event_type: input.event_type,
-							resource_type: "memory_store",
-							resource_id: input.resource_id,
-							workspace_id: input.workspace_id,
-							occurred_at: input.occurred_at,
-						})
-						.pipe(Effect.ignore)
-				}
-				if (automationExecutor !== undefined) {
-					yield* automationExecutor.dispatchPlatformEvent({
-						workspaceId: input.workspace_id,
-						eventId: input.event_id,
-						eventType: input.event_type,
-						resourceId: input.resource_id,
-						resourceType: "memory_store",
-						occurredAt: input.occurred_at,
-					})
-				}
-			})
+		const publishMemoryStoreEvent = yield* makeMemoryStoreEvents
 
 		const requireStore = (id: MemoryStoreId, workspaceId: WorkspaceId) =>
 			Effect.gen(function* () {

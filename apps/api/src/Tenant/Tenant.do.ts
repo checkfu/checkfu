@@ -740,6 +740,7 @@ export type TenantObjectShape = {
 		readonly requires_action_timeout_seconds?: number
 		readonly git_identity?: string
 		readonly default_model_spend_limit_micro_usd?: number | null
+		readonly memory_stores?: string
 		readonly metadata_json: string
 		readonly idempotency_key_hash?: string
 		readonly idempotency_fingerprint?: string
@@ -766,6 +767,7 @@ export type TenantObjectShape = {
 		readonly requires_action_timeout_seconds?: number
 		readonly git_identity?: string
 		readonly default_model_spend_limit_micro_usd?: number | null
+		readonly memory_stores?: string
 		readonly metadata_json: string
 	}) => Effect.Effect<TenantAgentMutationResult>
 	readonly archiveAgentV2: (input: {
