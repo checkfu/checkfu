@@ -66,6 +66,24 @@ describe("EnvironmentWork queue", () => {
 		}),
 	)
 
+	it.effect("gives work to a restarted runner's new poll, not to the poll it left waiting", () =>
+		Effect.gen(function* () {
+			const queue = yield* makeWorkQueue(undefined, counter())
+			const abandoned = yield* Effect.forkChild(queue.lease("runner-a", 1, "25 seconds"))
+			yield* Effect.yieldNow
+			const restarted = yield* Effect.forkChild(queue.lease("runner-a", 1, "25 seconds"))
+			yield* Effect.yieldNow
+			const waiting = yield* Effect.forkChild(queue.submit(request("s1", "start")))
+			yield* Effect.yieldNow
+			const leased = yield* Fiber.join(restarted)
+			expect(leased.map(({ op }) => op)).toEqual(["start"])
+			yield* queue.result("runner-a", leased[0]!.id, ok)
+			expect((yield* Fiber.join(waiting))._tag).toBe("completed")
+			yield* TestClock.adjust("26 seconds")
+			expect(yield* Fiber.join(abandoned)).toEqual([])
+		}),
+	)
+
 	it.effect("answers an empty lease when the wait runs out", () =>
 		Effect.gen(function* () {
 			const queue = yield* makeWorkQueue(undefined, counter())
