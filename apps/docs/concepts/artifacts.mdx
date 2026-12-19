@@ -48,7 +48,7 @@ Run the TypeScript example with `npx tsx publish.mts`. Supply files inline via `
 
 ## Mount in a Session and save from an Agent
 
-Agents have a built-in `save_artifact` tool; saving again under the same name in the same Session adds a new version.
+Agents have a built-in `save_artifact` tool; saving again under the same name in the same Session adds a new version. It leaves out any `.git` folder, so saving a cloned repository keeps its files and not its git data.
 
 Mount an existing Artifact read-only at `/mnt/artifacts/<slug>` (`Status page` → `/mnt/artifacts/status-page`) on Session create:
 
