@@ -58,6 +58,8 @@ A file of up to 500 MiB is uploaded in parts of 8 MiB, which can be sent in any 
 
 `GET /v1/files/{file_id}/upload` lists the parts received so far, to resume. An upload not completed within 24 hours is removed.
 
+`client.files.upload` in both SDK clients does this by itself for a file over 16 MiB, retrying each part on its own.
+
 ## Automatic expiration
 
 Files persist until deleted (`expires_at: null`). Pass `expires_in_seconds` (`3,600` to `31,536,000` — 1 hour to 365 days) on upload to auto-delete and emit `file.deleted`:
