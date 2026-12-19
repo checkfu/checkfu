@@ -1,4 +1,5 @@
 import type * as Cloudflare from "@alchemy.run/cloudflare"
+import { FILE_UPLOAD_WINDOW_SECONDS } from "@checkfu/sdk/Limits"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -21,7 +22,55 @@ export interface StoredBytes {
 	readonly size: number
 }
 
+/** What an upload in parts was started with; the file record is written only on completion. */
+export interface PartUploadPlan {
+	readonly workspace_id: string
+	readonly filename: string
+	readonly content_type: string
+	readonly size: number
+	readonly part_size: number
+	readonly expires_in_seconds: number
+	readonly started_at: number
+}
+
+export interface PartUpload extends PartUploadPlan {
+	readonly reservation: number
+	readonly uploaded: ReadonlyArray<number>
+}
+
+export const uploadLapsed = (upload: Pick<PartUploadPlan, "started_at">, nowMs: number) =>
+	nowMs >= upload.started_at + FILE_UPLOAD_WINDOW_SECONDS * 1000
+
+export const partCount = (upload: Pick<PartUploadPlan, "size" | "part_size">) =>
+	Math.ceil(upload.size / upload.part_size)
+
+/** Bytes in part `part` (from 1): `part_size`, or the rest of the file for the last part. */
+export const partBytes = (upload: Pick<PartUploadPlan, "size" | "part_size">, part: number) =>
+	part < partCount(upload)
+		? upload.part_size
+		: upload.size - (partCount(upload) - 1) * upload.part_size
+
+export type PartsJoined =
+	| { readonly _tag: "Joined"; readonly bytes: StoredBytes; readonly upload: PartUpload }
+	| { readonly _tag: "Missing"; readonly parts: ReadonlyArray<number> }
+	| { readonly _tag: "Gone" }
+
 export interface FileStoreService {
+	/** Starts an upload in parts under the file's reservation. */
+	readonly beginParts: (
+		fileId: string,
+		reservation: number,
+		plan: PartUploadPlan,
+	) => Effect.Effect<void, FileStoreError | BytesPurged | ReservationStale>
+	readonly partUpload: (fileId: string) => Effect.Effect<PartUpload | null, FileStoreError>
+	/** Stores one part, replacing an earlier copy; null when the upload is gone. */
+	readonly putPart: (
+		fileId: string,
+		part: number,
+		body: Stream.Stream<Uint8Array, FileStoreError>,
+	) => Effect.Effect<PartUpload | null, FileStoreError | FileSizeMismatch>
+	/** Joins every part into the file's content and ends the upload. */
+	readonly joinParts: (fileId: string) => Effect.Effect<PartsJoined, FileStoreError>
 	readonly put: (
 		fileId: string,
 		reservation: number,

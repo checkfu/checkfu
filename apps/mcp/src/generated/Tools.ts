@@ -657,6 +657,28 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: true,
 	},
 	{
+		name: "files_completeUpload",
+		title: "Complete a file upload",
+		description:
+			"Join the uploaded parts into the file once every part is in. The file is refused, and the upload kept, when a part is missing; it is refused and removed when its SHA-256 differs.",
+		method: "POST",
+		path: "/v1/files/{file_id}/complete",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
+	},
+	{
+		name: "files_createUpload",
+		title: "Start a file upload in parts",
+		description:
+			"Start uploading a file of up to 500 MiB in parts of 8 MiB. Send each part with PUT /v1/files/{file_id}/parts/{part_number}, in any order and again after a failure, then complete the upload with the file's SHA-256. An upload not completed within 24 hours is removed.",
+		method: "POST",
+		path: "/v1/files/uploads",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
+	},
+	{
 		name: "files_deleteFile",
 		title: "Delete a file",
 		description: "Delete a file and its bytes. This cannot be undone.",
@@ -672,6 +694,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		description: "Retrieve a file's name, type, size and sha256",
 		method: "GET",
 		path: "/v1/files/{file_id}",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+	},
+	{
+		name: "files_getUpload",
+		title: "Retrieve a file upload",
+		description:
+			"Retrieve an upload in parts that is not complete, with the parts received so far, to resume it.",
+		method: "GET",
+		path: "/v1/files/{file_id}/upload",
 		readOnly: true,
 		idempotent: true,
 		destructive: false,

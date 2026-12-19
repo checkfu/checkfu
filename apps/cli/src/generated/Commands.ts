@@ -5053,6 +5053,116 @@ const environmentsUpdateCommand = CommandMake(
 	),
 )
 
+const filesCompleteUploadCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "files complete-upload",
+	apiGroup: "files",
+	apiEndpoint: "completeUpload",
+	hasBody: true,
+	flags: [
+		{
+			propName: "fileId",
+			flagName: "file-id",
+			wireName: "file_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "sha256",
+			flagName: "sha256",
+			wireName: "sha256",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const filesCompleteUploadCommand = CommandMake(
+	"complete-upload",
+	{
+		fileId: FlagString("file-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("File ID")),
+		sha256: FlagString("sha256").pipe(
+			FlagWithDescription(
+				"The SHA-256 of the whole file; the upload is refused when the parts differ",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(filesCompleteUploadCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Join the uploaded parts into the file once every part is in. The file is refused, and the upload kept, when a part is missing; it is refused and removed when its SHA-256 differs. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
+const filesCreateUploadCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "files create-upload",
+	apiGroup: "files",
+	apiEndpoint: "createUpload",
+	hasBody: true,
+	flags: [
+		{
+			propName: "filename",
+			flagName: "filename",
+			wireName: "filename",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "contentType",
+			flagName: "content-type",
+			wireName: "content_type",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "size",
+			flagName: "size",
+			wireName: "size",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "expiresInSeconds",
+			flagName: "expires-in-seconds",
+			wireName: "expires_in_seconds",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+	],
+}
+
+const filesCreateUploadCommand = CommandMake(
+	"create-upload",
+	{
+		filename: FlagString("filename").pipe(FlagWithDescription("The file's name"), FlagOptional),
+		contentType: FlagString("content-type").pipe(
+			FlagWithDescription("Media type; inferred from the filename extension when omitted"),
+			FlagOptional,
+		),
+		size: FlagInt("size").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("The file's exact size in bytes, at most 524288000"),
+			FlagOptional,
+		),
+		expiresInSeconds: FlagInt("expires-in-seconds").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Seconds after completion until the file is deleted automatically"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(filesCreateUploadCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Start uploading a file of up to 500 MiB in parts of 8 MiB. Send each part with PUT /v1/files/{file_id}/parts/{part_number}, in any order and again after a failure, then complete the upload with the file's SHA-256. An upload not completed within 24 hours is removed. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const filesDeleteCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "files delete",
 	apiGroup: "files",
@@ -5188,6 +5298,35 @@ const filesRetrieveCommand = CommandMake(
 	},
 	(flags) => invokeGeneratedOperation(filesRetrieveCommandSpec, flags),
 ).pipe(CommandWithDescription("Retrieve a file's name, type, size and sha256"))
+
+const filesRetrieveUploadCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "files retrieve-upload",
+	apiGroup: "files",
+	apiEndpoint: "getUpload",
+	hasBody: false,
+	flags: [
+		{
+			propName: "fileId",
+			flagName: "file-id",
+			wireName: "file_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const filesRetrieveUploadCommand = CommandMake(
+	"retrieve-upload",
+	{
+		fileId: FlagString("file-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("File ID")),
+	},
+	(flags) => invokeGeneratedOperation(filesRetrieveUploadCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Retrieve an upload in parts that is not complete, with the parts received so far, to resume it.",
+	),
+)
 
 const inboundBindingsConfirmCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "inbound-bindings confirm",
@@ -12633,9 +12772,12 @@ export const buildGeneratedResourceCommands = <
 		CommandMake("files").pipe(
 			CommandWithDescription("Manage files"),
 			CommandWithSubcommands([
+				filesCompleteUploadCommand,
+				filesCreateUploadCommand,
 				filesDeleteCommand,
 				filesListCommand,
 				filesRetrieveCommand,
+				filesRetrieveUploadCommand,
 				...(extras?.["files"] ?? ([] as const)),
 			]),
 		),

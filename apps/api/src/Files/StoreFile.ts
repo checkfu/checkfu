@@ -62,13 +62,126 @@ const fileCreatedListingRow = (record: TenantFileRecord): TenantListingUpsertRow
 	session_requires_action: null,
 })
 
-export const makeStoreFile = Effect.gen(function* () {
+export interface FileCommit {
+	readonly id: FileId
+	readonly workspace_id: WorkspaceId
+	readonly reservation: number
+	readonly filename: string
+	readonly content_type: string
+	readonly origin: FileOrigin | null
+	readonly bytes: StoredBytes
+	readonly expires_in_seconds: number
+	readonly internal: boolean
+}
+
+/** Writes the file record for bytes stored under a reservation, and announces it. */
+export const makeCommitFile = Effect.gen(function* () {
 	const tenants = yield* TenantClient
 	const store = yield* FileStore
 	const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
 	const automationExecutor = Option.getOrUndefined(
 		yield* Effect.serviceOption(AutomationRunExecutor),
 	)
+
+	const releaseReservation = (workspaceId: WorkspaceId, id: FileId, reserved: number) =>
+		Effect.gen(function* () {
+			const expired = yield* tenants
+				.forTenant(workspaceId)
+				.expireFileReservation(id, reserved)
+				.pipe(Effect.catchDefect(() => Effect.succeed(false)))
+			if (expired) {
+				yield* store.release(id, reserved).pipe(
+					Effect.ignore,
+					Effect.catchDefect(() => Effect.void),
+				)
+			}
+		})
+
+	const commit = Effect.fn("Files.commit")(function* (file: FileCommit) {
+		const { id, origin, reservation, bytes } = file
+		const workspaceId = file.workspace_id
+		const tenant = tenants.forTenant(workspaceId)
+		const created = yield* tenant
+			.createFile({
+				id,
+				workspace_id: workspaceId,
+				reservation,
+				filename: file.filename,
+				content_type: file.content_type,
+				size: bytes.size,
+				sha256: bytes.sha256,
+				origin_session_id: origin?.session_id ?? "",
+				origin_turn: origin?.turn ?? 0,
+				origin_path: origin?.path ?? "",
+				expires_in_seconds: file.expires_in_seconds,
+				internal: file.internal,
+			})
+			.pipe(Effect.onError(() => releaseReservation(workspaceId, id, reservation)))
+		if (created.status === "reservation_lapsed") {
+			return busy
+		}
+		if (created.status === "origin_incomplete") {
+			yield* releaseReservation(workspaceId, id, reservation)
+			return yield* Effect.die(new Error(`File ${id} origin is incomplete.`))
+		}
+		if (created.status === "created") {
+			yield* tenants.directory.registerFileDirectory(id, workspaceId)
+			if (!created.file.internal) {
+				yield* tenant.recordListingRows([fileCreatedListingRow(created.file)], [])
+				const eventId = `evt_file_${id}_${created.file.created_at}`
+				if (webhookEvents !== undefined) {
+					yield* webhookEvents
+						.publish({
+							event_id: eventId,
+							event_type: "file.created",
+							resource_type: "file",
+							resource_id: id,
+							workspace_id: workspaceId,
+							occurred_at: created.file.created_at,
+						})
+						.pipe(Effect.ignore)
+				}
+				if (automationExecutor !== undefined) {
+					yield* automationExecutor.dispatchPlatformEvent({
+						workspaceId,
+						eventId,
+						eventType: "file.created",
+						resourceId: id,
+						resourceType: "file",
+						occurredAt: created.file.created_at,
+						...(origin === null ? {} : { originSessionId: origin.session_id }),
+					})
+				}
+			}
+		}
+		return null
+	})
+
+	const settled = Effect.fn("Files.settled")(function* (file: Omit<FileCommit, "reservation">) {
+		const state = yield* tenants.forTenant(file.workspace_id).getFile(file.id)
+		if (
+			state === null ||
+			state.status !== "ready" ||
+			state.workspace_id !== file.workspace_id ||
+			state.sha256 !== file.bytes.sha256 ||
+			state.filename !== file.filename ||
+			state.content_type !== file.content_type ||
+			state.expires_in_seconds !== file.expires_in_seconds ||
+			state.internal !== file.internal
+		) {
+			return taken
+		}
+		const stored: StoreFileOutcome = { _tag: "Stored", state }
+		return stored
+	})
+
+	return { commit, settled, releaseReservation }
+})
+
+export const makeStoreFile = Effect.gen(function* () {
+	const tenants = yield* TenantClient
+	const store = yield* FileStore
+	const { commit, settled, releaseReservation: release } = yield* makeCommitFile
 
 	return Effect.fn("Files.store")(function* <E = never>(
 		file: NewFile,
@@ -91,18 +204,7 @@ export const makeStoreFile = Effect.gen(function* () {
 		const open = options?.contentAddressed === true ? (existing?.open_reservation ?? 0) : 0
 		const reservation =
 			existing !== null && existing.status === "ready" ? null : open || (yield* reserve)
-		const releaseReservation = (reserved: number) =>
-			Effect.gen(function* () {
-				const expired = yield* tenant
-					.expireFileReservation(id, reserved)
-					.pipe(Effect.catchDefect(() => Effect.succeed(false)))
-				if (expired) {
-					yield* store.release(id, reserved).pipe(
-						Effect.ignore,
-						Effect.catchDefect(() => Effect.void),
-					)
-				}
-			})
+		const releaseReservation = (reserved: number) => release(workspaceId, id, reserved)
 		const written = yield* (
 			reservation === null
 				? store.measure(file.body)
@@ -144,78 +246,25 @@ export const makeStoreFile = Effect.gen(function* () {
 					),
 				)
 		}
+		const committed = {
+			id,
+			workspace_id: workspaceId,
+			filename: file.filename,
+			content_type: file.content_type,
+			origin,
+			bytes,
+			expires_in_seconds: file.expires_in_seconds ?? 0,
+			internal: file.internal ?? false,
+		}
 		if (reservation !== null) {
 			if (options?.beforeCommit !== undefined) {
 				yield* options.beforeCommit.pipe(Effect.onError(() => releaseReservation(reservation)))
 			}
-			const created = yield* tenant
-				.createFile({
-					id,
-					workspace_id: workspaceId,
-					reservation,
-					filename: file.filename,
-					content_type: file.content_type,
-					size: bytes.size,
-					sha256: bytes.sha256,
-					origin_session_id: origin?.session_id ?? "",
-					origin_turn: origin?.turn ?? 0,
-					origin_path: origin?.path ?? "",
-					expires_in_seconds: file.expires_in_seconds ?? 0,
-					internal: file.internal ?? false,
-				})
-				.pipe(Effect.onError(() => releaseReservation(reservation)))
-			if (created.status === "reservation_lapsed") {
-				return busy
-			}
-			if (created.status === "origin_incomplete") {
-				yield* releaseReservation(reservation)
-				return yield* Effect.die(new Error(`File ${id} origin is incomplete.`))
-			}
-			if (created.status === "created") {
-				yield* tenants.directory.registerFileDirectory(id, workspaceId)
-				if (!created.file.internal) {
-					yield* tenant.recordListingRows([fileCreatedListingRow(created.file)], [])
-					const eventId = `evt_file_${id}_${created.file.created_at}`
-					if (webhookEvents !== undefined) {
-						yield* webhookEvents
-							.publish({
-								event_id: eventId,
-								event_type: "file.created",
-								resource_type: "file",
-								resource_id: id,
-								workspace_id: workspaceId,
-								occurred_at: created.file.created_at,
-							})
-							.pipe(Effect.ignore)
-					}
-					if (automationExecutor !== undefined) {
-						yield* automationExecutor.dispatchPlatformEvent({
-							workspaceId,
-							eventId,
-							eventType: "file.created",
-							resourceId: id,
-							resourceType: "file",
-							occurredAt: created.file.created_at,
-							...(origin === null ? {} : { originSessionId: origin.session_id }),
-						})
-					}
-				}
+			const failed = yield* commit({ ...committed, reservation })
+			if (failed !== null) {
+				return failed
 			}
 		}
-		const state = yield* tenant.getFile(id)
-		if (
-			state === null ||
-			state.status !== "ready" ||
-			state.workspace_id !== workspaceId ||
-			state.sha256 !== bytes.sha256 ||
-			state.filename !== file.filename ||
-			state.content_type !== file.content_type ||
-			state.expires_in_seconds !== (file.expires_in_seconds ?? 0) ||
-			state.internal !== (file.internal ?? false)
-		) {
-			return taken
-		}
-		const stored: StoreFileOutcome = { _tag: "Stored", state }
-		return stored
+		return yield* settled(committed)
 	})
 })

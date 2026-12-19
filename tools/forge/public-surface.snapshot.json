@@ -4171,6 +4171,77 @@
 					}
 				}
 			},
+			"GET /v1/files/{file_id}/upload": {
+				"operationId": "files.getUpload",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "file_id",
+						"required": true,
+						"schemaHash": "9ac136edb99a2063b3091602181c8d2022fdccb5b514991319d58544c2e57e95"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": [
+							"content_type",
+							"expires_at",
+							"filename",
+							"id",
+							"part_size",
+							"parts",
+							"size",
+							"type",
+							"uploaded_parts"
+						],
+						"requiredFields": [
+							"content_type",
+							"expires_at",
+							"filename",
+							"id",
+							"part_size",
+							"parts",
+							"size",
+							"type",
+							"uploaded_parts"
+						],
+						"schemaHash": "91992147db427404791d31c9c079c19d3f312fed9f7a67502acfc975c3059b78"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"GET /v1/inbound_bindings": {
 				"operationId": "inbound_bindings.list",
 				"parameters": [
@@ -11125,6 +11196,172 @@
 					}
 				}
 			},
+			"POST /v1/files/{file_id}/complete": {
+				"operationId": "files.completeUpload",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "file_id",
+						"required": true,
+						"schemaHash": "9ac136edb99a2063b3091602181c8d2022fdccb5b514991319d58544c2e57e95"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": ["sha256"],
+					"requiredFields": ["sha256"],
+					"schemaHash": "575f3a7a4c5fad5c6c6ff6a88983ff99777b67802eb02efe16a4190c7bc0dbd7"
+				},
+				"responses": {
+					"201": {
+						"contentTypes": ["application/json"],
+						"fields": [
+							"content_type",
+							"created_at",
+							"expires_at",
+							"filename",
+							"id",
+							"mime_type",
+							"origin",
+							"sha256",
+							"size",
+							"size_bytes",
+							"type"
+						],
+						"requiredFields": [
+							"content_type",
+							"created_at",
+							"filename",
+							"id",
+							"origin",
+							"sha256",
+							"size",
+							"type"
+						],
+						"schemaHash": "2ef0e37e6829cce98a41afe2432abd7d3d321341281a72928b6ba01a476a05b5"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"POST /v1/files/uploads": {
+				"operationId": "files.createUpload",
+				"parameters": [],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": ["content_type", "expires_in_seconds", "filename", "size"],
+					"requiredFields": ["filename", "size"],
+					"schemaHash": "fd5ef593a9153b56e97661484a324635439e4a018816113c8168c30d8c4cf996"
+				},
+				"responses": {
+					"201": {
+						"contentTypes": ["application/json"],
+						"fields": [
+							"content_type",
+							"expires_at",
+							"filename",
+							"id",
+							"part_size",
+							"parts",
+							"size",
+							"type",
+							"uploaded_parts"
+						],
+						"requiredFields": [
+							"content_type",
+							"expires_at",
+							"filename",
+							"id",
+							"part_size",
+							"parts",
+							"size",
+							"type",
+							"uploaded_parts"
+						],
+						"schemaHash": "91992147db427404791d31c9c079c19d3f312fed9f7a67502acfc975c3059b78"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"POST /v1/inbound_bindings": {
 				"operationId": "inbound_bindings.create",
 				"parameters": [],
@@ -15664,6 +15901,98 @@
 					}
 				}
 			},
+			"PUT /v1/files/{file_id}/parts/{part_number}": {
+				"operationId": "files.uploadPart",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "file_id",
+						"required": true,
+						"schemaHash": "9ac136edb99a2063b3091602181c8d2022fdccb5b514991319d58544c2e57e95"
+					},
+					{
+						"in": "path",
+						"name": "part_number",
+						"required": true,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/octet-stream"],
+					"fields": [],
+					"requiredFields": [],
+					"schemaHash": "a9fa713380b875ac82c3c87748da28faab35c138d8182c54e949f2f6f3833abb"
+				},
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": [
+							"content_type",
+							"expires_at",
+							"filename",
+							"id",
+							"part_size",
+							"parts",
+							"size",
+							"type",
+							"uploaded_parts"
+						],
+						"requiredFields": [
+							"content_type",
+							"expires_at",
+							"filename",
+							"id",
+							"part_size",
+							"parts",
+							"size",
+							"type",
+							"uploaded_parts"
+						],
+						"schemaHash": "91992147db427404791d31c9c079c19d3f312fed9f7a67502acfc975c3059b78"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"PUT /v1/inbound_bindings/{binding_id}/signing_secret": {
 				"operationId": "inbound_bindings.set_signing_secret",
 				"parameters": [
@@ -17190,6 +17519,8 @@
 					"EventPagePromise",
 					"EventsPage",
 					"FetchRequestOptions",
+					"FileCompleteUploadParams",
+					"FileCreateUploadParams",
 					"FileListParams",
 					"HeaderMap",
 					"HeadersLike",
@@ -17408,6 +17739,7 @@
 					"ChannelMessage",
 					"CheckfuApi",
 					"ClientEventId",
+					"CompleteFileUploadBody",
 					"CreateAgentBody",
 					"CreateApiKeyBody",
 					"CreateArtifactBody",
@@ -17418,6 +17750,7 @@
 					"CreateChannelIdentity",
 					"CreateCredentialBody",
 					"CreateEnvironmentBody",
+					"CreateFileUploadBody",
 					"CreateInboundChannel",
 					"CreateMcpEventSubscriptionBody",
 					"CreateMemoryBody",
@@ -17449,6 +17782,7 @@
 					"FileMountParams",
 					"FileOrigin",
 					"FileResource",
+					"FileUploadResource",
 					"ForkSessionBody",
 					"GitHubRepositoryParams",
 					"HANDLER_ERROR_TYPES",
@@ -17618,6 +17952,7 @@
 					"ChannelMessage",
 					"CheckfuHttpApiClient",
 					"ClientEventId",
+					"CompleteFileUploadBody",
 					"CreateAgentBody",
 					"CreateApiKeyBody",
 					"CreateArtifactBody",
@@ -17628,6 +17963,7 @@
 					"CreateChannelIdentity",
 					"CreateCredentialBody",
 					"CreateEnvironmentBody",
+					"CreateFileUploadBody",
 					"CreateInboundChannel",
 					"CreateMcpEventSubscriptionBody",
 					"CreateOAuthClientBody",
@@ -17648,6 +17984,7 @@
 					"ErrorStatus",
 					"File",
 					"FileDeleted",
+					"FileUpload",
 					"ForkSessionBody",
 					"HandlerError",
 					"HandlerErrorStatus",
@@ -17800,6 +18137,7 @@
 					"ChannelMessage",
 					"CheckfuApi",
 					"ClientEventId",
+					"CompleteFileUploadBody",
 					"CreateAgentBody",
 					"CreateApiKeyBody",
 					"CreateArtifactBody",
@@ -17810,6 +18148,7 @@
 					"CreateChannelIdentity",
 					"CreateCredentialBody",
 					"CreateEnvironmentBody",
+					"CreateFileUploadBody",
 					"CreateInboundChannel",
 					"CreateMcpEventSubscriptionBody",
 					"CreateMemoryBody",
@@ -17841,6 +18180,7 @@
 					"FileMountParams",
 					"FileOrigin",
 					"FileResource",
+					"FileUploadResource",
 					"ForkSessionBody",
 					"GitHubRepositoryParams",
 					"HANDLER_ERROR_TYPES",
@@ -18010,6 +18350,7 @@
 					"ChannelMessage",
 					"CheckfuHttpApiClient",
 					"ClientEventId",
+					"CompleteFileUploadBody",
 					"CreateAgentBody",
 					"CreateApiKeyBody",
 					"CreateArtifactBody",
@@ -18020,6 +18361,7 @@
 					"CreateChannelIdentity",
 					"CreateCredentialBody",
 					"CreateEnvironmentBody",
+					"CreateFileUploadBody",
 					"CreateInboundChannel",
 					"CreateMcpEventSubscriptionBody",
 					"CreateOAuthClientBody",
@@ -18040,6 +18382,7 @@
 					"ErrorStatus",
 					"File",
 					"FileDeleted",
+					"FileUpload",
 					"ForkSessionBody",
 					"HandlerError",
 					"HandlerErrorStatus",
@@ -18955,6 +19298,8 @@
 					"EnvironmentUpdateParams",
 					"EvaluatedPermission",
 					"FetchRequestOptions",
+					"FileCompleteUploadParams",
+					"FileCreateUploadParams",
 					"FileId",
 					"FileListParams",
 					"FileMount",
@@ -19316,9 +19661,12 @@
 					"environmentsList",
 					"environmentsRetrieve",
 					"environmentsUpdate",
+					"filesCompleteUpload",
+					"filesCreateUpload",
 					"filesDelete",
 					"filesList",
 					"filesRetrieve",
+					"filesRetrieveUpload",
 					"inboundBindingsConfirm",
 					"inboundBindingsCreate",
 					"inboundBindingsCreateMcpEventSubscription",
@@ -19459,6 +19807,8 @@
 					"DEFAULT_MODEL_USAGE_PAGE_SIZE",
 					"DEFAULT_WORKSPACE_MAX_RUNNING_SESSIONS",
 					"DEFAULT_WORKSPACE_REQUESTS_PER_MINUTE",
+					"FILE_PART_BYTES",
+					"FILE_UPLOAD_WINDOW_SECONDS",
 					"IMAGE_MEDIA_TYPES",
 					"MAX_AGENT_SYSTEM_LENGTH",
 					"MAX_ARTIFACT_CONTENT_TYPE_LENGTH",
@@ -19484,6 +19834,7 @@
 					"MAX_OUTPUT_HISTORY_PAGE_SIZE",
 					"MAX_OUTPUT_SCHEMA_LENGTH",
 					"MAX_OUTPUT_SCHEMA_RETRIES",
+					"MAX_PART_UPLOAD_FILE_BYTES",
 					"MAX_PENDING_USER_MESSAGES",
 					"MAX_QUERY_INTEGER",
 					"MAX_SESSION_BODY_BYTES",
@@ -20785,6 +21136,16 @@
 				"path": "/v1/environments/{environment_id}",
 				"kind": "unary"
 			},
+			"files.completeUpload": {
+				"httpMethod": "POST",
+				"path": "/v1/files/{file_id}/complete",
+				"kind": "unary"
+			},
+			"files.createUpload": {
+				"httpMethod": "POST",
+				"path": "/v1/files/uploads",
+				"kind": "unary"
+			},
 			"files.delete": {
 				"httpMethod": "DELETE",
 				"path": "/v1/files/{file_id}",
@@ -20798,6 +21159,11 @@
 			"files.retrieve": {
 				"httpMethod": "GET",
 				"path": "/v1/files/{file_id}",
+				"kind": "unary"
+			},
+			"files.retrieveUpload": {
+				"httpMethod": "GET",
+				"path": "/v1/files/{file_id}/upload",
 				"kind": "unary"
 			},
 			"inboundBindings.confirm": {
@@ -23905,6 +24271,54 @@
 			"args": [],
 			"flags": []
 		},
+		"checkfu files complete-upload": {
+			"command": "checkfu files complete-upload",
+			"args": [],
+			"flags": [
+				{
+					"name": "file-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "sha256",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				}
+			]
+		},
+		"checkfu files create-upload": {
+			"command": "checkfu files create-upload",
+			"args": [],
+			"flags": [
+				{
+					"name": "content-type",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "expires-in-seconds",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
+					"name": "filename",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "size",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				}
+			]
+		},
 		"checkfu files delete": {
 			"command": "checkfu files delete",
 			"args": [],
@@ -23973,6 +24387,18 @@
 		},
 		"checkfu files retrieve": {
 			"command": "checkfu files retrieve",
+			"args": [],
+			"flags": [
+				{
+					"name": "file-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
+		"checkfu files retrieve-upload": {
+			"command": "checkfu files retrieve-upload",
 			"args": [],
 			"flags": [
 				{
@@ -27886,6 +28312,20 @@
 				"idempotent": false,
 				"destructive": true
 			},
+			"files_completeUpload": {
+				"method": "POST",
+				"path": "/v1/files/{file_id}/complete",
+				"readOnly": false,
+				"idempotent": false,
+				"destructive": true
+			},
+			"files_createUpload": {
+				"method": "POST",
+				"path": "/v1/files/uploads",
+				"readOnly": false,
+				"idempotent": false,
+				"destructive": true
+			},
 			"files_deleteFile": {
 				"method": "DELETE",
 				"path": "/v1/files/{file_id}",
@@ -27896,6 +28336,13 @@
 			"files_getFile": {
 				"method": "GET",
 				"path": "/v1/files/{file_id}",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
+			"files_getUpload": {
+				"method": "GET",
+				"path": "/v1/files/{file_id}/upload",
 				"readOnly": true,
 				"idempotent": true,
 				"destructive": false

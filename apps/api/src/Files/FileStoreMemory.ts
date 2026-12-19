@@ -1,5 +1,6 @@
 import { initialOwnerMarks } from "@checkfu/domain/Bytes"
 import type { OwnerMarks } from "@checkfu/domain/Bytes"
+import * as Clock from "effect/Clock"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -12,7 +13,11 @@ import {
 	FileStoreError,
 	fileContentKey,
 	filePrefix,
+	partBytes,
+	partCount,
+	uploadLapsed,
 } from "./FileStore.ts"
+import type { PartUpload, PartUploadPlan } from "./FileStore.ts"
 
 const offline = () => new FileStoreError({ cause: new Error("store offline") })
 
@@ -39,6 +44,33 @@ export const makeFileStoreMemory = (options?: { readonly scope?: string }) => {
 	const objects = new Map<string, Uint8Array>()
 	const marks = new Map<string, OwnerMarks>()
 	const owners = new Map<string, ReturnType<typeof ownerOf>>()
+	const uploads = new Map<
+		string,
+		{
+			readonly plan: PartUploadPlan
+			readonly reservation: number
+			readonly parts: Map<number, Uint8Array>
+		}
+	>()
+	const live = (fileId: string) =>
+		Effect.map(Clock.currentTimeMillis, (now) => {
+			const held = uploads.get(fileId)
+			if (held !== undefined && uploadLapsed(held.plan, now)) {
+				uploads.delete(fileId)
+				return undefined
+			}
+			return held
+		})
+	const viewOf = (fileId: string): PartUpload | null => {
+		const held = uploads.get(fileId)
+		return held === undefined
+			? null
+			: {
+					...held.plan,
+					reservation: held.reservation,
+					uploaded: [...held.parts.keys()].toSorted((a, b) => a - b),
+				}
+	}
 	let failing = false
 	let beforeStore: Effect.Effect<void, FileStoreError> = Effect.void
 	let afterPut: Effect.Effect<void> = Effect.void
@@ -79,6 +111,65 @@ export const makeFileStoreMemory = (options?: { readonly scope?: string }) => {
 	}
 
 	const layer = Layer.succeed(FileStore, {
+		beginParts: (fileId, reservation, plan) =>
+			owning(fileId).writeAlone(
+				reservation,
+				Effect.andThen(
+					online,
+					Effect.sync(() => {
+						if (uploads.get(fileId)?.reservation !== reservation) {
+							uploads.set(fileId, { plan, reservation, parts: new Map() })
+						}
+					}),
+				),
+			),
+		partUpload: (fileId) =>
+			Effect.andThen(
+				online,
+				Effect.map(live(fileId), () => viewOf(fileId)),
+			),
+		putPart: (fileId, part, body) =>
+			Effect.gen(function* () {
+				yield* online
+				const held = yield* live(fileId)
+				if (held === undefined) {
+					return null
+				}
+				const bytes = yield* collect(body)
+				const expected = partBytes(held.plan, part)
+				if (bytes.byteLength !== expected) {
+					return yield* new FileSizeMismatch({ declared: expected, received: bytes.byteLength })
+				}
+				held.parts.set(part, bytes)
+				return viewOf(fileId)
+			}),
+		joinParts: (fileId) =>
+			Effect.gen(function* () {
+				yield* online
+				const held = yield* live(fileId)
+				const upload = viewOf(fileId)
+				if (held === undefined || upload === null) {
+					return { _tag: "Gone" as const }
+				}
+				const count = partCount(held.plan)
+				const missing = Array.from({ length: count }, (_, index) => index + 1).filter(
+					(part) => !held.parts.has(part),
+				)
+				if (missing.length > 0) {
+					return { _tag: "Missing" as const, parts: missing }
+				}
+				const { bytes, sha256 } = yield* hashed(
+					Stream.fromIterable(
+						Array.from(
+							{ length: count },
+							(_, index) => held.parts.get(index + 1) ?? new Uint8Array(),
+						),
+					),
+				)
+				objects.set(fileContentKey(scope, fileId), bytes)
+				uploads.delete(fileId)
+				return { _tag: "Joined" as const, bytes: { sha256, size: bytes.byteLength }, upload }
+			}),
 		put: (fileId, reservation, body, size) => {
 			const key = fileContentKey(scope, fileId)
 			return owning(fileId)
@@ -122,7 +213,11 @@ export const makeFileStoreMemory = (options?: { readonly scope?: string }) => {
 					return bytes === undefined ? null : bytes.slice(range.offset, range.offset + range.length)
 				}),
 			),
-		purge: (fileId) => owning(fileId).purge,
+		purge: (fileId) =>
+			Effect.andThen(
+				Effect.sync(() => uploads.delete(fileId)),
+				owning(fileId).purge,
+			),
 		release: (fileId, reservation) => owning(fileId).release(reservation),
 	})
 

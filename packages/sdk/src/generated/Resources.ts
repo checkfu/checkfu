@@ -686,6 +686,22 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"environments", "update">,
 		EndpointJsonBody<"environments", "update">
 	>
+	readonly "files.completeUpload": OperationShape<
+		EndpointParams<"files", "completeUpload">,
+		EndpointQuery<"files", "completeUpload">,
+		RequestBody<"files", "completeUpload">,
+		EndpointSuccess<"files", "completeUpload">,
+		EndpointJsonSuccess<"files", "completeUpload">,
+		EndpointJsonBody<"files", "completeUpload">
+	>
+	readonly "files.createUpload": OperationShape<
+		EndpointParams<"files", "createUpload">,
+		EndpointQuery<"files", "createUpload">,
+		RequestBody<"files", "createUpload">,
+		EndpointSuccess<"files", "createUpload">,
+		EndpointJsonSuccess<"files", "createUpload">,
+		EndpointJsonBody<"files", "createUpload">
+	>
 	readonly "files.delete": OperationShape<
 		EndpointParams<"files", "delete">,
 		EndpointQuery<"files", "delete">,
@@ -709,6 +725,14 @@ export interface CheckfuOperations {
 		EndpointSuccess<"files", "get">,
 		EndpointJsonSuccess<"files", "get">,
 		EndpointJsonBody<"files", "get">
+	>
+	readonly "files.retrieveUpload": OperationShape<
+		EndpointParams<"files", "getUpload">,
+		EndpointQuery<"files", "getUpload">,
+		RequestBody<"files", "getUpload">,
+		EndpointSuccess<"files", "getUpload">,
+		EndpointJsonSuccess<"files", "getUpload">,
+		EndpointJsonBody<"files", "getUpload">
 	>
 	readonly "inboundBindings.confirm": OperationShape<
 		EndpointParams<"inbound_bindings", "confirm">,
@@ -5415,6 +5439,88 @@ export class EffectFilesResource {
 		this.#runtime = runtime
 	}
 
+	/** Join the uploaded parts into the file once every part is in. The file is refused, and the upload kept, when a part is missing; it is refused and removed when its SHA-256 differs. */
+	completeUpload(
+		fileId: PathParam<"files", "completeUpload", "file_id">,
+		params: RequestBody<"files", "completeUpload">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"files", "completeUpload">>, CheckfuSdkError>
+	completeUpload(
+		fileId: PathParam<"files", "completeUpload", "file_id">,
+		params: RequestBody<"files", "completeUpload">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"files", "completeUpload">, CheckfuSdkError>
+	completeUpload(
+		fileId: PathParam<"files", "completeUpload", "file_id">,
+		params: RequestBody<"files", "completeUpload">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"files", "completeUpload">
+		| WithResponse<EndpointSuccess<"files", "completeUpload">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("files", "completeUpload", { file_id: fileId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("files.completeUpload", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.files.completeUpload",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.files.completeUpload({
+									params: pathParams,
+									payload: requestPayload("files", "completeUpload", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "files", endpoint: "completeUpload" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Start uploading a file of up to 500 MiB in parts of 8 MiB. Send each part with PUT /v1/files/{file_id}/parts/{part_number}, in any order and again after a failure, then complete the upload with the file's SHA-256. An upload not completed within 24 hours is removed. */
+	createUpload(
+		params: RequestBody<"files", "createUpload">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"files", "createUpload">>, CheckfuSdkError>
+	createUpload(
+		params: RequestBody<"files", "createUpload">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"files", "createUpload">, CheckfuSdkError>
+	createUpload(
+		params: RequestBody<"files", "createUpload">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"files", "createUpload">
+		| WithResponse<EndpointSuccess<"files", "createUpload">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("files.createUpload", options), () =>
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.files.createUpload",
+					"pre-commit-only",
+					options,
+					() =>
+						this.#runtime.raw.files.createUpload({
+							payload: requestPayload("files", "createUpload", params),
+							responseMode: "decoded-and-response",
+						}),
+					decodeResponse(CheckfuApi, { group: "files", endpoint: "createUpload" }),
+				),
+			),
+			options,
+		)
+	}
+
 	/** Delete a file and its bytes. This cannot be undone. */
 	delete(
 		fileId: PathParam<"files", "delete", "file_id">,
@@ -5538,6 +5644,43 @@ export class EffectFilesResource {
 							params: pathParams,
 							responseMode: "decoded-and-response",
 						}),
+					),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Retrieve an upload in parts that is not complete, with the parts received so far, to resume it. */
+	retrieveUpload(
+		fileId: PathParam<"files", "getUpload", "file_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"files", "getUpload">>, CheckfuSdkError>
+	retrieveUpload(
+		fileId: PathParam<"files", "getUpload", "file_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"files", "getUpload">, CheckfuSdkError>
+	retrieveUpload(
+		fileId: PathParam<"files", "getUpload", "file_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"files", "getUpload"> | WithResponse<EndpointSuccess<"files", "getUpload">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(decodeEndpointParams("files", "getUpload", { file_id: fileId }), (pathParams) =>
+				EffectFlatMap(forbidIdempotencyKey("files.retrieveUpload", options), () =>
+					executeWithRetries(
+						this.#runtime,
+						"checkfu.files.retrieveUpload",
+						"idempotent",
+						options,
+						() =>
+							this.#runtime.raw.files.getUpload({
+								params: pathParams,
+								responseMode: "decoded-and-response",
+							}),
 					),
 				),
 			),

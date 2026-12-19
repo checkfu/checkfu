@@ -1668,6 +1668,43 @@ export class FilesResource {
 		this.#runtime = runtime
 	}
 
+	/** Join the uploaded parts into the file once every part is in. The file is refused, and the upload kept, when a part is missing; it is refused and removed when its SHA-256 differs. */
+	completeUpload(
+		fileId: PromiseOperationTypes["files.completeUpload"]["path"]["file_id"],
+		params: PromiseOperationTypes["files.completeUpload"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["files.completeUpload"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "files.completeUpload",
+				method: "POST",
+				path: "/v1/files/{file_id}/complete",
+				safety: "pre-commit-only",
+			},
+			{ path: { file_id: fileId }, body: params },
+			options,
+		)
+	}
+
+	/** Start uploading a file of up to 500 MiB in parts of 8 MiB. Send each part with PUT /v1/files/{file_id}/parts/{part_number}, in any order and again after a failure, then complete the upload with the file's SHA-256. An upload not completed within 24 hours is removed. */
+	createUpload(
+		params: PromiseOperationTypes["files.createUpload"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["files.createUpload"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "files.createUpload",
+				method: "POST",
+				path: "/v1/files/uploads",
+				safety: "pre-commit-only",
+			},
+			{ body: params },
+			options,
+		)
+	}
+
 	/** Delete a file and its bytes. This cannot be undone. */
 	delete(
 		fileId: PromiseOperationTypes["files.delete"]["path"]["file_id"],
@@ -1711,6 +1748,24 @@ export class FilesResource {
 		return callOperation(
 			this.#runtime,
 			{ id: "files.retrieve", method: "GET", path: "/v1/files/{file_id}", safety: "idempotent" },
+			{ path: { file_id: fileId } },
+			options,
+		)
+	}
+
+	/** Retrieve an upload in parts that is not complete, with the parts received so far, to resume it. */
+	retrieveUpload(
+		fileId: PromiseOperationTypes["files.retrieveUpload"]["path"]["file_id"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["files.retrieveUpload"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "files.retrieveUpload",
+				method: "GET",
+				path: "/v1/files/{file_id}/upload",
+				safety: "idempotent",
+			},
 			{ path: { file_id: fileId } },
 			options,
 		)
@@ -6652,7 +6707,7 @@ export type JsonUpdateEnvironmentBodyInput = {
 		  }
 		| undefined
 }
-export type JsonFileDeleted = { readonly id: string; readonly type: "file_deleted" }
+export type JsonCompleteFileUploadBodyInput = { readonly sha256: string }
 export type JsonFileOrigin =
 	| { readonly type: "upload" }
 	| {
@@ -6661,6 +6716,13 @@ export type JsonFileOrigin =
 			readonly turn: number
 			readonly path: string
 	  }
+export type JsonCreateFileUploadBodyInput = {
+	readonly filename: string
+	readonly content_type?: string | undefined
+	readonly size: number
+	readonly expires_in_seconds?: number | undefined
+}
+export type JsonFileDeleted = { readonly id: string; readonly type: "file_deleted" }
 export type JsonResourceMetadataInput = { readonly [key: string]: string }
 export type JsonInboundBindingInputInput =
 	| {
@@ -9811,6 +9873,40 @@ export interface PromiseOperationTypes {
 			readonly archived_at: string | null
 		}
 	}
+	"files.completeUpload": {
+		readonly path: { readonly file_id: string }
+		readonly query: never
+		readonly body: JsonCompleteFileUploadBodyInput
+		readonly result: {
+			readonly id: string
+			readonly type: "file"
+			readonly filename: string
+			readonly content_type: string
+			readonly mime_type?: string
+			readonly size: number
+			readonly size_bytes?: number
+			readonly sha256: string
+			readonly origin: JsonFileOrigin
+			readonly created_at: string
+			readonly expires_at: string | null
+		}
+	}
+	"files.createUpload": {
+		readonly path: never
+		readonly query: never
+		readonly body: JsonCreateFileUploadBodyInput
+		readonly result: {
+			readonly id: string
+			readonly type: "file_upload"
+			readonly filename: string
+			readonly content_type: string
+			readonly size: number
+			readonly part_size: number
+			readonly parts: number
+			readonly uploaded_parts: ReadonlyArray<number>
+			readonly expires_at: string
+		}
+	}
 	"files.delete": {
 		readonly path: { readonly file_id: string }
 		readonly query: never
@@ -9860,6 +9956,22 @@ export interface PromiseOperationTypes {
 			readonly origin: JsonFileOrigin
 			readonly created_at: string
 			readonly expires_at: string | null
+		}
+	}
+	"files.retrieveUpload": {
+		readonly path: { readonly file_id: string }
+		readonly query: never
+		readonly body: never
+		readonly result: {
+			readonly id: string
+			readonly type: "file_upload"
+			readonly filename: string
+			readonly content_type: string
+			readonly size: number
+			readonly part_size: number
+			readonly parts: number
+			readonly uploaded_parts: ReadonlyArray<number>
+			readonly expires_at: string
 		}
 	}
 	"inboundBindings.confirm": {

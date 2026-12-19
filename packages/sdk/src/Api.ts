@@ -64,6 +64,9 @@ import {
 	MIN_FILE_LIFETIME_SECONDS,
 	MAX_FILE_LIFETIME_SECONDS,
 	MAX_WORK_BODY_BYTES,
+	FILE_PART_BYTES,
+	FILE_UPLOAD_WINDOW_SECONDS,
+	MAX_PART_UPLOAD_FILE_BYTES,
 } from "./Limits.ts"
 import {
 	AgentDescription,
@@ -2959,6 +2962,61 @@ export const FileResource = Schema.Struct({
 })
 /** Decoded API resource type for a stored file. */
 export type File = typeof FileResource.Type
+
+/** Request body that starts a file upload in parts. */
+export const CreateFileUploadBody = Schema.Struct({
+	filename: FileName.annotate({ description: "The file's name" }),
+	content_type: Schema.optionalKey(
+		ArtifactContentType.annotate({
+			description: "Media type; inferred from the filename extension when omitted",
+		}),
+	),
+	size: Schema.Int.check(
+		Schema.isBetween({ minimum: 1, maximum: MAX_PART_UPLOAD_FILE_BYTES }),
+	).annotate({
+		description: `The file's exact size in bytes, at most ${MAX_PART_UPLOAD_FILE_BYTES}`,
+	}),
+	expires_in_seconds: Schema.optionalKey(
+		Schema.Int.check(
+			Schema.isBetween({ minimum: MIN_FILE_LIFETIME_SECONDS, maximum: MAX_FILE_LIFETIME_SECONDS }),
+		).annotate({
+			description: "Seconds after completion until the file is deleted automatically",
+		}),
+	),
+})
+/** Decoded request body that starts a file upload in parts. */
+export type CreateFileUploadBody = typeof CreateFileUploadBody.Type
+
+/** A file being uploaded in parts. */
+export const FileUploadResource = Schema.Struct({
+	id: FileId,
+	type: Schema.Literal("file_upload"),
+	filename: FileName,
+	content_type: Schema.String,
+	size: PositiveInt.annotate({ description: "The file's size in bytes" }),
+	part_size: PositiveInt.annotate({
+		description:
+			"Bytes in every part but the last, which holds the rest. Part n covers bytes (n-1)*part_size up to n*part_size.",
+	}),
+	parts: PositiveInt.annotate({ description: "How many parts the file is sent in" }),
+	uploaded_parts: Schema.Array(PositiveInt).annotate({
+		description: "The parts received so far, in order; send the others to resume",
+	}),
+	expires_at: Schema.DateTimeUtc.annotate({
+		description: "When an upload that was not completed is removed",
+	}),
+})
+/** Decoded file upload in parts. */
+export type FileUpload = typeof FileUploadResource.Type
+
+/** Request body that completes a file upload in parts. */
+export const CompleteFileUploadBody = Schema.Struct({
+	sha256: Sha256Hex.annotate({
+		description: "The SHA-256 of the whole file; the upload is refused when the parts differ",
+	}),
+})
+/** Decoded request body that completes a file upload in parts. */
+export type CompleteFileUploadBody = typeof CompleteFileUploadBody.Type
 
 /** Response schema for the latest output capture recorded for a session. */
 export const SessionOutputsResource = Schema.Struct({
@@ -8283,6 +8341,87 @@ const Files = HttpApiGroup.make("files")
 						},
 					},
 				}
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("createUpload", "/v1/files/uploads", {
+			payload: CreateFileUploadBody,
+			success: FileUploadResource.pipe(HttpApiSchema.status(201)),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Start a file upload in parts")
+			.annotate(
+				OpenApi.Description,
+				`Start uploading a file of up to ${MAX_PART_UPLOAD_FILE_BYTES / 1024 / 1024} MiB in parts of ${FILE_PART_BYTES / 1024 / 1024} MiB. Send each part with PUT /v1/files/{file_id}/parts/{part_number}, in any order and again after a failure, then complete the upload with the file's SHA-256. An upload not completed within ${FILE_UPLOAD_WINDOW_SECONDS / 3600} hours is removed.`,
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "files",
+				"x-forge-method-name": "createUpload",
+				"x-checkfu-endpoint": { group: "files", endpoint: "createUpload" },
+				"x-checkfu-mcp": { name: "files_createUpload" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("getUpload", "/v1/files/:file_id/upload", {
+			params: fileParams,
+			success: FileUploadResource,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Retrieve a file upload")
+			.annotate(
+				OpenApi.Description,
+				"Retrieve an upload in parts that is not complete, with the parts received so far, to resume it.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "files",
+				"x-forge-method-name": "retrieveUpload",
+				"x-checkfu-endpoint": { group: "files", endpoint: "getUpload" },
+				"x-checkfu-mcp": { name: "files_getUpload" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.put("uploadPart", "/v1/files/:file_id/parts/:part_number", {
+			params: {
+				...fileParams,
+				part_number: Schema.NumberFromString.check(
+					Schema.isInt(),
+					Schema.isGreaterThan(0),
+				).annotate({ description: "The part's number, from 1" }),
+			},
+			payload: Schema.Uint8Array.pipe(
+				HttpApiSchema.asUint8Array({ contentType: "application/octet-stream" }),
+			),
+			success: FileUploadResource,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Upload one part of a file")
+			.annotate(
+				OpenApi.Description,
+				"Send one part as a raw body with its exact Content-Length: part_size bytes, or the rest of the file for the last part. Sending a part again replaces it.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-skip": true,
+				"x-checkfu-endpoint": { group: "files", endpoint: "uploadPart" },
+			})
+			.middleware(FileBodyLimit),
+	)
+	.add(
+		HttpApiEndpoint.post("completeUpload", "/v1/files/:file_id/complete", {
+			params: fileParams,
+			payload: CompleteFileUploadBody,
+			success: FileResource.pipe(HttpApiSchema.status(201)),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Complete a file upload")
+			.annotate(
+				OpenApi.Description,
+				"Join the uploaded parts into the file once every part is in. The file is refused, and the upload kept, when a part is missing; it is refused and removed when its SHA-256 differs.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "files",
+				"x-forge-method-name": "completeUpload",
+				"x-checkfu-endpoint": { group: "files", endpoint: "completeUpload" },
+				"x-checkfu-mcp": { name: "files_completeUpload" },
 			}),
 	)
 	.add(

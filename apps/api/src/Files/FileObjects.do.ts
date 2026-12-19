@@ -3,6 +3,7 @@ import type { OwnerMarks } from "@checkfu/domain/Bytes"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Cause from "effect/Cause"
+import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Hex from "effect/encoding/Hex"
 import * as Layer from "effect/Layer"
@@ -18,12 +19,53 @@ import {
 	fileContentKey,
 	fileRange,
 	filePrefix,
+	partBytes,
+	partCount,
+	uploadLapsed,
 } from "./FileStore.ts"
-import type { StoredBytes } from "./FileStore.ts"
+import type { PartsJoined, PartUpload, PartUploadPlan, StoredBytes } from "./FileStore.ts"
 
 const LIST_PAGE_SIZE = 1000
 
 const MARKS_KEY = "marks"
+const UPLOAD_KEY = "upload"
+const PART_PREFIX = "upload-part:"
+const partKey = (part: number) => `${PART_PREFIX}${String(part).padStart(6, "0")}`
+
+interface StoredPartUpload {
+	readonly plan: PartUploadPlan
+	readonly reservation: number
+	readonly uploadId: string
+}
+
+interface StoredPart {
+	readonly partNumber: number
+	readonly etag: string
+}
+
+const collectUpTo = (body: ReadableStream<Uint8Array>, limit: number) =>
+	Effect.tryPromise({
+		try: async () => {
+			const chunks: Array<Uint8Array> = []
+			let size = 0
+			for await (const chunk of body) {
+				size += chunk.byteLength
+				if (size > limit) {
+					await body.cancel().catch(() => undefined)
+					return { size }
+				}
+				chunks.push(chunk)
+			}
+			const bytes = new Uint8Array(size)
+			let offset = 0
+			for (const chunk of chunks) {
+				bytes.set(chunk, offset)
+				offset += chunk.byteLength
+			}
+			return { size, bytes }
+		},
+		catch: storeError,
+	})
 
 const storeError = (cause: unknown) => new FileStoreError({ cause })
 
@@ -86,6 +128,24 @@ interface FileObjectsShape {
 		reservation: number,
 	) => Effect.Effect<void, FileStoreError, RuntimeContext>
 	readonly purge: (fileId: string) => Effect.Effect<void, FileStoreError, RuntimeContext>
+	readonly beginParts: (
+		fileId: string,
+		reservation: number,
+		plan: PartUploadPlan,
+	) => Effect.Effect<"begun" | "purged" | "stale", FileStoreError, RuntimeContext>
+	readonly partUpload: (
+		fileId: string,
+	) => Effect.Effect<PartUpload | null, FileStoreError, RuntimeContext>
+	readonly putPart: (
+		fileId: string,
+		part: number,
+		body: ReadableStream<Uint8Array>,
+	) => Effect.Effect<
+		PartUpload | null | { readonly expected: number; readonly received: number },
+		FileStoreError,
+		RuntimeContext
+	>
+	readonly joinParts: (fileId: string) => Effect.Effect<PartsJoined, FileStoreError, RuntimeContext>
 }
 
 export class FileObjects extends Cloudflare.DurableObject<FileObjects, FileObjectsShape>()(
@@ -155,6 +215,41 @@ export const FileObjectsLive = FileObjects.make(
 					}
 					return yield* Effect.tryPromise({ try: measured.stored, catch: storeError })
 				})
+			const endUpload = Effect.gen(function* () {
+				const parts = yield* state.storage.list({ prefix: PART_PREFIX })
+				yield* state.storage.delete([UPLOAD_KEY, ...parts.keys()])
+			})
+			const abortUpload = (fileId: string, upload: StoredPartUpload) =>
+				Effect.andThen(
+					bucket.resumeMultipartUpload(fileContentKey(scope, fileId), upload.uploadId).pipe(
+						Effect.flatMap((multipart) => multipart.abort()),
+						Effect.ignore,
+					),
+					endUpload,
+				)
+			const anyUpload = state.storage.get<StoredPartUpload>(UPLOAD_KEY)
+			const storedUpload = (fileId: string) =>
+				Effect.gen(function* () {
+					const upload = yield* anyUpload
+					if (upload === undefined) {
+						return undefined
+					}
+					const now = yield* Clock.currentTimeMillis
+					if (uploadLapsed(upload.plan, now)) {
+						yield* abortUpload(fileId, upload)
+						return undefined
+					}
+					return upload
+				})
+			const storedParts = Effect.map(
+				state.storage.list<StoredPart>({ prefix: PART_PREFIX }),
+				(parts) => [...parts.values()].toSorted((a, b) => a.partNumber - b.partNumber),
+			)
+			const viewOf = (upload: StoredPartUpload, parts: ReadonlyArray<StoredPart>): PartUpload => ({
+				...upload.plan,
+				reservation: upload.reservation,
+				uploaded: parts.map(({ partNumber }) => partNumber),
+			})
 			return Effect.sync((): FileObjectsShape => {
 				let owner: ReturnType<typeof ownerOf> | undefined
 				const owning = (fileId: string) => (owner ??= ownerOf(fileId))
@@ -177,7 +272,114 @@ export const FileObjectsLive = FileObjects.make(
 						)
 					},
 					release: (fileId, reservation) => overWire(owning(fileId).release(reservation)),
-					purge: (fileId) => overWire(owning(fileId).purge),
+					purge: (fileId) =>
+						overWire(
+							Effect.andThen(
+								Effect.flatMap(anyUpload, (upload) =>
+									upload === undefined ? Effect.void : abortUpload(fileId, upload),
+								),
+								owning(fileId).purge,
+							),
+						),
+					beginParts: (fileId, reservation, plan) =>
+						overWire(
+							owning(fileId)
+								.writeAlone(
+									reservation,
+									Effect.gen(function* () {
+										const existing = yield* anyUpload
+										if (existing?.reservation === reservation) {
+											return "begun" as const
+										}
+										const key = fileContentKey(scope, fileId)
+										if (existing !== undefined) {
+											yield* abortUpload(fileId, existing)
+										}
+										const upload = yield* bucket
+											.createMultipartUpload(key, {
+												httpMetadata: { contentType: plan.content_type },
+											})
+											.pipe(Effect.mapError(storeError))
+										yield* state.storage.put(UPLOAD_KEY, {
+											plan,
+											reservation,
+											uploadId: upload.uploadId,
+										} satisfies StoredPartUpload)
+										return "begun" as const
+									}),
+								)
+								.pipe(
+									Effect.catchTags({
+										BytesPurged: () => Effect.succeed("purged" as const),
+										ReservationStale: () => Effect.succeed("stale" as const),
+									}),
+								),
+						),
+					partUpload: (fileId) =>
+						Effect.gen(function* () {
+							const upload = yield* storedUpload(fileId)
+							return upload === undefined ? null : viewOf(upload, yield* storedParts)
+						}),
+					putPart: (fileId, part, body) =>
+						overWire(
+							Effect.gen(function* () {
+								const upload = yield* storedUpload(fileId)
+								if (upload === undefined) {
+									yield* Effect.promise(() => body.cancel().catch(() => undefined))
+									return null
+								}
+								const expected = partBytes(upload.plan, part)
+								const read = yield* collectUpTo(body, expected)
+								if (read.bytes === undefined || read.size !== expected) {
+									return { expected, received: read.size }
+								}
+								const uploaded = yield* bucket
+									.resumeMultipartUpload(fileContentKey(scope, fileId), upload.uploadId)
+									.pipe(
+										Effect.flatMap((multipart) => multipart.uploadPart(part, read.bytes)),
+										Effect.mapError(storeError),
+									)
+								if ((yield* anyUpload)?.uploadId !== upload.uploadId) {
+									return null
+								}
+								yield* state.storage.put(partKey(part), {
+									partNumber: part,
+									etag: uploaded.etag,
+								} satisfies StoredPart)
+								return viewOf(upload, yield* storedParts)
+							}),
+						),
+					joinParts: (fileId) =>
+						overWire(
+							Effect.gen(function* () {
+								const upload = yield* storedUpload(fileId)
+								if (upload === undefined) {
+									return { _tag: "Gone" as const }
+								}
+								const parts = yield* storedParts
+								const have = new Set(parts.map(({ partNumber }) => partNumber))
+								const missing = Array.from(
+									{ length: partCount(upload.plan) },
+									(_, index) => index + 1,
+								).filter((part) => !have.has(part))
+								if (missing.length > 0) {
+									return { _tag: "Missing" as const, parts: missing }
+								}
+								const key = fileContentKey(scope, fileId)
+								yield* bucket.resumeMultipartUpload(key, upload.uploadId).pipe(
+									Effect.flatMap((multipart) => multipart.complete([...parts])),
+									Effect.mapError(storeError),
+								)
+								const object = yield* bucket.get(key).pipe(Effect.mapError(storeError))
+								if (object === null) {
+									return yield* storeError(new Error(`The joined file ${fileId} was not found.`))
+								}
+								const bytes = yield* measure(Stream.toReadableStream(object.body))
+								const view = viewOf(upload, parts)
+								yield* endUpload
+								return { _tag: "Joined" as const, bytes, upload: view }
+							}),
+						),
 				}
 			})
 		},
@@ -225,6 +427,30 @@ export const FileStoreR2 = Layer.effect(
 			content: fileContent(scope, bucket, runtime),
 			read: fileRange(scope, bucket, runtime),
 			purge: (fileId) => call(() => owners(fileId).purge(fileId)),
+			beginParts: (fileId, reservation, plan) =>
+				call(() => owners(fileId).beginParts(fileId, reservation, plan)).pipe(
+					Effect.flatMap((outcome): Effect.Effect<void, BytesPurged | ReservationStale> =>
+						outcome === "purged"
+							? Effect.fail(new BytesPurged())
+							: outcome === "stale"
+								? Effect.fail(new ReservationStale({ reservation }))
+								: Effect.void,
+					),
+				),
+			partUpload: (fileId) => call(() => owners(fileId).partUpload(fileId)),
+			putPart: (fileId, part, body) =>
+				call(() => owners(fileId).putPart(fileId, part, Stream.toReadableStream(body))).pipe(
+					Effect.filterOrFail(
+						(outcome): outcome is PartUpload | null => outcome === null || !("expected" in outcome),
+						(outcome) =>
+							new FileSizeMismatch(
+								outcome !== null && "expected" in outcome
+									? { declared: outcome.expected, received: outcome.received }
+									: { declared: 0, received: 0 },
+							),
+					),
+				),
+			joinParts: (fileId) => call(() => owners(fileId).joinParts(fileId)),
 			release: (fileId, reservation) => call(() => owners(fileId).release(fileId, reservation)),
 		}
 	}),

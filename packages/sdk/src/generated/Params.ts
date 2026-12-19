@@ -105,6 +105,10 @@ export type EnvironmentCreateParams = PromiseOperationTypes["environments.create
 export type EnvironmentListParams = PromiseOperationTypes["environments.list"]["query"]
 /** Parameters for `environments.update`. */
 export type EnvironmentUpdateParams = PromiseOperationTypes["environments.update"]["body"]
+/** Parameters for `files.completeUpload`. */
+export type FileCompleteUploadParams = PromiseOperationTypes["files.completeUpload"]["body"]
+/** Parameters for `files.createUpload`. */
+export type FileCreateUploadParams = PromiseOperationTypes["files.createUpload"]["body"]
 /** Parameters for `files.list`. */
 export type FileListParams = PromiseOperationTypes["files.list"]["query"]
 /** Parameters for `inboundBindings.confirm`. */
@@ -357,6 +361,8 @@ export interface ParamsByOperation {
 	readonly "environments.create": EnvironmentCreateParams
 	readonly "environments.list": EnvironmentListParams
 	readonly "environments.update": EnvironmentUpdateParams
+	readonly "files.completeUpload": FileCompleteUploadParams
+	readonly "files.createUpload": FileCreateUploadParams
 	readonly "files.list": FileListParams
 	readonly "inboundBindings.confirm": InboundBindingConfirmParams
 	readonly "inboundBindings.create": InboundBindingCreateParams
