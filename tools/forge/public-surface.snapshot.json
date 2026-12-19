@@ -14320,6 +14320,7 @@
 					"contentTypes": ["application/json"],
 					"fields": [
 						"admission",
+						"model_spend_limit_micro_usd",
 						"output_schema",
 						"output_schema_retries",
 						"prompt",
@@ -14329,7 +14330,7 @@
 						"while_running"
 					],
 					"requiredFields": ["prompt"],
-					"schemaHash": "fe27a9f7317b55f55e59ec8c414cd554cbc3d0219ea8162aac36f8a6e7ac41c1"
+					"schemaHash": "df055496225db3442681c88eb0922791fe8cb814dff3e1f82c85f8518a01bf44"
 				},
 				"responses": {
 					"201": {
@@ -19665,6 +19666,7 @@
 					"ResourceMetadata",
 					"ResourceMetadataPatch",
 					"RetryStatus",
+					"RunModelSpendLimit",
 					"RunnerWorkItem",
 					"RunnerWorkResult",
 					"SDK_OPERATION_BINDINGS",
@@ -21100,6 +21102,7 @@
 					"ResourceMetadata",
 					"ResourceMetadataPatch",
 					"RetryStatus",
+					"RunModelSpendLimit",
 					"RunnerWorkItem",
 					"RunnerWorkResult",
 					"SESSION_AUTOMATION_MCP_SERVER",
@@ -27534,6 +27537,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "KEY"
+				},
+				{
+					"name": "model-spend-limit-micro-usd",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
 				},
 				{
 					"name": "output-schema",

@@ -186,6 +186,54 @@ describe("scripted recovery and spend invariants under workerd", () => {
 		})
 	}, 120_000)
 
+	it("ends a run whose cap cannot hold one more request at its most with budget_reached, sends nothing more, and leaves the next run free", async () => {
+		const { apiJson, createResource, listAllEvents } = helpers()
+		fakeOpenAI.setHandler(scripted)
+		const session = await createResource<{ readonly id: string }>("/v1/sessions", {
+			agent: agentId,
+			environment_id: environmentId,
+		})
+		const run = (body: {
+			readonly prompt: string
+			readonly model_spend_limit_micro_usd?: number
+		}) =>
+			apiJson<{
+				readonly status: string
+				readonly stop_reason: { readonly type: string } | null
+				readonly text: string | null
+				readonly turn: number
+			}>(`/v1/sessions/${session.id}/runs`, {
+				method: "POST",
+				body: { wait: true, timeout_ms: 60_000, ...body },
+			})
+
+		// One gpt-4o-mini request may cost several thousand micro-USD at its largest output; a 1,000 cap holds none.
+		const before = fakeOpenAI.requests.length
+		const capped = await run({ prompt: "[reply:must-not-run]", model_spend_limit_micro_usd: 1000 })
+		expect(capped.body).toMatchObject({
+			status: "stopped",
+			stop_reason: { type: "budget_reached" },
+			text: null,
+		})
+		expect(fakeOpenAI.requests.length).toBe(before)
+		const events = await listAllEvents(session.id)
+		expect(
+			events.findLast(
+				(event) => event.type === "session.status_idle" && event.turn === capped.body.turn,
+			),
+		).toMatchObject({ stop_reason: { type: "budget_reached" } })
+
+		// A cap that holds one request lets it go and settles under the cap.
+		const roomy = await run({
+			prompt: "[cost:0.001][reply:fits]",
+			model_spend_limit_micro_usd: 50_000,
+		})
+		expect(roomy.body).toMatchObject({ status: "completed", text: "fits" })
+
+		const free = await run({ prompt: "[reply:free]" })
+		expect(free.body).toMatchObject({ status: "completed", text: "free" })
+	}, 120_000)
+
 	it("recovers a mid-step crash without repeating an already-completed tool call", async () => {
 		const { apiJson, createSession, listAllEvents, replyAfterTurn, waitForSession } = helpers()
 		const writePrompt =

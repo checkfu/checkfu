@@ -197,6 +197,7 @@ export interface RunnerBeginModelUsageInput {
 	readonly provider: string
 	readonly model: string
 	readonly pricing_json?: string
+	readonly max_cost_micro_usd?: number
 }
 
 /** Wire-safe outcome returned by `SessionDO.runnerBeginModelUsage`. */
@@ -375,6 +376,7 @@ export type SessionObjectShape = {
 		readonly model: string
 		readonly pricing_json?: string
 		readonly workspace_budget?: "open" | "guarded"
+		readonly max_cost_micro_usd?: number
 	}) => Effect.Effect<ModelAdmission>
 	readonly settleModelRequest: (input: {
 		readonly request_id: string

@@ -113,4 +113,11 @@ export const SESSION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE TABLE IF NOT EXISTS history_index_state (id INTEGER PRIMARY KEY CHECK (id = 1), indexed_seq INTEGER NOT NULL)",
 		],
 	},
+	{
+		version: 16,
+		name: "session_model_request_reserve",
+		statements: [
+			"ALTER TABLE session_model_requests ADD COLUMN reserved_micro_usd INTEGER NOT NULL DEFAULT 0",
+		],
+	},
 ]

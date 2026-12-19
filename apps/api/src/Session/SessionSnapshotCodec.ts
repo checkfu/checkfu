@@ -68,6 +68,8 @@ export interface SessionExtendedContext {
 	readonly output_contracts?: Readonly<Record<string, TurnOutputContract>>
 	/** The verify step each turn that asked for one runs before it ends, by turn number. */
 	readonly verify_steps?: Readonly<Record<string, RunVerifyStep>>
+	/** The spend cap in micro-USD of each turn whose run asked for one, by turn number. */
+	readonly run_spend_limits?: Readonly<Record<string, number>>
 }
 
 /** Zero-initialized model token usage baseline. */
@@ -163,6 +165,7 @@ const StoredExtendedContextSchema = Schema.Struct({
 	turn_completed_at: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
 	output_contracts: Schema.optionalKey(Schema.Record(Schema.String, TurnOutputContract)),
 	verify_steps: Schema.optionalKey(Schema.Record(Schema.String, RunVerifyStep)),
+	run_spend_limits: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
 })
 
 const decodeSessionResources = decodeStoredOrThrow(
@@ -233,6 +236,7 @@ export const decodeSessionExtendedContext = (raw: string): SessionExtendedContex
 			: { turn_completed_at: record.turn_completed_at }),
 		...(record.output_contracts === undefined ? {} : { output_contracts: record.output_contracts }),
 		...(record.verify_steps === undefined ? {} : { verify_steps: record.verify_steps }),
+		...(record.run_spend_limits === undefined ? {} : { run_spend_limits: record.run_spend_limits }),
 	}
 }
 
