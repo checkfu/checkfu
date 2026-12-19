@@ -49,12 +49,13 @@ stateDiagram-v2
   running --> idle: end_turn | interrupted | refusal | budget_reached | budget_unavailable | retries_exhausted
   running --> requires_action: tool confirmation or custom tool
   requires_action --> running: user.tool_confirmation / user.custom_tool_result / callback / timeout
+  requires_action --> running: user.message (ends the waiting turn, starts the next)
   running --> terminated: terminal error
   idle --> archived: POST /archive
   terminated --> archived: POST /archive
 ```
 
-Sending a `user.message` starts a turn. Every turn finishes with either `session.status_idle` (always inspect `stop_reason.type` — it can be `end_turn`, `requires_action`, `interrupted`, `refusal`, `budget_reached`, `budget_unavailable`, or `retries_exhausted`) or `session.status_terminated` on an unrecoverable error. Send `user.interrupt` to cancel a running turn. If a model provider rejects an uploaded image, Checkfu automatically retries once with a text placeholder and omits that image on later turns.
+Sending a `user.message` starts a turn. Every turn finishes with either `session.status_idle` (always inspect `stop_reason.type` — it can be `end_turn`, `requires_action`, `interrupted`, `refusal`, `budget_reached`, `budget_unavailable`, or `retries_exhausted`) or `session.status_terminated` on an unrecoverable error. Send `user.interrupt` to cancel a running turn. A `user.message` sent while a turn waits on `requires_action` ends that turn as `user.interrupt` does (its waiting calls never run and a late answer to them is refused), then starts the next turn with the message. If a model provider rejects an uploaded image, Checkfu automatically retries once with a text placeholder and omits that image on later turns.
 
 Every event carries a monotonic `seq` for [resuming streams](/guides/resume-a-stream). See [Events](/reference/events) for the full event catalog.
 
@@ -70,7 +71,7 @@ const session = await client.sessions.create({
 })
 ```
 
-The first call creates the Session; subsequent calls with the same `key` return it unchanged (and deliver `initial_events` only if no turn has run yet). Pass `if_exists: "fail"` to get `409` instead. Do not combine `key` with `Idempotency-Key` (`400`). Look up a Session by key without creating one via `GET /v1/sessions?key=thread_8841`.
+The first call creates the Session; subsequent calls with the same `key` return it unchanged (and deliver `initial_events` only if no turn has run yet). Archiving or deleting the Session releases the key: the next create with it makes a new Session with a new ID, and `GET /v1/sessions?key=...&include_archived=true` finds the newest archived one while no Session is live. A Session ID is never used again, even after `DELETE`, and an `Idempotency-Key` create retried after its Session was deleted answers `409`. Pass `if_exists: "fail"` to get `409` instead. Do not combine `key` with `Idempotency-Key` (`400`). Look up a Session by key without creating one via `GET /v1/sessions?key=thread_8841`.
 
 ## Overrides, metadata, and model switching
 
@@ -195,7 +196,7 @@ flowchart LR
 const fork = await client.sessions.fork(session.id, { at_seq: 42, title: "Try the refund" })
 ```
 
-The fork inherits events up to `at_seq`, `/workspace` at that commit, compacted conversation history through the last completed turn, `system.message` context, and the Session's Agent version, Environment, mounts, Vaults, model choice, and spend cap. In-flight or queued turns at `at_seq` appear as `stopped` in the fork. Pass `Idempotency-Key` for safe retries.
+The fork inherits events up to `at_seq`, `/workspace` at that commit, compacted conversation history through the last completed turn, `system.message` context, and the Session's Agent version, Environment, mounts, Vaults, model choice, and spend cap. In-flight or queued turns at `at_seq` appear as `stopped` in the fork, and a turn cut while it ran ends in the fork's events with a `session.status_idle` whose stop reason is `interrupted`. An `at_seq` past the Session's last event answers `400`. Pass `Idempotency-Key` for safe retries.
 
 ## Filesystem and workspace history
 
