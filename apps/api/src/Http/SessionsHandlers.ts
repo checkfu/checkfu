@@ -161,6 +161,7 @@ import {
 	statusOf,
 } from "./Api.ts"
 import type {
+	Admission,
 	ClientEventId,
 	CreateSessionResource,
 	SessionResourceItem,
@@ -274,6 +275,7 @@ type PreparedEvent =
 			readonly content: UserMessageContent
 			readonly images?: MessageImages
 			readonly while_running?: WhileRunning
+			readonly admission?: Admission
 	  }
 	| { readonly type: "system.message"; readonly content: ReadonlyArray<TextBlock> }
 	| {
@@ -1269,6 +1271,7 @@ export const runSessionPrompt = Effect.fnUntraced(function* (
 		readonly blocks?: Parameters<SessionRunner["Service"]["sendUserMessage"]>[0]["blocks"]
 		readonly eventId: string
 		readonly whileRunning?: WhileRunning
+		readonly admission?: Admission
 		readonly output?: Parameters<SessionRunner["Service"]["sendUserMessage"]>[0]["output"]
 		readonly verify?: Parameters<SessionRunner["Service"]["sendUserMessage"]>[0]["verify"]
 		readonly waitMs?: number
@@ -1282,6 +1285,7 @@ export const runSessionPrompt = Effect.fnUntraced(function* (
 		...(input.blocks === undefined ? {} : { blocks: input.blocks }),
 		event_id: eventId,
 		...(input.whileRunning === undefined ? {} : { while_running: input.whileRunning }),
+		...(input.admission === undefined ? {} : { admission: input.admission }),
 		...(input.output === undefined ? {} : { output: input.output }),
 		...(input.verify === undefined ? {} : { verify: input.verify }),
 	})
@@ -2918,6 +2922,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							content,
 							...(images.length === 0 ? {} : { images }),
 							...(event.while_running === undefined ? {} : { while_running: event.while_running }),
+							...(event.admission === undefined ? {} : { admission: event.admission }),
 						})
 					}
 
@@ -3111,6 +3116,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								...(item.images === undefined ? {} : { images: item.images }),
 								event_id: eventId,
 								...(item.while_running === undefined ? {} : { while_running: item.while_running }),
+								...(item.admission === undefined ? {} : { admission: item.admission }),
 							})
 							if (res.status === "not_found") {
 								return yield* reject(404, `Session ${id} not found.`, { resource_id: id })
@@ -3368,6 +3374,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						blocks: sendContent,
 						eventId,
 						...(payload.while_running === undefined ? {} : { whileRunning: payload.while_running }),
+						...(payload.admission === undefined ? {} : { admission: payload.admission }),
 						...(outputSchema === undefined
 							? {}
 							: {

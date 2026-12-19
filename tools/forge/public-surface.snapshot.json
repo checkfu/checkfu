@@ -13466,7 +13466,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["events"],
 					"requiredFields": ["events"],
-					"schemaHash": "63094faccc8b364981deb1489dc43453f6d746ce89df038adc306b1960155ca3"
+					"schemaHash": "81f9f3a48304f01caf695138dbfeb9130112254d8193c1412ff297daa2e75645"
 				},
 				"responses": {
 					"200": {
@@ -13861,6 +13861,7 @@
 					"required": true,
 					"contentTypes": ["application/json"],
 					"fields": [
+						"admission",
 						"output_schema",
 						"output_schema_retries",
 						"prompt",
@@ -13870,7 +13871,7 @@
 						"while_running"
 					],
 					"requiredFields": ["prompt"],
-					"schemaHash": "8e46e1d928199203d3fd45ff2a0e27e4c29ab0801255e55000f5765152ddcda5"
+					"schemaHash": "fe27a9f7317b55f55e59ec8c414cd554cbc3d0219ea8162aac36f8a6e7ac41c1"
 				},
 				"responses": {
 					"201": {
@@ -17300,9 +17301,9 @@
 				"schemaHash": "ca835664f7ffa6928370880de9795d1ef04430979ae623a7d0d56ddee7100a5f"
 			},
 			"user.message": {
-				"fields": ["content", "id", "type", "while_running"],
+				"fields": ["admission", "content", "id", "type", "while_running"],
 				"required": ["content", "type"],
-				"schemaHash": "b2c9d1c89e1acf3df0d64de488f5055a176eefd7bdd59007f9fdbf7b2eca9e75"
+				"schemaHash": "4e9f76df85297aa800645d9648405141e79d09794049390ae65de6c3be0808ce"
 			},
 			"user.tool_confirmation": {
 				"fields": ["deny_message", "id", "result", "tool_use_id", "type"],
@@ -17704,6 +17705,7 @@
 			},
 			"./api": {
 				"values": [
+					"Admission",
 					"AgentBodyLimit",
 					"AgentCustomToolUseSessionEvent",
 					"AgentMcpToolResultSessionEvent",
@@ -17943,6 +17945,7 @@
 					"WorkspaceScope"
 				],
 				"types": [
+					"Admission",
 					"Agent",
 					"AgentToolInput",
 					"ApiError",
@@ -18102,6 +18105,7 @@
 			},
 			"./Api": {
 				"values": [
+					"Admission",
 					"AgentBodyLimit",
 					"AgentCustomToolUseSessionEvent",
 					"AgentMcpToolResultSessionEvent",
@@ -18341,6 +18345,7 @@
 					"WorkspaceScope"
 				],
 				"types": [
+					"Admission",
 					"Agent",
 					"AgentToolInput",
 					"ApiError",
@@ -19820,6 +19825,7 @@
 			},
 			"./Limits": {
 				"values": [
+					"ADMISSION_WAIT_MS",
 					"DEFAULT_MODEL_USAGE_PAGE_SIZE",
 					"DEFAULT_WORKSPACE_MAX_RUNNING_SESSIONS",
 					"DEFAULT_WORKSPACE_REQUESTS_PER_MINUTE",
@@ -26603,6 +26609,12 @@
 			"command": "checkfu sessions:runs create",
 			"args": [],
 			"flags": [
+				{
+					"name": "admission",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
+				},
 				{
 					"name": "idempotency-key",
 					"aliases": [],

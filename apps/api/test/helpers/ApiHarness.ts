@@ -86,7 +86,7 @@ import { SessionClient } from "../../src/Session/SessionClient.ts"
 import type { SessionClientService } from "../../src/Session/SessionClient.ts"
 import { makeSessionClientMemory } from "../../src/Session/SessionClientMemory.ts"
 import { SessionEventBusLive } from "../../src/Session/SessionEventBus.ts"
-import { SessionRunnerLive } from "../../src/Session/SessionRunner.ts"
+import { SessionRunner, SessionRunnerLive } from "../../src/Session/SessionRunner.ts"
 import type { WebhookHttpSender } from "../../src/Webhooks/WebhookDeliveryEngine.ts"
 import { makeWebhooksTestSupport } from "./WebhookTestLayer.ts"
 import {
@@ -293,6 +293,31 @@ const lateTeardown = (limits?: (typeof HarnessLimits)["Service"]) => {
 	return { teardown, capture }
 }
 
+/** Turns run on the test's own runner, so a waiting session's admission alarm starts them there. */
+const lateAdmissionRunner = () => {
+	let runner: SessionRunner["Service"] | undefined
+	return {
+		runner: {
+			admitQueued: (sessionId, workspaceId) =>
+				Effect.suspend(() =>
+					runner === undefined ? Effect.succeed(false) : runner.admitQueued(sessionId, workspaceId),
+				),
+			expireAdmission: (sessionId, workspaceId) =>
+				Effect.suspend(() =>
+					runner === undefined ? Effect.void : runner.expireAdmission(sessionId, workspaceId),
+				),
+		} satisfies Pick<SessionRunner["Service"], "admitQueued" | "expireAdmission">,
+		capture: <E, R>(layer: Layer.Layer<SessionRunner, E, R>) =>
+			layer.pipe(
+				Layer.tap((context) =>
+					Effect.sync(() => {
+						runner = Context.get(context, SessionRunner)
+					}),
+				),
+			),
+	}
+}
+
 export const checkfuWithHarness = <E, R>(
 	executor: Layer.Layer<TurnExecutor | SessionWorkspaces, E, R>,
 	harness = SessionHarnessLive,
@@ -306,11 +331,13 @@ export const checkfuWithHarness = <E, R>(
 			.forTenant(WorkspaceId.make(usage.workspace_id))
 			.recordUsageSettlement(usage),
 	)
+	const admission = lateAdmissionRunner()
 	const sessionClient = makeSessionClientMemory(undefined, {
 		tenants: tenantClient.service,
 		repos: repoClient.service,
 		teardown: late.teardown,
 		automations: automationClient.service,
+		admissionRunner: admission.runner,
 	})
 	const fileStore = makeFileStoreMemory()
 	const artifactStore = makeArtifactStoreMemory()
@@ -323,6 +350,7 @@ export const checkfuWithHarness = <E, R>(
 		),
 	)
 	const sessionRunnerLayer = SessionRunnerLive.pipe(
+		admission.capture,
 		Layer.provide([
 			sessionClient.layer,
 			tenantClient.layer,
@@ -1080,11 +1108,13 @@ export const makePiDurableTestLayer = (
 		settleMargin: "50 millis",
 	})
 	const automationClient = makeAutomationClientMemory()
+	const admission = lateAdmissionRunner()
 	const sessionClientMem = makeSessionClientMemory(undefined, {
 		tenants: tenantClient.service,
 		repos: repoClient.service,
 		teardown: late.teardown,
 		automations: automationClient.service,
+		admissionRunner: admission.runner,
 	})
 	const usageStore = makeUsageStoreMemory()
 	const auditStore = makeAuditStoreMemory()
@@ -1165,6 +1195,7 @@ export const makePiDurableTestLayer = (
 		),
 	)
 	const SessionRunnerRuntimeLive = SessionRunnerLive.pipe(
+		admission.capture,
 		Layer.provide([
 			sessionClientLayer,
 			tenantClient.layer,

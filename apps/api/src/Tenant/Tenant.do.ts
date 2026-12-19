@@ -345,6 +345,8 @@ export type TenantObjectShape = {
 		readonly session_id: string
 		readonly seq: number
 	}) => Effect.Effect<void>
+	/** Takes a session out of the admission queue; true when it was waiting there. */
+	readonly leaveAdmissionQueue: (sessionId: string) => Effect.Effect<boolean>
 
 	readonly registerWebhookDirectory: (webhookId: string, workspaceId: string) => Effect.Effect<void>
 	readonly lookupWebhookWorkspace: (webhookId: string) => Effect.Effect<string | null>
@@ -1146,6 +1148,8 @@ export const TenantDOLive = TenantDO.make(
 					),
 
 				releaseRunningClaim: (input) => Effect.sync(() => store().releaseRunningClaim(input)),
+				leaveAdmissionQueue: (sessionId) =>
+					Effect.sync(() => store().leaveAdmissionQueue(sessionId)),
 
 				registerWebhookDirectory: (webhookId, workspaceId) =>
 					Effect.sync(() => store().registerWebhookDirectory(webhookId, workspaceId)),

@@ -159,6 +159,8 @@ const makeSessionClientLayer = <E, R>(
 						call("runnerArchiveSession", (s) => s.runnerArchiveSession(sid, workspaceId)),
 					runnerDeleteSession: (sid, workspaceId) =>
 						call("runnerDeleteSession", (s) => s.runnerDeleteSession(sid, workspaceId)),
+					awaitAdmission: (expiresAt) => call("awaitAdmission", (s) => s.awaitAdmission(expiresAt)),
+					clearPendingInputs: () => call("clearPendingInputs", (s) => s.clearPendingInputs()),
 					runnerWaitForTurnSettlement: (sid, turn, timeoutMs) =>
 						call("runnerWaitForTurnSettlement", (s) =>
 							s.runnerWaitForTurnSettlement(sid, turn, timeoutMs),
@@ -335,6 +337,15 @@ export const makeSessionClientFromStores = (
 						"makeSessionClientFromStores does not embed an in-DO SessionRunner; use makeSessionObjectController instead.",
 					),
 				),
+			awaitAdmission: () => Effect.void,
+			clearPendingInputs: () =>
+				Effect.sync(() => {
+					const dropped = s()
+						.listPendingInputs()
+						.map((row) => row.inputId)
+					s().clearPendingInputs()
+					return dropped
+				}),
 			runnerWaitForTurnSettlement: () =>
 				Effect.die(
 					new Error(
