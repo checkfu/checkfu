@@ -1,4 +1,5 @@
 import {
+	AgentGitIdentity,
 	CredentialAuth,
 	EnvironmentConfig,
 	OpenApiSelection,
@@ -131,6 +132,7 @@ export const SessionHostCalls = {
 			Schema.Array(RepositoryMount),
 			Schema.NullOr(EnvironmentConfig),
 			Schema.String,
+			Schema.optionalKey(AgentGitIdentity),
 		]),
 		result: WorkspacePreparation,
 	},

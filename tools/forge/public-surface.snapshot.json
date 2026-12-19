@@ -1366,7 +1366,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "303adb4c4eb35386d0568a33fa7a433f248b977130d7ff791e606e4bf8231a74"
+						"schemaHash": "ce3174ba8888a5f662994f22b75ae3a1f79c29fbea1daca30cfbf6ffd25c61b5"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -1425,6 +1425,7 @@
 							"archived_at",
 							"created_at",
 							"description",
+							"git_identity",
 							"harness",
 							"id",
 							"mcp_servers",
@@ -1457,7 +1458,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "e4a42f6ca9ea0008d46b63bc86b19f9a687ee7706351f9e165274227127d89d8"
+						"schemaHash": "3b5bd1234ba4ba09840f3567442be3a5c46e0253118d474188f0669c0d5a5482"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -1520,7 +1521,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "9fb30a3e1249c7114e7443fe261836c2ef5dc52180c215f77d1ca8a669f60b45"
+						"schemaHash": "3298e49200450ed52728e2e7974302a6acc6c7996175887d355ebb8104864a70"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -7943,6 +7944,7 @@
 					"contentTypes": ["application/json"],
 					"fields": [
 						"description",
+						"git_identity",
 						"harness",
 						"mcp_servers",
 						"metadata",
@@ -7956,7 +7958,7 @@
 						"tools"
 					],
 					"requiredFields": ["model", "name"],
-					"schemaHash": "572eebce29942cf86f14c7155b3be26d4f8783fa57e3e0b95dd4925bd5ec6dfe"
+					"schemaHash": "ba4ebd84a06a4f0558a11fb08b4d8926ef889b203cd583075ca87bf585b501b4"
 				},
 				"responses": {
 					"201": {
@@ -7965,6 +7967,7 @@
 							"archived_at",
 							"created_at",
 							"description",
+							"git_identity",
 							"harness",
 							"id",
 							"mcp_servers",
@@ -7997,7 +8000,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "e4a42f6ca9ea0008d46b63bc86b19f9a687ee7706351f9e165274227127d89d8"
+						"schemaHash": "3b5bd1234ba4ba09840f3567442be3a5c46e0253118d474188f0669c0d5a5482"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -8056,6 +8059,7 @@
 					"contentTypes": ["application/json"],
 					"fields": [
 						"description",
+						"git_identity",
 						"harness",
 						"mcp_servers",
 						"metadata",
@@ -8070,7 +8074,7 @@
 						"version"
 					],
 					"requiredFields": [],
-					"schemaHash": "265c45102904cf739ff30242506dffb1f79cae37e6ae135fb6403df3d07db68b"
+					"schemaHash": "9f9ff86dda9d2c19d2ebf9b155d91868456009d8dea0d72387cd20efbe10e68b"
 				},
 				"responses": {
 					"200": {
@@ -8079,6 +8083,7 @@
 							"archived_at",
 							"created_at",
 							"description",
+							"git_identity",
 							"harness",
 							"id",
 							"mcp_servers",
@@ -8111,7 +8116,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "e4a42f6ca9ea0008d46b63bc86b19f9a687ee7706351f9e165274227127d89d8"
+						"schemaHash": "3b5bd1234ba4ba09840f3567442be3a5c46e0253118d474188f0669c0d5a5482"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -8178,6 +8183,7 @@
 							"archived_at",
 							"created_at",
 							"description",
+							"git_identity",
 							"harness",
 							"id",
 							"mcp_servers",
@@ -8210,7 +8216,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "e4a42f6ca9ea0008d46b63bc86b19f9a687ee7706351f9e165274227127d89d8"
+						"schemaHash": "3b5bd1234ba4ba09840f3567442be3a5c46e0253118d474188f0669c0d5a5482"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -16369,6 +16375,11 @@
 			}
 		},
 		"schemas": {
+			"AgentGitIdentity": {
+				"fields": ["email", "name"],
+				"required": ["email", "name"],
+				"schemaHash": "c2a3f8a5f7a5b58d5fd705afa974c55d7e305d3097c2af32ad51601694736651"
+			},
 			"ApiOAuthVaultCredential": {
 				"fields": [
 					"archived_at",
@@ -18876,6 +18887,7 @@
 					"AGENT_HARNESSES",
 					"AgentDescription",
 					"AgentEffort",
+					"AgentGitIdentity",
 					"AgentHarness",
 					"AgentId",
 					"AgentModel",
@@ -19191,6 +19203,8 @@
 					"MAX_ERROR_TYPE_LENGTH",
 					"MAX_FILE_BYTES",
 					"MAX_FILE_NAME_LENGTH",
+					"MAX_GIT_IDENTITY_EMAIL_LENGTH",
+					"MAX_GIT_IDENTITY_NAME_LENGTH",
 					"MAX_IDENTIFIER_LENGTH",
 					"MAX_IMAGE_INPUT_BYTES",
 					"MAX_INLINE_FILE_BYTES",
@@ -19467,6 +19481,7 @@
 					"Agent",
 					"AgentArchiveParams",
 					"AgentCreateParams",
+					"AgentGitIdentity",
 					"AgentHarness",
 					"AgentId",
 					"AgentListParams",
@@ -20314,6 +20329,7 @@
 					"AGENT_HARNESSES",
 					"AgentDescription",
 					"AgentEffort",
+					"AgentGitIdentity",
 					"AgentHarness",
 					"AgentId",
 					"AgentModel",
@@ -20585,6 +20601,8 @@
 					"MAX_ERROR_TYPE_LENGTH",
 					"MAX_FILE_BYTES",
 					"MAX_FILE_NAME_LENGTH",
+					"MAX_GIT_IDENTITY_EMAIL_LENGTH",
+					"MAX_GIT_IDENTITY_NAME_LENGTH",
 					"MAX_IDENTIFIER_LENGTH",
 					"MAX_IMAGE_INPUT_BYTES",
 					"MAX_INLINE_FILE_BYTES",
@@ -20819,6 +20837,7 @@
 					"WritePrecondition"
 				],
 				"types": [
+					"AgentGitIdentity",
 					"AgentHarness",
 					"AgentId",
 					"AgentModel",
@@ -22205,6 +22224,12 @@
 					"type": "TEXT|@FILE"
 				},
 				{
+					"name": "git-identity",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
 					"name": "harness",
 					"aliases": [],
 					"required": false,
@@ -22353,6 +22378,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "TEXT|@FILE"
+				},
+				{
+					"name": "git-identity",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
 				},
 				{
 					"name": "harness",
@@ -28232,6 +28263,7 @@
 			"fields": [
 				"$schema",
 				"description",
+				"git_identity",
 				"harness",
 				"mcp_servers",
 				"metadata",
@@ -28246,8 +28278,8 @@
 				"type"
 			],
 			"required": ["model", "name"],
-			"defs": [],
-			"schemaHash": "093ad096fbe120a468627951a4bd682b41104d2e840e153d1311dcd4c203ca6b"
+			"defs": ["AgentGitIdentity"],
+			"schemaHash": "f0d66b66e7a49d0ceefcf91149dc4f455f97868b448353aaabf2209b94386b71"
 		},
 		"automation": {
 			"fields": [

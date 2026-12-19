@@ -1324,6 +1324,9 @@
 			"maximum": 2592000,
 			"description": "How long a call may wait for a tool confirmation or a custom tool result, in seconds (60 to 2592000). When it passes, the call does not run (a custom tool returns an error), the model is told nobody answered, and the turn goes on. A later answer is refused. Defaults to no limit."
 		},
+		"git_identity": {
+			"$ref": "#/$defs/AgentGitIdentity"
+		},
 		"type": {
 			"type": "string",
 			"enum": ["agent"]
@@ -1333,5 +1336,28 @@
 		}
 	},
 	"required": ["name", "model"],
-	"additionalProperties": false
+	"additionalProperties": false,
+	"$defs": {
+		"AgentGitIdentity": {
+			"type": "object",
+			"properties": {
+				"name": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 128,
+					"pattern": "^[^<>\\n\\r\\0]+$",
+					"description": "The commit author and committer name"
+				},
+				"email": {
+					"type": "string",
+					"maxLength": 254,
+					"pattern": "^[^\\s<>@]+@[^\\s<>@]+$",
+					"description": "The commit author and committer email"
+				}
+			},
+			"required": ["name", "email"],
+			"additionalProperties": false,
+			"description": "The git identity the agent's sessions commit as. Without one they commit as Checkfu <agent@checkfu.com>."
+		}
+	}
 }

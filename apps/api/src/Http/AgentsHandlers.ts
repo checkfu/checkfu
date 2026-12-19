@@ -4,8 +4,10 @@ import {
 	MAX_AGENT_SKILLS_TEXT_LENGTH,
 	MAX_AGENT_SUBAGENTS_TEXT_LENGTH,
 	NO_AGENT_SUBAGENTS,
+	decodeAgentGitIdentity,
 	decodeAgentSkills,
 	decodeAgentSubagents,
+	encodeAgentGitIdentity,
 	encodeAgentSkills,
 	encodeAgentSubagents,
 } from "@checkfu/domain/Agent"
@@ -211,6 +213,11 @@ const agentListingRow = (
 	session_requires_action: null,
 })
 
+const gitIdentityField = (text: string) => {
+	const identity = decodeAgentGitIdentity(text)
+	return identity === undefined ? {} : { git_identity: identity }
+}
+
 const agentResource = (record: TenantAgentRecord) => ({
 	id: AgentId.make(record.id),
 	type: "agent" as const,
@@ -232,6 +239,7 @@ const agentResource = (record: TenantAgentRecord) => ({
 	...(record.requires_action_timeout_seconds === 0
 		? {}
 		: { requires_action_timeout_seconds: record.requires_action_timeout_seconds }),
+	...gitIdentityField(record.git_identity),
 	...resourceMetadataFields(StoredResourceMetadata.make(record.metadata_json)),
 	created_at: recordedAt(record.created_at),
 	updated_at: recordedAt(record.updated_at),
@@ -259,6 +267,7 @@ const agentVersionResource = (head: TenantAgentRecord, snapshot: TenantAgentVers
 	...(snapshot.requires_action_timeout_seconds === 0
 		? {}
 		: { requires_action_timeout_seconds: snapshot.requires_action_timeout_seconds }),
+	...gitIdentityField(snapshot.git_identity),
 	...resourceMetadataFields(StoredResourceMetadata.make(snapshot.metadata_json)),
 	created_at: recordedAt(head.created_at),
 	updated_at: recordedAt(snapshot.created_at),
@@ -573,6 +582,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						skills,
 						subagents,
 						requires_action_timeout_seconds: actionTimeout,
+						git_identity: gitIdentity,
 					} = normalizeAgentCreateBody(payload)
 					const mcpServers = yield* declaredMcpServers(mcp_servers ?? [])
 					const serverNames = mcpServers.servers.map((server) => server.name)
@@ -595,6 +605,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 							...(actionTimeout === undefined
 								? {}
 								: { requires_action_timeout_seconds: actionTimeout }),
+							...(gitIdentity === undefined ? {} : { git_identity: gitIdentity }),
 							...(metadata === undefined ? {} : { metadata }),
 						},
 					})
@@ -664,6 +675,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						skill_history: appendSkillHistory(NO_SKILL_HISTORY, NO_AGENT_SKILLS, 1, skillsText),
 						subagents: subagentsText,
 						requires_action_timeout_seconds: actionTimeout ?? 0,
+						git_identity: encodeAgentGitIdentity(gitIdentity),
 						metadata_json: metadataJson,
 						...(identity.options === undefined
 							? {}
@@ -905,6 +917,10 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						named.requires_action_timeout_seconds === undefined
 							? head.requires_action_timeout_seconds
 							: (named.requires_action_timeout_seconds ?? 0)
+					const nextGitIdentity =
+						named.git_identity === undefined
+							? head.git_identity
+							: encodeAgentGitIdentity(named.git_identity)
 					const nextMetadataJson =
 						metadataPatch === undefined
 							? head.metadata_json
@@ -926,6 +942,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						nextSkills === head.skills &&
 						nextSubagents === head.subagents &&
 						nextActionTimeout === head.requires_action_timeout_seconds &&
+						nextGitIdentity === head.git_identity &&
 						nextMetadataJson === head.metadata_json
 					if (unchanged) {
 						return agentResource(head)
@@ -956,6 +973,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						),
 						subagents: nextSubagents,
 						requires_action_timeout_seconds: nextActionTimeout,
+						git_identity: nextGitIdentity,
 						metadata_json: nextMetadataJson,
 					})
 					if (updated.status === "not_found") {

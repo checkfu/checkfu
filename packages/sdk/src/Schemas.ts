@@ -794,6 +794,27 @@ export const RequiresActionTimeoutSeconds = Schema.Int.check(
 	}),
 )
 
+export const MAX_GIT_IDENTITY_NAME_LENGTH = 128
+export const MAX_GIT_IDENTITY_EMAIL_LENGTH = 254
+
+/** The author and committer an agent's sessions commit as. */
+export const AgentGitIdentity = Schema.Struct({
+	name: Schema.String.check(
+		Schema.isMinLength(1),
+		Schema.isMaxLength(MAX_GIT_IDENTITY_NAME_LENGTH),
+		Schema.isPattern(/^[^<>\n\r\0]+$/u),
+	).annotate({ description: "The commit author and committer name" }),
+	email: Schema.String.check(
+		Schema.isMaxLength(MAX_GIT_IDENTITY_EMAIL_LENGTH),
+		Schema.isPattern(/^[^\s<>@]+@[^\s<>@]+$/u),
+	).annotate({ description: "The commit author and committer email" }),
+}).annotate({
+	identifier: "AgentGitIdentity",
+	description:
+		"The git identity the agent's sessions commit as. Without one they commit as Checkfu <agent@checkfu.com>.",
+})
+export type AgentGitIdentity = typeof AgentGitIdentity.Type
+
 export const AgentSnapshot = Schema.Struct({
 	id: AgentId,
 	type: Schema.Literal("agent"),
@@ -810,6 +831,7 @@ export const AgentSnapshot = Schema.Struct({
 	skills: AgentSkills,
 	subagents: Schema.NullOr(AgentSubagents),
 	requires_action_timeout_seconds: Schema.optionalKey(RequiresActionTimeoutSeconds),
+	git_identity: Schema.optionalKey(AgentGitIdentity),
 	metadata: ResourceMetadata,
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,

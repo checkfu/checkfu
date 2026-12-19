@@ -94,6 +94,7 @@ export const agentDefinitionYaml = ({
 	skills,
 	subagents,
 	requires_action_timeout_seconds,
+	git_identity,
 }: CreateAgentBody): string =>
 	YAML.stringify(
 		{
@@ -114,6 +115,7 @@ export const agentDefinitionYaml = ({
 			...(skills?.length ? { skills } : {}),
 			...(subagents ? { subagents } : {}),
 			...(requires_action_timeout_seconds === undefined ? {} : { requires_action_timeout_seconds }),
+			...(git_identity === undefined ? {} : { git_identity }),
 		},
 		{ lineWidth: 0 },
 	)

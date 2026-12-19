@@ -326,4 +326,12 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE INDEX IF NOT EXISTS admission_queue_by_workspace ON admission_queue (workspace_id, seq)",
 		],
 	},
+	{
+		version: 28,
+		name: "agent_git_identity",
+		statements: [
+			"ALTER TABLE agents_v2 ADD COLUMN git_identity TEXT NOT NULL DEFAULT ''",
+			"ALTER TABLE agent_versions_v2 ADD COLUMN git_identity TEXT NOT NULL DEFAULT ''",
+		],
+	},
 ]

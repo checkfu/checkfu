@@ -1,4 +1,4 @@
-import type { EnvironmentConfig } from "@checkfu/sdk/Schemas"
+import type { AgentGitIdentity, EnvironmentConfig } from "@checkfu/sdk/Schemas"
 import type { RunVerification, RunVerifyStep } from "@checkfu/pi/session-protocol"
 import * as Context from "effect/Context"
 import type * as Effect from "effect/Effect"
@@ -18,6 +18,7 @@ export interface SessionWorkspacesService {
 		repositories: ReadonlyArray<RepositoryMount>,
 		config: EnvironmentConfig | null,
 		environmentId: string,
+		gitIdentity?: AgentGitIdentity,
 	) => Effect.Effect<WorkspacePreparation, HarnessCallFailed>
 	readonly storeRepositoryToken: (
 		sessionId: string,

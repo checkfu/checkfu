@@ -1165,6 +1165,7 @@ export const SessionHarnessLive = boundedHarness(
 						return yield* Effect.fail(pinned.failure)
 					}
 					const { version, harness } = pinned.success
+					const gitIdentity = version.git_identity
 					const overrides = decodeSessionOverrides(sessionView?.overrides)
 					const configured = sessionToolConfiguration(version, overrides)
 					const modelId = args.runtime?.model.id ?? overrides?.model?.id ?? version.model.id
@@ -1249,6 +1250,7 @@ export const SessionHarnessLive = boundedHarness(
 									repositories,
 									environmentConfig,
 									args.environment_id,
+									gitIdentity,
 								),
 							).pipe(
 								Effect.tapError((error) =>

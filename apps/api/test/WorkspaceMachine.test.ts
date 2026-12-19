@@ -1431,6 +1431,27 @@ describe("workspace machine", () => {
 		expect(state.envs[2]).toMatchObject({ HOME: "/home/agent", USER: "agent", LOGNAME: "agent" })
 	})
 
+	it("commits the agent's own commands as its git identity, and as Checkfu without one", async () => {
+		let identity: { readonly name: string; readonly email: string } | undefined = {
+			name: "Ada Lovelace",
+			email: "ada@example.com",
+		}
+		const { machine, state } = makeMachine(undefined, { gitIdentity: () => identity })
+		state.answer = async () => ({ exitCode: 0, stdout: "", stderr: "0 0" })
+		await machine.command(["git", "commit"], { cwd: "/workspace", seconds: 5 }, undefined)
+		await machine.command(["true"], { cwd: "/", seconds: 5, internal: true }, undefined)
+		identity = undefined
+		await machine.command(["git", "commit"], { cwd: "/workspace", seconds: 5 }, undefined)
+		const authored = state.envs.filter((env) => env?.["GIT_AUTHOR_NAME"] !== undefined)
+		expect(authored.map((env) => [env?.["GIT_AUTHOR_NAME"], env?.["GIT_COMMITTER_EMAIL"]])).toEqual(
+			[
+				["Ada Lovelace", "ada@example.com"],
+				["Checkfu", "agent@checkfu.com"],
+				["Checkfu", "agent@checkfu.com"],
+			],
+		)
+	})
+
 	it("emits structured lifecycle events for start, save, restore, save failure, and replacement", async () => {
 		let now = 1000
 		const events: Array<WorkspaceMachineEvent> = []

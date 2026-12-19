@@ -174,6 +174,7 @@ import {
 	AgentSkills,
 	AgentSubagents,
 	RequiresActionTimeoutSeconds,
+	AgentGitIdentity,
 	MIN_REQUIRES_ACTION_TIMEOUT_SECONDS,
 	MAX_REQUIRES_ACTION_TIMEOUT_SECONDS,
 	MAX_AGENT_SKILLS,
@@ -1050,6 +1051,7 @@ export const CreateAgentBody = Schema.Struct({
 	requires_action_timeout_seconds: Schema.optionalKey(
 		RequiresActionTimeoutSeconds.annotate({ description: REQUIRES_ACTION_TIMEOUT_DESCRIPTION }),
 	),
+	git_identity: Schema.optionalKey(AgentGitIdentity),
 })
 /** Decoded request body type for creating a new agent. */
 export type CreateAgentBody = typeof CreateAgentBody.Type
@@ -1105,6 +1107,11 @@ export const UpdateAgentBody = Schema.Struct({
 	requires_action_timeout_seconds: Schema.optionalKey(
 		Schema.NullOr(RequiresActionTimeoutSeconds).annotate({
 			description: `${REQUIRES_ACTION_TIMEOUT_DESCRIPTION} null removes the limit.`,
+		}),
+	),
+	git_identity: Schema.optionalKey(
+		Schema.NullOr(AgentGitIdentity).annotate({
+			description: "Replacement git identity. null commits as Checkfu again.",
 		}),
 	),
 })

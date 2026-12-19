@@ -37,3 +37,9 @@ export {
 	decodeAgentSubagents,
 	encodeAgentSubagents,
 } from "./Agent/AgentSubagents.ts"
+export {
+	AgentGitIdentity,
+	NO_AGENT_GIT_IDENTITY,
+	decodeAgentGitIdentity,
+	encodeAgentGitIdentity,
+} from "./Agent/AgentGitIdentity.ts"

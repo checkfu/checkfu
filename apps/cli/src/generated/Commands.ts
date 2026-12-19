@@ -166,6 +166,14 @@ const agentsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "gitIdentity",
+			flagName: "git-identity",
+			wireName: "git_identity",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "idempotencyKey",
 			flagName: "idempotency-key",
 			wireName: "idempotency-key",
@@ -244,6 +252,13 @@ const agentsCreateCommand = CommandMake(
 			FlagWithMetavar("INT"),
 			FlagWithDescription(
 				"How long a call may wait for a tool confirmation or a custom tool result, in seconds (60 to 2592000). When it passes, the call does not run (a custom tool returns an error), the model is told nobody answered, and the turn goes on. A later answer is refused. Defaults to no limit.",
+			),
+			FlagOptional,
+		),
+		gitIdentity: FlagString("git-identity").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"The git identity the agent's sessions commit as. Without one they commit as Checkfu <agent@checkfu.com>. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -512,6 +527,14 @@ const agentsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "int",
 			required: false,
 		},
+		{
+			propName: "gitIdentity",
+			flagName: "git-identity",
+			wireName: "git_identity",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
 	],
 }
 
@@ -587,6 +610,13 @@ const agentsUpdateCommand = CommandMake(
 			FlagWithMetavar("INT"),
 			FlagWithDescription(
 				"How long a call may wait for a tool confirmation or a custom tool result, in seconds (60 to 2592000). When it passes, the call does not run (a custom tool returns an error), the model is told nobody answered, and the turn goes on. A later answer is refused. Defaults to no limit. null removes the limit.",
+			),
+			FlagOptional,
+		),
+		gitIdentity: FlagString("git-identity").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Replacement git identity. null commits as Checkfu again. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),

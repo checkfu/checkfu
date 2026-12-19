@@ -250,13 +250,15 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 						Effect.succeed({ _tag: "refused" as const, reason, message }),
 					),
 				),
-			prepareWorkspace: (sessionId, token, repositories, config, environmentId) =>
+			prepareWorkspace: (sessionId, token, repositories, config, environmentId, gitIdentity) =>
 				traceRpcEffect(
 					telemetry,
 					"SessionHostWorker",
 					"SessionWorkspace",
 					"prepare",
-					Effect.orDie(workspace(sessionId).prepare(token, repositories, config, environmentId)),
+					Effect.orDie(
+						workspace(sessionId).prepare(token, repositories, config, environmentId, gitIdentity),
+					),
 				),
 			leaseWork: (environmentId, runner, capacity, waitMs) =>
 				Effect.orDie(environmentWork(environmentId).lease(runner, capacity, waitMs)),

@@ -5055,8 +5055,10 @@ export type JsonCreateAgentBodyInput = {
 	readonly skills?: ReadonlyArray<JsonSkillMountParamsInput> | undefined
 	readonly subagents?: JsonAgentSubagentsInput | null | undefined
 	readonly requires_action_timeout_seconds?: number | undefined
+	readonly git_identity?: { readonly name: string; readonly email: string } | undefined
 }
 export type JsonResourceMetadataPatchInput = { readonly [key: string]: string | null }
+export type JsonAgentGitIdentityInput = { readonly name: string; readonly email: string }
 export type JsonUpdateAgentBodyInput = {
 	readonly version?: number | undefined
 	readonly name?: string | undefined
@@ -5085,6 +5087,7 @@ export type JsonUpdateAgentBodyInput = {
 	readonly skills?: ReadonlyArray<JsonSkillMountParamsInput> | undefined
 	readonly subagents?: JsonAgentSubagentsInput | null | undefined
 	readonly requires_action_timeout_seconds?: number | null | undefined
+	readonly git_identity?: JsonAgentGitIdentityInput | null | undefined
 }
 export type JsonApiKeyStatus = "active" | "archived"
 export type JsonCreateApiKeyBodyInput = {
@@ -7916,6 +7919,7 @@ export interface PromiseOperationTypes {
 			readonly skills: ReadonlyArray<JsonSkillMountParams>
 			readonly subagents: JsonAgentSubagents | null
 			readonly requires_action_timeout_seconds?: number
+			readonly git_identity?: { readonly name: string; readonly email: string }
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -7941,6 +7945,7 @@ export interface PromiseOperationTypes {
 			readonly skills: ReadonlyArray<JsonSkillMountParams>
 			readonly subagents: JsonAgentSubagents | null
 			readonly requires_action_timeout_seconds?: number
+			readonly git_identity?: { readonly name: string; readonly email: string }
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -7973,6 +7978,7 @@ export interface PromiseOperationTypes {
 				readonly skills: ReadonlyArray<JsonSkillMountParams>
 				readonly subagents: JsonAgentSubagents | null
 				readonly requires_action_timeout_seconds?: number
+				readonly git_identity?: { readonly name: string; readonly email: string }
 				readonly metadata: JsonResourceMetadata
 				readonly created_at: string
 				readonly updated_at: string
@@ -8000,6 +8006,7 @@ export interface PromiseOperationTypes {
 			readonly skills: ReadonlyArray<JsonSkillMountParams>
 			readonly subagents: JsonAgentSubagents | null
 			readonly requires_action_timeout_seconds?: number
+			readonly git_identity?: { readonly name: string; readonly email: string }
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -8025,6 +8032,7 @@ export interface PromiseOperationTypes {
 			readonly skills: ReadonlyArray<JsonSkillMountParams>
 			readonly subagents: JsonAgentSubagents | null
 			readonly requires_action_timeout_seconds?: number
+			readonly git_identity?: { readonly name: string; readonly email: string }
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -8051,6 +8059,7 @@ export interface PromiseOperationTypes {
 				readonly skills: ReadonlyArray<JsonSkillMountParams>
 				readonly subagents: JsonAgentSubagents | null
 				readonly requires_action_timeout_seconds?: number
+				readonly git_identity?: { readonly name: string; readonly email: string }
 				readonly metadata: JsonResourceMetadata
 				readonly created_at: string
 				readonly updated_at: string

@@ -3,7 +3,9 @@ import type { RunVerification, RunVerifyStep } from "@checkfu/pi/session-protoco
 import { isToolResultFileName } from "./ToolResultFileName.ts"
 import { SCRIPT_OUTPUT, WORKING_DIRECTORY } from "./WorkspacePolicy.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
+import { AgentGitIdentity } from "@checkfu/sdk/Schemas"
 import type { EnvironmentConfig } from "@checkfu/sdk/Schemas"
+import * as Schema from "effect/Schema"
 import type { Workspace } from "@cloudflare/computer"
 import type { MachineScript } from "./ProcessTools.ts"
 import type { createPiTools } from "@cloudflare/computer/tools/pi-ai"
@@ -176,6 +178,8 @@ const hasWritableMemory = (snapshot: SandboxMountSnapshot | undefined): boolean 
 	snapshot?.memoryStores.some((store) => store.access === "read_write") === true
 const ENVIRONMENT_CONFIG = "environment-config"
 const MACHINE_CREDENTIALS = "machine-credentials"
+const GIT_IDENTITY = "git-identity"
+const readGitIdentity = Schema.decodeUnknownOption(AgentGitIdentity)
 const MOUNT_STATE = "mount-state"
 const STORAGE_SCOPE = "storage-scope"
 const SLEEP = "sleep"
@@ -422,6 +426,7 @@ export interface SessionWorkspaceShape {
 		repositories: ReadonlyArray<RepositoryMount>,
 		config: EnvironmentConfig | null,
 		environmentId: string,
+		gitIdentity?: AgentGitIdentity,
 	) => Effect.Effect<WorkspacePreparation>
 	readonly storeRepositoryToken: (
 		resourceId: string,
@@ -849,6 +854,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					ran: noteMachineTime,
 					startPaused: () => call(api.newWorkPaused(sessionId)),
 					environment: sandboxEnvironment,
+					gitIdentity: () => Option.getOrUndefined(readGitIdentity(storage.kv.get(GIT_IDENTITY))),
 					onEvent: ({ level, event, fields }) => {
 						const log =
 							level === "error"
@@ -1667,10 +1673,16 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						repositories: ReadonlyArray<RepositoryMount>,
 						config: EnvironmentConfig | null,
 						environmentId: string,
+						gitIdentity?: AgentGitIdentity,
 					): Effect.Effect<WorkspacePreparation> =>
 						Effect.promise(async () => {
 							if (storage.kv.get(DISCARDED) === true || !(await fence.enter(token))) {
 								return INTERRUPTED
+							}
+							if (gitIdentity === undefined) {
+								storage.kv.delete(GIT_IDENTITY)
+							} else {
+								storage.kv.put(GIT_IDENTITY, gitIdentity)
 							}
 							const next = fence.run(token, (signal) =>
 								preparing.then(async () => {
