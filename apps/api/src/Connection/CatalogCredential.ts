@@ -7,6 +7,7 @@ import {
 	readCheck,
 } from "@checkfu/integrations/api"
 import type { ApiInput } from "@checkfu/integrations/api"
+import { OPENAPI_USER_AGENT } from "@checkfu/pi/openapi"
 import type { ServiceDefinition } from "@checkfu/integrations/validate"
 import { readBoundedBodyResult } from "@checkfu/sdk/BoundedBody"
 import { sendProblem, tokenProblem } from "@checkfu/sdk/CredentialTarget"
@@ -214,7 +215,7 @@ export async function checkCatalogCredential(
 		const probe = await network(
 			new Request(request.url, {
 				credentials: "omit",
-				headers: { "accept-encoding": "identity" },
+				headers: { "accept-encoding": "identity", "user-agent": OPENAPI_USER_AGENT },
 				redirect: "manual",
 				signal,
 			}),
@@ -231,6 +232,9 @@ export async function checkCatalogCredential(
 	const previewCredential = "catalog-check"
 	request = new Request(request, { signal })
 	request.headers.set(CREDENTIAL_HEADER, previewCredential)
+	if (!request.headers.has("user-agent")) {
+		request.headers.set("user-agent", OPENAPI_USER_AGENT)
+	}
 	const send = makeCredentialedFetch(
 		{ read: (id) => (id === previewCredential ? { auth, token } : null), ended: () => false },
 		async (input, init) => {

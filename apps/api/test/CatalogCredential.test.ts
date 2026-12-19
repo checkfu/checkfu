@@ -18,6 +18,7 @@ describe("catalog credential checks", () => {
 			expect(request.redirect).toBe("manual")
 			expect(request.headers.get("authorization")).toBe("Bearer " + token)
 			expect(request.headers.has("x-checkfu-credential")).toBe(false)
+			expect(request.headers.get("user-agent")).toBe("Checkfu-Tools/1.0")
 			return Response.json({ object: "account", id: "acct_fixture" })
 		})
 		expect(await checkCatalogCredential(stripe, fetcher)).toEqual({
@@ -137,6 +138,7 @@ describe("catalog credential checks", () => {
 				expect(request.redirect).toBe("manual")
 				expect(request.headers.has("x-checkfu-credential")).toBe(false)
 				expect(request.headers.get("authorization")).toBe(index === 0 ? null : "Bearer " + token)
+				expect(request.headers.get("user-agent")).toBe("Checkfu-Tools/1.0")
 				if (index === 0) {
 					expect(request.credentials).toBe("omit")
 				}
