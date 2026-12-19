@@ -5,6 +5,7 @@ import * as Exit from "effect/Exit"
 import * as ChildProcess from "effect/process/ChildProcess"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 import * as Stream from "effect/Stream"
+import { WORKSPACE_RELAY_ORIGIN } from "./EgressProxy.ts"
 
 export const DEFAULT_MAX_STDOUT_BYTES = MAX_WORK_BODY_BYTES + 1
 export const DEFAULT_MAX_STDERR_BYTES = 256 * 1024
@@ -313,6 +314,13 @@ export const dockerMachines = (options: {
 								`https_proxy=${proxyUrl}`,
 								"-e",
 								"NODE_USE_ENV_PROXY=1",
+								// git reaches GitHub through Checkfu, which adds a mounted repository's token.
+								"-e",
+								"GIT_CONFIG_COUNT=1",
+								"-e",
+								`GIT_CONFIG_KEY_0=url.${WORKSPACE_RELAY_ORIGIN}/github.com/.insteadOf`,
+								"-e",
+								"GIT_CONFIG_VALUE_0=https://github.com/",
 								...(options.proxy.noProxy === undefined
 									? []
 									: [

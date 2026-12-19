@@ -16,6 +16,7 @@ import {
 	RUNNER_KEY_HEADER,
 	RUNNER_RELAY_PATH_PREFIX,
 	startRunnerEgressProxy,
+	WORKSPACE_RELAY_ORIGIN,
 } from "../src/SelfHosted/EgressProxy.ts"
 
 const proxyHttp = (
@@ -338,6 +339,10 @@ describe("self-hosted runner egress and relay proxy", () => {
 				expect(runCall).toContain("HTTPS_PROXY=http://host.docker.internal:41234")
 				expect(runCall).toContain("NODE_USE_ENV_PROXY=1")
 				expect(runCall).toContain("NO_PROXY=localhost,127.0.0.1")
+				expect(runCall).toContain(
+					"GIT_CONFIG_KEY_0=url.http://checkfu-relay.internal/github.com/.insteadOf",
+				)
+				expect(runCall).toContain("GIT_CONFIG_VALUE_0=https://github.com/")
 			}),
 	)
 
@@ -537,6 +542,101 @@ describe("self-hosted runner egress and relay proxy", () => {
 			})
 			expect(validB.status).toBe(200)
 			expect(seenConversations).toEqual(["ses_A", "ses_B"])
+		} finally {
+			await proxy.close()
+		}
+	})
+
+	it("relays a session's request for a host through that session's Checkfu workspace, with no credential of its own", async () => {
+		const seen: Array<{
+			readonly url: string
+			readonly method: string
+			readonly headers: Readonly<Record<string, string>>
+			readonly body: string
+		}> = []
+		let direct = 0
+		const proxy = await startRunnerEgressProxy({
+			baseUrl: "https://api.checkfu.example/",
+			environmentId: "env_self_1",
+			runnerKey: Redacted.make("ckr_secret"),
+			allowedHosts: () => [],
+			requireSessionTokens: true,
+			fetch: async (input, init) => {
+				const request = new Request(input, init)
+				if (!request.url.startsWith("https://api.checkfu.example/")) {
+					direct += 1
+				}
+				seen.push({
+					url: request.url,
+					method: request.method,
+					headers: Object.fromEntries(request.headers),
+					body: await request.text(),
+				})
+				return new Response("0008NAK\n", {
+					status: 200,
+					headers: { "content-type": "application/x-git-upload-pack-result" },
+				})
+			},
+		})
+		try {
+			const token = proxy.registerSessionToken("sesn_A")
+			const auth = {
+				"proxy-authorization": `Basic ${Buffer.from(`sesn_A:${token}`).toString("base64")}`,
+			}
+			const refs = `${WORKSPACE_RELAY_ORIGIN}/github.com/acme/private.git/info/refs?service=git-upload-pack`
+			expect((await proxyHttp(proxy.port, refs)).status).toBe(407)
+			const pack = "0032want 0123456789012345678901234567890123456789\n00000009done\n"
+			const fetched = await proxyHttp(
+				proxy.port,
+				`${WORKSPACE_RELAY_ORIGIN}/github.com/acme/private.git/git-upload-pack`,
+				{
+					method: "POST",
+					headers: {
+						...auth,
+						"content-type": "application/x-git-upload-pack-request",
+						authorization: "Bearer machine-own",
+						[RUNNER_KEY_HEADER]: "forged",
+					},
+					body: pack,
+				},
+			)
+			expect(fetched).toMatchObject({
+				status: 200,
+				body: "0008NAK\n",
+				headers: { "content-type": "application/x-git-upload-pack-result" },
+			})
+			expect(seen).toEqual([
+				{
+					url: "https://api.checkfu.example/v1/environments/env_self_1/sessions/sesn_A/egress",
+					method: "POST",
+					headers: expect.objectContaining({
+						authorization: "Bearer ckr_secret",
+						"content-type": "application/x-git-upload-pack-request",
+						"x-checkfu-relay-method": "POST",
+						"x-checkfu-relay-url": "https://github.com/acme/private.git/git-upload-pack",
+					}),
+					body: pack,
+				},
+			])
+			expect(seen[0]?.headers[RUNNER_KEY_HEADER]).toBeUndefined()
+			for (const bad of [
+				"/",
+				"/user@github.com/acme",
+				"/github.com/../evil",
+				"/github.com/%2e%2e/evil",
+				"/github.com//acme",
+			]) {
+				expect(
+					(await proxyHttp(proxy.port, `${WORKSPACE_RELAY_ORIGIN}${bad}`, { headers: auth }))
+						.status,
+					bad,
+				).toBe(400)
+			}
+			expect((await proxyHttp(proxy.port, refs, { method: "OPTIONS", headers: auth })).status).toBe(
+				405,
+			)
+			expect(seen).toHaveLength(1)
+			expect(direct).toBe(0)
 		} finally {
 			await proxy.close()
 		}

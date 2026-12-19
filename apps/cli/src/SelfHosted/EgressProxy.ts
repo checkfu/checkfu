@@ -3,6 +3,8 @@ import { isLocalOrPrivateHost, isPublicIpAddress } from "@checkfu/sdk/WebhookUrl
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
+import * as Schema from "effect/Schema"
+import { RELAY_METHOD_HEADER, RELAY_URL_HEADER, RelayMethod } from "@checkfu/sdk/Api"
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto"
 import { lookup as dnsLookup } from "node:dns/promises"
 import { createServer, request as httpRequest } from "node:http"
@@ -17,6 +19,11 @@ export const RUNNER_RELAY_PATH_PREFIX = "/v1/runner/relay"
 export const RUNNER_KEY_HEADER = "x-checkfu-runner-key"
 export const RUNNER_ENVIRONMENT_HEADER = "x-checkfu-environment-id"
 export const DEFAULT_MAX_REQUEST_BODY_BYTES = 10 * 1024 * 1024
+/**
+ * A session's machine reaches `https://<host>/<path>` through Checkfu, which adds the session's
+ * credentials, by asking this proxy for `http://checkfu-relay.internal/<host>/<path>`.
+ */
+export const WORKSPACE_RELAY_ORIGIN = "http://checkfu-relay.internal"
 
 const DEFAULT_CONNECT_TIMEOUT_MS = 15_000
 const DEFAULT_IDLE_TIMEOUT_MS = 300_000
@@ -225,6 +232,52 @@ const validateRelayUrl = (
 	} catch {
 		return null
 	}
+}
+
+const isRelayMethod = Schema.is(RelayMethod)
+
+// The machine's body goes on as it arrives, so a large push is not held in memory.
+const requestStream = (incoming: IncomingMessage): ReadableStream<Uint8Array> =>
+	new ReadableStream<Uint8Array>({
+		start(controller) {
+			incoming.on("data", (chunk: Buffer) => {
+				controller.enqueue(new Uint8Array(chunk))
+			})
+			incoming.on("end", () => {
+				controller.close()
+			})
+			incoming.on("error", (error) => {
+				controller.error(error)
+			})
+		},
+	})
+
+/** The https URL a relay request names, or null when its path does not name one plainly. */
+export const relayDestination = (rawUrl: string | undefined, target: URL): URL | null => {
+	const rawPath = extractRawPath(rawUrl)
+	if (
+		!rawPath.startsWith("/") ||
+		rawPath.includes("\\") ||
+		rawPath.includes("//") ||
+		hasControlChar(rawPath) ||
+		ENCODED_TRAVERSAL_PATTERN.test(rawPath) ||
+		rawPath.split("/").some((segment) => segment === "." || segment === "..")
+	) {
+		return null
+	}
+	const slash = target.pathname.indexOf("/", 1)
+	const host = slash < 0 ? target.pathname.slice(1) : target.pathname.slice(1, slash)
+	const path = slash < 0 ? "/" : target.pathname.slice(slash)
+	const origin = URL.parse(`https://${host}`)
+	if (
+		host === "" ||
+		origin === null ||
+		origin.host !== host.toLowerCase() ||
+		origin.username !== ""
+	) {
+		return null
+	}
+	return new URL(`${path}${target.search}`, origin)
 }
 
 const parseConnectAuthority = (
@@ -773,6 +826,44 @@ export const startRunnerEgressProxy = async (
 		const method = request.method ?? "GET"
 		const hasBody = method !== "GET" && method !== "HEAD"
 		const headers = forwardHeaders(request.headers)
+
+		if (target.origin === WORKSPACE_RELAY_ORIGIN) {
+			const destination = relayDestination(request.url, target)
+			if (destination === null) {
+				response.writeHead(400, { "content-type": "text/plain" }).end("Invalid relay path.")
+				return
+			}
+			if (authResult.sessionId === null) {
+				response
+					.writeHead(403, { "content-type": "text/plain" })
+					.end("Only a session's machine can relay a request.")
+				return
+			}
+			if (!isRelayMethod(method)) {
+				response
+					.writeHead(405, { "content-type": "text/plain" })
+					.end(`${method} requests are not relayed.`)
+				return
+			}
+			headers.delete(RUNNER_KEY_HEADER)
+			headers.delete(RUNNER_ENVIRONMENT_HEADER)
+			headers.delete(NATIVE_RELAY_CONVERSATION_HEADER)
+			headers.set("authorization", `Bearer ${Redacted.value(options.runnerKey)}`)
+			headers.set(RELAY_METHOD_HEADER, method)
+			headers.set(RELAY_URL_HEADER, destination.href)
+			headers.set("content-type", request.headers["content-type"] ?? "application/octet-stream")
+			const upstream = await upstreamFetch(
+				`${relayBase}/v1/environments/${encodeURIComponent(options.environmentId)}/sessions/${encodeURIComponent(authResult.sessionId)}/egress`,
+				{
+					method: "POST",
+					headers,
+					...(hasBody ? { body: requestStream(request), duplex: "half" } : {}),
+					redirect: "manual",
+				},
+			)
+			await writeResponse(upstream, response)
+			return
+		}
 
 		if (target.origin === NATIVE_RELAY_ORIGIN) {
 			const relayUrl = validateRelayUrl(request.url, target, relayBase)
