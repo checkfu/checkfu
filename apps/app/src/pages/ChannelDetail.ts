@@ -2,6 +2,7 @@ import { inboundChannelsRevoke } from "@checkfu/sdk/fetch"
 import { CopyButton } from "@checkfu/ui/clipboard"
 import { Chip, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
 import { Button, ButtonLink, Callout } from "@checkfu/ui/controls"
+import { timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
@@ -13,8 +14,10 @@ import { apiRequest, errorMessage } from "../api.ts"
 import { fillSteps, registrationLabel } from "../channel-setup.ts"
 import type { AgentChannel } from "../effect-ui/ChannelData.ts"
 import {
+	channelEntryArgs,
 	GetAgentChannel,
 	GetChannelEntry,
+	LatestDeliveryFailure,
 	ListAgentChannels,
 	WatchFirstMessage,
 } from "../effect-ui/ChannelData.ts"
@@ -106,7 +109,16 @@ export const ChannelDetail = Html.component({
 			query: GetChannelEntry,
 			args: ({ queries }) => {
 				const channel = valueOf(queries.channel)
-				return channel === undefined ? undefined : { id: channel.type }
+				return channel === undefined ? undefined : channelEntryArgs(channel.type)
+			},
+		},
+		failure: {
+			query: LatestDeliveryFailure,
+			args: ({ props, queries }) => {
+				const channel = valueOf(queries.channel)
+				return channel === undefined || channel.registration?.status === "pending"
+					? undefined
+					: { id: props.id }
 			},
 		},
 		first: {
@@ -155,8 +167,13 @@ export const ChannelDetail = Html.component({
 							: Callout(h, "error", [failure.message]),
 					)
 			}
-			const registration = registrationLabel(channel.registration?.status, vendor)
 			const steps = fillSteps(channel.setup?.steps ?? [], channel.receiver_url)
+			const found = valueOf(h.queries.first)
+			const registration = registrationLabel(channel.registration?.status, vendor, {
+				stepsLeft: steps.length > 0,
+				received: found !== undefined && found !== null,
+			})
+			const failure = valueOf(h.queries.failure)
 			const values = Object.entries(channel.setup?.values ?? {}).filter(
 				([key]) => key !== "receiver_url",
 			)
@@ -195,7 +212,13 @@ export const ChannelDetail = Html.component({
 					: null,
 				pending
 					? pendingSetup(h, channel, vendor, valueOf(h.queries.entry)?.channel?.credential)
-					: firstMessage(h, model, valueOf(h.queries.first), errorOf(h.queries.first)?.message),
+					: firstMessage(h, model, found, errorOf(h.queries.first)?.message),
+				failure === undefined || failure === null
+					? null
+					: Callout(h, "error", [
+							`The last delivery failed${failure.why === undefined ? "" : `: ${failure.why}`}. `,
+							h.time.attr("datetime", failure.created_at).children(timeAgo(failure.created_at)),
+						]),
 				channel.receiver_url === undefined
 					? null
 					: h.div.attrs(sx(styles.panel)).children(
@@ -264,6 +287,7 @@ export const ChannelDetail = Html.component({
 		Component.provide([
 			GetAgentChannel.layer,
 			GetChannelEntry.layer,
+			LatestDeliveryFailure.layer,
 			WatchFirstMessage.layer,
 			RevokeChannel.layer,
 		]),

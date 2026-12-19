@@ -407,6 +407,9 @@ describe("a created channel", () => {
 			if (path === `/v1/inbound_channels/${channelId}/conversations`) {
 				return { body: { data: conversations(), next_page: null } }
 			}
+			if (path === `/v1/inbound_channels/${channelId}/events`) {
+				return { body: { data: [], next_page: null } }
+			}
 			return { body: slack }
 		})
 
@@ -632,7 +635,11 @@ it("lists the agent's own channels with their status and last message", async ()
 			return {
 				body: {
 					data: [
-						{ ...created("slack"), registration: { status: "manual" } },
+						{
+							...created("slack"),
+							registration: { status: "manual" },
+							setup: { steps: ["Enter the Request URL."], values: {} },
+						},
 						{ ...created("telegram"), id: other, agent_id: "agt_other" },
 					],
 					next_page: null,
@@ -777,4 +784,100 @@ it("opens the channel flow with an agent picker from the Integration catalog", a
 	expect(view.getByRole("link", { name: "Integration catalog" })).toBeDefined()
 	await view.navigate("/integrations?view=catalog&category=channel&channel=twilio")
 	await view.findByRole("heading", { name: "Twilio channel" }, wait)
+})
+
+describe("a channel set up by hand", () => {
+	const custom = {
+		...created("custom"),
+		registration: { status: "manual" },
+		setup: { steps: [], values: { receiver_url: receiver } },
+	}
+	const conversation = {
+		type: "channel_conversation",
+		id: "chc_" + "c".repeat(24),
+		channel_id: channelId,
+		session_id: "sess_bridge",
+		last_activity_at: at,
+	}
+	const event = (seq: number, outcome: string, reason?: string) => ({
+		type: "channel_event",
+		id: "che_" + String(seq).repeat(24),
+		channel_id: channelId,
+		outcome,
+		...(reason === undefined ? {} : { reason }),
+		created_at: at,
+	})
+	const stubCustom = (events: ReadonlyArray<object>, conversations: ReadonlyArray<object>) =>
+		stubApi((request) => {
+			const path = pathOf(request)
+			if (path === "/v1/inbound_channels") {
+				return { body: { data: [custom], next_page: null } }
+			}
+			if (path === `/v1/inbound_channels/${channelId}`) {
+				return { body: custom }
+			}
+			if (path === `/v1/inbound_channels/${channelId}/conversations`) {
+				return { body: { data: conversations, next_page: null } }
+			}
+			if (path === `/v1/inbound_channels/${channelId}/events`) {
+				return { body: { data: events, next_page: null } }
+			}
+			return { status: 404, body: { type: "error", error: { type: "not_found_error" } } }
+		})
+
+	it("reads as connected once a message came in, and names why its last reply failed", async () => {
+		const sent = stubCustom(
+			[event(2, "failed", "reply_refused"), event(1, "received")],
+			[conversation],
+		)
+		const view = await mountView(
+			`/agents/${agent}?view=channels&channel=${channelId}`,
+			(container) =>
+				BrowserHost.mountEffect(
+					ChannelDetail,
+					Effect.succeed({ agent, id: channelId, back: `/agents/${agent}?view=channels` }),
+					container,
+				),
+		)
+		await view.findByText("Connected — first message received", undefined, wait)
+		await view.findByText(
+			/The last delivery failed: the vendor refused the reply\./u,
+			undefined,
+			wait,
+		)
+		expect(view.getByText("Connected")).toBeDefined()
+		expect(view.queryByText(/Finish setup/u)).toBeNull()
+		expect(sent.filter((request) => pathOf(request).startsWith("/v1/catalog_entries"))).toEqual([])
+	})
+
+	it("shows no failure once a later reply went through", async () => {
+		stubCustom([event(3, "replied"), event(2, "failed", "reply_refused")], [conversation])
+		const view = await mountView(
+			`/agents/${agent}?view=channels&channel=${channelId}`,
+			(container) =>
+				BrowserHost.mountEffect(
+					ChannelDetail,
+					Effect.succeed({ agent, id: channelId, back: `/agents/${agent}?view=channels` }),
+					container,
+				),
+		)
+		await view.findByText("Connected — first message received", undefined, wait)
+		await waitFor(() => expect(view.queryByText(/The last delivery failed/u)).toBeNull(), wait)
+	})
+
+	it("is listed as connected with a message, and ready with nothing left to do", async () => {
+		stubCustom([], [conversation])
+		const view = await mountView(`/agents/${agent}?view=channels`, (container) =>
+			BrowserHost.mountEffect(AgentChannels, Effect.succeed({ agent }), container),
+		)
+		await view.findByText("Connected", undefined, wait)
+		expect(view.queryByText(/Finish setup/u)).toBeNull()
+		await view.unmount()
+		stubCustom([], [])
+		const quiet = await mountView(`/agents/${agent}?view=channels`, (container) =>
+			BrowserHost.mountEffect(AgentChannels, Effect.succeed({ agent }), container),
+		)
+		await quiet.findByText("Ready", undefined, wait)
+		expect(quiet.queryByText(/Finish setup/u)).toBeNull()
+	})
 })

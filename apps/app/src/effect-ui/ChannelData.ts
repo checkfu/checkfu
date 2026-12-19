@@ -3,13 +3,14 @@ import {
 	catalogEntriesRetrieve,
 	inboundChannelsList,
 	inboundChannelsListConversations,
+	inboundChannelsListEvents,
 	inboundChannelsRetrieve,
 } from "@checkfu/sdk/fetch"
 import type { FetchResult } from "@checkfu/sdk/fetch"
 import { Query } from "effect/ui"
 import { Effect, Schema } from "effect"
 import { apiRequest } from "../api.ts"
-import { ChannelEntry, channelEntry } from "../channel-setup.ts"
+import { ChannelEntry, channelEntry, channelEventReasons } from "../channel-setup.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
 import { valueOf } from "./query-result.ts"
 
@@ -135,6 +136,9 @@ export class ListChannelEntries extends Query.Service<ListChannelEntries>()(
 	)
 }
 
+/** A custom channel is a bridge of the caller's own, so the catalog has no entry to ask for. */
+export const channelEntryArgs = (type: string) => (type === "custom" ? undefined : { id: type })
+
 export class GetChannelEntry extends Query.Service<GetChannelEntry>()("dashboard/GetChannelEntry", {
 	args: { id: Schema.String },
 	success: ChannelEntry,
@@ -156,6 +160,7 @@ const ChannelRow = Schema.Struct({
 	id: Schema.String,
 	type: Schema.String,
 	registration: Schema.optionalKey(Registration),
+	stepsLeft: Schema.Boolean,
 	activity: Activity,
 })
 
@@ -189,7 +194,7 @@ export class ListAgentChannels extends Query.Service<ListAgentChannels>()(
 			}
 			return yield* Effect.forEach(
 				channels,
-				({ id, type, registration }) =>
+				({ id, type, registration, setup }) =>
 					Effect.tryPromise({
 						try: (signal) => latestActivity(id, 100, signal),
 						catch: collectionError,
@@ -199,6 +204,7 @@ export class ListAgentChannels extends Query.Service<ListAgentChannels>()(
 							id,
 							type,
 							...(registration === undefined ? {} : { registration }),
+							stepsLeft: (setup?.steps.length ?? 0) > 0,
 							activity,
 						})),
 					),
@@ -240,6 +246,37 @@ export class WatchFirstMessage extends Query.Service<WatchFirstMessage>()(
 	static readonly layer = this.toLayer(({ id }) =>
 		Effect.tryPromise({
 			try: (signal) => latestActivity(id, 1, signal),
+			catch: collectionError,
+		}),
+	)
+}
+
+const FAILURE_LOOKBACK = 20
+const DeliveryFailure = Schema.NullOr(
+	Schema.Struct({ why: Schema.optionalKey(Schema.String), created_at: Schema.String }),
+)
+
+/** The channel's newest reply or failure, when it is a failure: a later reply clears it. */
+export class LatestDeliveryFailure extends Query.Service<LatestDeliveryFailure>()(
+	"dashboard/LatestChannelDeliveryFailure",
+	{ args: { id: Schema.String }, success: DeliveryFailure, error: CollectionError, staleTime: 0 },
+) {
+	static readonly layer = this.toLayer(({ id }) =>
+		Effect.tryPromise({
+			try: async (signal) => {
+				const { data } = await apiRequest(inboundChannelsListEvents, {
+					path: { channel_id: id },
+					query: { limit: FAILURE_LOOKBACK },
+					signal,
+				})
+				const latest = data.find(({ outcome }) => outcome === "replied" || outcome === "failed")
+				return latest?.outcome === "failed"
+					? {
+							...(latest.reason === undefined ? {} : { why: channelEventReasons[latest.reason] }),
+							created_at: String(latest.created_at),
+						}
+					: null
+			},
 			catch: collectionError,
 		}),
 	)
