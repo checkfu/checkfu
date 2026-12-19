@@ -1,6 +1,7 @@
 import { MAX_SESSION_RUN_PAGE_SIZE, MAX_SESSION_RUN_TOOL_CALLS } from "@checkfu/sdk/Limits"
 import * as Schema from "effect/Schema"
 import { TurnOutput } from "@checkfu/pi/session-protocol"
+import { sessionEventId } from "@checkfu/domain/Session"
 import { applyMigrations } from "../Sqlite/Migrations.ts"
 import { drainSqlOutbox } from "../Sqlite/Outbox.ts"
 import type { SqlOutboxDrainResult } from "../Sqlite/Outbox.ts"
@@ -443,6 +444,8 @@ export interface SessionForkSnapshot {
 	readonly endedTurnAtSeq: number
 	readonly lineageId: string
 	readonly cutoffSeq: number
+	/** The source's newest event; a cutoff past it names no event. Missing from older objects. */
+	readonly latestSeq?: number
 	readonly nextAfterSeq: number | null
 	readonly hasMore: boolean
 }
@@ -1250,8 +1253,8 @@ export const makeSessionStore = (
 	}
 
 	// A turn a fork copied before it ended never runs in the fork, so its run is stored as stopped.
-	const storeCutRuns = (lastTurn: number): void => {
-		for (let turn = endedTurnAt(getLatestSeq()) + 1; turn <= lastTurn; turn += 1) {
+	const storeCutRuns = (lastTurn: number, firstCutTurn: number): void => {
+		for (let turn = firstCutTurn; turn <= lastTurn; turn += 1) {
 			const run = summarizeTurn(turn)
 			if (run.firstSeq !== null) {
 				sql.exec(
@@ -1606,9 +1609,40 @@ export const makeSessionStore = (
 			endedTurnAtSeq: endedTurnAt(cutoffSeq),
 			lineageId: meta.lineageId,
 			cutoffSeq,
+			latestSeq: getLatestSeq(),
 			nextAfterSeq: hasMore && last !== undefined ? last.seq : null,
 			hasMore,
 		}
+	}
+
+	// A turn the fork cut while it ran, or while it waited for answers, ends in the fork's log as
+	// stopped by the runtime, as its run says.
+	const closeCutTurn = (): void => {
+		const status = sqlOne(
+			sql,
+			"SELECT turn, type, json_extract(payload_json, '$.stop_reason.type') AS stop_reason FROM events WHERE type IN ('session.status_running', 'session.status_idle', 'session.status_terminated') ORDER BY seq DESC LIMIT 1",
+		)
+		if (
+			status === undefined ||
+			(rowString(status, "type") !== "session.status_running" &&
+				rowNullableString(status, "stop_reason") !== "requires_action")
+		) {
+			return
+		}
+		const turn = rowNumber(status, "turn")
+		const payloadJson = JSON.stringify({
+			type: "session.status_idle",
+			turn,
+			stop_reason: { type: "interrupted" },
+		})
+		sql.exec(
+			"INSERT INTO events (event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at) VALUES (?, ?, 'session.status_idle', ?, NULL, ?, NULL, ?) ON CONFLICT(event_id) DO NOTHING",
+			sessionEventId(readSessionIds().sessionId, `fork_cut_${turn}`),
+			turn,
+			payloadJson,
+			payloadJson.length,
+			now(),
+		)
 	}
 
 	const canImportForkChunk = (appendChunk: boolean): boolean => {
@@ -1717,7 +1751,9 @@ export const makeSessionStore = (
 						JSON.stringify({ ...state, turn: nextTurn, headCommitId }),
 						now(),
 					)
-					storeCutRuns(nextTurn)
+					const firstCutTurn = endedTurnAt(getLatestSeq()) + 1
+					closeCutTurn()
+					storeCutRuns(nextTurn, firstCutTurn)
 				}
 				return true
 			})

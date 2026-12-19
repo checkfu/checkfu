@@ -563,6 +563,76 @@ describe("Session fork conversation", () => {
 		}
 	})
 
+	it("ends a turn it cut in its own log as its run says, and refuses an at_seq past the last event", async () => {
+		const { layer, closeAll } = world()
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch, fork, lastSeq, post } = yield* calls
+					const source = yield* createIdleSession(fetch)
+					yield* sendAndSettle(fetch, source.id, ["First"], 1)
+					yield* sendAndSettle(fetch, source.id, ["Second"], 2)
+					const read = <A>(path: string) =>
+						Effect.flatMap(
+							sendRequest(fetch, { method: "GET", path, headers: AUTH_HEADERS }),
+							(res) => Effect.promise(() => res.json() as Promise<A>),
+						)
+					type Event = {
+						readonly seq: number
+						readonly type: string
+						readonly turn?: number
+						readonly stop_reason?: { readonly type: string }
+					}
+					const statuses = (sessionId: string) =>
+						Effect.map(
+							read<{ readonly data: ReadonlyArray<Event> }>(
+								`/v1/sessions/${sessionId}/events?limit=100`,
+							),
+							({ data }) =>
+								data.filter(({ type }) =>
+									["session.status_running", "session.status_idle"].includes(type),
+								),
+						)
+					const turnTwo = (yield* statuses(source.id)).filter(({ turn }) => turn === 2)
+					const running = turnTwo.find(({ type }) => type === "session.status_running")
+					expect(running).toBeDefined()
+
+					const cut = yield* fork(source.id, { at_seq: (running?.seq ?? 0) + 1 })
+					const last = (yield* statuses(cut.id)).at(-1)
+					expect(last).toMatchObject({
+						type: "session.status_idle",
+						turn: 2,
+						stop_reason: { type: "interrupted" },
+					})
+					const runs = yield* read<{
+						readonly data: ReadonlyArray<{
+							readonly turn: number
+							readonly status: string
+							readonly stop_reason: { readonly type: string } | null
+						}>
+					}>(`/v1/sessions/${cut.id}/runs`)
+					expect(runs.data.find(({ turn }) => turn === 2)).toMatchObject({
+						status: "stopped",
+						stop_reason: { type: "interrupted" },
+					})
+					yield* sendAndSettle(fetch, cut.id, ["Third"], 3)
+					expect((yield* statuses(cut.id)).at(-1)).toMatchObject({
+						type: "session.status_idle",
+						turn: 3,
+						stop_reason: { type: "end_turn" },
+					})
+
+					const past = yield* post(`/v1/sessions/${source.id}/fork`, {
+						at_seq: (yield* lastSeq(source.id)) + 1,
+					})
+					expect(past.status).toBe(400)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	it("reads its source's details after the events it was forked at", async () => {
 		let source: string | undefined
 		let before: SessionSnapshot | null | undefined
