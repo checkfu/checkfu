@@ -588,6 +588,8 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				}
 				const preparedEnvironment = () => storage.kv.get<WorkspaceEnvironment>(ENVIRONMENT_CONFIG)
 				const environmentConfig = () => preparedEnvironment()?.config ?? null
+				const allowedHosts = (): ReadonlyArray<string> | null =>
+					pinnedAllowedHosts(preparedEnvironment())
 				const machines = Effect.suspend(() => {
 					const pinned = preparedEnvironment()
 					if (pinned?.config?.type !== "self_hosted") {
@@ -598,19 +600,22 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							new SandboxError({ message: "This host cannot run the self-hosted environment." }),
 						)
 					}
-					return selfHosted.value(pinned.environment_id, {
-						store: (bytes) => bodyCall(() => call(api.storeWorkBody(bytes, pinned.environment_id))),
-						take: (fileId) => bodyCall(() => call(api.takeWorkBody(fileId))),
-						drop: (fileId) => bodyCall(() => call(api.dropWorkBody(fileId))),
-					})
+					return selfHosted.value(
+						pinned.environment_id,
+						{
+							store: (bytes) =>
+								bodyCall(() => call(api.storeWorkBody(bytes, pinned.environment_id))),
+							take: (fileId) => bodyCall(() => call(api.takeWorkBody(fileId))),
+							drop: (fileId) => bodyCall(() => call(api.dropWorkBody(fileId))),
+						},
+						allowedHosts,
+					)
 				})
 				const machineSize = () => machineSizeOf(environmentConfig()?.machine, idleAfter)
 				const sandboxes: Sandboxes["Service"] = {
 					open: (key) => Effect.flatMap(machines, (chosen) => chosen.open(key, machineSize())),
 					remove: (key) => Effect.flatMap(machines, (chosen) => chosen.remove(key)),
 				}
-				const allowedHosts = (): ReadonlyArray<string> | null =>
-					pinnedAllowedHosts(preparedEnvironment())
 				const machineCredentials = (): ReadonlyArray<MachineCredentialBinding> =>
 					storage.kv.get<ReadonlyArray<MachineCredentialBinding>>(MACHINE_CREDENTIALS) ?? []
 				const refreshMachineCredentials = async (

@@ -18,6 +18,11 @@ import { COMMAND } from "../Invocation.ts"
 import { RootCommand } from "../RootCommand.ts"
 import { readSavedConnection } from "../SavedConnection.ts"
 import { DEFAULT_CONTAINER_LIMITS, dockerMachines } from "../SelfHosted/Docker.ts"
+import {
+	describeEgress,
+	operatorAllowlist,
+	sessionAllowlists,
+} from "../SelfHosted/SessionAllowlists.ts"
 import { scopedRunnerEgressProxy } from "../SelfHosted/EgressProxy.ts"
 import { serve } from "../SelfHosted/Serve.ts"
 import { checkoutRoot } from "../Standalone.ts"
@@ -108,7 +113,7 @@ export const runnerCommand = Command.make(
 		allowedHosts: Flag.String("allowed-hosts").pipe(
 			Flag.withMetavar("HOSTS"),
 			Flag.withDescription(
-				"Comma-separated egress hosts allowed through the runner proxy (empty blocks external egress)",
+				"Comma-separated hosts every session is narrowed to (empty blocks all egress); by default each environment's networking decides",
 			),
 			Flag.optional,
 		),
@@ -130,7 +135,7 @@ export const runnerCommand = Command.make(
 		unrestrictedEgress: Flag.Boolean("unrestricted-egress").pipe(
 			Flag.withDefault(false),
 			Flag.withDescription(
-				"Allow public internet egress through the runner proxy (still blocks private/loopback hosts)",
+				"Public egress is the default now; the flag is kept so older commands still run",
 			),
 		),
 	},
@@ -157,19 +162,13 @@ export const runnerCommand = Command.make(
 				const baseUrl = yield* resolveBaseUrl(root.baseUrl, readSavedConnection)
 				const image = Option.isSome(flags.image) ? flags.image.value : yield* defaultImage
 				const runnerId = Option.getOrElse(flags.runnerId, () => hostname()).slice(0, 128)
-				const allowedHostsList = flags.unrestrictedEgress
-					? null
-					: Option.isSome(flags.allowedHosts)
-						? flags.allowedHosts.value
-								.split(",")
-								.map((host) => host.trim())
-								.filter((host) => host !== "")
-						: []
+				const operator = operatorAllowlist(Option.getOrUndefined(flags.allowedHosts))
+				const allowlists = sessionAllowlists(operator)
 				const proxy = yield* scopedRunnerEgressProxy({
 					baseUrl,
 					environmentId,
 					runnerKey: key,
-					allowedHosts: () => allowedHostsList,
+					allowedHosts: allowlists.of,
 					host: flags.proxyHost,
 					port: flags.proxyPort,
 					containerHost: flags.containerProxyHost,
@@ -210,7 +209,7 @@ export const runnerCommand = Command.make(
 						),
 					)
 				yield* log(
-					`Runner ${runnerId} is serving environment ${flags.environment} at ${baseUrl} with ${image} (egress proxy ${proxy.url}). Press Ctrl-C to stop.`,
+					`Runner ${runnerId} is serving environment ${flags.environment} at ${baseUrl} with ${image} (egress proxy ${proxy.url}, ${describeEgress(operator)}). Press Ctrl-C to stop.`,
 				)
 				yield* withSigintHandler(
 					() => {
@@ -225,6 +224,7 @@ export const runnerCommand = Command.make(
 						retryAfter: "2 seconds",
 						stop: Deferred.await(stop),
 						log,
+						allowlists,
 					}),
 				)
 				yield* log("Runner stopped; its machines were removed.")

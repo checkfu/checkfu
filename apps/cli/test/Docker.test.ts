@@ -11,6 +11,7 @@ import { dockerMachines } from "../src/SelfHosted/Docker.ts"
 import type { ContainerLimits, Machines } from "../src/SelfHosted/Docker.ts"
 import { startRunnerEgressProxy } from "../src/SelfHosted/EgressProxy.ts"
 import { serve } from "../src/SelfHosted/Serve.ts"
+import { sessionAllowlists } from "../src/SelfHosted/SessionAllowlists.ts"
 import type { WorkClient } from "../src/SelfHosted/Work.ts"
 
 const utf8 = new TextEncoder()
@@ -298,5 +299,81 @@ describe("dockerMachines bounded output and per-session proxy tokens", () => {
 				error: expect.stringContaining("wrote more than"),
 			})
 		}),
+	)
+
+	it.live(
+		"serve keeps the allowlist each work item carries for its session until the session is removed",
+		() =>
+			Effect.gen(function* () {
+				const item = (
+					id: string,
+					op: RunnerWorkItem["op"],
+					hosts?: ReadonlyArray<string> | null,
+				): RunnerWorkItem => ({
+					id,
+					session_id: "ses_1",
+					op,
+					argv: op === "exec" ? ["true"] : [],
+					cwd: null,
+					env: {},
+					stdin_base64: null,
+					stdin_file: null,
+					...(hosts === undefined ? {} : { allowed_hosts: hosts }),
+				})
+				const batches = [
+					[item("w1", "start", ["github.com"])],
+					[item("w2", "exec")],
+					[item("w3", "exec", ["pypi.org"])],
+					[item("w4", "remove", ["pypi.org"])],
+				]
+				const allowlists = sessionAllowlists(null)
+				const seen: Array<ReadonlyArray<string> | null> = []
+				const reported: Array<string> = []
+				const ok = { exitCode: 0, stdout: new Uint8Array(), stderr: new Uint8Array() }
+				const work: WorkClient = {
+					lease: () => {
+						const next =
+							batches.length > 0 && reported.length === 4 - batches.length
+								? batches.shift()
+								: undefined
+						return next === undefined
+							? Effect.as(Effect.sleep("5 millis"), [])
+							: Effect.succeed(next)
+					},
+					heartbeat: () => Effect.succeed({ cancel: [], expired: [] }),
+					report: (id) =>
+						Effect.sync(() => {
+							seen.push(allowlists.of("ses_1"))
+							reported.push(id)
+						}),
+					input: () => Effect.succeed(new Uint8Array()),
+					output: () => Effect.succeed("file_unused"),
+				}
+				const machines: Machines = {
+					start: () => Effect.succeed(ok),
+					exec: () => Effect.succeed(ok),
+					remove: () => Effect.succeed(ok),
+					removeAll: Effect.void,
+				}
+				const stop = yield* Deferred.make<void>()
+				const fiber = yield* Effect.forkChild(
+					serve({
+						work,
+						machines,
+						capacity: 1,
+						heartbeatEvery: "1 hour",
+						retryAfter: "5 millis",
+						stop: Deferred.await(stop),
+						log: () => Effect.void,
+						allowlists,
+					}),
+				)
+				while (reported.length < 4) {
+					yield* Effect.sleep("5 millis")
+				}
+				yield* Deferred.succeed(stop, undefined)
+				yield* Fiber.join(fiber)
+				expect(seen).toEqual([["github.com"], ["github.com"], ["pypi.org"], null])
+			}),
 	)
 })

@@ -107,13 +107,13 @@ export const checkEgressDestination = (
 	if (!isAllowedHost(allowedHosts, host)) {
 		return {
 			allowed: false,
-			reason: `The session's environment does not let the workspace reach ${host}: add it to its networking's allowed_hosts.`,
+			reason: `The workspace cannot reach ${host}: add it to the environment's networking allowed_hosts, and to this runner's --allowed-hosts if the runner was started with them.`,
 		}
 	}
 	if (allowedHosts === null && isLocalOrPrivateHost(hostname)) {
 		return {
 			allowed: false,
-			reason: `The workspace cannot reach ${host}: it is a local or private address. Add it to the environment's networking allowed_hosts to permit it.`,
+			reason: `The workspace cannot reach ${host}: it is a local or private address. Add it to the environment's networking allowed_hosts, and to this runner's --allowed-hosts if it has them, to permit it.`,
 		}
 	}
 	return { allowed: true }
@@ -616,7 +616,8 @@ export interface RunnerEgressProxyOptions {
 	readonly baseUrl: string
 	readonly environmentId: string
 	readonly runnerKey: Redacted.Redacted<string>
-	readonly allowedHosts: () => ReadonlyArray<string> | null
+	/** Hosts the machine of the session the request authenticated as may reach. */
+	readonly allowedHosts: (sessionId: string | null) => ReadonlyArray<string> | null
 	readonly host?: string
 	readonly port?: number
 	readonly containerHost?: string
@@ -762,7 +763,7 @@ export const startRunnerEgressProxy = async (
 				return {
 					allowed: false,
 					status: 403,
-					reason: `The workspace cannot reach ${host}: it is a local or private address. Add it to the environment's networking allowed_hosts to permit it.`,
+					reason: `The workspace cannot reach ${host}: it is a local or private address. Add it to the environment's networking allowed_hosts, and to this runner's --allowed-hosts if it has them, to permit it.`,
 				}
 			}
 			return { allowed: true, pinned: { address: bareHostname, family: ipVersion } }
@@ -797,7 +798,7 @@ export const startRunnerEgressProxy = async (
 			return {
 				allowed: false,
 				status: 403,
-				reason: `The workspace cannot reach ${host}: it resolves to a local or private address. Add it to the environment's networking allowed_hosts to permit it.`,
+				reason: `The workspace cannot reach ${host}: it resolves to a local or private address. Add it to the environment's networking allowed_hosts, and to this runner's --allowed-hosts if it has them, to permit it.`,
 			}
 		}
 		return { allowed: true, pinned: first }
@@ -901,7 +902,7 @@ export const startRunnerEgressProxy = async (
 		}
 
 		const verdict = await resolveAndCheckEgress(
-			options.allowedHosts(),
+			options.allowedHosts(authResult.sessionId),
 			target.host,
 			target.hostname,
 		)
@@ -975,7 +976,7 @@ export const startRunnerEgressProxy = async (
 			return
 		}
 		const verdict = await resolveAndCheckEgress(
-			options.allowedHosts(),
+			options.allowedHosts(authResult.sessionId),
 			target.host,
 			target.hostname,
 		)

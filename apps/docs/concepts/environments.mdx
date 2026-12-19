@@ -93,7 +93,7 @@ Set `config.browser` to `{ "type": "cloud" }` to attach Cloudflare Browser Run f
 | :------------------------ | :------------------------------- | :--------------------------------------------- |
 | Container host            | Cloudflare Containers            | Your Docker host (outbound HTTPS only)         |
 | Workspace & mounts        | Commit-backed + dependency cache | Archive-backed + identical mounts              |
-| `limited` networking      | Enforced by Checkfu egress proxy | Not supported (`400`); use host firewall       |
+| `limited` networking      | Enforced by Checkfu egress proxy | Enforced by the runner's proxy                 |
 | `machine` sizing          | `standard-1` .. `standard-4`     | Controlled by runner host (`400` if set)       |
 | Private repository tokens | Injected by egress proxy         | Injected by Checkfu's runner relay             |
 | Machine credentials       | Injected by egress proxy         | Not supported (`400`); secrets stay in Checkfu |
@@ -102,7 +102,7 @@ On `self_hosted`, git in the machine reaches `https://github.com/` through the r
 
 ### Run a self-hosted runner
 
-1. Create the environment (must use `unrestricted` networking):
+1. Create the environment (`unrestricted` networking by default, or `limited` with its `allowed_hosts`):
 
    ```sh
    ENVIRONMENT_ID=$(checkfu environments create --name on-prem --config '{"type":"self_hosted"}' --transform id -r)
@@ -130,6 +130,8 @@ Each container starts with every capability dropped except the ones the machine'
 | `--memory`         | `4g`    | Memory each container may use; swap is held to the same size.                                         |
 | `--pids-limit`     | `4096`  | Most processes each container may run (at least `64`).                                                |
 | `--read-only-root` | off     | Mounts the image read-only with `/tmp` and `/run` in memory. Setup packages cannot be installed then. |
+
+Each work item carries its environment's `limited` allowlist (`allowed_hosts`, plus the package registries when `allow_package_managers` is set), and the runner's proxy holds that session's container to it from the next command on. Started as above, without `--allowed-hosts`, the runner lets an `unrestricted` environment's sessions reach any public host, never a loopback or private address. `--allowed-hosts github.com,pypi.org` narrows every session to those hosts, and so does an environment's allowlist: a host must be allowed by both. An empty `--allowed-hosts ""` blocks all egress. A refused host answers `403` naming the host and both settings. The runner's start line says which egress it allows. A runner older than this release ignores the environment's allowlist and allows only its own `--allowed-hosts`, or nothing without `--unrestricted-egress`.
 
 ## Updates
 

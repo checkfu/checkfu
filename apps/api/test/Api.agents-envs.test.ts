@@ -556,12 +556,14 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 								type: "limited",
 								allow_mcp_servers: false,
 								allow_package_managers: false,
-								allowed_hosts: [],
+								allowed_hosts: ["github.com"],
 							},
 						},
 					})
-					expect(limited.status).toBe(400)
-					expect(limited.body.error.message).toContain("unrestricted networking")
+					expect(limited.status).toBe(201)
+					expect(limited.body.config).toMatchObject({
+						networking: { type: "limited", allowed_hosts: ["github.com"] },
+					})
 					const created = yield* post("/v1/environments", {
 						name: "Runner",
 						config: { type: "self_hosted" },

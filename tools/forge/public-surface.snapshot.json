@@ -11249,7 +11249,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["items", "type"],
 						"requiredFields": ["items", "type"],
-						"schemaHash": "8a50e1ba2ac5637fc0edec2bb1670704461761c595fbdac5c2a797cf92c0683a"
+						"schemaHash": "9e4cc71aaf1a1f2b35351ad93bd5030dbbecbf6de19750c808cd0713a4ef1d17"
 					},
 					"400": {
 						"contentTypes": ["application/json"],

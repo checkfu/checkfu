@@ -20,6 +20,7 @@ interface Seen {
 	readonly cwd: string | null
 	readonly env: Readonly<Record<string, string>>
 	readonly stdin: string | null
+	readonly allowedHosts: ReadonlyArray<string> | null | undefined
 }
 
 const memoryBodies = () => {
@@ -70,6 +71,7 @@ const fakeRunner = (
 					cwd: item.cwd,
 					env: item.env,
 					stdin,
+					allowedHosts: item.allowed_hosts,
 				}
 				seen.push(call)
 				const answered = answer(call)
@@ -90,10 +92,14 @@ const fakeRunner = (
 		}),
 	)
 
-const sandboxesOver = (queue: WorkQueue, bodies: Bodies = memoryBodies()) =>
-	makePlatformSandboxes(Effect.succeed(selfHostedPlatform(queue.submit, bodies.port))).pipe(
-		Effect.provideService(RuntimeContext, {} as RuntimeContext["Service"]),
-	)
+const sandboxesOver = (
+	queue: WorkQueue,
+	bodies: Bodies = memoryBodies(),
+	allowedHosts: () => ReadonlyArray<string> | null = () => null,
+) =>
+	makePlatformSandboxes(
+		Effect.succeed(selfHostedPlatform(queue.submit, bodies.port, allowedHosts)),
+	).pipe(Effect.provideService(RuntimeContext, {} as RuntimeContext["Service"]))
 
 describe("self-hosted platform", () => {
 	it.live("turns machine start, commands, file writes and removal into work items", () =>
@@ -131,6 +137,31 @@ describe("self-hosted platform", () => {
 			})
 			expect(seen[3]?.command.slice(-1)).toEqual(["/workspace/a.txt"])
 			expect(seen[3]?.stdin).toBe("hello")
+		}),
+	)
+
+	it.live("gives each item the environment's allowlist as it is when the item is sent", () =>
+		Effect.gen(function* () {
+			const queue = yield* makeWorkQueue()
+			const seen: Array<Seen> = []
+			yield* Effect.forkChild(
+				fakeRunner(queue, seen, () => ({ exit_code: 0, stdout: "", stderr: "" })),
+			)
+			let hosts: ReadonlyArray<string> | null = ["registry.npmjs.org"]
+			const sandboxes = yield* sandboxesOver(queue, memoryBodies(), () => hosts)
+			const sandbox = yield* sandboxes.open("sesn_1")
+			yield* sandbox.exec(["true"])
+			hosts = ["github.com"]
+			yield* sandbox.exec(["true"])
+			hosts = null
+			yield* sandbox.exec(["true"])
+			expect(seen.map(({ op, allowedHosts }) => [op, allowedHosts])).toEqual([
+				["start", ["registry.npmjs.org"]],
+				["exec", ["registry.npmjs.org"]],
+				["exec", ["registry.npmjs.org"]],
+				["exec", ["github.com"]],
+				["exec", null],
+			])
 		}),
 	)
 

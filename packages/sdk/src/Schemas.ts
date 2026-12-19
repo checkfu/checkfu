@@ -1353,6 +1353,12 @@ export const RunnerWorkItem = Schema.Struct({
 		description:
 			"Set instead of stdin_base64 when the input is over 1 MiB: download it from this item's stdin endpoint",
 	}),
+	allowed_hosts: Schema.optionalKey(
+		Schema.NullOr(Schema.Array(Schema.String)).annotate({
+			description:
+				"Hosts the session's machine may reach through the runner's proxy, from its environment's networking, or null for any public host. The runner applies the stricter of this and its own --allowed-hosts.",
+		}),
+	),
 })
 export type RunnerWorkItem = typeof RunnerWorkItem.Type
 

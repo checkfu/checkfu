@@ -9,6 +9,7 @@ import * as Result from "effect/Result"
 import { AUTH_EXIT_CODE, NOT_FOUND_EXIT_CODE } from "../Errors.ts"
 import type { CliFailure } from "../Errors.ts"
 import type { Machines, Ran } from "./Docker.ts"
+import type { SessionAllowlists } from "./SessionAllowlists.ts"
 import type { WorkClient } from "./Work.ts"
 
 export const INLINE_WORK_BYTES = 1024 * 1024
@@ -27,6 +28,7 @@ export interface ServeOptions {
 	readonly retryAfter: Duration.Input
 	readonly stop: Effect.Effect<void>
 	readonly log: (line: string) => Effect.Effect<void>
+	readonly allowlists?: SessionAllowlists
 }
 
 const text = new TextDecoder()
@@ -78,6 +80,11 @@ export const serve = (options: ServeOptions): Effect.Effect<void, CliFailure> =>
 
 		const perform = (item: RunnerWorkItem): Effect.Effect<RunnerWorkResult> =>
 			Effect.gen(function* () {
+				if (item.op === "remove") {
+					options.allowlists?.forget(item.session_id)
+				} else if (item.allowed_hosts !== undefined) {
+					options.allowlists?.set(item.session_id, item.allowed_hosts)
+				}
 				const ran =
 					item.op === "start"
 						? yield* machines.start(item.session_id)

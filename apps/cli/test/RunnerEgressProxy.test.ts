@@ -7,6 +7,7 @@ import * as Stream from "effect/Stream"
 import { createServer as createHttpServer, request as httpRequest } from "node:http"
 import { connect as netConnect, createServer as createNetServer, Socket } from "node:net"
 import { dockerMachines } from "../src/SelfHosted/Docker.ts"
+import { sessionAllowlists } from "../src/SelfHosted/SessionAllowlists.ts"
 import {
 	checkEgressDestination,
 	NATIVE_RELAY_CONVERSATION_HEADER,
@@ -142,6 +143,7 @@ describe("self-hosted runner egress and relay proxy", () => {
 			// Disallowed external host is blocked with 403.
 			const blocked = await proxyHttp(proxy.port, "http://blocked.example/data")
 			expect(blocked.status).toBe(403)
+			expect(blocked.body).toContain("this runner's --allowed-hosts")
 
 			// Allowed external host succeeds and NEVER receives CHECKFU_RUNNER_KEY.
 			const allowedRes = await proxyHttp(proxy.port, "http://api.github.com/status", {
@@ -637,6 +639,50 @@ describe("self-hosted runner egress and relay proxy", () => {
 			)
 			expect(seen).toHaveLength(1)
 			expect(direct).toBe(0)
+		} finally {
+			await proxy.close()
+		}
+	})
+
+	it("holds each session to its own environment's allowlist and the operator's, the stricter winning", async () => {
+		const reached: Array<string> = []
+		const allowlists = sessionAllowlists(["github.com", "registry.npmjs.org", "pypi.org"])
+		const proxy = await startRunnerEgressProxy({
+			baseUrl: "https://api.checkfu.example",
+			environmentId: "env_self_1",
+			runnerKey: Redacted.make("ckr_secret"),
+			allowedHosts: allowlists.of,
+			requireSessionTokens: true,
+			fetch: async (input) => {
+				reached.push(new URL(new Request(input).url).host)
+				return new Response("ok", { status: 200 })
+			},
+		})
+		try {
+			const as = (session: string, token: string) => ({
+				"proxy-authorization": `Basic ${Buffer.from(`${session}:${token}`).toString("base64")}`,
+			})
+			const limitedA = as("ses_A", proxy.registerSessionToken("ses_A"))
+			const openB = as("ses_B", proxy.registerSessionToken("ses_B"))
+			allowlists.set("ses_A", ["github.com", "example.com"])
+			allowlists.set("ses_B", null)
+			const get = async (headers: Record<string, string>, host: string) =>
+				(await proxyHttp(proxy.port, `http://${host}/`, { headers })).status
+
+			expect(await get(limitedA, "github.com")).toBe(200)
+			expect(await get(limitedA, "registry.npmjs.org")).toBe(403)
+			expect(await get(limitedA, "example.com")).toBe(403)
+			expect(await get(openB, "registry.npmjs.org")).toBe(200)
+			expect(await get(openB, "example.com")).toBe(403)
+			const blocked = await proxyHttp(proxy.port, "http://pypi.org/", { headers: limitedA })
+			expect(blocked.body).toContain("pypi.org")
+
+			allowlists.set("ses_A", ["pypi.org"])
+			expect(await get(limitedA, "pypi.org")).toBe(200)
+			expect(await get(limitedA, "github.com")).toBe(403)
+			const connect = await proxyConnect(proxy.port, "github.com:443", undefined, limitedA)
+			expect(connect.status).toBe(403)
+			expect(reached).toEqual(["github.com", "registry.npmjs.org", "pypi.org"])
 		} finally {
 			await proxy.close()
 		}
