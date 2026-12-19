@@ -1480,10 +1480,9 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						saveFiles(token, `script:api-write:${crypto.randomUUID()}`, (fs) =>
 							writeFileIn(fs, path, content),
 						).pipe(
-							Effect.flatMap((refused) =>
-								refused === undefined
-									? Effect.as(checkpointAt(token), undefined)
-									: Effect.succeed(refused),
+							Effect.filterOrElse(
+								(refused) => refused !== undefined,
+								() => Effect.as(checkpointAt(token), undefined),
 							),
 						),
 					restore: (commitId: string, turn: number): Effect.Effect<WorkspaceRestore> =>
