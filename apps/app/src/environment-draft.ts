@@ -231,6 +231,8 @@ export const changesOf = (
 			(policy.allow_mcp_servers !== previous.allow_mcp_servers ||
 				policy.allow_package_managers !== previous.allow_package_managers ||
 				!sameHosts(policy.allowed_hosts, previous.allowed_hosts)))
+	const { packages: _edited, setup: saved, ...untouched } = base.config
+	const kept = saved?.steps === undefined ? setup?.setup : saved
 	return {
 		version: base.version,
 		...(name === base.name ? {} : { name }),
@@ -238,9 +240,10 @@ export const changesOf = (
 		...(policyChanged || setupChanged
 			? {
 					config: {
-						...configInput(policy, setup, base.config.type),
-						...(base.config.browser === undefined ? {} : { browser: base.config.browser }),
-						...(base.config.machine === undefined ? {} : { machine: base.config.machine }),
+						...untouched,
+						networking: policy,
+						...(setup?.packages === undefined ? {} : { packages: setup.packages }),
+						...(kept === undefined ? {} : { setup: kept }),
 					},
 				}
 			: {}),

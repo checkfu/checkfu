@@ -107,9 +107,28 @@ const EnvironmentConfig = Schema.Struct({
 			pip: Schema.optionalKey(Packages),
 		}),
 	),
+	env: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+	files: Schema.optionalKey(
+		Schema.Array(
+			Schema.Struct({
+				path: Schema.String,
+				content: Schema.String,
+				executable: Schema.optionalKey(Schema.Boolean),
+			}),
+		),
+	),
 	setup: Schema.optionalKey(
 		Schema.Struct({
 			script: Schema.optionalKey(Schema.String),
+			steps: Schema.optionalKey(
+				Schema.Array(
+					Schema.Struct({
+						command: Schema.String,
+						cwd: Schema.optionalKey(Schema.String),
+						env: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+					}),
+				),
+			),
 		}),
 	),
 })
@@ -749,13 +768,28 @@ function setupFacts(h: Html.H<Message>, current: Environment) {
 	const packages = MANAGERS.flatMap(({ key }) =>
 		(current.config.packages?.[key] ?? []).map((name) => `${key} ${name}`),
 	)
+	const variables = Object.keys(current.config.env ?? {})
+	const files = (current.config.files ?? []).map(({ path }) => path)
 	return [
 		...Description(h, "Packages", [packages.join(", ") || "None"]),
-		...Description(h, "Setup script", [
-			setup?.script === undefined
-				? "None"
-				: h.pre.attrs(sx(styles.preformatted)).children(setup.script),
-		]),
+		...Description(h, "Variables", [variables.join(", ") || "None"]),
+		...Description(h, "Files", [files.join(", ") || "None"]),
+		...(setup?.steps === undefined
+			? Description(h, "Setup script", [
+					setup?.script === undefined
+						? "None"
+						: h.pre.attrs(sx(styles.preformatted)).children(setup.script),
+				])
+			: Description(h, "Setup steps", [
+					h.ol.children(
+						setup.steps.map(({ command, cwd }) =>
+							h.li.children(
+								h.pre.attrs(sx(styles.preformatted)).children(command),
+								cwd === undefined ? null : h.span.attrs(sx(ui.hint)).children(`in ${cwd}`),
+							),
+						),
+					),
+				])),
 	]
 }
 
@@ -783,7 +817,14 @@ function editor(
 			h.fieldset
 				.attrs(sx(styles.fields))
 				.disabled(archived || blocked || review.setup.length > 0)
-				.children(fields(h, edit.draft, current.config.type === "self_hosted")),
+				.children(
+					fields(
+						h,
+						edit.draft,
+						current.config.type === "self_hosted",
+						current.config.setup?.steps?.length ?? 0,
+					),
+				),
 			current.config.type === "self_hosted"
 				? null
 				: h.p
@@ -889,7 +930,12 @@ function reviewView(
 	])
 }
 
-function fields(h: Html.H<Message>, draft: EnvironmentDraft, selfHosted: boolean) {
+function fields(
+	h: Html.H<Message>,
+	draft: EnvironmentDraft,
+	selfHosted: boolean,
+	savedSteps: number,
+) {
 	const { network, setup } = draft
 	const change = (patch: Partial<EnvironmentDraft>) =>
 		Message.ChangeDraft({ draft: { ...draft, ...patch } })
@@ -956,6 +1002,7 @@ function fields(h: Html.H<Message>, draft: EnvironmentDraft, selfHosted: boolean
 		...EnvironmentSetupFields(h, {
 			idPrefix: "environment-edit",
 			setup,
+			steps: savedSteps,
 			problem: setupProblem,
 			change: (key, value) => change({ setup: { ...setup, [key]: value } }),
 		}),

@@ -712,6 +712,42 @@ it("keeps the saved browser and machine when the network or setup changes", asyn
 	}
 })
 
+it("shows an environment's variables, files and setup steps, and keeps them when Machine setup is saved", async () => {
+	const kept = {
+		env: { FOO: "bar" },
+		files: [{ path: "/etc/k.conf", content: "k" }],
+		setup: { steps: [{ command: "echo a", cwd: "/tmp" }, { command: "echo b" }] },
+	}
+	const page = await editor({ ...environment, config: { ...environment.config, ...kept } })
+	try {
+		await click(button(page.container, "Cancel"))
+		const facts = page.container.textContent ?? ""
+		expect(facts).toContain("FOO")
+		expect(facts).toContain("/etc/k.conf")
+		expect(facts).toContain("echo a")
+		expect(facts).toContain("in /tmp")
+		expect(facts).not.toContain("Setup scriptNone")
+		await click(button(page.container, "Edit"))
+		expect(page.container.querySelector('textarea[aria-label="Setup script"]')).toBeNull()
+		expect(page.container.textContent).toContain("runs 2 setup steps")
+		await type(setupField(page.container, "apt packages"), "ripgrep")
+		await submit(page.container.querySelector("form"))
+		expect(page.writes().map(({ body }) => body)).toEqual([
+			{
+				version: 1,
+				config: {
+					type: "cloud",
+					networking: environment.config.networking,
+					packages: { apt: ["ripgrep"] },
+					...kept,
+				},
+			},
+		])
+	} finally {
+		await page.unmount()
+	}
+})
+
 it("preserves the setup draft until its revised network can reach every required registry", async () => {
 	const page = await editor()
 	try {
