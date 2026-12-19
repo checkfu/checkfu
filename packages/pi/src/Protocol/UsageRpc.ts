@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema"
-import { ModelRequestCost, NonEmptyString, PositiveInt } from "./ProtocolSchemas.ts"
+import { ModelRequestCost, NonEmptyString, NonNegativeInt, PositiveInt } from "./ProtocolSchemas.ts"
 import { TokenCounts, UsageJson } from "./Usage.ts"
 
 export const ModelSpendStopReason = Schema.Literals(["budget_reached", "budget_unavailable"])
@@ -11,6 +11,8 @@ export const beginModelUsageInput = {
 	provider: NonEmptyString,
 	model: NonEmptyString,
 	pricing_json: UsageJson,
+	/** The most the request can cost at its saved price, its whole input plus its largest output; absent when unpriced. */
+	max_cost_micro_usd: Schema.optionalKey(NonNegativeInt),
 }
 
 export const settleModelUsageInput = {

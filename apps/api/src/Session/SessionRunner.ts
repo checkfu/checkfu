@@ -238,6 +238,8 @@ export interface SessionRunnerService {
 		readonly while_running?: "queue" | "steer"
 		/** The JSON Schema the reply of the turn that reads the message must match; such a message is never steered. */
 		readonly output?: TurnOutputContract
+		/** The most in micro-USD the turn that reads the message may spend on models; such a message is never steered. */
+		readonly run_spend_limit_micro_usd?: number
 	}) => Effect.Effect<
 		| {
 				readonly status: "ok"
@@ -335,6 +337,7 @@ export interface SessionRunnerService {
 		readonly provider: string
 		readonly model: string
 		readonly pricing_json?: string
+		readonly max_cost_micro_usd?: number
 	}) => Effect.Effect<
 		| { readonly allowed: true }
 		| {
@@ -1485,6 +1488,13 @@ export const makeSessionRunner = Effect.gen(function* () {
 										Object.entries(cur.output_contracts).filter(([key]) => key !== String(turn)),
 									),
 								}),
+						...(cur.run_spend_limits?.[String(turn)] === undefined
+							? {}
+							: {
+									run_spend_limits: Object.fromEntries(
+										Object.entries(cur.run_spend_limits).filter(([key]) => key !== String(turn)),
+									),
+								}),
 						turn_completed_at: {
 							...(cur.turn_completed_at ?? {}),
 							[String(turn)]: cur.turn_completed_at?.[String(turn)] ?? idleRow.createdAt,
@@ -2312,6 +2322,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					if (
 						input.while_running === "steer" &&
 						input.output === undefined &&
+						input.run_spend_limit_micro_usd === undefined &&
 						turnExecutor !== undefined &&
 						!willStartTurn &&
 						snapshot.state.status === "running" &&
@@ -2407,6 +2418,19 @@ export const makeSessionRunner = Effect.gen(function* () {
 									Object.entries(cur.output_contracts ?? {}).filter(([key]) => Number(key) >= turn),
 								),
 								[String(turn)]: output,
+							},
+						}))
+					}
+					const runSpendLimit = input.run_spend_limit_micro_usd
+					if (runSpendLimit !== undefined) {
+						const turn = submitted.turn
+						yield* updateExtendedContext(input.session_id, (cur) => ({
+							...cur,
+							run_spend_limits: {
+								...Object.fromEntries(
+									Object.entries(cur.run_spend_limits ?? {}).filter(([key]) => Number(key) >= turn),
+								),
+								[String(turn)]: runSpendLimit,
 							},
 						}))
 					}
@@ -3306,6 +3330,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 				provider: input.provider,
 				model: input.model,
 				...(input.pricing_json === undefined ? {} : { pricing_json: input.pricing_json }),
+				...(input.max_cost_micro_usd === undefined
+					? {}
+					: { max_cost_micro_usd: input.max_cost_micro_usd }),
 				workspace_budget: budget,
 			})
 		})

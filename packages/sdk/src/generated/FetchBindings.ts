@@ -7012,6 +7012,7 @@ export type JsonCreateSessionRunBodyInput = {
 	readonly while_running?: "queue" | "steer" | undefined
 	readonly output_schema?: { readonly [key: string]: JsonValue } | undefined
 	readonly output_schema_retries?: number | undefined
+	readonly model_spend_limit_micro_usd?: number | undefined
 }
 export type JsonSessionRunDiffResource = {
 	readonly type: "session_run_diff"

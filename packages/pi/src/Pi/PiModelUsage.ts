@@ -10,12 +10,14 @@ import {
 import { observeProviderRequests } from "../Providers/Runtime.ts"
 import type { ModelPriceEvidence, ProviderRequestObserver } from "../Providers/Runtime.ts"
 import { MAX_QUERY_INTEGER } from "../Protocol/Limits.ts"
-import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai"
+import type { Api, AssistantMessage, Context, Model } from "@earendil-works/pi-ai"
 import type { MutableModels } from "@earendil-works/pi-ai/models"
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
 import type { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
 import { isModelSpendRefused } from "./ModelUsageCalls.ts"
-import { requestCost, snapshotRequestPricing } from "./PiRequestPricing.ts"
+import { possibleRequestCost, requestCost, snapshotRequestPricing } from "./PiRequestPricing.ts"
+import type { ModelPricingSnapshot } from "../Protocol/Pricing.ts"
+import { estimateContextTokens, estimateTextTokens } from "@earendil-works/pi-ai/utils/estimate"
 import { cancelledRequest, unknownRequest } from "../Harness/ProviderUsageReceipts.ts"
 import type { ProviderUsageRecorder } from "../Harness/ProviderUsageReceipts.ts"
 import { TOOL_LIMIT_MESSAGE } from "../Harness/ToolLimit.ts"
@@ -77,6 +79,19 @@ const failed = (
 	timestamp: Date.now(),
 })
 
+const possibleCost = (
+	pricing: ModelPricingSnapshot,
+	context: Context,
+	maxOutputTokens: number,
+): { readonly max_cost_micro_usd?: number } => {
+	const input =
+		estimateContextTokens(context.messages).tokens +
+		estimateTextTokens(context.systemPrompt ?? "") +
+		estimateTextTokens(JSON.stringify(context.tools ?? []))
+	const cost = possibleRequestCost(pricing, input, maxOutputTokens)
+	return cost === undefined ? {} : { max_cost_micro_usd: cost }
+}
+
 // A terminal event is released only after its receipt is durable. Tool loops
 // cannot start another generation ahead of accounting for the previous one.
 /** Decorates a `MutableModels` registry to admit, price, and settle every model call before releasing terminal events. */
@@ -90,9 +105,11 @@ export const recordModelRequests = (
 ): MutableModels => {
 	const observe = <TApi extends Api>(
 		model: Model<TApi>,
-		signal: AbortSignal | undefined,
+		context: Context,
+		options: { readonly signal?: AbortSignal; readonly maxTokens?: number } | undefined,
 		start: (admitted: Model<TApi>, observe: ProviderRequestObserver) => AssistantMessageEventStream,
 	) => {
+		const signal = options?.signal
 		const output = createAssistantMessageEventStream()
 		const request_id = crypto.randomUUID()
 		const admittedModel: Model<TApi> = {
@@ -113,6 +130,7 @@ export const recordModelRequests = (
 			provider: model.provider,
 			model: model.id,
 			pricing_json: JSON.stringify(pricing),
+			...possibleCost(pricing, context, options?.maxTokens ?? model.maxTokens),
 		}
 		void (async () => {
 			let admitted = false
@@ -268,11 +286,11 @@ export const recordModelRequests = (
 	const recorded: MutableModels = {
 		...models,
 		streamSimple: (model, context, options) =>
-			observe(model, options?.signal, (admitted, observer) =>
+			observe(model, context, options, (admitted, observer) =>
 				models.streamSimple(admitted, context, observeProviderRequests(options, observer)),
 			),
 		stream: (model, context, options) =>
-			observe(model, options?.signal, (admitted, observer) =>
+			observe(model, context, options, (admitted, observer) =>
 				models.stream(admitted, context, observeProviderRequests(options, observer)),
 			),
 		completeSimple: (model, context, options) =>

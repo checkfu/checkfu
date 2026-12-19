@@ -196,6 +196,7 @@ import {
 	SessionResourceId,
 	SessionSnapshot,
 	SessionModelSpendLimit,
+	RunModelSpendLimit,
 	SessionStatus,
 	SessionKey,
 	SessionTitle,
@@ -1524,6 +1525,7 @@ export const CreateSessionRunBody = Schema.Struct({
 			description: `How many times a reply that does not match output_schema is sent back to the agent with the errors, in the same run (default 0, at most ${MAX_OUTPUT_SCHEMA_RETRIES}).`,
 		}),
 	),
+	model_spend_limit_micro_usd: Schema.optionalKey(RunModelSpendLimit),
 })
 /** Decoded request body type for submitting a prompt run to a session. */
 export type CreateSessionRunBody = typeof CreateSessionRunBody.Type

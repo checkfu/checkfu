@@ -18,9 +18,11 @@ import { SESSION_MIGRATIONS } from "./SessionMigrations.ts"
 import { readHistory, searchHistory } from "./SessionHistory.ts"
 import { makeSessionRuntimeStore } from "./SessionRuntimeStore.ts"
 import type { SessionDetailsRecord } from "./SessionRuntimeStore.ts"
+import { decodeSessionExtendedContext } from "./SessionSnapshotCodec.ts"
 import {
 	CURRENT_STEP_SCHEMA_VERSION,
 	buildContainerRebuildSeed,
+	checkRunSpendAdmission,
 	checkSpendAdmission,
 	initialSessionCoreState,
 	reduceSession,
@@ -2307,6 +2309,15 @@ export const makeSessionStore = (
 			return { status: "started" as const, marker }
 		})
 
+	const runSpendLimitInTx = (turn: number): number | undefined => {
+		const row = sqlOne(sql, "SELECT system_context_json FROM session_details WHERE id = 1")
+		return row === undefined
+			? undefined
+			: decodeSessionExtendedContext(rowString(row, "system_context_json")).run_spend_limits?.[
+					String(turn)
+				]
+	}
+
 	const admitModelRequest = (
 		input: {
 			readonly request_id: string
@@ -2315,6 +2326,7 @@ export const makeSessionStore = (
 			readonly model: string
 			readonly pricing_json?: string
 			readonly workspace_budget?: "open" | "guarded"
+			readonly max_cost_micro_usd?: number
 		},
 		atMs?: number,
 	): ModelAdmission =>
@@ -2331,13 +2343,28 @@ export const makeSessionStore = (
 					? { allowed: true }
 					: { allowed: false, reason: "turn_ended" }
 			}
-			const admission = checkSpendAdmission(state.spend, input.workspace_budget)
+			const runLimit = runSpendLimitInTx(input.turn)
+			const admission =
+				runLimit === undefined
+					? checkSpendAdmission(state.spend, input.workspace_budget)
+					: checkRunSpendAdmission(
+							state.spend,
+							input.workspace_budget,
+							runLimit,
+							runtimeStore.turnModelSpend(input.turn),
+							input.max_cost_micro_usd,
+						)
 			if (!admission.ok) {
 				applyActionInTx({ type: "spend_refused", reason: admission.stopReason }, atMs, stored)
 				return { allowed: false, reason: admission.stopReason }
 			}
 			applyActionInTx({ type: "model_started" }, atMs, stored)
-			runtimeStore.beginModelRequest(input)
+			runtimeStore.beginModelRequest({
+				...input,
+				...(runLimit === undefined || input.max_cost_micro_usd === undefined
+					? {}
+					: { reserved_micro_usd: input.max_cost_micro_usd }),
+			})
 			return { allowed: true }
 		})
 

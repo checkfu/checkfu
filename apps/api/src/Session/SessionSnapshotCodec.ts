@@ -65,6 +65,8 @@ export interface SessionExtendedContext {
 	readonly turn_completed_at?: Readonly<Record<string, number>>
 	/** The output schema each turn that asked for one must match, by turn number. */
 	readonly output_contracts?: Readonly<Record<string, TurnOutputContract>>
+	/** The spend cap in micro-USD of each turn whose run asked for one, by turn number. */
+	readonly run_spend_limits?: Readonly<Record<string, number>>
 }
 
 /** Zero-initialized model token usage baseline. */
@@ -159,6 +161,7 @@ const StoredExtendedContextSchema = Schema.Struct({
 	seed_published: Schema.optionalKey(Schema.Literal(true)),
 	turn_completed_at: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
 	output_contracts: Schema.optionalKey(Schema.Record(Schema.String, TurnOutputContract)),
+	run_spend_limits: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
 })
 
 const decodeSessionResourcesOpt = Schema.decodeUnknownOption(
@@ -230,6 +233,7 @@ export const decodeSessionExtendedContext = (raw: string): SessionExtendedContex
 			? {}
 			: { turn_completed_at: record.turn_completed_at }),
 		...(record.output_contracts === undefined ? {} : { output_contracts: record.output_contracts }),
+		...(record.run_spend_limits === undefined ? {} : { run_spend_limits: record.run_spend_limits }),
 	}
 }
 

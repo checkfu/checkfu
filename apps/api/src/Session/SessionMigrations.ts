@@ -94,4 +94,11 @@ export const SESSION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE TABLE IF NOT EXISTS session_tombstone (id INTEGER PRIMARY KEY CHECK (id = 1), deleted_at INTEGER NOT NULL)",
 		],
 	},
+	{
+		version: 13,
+		name: "session_model_request_reserve",
+		statements: [
+			"ALTER TABLE session_model_requests ADD COLUMN reserved_micro_usd INTEGER NOT NULL DEFAULT 0",
+		],
+	},
 ]
