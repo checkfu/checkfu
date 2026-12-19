@@ -68,7 +68,7 @@ Update a budget with `POST /v1/budgets/{id}`; pause/resume with `/pause` and `/r
 
 ## Read usage
 
-`GET /v1/usage` lists metered requests newest first with `totals`. Filter by `from`, `to`, `agent_id`, `session_id`, and `automation_id`, and pass `group_by` (`agent`, `model`, or `session`) for grouped subtotals. `machine.duration_ms` is the time the Sessions' machines spent running tool calls under the same filters; a machine's setup and idle time are not counted yet.
+`GET /v1/usage` lists metered requests newest first with `totals`. Filter by `from`, `to`, `agent_id`, `session_id`, and `automation_id`, and pass `group_by` (`agent`, `model`, or `session`) for grouped subtotals.
 
 <CodeGroup>
 
