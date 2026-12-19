@@ -380,6 +380,33 @@ interface Files {
 
 type WritableFiles = Pick<Workspace["fs"], "mkdir" | "writeFile">
 
+/** Why a file cannot be written at `path`: the path is a directory, or lies under a file. */
+export const writePathRefusal = async (
+	fs: Pick<Workspace["fs"], "stat">,
+	path: string,
+): Promise<string | undefined> => {
+	const parts = path.split("/")
+	for (let end = 2; end <= parts.length; end += 1) {
+		const at = parts.slice(0, end).join("/")
+		const found = await fs.stat(at).catch((error: unknown) => {
+			if (Predicate.hasProperty(error, "code") && error.code === "ENOENT") {
+				return undefined
+			}
+			throw error
+		})
+		if (found === undefined) {
+			return undefined
+		}
+		if (end === parts.length && found.isDirectory) {
+			return `${at} is a directory, so a file cannot be written over it.`
+		}
+		if (end < parts.length && !found.isDirectory) {
+			return `${at} is a file, so nothing can be written under it.`
+		}
+	}
+	return undefined
+}
+
 export const writeFileIn = async (
 	fs: WritableFiles,
 	path: string,
@@ -1245,12 +1272,14 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					token: TurnToken,
 					taskId: WorkspaceTaskId,
 					write: (fs: WritableFiles) => Promise<void>,
+					refuse: (fs: Workspace["fs"]) => Promise<string | undefined> = async () => undefined,
 				) =>
 					Effect.promise(async (interrupted) => {
 						const ended = "This turn has ended; the workspace no longer accepts its calls."
 						if (storage.kv.get(DISCARDED) === true) {
 							return "The session has ended and its workspace was discarded."
 						}
+						let refused: string | undefined
 						const written = await fence.runTask(
 							token,
 							taskId,
@@ -1258,7 +1287,17 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							async (signal, turn) => {
 								try {
 									noteLocalWrite()
-									await withCallSignal(signal, () => onActive((on) => write(on.fs)), turn)
+									await withCallSignal(
+										signal,
+										() =>
+											onActive(async (on) => {
+												refused = await refuse(on.fs)
+												if (refused === undefined) {
+													await write(on.fs)
+												}
+											}),
+										turn,
+									)
 									return { kind: "tool", value: { content: [], isError: false } }
 								} catch (error) {
 									if (signal.aborted) {
@@ -1268,7 +1307,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								}
 							},
 						)
-						return written?.kind === "tool" && written.value.isError === false ? undefined : ended
+						return written?.kind === "tool" && written.value.isError === false ? refused : ended
 					})
 
 				const askApi = call
@@ -1625,8 +1664,11 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						path: string,
 						content: Uint8Array,
 					): Effect.Effect<string | undefined> =>
-						saveFiles(token, `script:api-write:${crypto.randomUUID()}`, (fs) =>
-							writeFileIn(fs, path, content),
+						saveFiles(
+							token,
+							`script:api-write:${crypto.randomUUID()}`,
+							(fs) => writeFileIn(fs, path, content),
+							(fs) => writePathRefusal(fs, path),
 						).pipe(
 							Effect.filterOrElse(
 								(refused) => refused !== undefined,
