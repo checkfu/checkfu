@@ -77,6 +77,15 @@ export const ModelsLive = HttpApiBuilder.group(CheckfuApi, "models", (handlers) 
 			return listed.size === 0 ? catalog : [...new Set([...catalog, ...listed])].sort()
 		}
 		const suggested = (harness: AgentHarness) => (allowsHarness(harness) ? byHarness[harness] : [])
+		// A built-in catalog lists its models bare; anthropic/<id> names the same entry.
+		const catalogId = (id: string) => {
+			const resolved = resolveModelSpecifier(id, { customProviders: providers })
+			return resolved !== null &&
+				resolved.modelId !== id &&
+				providerOf(resolved.modelId) === resolved.provider
+				? resolved.modelId
+				: id
+		}
 		const describe = (id: string, usable: boolean) => {
 			const facts = catalogModelFacts(id, providers)
 			const slash = id.indexOf("/")
@@ -99,21 +108,19 @@ export const ModelsLive = HttpApiBuilder.group(CheckfuApi, "models", (handlers) 
 		return handlers
 			.handle("get", ({ params }) =>
 				Effect.gen(function* () {
-					const replacement = yield* replacementForRetired(params.model_id)
+					const id = catalogId(params.model_id)
+					const replacement = yield* replacementForRetired(id)
 					if (replacement !== undefined) {
 						return {
-							...describe(params.model_id, false),
+							...describe(id, false),
 							unusable_reason: "model_retired" as const,
 							replaced_by: replacement,
 						}
 					}
 					const found = yield* available
-					const runs = AGENT_HARNESSES.some((harness) =>
-						runnable(harness, found).includes(params.model_id),
-					)
-					return runs ||
-						AGENT_HARNESSES.some((harness) => suggested(harness).includes(params.model_id))
-						? describe(params.model_id, runs)
+					const runs = AGENT_HARNESSES.some((harness) => runnable(harness, found).includes(id))
+					return runs || AGENT_HARNESSES.some((harness) => suggested(harness).includes(id))
+						? describe(id, runs)
 						: yield* reject(404, `Model ${params.model_id} not found.`, {
 								resource_id: params.model_id,
 							})
@@ -154,7 +161,12 @@ export const ModelsLive = HttpApiBuilder.group(CheckfuApi, "models", (handlers) 
 							? [...new Set([...usable, ...suggested(query.harness ?? "pi")])].sort()
 							: [...usable]
 					const matches = listed
-						.filter((id) => id > after && id.toLowerCase().includes(search))
+						.filter(
+							(id) =>
+								id > after &&
+								(id.toLowerCase().includes(search) ||
+									`${providerOf(id) ?? ""}/${id}`.toLowerCase().includes(search)),
+						)
 						.slice(0, limit + 1)
 					const data = matches.slice(0, limit).map((id) => describe(id, usable.has(id)))
 					const last = data.at(-1)
