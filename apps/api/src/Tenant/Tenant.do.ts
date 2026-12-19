@@ -16,6 +16,7 @@ import { instrumentDurableObjectSql, readTurnTelemetryReporter } from "../Sqlite
 import {
 	TENANT_WEBHOOK_EXPIRE_SECRET_JOB_KIND,
 	armTenantRetentionAlarm,
+	armTenantStorageCount,
 	makeTenantStore,
 	runTenantAlarmJobs,
 	sha256Hex,
@@ -1039,6 +1040,15 @@ export const TenantDOLive = TenantDO.make(
 					}),
 				)
 
+			const withStorageCount = <A>(run: (nowMs: number) => A): Effect.Effect<A> =>
+				Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+					Effect.promise(async () => {
+						const result = run(nowMs)
+						await armTenantStorageCount(sql, alarms(), nowMs)
+						return result
+					}),
+				)
+
 			const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
 				Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
 					Effect.promise(async () => {
@@ -1475,9 +1485,7 @@ export const TenantDOLive = TenantDO.make(
 						store().expireFileReservation(id, reservation, nowMs),
 					),
 				createFile: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().createFile({ ...input, now_ms: nowMs }),
-					),
+					withStorageCount((nowMs) => store().createFile({ ...input, now_ms: nowMs })),
 				deleteFile: (id) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) => store().deleteFile(id, nowMs)),
 				listFiles: (options) => Effect.sync(() => store().listFiles(options)),
@@ -1534,13 +1542,9 @@ export const TenantDOLive = TenantDO.make(
 						store().expireArtifactReservationV2(id, reservation, nowMs),
 					),
 				createArtifactV2: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().createArtifactV2({ ...input, now_ms: nowMs }),
-					),
+					withStorageCount((nowMs) => store().createArtifactV2({ ...input, now_ms: nowMs })),
 				addArtifactVersionV2: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().addArtifactVersionV2({ ...input, now_ms: nowMs }),
-					),
+					withStorageCount((nowMs) => store().addArtifactVersionV2({ ...input, now_ms: nowMs })),
 				publishArtifactV2: (input) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) =>
 						store().publishArtifactV2({ ...input, now_ms: nowMs }),
@@ -1574,9 +1578,7 @@ export const TenantDOLive = TenantDO.make(
 				getMemoryByPathV2: (storeId, path) =>
 					Effect.sync(() => store().getMemoryByPathV2(storeId, path)),
 				writeMemoryV2: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().writeMemoryV2({ ...input, now_ms: nowMs }),
-					),
+					withStorageCount((nowMs) => store().writeMemoryV2({ ...input, now_ms: nowMs })),
 				deleteMemoryV2: (input) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) =>
 						store().deleteMemoryV2({ ...input, now_ms: nowMs }),

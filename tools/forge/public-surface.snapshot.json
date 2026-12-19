@@ -7521,9 +7521,18 @@
 				"responses": {
 					"200": {
 						"contentTypes": ["application/json"],
-						"fields": ["agent", "data", "groups", "machine", "next_page", "totals", "workspace_id"],
+						"fields": [
+							"agent",
+							"data",
+							"groups",
+							"machine",
+							"next_page",
+							"storage",
+							"totals",
+							"workspace_id"
+						],
 						"requiredFields": ["data", "next_page", "totals", "workspace_id"],
-						"schemaHash": "853569ad00afdb043c05d4b547da89a5203677c8ee90ccf95697f466a98977a7"
+						"schemaHash": "bb01fade1a9143a588a5c68b5c48019246f03affb44eed239ee809d8cfcf38b6"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -7604,7 +7613,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["agent", "buckets", "granularity", "machine", "totals", "workspace_id"],
 						"requiredFields": ["buckets", "granularity", "totals", "workspace_id"],
-						"schemaHash": "4361ef52e06e1072a75130f0d9fd1f2d6278b59203fe1d8628296571fe0556a1"
+						"schemaHash": "237b0431658337100a1a2a254284f60c0d83b73b2a4156062fc3c0f01599ade3"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -20808,6 +20817,7 @@
 					"UsageSeriesGranularity",
 					"UsageSeriesPoint",
 					"UsageSeriesResponse",
+					"UsageStorage",
 					"UsageTotals",
 					"UserInterruptEventReceipt",
 					"UserMessageEventReceipt",
@@ -21222,6 +21232,7 @@
 					"UsageSeriesParams",
 					"UsageSeriesPoint",
 					"UsageSeriesResponse",
+					"UsageStorage",
 					"UsageTotals",
 					"VaultArchiveParams",
 					"VaultCatalogCredentialsCreateParams",
@@ -22257,6 +22268,7 @@
 					"UsageSeriesGranularity",
 					"UsageSeriesPoint",
 					"UsageSeriesResponse",
+					"UsageStorage",
 					"UsageTotals",
 					"VaultCustody",
 					"VaultDisplayName",
@@ -22472,6 +22484,7 @@
 					"UsageSeriesGranularity",
 					"UsageSeriesPoint",
 					"UsageSeriesResponse",
+					"UsageStorage",
 					"UsageTotals",
 					"VaultCustody",
 					"VaultId",

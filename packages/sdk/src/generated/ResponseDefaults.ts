@@ -233,7 +233,11 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 	"sessions.selectRuntime": { object: { vault_ids: { default: [] }, metadata: { default: {} } } },
 	"sessions.update": { object: { vault_ids: { default: [] }, metadata: { default: {} } } },
 	"usage.list": {
-		object: { machine: { default: { duration_ms: 0 } }, agent: { default: { duration_ms: 0 } } },
+		object: {
+			machine: { default: { duration_ms: 0 } },
+			agent: { default: { duration_ms: 0 } },
+			storage: { default: null },
+		},
 	},
 	"usage.series": {
 		object: {
@@ -245,6 +249,7 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 						object: {
 							machine: { default: { duration_ms: 0 } },
 							agent: { default: { duration_ms: 0 } },
+							storage: { default: null },
 						},
 					},
 				},
