@@ -258,6 +258,26 @@ const parseRunIdempotencyMap = (
 	return Option.getOrElse(decodeRunIdempotencyMapJson(raw), () => ({}))
 }
 
+const decodeRunIdempotencyRecordJson = Schema.decodeUnknownOption(
+	Schema.fromJsonString(RunIdempotencyRecordSchema),
+)
+
+/** Each keyed run's record is its own row, so however many runs follow, a retry finds it. */
+const runIdempotencyKey = (commandId: string): string => `${RUN_IDEM_KEY}:${commandId}`
+
+const readRunIdempotency = (
+	stub: { readonly getPollingCursor: (key: string) => Effect.Effect<string | null> },
+	commandId: string,
+): Effect.Effect<RunIdempotencyRecord | undefined> =>
+	Effect.gen(function* () {
+		const own = yield* stub.getPollingCursor(runIdempotencyKey(commandId))
+		if (own !== null) {
+			return Option.getOrUndefined(decodeRunIdempotencyRecordJson(own))
+		}
+		// Records written before each had its own row.
+		return parseRunIdempotencyMap(yield* stub.getPollingCursor(RUN_IDEM_KEY))[commandId]
+	})
+
 const IdleTurnPayload = Schema.fromJsonString(
 	Schema.Struct({
 		stop_reason: Schema.Struct({ type: Schema.String }),
@@ -2098,7 +2118,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			readonly idempotencyKey: string | undefined
 			readonly scopePrefix: string
 			readonly fingerprint: string
-			readonly start: () => ReturnType<typeof executor.startRun>
+			/** Starts the run; a keyed start passes its command as the run's slot, so it starts once. */
+			readonly start: (slot: string | null) => ReturnType<typeof executor.startRun>
 		}) {
 			const stub = automations.forAutomation(params.id)
 			const commandId =
@@ -2109,8 +2130,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 							params.idempotencyKey,
 						])
 			if (commandId !== undefined) {
-				const map = parseRunIdempotencyMap(yield* stub.getPollingCursor(RUN_IDEM_KEY))
-				const prev = map[commandId]
+				const prev = yield* readRunIdempotency(stub, commandId)
 				if (prev !== undefined) {
 					if (prev.fingerprint !== params.fingerprint) {
 						return yield* reusedKey
@@ -2118,7 +2138,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					return queuedRun(params.id, prev.run, prev.session_id)
 				}
 			}
-			const result = yield* params.start()
+			const result = yield* params.start(commandId ?? null)
 			if (result.status === "not_found") {
 				return yield* reject(404, `Automation ${params.id} not found.`, { resource_id: params.id })
 			}
@@ -2144,13 +2164,14 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			}
 			const sessionId = sessionIdOfNextRun(params.id, result.run_number - 1)
 			if (commandId !== undefined) {
-				const map = parseRunIdempotencyMap(yield* stub.getPollingCursor(RUN_IDEM_KEY))
-				const entries = Object.entries(map).slice(-63)
-				entries.push([
-					commandId,
-					{ run: result.run_number, session_id: sessionId, fingerprint: params.fingerprint },
-				])
-				yield* stub.setPollingCursor(RUN_IDEM_KEY, JSON.stringify(Object.fromEntries(entries)))
+				yield* stub.setPollingCursor(
+					runIdempotencyKey(commandId),
+					JSON.stringify({
+						run: result.run_number,
+						session_id: sessionId,
+						fingerprint: params.fingerprint,
+					} satisfies RunIdempotencyRecord),
+				)
 			}
 			return queuedRun(params.id, result.run_number, sessionId)
 		})
@@ -2164,8 +2185,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				idempotencyKey: key,
 				scopePrefix: "run-automation",
 				fingerprint: "manual",
-				start: () =>
+				start: (slot) =>
 					executor.startRun({
+						slot_id: slot,
 						automation_id: id,
 						workspace_id: workspaceId,
 						trigger_type: "manual",
@@ -2191,8 +2213,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				idempotencyKey: key,
 				scopePrefix: "run-automation-with-input",
 				fingerprint: body,
-				start: () =>
+				start: (slot) =>
 					executor.startRun({
+						slot_id: slot,
 						automation_id: id,
 						workspace_id: workspaceId,
 						trigger_type: "manual",
@@ -2221,10 +2244,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				(Object.values(graph.nodes).some(({ type }) => type === "agent") ? undefined : graph.start)
 			if (key !== undefined) {
 				const commandId = yield* idempotentCommandId(digest, "rerun-automation", [position.id, key])
-				const map = parseRunIdempotencyMap(
-					yield* automations.forAutomation(position.id).getPollingCursor(RUN_IDEM_KEY),
-				)
-				const prev = map[commandId]
+				const prev = yield* readRunIdempotency(automations.forAutomation(position.id), commandId)
 				if (prev !== undefined) {
 					const expectedFingerprint = JSON.stringify([original, requested ?? start ?? ""])
 					if (
@@ -2248,8 +2268,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				idempotencyKey: key,
 				scopePrefix: "rerun-automation",
 				fingerprint: JSON.stringify([original, requested ?? start]),
-				start: () =>
+				start: (slot) =>
 					executor.startRun({
+						slot_id: slot,
 						automation_id: position.id,
 						workspace_id: workspaceId,
 						trigger_type: "replay",
@@ -2268,10 +2289,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					position.id,
 					key,
 				])
-				const map = parseRunIdempotencyMap(
-					yield* automations.forAutomation(position.id).getPollingCursor(RUN_IDEM_KEY),
-				)
-				const prev = map[commandId]
+				const prev = yield* readRunIdempotency(automations.forAutomation(position.id), commandId)
 				if (prev !== undefined) {
 					if (prev.fingerprint !== source) {
 						return yield* reusedKey

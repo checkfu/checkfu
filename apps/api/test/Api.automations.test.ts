@@ -3184,6 +3184,42 @@ it("stores platform trigger config and runs platform deliveries with typed metad
 		}),
 	))
 
+it("recovers a keyed run after a hundred newer keyed runs", { timeout: 120_000 }, () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				name: "Keyed runs",
+				start: "done",
+				nodes: { done: { type: "end", result: "finished" } },
+			})
+			expect(saved.status).toBe(201)
+			const path = `/v1/automations/${saved.body.id}/run_with_input`
+			const keyed = (key: string, title = "keyed") =>
+				callWithHeaders<RunBody>(
+					apiFetch,
+					"POST",
+					path,
+					{ input: { title } },
+					{ "idempotency-key": key },
+				).pipe(
+					Effect.repeat({
+						until: ({ status }) => status !== 429,
+						schedule: Schedule.spaced("50 millis"),
+						times: 100,
+					}),
+				)
+			const first = yield* keyed("first-key")
+			expect(first.status).toBe(201)
+			for (let index = 1; index <= 100; index++) {
+				expect((yield* keyed(`fill-${index}`)).status).toBe(201)
+			}
+			const retried = yield* keyed("first-key")
+			expect(retried.body).toEqual(first.body)
+			expect((yield* keyed("first-key", "changed")).status).toBe(409)
+		}),
+	),
+)
+
 it("bounds concurrent firings and admits another run after a slot opens", { timeout: 60_000 }, () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {
