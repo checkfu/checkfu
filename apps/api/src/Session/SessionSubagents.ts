@@ -8,6 +8,7 @@ import { SessionClient } from "./SessionClient.ts"
 import { keyedSessionId } from "./SessionKey.ts"
 import { SessionRunner } from "./SessionRunner.ts"
 import { decodeSessionExtendedContext, decodeSessionResourcesJson } from "./SessionSnapshotCodec.ts"
+import { sameAgentAs } from "./SessionState.ts"
 import type { SessionEventRow } from "./SessionStore.ts"
 import {
 	DEFAULT_SUBAGENT_WAIT_SECONDS,
@@ -160,11 +161,7 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 					yield* runner.openSession({
 						session_id: childId,
 						workspace_id: workspaceId,
-						agent_id: meta.agentId,
-						agent_version: meta.agentVersion,
-						environment_id: meta.environmentId,
-						harness: meta.harness,
-						model: meta.model,
+						...sameAgentAs(meta),
 						title: clip(request.task.split("\n")[0] ?? "", 120),
 						metadata_json: "{}",
 						overrides_json: details.overrides_json,

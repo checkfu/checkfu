@@ -535,6 +535,24 @@ export const buildContainerRebuildSeed = (
 	}
 }
 
+/** The agent, environment and model a new session shares with an existing one. */
+export const sameAgentAs = (meta: {
+	readonly agentId: string
+	readonly agentVersion: number
+	readonly environmentId: string
+	readonly harness: string
+	readonly model: string
+}): Pick<
+	OpenSessionInput,
+	"agent_id" | "agent_version" | "environment_id" | "harness" | "model"
+> => ({
+	agent_id: meta.agentId,
+	agent_version: meta.agentVersion,
+	environment_id: meta.environmentId,
+	harness: meta.harness,
+	model: meta.model,
+})
+
 /** Input payload required to initialize and open a new session. */
 export interface OpenSessionInput {
 	readonly session_id: SessionId
