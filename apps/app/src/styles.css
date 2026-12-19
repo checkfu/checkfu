@@ -7,12 +7,16 @@
 
 	html {
 		--dashboard-compact-header-height: 3.5rem;
+		--lightningcss-light: initial;
+		--lightningcss-dark: ;
 		color-scheme: light;
 		line-height: 1.5;
 		-webkit-text-size-adjust: 100%;
 	}
 
 	html.dark {
+		--lightningcss-light: ;
+		--lightningcss-dark: initial;
 		color-scheme: dark;
 	}
 
