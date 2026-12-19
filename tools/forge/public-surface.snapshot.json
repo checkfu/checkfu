@@ -3462,7 +3462,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "fb69f5ff58d6ccd8ef6c76bdb5a43ef368d08c1c6626d7dfd8a65c897a0c87c8"
+						"schemaHash": "9f823a9f97e13dcf4ee3e4f8e22a009daed9bb2b5788d4e0d1b69519e76377b4"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -3553,7 +3553,7 @@
 							"window_kind",
 							"workspace_id"
 						],
-						"schemaHash": "d935ecfff140a30fdc3746708bb8273bdc9756be373473ac480c0ba7bcaf32e6"
+						"schemaHash": "55f331245957e5a53a3ef1c0448e0d738cb7144bd63c613632ac0185b28ad87c"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -7675,9 +7675,9 @@
 				"responses": {
 					"200": {
 						"contentTypes": ["application/json"],
-						"fields": ["data", "groups", "machine", "next_page", "totals", "workspace_id"],
+						"fields": ["agent", "data", "groups", "machine", "next_page", "totals", "workspace_id"],
 						"requiredFields": ["data", "next_page", "totals", "workspace_id"],
-						"schemaHash": "ae85a26a1fea620687d3f370615d4647f371d13e50fa6357fd64ab6d6cc249af"
+						"schemaHash": "853569ad00afdb043c05d4b547da89a5203677c8ee90ccf95697f466a98977a7"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -10811,7 +10811,7 @@
 						"window_kind"
 					],
 					"requiredFields": ["hard_limit", "name"],
-					"schemaHash": "e07073798fcc09f1eb892ad448fa3643e684b79228c10e264194a6f5bc13f5bb"
+					"schemaHash": "ff2f38608a539e05287e9b877f236b55778f5b41c469cc5d6ade7c5fe633f996"
 				},
 				"responses": {
 					"201": {
@@ -10858,7 +10858,7 @@
 							"window_kind",
 							"workspace_id"
 						],
-						"schemaHash": "d935ecfff140a30fdc3746708bb8273bdc9756be373473ac480c0ba7bcaf32e6"
+						"schemaHash": "55f331245957e5a53a3ef1c0448e0d738cb7144bd63c613632ac0185b28ad87c"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -10964,7 +10964,7 @@
 							"window_kind",
 							"workspace_id"
 						],
-						"schemaHash": "d935ecfff140a30fdc3746708bb8273bdc9756be373473ac480c0ba7bcaf32e6"
+						"schemaHash": "55f331245957e5a53a3ef1c0448e0d738cb7144bd63c613632ac0185b28ad87c"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11063,7 +11063,7 @@
 							"window_kind",
 							"workspace_id"
 						],
-						"schemaHash": "d935ecfff140a30fdc3746708bb8273bdc9756be373473ac480c0ba7bcaf32e6"
+						"schemaHash": "55f331245957e5a53a3ef1c0448e0d738cb7144bd63c613632ac0185b28ad87c"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11154,7 +11154,7 @@
 							"window_kind",
 							"workspace_id"
 						],
-						"schemaHash": "d935ecfff140a30fdc3746708bb8273bdc9756be373473ac480c0ba7bcaf32e6"
+						"schemaHash": "55f331245957e5a53a3ef1c0448e0d738cb7144bd63c613632ac0185b28ad87c"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11245,7 +11245,7 @@
 							"window_kind",
 							"workspace_id"
 						],
-						"schemaHash": "d935ecfff140a30fdc3746708bb8273bdc9756be373473ac480c0ba7bcaf32e6"
+						"schemaHash": "55f331245957e5a53a3ef1c0448e0d738cb7144bd63c613632ac0185b28ad87c"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -21180,6 +21180,7 @@
 					"unwrapWebhookEvent",
 					"UpdateAgentBody",
 					"UpdateEnvironmentBody",
+					"UsageAgent",
 					"UsageEntry",
 					"UsageGroup",
 					"UsageGroupBy",
@@ -21597,6 +21598,7 @@
 					"ToolTitle",
 					"UnknownSessionEvent",
 					"UnknownWebhookEvent",
+					"UsageAgent",
 					"UsageEntry",
 					"UsageGroupBy",
 					"UsageListParams",
@@ -22641,6 +22643,7 @@
 					"ToolTitle",
 					"totalModelTokens",
 					"truncateText",
+					"UsageAgent",
 					"UsageEntry",
 					"UsageGroup",
 					"UsageGroupBy",
@@ -22858,6 +22861,7 @@
 					"ToolKind",
 					"ToolRejection",
 					"ToolTitle",
+					"UsageAgent",
 					"UsageEntry",
 					"UsageGroupBy",
 					"UsageMachine",

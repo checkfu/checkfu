@@ -87,7 +87,7 @@ import {
 import type { SessionCoreState } from "./SessionState.ts"
 import {
 	decodeSessionStatusSyncOutboxPayload,
-	decodeSessionMachineUsageOutboxPayload,
+	decodeSessionTimeUsageOutboxPayload,
 	decodeSessionRunSummaryOutboxPayload,
 	decodeSessionUsageSettlementOutboxPayload,
 	makeSessionStore,
@@ -1244,16 +1244,17 @@ export const makeSessionObjectController = (
 				`Outbox item ${item.seq} was written by a newer release; it waits for that release to deliver it.`,
 			)
 		}
-		if (item.kind === "machine_usage") {
-			const payload = decodeSessionMachineUsageOutboxPayload(item.payloadJson)
+		if (item.kind === "time_usage") {
+			const payload = decodeSessionTimeUsageOutboxPayload(item.payloadJson)
 			const alerts = await runEffect(
 				tenantClient
 					.forTenant(payload.workspaceId)
-					.recordMachineUsage({
+					.recordTimeUsage({
 						id: payload.eventId,
 						workspace_id: payload.workspaceId,
 						session_id: payload.sessionId,
 						agent_id: payload.agentId,
+						meter: payload.meter,
 						duration_ms: payload.durationMs,
 						occurred_at_ms: payload.occurredAt,
 					})

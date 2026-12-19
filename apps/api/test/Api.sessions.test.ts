@@ -788,6 +788,43 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 		}
 	})
 
+	it("answers the time a turn spent running as the usage's agent time", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "unused", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const runner = yield* SessionRunner
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(apiFetch)
+					const id = SessionId.make(session.id)
+					yield* runner.appendAndPublish(id, {
+						eventId: `sevt_${id}_running`,
+						turn: 1,
+						type: "session.status_running",
+						payload: { type: "session.status_running", turn: 1 },
+					})
+					yield* Effect.sleep("40 millis")
+					yield* runner.appendAndPublish(id, {
+						eventId: `sevt_${id}_idle`,
+						turn: 1,
+						type: "session.status_idle",
+						payload: { type: "session.status_idle", turn: 1, stop_reason: { type: "end_turn" } },
+					})
+					yield* (yield* SessionClient).forSession(id).flushTenantOutbox()
+					const usage = yield* (yield* TenantClient)
+						.forTenant(DEFAULT_WORKSPACE_ID)
+						.listUsageLedgerRows({ workspace_id: DEFAULT_WORKSPACE_ID, session_id: id })
+					expect(usage.machine_ms).toBe(0)
+					expect(usage.agent_ms).toBeGreaterThanOrEqual(40)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	it.each<{
 		readonly name: string
 		readonly deltas: boolean
