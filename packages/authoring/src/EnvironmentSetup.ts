@@ -19,14 +19,20 @@ export const PACKAGE_REGISTRY_HOSTS: ReadonlyArray<string> = [
 	"deb.debian.org",
 ]
 
-export const SETUP_REGISTRY_HOSTS: Readonly<Record<"apt" | "npm" | "pip", ReadonlyArray<string>>> =
-	{
-		apt: PACKAGE_REGISTRY_HOSTS.filter((host) => host === "deb.debian.org"),
-		npm: [npmRegistryHost],
-		pip: PACKAGE_REGISTRY_HOSTS.filter(
-			(host) => host === "pypi.org" || host === "files.pythonhosted.org",
-		),
-	}
+export const SETUP_PACKAGE_MANAGERS = ["apt", "npm", "pip", "cargo", "go"] as const
+export type SetupPackageManager = (typeof SETUP_PACKAGE_MANAGERS)[number]
+
+const debianHost = "deb.debian.org"
+
+export const SETUP_REGISTRY_HOSTS: Readonly<Record<SetupPackageManager, ReadonlyArray<string>>> = {
+	apt: [debianHost],
+	npm: [npmRegistryHost],
+	pip: PACKAGE_REGISTRY_HOSTS.filter(
+		(host) => host === "pypi.org" || host === "files.pythonhosted.org",
+	),
+	cargo: [...PACKAGE_REGISTRY_HOSTS.filter((host) => host.endsWith("crates.io")), debianHost],
+	go: [...PACKAGE_REGISTRY_HOSTS.filter((host) => host.endsWith("golang.org")), debianHost],
+}
 
 export const isAllowedHost = (allowed: ReadonlyArray<string> | null, host: string): boolean =>
 	allowed === null || allowed.some((entry) => entry.toLowerCase() === host.toLowerCase())
@@ -38,7 +44,7 @@ export const blockedSetupRegistries = (
 	if (network.type !== "limited" || network.allow_package_managers) {
 		return []
 	}
-	return (["apt", "npm", "pip"] as const).flatMap((manager) => {
+	return SETUP_PACKAGE_MANAGERS.flatMap((manager) => {
 		if ((packages?.[manager] ?? []).length === 0) {
 			return []
 		}

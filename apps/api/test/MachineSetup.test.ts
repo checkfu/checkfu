@@ -6,6 +6,7 @@ import {
 	readFileSync,
 	realpathSync,
 	rmSync,
+	statSync,
 	writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
@@ -16,12 +17,16 @@ import * as Schema from "effect/Schema"
 import { afterEach, describe, expect, it } from "vitest"
 import type { ExecOptions, ExecResult, Sandbox } from "../src/Sandbox/Sandboxes.ts"
 import { SandboxError, TIMED_OUT } from "../src/Sandbox/Sandboxes.ts"
+import { planDigest } from "../src/Workspace/EnvironmentLayers.ts"
 import { PACKAGE_REGISTRY_HOSTS, SETUP_REGISTRY_HOSTS } from "../src/Workspace/MachineEgress.ts"
 import {
 	SETUP_DRIVER,
 	SETUP_LOCK,
 	SETUP_STATE,
+	machineSetupOf,
 	readSetupResult,
+	setupFilesScript,
+	setupStepsScript,
 	runSetup,
 	setupCommand,
 	setupNetworkingProblem,
@@ -36,7 +41,148 @@ const configWith = (fields: { readonly packages?: unknown; readonly setup?: unkn
 	...fields,
 })
 
+describe("an environment's variables in its setup", () => {
+	it("carries the variables into the setup plan, and a change of them into the layer's digest", async () => {
+		const plan = machineSetupOf({
+			type: "cloud",
+			networking: { type: "unrestricted" },
+			packages: { npm: ["typescript"] },
+			env: { B: "2", A: "1" },
+		})
+		expect(plan).toEqual({ packages: { npm: ["typescript"] }, env: { B: "2", A: "1" } })
+		expect(
+			machineSetupOf({ type: "cloud", networking: { type: "unrestricted" }, env: {} }),
+		).toEqual({})
+		const bare = { packages: { npm: ["typescript"] } }
+		const digest = await planDigest(bare)
+		expect(await planDigest({ ...bare, env: { A: "1", B: "2" } })).toBe(
+			await planDigest({ ...bare, env: { B: "2", A: "1" } }),
+		)
+		expect(await planDigest({ ...bare, env: { A: "1" } })).not.toBe(digest)
+		expect(await planDigest({ ...bare, env: { A: "1" } })).not.toBe(
+			await planDigest({ ...bare, env: { A: "2" } }),
+		)
+	})
+})
+
+describe("an environment's setup steps", () => {
+	it("runs each step in its directory with its variables, and stops at the first that fails, naming it", () => {
+		const root = mkdtempSync(join(tmpdir(), "checkfu-steps-"))
+		try {
+			const script = setupStepsScript([
+				{ command: "mkdir -p app && printf one > app/log", cwd: root },
+				{
+					command: `printf ' %s %s %s' "$PWD" "$GREETING" "$SHARED" >> log`,
+					cwd: `${root}/app`,
+					env: { GREETING: "it's $HOME" },
+				},
+				{ command: "exit 7" },
+				{ command: `printf never >> ${root}/app/log` },
+			])
+			const ran = spawnSync("bash", ["-c", script], {
+				encoding: "utf8",
+				env: { ...process.env, SHARED: "from the environment" },
+			})
+			expect(ran.status).toBe(7)
+			expect(ran.stderr).toContain("Setup step 3 of 4 failed with exit code 7.")
+			expect(readFileSync(join(root, "app", "log"), "utf8")).toBe(
+				`one ${root}/app it's $HOME from the environment`,
+			)
+		} finally {
+			rmSync(root, { recursive: true, force: true })
+		}
+	})
+
+	it("takes steps or a script, not both, and makes the steps the setup's script", () => {
+		const steps = [{ command: "make", cwd: "/workspace/app" }]
+		expect(decodeConfig(configWith({ setup: { steps } }))._tag).toBe("Success")
+		expect(decodeConfig(configWith({ setup: { steps, script: "make" } }))._tag).toBe("Failure")
+		expect(
+			decodeConfig(configWith({ setup: { steps: [{ command: "make", cwd: "app" }] } }))._tag,
+		).toBe("Failure")
+		expect(
+			decodeConfig(
+				configWith({ setup: { steps: Array.from({ length: 51 }, () => ({ command: "true" })) } }),
+			)._tag,
+		).toBe("Failure")
+		expect(
+			machineSetupOf({ type: "cloud", networking: { type: "unrestricted" }, setup: { steps } }),
+		).toEqual({ script: setupStepsScript(steps) })
+	})
+})
+
+describe("an environment's files", () => {
+	it("writes each file's exact text and mode before the steps run", () => {
+		const root = mkdtempSync(join(tmpdir(), "checkfu-files-"))
+		try {
+			const content = "name = 'café'\n$HOME `x` \\n\n"
+			const config = {
+				type: "cloud" as const,
+				networking: { type: "unrestricted" as const },
+				files: [
+					{ path: `${root}/etc/app/config.toml`, content },
+					{ path: `${root}/bin/hello`, content: "#!/bin/sh\necho hi\n", executable: true },
+				],
+				setup: { steps: [{ command: `cat ${root}/etc/app/config.toml > ${root}/seen` }] },
+			}
+			const plan = machineSetupOf(config)
+			const ran = spawnSync("bash", ["-c", plan?.script ?? ""], { encoding: "utf8" })
+			expect(ran.status, ran.stderr).toBe(0)
+			expect(readFileSync(join(root, "etc/app/config.toml"), "utf8")).toBe(content)
+			expect(readFileSync(join(root, "seen"), "utf8")).toBe(content)
+			expect(spawnSync(join(root, "bin/hello"), { encoding: "utf8" }).stdout).toBe("hi\n")
+			expect(statSync(join(root, "etc/app/config.toml")).mode & 0o777).toBe(0o644)
+		} finally {
+			rmSync(root, { recursive: true, force: true })
+		}
+	})
+
+	it("leaves a setup without files as it was, and refuses files over the limits", () => {
+		const bare = { type: "cloud" as const, networking: { type: "unrestricted" as const } }
+		expect(machineSetupOf({ ...bare, setup: { script: "make" } })).toEqual({ script: "make" })
+		expect(machineSetupOf({ ...bare, files: [{ path: "/etc/a", content: "a" }] })).toEqual({
+			script: setupFilesScript([{ path: "/etc/a", content: "a" }]),
+		})
+		const big = "x".repeat(262_144)
+		for (const files of [
+			[{ path: "etc/a", content: "a" }],
+			[{ path: "/etc/", content: "a" }],
+			[
+				{ path: "/etc/a", content: "a" },
+				{ path: "/etc/a", content: "b" },
+			],
+			[{ path: "/etc/a", content: `${big}x` }],
+			Array.from({ length: 5 }, (_, index) => ({ path: `/etc/${index}`, content: big })),
+		]) {
+			expect(decodeConfig({ ...bare, files })._tag).toBe("Failure")
+		}
+		expect(decodeConfig({ ...bare, files: [{ path: "/etc/a", content: big }] })._tag).toBe(
+			"Success",
+		)
+	})
+})
+
 describe("environment setup contract", () => {
+	it("accepts pinned apt packages, cargo crates and go packages with exact versions", () => {
+		for (const packages of [
+			{ apt: ["ripgrep=14.1.1-1", "libssl3=3.0.15-1~deb12u1"] },
+			{ cargo: ["ripgrep", "just@1.36.0"] },
+			{ go: ["golang.org/x/tools/gopls@v0.16.2"] },
+		]) {
+			expect(decodeConfig(configWith({ packages }))._tag).toBe("Success")
+		}
+		for (const packages of [
+			{ apt: ["ripgrep="] },
+			{ cargo: ["--git"] },
+			{ cargo: ["just@latest"] },
+			{ go: ["golang.org/x/tools/gopls"] },
+			{ go: ["golang.org/x/tools/gopls@latest"] },
+			{ go: ["./cmd@v1.0.0"] },
+		]) {
+			expect(decodeConfig(configWith({ packages }))._tag, JSON.stringify(packages)).toBe("Failure")
+		}
+	})
+
 	it("accepts registry names, exact versions and a script", () => {
 		expect(
 			decodeConfig(
@@ -170,6 +316,8 @@ describe("the setup command", () => {
 			"0",
 			"1",
 			"httpie==3.2.4",
+			"0",
+			"0",
 			"/tmp/s.sh",
 		])
 	})
@@ -277,8 +425,12 @@ describe("the setup command", () => {
 		const outcome = await Effect.runPromise(
 			runSetup(
 				sandbox,
-				{ packages: { npm: ["typescript"] }, script: "cd /workspace/app" },
-				{ now: () => 0 },
+				{
+					packages: { npm: ["typescript"] },
+					script: "cd /workspace/app",
+					env: { NODE_ENV: "test", DEBIAN_FRONTEND: "readline", REPO: "mine" },
+				},
+				{ now: () => 0, env: { REPO: "credential" } },
 			),
 		)
 		expect(outcome).toEqual({ ok: true, seconds: 0 })
@@ -297,7 +449,7 @@ describe("the setup command", () => {
 		expect(only?.argv[18]).toBe(SETUP_LOCK)
 		expect(written.get(scriptPath)).toBe("cd /workspace/app")
 		expect(only?.options).toEqual({
-			env: { DEBIAN_FRONTEND: "noninteractive" },
+			env: { NODE_ENV: "test", REPO: "credential", DEBIAN_FRONTEND: "noninteractive" },
 			timeout: 330_000,
 		})
 		expect(cleanup?.argv).toEqual(["rm", "-f", "--", scriptPath])
@@ -391,7 +543,7 @@ describe("the setup driver, run by bash", () => {
 	const stubbed = (failing?: string) => {
 		directory = realpathSync(mkdtempSync(join(tmpdir(), "checkfu-setup-")))
 		const log = join(directory, "log")
-		for (const name of ["apt-get", "dpkg", "npm", "python3"]) {
+		for (const name of ["apt-get", "dpkg", "npm", "python3", "cargo", "go"]) {
 			const path = join(directory, name)
 			writeFileSync(
 				path,
@@ -471,6 +623,48 @@ describe("the setup driver, run by bash", () => {
 		])
 		expect(existsSync(join(directory, "pwned"))).toBe(false)
 		expect(readSetupResult(result, 0)).toEqual({ ok: true, seconds: 0 })
+	})
+
+	it("installs cargo crates and then go packages after pip, each go package on its own", () => {
+		const { command, exec, driverOnly } = stubbed()
+		const argv = command(
+			{
+				packages: {
+					apt: ["ripgrep=14.1.1-1"],
+					cargo: ["just@1.36.0", "tokei"],
+					go: ["golang.org/x/tools/gopls@v0.16.2", "github.com/acme/cli/cmd/acme@v1.0.0"],
+				},
+			},
+			undefined,
+		)
+		const result = exec(hasWrapper ? argv : driverOnly(argv))
+		expect(readSetupResult(result, 0)).toEqual({ ok: true, seconds: 0 })
+		expect(result.calls).toEqual([
+			"dpkg|--configure|-a",
+			"apt-get|update|-qq",
+			"apt-get|install|-y|-qq|--no-install-recommends|--|ripgrep=14.1.1-1",
+			"cargo|install|--locked|--root|/usr/local|just@1.36.0|tokei",
+			"go|install|golang.org/x/tools/gopls@v0.16.2",
+			"go|install|github.com/acme/cli/cmd/acme@v1.0.0",
+		])
+	})
+
+	it("installs Debian's cargo first when the machine has none, and names the cargo step when it still fails", () => {
+		const { command, exec, driverOnly } = stubbed()
+		rmSync(join(directory, "cargo"))
+		const argv = command(
+			{ packages: { cargo: ["tokei"], go: ["golang.org/x/a/b@v1.0.0"] } },
+			undefined,
+		)
+		const result = exec(hasWrapper ? argv : driverOnly(argv))
+		const installs = result.calls.filter((call) => call.startsWith("apt-get|install"))
+		const hostHasCargo =
+			spawnSync("sh", ["-c", "PATH=/usr/local/bin:/usr/bin:/bin command -v cargo"]).status === 0
+		if (hostHasCargo) {
+			return
+		}
+		expect(installs).toEqual(["apt-get|install|-y|-qq|--no-install-recommends|cargo"])
+		expect(readSetupResult(result, 0)).toMatchObject({ ok: false, step: "cargo" })
 	})
 
 	it("creates the lock's missing directory before taking the lock", () => {

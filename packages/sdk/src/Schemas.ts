@@ -968,7 +968,11 @@ const setupPackages = (pattern: RegExp, expected: string, maxLength: number, arc
 			: Schema.String.check(Schema.isMaxLength(maxLength), Schema.isPattern(pattern, { expected })),
 	).check(Schema.isMaxLength(MAX_SETUP_PACKAGES))
 
-export const AptPackage = /^[a-z0-9][a-z0-9+.-]*[a-z0-9+]$/u
+export const AptPackage = /^[a-z0-9][a-z0-9+.-]*[a-z0-9+](?:=[0-9][A-Za-z0-9.+~:-]*)?$/u
+export const CargoPackage =
+	/^[A-Za-z0-9][A-Za-z0-9_-]*(?:@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)?$/u
+export const GoPackage =
+	/^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}(?:\/[A-Za-z0-9._~-]+)+@v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u
 export const NpmPackage =
 	/^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*(?:@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)?$/u
 export const PipPackage =
@@ -976,8 +980,12 @@ export const PipPackage =
 
 export const EnvironmentPackages = Schema.Struct({
 	apt: Schema.optionalKey(
-		setupPackages(AptPackage, "a Debian package name, such as ripgrep", 100).annotate({
-			description: "Debian packages installed with apt-get",
+		setupPackages(
+			AptPackage,
+			"a Debian package name, optionally with an exact =version, such as ripgrep or ripgrep=14.1.1-1",
+			200,
+		).annotate({
+			description: "Debian packages installed with apt-get, each optionally pinned as name=version",
 		}),
 	),
 	npm: Schema.optionalKey(
@@ -996,11 +1004,87 @@ export const EnvironmentPackages = Schema.Struct({
 			true,
 		).annotate({ description: "Python packages installed with pip" }),
 	),
+	cargo: Schema.optionalKey(
+		setupPackages(
+			CargoPackage,
+			"a crates.io crate name, optionally with an exact @version, such as ripgrep@14.1.1",
+			100,
+		).annotate({
+			description:
+				"Rust crates installed with cargo install into /usr/local/bin. Debian's cargo is installed first when the machine lacks it.",
+		}),
+	),
+	go: Schema.optionalKey(
+		setupPackages(
+			GoPackage,
+			"a Go package path with an exact @version, such as golang.org/x/tools/gopls@v0.16.2",
+			300,
+		).annotate({
+			description:
+				"Go packages installed with go install into /usr/local/bin. Debian's Go is installed first when the machine lacks it.",
+		}),
+	),
 }).annotate({
 	description:
-		"Packages installed as root each time the session's machine starts, before the agent's first command and before the setup script: apt, then npm, then pip.",
+		"Packages installed as root each time the session's machine starts, before the agent's first command and before the setup script: apt, then npm, then pip, then cargo, then go.",
 })
 export type EnvironmentPackages = typeof EnvironmentPackages.Type
+
+export const MAX_ENVIRONMENT_VARIABLES = 100
+export const MAX_ENVIRONMENT_VARIABLE_NAME_LENGTH = 128
+export const MAX_ENVIRONMENT_VARIABLE_VALUE_LENGTH = 4096
+export const ENVIRONMENT_VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u
+export const RESERVED_ENVIRONMENT_VARIABLE_PREFIX = "CHECKFU_"
+
+export const EnvironmentVariables = Schema.Record(
+	Schema.String.check(
+		Schema.isMaxLength(MAX_ENVIRONMENT_VARIABLE_NAME_LENGTH),
+		Schema.isPattern(ENVIRONMENT_VARIABLE_NAME, {
+			expected: "a variable name of letters, digits and underscores, not starting with a digit",
+		}),
+		Schema.makeFilter(
+			(name: string) =>
+				!name.toUpperCase().startsWith(RESERVED_ENVIRONMENT_VARIABLE_PREFIX) ||
+				`${name} starts with ${RESERVED_ENVIRONMENT_VARIABLE_PREFIX}, which Checkfu keeps for itself`,
+		),
+	),
+	Schema.String.check(
+		Schema.isMaxLength(MAX_ENVIRONMENT_VARIABLE_VALUE_LENGTH),
+		Schema.makeFilter(
+			(value: string) => !value.includes("\0") || "A variable's value cannot hold a NUL character",
+		),
+	),
+)
+	.check(Schema.isMaxProperties(MAX_ENVIRONMENT_VARIABLES))
+	.annotate({
+		description:
+			"Variables set for the setup and for every command of the session's machine. They are returned when the environment is read, so keep secrets in a vault's environment_variable credential instead. A variable a credential or repository sets wins over one of the same name here.",
+	})
+export type EnvironmentVariables = typeof EnvironmentVariables.Type
+
+export const MAX_SETUP_STEPS = 50
+export const MAX_SETUP_STEP_CWD_LENGTH = 1024
+
+export const EnvironmentSetupStep = Schema.Struct({
+	command: Schema.String.check(
+		Schema.isMinLength(1),
+		Schema.isMaxLength(MAX_SETUP_SCRIPT_LENGTH),
+	).annotate({ description: "A bash command or script for this step" }),
+	cwd: Schema.optionalKey(
+		Schema.String.check(
+			Schema.isMaxLength(MAX_SETUP_STEP_CWD_LENGTH),
+			Schema.isPattern(/^\/[^\0\n\r]*$/u, { expected: "an absolute path, such as /workspace/app" }),
+		).annotate({
+			description: "The directory the step runs in, which must exist by then. Defaults to /.",
+		}),
+	),
+	env: Schema.optionalKey(
+		EnvironmentVariables.annotate({
+			description: "Variables for this step only, over the environment's own env",
+		}),
+	),
+}).annotate({ description: "One setup step, run as root with bash" })
+export type EnvironmentSetupStep = typeof EnvironmentSetupStep.Type
 
 export const EnvironmentSetup = Schema.Struct({
 	script: Schema.optionalKey(
@@ -1011,10 +1095,27 @@ export const EnvironmentSetup = Schema.Struct({
 			description: "A bash script run after the packages are installed",
 		}),
 	),
-}).annotate({
-	description:
-		"Imperative setup for the session's machine. The script runs as root after the environment's packages are installed, each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules.",
+	steps: Schema.optionalKey(
+		Schema.Array(EnvironmentSetupStep)
+			.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_SETUP_STEPS))
+			.annotate({
+				description:
+					"Steps run in order after the packages are installed, each in its own directory with its own variables; the first that fails stops the setup. Give steps or script, not both.",
+			}),
+	),
 })
+	.check(
+		Schema.makeFilter(
+			(setup: { readonly script?: string; readonly steps?: ReadonlyArray<unknown> }) =>
+				setup.script === undefined ||
+				setup.steps === undefined ||
+				"Give setup.steps or setup.script, not both: a script is one step.",
+		),
+	)
+	.annotate({
+		description:
+			"Imperative setup for the session's machine. The script or steps run as root after the environment's packages are installed, each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules.",
+	})
 export type EnvironmentSetup = typeof EnvironmentSetup.Type
 
 export const EnvironmentType = Schema.Literals(["cloud", "self_hosted"]).annotate({
@@ -1064,10 +1165,59 @@ export const EnvironmentMachine = Schema.Struct({
 })
 export type EnvironmentMachine = typeof EnvironmentMachine.Type
 
+export const MAX_ENVIRONMENT_FILES = 100
+export const MAX_ENVIRONMENT_FILE_BYTES = 262_144
+export const MAX_ENVIRONMENT_FILES_BYTES = 1_048_576
+
+const utf8Bytes = (text: string) => new TextEncoder().encode(text).byteLength
+
+export const EnvironmentFile = Schema.Struct({
+	path: Schema.String.check(
+		Schema.isMaxLength(MAX_SETUP_STEP_CWD_LENGTH),
+		Schema.isPattern(/^\/[^\0\n\r]*[^/\0\n\r]$/u, {
+			expected: "an absolute file path, such as /etc/app/config.toml",
+		}),
+	),
+	content: Schema.String.check(
+		Schema.makeFilter(
+			(content: string) =>
+				utf8Bytes(content) <= MAX_ENVIRONMENT_FILE_BYTES ||
+				`A file holds at most ${MAX_ENVIRONMENT_FILE_BYTES} bytes of UTF-8 text`,
+		),
+	).annotate({ description: "The file's text" }),
+	executable: Schema.optionalKey(
+		Schema.Boolean.annotate({ description: "Make the file executable. Defaults to false." }),
+	),
+}).annotate({ description: "A text file written as root before the setup runs" })
+export type EnvironmentFile = typeof EnvironmentFile.Type
+
+export const EnvironmentFiles = Schema.Array(EnvironmentFile)
+	.check(
+		Schema.isMaxLength(MAX_ENVIRONMENT_FILES),
+		Schema.makeFilter(
+			(files: ReadonlyArray<EnvironmentFile>) =>
+				new Set(files.map((file) => file.path)).size === files.length ||
+				"Each file has its own path",
+		),
+		Schema.makeFilter(
+			(files: ReadonlyArray<EnvironmentFile>) =>
+				files.reduce((total, file) => total + utf8Bytes(file.content), 0) <=
+					MAX_ENVIRONMENT_FILES_BYTES ||
+				`The files hold at most ${MAX_ENVIRONMENT_FILES_BYTES} bytes together`,
+		),
+	)
+	.annotate({
+		description:
+			"Text files written as root, after the packages are installed and before the setup script or steps, each time the setup runs. They are returned when the environment is read, so keep secrets out of them.",
+	})
+export type EnvironmentFiles = typeof EnvironmentFiles.Type
+
 export const EnvironmentConfigInput = Schema.Struct({
 	type: EnvironmentType,
 	networking: Schema.optionalKey(EnvironmentNetworkingInput),
 	packages: Schema.optionalKey(EnvironmentPackages),
+	env: Schema.optionalKey(EnvironmentVariables),
+	files: Schema.optionalKey(EnvironmentFiles),
 	setup: Schema.optionalKey(EnvironmentSetup),
 	browser: Schema.optionalKey(EnvironmentBrowser),
 	machine: Schema.optionalKey(EnvironmentMachine),
@@ -1078,11 +1228,63 @@ export const EnvironmentConfig = Schema.Struct({
 	type: EnvironmentType,
 	networking: EnvironmentNetworking,
 	packages: Schema.optionalKey(EnvironmentPackages),
+	env: Schema.optionalKey(EnvironmentVariables),
+	files: Schema.optionalKey(EnvironmentFiles),
 	setup: Schema.optionalKey(EnvironmentSetup),
 	browser: Schema.optionalKey(EnvironmentBrowser),
 	machine: Schema.optionalKey(EnvironmentMachine),
 })
 export type EnvironmentConfig = typeof EnvironmentConfig.Type
+
+export const MAX_DOCKERFILE_BYTES = 262_144
+
+export const ImportDockerfileBody = Schema.Struct({
+	dockerfile: Schema.String.annotate({ description: "The Dockerfile's text" }).check(
+		Schema.isMinLength(1),
+		Schema.makeFilter(
+			(text: string) =>
+				utf8Bytes(text) <= MAX_DOCKERFILE_BYTES ||
+				`A Dockerfile holds at most ${MAX_DOCKERFILE_BYTES} bytes`,
+		),
+	),
+	strict: Schema.optionalKey(
+		Schema.Boolean.annotate({
+			description:
+				"Refuse the Dockerfile, naming the lines, when any line does not map. Defaults to false, which answers the config and lists those lines.",
+		}),
+	),
+	context_files: Schema.optionalKey(
+		Schema.Record(Schema.String, Schema.String)
+			.check(Schema.isMaxProperties(MAX_ENVIRONMENT_FILES))
+			.annotate({
+				description:
+					"Text of build-context files by their path in the context, so a COPY of one becomes one of the config's files",
+			}),
+	),
+})
+export type ImportDockerfileBody = typeof ImportDockerfileBody.Type
+
+export const DockerfileUnmappedLine = Schema.Struct({
+	line: Schema.Int.annotate({ description: "The line the instruction starts on, from 1" }),
+	instruction: Schema.String,
+	reason: Schema.String,
+})
+export type DockerfileUnmappedLine = typeof DockerfileUnmappedLine.Type
+
+export const DockerfileImportResult = Schema.Struct({
+	type: Schema.Literal("dockerfile_import"),
+	config: EnvironmentConfigInput.annotate({
+		description: "A cloud environment config to create or update an environment with",
+	}),
+	base_image: Schema.NullOr(Schema.String).annotate({
+		description:
+			"The first FROM's image, which is recorded and not pulled: every environment starts from Checkfu's machine image",
+	}),
+	unmapped: Schema.Array(DockerfileUnmappedLine).annotate({
+		description: "Lines that are not in the config, each with why",
+	}),
+})
+export type DockerfileImportResult = typeof DockerfileImportResult.Type
 
 export const EnvironmentRunnerKey = Schema.Struct({
 	created_at: Schema.DateTimeUtc,

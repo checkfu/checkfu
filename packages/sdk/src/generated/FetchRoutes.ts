@@ -149,6 +149,8 @@ export const environmentsDelete =
 	"environments.delete DELETE /v1/environments/{environment_id} 0" as SdkFetchRoute<"environments.delete">
 export const environmentsDeleteRunnerKey =
 	"environments.deleteRunnerKey DELETE /v1/environments/{environment_id}/runner_key 0" as SdkFetchRoute<"environments.deleteRunnerKey">
+export const environmentsImportDockerfile =
+	"environments.importDockerfile POST /v1/environments/import-dockerfile 24" as SdkFetchRoute<"environments.importDockerfile">
 export const environmentsList =
 	"environments.list GET /v1/environments 0 page limit order include_archived name" as SdkFetchRoute<"environments.list">
 export const environmentsRetrieve =

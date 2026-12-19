@@ -1,5 +1,15 @@
-import { blockedSetupRegistries } from "@checkfu/authoring/environment-setup"
-import type { EnvironmentConfig, EnvironmentPackages } from "@checkfu/sdk/Schemas"
+import {
+	SETUP_PACKAGE_MANAGERS,
+	blockedSetupRegistries,
+} from "@checkfu/authoring/environment-setup"
+import type { SetupPackageManager } from "@checkfu/authoring/environment-setup"
+import type {
+	EnvironmentConfig,
+	EnvironmentFile,
+	EnvironmentPackages,
+	EnvironmentSetupStep,
+	EnvironmentVariables,
+} from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import type { Sandbox } from "../Sandbox/Sandboxes.ts"
@@ -16,7 +26,7 @@ const KILLED = 137
 const STEP = "checkfu-setup-step "
 const FAILED = "checkfu-setup-failed "
 
-export type SetupStepName = "start" | "apt" | "npm" | "pip" | "script"
+export type SetupStepName = "start" | SetupPackageManager | "script"
 
 export type SetupOutcome =
 	| { readonly ok: true; readonly seconds: number }
@@ -25,20 +35,87 @@ export type SetupOutcome =
 export interface MachineSetupPlan {
 	readonly packages?: EnvironmentPackages
 	readonly script?: string
+	readonly env?: EnvironmentVariables
+}
+
+const quoted = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`
+
+/**
+ * One bash script that runs the steps in order, each in a subshell with its directory and variables,
+ * and stops at the first that fails, naming it.
+ */
+export const setupStepsScript = (steps: ReadonlyArray<EnvironmentSetupStep>): string =>
+	steps
+		.map((step, index) => {
+			const name = `Setup step ${index + 1} of ${steps.length}`
+			const exports = Object.entries(step.env ?? {}).map(
+				([key, value]) => `export ${key}=${quoted(value)}`,
+			)
+			return [
+				"(",
+				`\tcd -- ${quoted(step.cwd ?? "/")} || exit $?`,
+				...exports.map((line) => `\t${line}`),
+				`\tbash -c ${quoted(step.command)}`,
+				`) || { code=$?; printf '%s failed with exit code %s.\\n' ${quoted(name)} "$code" >&2; exit "$code"; }`,
+			].join("\n")
+		})
+		.join("\n")
+
+const base64Of = (text: string) => {
+	let binary = ""
+	for (const byte of new TextEncoder().encode(text)) {
+		binary += String.fromCodePoint(byte)
+	}
+	return btoa(binary)
+}
+
+/** Bash that writes the environment's files, each through base64 so any text arrives exactly. */
+export const setupFilesScript = (files: ReadonlyArray<EnvironmentFile>): string =>
+	files
+		.map((file) => {
+			const path = quoted(file.path)
+			return [
+				`mkdir -p -- "$(dirname -- ${path})"`,
+				`printf '%s' ${quoted(base64Of(file.content))} | base64 -d > ${path}`,
+				`chmod ${file.executable === true ? "755" : "644"} ${path}`,
+			]
+				.map((line) => `${line} || exit $?`)
+				.join("\n")
+		})
+		.join("\n")
+
+const scriptOf = (config: EnvironmentConfig): string | undefined => {
+	const { setup, files } = config
+	const run = setup?.steps === undefined ? setup?.script : setupStepsScript(setup.steps)
+	if (files === undefined || files.length === 0) {
+		return run
+	}
+	const written = setupFilesScript(files)
+	return run === undefined
+		? written
+		: setup?.steps === undefined
+			? `${written}\nbash -c ${quoted(run)}`
+			: `${written}\n${run}`
 }
 
 export const machineSetupOf = (
 	config: EnvironmentConfig | null | undefined,
-): MachineSetupPlan | null =>
-	config === null || config === undefined
-		? null
-		: {
-				...(config.packages === undefined ? {} : { packages: config.packages }),
-				...(config.setup?.script === undefined ? {} : { script: config.setup.script }),
-			}
+): MachineSetupPlan | null => {
+	if (config === null || config === undefined) {
+		return null
+	}
+	const script = scriptOf(config)
+	return {
+		...(config.packages === undefined ? {} : { packages: config.packages }),
+		...(script === undefined ? {} : { script }),
+		...(config.env === undefined || Object.keys(config.env).length === 0
+			? {}
+			: { env: config.env }),
+	}
+}
 
 const managersOf = (plan: MachineSetupPlan | undefined) =>
-	(["apt", "npm", "pip"] as const).filter((manager) => (plan?.packages?.[manager] ?? []).length > 0)
+	SETUP_PACKAGE_MANAGERS.filter((manager) => (plan?.packages?.[manager] ?? []).length > 0)
 
 export const setupNetworkingProblem = (config: EnvironmentConfig): string | undefined => {
 	const blocked = blockedSetupRegistries(config.networking, config.packages)
@@ -67,6 +144,8 @@ const DRIVER = [
 	'n=$1; shift; apt=("${@:1:$n}"); shift "$n"',
 	'n=$1; shift; npm=("${@:1:$n}"); shift "$n"',
 	'n=$1; shift; pip=("${@:1:$n}"); shift "$n"',
+	'n=$1; shift; cargo=("${@:1:$n}"); shift "$n"',
+	'n=$1; shift; go=("${@:1:$n}"); shift "$n"',
 	"script=$1",
 	'if [ "${#apt[@]}" -gt 0 ]; then',
 	"\tstep apt",
@@ -79,6 +158,15 @@ const DRIVER = [
 	'if [ "${#pip[@]}" -gt 0 ]; then',
 	"\tstep pip",
 	'\tpython3 -P -m pip install --break-system-packages --no-input --disable-pip-version-check -- "${pip[@]}" 3>&- || fail pip $?',
+	"fi",
+	'toolchain() { command -v "$1" >/dev/null || { dpkg --configure -a && apt-get update -qq && apt-get install -y -qq --no-install-recommends "$2"; }; }',
+	'if [ "${#cargo[@]}" -gt 0 ]; then',
+	"\tstep cargo",
+	'\t{ toolchain cargo cargo && cargo install --locked --root /usr/local "${cargo[@]}"; } 3>&- || fail cargo $?',
+	"fi",
+	'if [ "${#go[@]}" -gt 0 ]; then',
+	"\tstep go",
+	'\t{ toolchain go golang-go && for module in "${go[@]}"; do GOBIN=/usr/local/bin go install "$module" || exit; done; } 3>&- || fail go $?',
 	"fi",
 	'if [ -n "$script" ]; then',
 	"\tstep script",
@@ -100,7 +188,7 @@ export const setupCommand = (
 	stateDirectory: string = SETUP_STATE,
 	lock: string = SETUP_LOCK,
 ): ReadonlyArray<string> => {
-	const packages = (manager: "apt" | "npm" | "pip") => {
+	const packages = (manager: SetupPackageManager) => {
 		const names = plan.packages?.[manager] ?? []
 		return [String(names.length), ...names]
 	}
@@ -118,11 +206,13 @@ export const setupCommand = (
 		...packages("apt"),
 		...packages("npm"),
 		...packages("pip"),
+		...packages("cargo"),
+		...packages("go"),
 		plan.script === undefined ? "" : scriptPath,
 	]
 }
 
-const STEP_NAMES: ReadonlyArray<SetupStepName> = ["start", "apt", "npm", "pip", "script"]
+const STEP_NAMES: ReadonlyArray<SetupStepName> = ["start", ...SETUP_PACKAGE_MANAGERS, "script"]
 const stepNamed = (name: string | undefined): SetupStepName | undefined =>
 	STEP_NAMES.find((step) => step === name)
 
@@ -220,7 +310,7 @@ export const runSetup = (
 						tailBytes: TAIL_BYTES + 1024,
 						lines: TAIL_BYTES + 1024,
 						markStderr: false,
-						env: { ...options.env, DEBIAN_FRONTEND: "noninteractive" },
+						env: { ...setup.env, ...options.env, DEBIAN_FRONTEND: "noninteractive" },
 						killImmediately: true,
 					},
 					options.signal,

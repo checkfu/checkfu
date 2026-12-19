@@ -835,12 +835,14 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					}
 				}
 				const placeholderOf = machinePlaceholders()
-				const sandboxEnvironment = (): Readonly<Record<string, string>> =>
-					repositoryEnvironment(
+				const sandboxEnvironment = () => ({
+					...environmentConfig()?.env,
+					...repositoryEnvironment(
 						mounted(),
 						hasRepoToken,
 						machineEnvironment(machineCredentials(), placeholderOf),
-					)
+					),
+				})
 				// A self-hosted machine has no route to the storage proxy; it keeps saving archives.
 				const agentScope = () => {
 					const scope = resolveWorkspaceStorageScope(storage.kv, sessionId)

@@ -137,6 +137,7 @@ describe("MCP tool projection", () => {
 		).toEqual([
 			"automations_testAutomation",
 			"automations_testTools",
+			"environments_importDockerfile",
 			"inbound_bindings_discoverMcpEvents",
 		])
 

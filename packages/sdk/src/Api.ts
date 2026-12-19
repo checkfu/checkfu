@@ -140,6 +140,8 @@ import {
 	ProviderCredentialProvider,
 	ProviderWireFormat,
 	EnvironmentConfigInput,
+	DockerfileImportResult,
+	ImportDockerfileBody,
 	EnvironmentDescription,
 	EnvironmentId,
 	EnvironmentName,
@@ -1185,7 +1187,7 @@ export const UpdateEnvironmentBody = Schema.Struct({
 	config: Schema.optionalKey(
 		EnvironmentConfigInput.annotate({
 			description:
-				"The type must match the saved type. Without networking, the saved networking policy is kept and packages or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup.",
+				"The type must match the saved type. Without networking, the saved networking policy is kept and packages, env, files or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup.",
 		}),
 	),
 })
@@ -6428,6 +6430,33 @@ const Environments = HttpApiGroup.make("environments")
 				"x-checkfu-endpoint": { group: "environments", endpoint: "list" },
 				"x-checkfu-mcp": { name: "environments_listEnvironments" },
 				"x-checkfu-cli": resourceListCli,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("importDockerfile", "/v1/environments/import-dockerfile", {
+			payload: ImportDockerfileBody,
+			success: DockerfileImportResult,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Import a Dockerfile as an environment config")
+			.annotate(
+				OpenApi.Description,
+				"Turn a Dockerfile into an environment config without saving anything. FROM is recorded and not pulled; apt-get install, pip install and npm install -g become packages; ENV becomes env; COPY of a file given in context_files becomes one of the files; WORKDIR sets the directory of the setup steps after it; every other RUN becomes one setup step. Lines that do not map are listed, or refused with strict.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "environments",
+				"x-forge-method-name": "importDockerfile",
+				"x-checkfu-endpoint": { group: "environments", endpoint: "importDockerfile" },
+				"x-checkfu-mcp": { name: "environments_importDockerfile", readOnly: true },
+				"x-checkfu-cli": {
+					fileFields: ["dockerfile"],
+					examples: [
+						{
+							command: "checkfu environments import-dockerfile --dockerfile @Dockerfile",
+							description: "Print the environment config a Dockerfile makes",
+						},
+					],
+				},
 			}),
 	)
 	.add(

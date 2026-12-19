@@ -88,11 +88,11 @@
 							"type": "array",
 							"items": {
 								"type": "string",
-								"maxLength": 100,
-								"pattern": "^[a-z0-9][a-z0-9+.-]*[a-z0-9+]$"
+								"maxLength": 200,
+								"pattern": "^[a-z0-9][a-z0-9+.-]*[a-z0-9+](?:=[0-9][A-Za-z0-9.+~:-]*)?$"
 							},
 							"maxItems": 64,
-							"description": "Debian packages installed with apt-get"
+							"description": "Debian packages installed with apt-get, each optionally pinned as name=version"
 						},
 						"npm": {
 							"type": "array",
@@ -113,10 +113,68 @@
 							},
 							"maxItems": 64,
 							"description": "Python packages installed with pip"
+						},
+						"cargo": {
+							"type": "array",
+							"items": {
+								"type": "string",
+								"maxLength": 100,
+								"pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*(?:@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?)?$"
+							},
+							"maxItems": 64,
+							"description": "Rust crates installed with cargo install into /usr/local/bin. Debian's cargo is installed first when the machine lacks it."
+						},
+						"go": {
+							"type": "array",
+							"items": {
+								"type": "string",
+								"maxLength": 300,
+								"pattern": "^[a-z0-9][a-z0-9.-]*\\.[a-z]{2,}(?:\\/[A-Za-z0-9._~-]+)+@v\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$"
+							},
+							"maxItems": 64,
+							"description": "Go packages installed with go install into /usr/local/bin. Debian's Go is installed first when the machine lacks it."
 						}
 					},
 					"additionalProperties": false,
-					"description": "Packages installed as root each time the session's machine starts, before the agent's first command and before the setup script: apt, then npm, then pip."
+					"description": "Packages installed as root each time the session's machine starts, before the agent's first command and before the setup script: apt, then npm, then pip, then cargo, then go."
+				},
+				"env": {
+					"type": "object",
+					"propertyNames": {
+						"type": "string",
+						"maxLength": 128,
+						"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+					},
+					"additionalProperties": {
+						"type": "string",
+						"maxLength": 4096
+					},
+					"maxProperties": 100,
+					"description": "Variables set for the setup and for every command of the session's machine. They are returned when the environment is read, so keep secrets in a vault's environment_variable credential instead. A variable a credential or repository sets wins over one of the same name here."
+				},
+				"files": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"path": {
+								"type": "string",
+								"maxLength": 1024,
+								"pattern": "^\\/[^\\0\\n\\r]*[^/\\0\\n\\r]$"
+							},
+							"content": {
+								"type": "string"
+							},
+							"executable": {
+								"type": "boolean",
+								"description": "Make the file executable. Defaults to false."
+							}
+						},
+						"required": ["path", "content"],
+						"additionalProperties": false,
+						"description": "A text file written as root before the setup runs"
+					},
+					"maxItems": 100
 				},
 				"setup": {
 					"type": "object",
@@ -126,10 +184,49 @@
 							"minLength": 1,
 							"maxLength": 16384,
 							"description": "A bash script run after the packages are installed"
+						},
+						"steps": {
+							"type": "array",
+							"items": {
+								"type": "object",
+								"properties": {
+									"command": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 16384,
+										"description": "A bash command or script for this step"
+									},
+									"cwd": {
+										"type": "string",
+										"maxLength": 1024,
+										"pattern": "^\\/[^\\0\\n\\r]*$",
+										"description": "The directory the step runs in, which must exist by then. Defaults to /."
+									},
+									"env": {
+										"type": "object",
+										"propertyNames": {
+											"type": "string",
+											"maxLength": 128,
+											"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+										},
+										"additionalProperties": {
+											"type": "string",
+											"maxLength": 4096
+										},
+										"maxProperties": 100,
+										"description": "Variables for this step only, over the environment's own env"
+									}
+								},
+								"required": ["command"],
+								"additionalProperties": false,
+								"description": "One setup step, run as root with bash"
+							},
+							"minItems": 1,
+							"maxItems": 50,
+							"description": "Steps run in order after the packages are installed, each in its own directory with its own variables; the first that fails stops the setup. Give steps or script, not both."
 						}
 					},
-					"additionalProperties": false,
-					"description": "Imperative setup for the session's machine. The script runs as root after the environment's packages are installed, each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules."
+					"additionalProperties": false
 				},
 				"browser": {
 					"type": "object",

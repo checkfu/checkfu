@@ -10,7 +10,7 @@ import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
 import { environmentMetadata, materializeEnvironmentConfig } from "@checkfu/sdk/EnvironmentDefaults"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
-import { AutomationId, EnvironmentConfig } from "@checkfu/sdk/Schemas"
+import { AutomationId, EnvironmentConfig, EnvironmentConfigInput } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
@@ -23,6 +23,7 @@ import * as Schema from "effect/Schema"
 import { newRunnerKey, runnerKeyDigest } from "../RunnerKey.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantEnvironmentRecord, TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
+import { importDockerfile } from "../Workspace/DockerfileImport.ts"
 import { setupNetworkingProblem } from "../Workspace/MachineSetup.ts"
 import { CheckfuApi } from "./Api.ts"
 import { checkAutomationArchiveConflict } from "./ArchiveInventory.ts"
@@ -36,6 +37,7 @@ const SELF_HOSTED_NETWORKING =
 	"A self_hosted environment needs unrestricted networking: its runner reaches the network from your own infrastructure."
 
 const decodeEnvironmentConfig = Schema.decodeUnknownOption(Schema.fromJsonString(EnvironmentConfig))
+const decodeImportedConfig = Schema.decodeUnknownEffect(EnvironmentConfigInput)
 const utf8 = new TextEncoder()
 
 const SELF_HOSTED_MACHINE =
@@ -143,6 +145,25 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 			})
 
 		return handlers
+			.handle("importDockerfile", ({ payload }) =>
+				Effect.gen(function* () {
+					const imported = importDockerfile(payload.dockerfile, payload.context_files)
+					if (payload.strict === true && imported.unmapped.length > 0) {
+						return yield* reject(
+							400,
+							`These Dockerfile lines do not map to an environment: ${imported.unmapped
+								.map(({ line, instruction, reason }) => `line ${line} (${instruction}): ${reason}`)
+								.join(" ")}`,
+						)
+					}
+					const config = yield* decodeImportedConfig(imported.config).pipe(
+						Effect.catch((error) =>
+							reject(400, `The Dockerfile makes a config that is not valid: ${error.message}`),
+						),
+					)
+					return { type: "dockerfile_import" as const, ...imported, config }
+				}).pipe(handled),
+			)
 			.handle("create", ({ payload, headers }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
@@ -307,6 +328,8 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 								...headConfig,
 								type: input.type,
 								...(input.packages === undefined ? {} : { packages: input.packages }),
+								...(input.env === undefined ? {} : { env: input.env }),
+								...(input.files === undefined ? {} : { files: input.files }),
 								...(input.setup === undefined ? {} : { setup: input.setup }),
 								...(input.browser === undefined ? {} : { browser: input.browser }),
 								...(input.machine === undefined ? {} : { machine: input.machine }),
