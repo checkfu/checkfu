@@ -235,10 +235,11 @@ export const loadWebTools = async (
 	]
 }
 
+// It takes any arguments, so a call shaped for the real tool gets this message rather than a validation error.
 const unavailable = (name: string, description: string): ToolRegistration => ({
 	name,
 	description,
-	parameters: obj({}),
+	parameters: obj({}, { open: true }),
 	callers: ["model"],
 	replay: "safe",
 	execute: async () => ({
