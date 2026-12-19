@@ -9,6 +9,13 @@ import {
 import * as Effect from "effect/Effect"
 import { staticPiProviderRuntime } from "../src/Pi/Providers.ts"
 import { MAX_QUERY_INTEGER } from "../src/Protocol/Limits.ts"
+import {
+	parseCustomProviderCatalog,
+	parseCustomProvidersManifest,
+	serializeCustomProviderCatalog,
+} from "../src/Providers/CustomProviders.ts"
+import { synthesizeProviderModel } from "../src/Providers/ModelMaterialization.ts"
+import { modelPriceEvidence } from "../src/Providers/Pricing.ts"
 import type { RefreshedPriceTable } from "../src/Protocol/Pricing.ts"
 import { PI_CATALOG_SOURCE } from "../src/Providers/CatalogIndex.ts"
 
@@ -289,5 +296,81 @@ describe("refreshed prices", () => {
 		expect(snapshotRequestPricing(other, after.pricingFor(other))).toMatchObject({
 			source: PI_CATALOG_SOURCE,
 		})
+	})
+})
+
+describe("an operator's price for a custom provider's model", () => {
+	const manifest = (price?: unknown) =>
+		JSON.stringify({
+			gateway: {
+				name: "Gateway",
+				format: "openai-responses",
+				base_url: "https://gateway.example/v1",
+				api_key_env: "CHECKFU_PROVIDER_SECRET_GATEWAY_API_KEY",
+				models: {
+					"house-1": price === undefined ? {} : { price },
+					"house-2": {},
+				},
+			},
+		})
+	const price = { input: 2, output: 8, cache_read: 0.5, cache_write: 2.5 }
+	const config = (customProviders: ReturnType<typeof parseCustomProvidersManifest>) => ({
+		env: { CHECKFU_PROVIDER_SECRET_GATEWAY_API_KEY: "k" },
+		customProviders,
+	})
+
+	it("prices the model's requests as a catalog estimate from the operator, and leaves an unpriced one unknown", () => {
+		const custom = parseCustomProvidersManifest(manifest(price))
+		const [spec] = custom
+		if (spec === undefined) {
+			throw new Error("Expected a provider")
+		}
+		const priced = synthesizeProviderModel(spec, "house-1", config(custom))
+		if (priced === undefined) {
+			throw new Error("Expected a model")
+		}
+		const evidence = modelPriceEvidence(config(custom), priced)
+		expect(evidence).toEqual({ type: "catalog", source: "operator", explicitlyFree: false })
+		const pricing = snapshotRequestPricing(priced, evidence)
+		expect(pricing).toMatchObject({
+			type: "catalog",
+			source: "operator",
+			per_million_tokens: { input: 2, output: 8, cache_read: 0.5, cache_write: 2.5 },
+		})
+		expect(
+			requestCost(
+				pricing,
+				makeUsage({ input: 1_000_000, output: 500_000, totalTokens: 1_500_000 }),
+			),
+		).toEqual({ type: "catalog_estimate", micro_usd: 6_000_000 })
+
+		expect(modelPriceEvidence(config(custom), { provider: "gateway", id: "house-2" })).toEqual({
+			type: "unknown",
+			reason: "custom_provider",
+		})
+		const plain = parseCustomProvidersManifest(manifest())
+		expect(modelPriceEvidence(config(plain), { provider: "gateway", id: "house-1" })).toEqual({
+			type: "unknown",
+			reason: "custom_provider",
+		})
+	})
+
+	it("carries the price to the API's catalog, and refuses a price that is not four rates", () => {
+		const catalog = parseCustomProviderCatalog(
+			serializeCustomProviderCatalog(parseCustomProvidersManifest(manifest(price))),
+		)
+		expect(modelPriceEvidence(config(catalog), { provider: "gateway", id: "house-1" })).toEqual({
+			type: "catalog",
+			source: "operator",
+			explicitlyFree: false,
+		})
+		for (const wrong of [
+			{ input: 2, output: 8 },
+			{ ...price, input: -1 },
+			{ ...price, extra: 1 },
+			"2",
+		]) {
+			expect(() => parseCustomProvidersManifest(manifest(wrong))).toThrow(/"price"/u)
+		}
 	})
 })

@@ -341,6 +341,7 @@ export const materializeModelPlan = (
 			input,
 			contextWindow: plan.contextWindow,
 			maxTokens,
+			...(plan.defaults.price === undefined ? {} : { cost: plan.defaults.price }),
 			...(thinkingLevelMap === undefined ? {} : { thinkingLevelMap }),
 		},
 		{

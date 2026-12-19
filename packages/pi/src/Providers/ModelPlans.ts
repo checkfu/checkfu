@@ -34,6 +34,7 @@ export const mergeModelDefaults = (
 	base: ProviderModelDefaults | undefined,
 	override: ProviderModelDefaults | undefined,
 ): ProviderModelDefaults => ({
+	...(override?.price === undefined ? {} : { price: override.price }),
 	...(base?.contextWindow === undefined ? {} : { contextWindow: base.contextWindow }),
 	...(override?.contextWindow === undefined ? {} : { contextWindow: override.contextWindow }),
 	...(base?.maxTokens === undefined ? {} : { maxTokens: base.maxTokens }),

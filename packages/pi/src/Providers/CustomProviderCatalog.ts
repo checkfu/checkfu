@@ -14,11 +14,48 @@ import {
 	MAX_MODEL_ID_LENGTH,
 	isWireFormat,
 } from "./Types.ts"
-import type { ProviderModelDefaults, ProviderSpec, WireFormat } from "./Types.ts"
+import type {
+	OperatorModelPrice,
+	ProviderModelDefaults,
+	ProviderSpec,
+	WireFormat,
+} from "./Types.ts"
 
 const MIN_OPENAI_RESPONSES_MAX_TOKENS = 16
 
-const ALLOWED_MODEL_OVERRIDE_KEYS = new Set(["context_window", "max_tokens", "reasoning", "input"])
+const ALLOWED_MODEL_OVERRIDE_KEYS = new Set([
+	"context_window",
+	"max_tokens",
+	"reasoning",
+	"input",
+	"price",
+])
+
+const PRICE_KEYS = ["input", "output", "cache_read", "cache_write"] as const
+
+/** Reads a model's `price`: four rates in US dollars per million tokens, each finite and not negative. */
+export const parseOperatorModelPrice = (value: unknown, label: string): OperatorModelPrice => {
+	const fields = toObjectMap(value)
+	const invalid = new CustomProviderConfigError(
+		`Invalid ${label} "price": must be an object of ${PRICE_KEYS.join(", ")}, each a number of US dollars per million tokens that is not negative.`,
+	)
+	if (fields === null || [...fields.keys()].some((key) => !PRICE_KEYS.some((k) => k === key))) {
+		throw invalid
+	}
+	const rate = (key: (typeof PRICE_KEYS)[number]): number => {
+		const raw = fields.get(key)
+		if (typeof raw !== "number" || !Number.isFinite(raw) || raw < 0) {
+			throw invalid
+		}
+		return raw
+	}
+	return {
+		input: rate("input"),
+		output: rate("output"),
+		cacheRead: rate("cache_read"),
+		cacheWrite: rate("cache_write"),
+	}
+}
 
 const ALLOWED_CATALOG_PROJECTION_KEYS = new Set([
 	"id",
@@ -163,14 +200,22 @@ export const parseModelOverrides = (
 				)
 			}
 		}
+		const label = `custom provider "${providerId}" models["${modelId}"]`
 		const defaults = parseModelDefaultsObject(
 			modelFields,
-			`custom provider "${providerId}" models["${modelId}"]`,
+			label,
 			minContextWindow,
 			minMaxTokens,
 			inheritedContextWindow,
 		)
-		entries.push([modelId, defaults ?? {}])
+		const rawPrice = modelFields.get("price")
+		entries.push([
+			modelId,
+			{
+				...defaults,
+				...(rawPrice === undefined ? {} : { price: parseOperatorModelPrice(rawPrice, label) }),
+			},
+		])
 	}
 	return entries.length === 0 ? undefined : Object.fromEntries(entries)
 }
@@ -215,6 +260,16 @@ export const serializeCustomProviderCatalog = (providers: ReadonlyArray<Provider
 									...(defaults.maxTokens === undefined ? {} : { max_tokens: defaults.maxTokens }),
 									...(defaults.reasoning === undefined ? {} : { reasoning: defaults.reasoning }),
 									...(defaults.input === undefined ? {} : { input: defaults.input }),
+									...(defaults.price === undefined
+										? {}
+										: {
+												price: {
+													input: defaults.price.input,
+													output: defaults.price.output,
+													cache_read: defaults.price.cacheRead,
+													cache_write: defaults.price.cacheWrite,
+												},
+											}),
 								},
 							]),
 						),
