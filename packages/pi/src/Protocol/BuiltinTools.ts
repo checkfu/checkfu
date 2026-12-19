@@ -27,6 +27,7 @@ export const BUILTIN_TOOL_NAMES = [
 	"web_search",
 	"search_history",
 	"read_history",
+	"ask_user",
 ] as const
 export type BuiltinToolName = (typeof BUILTIN_TOOL_NAMES)[number]
 export const BuiltinToolName = Schema.Literals(BUILTIN_TOOL_NAMES)
@@ -63,13 +64,14 @@ export type BuiltinPermission = "allow" | "ask"
 const CHANNEL_MESSAGE_TOOL = "send_channel_message"
 
 /**
- * Built-in tools that reach the internet. They stay off unless the agent's toolset names them
+ * Built-in tools that reach the internet, or wait on a person. They stay off unless the agent's toolset names them
  * with `enabled: true`; a `default_config` never turns them on.
  */
 export const OPT_IN_BUILTIN_TOOLS: ReadonlyArray<BuiltinToolName> = [
 	"web_fetch",
 	"web_extract",
 	"web_search",
+	"ask_user",
 ]
 
 export const builtinPermission = (
