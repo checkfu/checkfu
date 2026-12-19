@@ -16,6 +16,8 @@ export interface SetupDraft {
 	readonly apt: string
 	readonly npm: string
 	readonly pip: string
+	readonly cargo: string
+	readonly go: string
 	readonly script: string
 }
 
@@ -30,13 +32,17 @@ export const MANAGERS = [
 	{ key: "apt", label: "apt packages", example: "ripgrep" },
 	{ key: "npm", label: "npm packages", example: "@scope/cli@1.2.3" },
 	{ key: "pip", label: "pip packages", example: "httpie==3.2.4" },
+	{ key: "cargo", label: "cargo crates", example: "ripgrep@14.1.1" },
+	{ key: "go", label: "go packages", example: "golang.org/x/tools/gopls@v0.16.2" },
 ] as const
-export const EMPTY_SETUP: SetupDraft = { apt: "", npm: "", pip: "", script: "" }
+export const EMPTY_SETUP: SetupDraft = { apt: "", npm: "", pip: "", cargo: "", go: "", script: "" }
 
 const setupDraft = (input: SetupInput | undefined): SetupDraft => ({
 	apt: (input?.packages?.apt ?? []).join("\n"),
 	npm: (input?.packages?.npm ?? []).join("\n"),
 	pip: (input?.packages?.pip ?? []).join("\n"),
+	cargo: (input?.packages?.cargo ?? []).join("\n"),
+	go: (input?.packages?.go ?? []).join("\n"),
 	script: input?.setup?.script ?? "",
 })
 
@@ -187,6 +193,8 @@ export const rebaseDraft = (
 			apt: setupValue("apt"),
 			npm: setupValue("npm"),
 			pip: setupValue("pip"),
+			cargo: setupValue("cargo"),
+			go: setupValue("go"),
 			script: setupValue("script"),
 		},
 	}

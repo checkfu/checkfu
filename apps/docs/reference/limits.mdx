@@ -51,6 +51,9 @@ Limits are identical across deployments. Exceeding a limit fails with `400`, `40
 | Approval deny message                   | 4,096                                                 |
 | Environment `name` / `description`      | 256 / 1,024                                           |
 | Environment setup packages / script     | 64 packages / 16,384 characters                       |
+| Environment variables                   | 100 (name 128 characters, value 4,096 characters)     |
+| Environment setup steps                 | 50 (command 16,384 characters, `cwd` 1,024)           |
+| Environment files                       | 100 (256 KiB each, 1 MiB together)                    |
 
 Select explicit operations or tags to use the 16 MiB remote OpenAPI limit.
 
