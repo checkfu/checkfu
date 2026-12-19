@@ -1,5 +1,6 @@
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
+import * as SchemaGetter from "effect/SchemaGetter"
 import { InboundBindingType } from "./InboundSources.ts"
 import * as Struct from "effect/Struct"
 import * as Tuple from "effect/Tuple"
@@ -55,6 +56,7 @@ import { AgentEffort } from "./ModelEffort.ts"
 export { AGENT_EFFORTS, AgentEffort } from "./ModelEffort.ts"
 export { AGENT_HARNESSES, SESSION_AUTOMATION_MCP_SERVER } from "./AgentInput.ts"
 import { CredentialSend, CredentialTargets } from "./CredentialTarget.ts"
+import { credentialHost } from "./CredentialTargetUrl.ts"
 import {
 	MACHINE_ENV_NAME,
 	MAX_MACHINE_CREDENTIAL_ENV_LENGTH,
@@ -821,18 +823,42 @@ export const EnvironmentDescription = Schema.String.check(
 	Schema.isMaxCodePoints(MAX_ENVIRONMENT_DESCRIPTION_LENGTH),
 )
 
-export const EnvironmentNetworking = Schema.Union([
-	Schema.Struct({
-		type: Schema.Literal("unrestricted"),
-	}),
-	Schema.Struct({
-		type: Schema.Literal("limited"),
-		allow_mcp_servers: Schema.Boolean,
-		allow_package_managers: Schema.Boolean,
-		allowed_hosts: Schema.Array(NonEmptyString),
-	}),
-])
+const ALLOWED_HOSTS_DESCRIPTION =
+	"Hosts the machine may reach. Each is matched exactly, ignoring case: a host name or IP address, with its port when it is not the default, and no scheme, path or wildcard."
+
+const environmentNetworking = <Host extends Schema.Top>(host: Host) =>
+	Schema.Union([
+		Schema.Struct({
+			type: Schema.Literal("unrestricted"),
+		}),
+		Schema.Struct({
+			type: Schema.Literal("limited"),
+			allow_mcp_servers: Schema.Boolean,
+			allow_package_managers: Schema.Boolean,
+			allowed_hosts: Schema.Array(host).annotate({ description: ALLOWED_HOSTS_DESCRIPTION }),
+		}),
+	])
+
+export const EnvironmentNetworking = environmentNetworking(NonEmptyString)
 export type EnvironmentNetworking = typeof EnvironmentNetworking.Type
+
+const AllowedHostInput = Schema.String.check(
+	Schema.isMinLength(1),
+	Schema.makeFilter(
+		(input: string) =>
+			credentialHost(input) !== undefined ||
+			`${JSON.stringify(input)} is not a host: write a host name or IP address, optionally with a port, such as api.github.com, without a scheme, path or wildcard`,
+		{ toJsonSchema: () => [{}, true] },
+	),
+).pipe(
+	Schema.decodeTo(Schema.String, {
+		decode: SchemaGetter.transform((input) => credentialHost(input) ?? input),
+		encode: SchemaGetter.passthrough(),
+	}),
+)
+
+/** Networking as a request sends it: each allowed host is checked and lowercased. */
+export const EnvironmentNetworkingInput = environmentNetworking(AllowedHostInput)
 
 export const MAX_SETUP_PACKAGES = 64
 export const MAX_SETUP_SCRIPT_LENGTH = 16_384
@@ -955,7 +981,7 @@ export type EnvironmentMachine = typeof EnvironmentMachine.Type
 
 export const EnvironmentConfigInput = Schema.Struct({
 	type: EnvironmentType,
-	networking: Schema.optionalKey(EnvironmentNetworking),
+	networking: Schema.optionalKey(EnvironmentNetworkingInput),
 	packages: Schema.optionalKey(EnvironmentPackages),
 	setup: Schema.optionalKey(EnvironmentSetup),
 	browser: Schema.optionalKey(EnvironmentBrowser),

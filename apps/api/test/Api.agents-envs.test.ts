@@ -342,6 +342,27 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					expect(invalid.status).toBe(400)
 					const stale = yield* post(updatePath, { version: 2, metadata: { region: null } })
 					expect(stale.status).toBe(409)
+					const hosts = (allowed_hosts: ReadonlyArray<string>) =>
+						post(path, {
+							name: "Hosts",
+							config: { type: "cloud", networking: { ...network, allowed_hosts } },
+						})
+					for (const entry of ["https://x.com", "x.com/path", " x.com", "*.example.com"]) {
+						const refused = yield* hosts(["ok.example.test", entry])
+						const refusal = yield* Effect.promise(
+							() => refused.json() as Promise<{ error: { message: string } }>,
+						)
+						expect([entry, refused.status]).toEqual([entry, 400])
+						expect(refusal.error.message).toContain(`${JSON.stringify(entry)} is not a host`)
+						expect(refusal.error.message).toContain("allowed_hosts")
+					}
+					const normalized = yield* hosts(["EXAMPLE.com", "10.0.0.1", "localhost:8080"])
+					expect(normalized.status).toBe(201)
+					expect(yield* Effect.promise(() => normalized.json())).toMatchObject({
+						config: {
+							networking: { allowed_hosts: ["example.com", "10.0.0.1", "localhost:8080"] },
+						},
+					})
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {
