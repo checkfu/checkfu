@@ -416,20 +416,28 @@ export const SessionBodyLimitLive = Layer.succeed(SessionBodyLimit, (httpEffect)
 	),
 )
 
-export const EventBatchBodyLimitLive = Layer.succeed(EventBatchBodyLimit, (httpEffect) =>
-	Effect.provideService(
-		httpEffect,
-		HttpIncomingMessage.MaxBodySize,
-		ByteSize.bytes(MAX_EVENTS_BODY_BYTES),
-	),
-)
 export const ARTIFACT_BODY_TOO_LARGE_MESSAGE =
 	'Request body is too large. Send large or heavily escaped file content with "encoding": "base64".'
+
+export const EVENTS_BODY_TOO_LARGE_MESSAGE = `Request body is too large: sending events takes at most ${MAX_EVENTS_BODY_BYTES} bytes. Upload a large image with POST /v1/files and send it as "source": {"type": "file", "file_id": ...}.`
 
 const isBodyTooLarge = (defect: unknown): boolean =>
 	HttpServerError.isHttpServerError(defect) &&
 	defect.reason._tag === "RequestParseError" &&
 	defect.reason.reason === "BodyTooLarge"
+
+export const EventBatchBodyLimitLive = Layer.succeed(EventBatchBodyLimit, (httpEffect) =>
+	httpEffect.pipe(
+		Effect.catchDefect((defect) =>
+			isBodyTooLarge(defect)
+				? Effect.flatMap(currentRequestId, (requestId) =>
+						errorResponse(apiError(413, EVENTS_BODY_TOO_LARGE_MESSAGE, requestId)),
+					)
+				: Effect.die(defect),
+		),
+		Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(MAX_EVENTS_BODY_BYTES)),
+	),
+)
 
 export const ArtifactBodyLimitLive = Layer.succeed(ArtifactBodyLimit, (httpEffect) =>
 	httpEffect.pipe(
