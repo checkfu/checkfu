@@ -396,7 +396,7 @@ export const invokeGeneratedOperation = (
 						}),
 					)
 				: response
-		).pipe(Effect.mapError(formatClientError))
+		).pipe(Effect.mapError((error) => formatClientError(error, client.baseUrl)))
 		if (result !== undefined) {
 			yield* renderOutput(result)
 		}
