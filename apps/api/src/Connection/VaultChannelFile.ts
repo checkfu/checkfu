@@ -1,8 +1,9 @@
 import { readChannelFile } from "@checkfu/integrations/channel-messages"
 import { API_CALL_TIMEOUT_MS } from "@checkfu/pi/openapi"
 import type { CreateInboundChannel } from "@checkfu/sdk/Api"
+import { MAX_MULTIPART_FILE_BYTES } from "@checkfu/sdk/Limits"
 import { IMAGE_MEDIA_TYPES } from "@checkfu/sdk/Schemas"
-import type { ImageMediaType } from "@checkfu/sdk/Schemas"
+import type { FileName, ImageMediaType } from "@checkfu/sdk/Schemas"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import { CREDENTIAL_HEADER } from "../Workspace/MachineCredentials.ts"
 import type { CredentialResolver } from "./CredentialResolver.ts"
@@ -15,10 +16,25 @@ export const MAX_CHANNEL_IMAGE_BYTES = 256 * 1024
 export type ChannelImageSource = CreateInboundChannel["type"]
 
 export interface ChannelImageRequest {
+	readonly kind?: "image"
 	readonly url: string
 	readonly mediaType: ImageMediaType
 	readonly size: number
 }
+
+/** The largest chat attachment kept as a File: what the Files API takes in one request. */
+export const MAX_CHANNEL_DOCUMENT_BYTES = MAX_MULTIPART_FILE_BYTES
+
+/** A chat attachment kept as a File and mounted for the session, whatever its type. */
+export interface ChannelDocumentRequest {
+	readonly kind: "document"
+	readonly url: string
+	readonly mediaType: string
+	readonly size: number
+	readonly name: FileName
+}
+
+export type ChannelFileRequest = ChannelImageRequest | ChannelDocumentRequest
 
 export type ChannelImageDownload =
 	| { readonly status: "downloaded"; readonly bytes: Uint8Array }
@@ -106,7 +122,7 @@ export const makeVaultChannelFile = (
 		credential: string,
 		authorization: string,
 		source: ChannelImageSource,
-		file: ChannelImageRequest,
+		file: ChannelFileRequest,
 		signal: AbortSignal,
 	): Promise<ChannelImageDownload> => {
 		const url = allowedFile(source, file.url)
@@ -115,8 +131,10 @@ export const makeVaultChannelFile = (
 			authorization === "" ||
 			!Number.isSafeInteger(file.size) ||
 			file.size < 1 ||
-			file.size > MAX_CHANNEL_IMAGE_BYTES ||
-			channelImageMediaType(file.mediaType) === undefined
+			(file.kind === "document"
+				? file.size > MAX_CHANNEL_DOCUMENT_BYTES
+				: file.size > MAX_CHANNEL_IMAGE_BYTES ||
+					channelImageMediaType(file.mediaType) === undefined)
 		) {
 			return refused
 		}
@@ -139,7 +157,8 @@ export const makeVaultChannelFile = (
 				return response.status === 429 || response.status >= 500 ? retry : refused
 			}
 			if (
-				channelImageMediaType(answer.contentType) !== file.mediaType ||
+				(file.kind !== "document" &&
+					channelImageMediaType(answer.contentType) !== file.mediaType) ||
 				(contentLength !== null &&
 					(!/^\d+$/u.test(contentLength) || Number(contentLength) !== file.size))
 			) {
@@ -151,9 +170,10 @@ export const makeVaultChannelFile = (
 				return refused
 			}
 			const bytes = await readBytes(stream, file.size)
-			return bytes === null || !signatures[file.mediaType](bytes)
-				? refused
-				: { status: "downloaded", bytes }
+			if (bytes === null || (file.kind !== "document" && !signatures[file.mediaType](bytes))) {
+				return refused
+			}
+			return { status: "downloaded", bytes }
 		} catch {
 			return retry
 		}

@@ -17,7 +17,6 @@ import {
 	decodeSessionOverrides,
 	encodeSessionOverrides,
 	sessionToolConfiguration,
-	FileMount,
 	SessionResources,
 	UserMessageBlocks,
 	UserMessageContent,
@@ -200,6 +199,7 @@ import {
 	makeSessionTokenSigningSecretResolver,
 } from "./SessionTokenAuth.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
+import { makeMountSessionFile } from "./SessionFileMount.ts"
 import { SessionEventBus } from "../Session/SessionEventBus.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
 import { keyedSession } from "../Session/SessionKey.ts"
@@ -593,7 +593,6 @@ const mountLimitExceeded = (
 	}
 	return undefined
 }
-const decodeFileMount = Schema.decodeUnknownEffect(FileMount)
 
 export type DomainSessionEvent = {
 	readonly _tag: SessionEventType
@@ -1339,6 +1338,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 	Effect.gen(function* () {
 		const tenants = yield* TenantClient
 		const sessions = yield* SessionClient
+		const mountFile = yield* makeMountSessionFile
 		const repos = yield* RepoClient
 		const runner = yield* SessionRunner
 		const eventBus = yield* SessionEventBus
@@ -2721,27 +2721,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					if (session.status === "terminated") {
 						return yield* reject(409, `Session ${sessionId} is terminated.`)
 					}
-					const resource = yield* decodeFileMount({
-						id: yield* randomId(random, "sesrsc"),
-						...(yield* requestedResource(payload, session.workspace_id)),
-					}).pipe(Effect.orDie)
-					const nextResources = yield* decodeResources([...session.resources, resource]).pipe(
-						Effect.catchTag("SchemaError", (error) => reject(400, error.message)),
-					)
-					const stub = sessions.forSession(sessionId)
-					const details = yield* stub.getDetails()
-					const ext = decodeSessionExtendedContext(details.system_context_json)
-					const nowMs = yield* Clock.currentTimeMillis
-					yield* stub.patchDetails({
-						resources_json: JSON.stringify(nextResources),
-						system_context_json: JSON.stringify({
-							...ext,
-							resources_added_at: {
-								...(ext.resources_added_at ?? {}),
-								[resource.id]: nowMs,
-							},
-						}),
-					})
+					const resource = yield* mountFile(session, payload)
 					const updated = yield* existing(sessionId)
 					const [item] = serializeResources(
 						updated.resources.filter(({ id }) => id === resource.id),

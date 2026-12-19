@@ -82,7 +82,7 @@ import { idempotentCommandId, idempotentId, randomId, sha256Json } from "../Http
 import { queuedImagesTooLarge } from "../Http/MessageImages.ts"
 import { makeSessionInputs } from "../Http/SessionInputs.ts"
 import { publishVaultEvent } from "../Http/VaultEvents.ts"
-import type { ChannelImageRequest } from "../Connection/VaultChannelFile.ts"
+import type { ChannelDocumentRequest, ChannelImageRequest } from "../Connection/VaultChannelFile.ts"
 import { callPlacedObject } from "../Placement.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
@@ -113,7 +113,12 @@ import {
 	readDiscordApplication,
 	readDiscordInteraction,
 } from "./DiscordChannel.ts"
-import { channelImage, makeInboundChannelImages } from "./InboundChannelImages.ts"
+import {
+	channelImage,
+	channelDocuments,
+	makeInboundChannelImages,
+	undeliveredAttachments,
+} from "./InboundChannelImages.ts"
 import { channelSendFailure, InboundChannelVault } from "./InboundChannelVault.ts"
 import type { ChannelSendOutcome } from "./InboundChannelVault.ts"
 import { InboundSecrets } from "./InboundSecrets.ts"
@@ -342,6 +347,9 @@ interface DeliveryJob {
 	readonly receivedAt: number
 	readonly file?: ChannelImageRequest
 	readonly image?: MessageImage | null
+	readonly documents?: ReadonlyArray<ChannelDocumentRequest>
+	/** One line for each of `documents`, kept once they are mounted so a retry sends the same text. */
+	readonly documentLines?: ReadonlyArray<string>
 	readonly address?: ChannelAddress
 	readonly kind?: "direct" | "shared"
 	readonly sender?: string
@@ -2109,11 +2117,40 @@ const channelObject = Effect.gen(function* () {
 					// Fence the message content before a command whose receipt could be lost.
 					yield* storage.put(jobKey(job.deliveryId), { ...job, image })
 				}
-				if (job.text === "" && image === null) {
+				let documentLines = job.documentLines ?? []
+				if (job.documents !== undefined && job.documentLines === undefined) {
+					const view = yield* sessionRunner.getSession(session, owned.workspaceId)
+					if (view === null) {
+						return "retry"
+					}
+					const resources = [...view.resources]
+					const lines: Array<string> = []
+					for (const [index, document] of job.documents.entries()) {
+						const prepared = yield* images.prepareDocument(
+							owned,
+							owned.channel.type,
+							document,
+							{ ...view, resources },
+							job.deliveryId,
+							index,
+						)
+						if (prepared === "retry") {
+							return "retry"
+						}
+						lines.push(prepared.line)
+						if (prepared.mount !== undefined) {
+							resources.push(prepared.mount)
+						}
+					}
+					documentLines = lines
+					yield* storage.put(jobKey(job.deliveryId), { ...job, image, documentLines })
+				}
+				const written = [job.text, ...documentLines].filter((line) => line !== "").join("\n")
+				if (written === "" && image === null) {
 					return null
 				}
 				// Published turns require nonempty user text, including a turn carrying only an image.
-				const text = job.text === "" ? "Image attachment" : job.text
+				const text = written === "" ? "Image attachment" : written
 				const snapshot = yield* sessionRunner.getSession(session, owned.workspaceId)
 				if (snapshot === null || snapshot.status === "terminated") {
 					return "session_unavailable"
@@ -3800,11 +3837,25 @@ const channelObject = Effect.gen(function* () {
 							token === undefined
 								? channelImage(owned.channel.type, message.files ?? [])
 								: undefined
-						if (file === undefined && message.text === "") {
+						const documents =
+							token === undefined
+								? channelDocuments(owned.channel.type, message.files ?? [], file)
+								: []
+						const undelivered = undeliveredAttachments(message.files ?? [], file, documents)
+						if (
+							file === undefined &&
+							message.text === "" &&
+							undelivered.length === 0 &&
+							documents.length === 0
+						) {
 							continue
 						}
-						const text =
-							file === undefined ? message.text : message.text.replaceAll(file.url, "[attachment]")
+						const text = [
+							file === undefined ? message.text : message.text.replaceAll(file.url, "[attachment]"),
+							...undelivered,
+						]
+							.filter((line) => line !== "")
+							.join("\n")
 						const deliveryId = yield* idempotentId(digest, "event", [
 							owned.channel.id,
 							route.thread,
@@ -3819,6 +3870,7 @@ const channelObject = Effect.gen(function* () {
 								kind: message.kind,
 								...senderOf(message.sender),
 								...(file === undefined ? {} : { file }),
+								...(documents.length === 0 ? {} : { documents }),
 								address: route.address,
 								messageId: message.id,
 							},
