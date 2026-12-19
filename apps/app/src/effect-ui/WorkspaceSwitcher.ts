@@ -3,12 +3,12 @@ import { Button, Input } from "@checkfu/ui/controls"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, screen, space } from "@checkfu/ui/tokens.stylex"
 import * as stylex from "@stylexjs/stylex"
-import { Effect, Schema } from "effect"
-import { Command, Component, Router, UiSchema } from "effect/ui"
+import { Effect, Schema, Stream } from "effect"
+import { Command, Component, Router, Subscription, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { apiRequest, errorMessage, newIdempotencyKey } from "../api.ts"
 import { hasUnsavedAgentCreateDraft } from "../agent-create-draft.ts"
-import { draftDiscardDialog } from "./DraftDiscardDialog.ts"
+import { draftDiscardDialog, modalStyles } from "./DraftDiscardDialog.ts"
 import { DashboardRoute } from "./routes.ts"
 import {
 	DEFAULT_WORKSPACE_ID,
@@ -109,7 +109,23 @@ const WorkspaceSwitcherMessage = UiSchema.TaggedEnum({
 	ClosedCreate: {},
 	SubmittedCreate: { name: Schema.String },
 	FailedCreate: { message: Schema.String },
+	SwitchedElsewhere: { name: Schema.String },
+	ReloadRequested: {},
 })
+
+// Another tab's switch changes the workspace this tab's requests go to, so the tab stops until it reloads.
+const switchedElsewhere = (current: string) =>
+	Stream.fromEventListener(window, "storage").pipe(
+		Stream.map(getActiveWorkspaceId),
+		Stream.filter((id) => id !== current),
+		Stream.map((id) =>
+			WorkspaceSwitcherMessage.SwitchedElsewhere({ name: getActiveWorkspaceName(id) }),
+		),
+	)
+
+class ReloadTab extends Command.Service<ReloadTab>()("dashboard/ReloadTab", {}) {
+	static readonly layer = this.toLayer(() => Effect.sync(() => location.reload()))
+}
 
 class LoadWorkspaces extends Command.Service<LoadWorkspaces>()("dashboard/LoadWorkspaces", {
 	args: {},
@@ -213,6 +229,7 @@ export const WorkspaceSwitcher = Html.component({
 		workspaces: Schema.Array(WorkspaceOption),
 		confirmSwitch: Schema.NullOr(WorkspaceOption),
 		error: Schema.NullOr(Schema.String),
+		switchedElsewhereTo: Schema.NullOr(Schema.String),
 	}),
 	message: WorkspaceSwitcherMessage,
 	restore: false,
@@ -228,8 +245,12 @@ export const WorkspaceSwitcher = Html.component({
 				workspaces: [],
 				confirmSwitch: null,
 				error: null,
+				switchedElsewhereTo: null,
 			}
 		},
+		subscriptions: ({ model }) => [
+			Subscription.make("workspace-switched-elsewhere", model.current, switchedElsewhere),
+		],
 		update: {
 			ToggledOpen: ($) => {
 				const open = !$.model.open
@@ -276,8 +297,22 @@ export const WorkspaceSwitcher = Html.component({
 				return $.evolve({ error: null }).run(CreateWorkspace.make({ name: trimmed }))
 			},
 			FailedCreate: ($, { message }) => $.evolve({ error: message }),
+			SwitchedElsewhere: ($, { name }) => $.evolve({ open: false, switchedElsewhereTo: name }),
+			ReloadRequested: ($) => $.run(ReloadTab.make({})),
 		},
-		view: (h, { current, currentName, open, creating, workspaces, error, confirmSwitch }) => {
+		view: (
+			h,
+			{
+				current,
+				currentName,
+				open,
+				creating,
+				workspaces,
+				error,
+				confirmSwitch,
+				switchedElsewhereTo,
+			},
+		) => {
 			const options = [
 				{ id: DEFAULT_WORKSPACE_ID, name: "Default" },
 				...workspaces.filter((item) => item.id !== DEFAULT_WORKSPACE_ID),
@@ -291,6 +326,38 @@ export const WorkspaceSwitcher = Html.component({
 					? `${workspace.name} · ${workspace.id}`
 					: workspace.name
 			return h.div.attrs(sx(styles.wrap)).children(
+				switchedElsewhereTo === null
+					? null
+					: h.dialog
+							.attrs({
+								"aria-labelledby": "workspace-elsewhere-heading",
+								"aria-describedby": "workspace-elsewhere-detail",
+								...sx(modalStyles.dialog),
+							})
+							.modal(true)
+							.on("cancel", WorkspaceSwitcherMessage.ReloadRequested())
+							.children(
+								h.div
+									.attrs(sx(modalStyles.stack))
+									.children(
+										h.h3
+											.attrs({ id: "workspace-elsewhere-heading", ...sx(modalStyles.title) })
+											.children("This tab’s workspace changed"),
+										h.p
+											.attrs({ id: "workspace-elsewhere-detail" })
+											.children(
+												`Another tab switched to ${switchedElsewhereTo}. Reload to work in ${switchedElsewhereTo}. Unsaved changes in this tab will be lost.`,
+											),
+										h.div
+											.attrs(sx(modalStyles.actions))
+											.children(
+												Button(h, { size: "sm" })
+													.attr("autofocus", "")
+													.on("click", WorkspaceSwitcherMessage.ReloadRequested())
+													.children("Reload"),
+											),
+									),
+							),
 				confirmSwitch === null
 					? null
 					: draftDiscardDialog(h, {
@@ -366,4 +433,11 @@ export const WorkspaceSwitcher = Html.component({
 			)
 		},
 	})
-	.pipe(Component.provide([LoadWorkspaces.layer, SwitchWorkspace.layer, CreateWorkspace.layer]))
+	.pipe(
+		Component.provide([
+			LoadWorkspaces.layer,
+			SwitchWorkspace.layer,
+			CreateWorkspace.layer,
+			ReloadTab.layer,
+		]),
+	)
