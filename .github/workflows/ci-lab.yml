@@ -5,9 +5,16 @@ on:
 permissions:
   contents: read
 jobs:
-  netns:
+  lane:
+    name: lane ${{ matrix.lane }} (namespaces)
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [1, 4, 6]
+    env:
+      CHECKFU_LANE_NAMESPACES: "1"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -15,27 +22,14 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           machine-images: "true"
-      - name: Three files that collided, each in a network namespace of its own
-        shell: bash
+      - id: chrome
+        run: echo "needed=$(bun tools/release/LaneRun.ts push needs ${{ matrix.lane }} chrome)" >> "$GITHUB_OUTPUT"
+      - if: steps.chrome.outputs.needed == 'true'
+        run: sudo sysctl -w net.ipv6.conf.default.disable_ipv6=1 net.ipv6.conf.docker0.disable_ipv6=1
+      - if: steps.chrome.outputs.needed == 'true'
         run: |
-          set -u
-          nproc; free -g | head -2
-          run_in() {
-            name=$1; shift
-            sudo ip netns add "$name"
-            sudo ip netns exec "$name" ip link set lo up
-            sudo ip netns exec "$name" sudo -u "$USER" -E env "PATH=$PATH" "HOME=$HOME" "$@"
-          }
-          pids=()
-          for f in CodingClients SessionAutomationFollowUps InboundRegistration; do
-            ( start=$(date +%s)
-              run_in "ns-$f" bun run --cwd apps/api test:workerd "test/workerd/$f.workerd.ts" > "$RUNNER_TEMP/$f.log" 2>&1
-              echo "$f exit=$? in $(( $(date +%s) - start ))s" >> "$RUNNER_TEMP/results.txt" ) &
-            pids+=($!)
-          done
-          wait "${pids[@]}" || true
-          cat "$RUNNER_TEMP/results.txt"
-          for f in CodingClients SessionAutomationFollowUps InboundRegistration; do
-            echo "=== $f"; grep -E "Port .* in use|✓|×|Tests |Duration" "$RUNNER_TEMP/$f.log" | head -8
-          done
-          ! grep -q "exit=[1-9]" "$RUNNER_TEMP/results.txt"
+          chrome=$(bun x @puppeteer/browsers@3.3.1 install "chrome@158.0.8127.88" --path "$RUNNER_TEMP/chrome" | tail -1 | sed 's/^[^ ]* //')
+          echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
+      - run: bun tools/release/LaneRun.ts push run ${{ matrix.lane }}
+        env:
+          CHECKFU_LOG_DOCKER_READINESS: "1"
