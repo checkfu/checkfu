@@ -123,6 +123,57 @@ describe("Checkfu 3-tool Code Mode MCP server", () => {
 			}).pipe(Effect.scoped),
 	)
 
+	it.live(
+		"keeps the results of the calls before a failing one and names the calls that did not run",
+		() =>
+			Effect.gen(function* () {
+				const { fetchWeb } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const client = await connectMcp(fetchWeb)
+					try {
+						const archive = { method: "POST", path: "/v1/agents/agent_nope/archive" }
+						const result = await client.callTool({
+							name: "execute_write",
+							arguments: {
+								endpoints: [{ method: "POST", path: "/v1/agents" }, archive],
+								calls: [
+									{
+										method: "POST",
+										path: "/v1/agents",
+										body: { name: "Batch first", model: "claude-sonnet-4-6" },
+									},
+									archive,
+									{
+										method: "POST",
+										path: "/v1/agents",
+										body: { name: "Never", model: "claude-sonnet-4-6" },
+									},
+								],
+							},
+						})
+						expect(result.isError).toBe(true)
+						const content = result.content as ReadonlyArray<{ readonly text: string }>
+						const answer = JSON.parse(content[0]?.text ?? "{}") as {
+							readonly error: { readonly type: string }
+							readonly results: ReadonlyArray<{
+								readonly status: number
+								readonly body: { readonly name: string }
+							}>
+							readonly failed_call: { readonly index: number }
+							readonly not_run: ReadonlyArray<{ readonly method: string; readonly path: string }>
+						}
+						expect(answer.error.type).toBe("not_found_error")
+						expect(answer.results).toHaveLength(1)
+						expect(answer.results[0]).toMatchObject({ status: 201, body: { name: "Batch first" } })
+						expect(answer.failed_call.index).toBe(1)
+						expect(answer.not_run).toEqual([{ method: "POST", path: "/v1/agents" }])
+					} finally {
+						await client.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+	)
+
 	it.live("refuses every operation excluded from MCP before calling the API", () =>
 		Effect.gen(function* () {
 			const { fetchWeb, apiRequests } = yield* makeTestServer

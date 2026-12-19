@@ -16,6 +16,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
+import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { CODE_MODE_TOOLS, findMatchingOperation, normalizeApiPath } from "./CodeMode.ts"
 import type { CodeModeToolDefinition } from "./CodeMode.ts"
@@ -219,6 +220,38 @@ const executeOneCall = (
 		)
 	})
 
+/**
+ * Runs calls in order and stops at the first that fails. The failure still carries the results of
+ * the calls before it and names the calls that did not run, so a write the API accepted is seen.
+ */
+const executeInOrder = (
+	client: HttpClient.HttpClient,
+	calls: ReadonlyArray<Parameters<typeof executeOneCall>[1]>,
+	readOnly: boolean,
+): Effect.Effect<Schema.JsonObject, Schema.Json> =>
+	Effect.gen(function* () {
+		const results: Array<Schema.JsonObject> = []
+		for (const [index, call] of calls.entries()) {
+			const outcome = yield* Effect.result(executeOneCall(client, call, readOnly))
+			if (Result.isFailure(outcome)) {
+				if (calls.length === 1) {
+					return yield* Effect.fail(outcome.failure)
+				}
+				const failure = outcome.failure
+				const answer: Schema.JsonObject = {
+					type: "error",
+					error: isApiError(failure) ? { ...failure.error } : failure,
+					results,
+					failed_call: { index, method: call.method, path: call.path },
+					not_run: calls.slice(index + 1).map(({ method, path }) => ({ method, path })),
+				}
+				return yield* Effect.fail(answer)
+			}
+			results.push(outcome.success)
+		}
+		return { results }
+	})
+
 const HEALTH_PATH = "/health"
 
 const HealthLive = HttpRouter.add("GET", HEALTH_PATH, HttpServerResponse.json({ status: "ok" }))
@@ -317,11 +350,7 @@ const makeCodeModeLayer = (
 							...(call.query === undefined ? {} : { query: call.query }),
 						})
 					}
-					const results: Array<Schema.JsonObject> = []
-					for (const call of validated) {
-						results.push(yield* executeOneCall(client, call, true))
-					}
-					return { results }
+					return yield* executeInOrder(client, validated, true)
 				}),
 
 			execute_write: (input: unknown): Effect.Effect<Schema.JsonObject, Schema.Json> =>
@@ -394,11 +423,7 @@ const makeCodeModeLayer = (
 								: { idempotencyKey: call.idempotency_key }),
 						})
 					}
-					const results: Array<Schema.JsonObject> = []
-					for (const call of validated) {
-						results.push(yield* executeOneCall(client, call, false))
-					}
-					return { results }
+					return yield* executeInOrder(client, validated, false)
 				}),
 		})),
 	)
