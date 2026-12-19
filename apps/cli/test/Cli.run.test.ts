@@ -206,6 +206,19 @@ describe("checkfu run", () => {
 					expect(createdEnv.exitCode, createdEnv.stderr).toBe(0)
 					const { id: envId } = JSON.parse(createdEnv.stdout) as { readonly id: string }
 
+					const missing = yield* cli.run(["run", "--agent", "Reviewr", "check this"], { env })
+					expect(missing.exitCode).toBe(4)
+					expect(missing.stderr).toContain("No agent is named Reviewr")
+					const createdAgent = yield* cli.run(
+						["agents", "create", "--name", "Reviewer", "--model", "gpt-6.2-sol"],
+						{ env },
+					)
+					expect(createdAgent.exitCode, createdAgent.stderr).toBe(0)
+					const { id: reviewerId } = JSON.parse(createdAgent.stdout) as { readonly id: string }
+					yield* waitUntilAgentListed(
+						cli.run(["agents", "list", "--name", "Reviewer"], { env }),
+						"Reviewer",
+					)
 					const runResult = yield* cli.run(
 						[
 							"run",
@@ -228,11 +241,23 @@ describe("checkfu run", () => {
 					expect(runResult.stdout).toBe("Handled: check this\n")
 					expect(seenEnvironments).toEqual([envId])
 
-					const listed = yield* waitUntilAgentListed(
-						cli.run(["agents", "list", "--name", "Reviewer"], { env }),
-						"Reviewer",
+					const duplicate = yield* cli.run(
+						["agents", "create", "--name", "Reviewer", "--model", "gpt-6.2-sol"],
+						{ env },
 					)
-					expect(listed.some((agent) => agent.name === "Reviewer")).toBe(true)
+					expect(duplicate.exitCode, duplicate.stderr).toBe(0)
+					const { id: duplicateId } = JSON.parse(duplicate.stdout) as { readonly id: string }
+					yield* cli.run(["agents", "list", "--name", "Reviewer"], { env }).pipe(
+						Effect.repeat({
+							schedule: Schedule.spaced("5 millis"),
+							times: 200,
+							until: (result) => listedAgents(result).length === 2,
+						}),
+					)
+					const ambiguous = yield* cli.run(["run", "--agent", "Reviewer", "check this"], { env })
+					expect(ambiguous.exitCode).toBe(2)
+					expect(ambiguous.stderr).toContain(reviewerId)
+					expect(ambiguous.stderr).toContain(duplicateId)
 				}),
 			),
 	)
