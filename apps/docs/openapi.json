@@ -137980,6 +137980,7 @@
 					"group": "files",
 					"endpoint": "completeUpload"
 				},
+				"x-checkfu-idempotent": true,
 				"x-checkfu-mcp": {
 					"name": "files_completeUpload"
 				}

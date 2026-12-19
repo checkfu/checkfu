@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect"
 import { Checkfu } from "../src/Checkfu.ts"
 import { CheckfuClient } from "../src/Client.ts"
 import type { CheckfuSdkError } from "../src/Errors.ts"
-import { MAX_FILE_BYTES } from "../src/Limits.ts"
+import { MAX_PART_UPLOAD_FILE_BYTES } from "../src/Limits.ts"
 
 const id = "file_0123456789abcdef0123456789abcdef"
 const etag = '"version"'
@@ -355,9 +355,14 @@ describe("conditional file downloads", () => {
 
 	it.each([
 		[200, {}],
-		[206, { "content-range": `bytes 0-${MAX_FILE_BYTES - 1}/${MAX_FILE_BYTES}` }],
+		[
+			206,
+			{
+				"content-range": `bytes 0-${MAX_PART_UPLOAD_FILE_BYTES - 1}/${MAX_PART_UPLOAD_FILE_BYTES}`,
+			},
+		],
 	] as const)("stops at the actual byte limit on a %i response", async (status, headers) => {
-		const chunk = new Uint8Array(MAX_FILE_BYTES / 8)
+		const chunk = new Uint8Array(MAX_PART_UPLOAD_FILE_BYTES / 8)
 		const releaseCancel = Promise.withResolvers<void>()
 		let pulls = 0
 		let cancelled = 0
@@ -389,7 +394,7 @@ describe("conditional file downloads", () => {
 			await expect(client.files.bytes(id).asResponse()).rejects.toMatchObject({
 				_tag: "APIConnectionError",
 				retryable: false,
-				message: `File content exceeds ${MAX_FILE_BYTES} bytes.`,
+				message: `File content exceeds ${MAX_PART_UPLOAD_FILE_BYTES} bytes.`,
 			})
 			expect(requests).toBe(1)
 			expect(pulls).toBe(9)

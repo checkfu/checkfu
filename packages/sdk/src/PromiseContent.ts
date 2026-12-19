@@ -11,15 +11,15 @@ import {
 } from "./generated/FetchBindings.ts"
 import type { PromiseOperationTypes } from "./generated/FetchBindings.ts"
 import { parseJsonAs } from "./JsonParse.ts"
-import { MAX_ARTIFACT_FILE_BYTES, MAX_FILE_BYTES } from "./Limits.ts"
+import { MAX_ARTIFACT_FILE_BYTES, MAX_PART_UPLOAD_FILE_BYTES } from "./Limits.ts"
 import { isArtifactPath } from "./PathSegment.ts"
-import { readOperation, responseOperation, snapshotRequestOptions } from "./PromiseRuntime.ts"
-import type {
+import {
 	APIPromise,
-	PromiseRequestOptions,
-	PromiseSdkRuntime,
-	WithRequestId,
+	readOperation,
+	responseOperation,
+	snapshotRequestOptions,
 } from "./PromiseRuntime.ts"
+import type { PromiseRequestOptions, PromiseSdkRuntime, WithRequestId } from "./PromiseRuntime.ts"
 import {
 	forbidIdempotencyKey,
 	readBodyText,
@@ -38,7 +38,10 @@ import {
 	inferContentType,
 	inferFilename,
 	missingFilename,
+	sha256Hex,
 	snapshotUploadBytes,
+	uploadParts,
+	uploadsInParts,
 } from "./UploadBody.ts"
 import type { UploadFileParams } from "./UploadBody.ts"
 import { unwrapWebhookEvent, verifyWebhookSignature } from "./WebhookSignature.ts"
@@ -173,13 +176,15 @@ export class Files extends FilesResource {
 		this.#runtime = runtime
 	}
 
-	/** Upload one file. Pass `idempotencyKey` to make retries safe. */
+	/**
+	 * Upload one file of up to 500 MiB. A file over 16 MiB is sent in parts, each retried on its own;
+	 * for a smaller one pass `idempotencyKey` to make retries safe.
+	 */
 	upload(params: UploadFileParams, rawOptions?: PromiseRequestOptions): APIPromise<UploadedFile> {
 		const runtime = this.#runtime
 		const options = snapshotRequestOptions(rawOptions)
-		return readOperation(
-			runtime,
-			async (): Promise<PreparedRequest> => {
+		return new APIPromise(
+			(async () => {
 				const { body, expires_in_seconds } = params
 				const key = resolveCallIdempotencyKey(runtime.config, options)
 				const filename = params.filename ?? inferFilename(body)
@@ -188,25 +193,64 @@ export class Files extends FilesResource {
 				}
 				const content_type = params.content_type ?? inferContentType(body)
 				const bytes = await snapshotUploadBytes(body)
-				return {
-					method: "POST",
-					path: "/v1/files",
-					query: [
-						["filename", filename],
-						...(content_type === undefined ? [] : [["content_type", content_type] as const]),
-						...(expires_in_seconds === undefined
-							? []
-							: [["expires_in_seconds", String(expires_in_seconds)] as const]),
-					],
-					body: bytes,
-					contentType: "application/octet-stream",
-					headers: withKeyHeader(options?.headers, key),
-					label: "checkfu.files.upload",
-					safety: key === undefined ? "pre-commit-only" : "idempotent",
+				if (!uploadsInParts(bytes.byteLength)) {
+					return readOperation(
+						runtime,
+						(): PreparedRequest => ({
+							method: "POST",
+							path: "/v1/files",
+							query: [
+								["filename", filename],
+								...(content_type === undefined ? [] : [["content_type", content_type] as const]),
+								...(expires_in_seconds === undefined
+									? []
+									: [["expires_in_seconds", String(expires_in_seconds)] as const]),
+							],
+							body: bytes,
+							contentType: "application/octet-stream",
+							headers: withKeyHeader(options?.headers, key),
+							label: "checkfu.files.upload",
+							safety: key === undefined ? "pre-commit-only" : "idempotent",
+						}),
+						options,
+						readUploadResult,
+					).withResponse()
 				}
-			},
-			options,
-			readUploadResult,
+				const { idempotencyKey: _key, ...callOptions } = rawOptions ?? {}
+				const partOptions = snapshotRequestOptions(callOptions)
+				const upload = await this.createUpload(
+					{
+						filename,
+						size: bytes.byteLength,
+						...(content_type === undefined ? {} : { content_type }),
+						...(expires_in_seconds === undefined ? {} : { expires_in_seconds }),
+					},
+					callOptions,
+				)
+				for (const [index, part] of uploadParts(bytes, upload.part_size).entries()) {
+					await readOperation(
+						runtime,
+						(): PreparedRequest => ({
+							method: "PUT",
+							path: `/v1/files/${encodeURIComponent(upload.id)}/parts/${index + 1}`,
+							body: part,
+							contentType: "application/octet-stream",
+							headers: withKeyHeader(partOptions?.headers, undefined),
+							label: "checkfu.files.uploadPart",
+							safety: "idempotent",
+						}),
+						partOptions,
+						async (response, { signal }) => {
+							await readBodyText(response, signal)
+						},
+					)
+				}
+				return this.completeUpload(
+					upload.id,
+					{ sha256: await sha256Hex(bytes) },
+					callOptions,
+				).withResponse()
+			})(),
 		)
 	}
 
@@ -246,7 +290,7 @@ export class Files extends FilesResource {
 				}
 				return collectBinaryContent(
 					response,
-					downloadByteLimit(maxBytes, MAX_FILE_BYTES),
+					downloadByteLimit(maxBytes, MAX_PART_UPLOAD_FILE_BYTES),
 					"File content",
 					context,
 				)
@@ -261,7 +305,7 @@ export class Files extends FilesResource {
 		maxBytes: number | undefined,
 	): PreparedRequest {
 		forbidIdempotencyKey("files.content", options)
-		downloadByteLimit(maxBytes, MAX_FILE_BYTES)
+		downloadByteLimit(maxBytes, MAX_PART_UPLOAD_FILE_BYTES)
 		return {
 			method: "GET",
 			path: `/v1/files/${pathSegment(fileId, "file_id")}/content`,

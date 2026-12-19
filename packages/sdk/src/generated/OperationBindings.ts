@@ -3352,7 +3352,7 @@ export const SDK_OPERATION_BINDINGS = [
 		apiEndpoint: "completeUpload",
 		member: SDK_FETCH_BINDINGS[78].operationId,
 		cliCommand: "files complete-upload",
-		retrySafety: "pre-commit-only",
+		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[79],
