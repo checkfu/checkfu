@@ -136,6 +136,30 @@ export const SessionUsageSettlementOutboxPayload = Schema.Struct({
 /** Decoded `usage_settlement` outbox payload type. */
 export type SessionUsageSettlementOutboxPayload = typeof SessionUsageSettlementOutboxPayload.Type
 
+/** Payload of a `machine_usage` row: the machine time of one tool call's result event. */
+export const SessionMachineUsageOutboxPayload = Schema.Struct({
+	eventId: Schema.String,
+	workspaceId: Schema.String,
+	sessionId: Schema.String,
+	agentId: Schema.String,
+	durationMs: Schema.Int,
+	occurredAt: Schema.Int,
+})
+export type SessionMachineUsageOutboxPayload = typeof SessionMachineUsageOutboxPayload.Type
+
+export const decodeSessionMachineUsageOutboxPayload = Schema.decodeUnknownSync(
+	Schema.fromJsonString(SessionMachineUsageOutboxPayload),
+)
+
+const EventMachineTime = Schema.Struct({
+	machine: Schema.Struct({ duration_ms: Schema.Int.check(Schema.isGreaterThan(0)) }),
+})
+const decodeEventMachineTime = Schema.decodeUnknownOption(EventMachineTime)
+
+const OUTBOX_KINDS = ["status_sync", "usage_settlement", "machine_usage"] as const
+const outboxKindOf = (raw: string): SessionOutboxItem["kind"] =>
+	OUTBOX_KINDS.find((kind) => kind === raw) ?? "newer_release"
+
 /** Strict JSON decoder for `status_sync` rows drained from `tenant_outbox`. */
 export const decodeSessionStatusSyncOutboxPayload = Schema.decodeUnknownSync(
 	Schema.fromJsonString(SessionStatusSyncOutboxPayload),
@@ -425,7 +449,7 @@ export interface SessionEventPage {
 export interface SessionOutboxItem {
 	readonly seq: number
 	/** newer_release: a kind this release does not know, written by a newer one; it is kept for that release. */
-	readonly kind: "status_sync" | "usage_settlement" | "newer_release"
+	readonly kind: "status_sync" | "usage_settlement" | "machine_usage" | "newer_release"
 	readonly payloadJson: string
 	readonly queuedAt: number
 	readonly attempts: number
@@ -1175,6 +1199,27 @@ export const makeSessionStore = (
 		if (inserted !== undefined) {
 			if (input.type === "session.status_idle" || input.type === "session.status_terminated") {
 				storeSettledRun(input.turn, input.runOutput, input.runVerification)
+			}
+			const machine = decodeEventMachineTime(input.payload)
+			if (machine._tag === "Some") {
+				const ids = sqlOne(
+					sql,
+					"SELECT session_id, tenant_id, agent_id FROM session_meta WHERE id = 1",
+				)
+				if (ids !== undefined) {
+					enqueueOutbox(
+						"machine_usage",
+						{
+							eventId: input.eventId,
+							workspaceId: rowString(ids, "tenant_id"),
+							sessionId: rowString(ids, "session_id"),
+							agentId: rowString(ids, "agent_id"),
+							durationMs: machine.value.machine.duration_ms,
+							occurredAt: ts,
+						} satisfies SessionMachineUsageOutboxPayload,
+						ts,
+					)
+				}
 			}
 			return {
 				seq: rowNumber(inserted, "seq"),
@@ -2009,10 +2054,7 @@ export const makeSessionStore = (
 					const kindRaw = rowString(row, "kind")
 					return {
 						seq: rowNumber(row, "seq"),
-						kind:
-							kindRaw === "usage_settlement" || kindRaw === "status_sync"
-								? kindRaw
-								: "newer_release",
+						kind: outboxKindOf(kindRaw),
 						payloadJson: rowString(row, "payload_json"),
 						queuedAt: rowNumber(row, "queued_at"),
 						attempts: rowNumber(row, "attempts"),

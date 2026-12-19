@@ -362,4 +362,13 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"ALTER TABLE agent_versions_v2 ADD COLUMN max_identical_tool_calls INTEGER",
 		],
 	},
+	{
+		version: 32,
+		name: "machine_usage",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS machine_usage (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, session_id TEXT NOT NULL, agent_id TEXT NOT NULL, automation_id TEXT NOT NULL DEFAULT '', duration_ms INTEGER NOT NULL, occurred_at_ms INTEGER NOT NULL)",
+			"CREATE INDEX IF NOT EXISTS machine_usage_by_workspace_time ON machine_usage (workspace_id, occurred_at_ms)",
+			"CREATE INDEX IF NOT EXISTS machine_usage_by_time ON machine_usage (occurred_at_ms)",
+		],
+	},
 ]

@@ -7499,6 +7499,7 @@ export type JsonUsageTotals = {
 	readonly total_tokens: number
 	readonly cost_micro_usd: number
 }
+export type JsonUsageMachine = { readonly duration_ms: number }
 export type JsonUsageGroup = {
 	readonly key: string | null
 	readonly requests: number
@@ -13144,6 +13145,7 @@ export interface PromiseOperationTypes {
 		readonly result: {
 			readonly workspace_id: string
 			readonly totals: JsonUsageTotals
+			readonly machine: JsonUsageMachine
 			readonly groups?: ReadonlyArray<JsonUsageGroup>
 			readonly data: ReadonlyArray<{
 				readonly id: string
