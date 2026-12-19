@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto"
-import { FILE_PART_BYTES } from "@checkfu/sdk/Limits"
+import { Checkfu } from "@checkfu/sdk"
+import { FILE_PART_BYTES, MAX_MULTIPART_FILE_BYTES } from "@checkfu/sdk/Limits"
 import { expect, it } from "vitest"
-import { AUTH_HEADERS, apiAt, startAlchemyDev } from "./WorkerdStack.ts"
+import { AUTH_HEADERS, TEST_API_KEY, apiAt, startAlchemyDev } from "./WorkerdStack.ts"
 
 const sha256Hex = (data: Uint8Array) => createHash("sha256").update(data).digest("hex")
 
@@ -60,6 +61,19 @@ it(
 			const content = await apiFetch(`/v1/files/${id}/content`)
 			expect(new Uint8Array(await content.arrayBuffer())).toEqual(data)
 			expect((await apiFetch(`/v1/files/${id}/upload`)).status).toBe(404)
+
+			const client = new Checkfu({ baseURL: worker.baseUrl, apiKey: TEST_API_KEY })
+			try {
+				const large = Uint8Array.from(
+					{ length: MAX_MULTIPART_FILE_BYTES + 3 },
+					(_, index) => (index * 7) % 253,
+				)
+				const uploaded = await client.files.upload({ body: large, filename: "from-sdk.bin" })
+				expect(uploaded).toMatchObject({ size: large.byteLength, sha256: sha256Hex(large) })
+				expect(await client.files.bytes(uploaded.id)).toEqual(large)
+			} finally {
+				await client.close()
+			}
 		} catch (error) {
 			throw new Error(`${String(error)}\n${logs.slice(-40).join("\n")}`, { cause: error })
 		} finally {

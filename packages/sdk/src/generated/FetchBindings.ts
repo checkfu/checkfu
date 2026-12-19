@@ -1680,7 +1680,7 @@ export class FilesResource {
 				id: "files.completeUpload",
 				method: "POST",
 				path: "/v1/files/{file_id}/complete",
-				safety: "pre-commit-only",
+				safety: "idempotent",
 			},
 			{ path: { file_id: fileId }, body: params },
 			options,

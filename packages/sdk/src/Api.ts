@@ -8437,6 +8437,7 @@ const Files = HttpApiGroup.make("files")
 				"x-forge-group-name": "files",
 				"x-forge-method-name": "completeUpload",
 				"x-checkfu-endpoint": { group: "files", endpoint: "completeUpload" },
+				"x-checkfu-idempotent": true,
 				"x-checkfu-mcp": { name: "files_completeUpload" },
 			}),
 	)

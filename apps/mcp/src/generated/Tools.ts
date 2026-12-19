@@ -664,7 +664,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		method: "POST",
 		path: "/v1/files/{file_id}/complete",
 		readOnly: false,
-		idempotent: false,
+		idempotent: true,
 		destructive: true,
 	},
 	{

@@ -1,5 +1,9 @@
 import { CheckfuConfigError } from "./ErrorClasses.ts"
-import { MAX_ARTIFACT_CONTENT_TYPE_LENGTH, MAX_FILE_BYTES } from "./Limits.ts"
+import {
+	MAX_ARTIFACT_CONTENT_TYPE_LENGTH,
+	MAX_MULTIPART_FILE_BYTES,
+	MAX_PART_UPLOAD_FILE_BYTES,
+} from "./Limits.ts"
 import { makeReadPacer } from "./TransportCore.ts"
 
 /**
@@ -26,7 +30,23 @@ export interface UploadFileParams {
 }
 
 export const fileTooLarge = () =>
-	new CheckfuConfigError({ message: `File uploads may be at most ${MAX_FILE_BYTES} bytes.` })
+	new CheckfuConfigError({
+		message: `File uploads may be at most ${MAX_PART_UPLOAD_FILE_BYTES} bytes.`,
+	})
+
+/** Whether an upload of this many bytes is sent in parts rather than in one request. */
+export const uploadsInParts = (size: number) => size > MAX_MULTIPART_FILE_BYTES
+
+/** The bytes of each part, in order, for an upload whose parts are `partSize` bytes. */
+export const uploadParts = (bytes: Uint8Array, partSize: number): ReadonlyArray<Uint8Array> =>
+	Array.from({ length: Math.ceil(bytes.byteLength / partSize) }, (_, index) =>
+		bytes.subarray(index * partSize, (index + 1) * partSize),
+	)
+
+export const sha256Hex = async (bytes: Uint8Array): Promise<string> =>
+	Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes))), (byte) =>
+		byte.toString(16).padStart(2, "0"),
+	).join("")
 
 export const unreadable = (cause?: unknown) =>
 	new CheckfuConfigError({ message: "Could not read the file upload body.", cause })
@@ -95,7 +115,7 @@ const snapshotBlob = async (body: Blob): Promise<Uint8Array<ArrayBuffer>> => {
 	if (typeof body.size !== "number" || !Number.isSafeInteger(body.size) || body.size < 0) {
 		throw unreadable()
 	}
-	if (body.size > MAX_FILE_BYTES) {
+	if (body.size > MAX_PART_UPLOAD_FILE_BYTES) {
 		throw fileTooLarge()
 	}
 	let source: ArrayBuffer
@@ -125,7 +145,7 @@ const collectCapped = async (chunks: AsyncIterable<unknown>): Promise<Uint8Array
 			if (bytes === undefined) {
 				throw unreadable()
 			}
-			if (bytes.byteLength > MAX_FILE_BYTES - size) {
+			if (bytes.byteLength > MAX_PART_UPLOAD_FILE_BYTES - size) {
 				throw fileTooLarge()
 			}
 			parts.push(bytes.slice())
@@ -165,7 +185,7 @@ async function* readStream(stream: ReadableStream<Uint8Array>): AsyncGenerator<U
 
 const snapshotResponse = async (body: Response): Promise<Uint8Array<ArrayBuffer>> => {
 	const declared = Number(body.headers.get("content-length") ?? "0")
-	if (Number.isFinite(declared) && declared > MAX_FILE_BYTES) {
+	if (Number.isFinite(declared) && declared > MAX_PART_UPLOAD_FILE_BYTES) {
 		await (body.body?.cancel().catch(() => undefined) ?? Promise.resolve())
 		throw fileTooLarge()
 	}
@@ -179,7 +199,7 @@ const snapshotResponse = async (body: Response): Promise<Uint8Array<ArrayBuffer>
 /** Read an upload body into memory, failing closed past the file size limit. */
 export const snapshotUploadBytes = async (body: Uploadable): Promise<Uint8Array<ArrayBuffer>> => {
 	if (ArrayBuffer.isView(body) || isArrayBuffer(body)) {
-		if (body.byteLength > MAX_FILE_BYTES) {
+		if (body.byteLength > MAX_PART_UPLOAD_FILE_BYTES) {
 			throw fileTooLarge()
 		}
 		return new Uint8Array(ArrayBuffer.isView(body) ? body : new Uint8Array(body))

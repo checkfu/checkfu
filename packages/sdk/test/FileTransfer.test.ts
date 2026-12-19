@@ -4,8 +4,9 @@ import { Checkfu } from "../src/Checkfu.ts"
 import { CheckfuClient } from "../src/Client.ts"
 import { BadRequestError } from "../src/Errors.ts"
 import { toFile } from "../src/FileTransfer.ts"
+import { sha256Hex } from "../src/UploadBody.ts"
 import type { UploadFileParams } from "../src/FileTransfer.ts"
-import { MAX_FILE_BYTES } from "../src/Limits.ts"
+import { FILE_PART_BYTES, MAX_PART_UPLOAD_FILE_BYTES } from "../src/Limits.ts"
 
 const file = {
 	id: "file_0123456789abcdef0123456789abcdef",
@@ -309,6 +310,80 @@ describe("files.upload / files.content (hand-written: Forge skips byte bodies)",
 			}
 		})
 
+		it("sends a file over 16 MiB in parts, retries a failed part, and completes it with its SHA-256", async () => {
+			const partSize = FILE_PART_BYTES
+			const data = Uint8Array.from({ length: 2 * partSize + 5 }, (_, index) => (index * 13) % 256)
+			const digest = await sha256Hex(data)
+			const parts = new Map<number, Uint8Array>()
+			const seen: Array<string> = []
+			let failedOnce = false
+			let completed: unknown
+			const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+				const request = new Request(input, init)
+				const path = new URL(request.url).pathname
+				seen.push(`${request.method} ${path} key=${request.headers.get("idempotency-key")}`)
+				const uploadBody = {
+					id: file.id,
+					type: "file_upload",
+					filename: "big.bin",
+					content_type: "application/x-big",
+					size: data.byteLength,
+					part_size: partSize,
+					parts: 3,
+					uploaded_parts: [...parts.keys()],
+					expires_at: "2026-11-29T00:00:00.000Z",
+				}
+				if (path === "/v1/files/uploads") {
+					expect(await request.json()).toEqual({
+						filename: "big.bin",
+						size: data.byteLength,
+						content_type: "application/x-big",
+					})
+					return Response.json(uploadBody, { status: 201 })
+				}
+				const part = /\/parts\/(\d+)$/u.exec(path)
+				if (part !== null) {
+					if (part[1] === "2" && !failedOnce) {
+						failedOnce = true
+						return Response.json({ error: { type: "api_error", message: "busy" } }, { status: 503 })
+					}
+					parts.set(Number(part[1]), new Uint8Array(await request.arrayBuffer()))
+					return Response.json({ ...uploadBody, uploaded_parts: [...parts.keys()] })
+				}
+				completed = await request.json()
+				return Response.json(
+					{
+						...file,
+						filename: "big.bin",
+						size: data.byteLength,
+						sha256: digest,
+					},
+					{ status: 201 },
+				)
+			}
+			const created = await upload(facade, fetch, {
+				body: data,
+				filename: "big.bin",
+				content_type: "application/x-big",
+			})
+			expect(created).toMatchObject({ id: file.id, size: data.byteLength })
+			expect(completed).toEqual({ sha256: digest })
+			expect([...parts.keys()]).toEqual([1, 2, 3])
+			const joined = new Uint8Array(data.byteLength)
+			for (const [number, bytes] of parts) {
+				joined.set(bytes, (number - 1) * partSize)
+			}
+			expect(await sha256Hex(joined)).toBe(digest)
+			expect(seen.map((line) => line.replace(file.id, "ID"))).toEqual([
+				"POST /v1/files/uploads key=null",
+				"PUT /v1/files/ID/parts/1 key=null",
+				"PUT /v1/files/ID/parts/2 key=null",
+				"PUT /v1/files/ID/parts/2 key=null",
+				"PUT /v1/files/ID/parts/3 key=null",
+				"POST /v1/files/ID/complete key=null",
+			])
+		})
+
 		it("rejects oversized and unreadable files locally", async () => {
 			const fetch = async () => {
 				throw new Error("Local refusal must not fetch")
@@ -316,7 +391,7 @@ describe("files.upload / files.content (hand-written: Forge skips byte bodies)",
 			let blobReads = 0
 			class OversizedBlob extends Blob {
 				override get size() {
-					return MAX_FILE_BYTES + 1
+					return MAX_PART_UPLOAD_FILE_BYTES + 1
 				}
 				override async arrayBuffer() {
 					blobReads += 1
@@ -333,7 +408,7 @@ describe("files.upload / files.content (hand-written: Forge skips byte bodies)",
 				upload(facade, fetch, { body: new OversizedBlob(), filename: "size.bin" }),
 			).rejects.toMatchObject({
 				_tag: "CheckfuConfigError",
-				message: `File uploads may be at most ${MAX_FILE_BYTES} bytes.`,
+				message: `File uploads may be at most ${MAX_PART_UPLOAD_FILE_BYTES} bytes.`,
 			})
 			expect(blobReads).toBe(0)
 			await expect(
@@ -450,7 +525,7 @@ describe("Uploadable bodies and toFile", () => {
 			async *[Symbol.asyncIterator]() {
 				try {
 					yield new Uint8Array(1)
-					yield new Uint8Array(MAX_FILE_BYTES)
+					yield new Uint8Array(MAX_PART_UPLOAD_FILE_BYTES)
 					yield new Uint8Array(1)
 				} finally {
 					released = true
@@ -458,7 +533,7 @@ describe("Uploadable bodies and toFile", () => {
 			},
 		}
 		const declared = new Response("x", {
-			headers: { "content-length": String(MAX_FILE_BYTES + 1) },
+			headers: { "content-length": String(MAX_PART_UPLOAD_FILE_BYTES + 1) },
 		})
 		try {
 			for (const oversized of [body, declared]) {
@@ -466,7 +541,7 @@ describe("Uploadable bodies and toFile", () => {
 					client.files.upload({ body: oversized, filename: "big.bin" }),
 				).rejects.toMatchObject({
 					_tag: "CheckfuConfigError",
-					message: `File uploads may be at most ${MAX_FILE_BYTES} bytes.`,
+					message: `File uploads may be at most ${MAX_PART_UPLOAD_FILE_BYTES} bytes.`,
 				})
 			}
 		} finally {

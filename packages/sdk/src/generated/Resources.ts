@@ -5468,7 +5468,7 @@ export class EffectFilesResource {
 						executeWithRetries(
 							this.#runtime,
 							"checkfu.files.completeUpload",
-							"pre-commit-only",
+							"idempotent",
 							options,
 							() =>
 								this.#runtime.raw.files.completeUpload({

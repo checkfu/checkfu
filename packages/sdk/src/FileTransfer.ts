@@ -10,13 +10,16 @@ import {
 	inferContentType,
 	inferFilename,
 	missingFilename,
+	sha256Hex,
 	snapshotUploadBytes as snapshotBody,
 	unreadable,
+	uploadParts,
+	uploadsInParts,
 } from "./UploadBody.ts"
 import type { Uploadable, UploadFileParams } from "./UploadBody.ts"
 import { CheckfuConfigError } from "./Errors.ts"
 import type { CheckfuSdkError } from "./Errors.ts"
-import { MAX_FILE_BYTES } from "./Limits.ts"
+import { MAX_PART_UPLOAD_FILE_BYTES } from "./Limits.ts"
 import { EffectFilesResource } from "./generated/Resources.ts"
 import {
 	decodeEndpointParams,
@@ -33,6 +36,7 @@ import type {
 	EndpointDecodedParams,
 	EndpointSuccess,
 	PathParam,
+	RequestBody,
 	RequestOptions,
 	WithResponse,
 	WithResponseRequestOptions,
@@ -71,6 +75,41 @@ const requestFileContent = (
 		)
 	})
 
+const uploadInParts = (
+	rt: EffectSdkRuntime,
+	files: EffectFilesResource,
+	requestOptions: AnyRequestOptions | undefined,
+	bytes: Uint8Array,
+	start: RequestBody<"files", "createUpload">,
+) =>
+	Effect.gen(function* () {
+		const callOptions = {
+			headers: requestOptions?.headers,
+			timeout: requestOptions?.timeout,
+			maxRetries: requestOptions?.maxRetries,
+		}
+		const upload = yield* files.createUpload(start, callOptions)
+		for (const [index, part] of uploadParts(bytes, upload.part_size).entries()) {
+			const params = yield* decodeEndpointParams("files", "uploadPart", {
+				file_id: upload.id,
+				part_number: index + 1,
+			})
+			yield* executeWithRetries(rt, "checkfu.files.uploadPart", "idempotent", callOptions, () =>
+				rt.raw.files.uploadPart({
+					params,
+					payload: part,
+					responseMode: "decoded-and-response",
+				}),
+			)
+		}
+		const sha256 = yield* Effect.tryPromise({ try: () => sha256Hex(bytes), catch: unreadable })
+		return yield* files.completeUpload(
+			upload.id,
+			{ sha256 },
+			{ ...callOptions, withResponse: true },
+		)
+	})
+
 export class EffectFiles extends EffectFilesResource {
 	readonly #rt: EffectSdkRuntime
 
@@ -79,7 +118,10 @@ export class EffectFiles extends EffectFilesResource {
 		this.#rt = runtime
 	}
 
-	/** Upload one file (at most the API's file size limit). Retried only when an idempotency key is set. */
+	/**
+	 * Upload one file of up to 500 MiB. A file over 16 MiB is sent in parts, each retried on its own;
+	 * a smaller one in one request, retried only when an idempotency key is set.
+	 */
 	upload(
 		params: UploadFileParams,
 		options: WithResponseRequestOptions,
@@ -93,6 +135,7 @@ export class EffectFiles extends EffectFilesResource {
 		options?: AnyRequestOptions,
 	): Effect.Effect<unknown, CheckfuSdkError> {
 		const rt = this.#rt
+		const files = this
 		const requestOptions = snapshotRequestOptions(options)
 		return unwrapResponse(
 			Effect.gen(function* () {
@@ -104,6 +147,14 @@ export class EffectFiles extends EffectFilesResource {
 				}
 				const content_type = params.content_type ?? inferContentType(body)
 				const bytes = yield* snapshotUploadBytes(body)
+				if (uploadsInParts(bytes.byteLength)) {
+					return yield* uploadInParts(rt, files, requestOptions, bytes, {
+						filename,
+						size: bytes.byteLength,
+						...(content_type === undefined ? {} : { content_type }),
+						...(expires_in_seconds === undefined ? {} : { expires_in_seconds }),
+					})
+				}
 				return yield* executeWithRetries(
 					rt,
 					"checkfu.files.upload",
@@ -144,7 +195,10 @@ export class EffectFiles extends EffectFilesResource {
 		return unwrapResponse(
 			Effect.gen(function* () {
 				yield* forbidIdempotencyKey("files.content", requestOptions)
-				const maxBytes = yield* downloadByteLimit(requestOptions?.maxBytes, MAX_FILE_BYTES)
+				const maxBytes = yield* downloadByteLimit(
+					requestOptions?.maxBytes,
+					MAX_PART_UPLOAD_FILE_BYTES,
+				)
 				const params = yield* decodeEndpointParams("files", "content", { file_id: fileId })
 				return yield* executeWithRetries(
 					rt,
