@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { hostname } from "node:os"
+import { arch, hostname } from "node:os"
 import { join } from "node:path"
 import { promisify } from "node:util"
 import * as Command from "effect/cli/Command"
@@ -17,7 +17,12 @@ import { configError } from "../Errors.ts"
 import { COMMAND } from "../Invocation.ts"
 import { RootCommand } from "../RootCommand.ts"
 import { readSavedConnection } from "../SavedConnection.ts"
-import { DEFAULT_CONTAINER_LIMITS, dockerMachines } from "../SelfHosted/Docker.ts"
+import {
+	DEFAULT_CONTAINER_LIMITS,
+	describePlatform,
+	dockerMachines,
+	machinePlatform,
+} from "../SelfHosted/Docker.ts"
 import {
 	describeEgress,
 	operatorAllowlist,
@@ -81,6 +86,13 @@ export const runnerCommand = Command.make(
 			Flag.withMetavar("IMAGE"),
 			Flag.withDescription(
 				"Docker image for session machines (defaults to the Checkfu sandbox image)",
+			),
+			Flag.optional,
+		),
+		platform: Flag.String("platform").pipe(
+			Flag.withMetavar("PLATFORM"),
+			Flag.withDescription(
+				"Platform to run the image for, such as linux/arm64 (defaults to linux/amd64 for the Checkfu sandbox image, the host's for --image)",
 			),
 			Flag.optional,
 		),
@@ -161,6 +173,10 @@ export const runnerCommand = Command.make(
 				const key = yield* runnerKey
 				const baseUrl = yield* resolveBaseUrl(root.baseUrl, readSavedConnection)
 				const image = Option.isSome(flags.image) ? flags.image.value : yield* defaultImage
+				const platform = machinePlatform({
+					image: Option.getOrUndefined(flags.image),
+					platform: Option.getOrUndefined(flags.platform),
+				})
 				const runnerId = Option.getOrElse(flags.runnerId, () => hostname()).slice(0, 128)
 				const operator = operatorAllowlist(Option.getOrUndefined(flags.allowedHosts))
 				const allowlists = sessionAllowlists(operator)
@@ -182,6 +198,7 @@ export const runnerCommand = Command.make(
 				})
 				const machines = yield* dockerMachines({
 					image,
+					...(platform === undefined ? {} : { platform }),
 					environmentId,
 					runnerId,
 					limits: {
@@ -209,7 +226,7 @@ export const runnerCommand = Command.make(
 						),
 					)
 				yield* log(
-					`Runner ${runnerId} is serving environment ${flags.environment} at ${baseUrl} with ${image} (egress proxy ${proxy.url}, ${describeEgress(operator)}). Press Ctrl-C to stop.`,
+					`Runner ${runnerId} is serving environment ${flags.environment} at ${baseUrl} with ${image} for ${describePlatform(platform, arch())} (egress proxy ${proxy.url}, ${describeEgress(operator)}). Press Ctrl-C to stop.`,
 				)
 				yield* withSigintHandler(
 					() => {

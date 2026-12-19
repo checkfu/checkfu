@@ -26668,6 +26668,12 @@
 					"type": "integer"
 				},
 				{
+					"name": "platform",
+					"aliases": [],
+					"required": false,
+					"type": "PLATFORM"
+				},
+				{
 					"name": "proxy-host",
 					"aliases": [],
 					"required": false,
