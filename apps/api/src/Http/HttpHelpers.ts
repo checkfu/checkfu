@@ -5,7 +5,12 @@ import {
 } from "@checkfu/domain/Agent"
 import { MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
-import { MAX_EVENTS_BODY_BYTES, MAX_FILE_BYTES, MAX_SESSION_BODY_BYTES } from "@checkfu/sdk/Limits"
+import {
+	MAX_EVENTS_BODY_BYTES,
+	MAX_FILE_BYTES,
+	MAX_PENDING_USER_MESSAGES,
+	MAX_SESSION_BODY_BYTES,
+} from "@checkfu/sdk/Limits"
 import { MAX_AGENT_TOOLS_TEXT_LENGTH, MAX_MCP_SERVERS_TEXT_LENGTH } from "@checkfu/domain/Mcp"
 import {
 	MAX_METADATA_KEY_LENGTH,
@@ -171,6 +176,14 @@ export const rejectConcurrencyLimited = (workspaceId: string, limit: number) =>
 		429,
 		`Workspace ${workspaceId} already runs its limit of ${limit} sessions at once. Retry when a running session goes idle.`,
 		{ code: ERROR_CODES.workspaceConcurrencyLimited },
+	)
+
+/** Refuses a message when the session's queue behind its running turn is full. */
+export const rejectQueueFull = (sessionId: string, queueLength: number | undefined) =>
+	reject(
+		429,
+		`Session ${sessionId} has ${queueLength ?? MAX_PENDING_USER_MESSAGES} messages waiting behind its running turn, the most it holds. Retry when the turn ends.`,
+		{ code: ERROR_CODES.sessionQueueFull },
 	)
 
 export const present = <A, S extends HandlerErrorStatus>(

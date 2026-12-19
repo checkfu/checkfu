@@ -6,6 +6,7 @@ import {
 	overrideAutomationSessionInputs,
 } from "@checkfu/domain/Automation"
 import { ARCHIVED, LISTED, listingSearchKey } from "@checkfu/domain/Listing"
+import { MAX_PENDING_USER_MESSAGES } from "@checkfu/sdk/Limits"
 import {
 	HARNESS_UNAVAILABLE,
 	HARNESS_UNAVAILABLE_MESSAGE,
@@ -98,8 +99,6 @@ import { publishSessionTo, sessionWebhookEvent } from "./SessionPublication.ts"
 import { MAX_EVENT_PAGE_LIMIT } from "./SessionStore.ts"
 import type { SessionEventRow, SessionSnapshot } from "./SessionStore.ts"
 import type { SessionDetailsRecord } from "./SessionRuntimeStore.ts"
-
-const MAX_PENDING_USER_MESSAGES = 8
 
 interface QueuedTurnMessage {
 	readonly text: string
@@ -249,7 +248,11 @@ export interface SessionRunnerService {
 		| { readonly status: "terminated" }
 		| { readonly status: "workspace_paused" }
 		| { readonly status: "concurrency_limited"; readonly limit: number }
-		| { readonly status: "queue_full"; readonly awaiting_action?: true }
+		| {
+				readonly status: "queue_full"
+				readonly awaiting_action?: true
+				readonly queue_length?: number
+		  }
 	>
 	readonly sendSystemMessage: (input: {
 		readonly session_id: SessionId
@@ -2369,7 +2372,10 @@ export const makeSessionRunner = Effect.gen(function* () {
 						}
 					}
 					if (submitted.status === "queue_full") {
-						return { result: { status: "queue_full" as const }, fork: null }
+						return {
+							result: { status: "queue_full" as const, queue_length: submitted.queue_length },
+							fork: null,
+						}
 					}
 					if (submitted.status === "duplicate") {
 						if (runnerKey !== undefined && input.event_id !== undefined) {

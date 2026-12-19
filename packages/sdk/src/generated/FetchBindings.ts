@@ -2908,6 +2908,32 @@ export class SessionsEventsResource {
 	}
 }
 
+export class SessionsInputsResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** List the messages waiting behind the session's running turn, oldest first, with the turn each joins. At most 32 wait; one more is refused with 429 session_queue_full. */
+	list(
+		sessionId: PromiseOperationTypes["sessions.inputs.list"]["path"]["session_id"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.inputs.list"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "sessions.inputs.list",
+				method: "GET",
+				path: "/v1/sessions/{session_id}/inputs",
+				safety: "idempotent",
+			},
+			{ path: { session_id: sessionId } },
+			options,
+		)
+	}
+}
+
 export class SessionsOutputsResource {
 	readonly #runtime: PromiseSdkRuntime
 
@@ -3342,6 +3368,7 @@ export class SessionsResource {
 	readonly #runtime: PromiseSdkRuntime
 	readonly browser: SessionsBrowserResource
 	readonly events: SessionsEventsResource
+	readonly inputs: SessionsInputsResource
 	readonly outputs: SessionsOutputsResource
 	readonly resources: SessionsResourcesResource
 	readonly runs: SessionsRunsResource
@@ -3352,6 +3379,7 @@ export class SessionsResource {
 		this.#runtime = runtime
 		this.browser = new SessionsBrowserResource(runtime)
 		this.events = new SessionsEventsResource(runtime)
+		this.inputs = new SessionsInputsResource(runtime)
 		this.outputs = new SessionsOutputsResource(runtime)
 		this.resources = new SessionsResourcesResource(runtime)
 		this.runs = new SessionsRunsResource(runtime)
@@ -11881,6 +11909,21 @@ export interface PromiseOperationTypes {
 		}
 		readonly body: never
 		readonly result: void
+	}
+	"sessions.inputs.list": {
+		readonly path: { readonly session_id: string }
+		readonly query: never
+		readonly body: never
+		readonly result: {
+			readonly data: ReadonlyArray<{
+				readonly type: "session_input"
+				readonly id: string
+				readonly turn: number
+				readonly queued_at: string
+				readonly content: ReadonlyArray<JsonContentBlock>
+			}>
+			readonly next_page: string | null
+		}
 	}
 	"sessions.outputs.history": {
 		readonly path: { readonly session_id: string }

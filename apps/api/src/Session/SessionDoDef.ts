@@ -95,7 +95,11 @@ export type RunnerSendUserMessageResult =
 	| { readonly status: "terminated" }
 	| { readonly status: "workspace_paused" }
 	| { readonly status: "concurrency_limited"; readonly limit: number }
-	| { readonly status: "queue_full"; readonly awaiting_action?: true }
+	| {
+			readonly status: "queue_full"
+			readonly awaiting_action?: true
+			readonly queue_length?: number
+	  }
 
 /** Wire-safe input payload for `SessionDO.runnerSendSystemMessage`. */
 export interface RunnerSendSystemMessageInput {

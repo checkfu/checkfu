@@ -49,6 +49,7 @@ import {
 	MAX_MULTIPART_FILE_BYTES,
 	MAX_FILE_NAME_LENGTH,
 	MAX_SESSION_BODY_BYTES,
+	MAX_PENDING_USER_MESSAGES,
 	MAX_SESSION_EVENTS_PER_BATCH,
 	MAX_SESSION_INITIAL_MESSAGES_BYTES,
 	MAX_QUERY_INTEGER,
@@ -3132,6 +3133,17 @@ export const UserMessageEventReceipt = Schema.Struct({
 })
 /** Decoded receipt type for an accepted `user.message` session event. */
 export type UserMessageEventReceipt = typeof UserMessageEventReceipt.Type
+
+/** Schema for a message waiting behind a session's running turn. */
+export const SessionQueuedInput = Schema.Struct({
+	type: Schema.Literal("session_input"),
+	id: Schema.String.annotate({ description: "The ID of the message's user.message event." }),
+	turn: PositiveInt.annotate({ description: "The turn the message joins when it starts." }),
+	queued_at: Schema.DateTimeUtc,
+	content: SessionEventFields["user.message"].content,
+})
+/** Decoded type for a message waiting behind a session's running turn. */
+export type SessionQueuedInput = typeof SessionQueuedInput.Type
 
 /** Receipt schema returned when a `user.interrupt` event is accepted by a session. */
 export const UserInterruptEventReceipt = Schema.Struct({
@@ -6474,6 +6486,26 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-checkfu-cli": {
 					intQueryParams: { limit: { min: 1, max: MAX_SESSION_RUN_PAGE_SIZE, metavar: "N" } },
 				},
+			})
+			.annotate(SessionTokenAccess, ["events:read"]),
+	)
+	.add(
+		HttpApiEndpoint.get("listInputs", "/v1/sessions/:session_id/inputs", {
+			params: sessionParams,
+			success: listResponse(SessionQueuedInput),
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List queued messages")
+			.annotate(
+				OpenApi.Description,
+				`List the messages waiting behind the session's running turn, oldest first, with the turn each joins. At most ${MAX_PENDING_USER_MESSAGES} wait; one more is refused with 429 session_queue_full.`,
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.inputs",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "listInputs" },
+				"x-checkfu-mcp": { name: "sessions_listInputs" },
+				"x-checkfu-cli": { groupDescription: "List the messages waiting behind a session's turn" },
 			})
 			.annotate(SessionTokenAccess, ["events:read"]),
 	)

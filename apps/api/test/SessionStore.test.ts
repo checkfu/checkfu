@@ -661,7 +661,7 @@ describe("SessionDO SQLite store", () => {
 				expectedTenantId: "t_owner",
 				eventPayload: bigPayload,
 			})
-			expect(full).toEqual({ status: "queue_full" })
+			expect(full).toEqual({ status: "queue_full", queue_length: 1 })
 			expect(putKeys).toHaveLength(1)
 
 			// Deleted session must NOT write spillover R2 objects.
