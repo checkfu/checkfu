@@ -176,14 +176,46 @@ const DECLARATIONS_ONLY = {
 	},
 }
 
+export const MAX_GREP_PATTERN_LENGTH = 1000
+
+// A group that repeats and holds a repeat, such as (a+)+, can take exponential time on one long line.
+const NESTED_REPEAT = /\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*\)\s*(?:[+*]|\{\d)/u
+
+/** Why a grep pattern is refused before it reaches the workspace, or undefined when it may run. */
+export const grepPatternRefusal = (call: WorkspaceToolCall): string | undefined => {
+	if (
+		call.name !== "grep" ||
+		!Predicate.isObject(call.arguments) ||
+		call.arguments["regex"] !== true
+	) {
+		return undefined
+	}
+	const query = call.arguments["query"]
+	if (typeof query !== "string") {
+		return undefined
+	}
+	if (query.length > MAX_GREP_PATTERN_LENGTH) {
+		return `A regular expression may be at most ${MAX_GREP_PATTERN_LENGTH} characters; this one is ${query.length}.`
+	}
+	return NESTED_REPEAT.test(query)
+		? "This regular expression repeats a group that itself repeats, such as (a+)+, which can take too long on one line. Write it without the nested repeat, or run rg with bash."
+		: undefined
+}
+
+/** A grep matches its query as written unless the call asks for a regular expression. */
 export const asLiteral = (call: WorkspaceToolCall): WorkspaceToolCall =>
 	call.name === "grep" && Predicate.isObject(call.arguments)
-		? { ...call, arguments: { ...call.arguments, regex: false } }
+		? { ...call, arguments: { ...call.arguments, regex: call.arguments["regex"] === true } }
 		: call
 
 const GREP_DESCRIPTION =
-	"Search workspace text for a string, matched as written. Results include paths and line numbers and can include surrounding lines. For a regular expression, or a large tree once the machine has started, run rg with bash."
-const GREP_QUERY = "Text to search for, matched as written."
+	"Search workspace text for a string, matched as written, or for a JavaScript regular expression with regex: true. Results include paths and line numbers and can include surrounding lines. For a large tree once the machine has started, run rg with bash."
+const GREP_QUERY =
+	"Text to search for, matched as written; with regex: true, a JavaScript regular expression."
+const GREP_REGEX = {
+	type: "boolean",
+	description: "Read query as a JavaScript regular expression. False by default.",
+}
 
 const READ_ONLY_PARALLEL_TOOLS = new Set(["read", "ls", "find", "grep"])
 
@@ -194,11 +226,15 @@ const asDeclared = (tool: WorkspaceTool): WorkspaceTool => {
 	if (base.name !== "grep") {
 		return base
 	}
-	const properties = Object.entries(base.parameters.properties ?? {}).flatMap(
-		([name, schema]): Array<[string, unknown]> =>
-			name === "regex"
-				? []
-				: [[name, name === "query" ? { type: "string", description: GREP_QUERY } : schema]],
+	const properties = Object.entries(base.parameters.properties ?? {}).map(
+		([name, schema]): [string, unknown] => [
+			name,
+			name === "query"
+				? { type: "string", description: GREP_QUERY }
+				: name === "regex"
+					? GREP_REGEX
+					: schema,
+		],
 	)
 	return {
 		...base,
