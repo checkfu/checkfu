@@ -84,7 +84,9 @@ it("refuses a retired model with its replacement, ends a pinned session's run na
 					model: "anthropic/claude-sonnet-5",
 				})
 				expect(prefixed.status).toBe(400)
-				expect(prefixed.text).toContain('Use \\"anthropic/claude-sonnet-5-5\\" instead.')
+				expect(prefixed.body).toMatchObject({
+					error: { message: expect.stringContaining('Use "anthropic/claude-sonnet-5-5" instead.') },
+				})
 
 				expect((yield* call("POST", `/v1/sessions/${id}/events`, message("Hi"))).status).toBe(200)
 				yield* idleAt(id, 1)
