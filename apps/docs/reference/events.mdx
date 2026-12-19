@@ -111,12 +111,13 @@ Receipts preserve exact text-block boundaries; the model reads blocks joined wit
 | `error.type`                      | Cause                                                                                                                                    |
 | :-------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------- |
 | `model_request_failed_error`      | Provider returned an error or request failed before answering (sanitized message, max 500 chars).                                        |
+| `model_stream_idle`               | The model stream sent nothing for the Agent's `stream_idle_timeout_seconds`.                                                             |
 | `model_rate_limited_error`        | Provider rate-limited the request (`429`).                                                                                               |
 | `model_overloaded_error`          | Provider reported overload (`529` / `503`).                                                                                              |
 | `model_authentication_error`      | Provider rejected the API key (`401` / `403`).                                                                                           |
 | `billing_error`                   | Provider rejected for billing/quota, or Session/workspace spend cap blocked the request.                                                 |
 | `missing_api_key_error`           | No credential is configured for the Agent's model provider.                                                                              |
-| `model_request_timeout`           | Turn exceeded the 10-minute deadline.                                                                                                    |
+| `model_request_timeout`           | Turn exceeded its deadline: the Agent's `turn_timeout_seconds`, or the deployment's 10 minutes.                                          |
 | `model_request_aborted`           | In-flight model request was aborted before completion.                                                                                   |
 | `empty_model_reply`               | Provider returned an empty reply with no text or tool calls.                                                                             |
 | `prompt_too_long`                 | Conversation exceeded the model's context window.                                                                                        |
