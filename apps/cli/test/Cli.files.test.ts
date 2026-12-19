@@ -568,6 +568,14 @@ describe("CLI files", () => {
 						content_type: "application/octet-stream",
 					})
 
+					for (const named of ["../../etc/passwd", ""]) {
+						const refused = yield* run("files", "upload", source, "--filename", named)
+						expect(refused.exitCode).toBe(USAGE_EXIT_CODE)
+						expect(refused.errorMessage).toContain(
+							`--filename "${named}" is not a usable file name: one name, without / or \\, not . or ..`,
+						)
+					}
+
 					const second = (JSON.parse(renamed.stdout) as Uploaded).id
 					const names = (result: CliRunResult) =>
 						(JSON.parse(result.stdout) as { data: ReadonlyArray<Uploaded> }).data.map(
@@ -601,7 +609,9 @@ describe("CLI files", () => {
 
 					const again = yield* run("files", "download", "--file-id", file.id, "--output", target)
 					expect(again.exitCode).toBe(USAGE_EXIT_CODE)
-					expect(again.errorMessage).toContain("already exists")
+					expect(again.errorMessage).toContain(
+						`${target} already exists; choose another --output path or remove the file.`,
+					)
 
 					const raced = path.join(root, "raced.csv")
 					const racedDownload = yield* cli.run(

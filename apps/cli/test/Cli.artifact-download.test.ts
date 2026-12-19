@@ -83,7 +83,9 @@ it.live(
 				expect(yield* fs.readFileString(latest)).toBe("replacement")
 
 				const exists = yield* download(older)
-				expect(exists.errorMessage).toContain("already exists")
+				expect(exists.errorMessage).toContain(
+					`${older} already exists; choose another --output path or remove the file.`,
+				)
 				expect(Buffer.compare(yield* fs.readFile(older), bytes)).toBe(0)
 				const absent = yield* download(path.join(root, "absent"), "missing.bin")
 				expect(absent.errorMessage).toContain("API error (404 not_found_error)")

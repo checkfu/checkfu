@@ -3,6 +3,7 @@ import { realpath } from "node:fs/promises"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as Hex from "effect/encoding/Hex"
+import * as Option from "effect/Option"
 import * as FileSystem from "effect/FileSystem"
 import * as Path from "effect/Path"
 import type * as PlatformError from "effect/PlatformError"
@@ -12,18 +13,34 @@ import { formatClientError, usageError } from "../Errors.ts"
 
 type DownloadError = Parameters<typeof formatClientError>[0]
 
+/** Where a download goes: the path given with --output, or the file's own name. */
+export type DownloadTarget =
+	| { readonly _tag: "Output"; readonly path: string }
+	| { readonly _tag: "OwnName"; readonly path: string }
+
+export const downloadTarget = (output: Option.Option<string>, ownName: string): DownloadTarget =>
+	Option.match(output, {
+		onNone: () => ({ _tag: "OwnName", path: ownName }),
+		onSome: (path) => ({ _tag: "Output", path }),
+	})
+
 export const downloadTo = <R>(
-	target: string,
+	destination: DownloadTarget,
 	file: { readonly size: number; readonly sha256: string },
 	read: Effect.Effect<Stream.Stream<Uint8Array, DownloadError>, DownloadError, R>,
 ) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
+		const target = destination.path
 		const unwritable = (error: PlatformError.PlatformError) =>
 			usageError(`${target}: ${error.message}`)
 		const targetExists = () =>
-			usageError(`${target} already exists; pass --output to write somewhere else.`)
+			usageError(
+				destination._tag === "Output"
+					? `${target} already exists; choose another --output path or remove the file.`
+					: `${target} already exists; pass --output to write somewhere else.`,
+			)
 		if (yield* Effect.mapError(fs.exists(target), unwritable)) {
 			return yield* targetExists()
 		}

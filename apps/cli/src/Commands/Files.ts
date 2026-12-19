@@ -21,7 +21,9 @@ import { createHash } from "node:crypto"
 import { formatClientError, usageError } from "../Errors.ts"
 import { ensureIdempotencyKeyHeader, validateIdempotencyKeyHeader } from "../Hooks.ts"
 import { getClient, renderOutput } from "../RootCommand.ts"
-import { downloadTo } from "./Download.ts"
+import { downloadTarget, downloadTo } from "./Download.ts"
+
+const USABLE_FILE_NAME = String.raw`one name, without / or \, not . or ..`
 
 const uploadCommand = Command.make(
 	"upload",
@@ -56,7 +58,13 @@ const uploadCommand = Command.make(
 			const path = yield* Path.Path
 			const named = Option.getOrElse(input.filename, () => path.basename(input.path))
 			const filename = yield* Schema.decodeEffect(FileName)(named).pipe(
-				Effect.mapError(() => usageError(`${named}: not a usable file name; pass --filename.`)),
+				Effect.mapError(() =>
+					usageError(
+						Option.isSome(input.filename)
+							? `--filename ${JSON.stringify(named)} is not a usable file name: ${USABLE_FILE_NAME}.`
+							: `${named}: not a usable file name (${USABLE_FILE_NAME}); pass --filename.`,
+					),
+				),
 			)
 			const contentType = Option.isNone(input.contentType)
 				? undefined
@@ -197,7 +205,7 @@ const downloadCommand = Command.make(
 			const file = yield* client.api.files
 				.get({ params: { file_id } })
 				.pipe(Effect.mapError(formatClientError))
-			const target = Option.getOrElse(input.output, () => file.filename)
+			const target = downloadTarget(input.output, file.filename)
 			const size = yield* downloadTo(
 				target,
 				file,
@@ -219,7 +227,7 @@ const downloadCommand = Command.make(
 					return yield* usageError("Unexpected file download response.")
 				}),
 			)
-			yield* renderOutput({ id: file.id, path: target, size })
+			yield* renderOutput({ id: file.id, path: target.path, size })
 		}).pipe(Effect.scoped),
 ).pipe(Command.withDescription("Download a file's bytes to a local path"))
 

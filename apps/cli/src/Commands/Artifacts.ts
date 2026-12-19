@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import { apiFailure, formatClientError } from "../Errors.ts"
 import { getClient, renderOutput } from "../RootCommand.ts"
-import { downloadTo } from "./Download.ts"
+import { downloadTarget, downloadTo } from "./Download.ts"
 
 export const artifactsDownloadCommand = Command.make(
 	"download",
@@ -52,7 +52,7 @@ export const artifactsDownloadCommand = Command.make(
 					`Artifact ${artifact_id} version ${version} has no file "${queryPath}".`,
 				)
 			}
-			const target = Option.getOrElse(output, () => file.path.slice(file.path.lastIndexOf("/") + 1))
+			const target = downloadTarget(output, file.path.slice(file.path.lastIndexOf("/") + 1))
 			const size = yield* downloadTo(
 				target,
 				file,
@@ -61,6 +61,6 @@ export const artifactsDownloadCommand = Command.make(
 					query: { file: file.path },
 				}),
 			)
-			yield* renderOutput({ artifact_id, version, file: file.path, path: target, size })
+			yield* renderOutput({ artifact_id, version, file: file.path, path: target.path, size })
 		}),
 ).pipe(Command.withDescription("Download an artifact version's file to a local path"))
