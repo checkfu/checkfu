@@ -73,6 +73,7 @@ export const unusedPiHarnessRoutes = {
 	watchPreviews: () => Stream.die(unexpectedCall()),
 	rewrapVaultSecrets: unavailable,
 	rewrapWorkspaceTokens: unavailable,
+	relayWorkspaceEgress: unavailable,
 	callerPublicKeys: unavailable,
 	callToolUrl: unavailable,
 }

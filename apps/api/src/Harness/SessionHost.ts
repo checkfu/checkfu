@@ -79,6 +79,7 @@ export type SessionHostShape = {
 			vaultId: string,
 			direction: CustodyRewrapDirection,
 		) => Effect.Effect<CustodyRewrapResult>
+		readonly relayWorkspaceEgress: (sessionId: string, request: Request) => Effect.Effect<Response>
 		readonly rewrapWorkspaceTokens: (
 			sessionId: string,
 			direction: CustodyRewrapDirection,

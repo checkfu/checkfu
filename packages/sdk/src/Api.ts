@@ -6462,6 +6462,21 @@ export const WorkResultReceipt = Schema.Struct({
 	result: RunnerWorkResult,
 })
 
+/** The header naming the HTTP method of a request a runner relays for a session's machine. */
+export const RELAY_METHOD_HEADER = "x-checkfu-relay-method"
+/** The header naming the https URL of a request a runner relays for a session's machine. */
+export const RELAY_URL_HEADER = "x-checkfu-relay-url"
+
+/** The methods a runner may relay for a session's machine. */
+export const RelayMethod = Schema.Literals(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"])
+
+const RelayUrl = Schema.String.check(
+	Schema.isMaxLength(8192),
+	Schema.makeFilter((value: string) => URL.parse(value)?.protocol === "https:", {
+		expected: "an https URL",
+	}),
+)
+
 const runnerEndpoint = (name: string) => ({
 	"x-forge-skip": true,
 	"x-checkfu-endpoint": { group: "runner", endpoint: name },
@@ -6540,6 +6555,36 @@ const Runner = HttpApiGroup.make("runner")
 				`Upload the stdout of a leased item when it is over 1 MiB, as a raw body with Content-Length (at most ${MAX_WORK_BODY_BYTES / 1024 / 1024} MiB), then send the result with stdout_file set to the returned file_id. Repeating the same upload returns the same file_id.`,
 			)
 			.annotate(OpenApi.Override, runnerEndpoint("workOutput")),
+	)
+	.add(
+		HttpApiEndpoint.post(
+			"relayEgress",
+			"/v1/environments/:environment_id/sessions/:session_id/egress",
+			{
+				params: { ...environmentParams, ...sessionParams },
+				headers: {
+					[RELAY_METHOD_HEADER]: RelayMethod.annotate({
+						description: "Method of the machine's request",
+					}),
+					[RELAY_URL_HEADER]: RelayUrl.annotate({
+						description: "https URL of the machine's request",
+					}),
+				},
+				payload: Schema.Uint8Array.pipe(
+					HttpApiSchema.asUint8Array({ contentType: "application/octet-stream" }),
+				),
+				success: HttpApiSchema.StreamUint8Array().annotate({
+					description: "The destination's answer, with its status and headers",
+				}),
+				error: RunnerErrors,
+			},
+		)
+			.annotate(OpenApi.Summary, "Relay a machine's request")
+			.annotate(
+				OpenApi.Description,
+				"Send one request of a session's machine on this self_hosted environment out through Checkfu, which applies the environment's allowed hosts and adds the session's repository and machine credentials as it does for a Checkfu-hosted machine. Credentials never reach the runner. The body is the machine's request body; the answer is the destination's, status and headers included.",
+			)
+			.annotate(OpenApi.Override, runnerEndpoint("relayEgress")),
 	)
 	.annotate(
 		OpenApi.Description,

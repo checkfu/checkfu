@@ -10908,6 +10908,82 @@
 					}
 				}
 			},
+			"POST /v1/environments/{environment_id}/sessions/{session_id}/egress": {
+				"operationId": "runner.relayEgress",
+				"parameters": [
+					{
+						"in": "header",
+						"name": "x-checkfu-relay-method",
+						"required": true,
+						"schemaHash": "6635be6b7b0939283733b656a878f55b6614a9277ba0a8c35ad257b6c066270b"
+					},
+					{
+						"in": "header",
+						"name": "x-checkfu-relay-url",
+						"required": true,
+						"schemaHash": "e25d6df2beaecaec7958189a054a53101efd8d3a38a5f485940c03b6bb52c2fa"
+					},
+					{
+						"in": "path",
+						"name": "environment_id",
+						"required": true,
+						"schemaHash": "9ac136edb99a2063b3091602181c8d2022fdccb5b514991319d58544c2e57e95"
+					},
+					{
+						"in": "path",
+						"name": "session_id",
+						"required": true,
+						"schemaHash": "22ccdeb48f624bafdacfb712e743ec4657e45ec75873bfb84d42d95a29ada24c"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/octet-stream"],
+					"fields": [],
+					"requiredFields": [],
+					"schemaHash": "a9fa713380b875ac82c3c87748da28faab35c138d8182c54e949f2f6f3833abb"
+				},
+				"responses": {
+					"200": {
+						"contentTypes": ["application/octet-stream"],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "a9fa713380b875ac82c3c87748da28faab35c138d8182c54e949f2f6f3833abb"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"POST /v1/environments/{environment_id}/work/{item_id}/result": {
 				"operationId": "runner.reportWork",
 				"parameters": [
@@ -17847,6 +17923,9 @@
 					"ProviderCredentialDefinition",
 					"redactApiErrorEnvelope",
 					"RegisterInboundSubscriptionBody",
+					"RELAY_METHOD_HEADER",
+					"RELAY_URL_HEADER",
+					"RelayMethod",
 					"RELEASE_VERSION",
 					"REQUEST_ID_HEADER",
 					"RequestId",
@@ -18247,6 +18326,9 @@
 					"ProviderCredentialDefinition",
 					"redactApiErrorEnvelope",
 					"RegisterInboundSubscriptionBody",
+					"RELAY_METHOD_HEADER",
+					"RELAY_URL_HEADER",
+					"RelayMethod",
 					"RELEASE_VERSION",
 					"REQUEST_ID_HEADER",
 					"RequestId",

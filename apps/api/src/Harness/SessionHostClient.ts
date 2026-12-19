@@ -14,6 +14,7 @@ import { CloudflareDecisionGateway } from "../Judgment/CloudflareDecisionGateway
 import { SkillReader } from "../Skills/SkillReader.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
 import { RunnerWork } from "../SelfHosted/RunnerWork.ts"
+import { WorkspaceRelay } from "../SelfHosted/WorkspaceRelay.ts"
 import { readTurnTelemetryReporter, traceRpcEffect } from "../Sqlite/TurnTelemetry.ts"
 import { SessionHostWorker } from "./SessionHost.ts"
 
@@ -269,6 +270,14 @@ export const PreviewSourceLive = Layer.effect(
 		const pi = yield* Workers.bindWorker(SessionHostWorker)
 		return (id) => pi.watchPreviews(id)
 	}),
+)
+
+export const WorkspaceRelayLive = Layer.effect(
+	WorkspaceRelay,
+	Effect.map(Workers.bindWorker(SessionHostWorker), (harness) => ({
+		relay: (sessionId: string, request: Request) =>
+			harnessCall(Effect.suspend(() => harness.relayWorkspaceEgress(sessionId, request))),
+	})),
 )
 
 export const RunnerWorkLive = Layer.effect(
