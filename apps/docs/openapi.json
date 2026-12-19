@@ -27978,13 +27978,17 @@
 														"anyOf": [
 															{
 																"type": "string",
-																"enum": ["provider_not_configured"]
+																"enum": ["provider_not_configured", "model_retired"]
 															},
 															{
 																"type": "null"
 															}
 														],
-														"description": "Why the model is not usable, or null when it is. provider_not_configured: neither the deployment nor the workspace holds a key for the model's provider."
+														"description": "Why the model is not usable, or null when it is. provider_not_configured: neither the deployment nor the workspace holds a key for the model's provider. model_retired: the provider no longer serves the model; replaced_by names the model to use instead."
+													},
+													"replaced_by": {
+														"type": "string",
+														"description": "For a retired model, the model to use instead."
 													},
 													"context_window": {
 														"anyOf": [
@@ -28639,13 +28643,17 @@
 											"anyOf": [
 												{
 													"type": "string",
-													"enum": ["provider_not_configured"]
+													"enum": ["provider_not_configured", "model_retired"]
 												},
 												{
 													"type": "null"
 												}
 											],
-											"description": "Why the model is not usable, or null when it is. provider_not_configured: neither the deployment nor the workspace holds a key for the model's provider."
+											"description": "Why the model is not usable, or null when it is. provider_not_configured: neither the deployment nor the workspace holds a key for the model's provider. model_retired: the provider no longer serves the model; replaced_by names the model to use instead."
+										},
+										"replaced_by": {
+											"type": "string",
+											"description": "For a retired model, the model to use instead."
 										},
 										"context_window": {
 											"anyOf": [

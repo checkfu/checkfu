@@ -15,6 +15,7 @@ import {
 import {
 	configuredApiCustomProviders,
 	configuredProviderIds,
+	replacementForRetired,
 	suggestedCatalogModelIds,
 } from "../Pi/PiCatalog.ts"
 import { CheckfuApi } from "./Api.ts"
@@ -98,6 +99,14 @@ export const ModelsLive = HttpApiBuilder.group(CheckfuApi, "models", (handlers) 
 		return handlers
 			.handle("get", ({ params }) =>
 				Effect.gen(function* () {
+					const replacement = yield* replacementForRetired(params.model_id)
+					if (replacement !== undefined) {
+						return {
+							...describe(params.model_id, false),
+							unusable_reason: "model_retired" as const,
+							replaced_by: replacement,
+						}
+					}
 					const found = yield* available
 					const runs = AGENT_HARNESSES.some((harness) =>
 						runnable(harness, found).includes(params.model_id),

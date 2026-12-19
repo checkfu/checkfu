@@ -3973,9 +3973,14 @@ const ModelResource = Schema.Struct({
 		}),
 	),
 	unusable_reason: Schema.optionalKey(
-		Schema.NullOr(Schema.Literal("provider_not_configured")).annotate({
+		Schema.NullOr(Schema.Literals(["provider_not_configured", "model_retired"])).annotate({
 			description:
-				"Why the model is not usable, or null when it is. provider_not_configured: neither the deployment nor the workspace holds a key for the model's provider.",
+				"Why the model is not usable, or null when it is. provider_not_configured: neither the deployment nor the workspace holds a key for the model's provider. model_retired: the provider no longer serves the model; replaced_by names the model to use instead.",
+		}),
+	),
+	replaced_by: Schema.optionalKey(
+		Schema.String.annotate({
+			description: "For a retired model, the model to use instead.",
 		}),
 	),
 	context_window: Schema.optionalKey(

@@ -18,10 +18,11 @@ import {
 	unpublishedTurns,
 } from "@checkfu/pi/session-protocol"
 import { isAgentHarness } from "@checkfu/sdk/AgentInput"
+import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { TurnExecutor } from "./TurnExecutor.ts"
 import type { RecoveredTurn, TurnControlRoute } from "./TurnExecutor.ts"
 import { describeMachineCredentials } from "../Workspace/MachineCredentials.ts"
-import { resolveModelSpecifier } from "@checkfu/pi/providers"
+import { resolveModelSpecifier, retiredModelMessage } from "@checkfu/pi/providers"
 import {
 	bindMcpServers,
 	builtinToolsOf,
@@ -83,7 +84,11 @@ import { isCatalogMcpServer } from "../Connection/CatalogMcpServers.ts"
 import { vaultCredentialClaims } from "../Connection/VaultCredentialClaims.ts"
 import { toolUrlRequest } from "./ToolUrlRequest.ts"
 import type { ToolUrlRequest, ToolUrls } from "./ToolUrlRequest.ts"
-import { configuredApiCustomProviders, supportedProvidersDescription } from "../Pi/PiCatalog.ts"
+import {
+	configuredApiCustomProviders,
+	replacementForRetired,
+	supportedProvidersDescription,
+} from "../Pi/PiCatalog.ts"
 import type {
 	HarnessActionAnswer,
 	HarnessImage,
@@ -1168,6 +1173,15 @@ export const SessionHarnessLive = boundedHarness(
 						customProviders,
 						sessionView?.workspace_id ?? DEFAULT_WORKSPACE_ID,
 					)
+					const replacement = yield* replacementForRetired(modelId)
+					if (replacement !== undefined) {
+						return yield* Effect.fail<TurnFailed>({
+							_tag: "TurnFailed",
+							error_type: ERROR_CODES.modelRetired,
+							message: `${retiredModelMessage(modelId, replacement)} Switch this session with POST /v1/sessions/{session_id}/runtime.`,
+							terminal: false,
+						})
+					}
 					const resolved = resolveModelSpecifier(modelId, { customProviders: providers })
 					if (resolved === null) {
 						return yield* Effect.fail<TurnFailed>({

@@ -10798,7 +10798,8 @@ export interface PromiseOperationTypes {
 				readonly provider?: string
 				readonly display_name?: string | null
 				readonly usable?: boolean
-				readonly unusable_reason?: "provider_not_configured" | null
+				readonly unusable_reason?: "provider_not_configured" | "model_retired" | null
+				readonly replaced_by?: string
 				readonly context_window?: number | null
 				readonly max_output_tokens?: number | null
 				readonly pricing?:
@@ -10840,7 +10841,8 @@ export interface PromiseOperationTypes {
 			readonly provider?: string
 			readonly display_name?: string | null
 			readonly usable?: boolean
-			readonly unusable_reason?: "provider_not_configured" | null
+			readonly unusable_reason?: "provider_not_configured" | "model_retired" | null
+			readonly replaced_by?: string
 			readonly context_window?: number | null
 			readonly max_output_tokens?: number | null
 			readonly pricing?:
