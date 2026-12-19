@@ -10779,6 +10779,14 @@ const sessionsWorkspaceReadFileCommandSpec: GeneratedOperationDescriptor = {
 			kind: "string",
 			required: true,
 		},
+		{
+			propName: "atCommit",
+			flagName: "at-commit",
+			wireName: "at_commit",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -10790,11 +10798,17 @@ const sessionsWorkspaceReadFileCommand = CommandMake(
 			FlagWithDescription("Session ID"),
 		),
 		path: FlagString("path").pipe(FlagWithDescription("Absolute path of the file to read")),
+		atCommit: FlagString("at-commit").pipe(
+			FlagWithDescription(
+				"A commit ID from the workspace's commits: read the file as it was at that commit. Defaults to the latest save.",
+			),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(sessionsWorkspaceReadFileCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Read one file of the session's saved workspace, up to 1048576 bytes; a larger file answers 400. Text comes as utf8 and anything else as base64. A symbolic link reads as its target path. The workspace is saved after each command the session's machine runs and when a run stops, so this reads the latest save, not files a running command is still writing. Files written before the machine starts are saved when the run stops. Dependency directories the machine keeps outside its saved files, such as node_modules, are not included.",
+		"Read one file of the session's saved workspace, up to 1048576 bytes; a larger file answers 400, and downloads whole or by range from /v1/sessions/{session_id}/workspace/files/raw. Pass at_commit to read the file as it was at an earlier commit. Text comes as utf8 and anything else as base64. A symbolic link reads as its target path. The workspace is saved after each command the session's machine runs and when a run stops, so this reads the latest save, not files a running command is still writing. Files written before the machine starts are saved when the run stops. Dependency directories the machine keeps outside its saved files, such as node_modules, are not included.",
 	),
 )
 

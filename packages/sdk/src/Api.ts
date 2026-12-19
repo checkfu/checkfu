@@ -1804,6 +1804,13 @@ const WorkspacePath = Schema.String.annotate({
 	description: "Absolute path in the session's machine, such as /workspace/src",
 })
 
+const WorkspaceCommitQuery = Schema.optionalKey(
+	Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
+		description:
+			"A commit ID from the workspace's commits: read the file as it was at that commit. Defaults to the latest save.",
+	}),
+)
+
 /** Response schema for one entry of a directory in a session's saved workspace. */
 export const SessionWorkspaceEntry = Schema.Struct({
 	type: Schema.Literals(["file", "directory", "symlink"]),
@@ -7191,6 +7198,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			params: sessionParams,
 			query: {
 				path: WorkspacePath.annotate({ description: "Absolute path of the file to read" }),
+				at_commit: WorkspaceCommitQuery,
 			},
 			success: SessionWorkspaceFile,
 			error: HandlerErrors,
@@ -7198,7 +7206,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Read a session's workspace file")
 			.annotate(
 				OpenApi.Description,
-				`Read one file of the session's saved workspace, up to ${MAX_WORKSPACE_FILE_CONTENT_BYTES} bytes; a larger file answers 400. Text comes as utf8 and anything else as base64. A symbolic link reads as its target path. The workspace is saved after each command the session's machine runs and when a run stops, so this reads the latest save, not files a running command is still writing. Files written before the machine starts are saved when the run stops. Dependency directories the machine keeps outside its saved files, such as node_modules, are not included.`,
+				`Read one file of the session's saved workspace, up to ${MAX_WORKSPACE_FILE_CONTENT_BYTES} bytes; a larger file answers 400, and downloads whole or by range from /v1/sessions/{session_id}/workspace/files/raw. Pass at_commit to read the file as it was at an earlier commit. Text comes as utf8 and anything else as base64. A symbolic link reads as its target path. The workspace is saved after each command the session's machine runs and when a run stops, so this reads the latest save, not files a running command is still writing. Files written before the machine starts are saved when the run stops. Dependency directories the machine keeps outside its saved files, such as node_modules, are not included.`,
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions.workspace",
@@ -7226,6 +7234,53 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-checkfu-mcp": { name: "sessions_writeWorkspaceFile", destructive: true },
 			})
 			.middleware(SessionBodyLimit),
+	)
+	.add(
+		HttpApiEndpoint.get("downloadWorkspaceFile", "/v1/sessions/:session_id/workspace/files/raw", {
+			params: sessionParams,
+			query: {
+				path: WorkspacePath.annotate({ description: "Absolute path of the file to download" }),
+				at_commit: WorkspaceCommitQuery,
+			},
+			success: [
+				HttpApiSchema.StreamUint8Array().annotate({ description: "Complete file" }),
+				Schema.Uint8Array.pipe(
+					HttpApiSchema.asUint8Array({ contentType: "application/octet-stream" }),
+					HttpApiSchema.status(206),
+				).annotate({ description: "Requested byte range" }),
+				HttpApiSchema.Empty(304).annotate({
+					description: "The file matches the supplied validator",
+				}),
+			],
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Download a session's workspace file")
+			.annotate(
+				OpenApi.Description,
+				"Download one file of the session's saved workspace as bytes, of any size. Its ETag is the file's sha256. A single HTTP byte range returns 206. A range outside the file returns 416. A matching If-None-Match returns 304. If-Range falls back to the complete file when the validator does not match. Pass at_commit to download the file as it was at an earlier commit.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-skip": true,
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "downloadWorkspaceFile" },
+			})
+			.annotate(OpenApi.Transform, (operation) => {
+				const responses: unknown = operation.responses
+				return {
+					...operation,
+					responses: {
+						...(typeof responses === "object" ? responses : {}),
+						416: {
+							description: "The requested range does not overlap the file.",
+							headers: {
+								"Content-Range": {
+									description: "The complete file size in the form bytes */size.",
+									schema: { type: "string" },
+								},
+							},
+						},
+					},
+				}
+			}),
 	)
 	.add(
 		HttpApiEndpoint.get("searchWorkspace", "/v1/sessions/:session_id/workspace/search", {

@@ -70,10 +70,10 @@ const makeRepoClientLayer = <E, R>(
 					deleteRef: (refName) => call((s) => s.deleteRef(refName)),
 					listCommitHistory: (refName, limit, beforeCommitId) =>
 						call((s) => s.listCommitHistory(refName, limit, beforeCommitId)),
-					entryAtRef: (refName, path) => call((s) => s.entryAtRef(refName, path)),
+					entryAtRef: (refName, path, at) => call((s) => s.entryAtRef(refName, path, at)),
 					listDirectoryAtRef: (input) => call((s) => s.listDirectoryAtRef(input)),
 					entriesOfRef: (refName) => call((s) => s.entriesOfRef(refName)),
-					readFileAtRef: (refName, path) => call((s) => s.readFileAtRef(refName, path)),
+					readFileAtRef: (refName, path, at) => call((s) => s.readFileAtRef(refName, path, at)),
 					applyFileChanges: (input) => call((s) => s.applyFileChanges(input)),
 					restoreCommit: (input) => call((s) => s.restoreCommit(input)),
 					diffCommits: (fromCommitId, toCommitId) =>
@@ -136,10 +136,11 @@ export const makeRepoClientFromStores = (
 			deleteRef: (refName) => Effect.sync(() => s().deleteRef(refName)),
 			listCommitHistory: (refName, limit, beforeCommitId) =>
 				Effect.sync(() => s().listCommitHistory(refName, limit, beforeCommitId)),
-			entryAtRef: (refName, path) => Effect.sync(() => s().entryAtRef(refName, path)),
+			entryAtRef: (refName, path, at) => Effect.sync(() => s().entryAtRef(refName, path, at)),
 			listDirectoryAtRef: (input) => Effect.sync(() => s().listDirectoryAtRef(input)),
 			entriesOfRef: (refName) => Effect.sync(() => s().entriesOfRef(refName)),
-			readFileAtRef: (refName, path) => Effect.promise(() => s().readFileAtRef(refName, path)),
+			readFileAtRef: (refName, path, at) =>
+				Effect.promise(() => s().readFileAtRef(refName, path, at)),
 			applyFileChanges: (input) => Effect.promise(() => s().applyFileChanges(input)),
 			restoreCommit: (input) => Effect.promise(() => s().restoreCommit(input)),
 			diffCommits: (fromCommitId, toCommitId) =>

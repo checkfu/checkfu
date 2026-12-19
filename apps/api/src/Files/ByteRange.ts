@@ -40,6 +40,14 @@ export const requestedRange = (
 	return { offset: Number(offset), length: Number(stop - offset) }
 }
 
+/** A Content-Disposition that downloads the bytes under `filename`. */
+export const attachmentNamed = (filename: string) =>
+	`attachment; filename*=UTF-8''${encodeURIComponent(filename)
+		.replaceAll("'", "%27")
+		.replaceAll("(", "%28")
+		.replaceAll(")", "%29")
+		.replaceAll("*", "%2A")}`
+
 export const contentRange = (range: ByteRange, size: number): string =>
 	`bytes ${range.offset}-${range.offset + range.length - 1}/${size}`
 

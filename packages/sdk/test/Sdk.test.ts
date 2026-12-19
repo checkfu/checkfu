@@ -2636,6 +2636,7 @@ describe("@checkfu/sdk", () => {
 				"artifacts.getFileContent",
 				"artifacts.uploadBlob",
 				"files.content",
+				"sessions.downloadWorkspaceFile",
 				"connect_pages.callback",
 				"connect_pages.show",
 				"connect_pages.submit",

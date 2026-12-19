@@ -26,7 +26,7 @@ import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import { retainInWorkerContext } from "../CloudflareWaitUntil.ts"
-import { contentRange, matchesETag, requestedRange } from "../Files/ByteRange.ts"
+import { attachmentNamed, contentRange, matchesETag, requestedRange } from "../Files/ByteRange.ts"
 import { FileCleanup } from "../Files/FileBytesLive.ts"
 import { FileStore, FileStoreError, partBytes, partCount } from "../Files/FileStore.ts"
 import type { PartUpload } from "../Files/FileStore.ts"
@@ -58,13 +58,6 @@ const stored = <A, E extends { readonly _tag: string }, R>(
 
 const encodeFile = Schema.encodeEffect(FileResource)
 const isUploadTooLarge = Schema.is(ERRORS[413])
-
-const attachmentNamed = (filename: string) =>
-	`attachment; filename*=UTF-8''${encodeURIComponent(filename)
-		.replaceAll("'", "%27")
-		.replaceAll("(", "%28")
-		.replaceAll(")", "%29")
-		.replaceAll("*", "%2A")}`
 
 const fileDeletedListingRow = (
 	id: string,

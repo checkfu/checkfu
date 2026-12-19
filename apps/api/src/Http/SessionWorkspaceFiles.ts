@@ -8,6 +8,8 @@ import type {
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Base64 from "effect/encoding/Base64"
+import * as HttpServerResponse from "effect/http/HttpServerResponse"
+import { attachmentNamed, contentRange, matchesETag, requestedRange } from "../Files/ByteRange.ts"
 import type { RepoStub } from "../Repo/RepoClient.ts"
 import { isDirectoryMode } from "../Repo/RepoStore.ts"
 import { ERROR_CODES } from "./Api.ts"
@@ -71,35 +73,100 @@ export const listWorkspaceFiles = (
 		)
 	})
 
-export const readWorkspaceFile = (saved: SavedWorkspace, path: string) =>
+/** Which saved file to read: its path, and the commit to read it at, the latest save by default. */
+export interface WorkspaceFileQuery {
+	readonly path: string
+	readonly at_commit?: string
+}
+
+const missingFile = ({ path, at_commit }: WorkspaceFileQuery) =>
+	reject(
+		404,
+		at_commit === undefined
+			? `No saved file at ${path}.`
+			: `No saved file at ${path} in commit ${at_commit} of this session's workspace.`,
+		{ code: ERROR_CODES.workspacePathNotSaved },
+	)
+
+/** The file's tree path and entry, or 404 when the save, or the named commit, holds no file there. */
+const savedFileEntry = (saved: SavedWorkspace, query: WorkspaceFileQuery) =>
 	Effect.gen(function* () {
-		const treePath = yield* treePathOf(path)
-		const missing = reject(404, `No saved file at ${path}.`, {
-			code: ERROR_CODES.workspacePathNotSaved,
-		})
-		if (treePath === "") {
-			return yield* missing
-		}
-		const entry = yield* saved.repo.entryAtRef(saved.refName, treePath)
-		if (entry === null || isDirectoryMode(entry.mode)) {
-			return yield* missing
-		}
+		const treePath = yield* treePathOf(query.path)
+		const entry =
+			treePath === ""
+				? null
+				: yield* saved.repo.entryAtRef(saved.refName, treePath, query.at_commit)
+		return entry === null || isDirectoryMode(entry.mode)
+			? yield* missingFile(query)
+			: { treePath, entry }
+	})
+
+const savedFileBytes = (saved: SavedWorkspace, query: WorkspaceFileQuery, treePath: string) =>
+	Effect.flatMap(saved.repo.readFileAtRef(saved.refName, treePath, query.at_commit), (file) =>
+		file === null ? missingFile(query) : Effect.succeed(file.bytes),
+	)
+
+export const readWorkspaceFile = (saved: SavedWorkspace, query: WorkspaceFileQuery) =>
+	Effect.gen(function* () {
+		const { treePath, entry } = yield* savedFileEntry(saved, query)
 		if (entry.size > MAX_WORKSPACE_FILE_CONTENT_BYTES) {
 			return yield* reject(
 				400,
-				`${path} is ${entry.size} bytes; a file is read up to ${MAX_WORKSPACE_FILE_CONTENT_BYTES} bytes.`,
+				`${query.path} is ${entry.size} bytes; a file is read up to ${MAX_WORKSPACE_FILE_CONTENT_BYTES} bytes here. Download it from /v1/sessions/{session_id}/workspace/files/raw, whole or by range.`,
 			)
 		}
-		const file = yield* saved.repo.readFileAtRef(saved.refName, treePath)
-		if (file === null) {
-			return yield* missing
-		}
+		const bytes = yield* savedFileBytes(saved, query, treePath)
 		return {
 			type: "session_workspace_file",
 			path: machinePath(treePath),
-			size: file.bytes.byteLength,
-			...encodeContent(file.bytes),
+			size: bytes.byteLength,
+			...encodeContent(bytes),
 		} satisfies SessionWorkspaceFile
+	})
+
+/** Answers a saved file's bytes, whole or by one HTTP byte range, with its sha256 as the ETag. */
+export const downloadWorkspaceFile = (
+	saved: SavedWorkspace,
+	query: WorkspaceFileQuery,
+	request: { readonly headers: Readonly<Record<string, string | undefined>> },
+) =>
+	Effect.gen(function* () {
+		const { treePath, entry } = yield* savedFileEntry(saved, query)
+		const etag = `"${entry.sha256}"`
+		const headers = {
+			"content-disposition": attachmentNamed(treePath.slice(treePath.lastIndexOf("/") + 1)),
+			"content-security-policy": "sandbox",
+			"x-content-type-options": "nosniff",
+			"accept-ranges": "bytes",
+			etag,
+		}
+		if (matchesETag(request.headers["if-none-match"], etag)) {
+			return HttpServerResponse.empty({ status: 304, headers })
+		}
+		const range = requestedRange(
+			request.headers.range,
+			request.headers["if-range"],
+			etag,
+			entry.size,
+		)
+		if (range === "unsatisfiable") {
+			return HttpServerResponse.empty({
+				status: 416,
+				headers: { ...headers, "content-range": `bytes */${entry.size}` },
+			})
+		}
+		const bytes = yield* savedFileBytes(saved, query, treePath)
+		return HttpServerResponse.uint8Array(
+			range === undefined ? bytes : bytes.subarray(range.offset, range.offset + range.length),
+			{
+				status: range === undefined ? 200 : 206,
+				contentType: "application/octet-stream",
+				headers:
+					range === undefined
+						? headers
+						: { ...headers, "content-range": contentRange(range, entry.size) },
+			},
+		)
 	})
 
 export const searchWorkspace = (

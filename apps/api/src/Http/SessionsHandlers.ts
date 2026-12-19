@@ -141,6 +141,7 @@ import { RepoClient } from "../Repo/RepoClient.ts"
 import {
 	listWorkspaceCommits,
 	listWorkspaceFiles,
+	downloadWorkspaceFile,
 	readWorkspaceFile,
 	searchWorkspace,
 } from "./SessionWorkspaceFiles.ts"
@@ -3624,7 +3625,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			)
 			.handle("getWorkspaceFile", ({ params, query }) =>
 				Effect.flatMap(savedWorkspace(params.session_id), (saved) =>
-					readWorkspaceFile(saved, query.path),
+					readWorkspaceFile(saved, query),
+				).pipe(handled),
+			)
+			.handleRaw("downloadWorkspaceFile", ({ params, query, request }) =>
+				Effect.flatMap(savedWorkspace(params.session_id), (saved) =>
+					downloadWorkspaceFile(saved, query, request),
 				).pipe(handled),
 			)
 			.handle("searchWorkspace", ({ params, query }) =>
