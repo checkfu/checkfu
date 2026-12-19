@@ -1,3 +1,10 @@
+import { execFile } from "node:child_process"
+import { mkdtemp, rm } from "node:fs/promises"
+import { createServer } from "node:http"
+import type { AddressInfo } from "node:net"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { promisify } from "node:util"
 import { describe, expect, it } from "vitest"
 import { createMachineEgress } from "../src/Workspace/MachineEgress.ts"
 import {
@@ -360,5 +367,68 @@ describe("GitHub API credentials, PR creation, and GraphQL read_only enforcement
 		expect(cloneCommand(mount, { depth: cloneDepthOf(undefined) }).at(-1)).toBe("1")
 		expect(cloneCommand(mount, { depth: cloneDepthOf(0) }).at(-1)).toBe("full")
 		expect(cloneCommand(mount, { depth: cloneDepthOf(25) }).at(-1)).toBe("25")
+	})
+})
+
+describe("a repository token the git host refuses", () => {
+	it("reaches git as a message naming the refused token and how to replace it", async () => {
+		const mount = {
+			id: "sesrsc_expired",
+			url: "https://github.com/octocat/Hello-World",
+			access: "read_only" as const,
+		}
+		const sent: Array<string | null> = []
+		const proxy = withRepositoryCredentials({
+			repositories: () => [mount],
+			token: () => TOKEN,
+			baseUrl: null,
+			fetch: (request) => {
+				sent.push(request.headers.get("authorization"))
+				return Promise.resolve(
+					new Response("Invalid username or token.\n", {
+						status: 401,
+						headers: { "www-authenticate": 'Basic realm="GitHub"' },
+					}),
+				)
+			},
+		})
+		const server = createServer((incoming, outgoing) => {
+			void proxy(
+				new Request(`https://github.com${incoming.url ?? "/"}`, {
+					method: incoming.method ?? "GET",
+				}),
+			).then(async (response) => {
+				outgoing.writeHead(response.status, Object.fromEntries(response.headers))
+				outgoing.end(await response.text())
+			})
+		})
+		await new Promise<void>((listening) => {
+			server.listen(0, "127.0.0.1", listening)
+		})
+		const { port } = server.address() as AddressInfo
+		const directory = await mkdtemp(join(tmpdir(), "refused-token-"))
+		try {
+			const failure = await promisify(execFile)(
+				"git",
+				[
+					"clone",
+					"-q",
+					`http://127.0.0.1:${port}/octocat/Hello-World.git`,
+					join(directory, "repo"),
+				],
+				{ env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "" } },
+			).then(
+				() => undefined,
+				(error: unknown) => error as { readonly stderr: string },
+			)
+			expect(failure?.stderr).toContain(
+				"GitHub refused the repository token for octocat/hello-world (401). Replace it with sessions.resources.update and run the turn again.",
+			)
+			expect(failure?.stderr).not.toContain("could not read Username")
+			expect(sent).toEqual([`Basic ${btoa(`x-access-token:${TOKEN}`)}`])
+		} finally {
+			server.close()
+			await rm(directory, { recursive: true, force: true })
+		}
 	})
 })
