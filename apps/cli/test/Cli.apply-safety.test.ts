@@ -1179,6 +1179,21 @@ it("clears a pending Automation create when admission rejects an archived Agent"
 		),
 	))
 
+it("names the file the API refuses and the files applied before it", () =>
+	Effect.runPromise(
+		testProject((project) =>
+			Effect.gen(function* () {
+				const { apply, write } = project
+				yield* standardProject(project)
+				yield* write(report, reportSource("Morning report").replace("'0 9 * * *'", "'0 25 * * *'"))
+				const refused = yield* apply([cloud, reporter, report])
+				expect(refused.exitCode).not.toBe(0)
+				expect(refused.stderr).toContain(`./${report}: API error (400 invalid_request_error)`)
+				expect(refused.stderr).toContain(`Applied before it: ./${cloud}, ./${reporter}.`)
+			}),
+		),
+	))
+
 it("sends an automation patch with a revision and preserves a concurrent schedule edit", () =>
 	Effect.runPromise(
 		testProject((project) =>

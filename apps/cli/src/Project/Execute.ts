@@ -3,7 +3,13 @@ import { ERROR_CODES } from "@checkfu/sdk"
 import * as Effect from "effect/Effect"
 import * as Schedule from "effect/Schedule"
 import type { CheckfuClient } from "../Client.ts"
-import { apiErrorStatus, formatClientError, isApiErrorEnvelope, usageError } from "../Errors.ts"
+import {
+	apiErrorStatus,
+	CliFailure,
+	formatClientError,
+	isApiErrorEnvelope,
+	usageError,
+} from "../Errors.ts"
 import { executeChannels } from "./Channels.ts"
 import { writeLockfile } from "./Lockfile.ts"
 import { hashOf, pendingDefinition } from "./Plan.ts"
@@ -125,6 +131,17 @@ export const executePlan = (
 			writeLockfile(lockFile, { ...original, resources, pending_creates: pendingCreates }),
 		)
 
+		const results: Array<PlanRow> = []
+		const refusedIn = (file: string) => (error: CliFailure) => {
+			const before = results.flatMap(({ action, file: done }) =>
+				action === "unchanged" ? [] : [done],
+			)
+			return new CliFailure({
+				message: `${file}: ${error.message} ${before.length === 0 ? "Nothing was applied before it." : `Applied before it: ${before.join(", ")}.`}`,
+				exitCode: error.exitCode,
+			})
+		}
+
 		const verifyUnchanged = Effect.fnUntraced(function* (file: string, current: Resource) {
 			const latest = yield* readRemote(api, current.type, current.id)
 			if (
@@ -153,7 +170,9 @@ export const executePlan = (
 					`${file}: the resource was archived or deleted after planning. Run apply again.`,
 				)
 			}
-			const updated = yield* updateResource(api, desired, latest)
+			const updated = yield* updateResource(api, desired, latest).pipe(
+				Effect.mapError(refusedIn(file)),
+			)
 			return yield* confirmResource(updated, matches)
 		})
 
@@ -174,7 +193,6 @@ export const executePlan = (
 			remaining.delete(item)
 		})
 
-		const results: Array<PlanRow> = []
 		const applied = new Map<string, AppliedReference & { readonly resource: Resource }>()
 		for (const {
 			row,
@@ -273,6 +291,7 @@ export const executePlan = (
 						return Effect.void
 					}),
 					Effect.mapError(formatClientError),
+					Effect.mapError(refusedIn(file)),
 				)
 				const ownsReceipt = ([other, entry]: [string, LockEntry]) =>
 					other !== file && entry.kind === requestBody.kind && entry.id === created.id
