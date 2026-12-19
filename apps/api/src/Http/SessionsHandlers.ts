@@ -183,6 +183,7 @@ import {
 	present,
 	randomId,
 	reject,
+	rejectArchived,
 	rejectConcurrencyLimited,
 	rejectQueueFull,
 	rejectWorkspacePaused,
@@ -1581,6 +1582,22 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			return yield* storeImages(intake, pending, scope, workspaceId)
 		})
 
+		const refuseArchivedSubagents = (agent: AgentVersionSnapshot, workspaceId: WorkspaceId) =>
+			Effect.forEach(
+				agent.subagents?.agents ?? [],
+				(entry) =>
+					Effect.gen(function* () {
+						const head = yield* tenants.forTenant(workspaceId).getAgentV2(entry.agent_id)
+						if (head?.status === "archived") {
+							return yield* rejectArchived(
+								`Subagent ${entry.agent_id} is archived. Edit agent ${agent.agent_id} to drop it from its subagents.`,
+								entry.agent_id,
+							)
+						}
+					}),
+				{ concurrency: 8, discard: true },
+			)
+
 		const checkRuntime = (
 			selectedHarness: AgentHarness,
 			modelId: string,
@@ -2167,6 +2184,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}
 				const pinnedReady =
 					given.agent ?? (yield* resolvePinnedAgent(agentId, given.agent_version, workspaceId))
+				yield* refuseArchivedSubagents(pinnedReady, workspaceId)
 				if (overrideModel !== undefined) {
 					if (!isAgentHarness(pinnedReady.harness)) {
 						return yield* reject(400, `Agent ${agentId} has no available harness.`)
