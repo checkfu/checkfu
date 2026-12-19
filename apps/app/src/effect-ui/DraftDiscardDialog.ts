@@ -28,7 +28,7 @@ export const waitForDraftLocation = ({
 		return Effect.sync(() => window.removeEventListener("popstate", onRestore))
 	})
 
-const styles = stylex.create({
+export const modalStyles = stylex.create({
 	dialog: {
 		boxSizing: "border-box",
 		width: "min(26rem, calc(100% - 2rem))",
@@ -85,13 +85,13 @@ export function draftDiscardDialog<M>(
 	const heading = `${resource}-discard-heading`
 	const detail = `${resource}-discard-detail`
 	return h.dialog
-		.attrs({ "aria-labelledby": heading, "aria-describedby": detail, ...sx(styles.dialog) })
+		.attrs({ "aria-labelledby": heading, "aria-describedby": detail, ...sx(modalStyles.dialog) })
 		.modal(true)
 		.on("cancel", keepEditing)
 		.children(
-			h.div.attrs(sx(styles.stack)).children(
+			h.div.attrs(sx(modalStyles.stack)).children(
 				h.h3
-					.attrs({ id: heading, ...sx(styles.title) })
+					.attrs({ id: heading, ...sx(modalStyles.title) })
 					.children(closing ? `Discard the unsaved ${resource} changes?` : "Leave without saving?"),
 				h.p
 					.attrs({ id: detail, ...sx(ui.muted) })
@@ -100,7 +100,7 @@ export function draftDiscardDialog<M>(
 							? "Your last saved revision will stay in place."
 							: `Your ${resource} changes will be lost when you leave this page.`,
 					),
-				h.div.attrs(sx(styles.actions)).children(
+				h.div.attrs(sx(modalStyles.actions)).children(
 					Button(h, { size: "sm", variant: "outline" })
 						.attr("autofocus", "")
 						.on("click", keepEditing)
