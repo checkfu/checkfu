@@ -162356,6 +162356,8 @@
 				"enum": [
 					"session_awaiting_action",
 					"session_queue_full",
+					"model_retired",
+					"admission_timeout",
 					"idempotency_key_reused",
 					"agent_model_unavailable",
 					"automation_reference_unavailable",
