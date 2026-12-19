@@ -54,6 +54,16 @@ const processOf = (output: string | undefined) =>
 
 const repliesOnlyOutputPath = (turn: string) => `/mnt/session/outputs/${turn}.txt`
 
+const grepCall = (query: string, regex?: boolean) =>
+	({
+		kind: "tool_call",
+		name: "grep",
+		arguments: { path: "/workspace/src", query, ...(regex === undefined ? {} : { regex }) },
+	}) as const
+const matchedLines = (output: string) =>
+	(
+		JSON.parse(output) as { readonly matches: ReadonlyArray<{ readonly text: string }> }
+	).matches.map(({ text }) => text)
 describe("PiSession real Durable Object under workerd", () => {
 	let fakeOpenAI: FakeOpenAIResponsesServer
 	let fakeGitHub: FakeGitHubServer
@@ -2119,12 +2129,6 @@ describe("PiSession real Durable Object under workerd", () => {
 	}, 60_000)
 
 	it("greps with a regular expression when asked, keeps a plain query literal, and refuses a bad pattern", async () => {
-		const grep = (query: string, regex?: boolean) =>
-			({
-				kind: "tool_call",
-				name: "grep",
-				arguments: { path: "/workspace/src", query, ...(regex === undefined ? {} : { regex }) },
-			}) as const
 		const steps = new Map<string, FakeOpenAIAction>(
 			Object.entries({
 				"Make a file.": {
@@ -2135,10 +2139,10 @@ describe("PiSession real Durable Object under workerd", () => {
 						content: "fn alpha() {}\nlet fn beta = 1\nfn gamma2() {}\nfn [a-z]+\\(\n",
 					},
 				},
-				"Pattern.": grep("^fn [a-z]+\\(", true),
-				"Literal.": grep("fn [a-z]+\\("),
-				"Broken.": grep("fn (", true),
-				"Runaway.": grep("(a+)+$", true),
+				"Pattern.": grepCall(String.raw`^fn [a-z]+\(`, true),
+				"Literal.": grepCall(String.raw`fn [a-z]+\(`),
+				"Broken.": grepCall("fn (", true),
+				"Runaway.": grepCall("(a+)+$", true),
 			}),
 		)
 		fakeOpenAI.setHandler((req) => {
@@ -2162,13 +2166,9 @@ describe("PiSession real Durable Object under workerd", () => {
 					?.text ?? ""
 			).slice("Result: ".length)
 		}
-		const lines = (output: string) =>
-			(
-				JSON.parse(output) as { readonly matches: ReadonlyArray<{ readonly text: string }> }
-			).matches.map(({ text }) => text)
 		await turn("Make a file.")
-		expect(lines(await turn("Pattern."))).toEqual(["fn alpha() {}"])
-		expect(lines(await turn("Literal."))).toEqual(["fn [a-z]+\\("])
+		expect(matchedLines(await turn("Pattern."))).toEqual(["fn alpha() {}"])
+		expect(matchedLines(await turn("Literal."))).toEqual([String.raw`fn [a-z]+\(`])
 		expect(await turn("Broken.")).toContain("Invalid regular expression")
 		expect(await turn("Runaway.")).toContain("repeats a group that itself repeats")
 	}, 60_000)

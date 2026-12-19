@@ -513,9 +513,11 @@ describe("session workspace", () => {
 			query: "a.b",
 			regex: true,
 		})
-		expect(grepPatternRefusal(grep({ query: "^fn [a-z]+\\(", regex: true }))).toBeUndefined()
+		expect(
+			grepPatternRefusal(grep({ query: String.raw`^fn [a-z]+\(`, regex: true })),
+		).toBeUndefined()
 		expect(grepPatternRefusal(grep({ query: "(a+)+$" }))).toBeUndefined()
-		for (const runaway of ["(a+)+$", "(\\w*)*x", "(ab|a+){2,}"]) {
+		for (const runaway of ["(a+)+$", String.raw`(\w*)*x`, "(ab|a+){2,}"]) {
 			expect(grepPatternRefusal(grep({ query: runaway, regex: true })), runaway).toContain(
 				"repeats a group that itself repeats",
 			)
