@@ -385,6 +385,57 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 							],
 						},
 					})
+
+					// A request of unknown price is counted apart: the cost is the known cost.
+					yield* harness.usageStore.service.record({
+						id: "mreq_unpriced",
+						workspace_id: wsA,
+						session_id: SessionId.make(sessAId),
+						agent_id: AgentId.make(agentAId),
+						automation_id: null,
+						automation_run_id: null,
+						model: "custom/fake-1",
+						input_tokens: 10,
+						output_tokens: 5,
+						total_tokens: 15,
+						cost_micro_usd: 0,
+						unpriced: true,
+						occurred_at_ms: nowMs,
+					})
+					const bySession = yield* call(
+						"GET",
+						`/v1/usage?session_id=${sessAId}`,
+						undefined,
+						wsAHeaders,
+					)
+					expect(bySession).toMatchObject({
+						status: 200,
+						body: { totals: { requests: 2, unpriced_requests: 1, cost_micro_usd: 1200 } },
+					})
+					expect(
+						(bySession.body as { readonly data: ReadonlyArray<{ readonly id: string }> }).data.map(
+							(entry) => [entry.id, (entry as { readonly unpriced?: boolean }).unpriced],
+						),
+					).toEqual(
+						expect.arrayContaining([
+							["mreq_unpriced", true],
+							["mreq_1", false],
+						]),
+					)
+					expect(
+						yield* call(
+							"GET",
+							`/v1/usage/series?granularity=day&session_id=${sessAId}`,
+							undefined,
+							wsAHeaders,
+						),
+					).toMatchObject({
+						status: 200,
+						body: {
+							totals: { requests: 2, unpriced_requests: 1, cost_micro_usd: 1200 },
+							buckets: [{ requests: 2, unpriced_requests: 1, cost_micro_usd: 1200 }],
+						},
+					})
 					expect(
 						(yield* call("GET", "/v1/usage?group_by=team", undefined, wsAHeaders)).status,
 					).toBe(400)

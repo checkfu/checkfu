@@ -3889,17 +3889,29 @@ export const UsageEntry = Schema.Struct({
 	input_tokens: NonNegativeInt,
 	output_tokens: NonNegativeInt,
 	total_tokens: NonNegativeInt,
-	cost_micro_usd: NonNegativeInt,
+	cost_micro_usd: NonNegativeInt.annotate({
+		description:
+			"The request's known cost in micro-USD; 0 when its price is not known (`unpriced`)",
+	}),
+	unpriced: Schema.Boolean.annotate({
+		description:
+			"No price was known for the request's model, such as on a custom provider, so its cost is not counted",
+	}).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
 	occurred_at: Schema.DateTimeUtc,
 })
 export type UsageEntry = typeof UsageEntry.Type
 
 export const UsageTotals = Schema.Struct({
 	requests: NonNegativeInt,
+	unpriced_requests: NonNegativeInt.annotate({
+		description: "Requests with no known price, whose cost `cost_micro_usd` leaves out",
+	}).pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
 	input_tokens: NonNegativeInt,
 	output_tokens: NonNegativeInt,
 	total_tokens: NonNegativeInt,
-	cost_micro_usd: NonNegativeInt,
+	cost_micro_usd: NonNegativeInt.annotate({
+		description: "The known cost in micro-USD: the sum over priced requests",
+	}),
 })
 export type UsageTotals = typeof UsageTotals.Type
 
@@ -3978,11 +3990,7 @@ export type UsageSeriesGranularity = typeof UsageSeriesGranularity.Type
 
 export const UsageSeriesPoint = Schema.Struct({
 	bucket_start: Schema.DateTimeUtc,
-	requests: NonNegativeInt,
-	input_tokens: NonNegativeInt,
-	output_tokens: NonNegativeInt,
-	total_tokens: NonNegativeInt,
-	cost_micro_usd: NonNegativeInt,
+	...UsageTotals.fields,
 	machine: UsageMachine.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ duration_ms: 0 }))),
 	agent: UsageAgent.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ duration_ms: 0 }))),
 	storage: Schema.NullOr(UsageStorage)

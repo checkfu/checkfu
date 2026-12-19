@@ -202,7 +202,10 @@ export interface TenantUsageLedgerRow {
 	readonly input_tokens: number
 	readonly output_tokens: number
 	readonly total_tokens: number
+	/** The request's known cost; 0 for an unpriced one. */
 	readonly cost_micro_usd: number
+	/** No price was known for the request, so its cost is not in `cost_micro_usd`. Absent means priced. */
+	readonly unpriced?: boolean
 	readonly occurred_at_ms: number
 }
 
@@ -254,6 +257,8 @@ export interface TenantUsageGroup extends TenantUsageTotals {
 /** Aggregated request, token, and micro-USD cost totals for a usage ledger query. */
 export interface TenantUsageTotals {
 	readonly requests: number
+	/** Requests with no known price, whose cost `cost_micro_usd` leaves out. */
+	readonly unpriced_requests: number
 	readonly input_tokens: number
 	readonly output_tokens: number
 	readonly total_tokens: number
@@ -354,6 +359,7 @@ export type TenantUsageSeriesGranularity = "hour" | "day"
 export interface TenantUsageSeriesBucket {
 	readonly bucket_start_ms: number
 	readonly requests: number
+	readonly unpriced_requests: number
 	readonly input_tokens: number
 	readonly output_tokens: number
 	readonly total_tokens: number
@@ -467,6 +473,7 @@ const decodeUsageLedgerRow = (row: SqlRow): TenantUsageLedgerRow => ({
 	output_tokens: rowNumber(row, "output_tokens"),
 	total_tokens: rowNumber(row, "total_tokens"),
 	cost_micro_usd: rowNumber(row, "cost_micro_usd"),
+	unpriced: rowNumber(row, "unpriced") === 1,
 	occurred_at_ms: rowNumber(row, "occurred_at_ms"),
 })
 
@@ -541,6 +548,7 @@ const usageLedgerPredicates = (filter: TenantUsageLedgerFilter) => {
 
 const USAGE_SOURCE_COLUMNS = "agent_id, session_id, model"
 const USAGE_SUM_COLUMNS = `COALESCE(SUM(requests), 0) AS requests,
+	COALESCE(SUM(unpriced_requests), 0) AS unpriced_requests,
 	COALESCE(SUM(input_tokens), 0) AS input_tokens,
 	COALESCE(SUM(output_tokens), 0) AS output_tokens,
 	COALESCE(SUM(total_tokens), 0) AS total_tokens,
@@ -552,7 +560,7 @@ const usageLedgerSource = (
 	bucketMs: number,
 ) => ({
 	sql: `SELECT ${bucketStartSql(bucketMs)} AS bucket_start_ms, ${USAGE_SOURCE_COLUMNS},
-		1 AS requests, input_tokens, output_tokens, total_tokens, cost_micro_usd
+		1 AS requests, unpriced AS unpriced_requests, input_tokens, output_tokens, total_tokens, cost_micro_usd
 		FROM usage_ledger WHERE ${clauses.join(" AND ")}`,
 	bindings,
 })
@@ -595,7 +603,7 @@ const usageDailySource = (filter: TenantUsageLedgerFilter, nowMs: number) => {
 		coveredBindings.push(toDayExclusive)
 	}
 	const daily = `SELECT day_start_ms AS bucket_start_ms, ${USAGE_SOURCE_COLUMNS},
-		requests, input_tokens, output_tokens, total_tokens, cost_micro_usd
+		requests, unpriced_requests, input_tokens, output_tokens, total_tokens, cost_micro_usd
 		FROM usage_day_totals WHERE ${dailyClauses.join(" AND ")}`
 	if (covered.length === 0) {
 		return { sql: daily, bindings: dailyBindings }
@@ -620,9 +628,17 @@ const USAGE_GROUP_COLUMN = {
 
 const decodeUsageTotals = (row: SqlRow | undefined): TenantUsageTotals =>
 	row === undefined
-		? { requests: 0, input_tokens: 0, output_tokens: 0, total_tokens: 0, cost_micro_usd: 0 }
+		? {
+				requests: 0,
+				unpriced_requests: 0,
+				input_tokens: 0,
+				output_tokens: 0,
+				total_tokens: 0,
+				cost_micro_usd: 0,
+			}
 		: {
 				requests: rowNumber(row, "requests"),
+				unpriced_requests: rowNumber(row, "unpriced_requests"),
 				input_tokens: rowNumber(row, "input_tokens"),
 				output_tokens: rowNumber(row, "output_tokens"),
 				total_tokens: rowNumber(row, "total_tokens"),
@@ -1111,8 +1127,8 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 				sql,
 				`INSERT INTO usage_ledger (
 					id, workspace_id, session_id, agent_id, automation_id, automation_run_id, model,
-					input_tokens, output_tokens, total_tokens, cost_micro_usd, occurred_at_ms
-				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+					input_tokens, output_tokens, total_tokens, cost_micro_usd, unpriced, occurred_at_ms
+				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 				ON CONFLICT (id) DO NOTHING
 				RETURNING 1`,
 				entry.id,
@@ -1126,6 +1142,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 				entry.output_tokens,
 				entry.total_tokens,
 				entry.cost_micro_usd,
+				entry.unpriced === true ? 1 : 0,
 				entry.occurred_at_ms,
 			)
 			if (inserted.length === 0) {
@@ -1134,11 +1151,12 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 			sql.exec(
 				`INSERT INTO usage_day_totals (
 					workspace_id, day_start_ms, agent_id, session_id, automation_id, model,
-					requests, input_tokens, output_tokens, total_tokens, cost_micro_usd
-				) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
+					requests, unpriced_requests, input_tokens, output_tokens, total_tokens, cost_micro_usd
+				) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)
 				ON CONFLICT (workspace_id, day_start_ms, agent_id, session_id, automation_id, model)
 				DO UPDATE SET
 					requests = requests + 1,
+					unpriced_requests = unpriced_requests + excluded.unpriced_requests,
 					input_tokens = input_tokens + excluded.input_tokens,
 					output_tokens = output_tokens + excluded.output_tokens,
 					total_tokens = total_tokens + excluded.total_tokens,
@@ -1149,6 +1167,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 				entry.session_id,
 				automationId,
 				entry.model,
+				entry.unpriced === true ? 1 : 0,
 				entry.input_tokens,
 				entry.output_tokens,
 				entry.total_tokens,
@@ -1240,7 +1259,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		const fetched = sqlAll(
 			sql,
 			`SELECT id, workspace_id, session_id, agent_id, automation_id, automation_run_id, model,
-				input_tokens, output_tokens, total_tokens, cost_micro_usd, occurred_at_ms
+				input_tokens, output_tokens, total_tokens, cost_micro_usd, unpriced, occurred_at_ms
 			FROM usage_ledger WHERE ${pageClauses.join(" AND ")}
 			ORDER BY occurred_at_ms DESC, id DESC LIMIT ?`,
 			...pageBindings,
@@ -1335,6 +1354,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		return {
 			totals: {
 				requests: sum((bucket) => bucket.requests),
+				unpriced_requests: sum((bucket) => bucket.unpriced_requests),
 				input_tokens: sum((bucket) => bucket.input_tokens),
 				output_tokens: sum((bucket) => bucket.output_tokens),
 				total_tokens: sum((bucket) => bucket.total_tokens),

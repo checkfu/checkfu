@@ -313,6 +313,7 @@ export const UsageLive = HttpApiBuilder.group(CheckfuApi, "usage", (handlers) =>
 							output_tokens: row.output_tokens,
 							total_tokens: row.total_tokens,
 							cost_micro_usd: row.cost_micro_usd,
+							unpriced: row.unpriced === true,
 							occurred_at: DateTime.makeUnsafe(row.occurred_at_ms),
 						}))
 						return {
@@ -361,6 +362,7 @@ export const UsageLive = HttpApiBuilder.group(CheckfuApi, "usage", (handlers) =>
 							buckets: result.buckets.map((bucket) => ({
 								bucket_start: DateTime.makeUnsafe(bucket.bucket_start_ms),
 								requests: bucket.requests,
+								unpriced_requests: bucket.unpriced_requests,
 								input_tokens: bucket.input_tokens,
 								output_tokens: bucket.output_tokens,
 								total_tokens: bucket.total_tokens,
