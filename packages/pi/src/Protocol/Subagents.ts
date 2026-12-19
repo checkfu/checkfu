@@ -4,6 +4,17 @@ import { BuiltinTools } from "./BuiltinTools.ts"
 import { AgentEffort } from "./ModelEffort.ts"
 
 export const SUBAGENT_TOOL_NAME = "subagent"
+/** The tools that run subagents as sessions of their own, beside the session that started them. */
+export const SUBAGENT_SESSION_TOOLS = [
+	"subagent_start",
+	"subagent_read",
+	"subagent_message",
+	"subagent_wait",
+	"subagent_stop",
+	"subagent_list",
+] as const
+/** The name of one of the subagent session tools. */
+export type SubagentSessionToolName = (typeof SUBAGENT_SESSION_TOOLS)[number]
 export const MAX_CONCURRENT_SUBAGENTS = 8
 export const MAX_SUBAGENT_AGENTS = 8
 const MAX_SUBAGENT_NAME_LENGTH = 64

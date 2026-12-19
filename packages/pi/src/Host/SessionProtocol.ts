@@ -42,11 +42,13 @@ export {
 	MAX_CONCURRENT_SUBAGENTS,
 	MAX_SUBAGENT_AGENTS,
 	MAX_SUBAGENT_TOOL_ROUNDS,
+	SUBAGENT_SESSION_TOOLS,
 	SUBAGENT_TOOL_NAME,
 	SubagentAgent,
 	Subagents,
 	subagentCredentialConflict,
 } from "../Protocol/Subagents.ts"
+export type { SubagentSessionToolName } from "../Protocol/Subagents.ts"
 export type { PreviewPacket, PreviewRequest } from "../Protocol/PreviewEvents.ts"
 export {
 	HISTORY_READ_CHARS,

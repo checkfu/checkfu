@@ -3,6 +3,7 @@ import { McpPreview, McpPreviewRequest } from "./Connection/McpPreview.ts"
 import { OAuthApiCalls } from "./Connection/OAuthCalls.ts"
 import { OAuthFailureReason } from "./Connection/OAuthRefreshOutcome.ts"
 import { OpenApiPreview } from "./OpenApi/Preview.ts"
+import { SessionSubagentCalls } from "./Session/SessionSubagents.ts"
 import { SessionAutomationMcpReply } from "./Workflow/SessionAutomationConnector.ts"
 import { MachineCredentialBinding } from "./Workspace/MachineCredentials.ts"
 import { SessionArtifactCalls } from "./Workspace/SessionArtifacts.ts"
@@ -67,4 +68,5 @@ export const ApiCalls = {
 	...SessionArtifactToolCalls,
 	...ChannelMessageCalls,
 	...ConnectionRequestCalls,
+	...SessionSubagentCalls,
 } as const

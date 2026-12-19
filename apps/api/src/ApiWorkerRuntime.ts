@@ -691,6 +691,13 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 			fromHarness(Effect.flatMap(saves, (service) => service.sessionFileSave(...args))),
 		sessionArtifactSave: (...args) =>
 			fromHarness(Effect.flatMap(saves, (service) => service.sessionArtifactSave(...args))),
+		sessionSubagent: (...args) =>
+			fromHarness(
+				Effect.flatMap(
+					Effect.promise(() => import("./Session/SessionSubagents.ts")),
+					({ sessionSubagent }) => sessionSubagent(...args),
+				).pipe(Effect.provide(services), Effect.provideService(RuntimeContext, runtime)),
+			),
 		sessionChannelMessage: (...args) =>
 			fromHarness(
 				sessionChannelMessage(...args).pipe(

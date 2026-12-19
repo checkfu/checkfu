@@ -99,7 +99,11 @@ import type {
 import { hasImages, imageRefusal, userInput } from "./PiImages.ts"
 import { contractOf, correctionsSent, gradeReply, outputInstruction } from "./PiOutputSchema.ts"
 import type { TurnOutput } from "../Protocol/TurnOutput.ts"
-import { SUBAGENT_TOOL_NAME, subagentCredentialConflict } from "../Protocol/Subagents.ts"
+import {
+	SUBAGENT_SESSION_TOOLS,
+	SUBAGENT_TOOL_NAME,
+	subagentCredentialConflict,
+} from "../Protocol/Subagents.ts"
 import { subagentChildren, subagentRequestId } from "./Subagent.ts"
 
 /** Host backend contract supplying locking, harness access, workspace entry, and MCP hooks for durable turns. */
@@ -1353,7 +1357,9 @@ const admitPiTurnUnderWay = (
 								tool.type === "custom" ? [tool.name] : [],
 							),
 						),
-						...(request.subagents === undefined ? [SUBAGENT_TOOL_NAME] : []),
+						...(request.subagents === undefined
+							? [SUBAGENT_TOOL_NAME, ...SUBAGENT_SESSION_TOOLS]
+							: []),
 						...(request.connectionRequests === true ? [] : [REQUEST_CONNECTION_TOOL]),
 					]),
 		model: { provider: request.provider, modelId: request.modelId },

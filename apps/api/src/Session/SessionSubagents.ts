@@ -1,0 +1,279 @@
+import { SessionId, WorkspaceId } from "@checkfu/sdk/Schemas"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+import { RepoClient } from "../Repo/RepoClient.ts"
+import { SessionClient } from "./SessionClient.ts"
+import { keyedSessionId } from "./SessionKey.ts"
+import { SessionRunner } from "./SessionRunner.ts"
+import { decodeSessionExtendedContext, decodeSessionResourcesJson } from "./SessionSnapshotCodec.ts"
+import { sameAgentAs } from "./SessionState.ts"
+import type { SessionEventRow } from "./SessionStore.ts"
+import {
+	DEFAULT_SUBAGENT_WAIT_SECONDS,
+	MAX_SUBAGENT_SESSIONS,
+	SubagentToolArguments,
+} from "../Workspace/SubagentTools.ts"
+
+const MAX_READ_EVENTS = 50
+const MAX_ANSWER_LENGTH = 16_384
+const MAX_EVENT_TEXT_LENGTH = 2000
+
+const withOp = <Op extends string, Fields extends Schema.Struct.Fields>(
+	op: Op,
+	args: Schema.Struct<Fields>,
+) => Schema.Struct({ op: Schema.Literal(op), ...args.fields })
+
+/** What one subagent tool asks of the session that called it. */
+export const SubagentRequest = Schema.Union([
+	withOp("start", SubagentToolArguments.subagent_start),
+	withOp("read", SubagentToolArguments.subagent_read),
+	withOp("message", SubagentToolArguments.subagent_message),
+	withOp("wait", SubagentToolArguments.subagent_wait),
+	withOp("stop", SubagentToolArguments.subagent_stop),
+	withOp("list", SubagentToolArguments.subagent_list),
+])
+/** Decoded request of one subagent tool. */
+export type SubagentRequest = typeof SubagentRequest.Type
+
+/** The text a subagent tool answers the model with. */
+export const SubagentReply = Schema.Struct({ text: Schema.String, is_error: Schema.Boolean })
+/** Decoded reply of one subagent tool. */
+export type SubagentReply = typeof SubagentReply.Type
+
+/** The ApiWorker call the session's workspace makes for a subagent tool. */
+export const SessionSubagentCalls = {
+	sessionSubagent: {
+		args: Schema.Tuple([
+			Schema.String,
+			Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+			Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+			Schema.String,
+		]),
+		result: SubagentReply,
+	},
+}
+
+const decodeRequest = Schema.decodeUnknownOption(Schema.fromJsonString(SubagentRequest))
+const isSessionId = Schema.is(SessionId)
+
+const TURN_ENDED = "The turn is no longer running."
+
+const failed = (text: string): SubagentReply => ({ text, is_error: true })
+const answered = (text: string): SubagentReply => ({ text, is_error: false })
+
+const unknownChild = (id: string): SubagentReply =>
+	failed(`No subagent ${id} was started by this session. subagent_list names them.`)
+
+const TextPart = Schema.Struct({ type: Schema.String, text: Schema.optionalKey(Schema.String) })
+const decodeEventText = Schema.decodeUnknownOption(
+	Schema.fromJsonString(
+		Schema.Struct({
+			content: Schema.optionalKey(Schema.Array(TextPart)),
+			name: Schema.optionalKey(Schema.String),
+			stop_reason: Schema.optionalKey(Schema.Struct({ type: Schema.String })),
+		}),
+	),
+)
+
+const clip = (text: string, length: number): string =>
+	text.length <= length ? text : `${text.slice(0, length)}…`
+
+const eventText = (event: SessionEventRow): string => {
+	const decoded = Option.getOrUndefined(decodeEventText(event.payloadJson))
+	const text = (decoded?.content ?? []).flatMap((part) =>
+		part.text === undefined ? [] : [part.text],
+	)
+	const detail =
+		text.length > 0
+			? text.join("\n")
+			: decoded?.name !== undefined
+				? decoded.name
+				: decoded?.stop_reason !== undefined
+					? decoded.stop_reason.type
+					: ""
+	return `#${event.seq} ${event.type}${detail.length === 0 ? "" : `: ${clip(detail, MAX_EVENT_TEXT_LENGTH)}`}`
+}
+
+/** Answers one subagent tool call of `sessionId`'s turn `turn`. */
+export const sessionSubagent = (sessionId: string, turn: number, taskId: number, body: string) =>
+	Effect.gen(function* () {
+		const request = Option.getOrUndefined(decodeRequest(body))
+		if (request === undefined || !isSessionId(sessionId)) {
+			return failed("The subagent tool's arguments are not valid.")
+		}
+		const sessions = yield* SessionClient
+		const runner = yield* SessionRunner
+		const parent = sessions.forSession(sessionId)
+		const parentSnapshot = yield* parent.getSnapshot()
+		if (parentSnapshot === null || parentSnapshot.details.deleted) {
+			return failed("The session has ended.")
+		}
+		if (parentSnapshot.state.status !== "running" || parentSnapshot.state.turn !== turn) {
+			return failed(TURN_ENDED)
+		}
+		const workspaceId = WorkspaceId.make(parentSnapshot.meta.tenantId)
+		const children = yield* parent.listSubagentSessions()
+		const childOf = (id: string) => children.find((child) => child.sessionId === id)
+
+		const lastAnswer = (childId: string) =>
+			Effect.map(
+				sessions
+					.forSession(childId)
+					.listEvents({ types: ["agent.message"], order: "desc", limit: 1 }),
+				(page) => {
+					const last = page.data[0]
+					return last === undefined
+						? ""
+						: clip(eventText(last).replace(/^#\d+ agent\.message: /u, ""), MAX_ANSWER_LENGTH)
+				},
+			)
+
+		const describe = (childId: string) =>
+			Effect.gen(function* () {
+				const view = yield* runner.getSession(childId, workspaceId)
+				return view === null ? `${childId}: gone` : `${childId}: ${view.status}, turn ${view.turn}`
+			})
+
+		switch (request.op) {
+			case "start": {
+				const childId = yield* keyedSessionId(
+					`subagent:${sessionId}:${turn}:${taskId}`,
+					workspaceId,
+				)
+				if (childOf(childId) === undefined && children.length >= MAX_SUBAGENT_SESSIONS) {
+					return failed(`A session starts at most ${MAX_SUBAGENT_SESSIONS} subagents.`)
+				}
+				yield* parent.recordSubagentSession(childId, turn)
+				const existing = yield* runner.getSession(childId, workspaceId)
+				if (existing === null) {
+					const { meta, details } = parentSnapshot
+					const ext = decodeSessionExtendedContext(details.system_context_json)
+					const refName = `refs/heads/subagent/${childId}`
+					const repos = Option.getOrUndefined(yield* Effect.serviceOption(RepoClient))
+					const head = parentSnapshot.state.headCommitId
+					if (repos !== undefined && head !== null) {
+						yield* repos
+							.forLineage(meta.lineageId)
+							.forkRef({ sourceCommitId: head, newRefName: refName })
+					}
+					yield* runner.openSession({
+						session_id: childId,
+						workspace_id: workspaceId,
+						...sameAgentAs(meta),
+						title: clip(request.task.split("\n")[0] ?? "", 120),
+						metadata_json: "{}",
+						overrides_json: details.overrides_json,
+						resources: decodeSessionResourcesJson(details.resources_json),
+						mcp_server_credentials: ext.mcp_server_credentials,
+						machine_credentials: ext.machine_credentials,
+						vault_ids: ext.vault_ids,
+						lineage_id: meta.lineageId,
+						ref_name: refName,
+						parent_session_id: sessionId,
+					})
+					const sent = yield* runner.sendUserMessage({
+						session_id: childId,
+						workspace_id: workspaceId,
+						text: request.task,
+						event_id: `subagent_task_${taskId}`,
+					})
+					if (sent.status !== "ok") {
+						return failed(`Subagent ${childId} was created but could not start: ${sent.status}.`)
+					}
+				}
+				return answered(
+					`Started subagent ${childId}. It works on its own copy of the workspace as saved at the last turn. Read it with subagent_read, wait for it with subagent_wait.`,
+				)
+			}
+			case "list": {
+				if (children.length === 0) {
+					return answered("This session has started no subagents.")
+				}
+				const lines = yield* Effect.forEach(children, (child) => describe(child.sessionId))
+				return answered(lines.join("\n"))
+			}
+			case "read": {
+				if (childOf(request.subagent_id) === undefined) {
+					return unknownChild(request.subagent_id)
+				}
+				const page = yield* sessions.forSession(request.subagent_id).listEvents({
+					afterSeq: request.after_seq ?? 0,
+					limit: MAX_READ_EVENTS,
+				})
+				const status = yield* describe(request.subagent_id)
+				const lines = page.data.map(eventText)
+				return answered(
+					[
+						status,
+						...lines,
+						page.hasMore
+							? `More events follow; read again with after_seq ${page.data.at(-1)?.seq ?? 0}.`
+							: "",
+					]
+						.filter((line) => line.length > 0)
+						.join("\n"),
+				)
+			}
+			case "message": {
+				if (childOf(request.subagent_id) === undefined) {
+					return unknownChild(request.subagent_id)
+				}
+				const sent = yield* runner.sendUserMessage({
+					session_id: SessionId.make(request.subagent_id),
+					workspace_id: workspaceId,
+					text: request.text,
+					event_id: `subagent_message_${turn}_${taskId}`,
+				})
+				return sent.status === "ok"
+					? answered(
+							sent.started
+								? `Sent; subagent ${request.subagent_id} started turn ${sent.turn} with it.`
+								: `Sent; subagent ${request.subagent_id} reads it after its current model call.`,
+						)
+					: failed(`The message was not delivered: ${sent.status}.`)
+			}
+			case "stop": {
+				if (childOf(request.subagent_id) === undefined) {
+					return unknownChild(request.subagent_id)
+				}
+				const stopped = yield* runner.sendUserInterrupt({
+					session_id: SessionId.make(request.subagent_id),
+					workspace_id: workspaceId,
+					event_id: `subagent_stop_${turn}_${taskId}`,
+				})
+				return stopped.status === "ok" || stopped.status === "not_running"
+					? answered(`Subagent ${request.subagent_id} is stopped.`)
+					: failed(`Subagent ${request.subagent_id} could not be stopped: ${stopped.status}.`)
+			}
+			case "wait": {
+				const missing = request.subagent_ids.filter((id) => childOf(id) === undefined)
+				if (missing.length > 0) {
+					return unknownChild(missing.join(", "))
+				}
+				const deadline = Duration.seconds(request.timeout_seconds ?? DEFAULT_SUBAGENT_WAIT_SECONDS)
+				const results = yield* Effect.forEach(
+					request.subagent_ids,
+					(id) =>
+						Effect.gen(function* () {
+							const view = yield* runner.getSession(id, workspaceId)
+							if (view === null) {
+								return `${id}: gone`
+							}
+							const settled =
+								view.status === "running"
+									? yield* runner.waitForTurnSettlement(id, view.turn, deadline)
+									: { settled: true, snapshot: view }
+							if (!settled.settled) {
+								return `${id}: still running`
+							}
+							const answer = yield* lastAnswer(id)
+							return `${id}: ${settled.snapshot?.status ?? "idle"}\n${answer}`
+						}),
+					{ concurrency: "unbounded" },
+				)
+				return answered(results.join("\n\n"))
+			}
+		}
+	})

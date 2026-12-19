@@ -29,6 +29,7 @@ import type {
 	ImportForkEventsOptions,
 	OutboxFlushResult,
 	PendingInputRow,
+	SubagentSessionRow,
 	SessionDetailsRecord,
 	SessionEventPage,
 	SessionRunPage,
@@ -234,6 +235,10 @@ export type SessionObjectShape = {
 	/** Removes a message still waiting behind the running turn; false once it joined a turn. */
 	readonly cancelPendingInput: (inputId: string) => Effect.Effect<boolean>
 	readonly countPendingInputs: () => Effect.Effect<number>
+	/** Records a session a subagent tool of this session started. */
+	readonly recordSubagentSession: (sessionId: string, turn: number) => Effect.Effect<void>
+	/** The sessions subagent tools of this session started, oldest first. */
+	readonly listSubagentSessions: () => Effect.Effect<ReadonlyArray<SubagentSessionRow>>
 	readonly drainPendingInputs: (input: {
 		readonly runId: string
 	}) => Effect.Effect<DrainPendingInputsResult>

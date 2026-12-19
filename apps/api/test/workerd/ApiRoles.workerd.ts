@@ -51,6 +51,7 @@ const expected = {
 	sessionArtifactSave: ["harness", idle],
 	sessionChannelMessage: ["harness", idle],
 	sessionConnectionRequest: ["harness", idle],
+	sessionSubagent: ["harness", { text: "The turn is no longer running.", is_error: true }],
 	sessionAutomationMcp: [
 		"harness",
 		{ status: 403, body: '{"error":"The Session turn is no longer running."}' },
