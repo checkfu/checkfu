@@ -7,6 +7,9 @@ import { refreshedRates } from "../Protocol/Pricing.ts"
 import type { RefreshedModelRates } from "../Protocol/Pricing.ts"
 import type { ProviderRuntimeConfig } from "./Types.ts"
 
+/** The pricing source of a model whose price the operator set on its custom provider. */
+export const OPERATOR_PRICE_SOURCE = "operator"
+
 export type ModelPriceEvidence =
 	| {
 			readonly type: "catalog"
@@ -31,10 +34,17 @@ export const modelPriceEvidence = (
 	if (spec === undefined) {
 		return { type: "unknown", reason: "unlisted_model" }
 	}
-	if (spec.source === "custom") {
-		return { type: "unknown", reason: "custom_provider" }
-	}
 	const plan = resolveProviderModelPlan(spec, model.id, config.minContextWindow)
+	if (spec.source === "custom") {
+		const price = plan?.kind === "synthesized" ? plan.defaults.price : undefined
+		return price === undefined
+			? { type: "unknown", reason: "custom_provider" }
+			: {
+					type: "catalog",
+					source: OPERATOR_PRICE_SOURCE,
+					explicitlyFree: zeroTokenRates(price),
+				}
+	}
 	const refreshed = refreshedRates(config.refreshedPrices, model.provider, model.id)
 	if (refreshed !== undefined) {
 		const { input, output, cache_read, cache_write } = refreshed.rates

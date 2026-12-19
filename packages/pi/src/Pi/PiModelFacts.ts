@@ -45,7 +45,7 @@ export const catalogModelFacts = (
 			display_name: null,
 			context_window: plan.contextWindow,
 			max_output_tokens: plan.defaults.maxTokens ?? null,
-			pricing: snapshotRequestPricing({ cost: ZERO_COST }, evidence),
+			pricing: snapshotRequestPricing({ cost: plan.defaults.price ?? ZERO_COST }, evidence),
 		}
 	}
 	const sized = plan.kind === "indexed" ? plan.entry : plan.model

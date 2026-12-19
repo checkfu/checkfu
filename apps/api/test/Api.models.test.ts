@@ -41,6 +41,10 @@ const declaration = {
 		[candidate]: capacity,
 		[unicode + "a"]: capacity,
 		[unicode + "b"]: capacity,
+		"house-priced": {
+			...capacity,
+			price: { input: 2, output: 8, cache_read: 0.5, cache_write: 2.5 },
+		},
 	},
 }
 
@@ -187,6 +191,16 @@ it("lists only authenticated catalog suggestions and accepts a listed or manuall
 						context_window: 128_000,
 						max_output_tokens: 4096,
 						pricing: { type: "unknown", reason: "custom_provider" },
+					})
+					const priced = yield* list(`/v1/models/${encodeURIComponent("lab/house-priced")}`)
+					expect(decodeModel(yield* Effect.promise(() => priced.json())).pricing).toEqual({
+						type: "catalog",
+						currency: "USD",
+						source: "operator",
+						per_million_tokens: { input: 2, output: 8, cache_read: 0.5, cache_write: 2.5 },
+						tiers: [],
+						image_output_per_million_tokens: null,
+						long_cache_write_input_multiplier: 2,
 					})
 					const knownModel = yield* list("/v1/models/claude-sonnet-5-5")
 					expect(knownModel.status).toBe(200)

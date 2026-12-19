@@ -52,7 +52,16 @@ export type ProviderAuthSpec =
 			readonly accountIdEnv: string
 	  }
 
+/** An operator's price for a model, in US dollars per million tokens. */
+export interface OperatorModelPrice {
+	readonly input: number
+	readonly output: number
+	readonly cacheRead: number
+	readonly cacheWrite: number
+}
+
 export interface ProviderModelDefaults {
+	readonly price?: OperatorModelPrice
 	readonly contextWindow?: number
 	readonly maxTokens?: number
 	readonly reasoning?: boolean
