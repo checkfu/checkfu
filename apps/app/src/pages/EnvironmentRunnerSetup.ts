@@ -45,7 +45,7 @@ export const EnvironmentRunnerSetup = Html.component({
 				.attrs(sx(styles.command))
 				.children(
 					h.pre.attrs(sx(styles.code)).children(h.code.children(value)),
-					CopyButton(h, { props: { value, label } }),
+					CopyButton(h, { key: label, props: { value, label } }),
 				)
 		return h.details
 			.attrs(sx(styles.setup))
