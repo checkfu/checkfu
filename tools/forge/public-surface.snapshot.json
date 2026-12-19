@@ -23545,6 +23545,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "SECONDS"
+				},
+				{
+					"name": "workspace",
+					"aliases": [],
+					"required": false,
+					"type": "boolean"
 				}
 			]
 		},
