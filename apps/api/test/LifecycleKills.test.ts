@@ -440,7 +440,10 @@ const operations: ReadonlyArray<Operation> = [
 		prepare: async (world, process, sessionId) => seedRunningSession(world, process, sessionId),
 		act: (process, sessionId) => process.runner.deleteSession(sessionId, WORKSPACE_ID),
 		assertConverged: async (world, process, sessionId, prepared, killedAt) => {
-			expect(world.tableRows(sessionId), "rows left in the SessionDO").toEqual({})
+			// A deleted session leaves only the tombstone that keeps its ID from being used again.
+			expect(world.tableRows(sessionId), "rows left in the SessionDO").toEqual({
+				session_tombstone: 1,
+			})
 			// Killed before it archived, the session never terminated, so there is nothing to announce.
 			expect(terminatedWebhooksOf(world, sessionId)).toBe(killedAt === "delete.archive" ? 0 : 1)
 			expect(await run(process.sessions.forSession(sessionId).getSnapshot())).toBeNull()

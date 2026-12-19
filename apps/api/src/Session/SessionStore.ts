@@ -729,10 +729,14 @@ export const makeSessionStore = (
 		readonly parentSessionId?: string | null
 		readonly limitMicroUsd?: number
 	}): InitSessionResult => {
-		if (sqlOne(sql, "SELECT id FROM session_deletion WHERE id = 1") !== undefined) {
+		const ended = sqlOne(
+			sql,
+			"SELECT EXISTS (SELECT 1 FROM session_deletion WHERE id = 1) AS deleting, EXISTS (SELECT 1 FROM session_tombstone WHERE id = 1) AS retired",
+		)
+		if (ended !== undefined && rowNumber(ended, "deleting") !== 0) {
 			throw new Error("SessionDO deletion is in progress")
 		}
-		if (sqlOne(sql, "SELECT id FROM session_tombstone WHERE id = 1") !== undefined) {
+		if (ended !== undefined && rowNumber(ended, "retired") !== 0) {
 			throw new Error("SessionDO held a session that was deleted; its ID is not used again")
 		}
 		const ts = now()
@@ -2216,10 +2220,18 @@ export const makeSessionStore = (
 			readonly workspaceId?: string
 			readonly unstoppedTurn?: number
 			readonly webhookPending?: boolean
+			/** A published session's ID is never used again; an undone fork's may be, by its retry. */
+			readonly retireId?: boolean
 		},
 		atMs?: number,
 	): BeginDeletionResult =>
 		sql.transaction(() => {
+			if (input?.retireId === true) {
+				sql.exec(
+					"INSERT OR IGNORE INTO session_tombstone (id, deleted_at) VALUES (1, ?)",
+					Math.floor(atMs ?? now()),
+				)
+			}
 			const existing = getDeletionMarker()
 			if (existing !== null) {
 				if (input?.workspaceId !== undefined && existing.workspace_id !== input.workspaceId) {
@@ -2295,16 +2307,9 @@ export const makeSessionStore = (
 
 	const eraseAll = (): void => {
 		sql.transaction(() => {
-			const deleted = getDeletionMarker()
 			eraseSessionDataInTx()
 			sql.exec("DELETE FROM session_deletion")
 			sql.exec("DELETE FROM alarm_jobs")
-			if (deleted !== null) {
-				sql.exec(
-					"INSERT OR IGNORE INTO session_tombstone (id, deleted_at) VALUES (1, ?)",
-					Math.floor(now()),
-				)
-			}
 		})
 	}
 

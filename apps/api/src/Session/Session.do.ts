@@ -412,13 +412,14 @@ export const makeSessionObjectController = (
 	}
 
 	const startDeletion = async (
-		input: { readonly workspaceId?: string } | undefined,
+		input: { readonly workspaceId?: string; readonly retireId?: boolean } | undefined,
 		nowMs: number,
 	): Promise<BeginDeletionResult> => {
 		const pending = pendingArchiveTeardown()
 		const result = store().beginDeletion(
 			{
 				...(input?.workspaceId === undefined ? {} : { workspaceId: input.workspaceId }),
+				...(input?.retireId === true ? { retireId: true } : {}),
 				...(pending?.interrupt === true ? { unstoppedTurn: pending.turn } : {}),
 				...(pending?.webhook_pending === true ? { webhookPending: true } : {}),
 			},
@@ -1321,7 +1322,8 @@ export const makeSessionObjectController = (
 						return
 					}
 					if (
-						(await startDeletion({ workspaceId: value.workspace_id }, nowMs)).status === "not_found"
+						(await startDeletion({ workspaceId: value.workspace_id, retireId: true }, nowMs))
+							.status === "not_found"
 					) {
 						return
 					}
@@ -1701,7 +1703,7 @@ export const makeSessionObjectController = (
 			),
 		beginDeletion: (input) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
-				Effect.promise(() => startDeletion(input, nowMs)),
+				Effect.promise(() => startDeletion({ ...input, retireId: true }, nowMs)),
 			),
 		settleArchiveWebhook: () =>
 			Effect.promise(async () => {
