@@ -343,6 +343,8 @@ export const UsageLive = HttpApiBuilder.group(CheckfuApi, "usage", (handlers) =>
 							workspace_id: workspaceId,
 							granularity,
 							totals: result.totals,
+							machine: { duration_ms: result.machine_ms },
+							agent: { duration_ms: result.agent_ms },
 							buckets: result.buckets.map((bucket) => ({
 								bucket_start: DateTime.makeUnsafe(bucket.bucket_start_ms),
 								requests: bucket.requests,
@@ -350,6 +352,8 @@ export const UsageLive = HttpApiBuilder.group(CheckfuApi, "usage", (handlers) =>
 								output_tokens: bucket.output_tokens,
 								total_tokens: bucket.total_tokens,
 								cost_micro_usd: bucket.cost_micro_usd,
+								machine: { duration_ms: bucket.machine_ms },
+								agent: { duration_ms: bucket.agent_ms },
 							})),
 						}
 					}),

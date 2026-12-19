@@ -7214,9 +7214,9 @@
 				"responses": {
 					"200": {
 						"contentTypes": ["application/json"],
-						"fields": ["buckets", "granularity", "totals", "workspace_id"],
+						"fields": ["agent", "buckets", "granularity", "machine", "totals", "workspace_id"],
 						"requiredFields": ["buckets", "granularity", "totals", "workspace_id"],
-						"schemaHash": "17157598aee9b3cd15e1374e2ab00cfa57bf6c82cc41d6de51668575a6998699"
+						"schemaHash": "4361ef52e06e1072a75130f0d9fd1f2d6278b59203fe1d8628296571fe0556a1"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
