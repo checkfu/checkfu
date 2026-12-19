@@ -28,7 +28,11 @@ export type WorkspaceStatusValue = "active" | "archived" | "erasing" | "erased"
  * How the blocking workspace budgets that apply to a session stand: none apply (`open`), at least
  * one applies and none is spent (`guarded`), or one is spent (`blocked`).
  */
-export type WorkspaceBudgetAdmission = "open" | "guarded" | "blocked"
+/**
+ * Whether blocking budgets let a model request start: none applies, some apply and have room, one
+ * is spent, or one priced in money covered a request of unknown price in its current period.
+ */
+export type WorkspaceBudgetAdmission = "open" | "guarded" | "blocked" | "unpriced"
 
 /** Persisted workspace metadata row stored in the directory `TenantDO`. */
 export type TenantWorkspaceRecord = {
@@ -154,6 +158,8 @@ export interface TenantSettleWorkspaceBudgetsInput {
 	readonly cost_micro_usd: number
 	readonly record_spend: boolean
 	readonly check_runaway: boolean
+	/** False when the request's price is unknown; left out by callers that only debit spend. */
+	readonly priced?: boolean
 	readonly max_count: number
 	readonly now_ms: number
 }
@@ -386,6 +392,9 @@ const decodeBudgetAlert = (row: SqlRow): TenantBudgetAlert => ({
 	occurred_at: rowNumber(row, "occurred_at"),
 })
 
+const decodeWindowKind = (raw: string): TenantWorkspaceBudgetWindowKind =>
+	raw === "daily" || raw === "lifetime" ? raw : "monthly"
+
 const decodeWorkspaceBudget = (row: SqlRow): TenantWorkspaceBudgetRecord => {
 	const rawScope = rowString(row, "scope_kind")
 	const rawMetric = rowString(row, "metric")
@@ -400,7 +409,7 @@ const decodeWorkspaceBudget = (row: SqlRow): TenantWorkspaceBudgetRecord => {
 		scope_kind: rawScope === "agent" || rawScope === "session" ? rawScope : "workspace",
 		scope_resource_id: rowString(row, "scope_resource_id"),
 		metric: rawMetric === "total_tokens" ? "total_tokens" : "total_spend_micro_usd",
-		window_kind: rawWindow === "daily" || rawWindow === "lifetime" ? rawWindow : "monthly",
+		window_kind: decodeWindowKind(rawWindow),
 		soft_limit: rowNumber(row, "soft_limit"),
 		hard_limit: rowNumber(row, "hard_limit"),
 		action: rawAction === "block" ? "block" : "alert",
@@ -1210,7 +1219,9 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			}
 			const ts = input.now_ms ?? now()
 			sql.exec(
-				"UPDATE workspace_budgets SET name = ?, soft_limit = ?, hard_limit = ?, action = ?, updated_at = ? WHERE id = ?",
+				`UPDATE workspace_budgets SET name = ?, soft_limit = ?, hard_limit = ?, action = ?, updated_at = ?${
+					input.hard_limit > existing.hard_limit ? ", unpriced_period_key = ''" : ""
+				} WHERE id = ?`,
 				input.name,
 				input.soft_limit,
 				input.hard_limit,
@@ -1249,7 +1260,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			}
 			const ts = nowMs ?? now()
 			sql.exec(
-				"UPDATE workspace_budgets SET status = 'paused', updated_at = ? WHERE id = ?",
+				"UPDATE workspace_budgets SET status = 'paused', updated_at = ?, unpriced_period_key = '' WHERE id = ?",
 				ts,
 				id,
 			)
@@ -1274,7 +1285,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			}
 			const ts = nowMs ?? now()
 			sql.exec(
-				"UPDATE workspace_budgets SET status = 'active', updated_at = ?, active_since = ? WHERE id = ?",
+				"UPDATE workspace_budgets SET status = 'active', updated_at = ?, active_since = ?, unpriced_period_key = '' WHERE id = ?",
 				ts,
 				ts,
 				id,
@@ -1363,7 +1374,8 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		const rows = sqlAll(
 			sql,
 			`SELECT id, workspace_id, status, name, scope_kind, scope_resource_id, metric, window_kind,
-			        soft_limit, hard_limit, action, period_key, period_order, spent_units, created_at, updated_at, archived_at
+			        soft_limit, hard_limit, action, period_key, period_order, spent_units, created_at, updated_at, archived_at,
+			        unpriced_period_key
 			 FROM workspace_budgets
 			 WHERE workspace_id = ? AND status = 'active' AND action = 'block' ${APPLIES_TO_SCOPE}
 			 ORDER BY created_at ASC, id ASC`,
@@ -1371,6 +1383,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			input.agent_id,
 			input.session_id,
 		)
+		let unpriced = false
 		for (const row of rows) {
 			const budget = decodeWorkspaceBudget(row)
 			const currentPeriod = computeBudgetPeriodKey(budget.window_kind, ts)
@@ -1385,13 +1398,44 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			if (hit) {
 				return "blocked"
 			}
+			unpriced ||= rowString(row, "unpriced_period_key") === currentPeriod
 		}
-		return rows.length > 0 ? "guarded" : "open"
+		return mode === "block" && unpriced ? "unpriced" : rows.length > 0 ? "guarded" : "open"
+	}
+
+	// Until it is raised, paused or cleared, a blocking money budget that covered a request of unknown
+	// price admits no request in the period that request settled in.
+	const markWorkspaceBudgetsUnpriced = (input: {
+		readonly workspace_id: string
+		readonly agent_id: string
+		readonly session_id: string
+		readonly now_ms: number
+	}): void => {
+		const rows = sqlAll(
+			sql,
+			`SELECT id, window_kind FROM workspace_budgets
+			 WHERE workspace_id = ? AND status = 'active' AND action = 'block'
+			   AND metric = 'total_spend_micro_usd' AND active_since <= ? ${APPLIES_TO_SCOPE}`,
+			input.workspace_id,
+			input.now_ms,
+			input.agent_id,
+			input.session_id,
+		)
+		for (const row of rows) {
+			sql.exec(
+				"UPDATE workspace_budgets SET unpriced_period_key = ? WHERE id = ?",
+				computeBudgetPeriodKey(decodeWindowKind(rowString(row, "window_kind")), input.now_ms),
+				rowString(row, "id"),
+			)
+		}
 	}
 
 	const settleWorkspaceBudgets = (
 		input: TenantSettleWorkspaceBudgetsInput,
 	): TenantSettleWorkspaceBudgetsResult => {
+		if (input.priced === false) {
+			markWorkspaceBudgetsUnpriced(input)
+		}
 		if (!input.record_spend && !input.check_runaway) {
 			return { recorded_budget_ids: [], runaway: false, alerts: [] }
 		}
@@ -2303,6 +2347,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			readonly now_ms?: number
 		}) => checkWorkspaceBudgetsThreshold(input, "runaway") === "blocked",
 		settleWorkspaceBudgets,
+		markWorkspaceBudgetsUnpriced,
 		registerWebhookDirectory,
 		lookupWebhookWorkspace,
 		getWebhookEndpoint,

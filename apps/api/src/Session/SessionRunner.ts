@@ -3274,7 +3274,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				sessionId: input.session_id,
 				nowMs,
 			})
-			if (budget === "blocked" || budget === "unavailable") {
+			if (budget === "blocked" || budget === "unavailable" || budget === "unpriced") {
 				// Refusing the call ends the turn through its failure; calls already sent finish.
 				const reason = budget === "blocked" ? "budget_reached" : "budget_unavailable"
 				yield* stub.applyAction({ type: "spend_refused", reason })
@@ -3322,7 +3322,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 			const recordSpend = input.record_workspace_budgets === true
 			const checkRunaway = isRunning && !runawaySession
 			const budgetSettlement =
-				recordSpend || checkRunaway
+				recordSpend || checkRunaway || !input.priced
 					? yield* tenants
 							.forTenant(input.workspace_id)
 							.settleWorkspaceBudgets({
@@ -3334,6 +3334,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 								cost_micro_usd: input.cost_micro_usd,
 								record_spend: recordSpend,
 								check_runaway: checkRunaway,
+								priced: input.priced,
 								max_count: MAX_SETTLEMENT_BUDGETS,
 								now_ms: nowMs,
 							})

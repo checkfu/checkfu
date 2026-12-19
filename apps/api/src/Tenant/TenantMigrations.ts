@@ -306,4 +306,11 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"ALTER TABLE agent_versions_v2 ADD COLUMN requires_action_timeout_seconds INTEGER NOT NULL DEFAULT 0",
 		],
 	},
+	{
+		version: 25,
+		name: "workspace_budget_unpriced",
+		statements: [
+			"ALTER TABLE workspace_budgets ADD COLUMN unpriced_period_key TEXT NOT NULL DEFAULT ''",
+		],
+	},
 ]

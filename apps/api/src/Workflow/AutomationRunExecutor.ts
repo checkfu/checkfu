@@ -2053,7 +2053,10 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				if (admission === "unavailable") {
 					return yield* Effect.fail(MODEL_BUDGETS_UNREADABLE)
 				}
-				if (admission === "guarded" && (yield* rootStub.getModelSpend()).unpriced_requests > 0) {
+				if (
+					admission === "unpriced" ||
+					(admission === "guarded" && (yield* rootStub.getModelSpend()).unpriced_requests > 0)
+				) {
 					return yield* Effect.fail(MODEL_PRICE_UNKNOWN)
 				}
 				return admission
@@ -2089,6 +2092,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					)
 					if (admission === "open") {
 						return
+					}
+					if (!priced) {
+						yield* tenants
+							.forTenant(params.workspaceId)
+							.markWorkspaceBudgetsUnpriced(workspaceBudgets)
+							.pipe(Effect.catchDefect(() => Effect.void))
 					}
 					const runaway = yield* tenants
 						.forTenant(params.workspaceId)

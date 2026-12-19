@@ -132,6 +132,8 @@ export const TenantSettleWorkspaceBudgetsInputSchema = Schema.Struct({
 	cost_micro_usd: Schema.Finite,
 	record_spend: Schema.Boolean,
 	check_runaway: Schema.Boolean,
+	/** False when the request's price is unknown; left out by callers that only debit spend. */
+	priced: Schema.optionalKey(Schema.Boolean),
 	max_count: Schema.Finite,
 	now_ms: Schema.Finite,
 })
@@ -328,6 +330,12 @@ export type TenantObjectShape = {
 	readonly settleWorkspaceBudgets: (
 		input: TenantSettleWorkspaceBudgetsInput,
 	) => Effect.Effect<TenantSettleWorkspaceBudgetsResult>
+	/** Records that a request of unknown price was made under the blocking budgets that cover it. */
+	readonly markWorkspaceBudgetsUnpriced: (input: {
+		readonly workspace_id: string
+		readonly agent_id: string
+		readonly session_id: string
+	}) => Effect.Effect<void>
 	readonly readTurnContext: (
 		input: TenantTurnContextInput,
 	) => Effect.Effect<TenantTurnContextResult>
@@ -1124,6 +1132,10 @@ export const TenantDOLive = TenantDO.make(
 						}
 						return result
 					}),
+				markWorkspaceBudgetsUnpriced: (input) =>
+					Effect.map(Clock.currentTimeMillis, (nowMs) =>
+						store().markWorkspaceBudgetsUnpriced({ ...input, now_ms: nowMs }),
+					),
 				readTurnContext: (input) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) =>
 						store().readTurnContext({
