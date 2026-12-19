@@ -40,6 +40,7 @@ export const keyedSessionId = (
 /** The most generations one key walks; past it a key has been archived or deleted too often. */
 export const MAX_KEY_GENERATIONS = 1000
 
+/** A key whose sessions were archived or deleted more than `MAX_KEY_GENERATIONS` times. */
 export class KeyGenerationsExhausted extends Data.TaggedError("KeyGenerationsExhausted")<{
 	readonly key: string
 }> {}
