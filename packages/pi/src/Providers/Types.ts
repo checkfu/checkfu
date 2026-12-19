@@ -1,3 +1,4 @@
+import type { RefreshedPriceTable } from "../Protocol/Pricing.ts"
 import type {
 	AnthropicMessagesCompat,
 	OpenAICompletionsCompat,
@@ -98,6 +99,8 @@ export interface ProviderRuntimeConfig {
 	readonly baseUrlOverrides?: Readonly<Record<string, string | null | undefined>>
 	readonly customProviders?: ReadonlyArray<ProviderSpec>
 	readonly minContextWindow?: number
+	/** Prices refreshed after the release; the catalog prices any model the table does not hold. */
+	readonly refreshedPrices?: RefreshedPriceTable | null
 }
 
 export type ProviderCredentialCheck =

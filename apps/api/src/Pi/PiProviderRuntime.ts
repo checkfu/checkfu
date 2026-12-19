@@ -6,6 +6,7 @@ import * as Option from "effect/Option"
 import { configuredCustomProviders } from "./PiCatalog.ts"
 import { staticPiProviderRuntime } from "@checkfu/pi/provider-runtime"
 import type { PiProviderRuntimeService } from "@checkfu/pi/provider-runtime"
+import type { RefreshedPriceTable } from "@checkfu/pi/usage"
 import {
 	extractAiBinding,
 	loadProviderApiKeys,
@@ -35,7 +36,9 @@ export const loadEnvProviderConfig = Effect.gen(function* () {
 })
 
 /** Loads a static `PiProviderRuntimeService` from Worker environment configuration. */
-export const loadEnvPiProviderRuntime = Effect.map(loadEnvProviderConfig, staticPiProviderRuntime)
+export const loadEnvPiProviderRuntime = (
+	refreshedPrices?: Effect.Effect<RefreshedPriceTable | null>,
+) => Effect.map(loadEnvProviderConfig, (config) => staticPiProviderRuntime(config, refreshedPrices))
 
 /** Live layer providing `PiProviderRuntime` from Worker environment configuration. */
-export const EnvPiProviderRuntimeLive = Layer.effect(PiProviderRuntime, loadEnvPiProviderRuntime)
+export const EnvPiProviderRuntimeLive = Layer.effect(PiProviderRuntime, loadEnvPiProviderRuntime())

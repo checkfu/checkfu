@@ -161,7 +161,7 @@ describe("PiProviderRuntime", () => {
 
 	it.effect("loadEnvPiProviderRuntime stays empty when no provider secrets are configured", () =>
 		Effect.gen(function* () {
-			const runtime = yield* loadEnvPiProviderRuntime
+			const runtime = yield* loadEnvPiProviderRuntime()
 			const providers = yield* runtime.forSession({ sessionId: "sess_empty" })
 			expect(providers.checkCredentials("openai")).toMatchObject({ ok: false })
 			expect(providers.checkCredentials("anthropic")).toMatchObject({ ok: false })

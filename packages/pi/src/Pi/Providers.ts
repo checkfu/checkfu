@@ -10,6 +10,7 @@ import { loadModelTables } from "../Providers/ModelTables.ts"
 import { allProviders } from "../Providers/Providers.ts"
 import { createProviderModels, modelPriceEvidence } from "../Providers/Runtime.ts"
 import type { ModelPriceEvidence } from "../Providers/Runtime.ts"
+import type { RefreshedPriceTable } from "../Protocol/Pricing.ts"
 import { checkCatalogProviderCredentials } from "./PiCatalog.ts"
 
 interface PiProviderSessionContext {
@@ -57,21 +58,31 @@ const operationConfig = (config: ProviderRuntimeConfig, operation?: PiProviderOp
 	}
 }
 
-/** Builds a `PiProviderRuntimeService` backed by a fixed `ProviderRuntimeConfig`. */
+/**
+ * Builds a `PiProviderRuntimeService` backed by a fixed `ProviderRuntimeConfig`. `refreshedPrices`
+ * is read each time a session opens its providers.
+ */
 export const staticPiProviderRuntime = (
-	config: ProviderRuntimeConfig,
+	baseConfig: ProviderRuntimeConfig,
+	refreshedPrices: Effect.Effect<RefreshedPriceTable | null> = Effect.succeed(null),
 ): PiProviderRuntimeService => ({
 	forSession: () =>
-		Effect.as(
-			Effect.promise(() =>
-				loadModelTables(allProviders(config.customProviders).map(({ id }) => id)),
+		Effect.map(
+			Effect.zip(
+				refreshedPrices,
+				Effect.promise(() =>
+					loadModelTables(allProviders(baseConfig.customProviders).map(({ id }) => id)),
+				),
 			),
-			{
-				createModels: (operation) => createProviderModels(operationConfig(config, operation)),
-				pricingFor: (model, operation) =>
-					modelPriceEvidence(operationConfig(config, operation), model),
-				checkCredentials: (provider) =>
-					checkCatalogProviderCredentials(provider, config, config.customProviders),
+			([prices]): PiSessionProviders => {
+				const config = { ...baseConfig, refreshedPrices: prices }
+				return {
+					createModels: (operation) => createProviderModels(operationConfig(config, operation)),
+					pricingFor: (model, operation) =>
+						modelPriceEvidence(operationConfig(config, operation), model),
+					checkCredentials: (provider) =>
+						checkCatalogProviderCredentials(provider, config, config.customProviders),
+				}
 			},
 		),
 })
