@@ -588,7 +588,9 @@ describe("starting a session", () => {
 				within(agentPicker).getByRole("option", { name: `${agentLabel} · agent_first_sameend` }),
 			).toBeTruthy()
 			expect(
-				within(agentPicker).getByRole("option", { name: "Triage v7 (different-model)" }),
+				within(agentPicker).getByRole("option", {
+					name: "Triage v7 (different-model) · agent_unique",
+				}),
 			).toBeTruthy()
 			expect(
 				within(envPicker).getByRole("option", {

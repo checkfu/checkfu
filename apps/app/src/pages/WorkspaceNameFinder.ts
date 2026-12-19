@@ -88,7 +88,11 @@ const fields: Record<
 }
 const Target = { kind: WorkspaceFinderKind, readArchivedMemory: Schema.optionalKey(Schema.Boolean) }
 const Criteria = Schema.Struct({ ...Target, name: Schema.String })
-const Match = Schema.Struct({ id: Schema.String, label: Schema.String })
+const Match = Schema.Struct({
+	id: Schema.String,
+	label: Schema.String,
+	name: Schema.optionalKey(Schema.String),
+})
 
 class SearchWorkspace extends Query.InfiniteService<SearchWorkspace>()(
 	"dashboard/SearchWorkspace",
@@ -134,12 +138,12 @@ class SearchWorkspace extends Query.InfiniteService<SearchWorkspace>()(
 					case "agent":
 						return from(
 							await checkfu.agents.list(cursor, signal, false, term),
-							({ id, name, version }) => ({ id, label: `${name} v${version}` }),
+							({ id, name, version }) => ({ id, label: `${name} v${version}`, name }),
 						)
 					case "artifact":
 						return from(
 							await checkfu.artifacts.list(cursor, signal, term),
-							({ id, name, version }) => ({ id, label: `${name} v${version}` }),
+							({ id, name, version }) => ({ id, label: `${name} v${version}`, name }),
 						)
 					case "automation":
 						return from(
