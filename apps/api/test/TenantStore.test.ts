@@ -577,6 +577,70 @@ describe("TenantDO SQLite store", () => {
 		}
 	})
 
+	it("debits a machine-time budget once per tool call and blocks the agent's next request when it is reached", () => {
+		const { sql, close } = makeTestDoSql()
+		const at = Date.UTC(2026, 11, 11, 12, 0, 0)
+		const scope = { workspace_id: "ws_machine", agent_id: "agnt_1", session_id: "sess_1" }
+		const call = (id: string, duration_ms: number) => ({
+			id,
+			...scope,
+			duration_ms,
+			occurred_at_ms: at,
+		})
+		try {
+			const store = makeTenantStore(sql, () => at)
+			const machine = {
+				workspace_id: scope.workspace_id,
+				scope_kind: "agent" as const,
+				scope_resource_id: scope.agent_id,
+				metric: "machine_ms" as const,
+				window_kind: "daily" as const,
+				soft_limit: 500,
+				hard_limit: 1000,
+				action: "block" as const,
+				period_key: "2026-12-11",
+				now_ms: at,
+			}
+			expect(
+				store.createWorkspaceBudget({ ...machine, id: "bdg_machine", name: "Machine" }).ok,
+			).toBe(true)
+			expect(
+				store.createWorkspaceBudget({
+					...machine,
+					id: "bdg_tokens",
+					name: "Tokens",
+					metric: "total_tokens",
+				}).ok,
+			).toBe(true)
+			expect(store.recordMachineUsage(call("evt_1", 600)).alerts).toEqual([
+				{
+					budget_id: "bdg_machine",
+					event_type: "budget.threshold_reached",
+					period_key: "2026-12-11",
+					limit_units: 500,
+					occurred_at: at,
+				},
+			])
+			expect(store.workspaceBudgetAdmission(scope)).toBe("open")
+			const spent = (id: string) => store.getWorkspaceBudget(id)?.spent_units
+			store.recordMachineUsage(call("evt_1", 600))
+			expect(spent("bdg_machine")).toBe(600)
+			expect(store.recordMachineUsage(call("evt_2", 400)).alerts).toEqual([
+				{
+					budget_id: "bdg_machine",
+					event_type: "budget.exceeded",
+					period_key: "2026-12-11",
+					limit_units: 1000,
+					occurred_at: at,
+				},
+			])
+			expect([spent("bdg_machine"), spent("bdg_tokens")]).toEqual([1000, 0])
+			expect(store.workspaceBudgetAdmission(scope)).toBe("blocked")
+		} finally {
+			close()
+		}
+	})
+
 	it("debits, blocks and aborts on a workspace budget created after 120 other sessions' budgets", () => {
 		const { sql, close } = makeTestDoSql()
 		const at = Date.UTC(2026, 11, 11, 12, 0, 0)

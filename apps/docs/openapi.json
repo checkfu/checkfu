@@ -8670,7 +8670,7 @@
 										},
 										"metric": {
 											"type": "string",
-											"enum": ["total_spend_micro_usd", "total_tokens"]
+											"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms"]
 										},
 										"window_kind": {
 											"type": "string",
@@ -9274,8 +9274,8 @@
 									},
 									"metric": {
 										"type": "string",
-										"enum": ["total_spend_micro_usd", "total_tokens"],
-										"description": "Tracked unit: \"total_spend_micro_usd\" (default) or \"total_tokens\"."
+										"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms"],
+										"description": "Tracked unit: \"total_spend_micro_usd\" (default), \"total_tokens\", or \"machine_ms\", the milliseconds sessions' machines spent running tool calls."
 									},
 									"window_kind": {
 										"type": "string",
@@ -9419,7 +9419,7 @@
 													},
 													"metric": {
 														"type": "string",
-														"enum": ["total_spend_micro_usd", "total_tokens"]
+														"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms"]
 													},
 													"window_kind": {
 														"type": "string",
@@ -9998,7 +9998,7 @@
 										},
 										"metric": {
 											"type": "string",
-											"enum": ["total_spend_micro_usd", "total_tokens"]
+											"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms"]
 										},
 										"window_kind": {
 											"type": "string",
@@ -10551,7 +10551,7 @@
 										},
 										"metric": {
 											"type": "string",
-											"enum": ["total_spend_micro_usd", "total_tokens"]
+											"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms"]
 										},
 										"window_kind": {
 											"type": "string",
@@ -11236,7 +11236,7 @@
 										},
 										"metric": {
 											"type": "string",
-											"enum": ["total_spend_micro_usd", "total_tokens"]
+											"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms"]
 										},
 										"window_kind": {
 											"type": "string",
@@ -11790,7 +11790,7 @@
 										},
 										"metric": {
 											"type": "string",
-											"enum": ["total_spend_micro_usd", "total_tokens"]
+											"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms"]
 										},
 										"window_kind": {
 											"type": "string",
@@ -12344,7 +12344,7 @@
 										},
 										"metric": {
 											"type": "string",
-											"enum": ["total_spend_micro_usd", "total_tokens"]
+											"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms"]
 										},
 										"window_kind": {
 											"type": "string",

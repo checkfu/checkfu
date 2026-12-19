@@ -3854,7 +3854,7 @@ export const BudgetName = Schema.String.check(
 export const BudgetScopeKind = Schema.Literals(["workspace", "agent", "session"])
 export type BudgetScopeKind = typeof BudgetScopeKind.Type
 
-export const BudgetMetric = Schema.Literals(["total_spend_micro_usd", "total_tokens"])
+export const BudgetMetric = Schema.Literals(["total_spend_micro_usd", "total_tokens", "machine_ms"])
 export type BudgetMetric = typeof BudgetMetric.Type
 
 export const BudgetWindowKind = Schema.Literals(["daily", "monthly", "lifetime"])
