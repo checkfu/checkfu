@@ -1114,11 +1114,7 @@
 									}
 								},
 								"additionalProperties": false,
-<<<<<<< HEAD
-								"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract and web_search, which this default never turns on."
-=======
-								"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_search and ask_user, which this default never turns on."
->>>>>>> 8b2b79c7c (ask_user: an agent asks a person a question with options, multi-select or text, and a user.answer event answers it (KIR-892))
+								"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_search and ask_user, which this default never turns on."
 							},
 							"configs": {
 								"type": "array",
@@ -1176,12 +1172,8 @@
 									"required": ["name"],
 									"additionalProperties": false
 								},
-								"maxItems": 26,
-<<<<<<< HEAD
+								"maxItems": 27,
 								"description": "Per-tool overrides. web_fetch, web_extract and web_search are off unless a config names them with enabled: true. web_fetch and web_extract reach only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
-=======
-								"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
->>>>>>> 8b2b79c7c (ask_user: an agent asks a person a question with options, multi-select or text, and a user.answer event answers it (KIR-892))
 							}
 						},
 						"required": ["type"],
