@@ -224,7 +224,8 @@ it(
 			expect(await (await post(asking, binding.path, "Report this")).json()).toEqual({
 				status: "accepted",
 			})
-			const notice = "I need approval to use send_channel_message before I can continue."
+			const notice =
+				"I need approval to use send_channel_message before I can continue.\nSend to this conversation: Approved report"
 			await expect.poll(() => sentTo(asking), { timeout: 45_000 }).toEqual([notice])
 			const [approve] = buttons.find(({ chat_id }) => chat_id === String(asking))?.ids ?? []
 			// https://core.telegram.org/bots/api#callbackquery

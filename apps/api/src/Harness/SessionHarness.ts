@@ -147,6 +147,7 @@ const parseCustomToolResultJson = (raw: string): ParsedCustomToolResultJson =>
 import { subagentAgentOf } from "./Subagents.ts"
 import { imageInputBytes, tooLargeMessage, turnText } from "../Http/MessageImages.ts"
 import { WORKSPACE_PROMPT } from "../Workspace/WorkspacePolicy.ts"
+import { approvalSummary } from "../Session/ApprovalSummary.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
 import type { RepositoryMount, WorkspacePreparation } from "../Workspace/WorkspaceShapes.ts"
 
@@ -794,6 +795,14 @@ export const SessionHarnessLive = boundedHarness(
 						)
 						const eventType =
 							kind === "custom_tool" ? "agent.custom_tool_use" : "agent.mcp_tool_use"
+						const summary =
+							kind === "confirmation"
+								? approvalSummary({
+										name: call.name,
+										server: call.mcp_server_name,
+										input: call.input,
+									})
+								: null
 						const row = yield* retryRecording(
 							stub.appendEvent({
 								eventId: submittedSessionEventId(
@@ -808,6 +817,7 @@ export const SessionHarnessLive = boundedHarness(
 									name: call.name,
 									input: call.input,
 									...(kind === "confirmation" ? { evaluated_permission: "ask" as const } : {}),
+									...(summary === null ? {} : { approval_summary: summary }),
 									...(call.mcp_server_name === undefined
 										? {}
 										: { mcp_server_name: call.mcp_server_name }),

@@ -7322,6 +7322,7 @@ export type JsonAgentMcpToolUseSessionEvent = {
 	readonly name: string
 	readonly input: { readonly [key: string]: JsonValue }
 	readonly evaluated_permission?: "allow" | "ask"
+	readonly approval_summary?: string
 	readonly tool_title?: string
 	readonly tool_annotations?: {
 		readonly read_only?: boolean
@@ -11714,6 +11715,7 @@ export interface PromiseOperationTypes {
 						readonly name: string
 						readonly input: { readonly [key: string]: JsonValue }
 						readonly evaluated_permission?: "allow" | "ask"
+						readonly approval_summary?: string
 						readonly tool_title?: string
 						readonly tool_annotations?: {
 							readonly read_only?: boolean

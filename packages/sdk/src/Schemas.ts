@@ -1340,6 +1340,12 @@ export const SessionEventFields = {
 				description: "allow: the call ran without asking. ask: it waited for a confirmation.",
 			}),
 		),
+		approval_summary: Schema.optionalKey(
+			Schema.String.annotate({
+				description:
+					"With evaluated_permission ask: one line a person reads before approving, such as the command bash will run or the file write will change, at most 200 characters. A tool without a summary of its own shows its input. Absent when there is no input to show.",
+			}),
+		),
 		...ToolDisplay.fields,
 		truncated: Schema.optionalKey(Schema.Literal(true)),
 		subagent_id: SubagentId,
