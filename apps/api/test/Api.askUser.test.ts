@@ -124,6 +124,19 @@ describe("ask_user", () => {
 					expect((yield* send(answer(["eu"], "and fast"))).status).toBe(400)
 					expect((yield* send(answer([]))).status).toBe(400)
 					expect((yield* send({ ...answer(["eu"]), question_id: "nope" })).status).toBe(409)
+					const unchecked = yield* send({
+						type: "user.custom_tool_result",
+						custom_tool_use_id: asked?.id,
+						content: [{ type: "text", text: "mars" }],
+					})
+					expect(unchecked).toMatchObject({
+						status: 400,
+						body: {
+							error: {
+								message: `${asked?.id} is a question: answer it with user.answer and the picked values, so the answer is checked against the question.`,
+							},
+						},
+					})
 					expect((yield* send(answer(["eu", "asia"]))).status).toBe(200)
 					expect((yield* send(answer(["us"]))).status).toBe(409)
 

@@ -34,7 +34,12 @@ import type {
 import { MAX_SETTLEMENT_BUDGETS } from "@checkfu/domain/Usage"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
-import { conversationName, turnOperationId, unpublishedTurns } from "@checkfu/pi/session-protocol"
+import {
+	ASK_USER_TOOL,
+	conversationName,
+	turnOperationId,
+	unpublishedTurns,
+} from "@checkfu/pi/session-protocol"
 import type {
 	ContextChange,
 	RunVerification,
@@ -44,6 +49,7 @@ import type {
 	Unattended,
 } from "@checkfu/pi/session-protocol"
 import { TurnExecutor } from "../Harness/TurnExecutor.ts"
+import type { CustomToolResultSource, RunnerReturnCustomToolResultResult } from "./SessionDoDef.ts"
 import type { TurnExecutorService } from "../Harness/TurnExecutor.ts"
 import { DEFAULT_WORKSPACE_ID, MAX_AGENT_SYSTEM_LENGTH, WorkspaceId } from "@checkfu/sdk/Schemas"
 import type { ModelUsage, StopReason } from "@checkfu/sdk/Schemas"
@@ -325,12 +331,8 @@ export interface SessionRunnerService {
 		readonly images?: ReadonlyArray<MessageImage>
 		readonly is_error?: boolean
 		readonly event_id?: string
-	}) => Effect.Effect<
-		| { readonly status: "ok"; readonly event: SessionEventRow; readonly resumed: boolean }
-		| { readonly status: "not_found" }
-		| { readonly status: "not_pending" }
-		| { readonly status: "terminated" }
-	>
+		readonly source?: CustomToolResultSource
+	}) => Effect.Effect<RunnerReturnCustomToolResultResult>
 	readonly archiveSession: (
 		sessionId: SessionId,
 		workspaceId: WorkspaceId,
@@ -3177,6 +3179,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 						existing.turn !== state.turn
 					) {
 						return { result: { status: "not_pending" as const }, fork: null }
+					}
+					if (existing.tool_name === ASK_USER_TOOL && input.source !== "user.answer") {
+						return { result: { status: "question" as const }, fork: null }
 					}
 					yield* stub.resolveToolConfirmation({
 						id: confirmationId,

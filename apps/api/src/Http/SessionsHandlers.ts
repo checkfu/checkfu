@@ -83,6 +83,7 @@ import type { AgentVersionSnapshot } from "@checkfu/domain/Agent"
 import { EnvironmentId } from "@checkfu/domain/Environment"
 import { environmentMetadata, materializeEnvironmentConfig } from "@checkfu/sdk/EnvironmentDefaults"
 import { mintSessionToken } from "../Session/SessionToken.ts"
+import type { CustomToolResultSource } from "../Session/SessionDoDef.ts"
 import type { SessionTokenScope } from "../Session/SessionToken.ts"
 import {
 	MAX_OUTPUT_HISTORY_PAGE_SIZE,
@@ -295,6 +296,7 @@ type PreparedEvent =
 			readonly custom_tool_use_id: string
 			readonly content: ToolResultContent
 			readonly is_error: boolean
+			readonly source: CustomToolResultSource
 	  }
 
 const decodeAskUserInput = Schema.decodeUnknownOption(Schema.fromJsonString(AskUserInput))
@@ -2957,6 +2959,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								custom_tool_use_id: toolUseId,
 								content: [{ type: "text", text: JSON.stringify(answer) }],
 								is_error: false,
+								source: "user.answer",
 							})
 							continue
 						}
@@ -2992,6 +2995,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								custom_tool_use_id: yield* readToolUseId(id, event.custom_tool_use_id),
 								content,
 								is_error: event.is_error === true,
+								source: "user.custom_tool_result",
 							})
 							continue
 						}
@@ -3168,6 +3172,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									...(imgBlocks.length > 0 ? { images: imgBlocks } : {}),
 									is_error: item.is_error,
 									event_id: eventId,
+									source: item.source,
 								})
 								if (res.status === "not_found") {
 									return yield* reject(404, `Session ${id} not found.`, { resource_id: id })
@@ -3179,6 +3184,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									return yield* reject(
 										409,
 										`Custom tool call ${item.custom_tool_use_id} is not pending.`,
+									)
+								}
+								if (res.status === "question") {
+									return yield* reject(
+										400,
+										`${toolUseEventId(id, item.custom_tool_use_id)} is a question: answer it with user.answer and the picked values, so the answer is checked against the question.`,
 									)
 								}
 								return yield* persistReceipt({
