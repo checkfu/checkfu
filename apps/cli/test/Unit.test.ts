@@ -24,7 +24,7 @@ import {
 	hasUnsafeTerminalCodePoint,
 	stringifyTerminalSafeJson,
 } from "../src/TerminalOutput.ts"
-import { evaluateTransform, formatOutput } from "../src/Transform.ts"
+import { evaluateTransform, formatOutput, parseTransform } from "../src/Transform.ts"
 import { configurationChanges, desiredBody } from "../src/Project/Resources.ts"
 import type { Agent, Environment } from "@checkfu/sdk/Api"
 
@@ -1079,6 +1079,22 @@ describe("Transform and formatOutput", () => {
 			"id}",
 		]) {
 			expect(evaluateTransform(sample, unsupported)).toBeUndefined()
+		}
+		expect(evaluateTransform(sample, "data.#.{type,first:content.0.text}")).toEqual([
+			{ type: "user.message", first: "hi" },
+			{ type: "agent.message", first: "hello" },
+		])
+		expect(evaluateTransform(sample, "data.1.{type}")).toEqual({ type: "agent.message" })
+		expect(evaluateTransform(sample, "data.9.{type}")).toBeUndefined()
+		expect(parseTransform("data.#.{id,name}")._tag).toBe("Supported")
+		for (const [expression, part] of [
+			["data.#(type==x)", "#(type==x)"],
+			["@this", "@this"],
+			["data|0", "data|0"],
+			["data.*", "*"],
+			["{id}.{id}", "id}"],
+		] as const) {
+			expect(parseTransform(expression)).toEqual({ _tag: "Unsupported", part })
 		}
 		expect(evaluateTransform({ "#": 7 }, "#")).toBeUndefined()
 		expect(evaluateTransform({ a: { "#": 3 } }, "a.#")).toBeUndefined()

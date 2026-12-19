@@ -392,6 +392,22 @@ describe("CLI help, errors, and resource commands", () => {
 						name: "Alpha v2",
 						version: 2,
 					})
+					const nested = yield* cli.run(["agents", "list", "--transform", "data.#.{id,name}"])
+					expect(nested.exitCode).toBe(0)
+					expect(JSON.parse(nested.stdout)).toContainEqual({ id: agentId, name: "Alpha v2" })
+					const missing = yield* cli.run(["agents", "list", "--transform", "data.0.missing"])
+					expect(missing.exitCode).toBe(0)
+					expect(missing.stdout.trim()).toBe("null")
+					for (const [expression, part] of [
+						["data.#(name==x).id", "#(name==x)"],
+						["data.@reverse", "@reverse"],
+						["{a:{id}}", "{id}"],
+					] as const) {
+						const refused = yield* cli.run(["agents", "list", "--transform", expression])
+						expect(refused.exitCode, expression).toBe(2)
+						expect(refused.stdout).toBe("")
+						expect(refused.stderr).toContain(`--transform does not support '${part}'`)
+					}
 					expect(
 						yield* untilListed(cli.run(["agents", "list", "--name", "alpha V2"]), agentId),
 					).toEqual([agentId])
