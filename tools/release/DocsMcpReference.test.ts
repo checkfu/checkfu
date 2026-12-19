@@ -3,10 +3,11 @@ import { readFileSync } from "node:fs"
 import { CreateAgentBody } from "@checkfu/sdk/Api"
 import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
-import { findMatchingOperation, makeCodeModeMcp } from "../../apps/mcp/src/CodeMode.ts"
+import { findMatchingOperation } from "../../apps/mcp/src/CodeMode.ts"
 import { GENERATED_TOOLS } from "../../apps/mcp/src/generated/Tools.ts"
+import { callServedTool } from "../../apps/mcp/test/helpers/ServedTools.ts"
 
-it("accepts the documented Agent create arguments through the Code Mode MCP surface", async () => {
+it("accepts the documented Agent create arguments through the MCP tools the worker serves", async () => {
 	const guide = readFileSync(new URL("../../apps/docs/reference/mcp.mdx", import.meta.url), "utf8")
 	const sample = guide.split("```json create-agent.json\n")[1]?.split("\n```")[0]
 	assert.ok(sample, "reference/mcp.mdx must include the create-agent.json execute_write example.")
@@ -25,13 +26,11 @@ it("accepts the documented Agent create arguments through the Code Mode MCP surf
 			}),
 		),
 	)(sample)
-	const executed: Array<{ method: string; path: string; body: unknown }> = []
-	const mcp = makeCodeModeMcp(GENERATED_TOOLS, async (call) => {
-		executed.push({ method: call.method, path: call.path, body: call.body })
-		return { status: 201, body: { id: "agent_fixture" } }
-	})
-	const results = await mcp.executeWrite(args)
-	expect(results).toHaveLength(1)
+	const { result, calls: executed } = await callServedTool("execute_write", args, () => ({
+		status: 201,
+		body: { id: "agent_fixture" },
+	}))
+	expect(result.isError).not.toBe(true)
 	expect(executed).toHaveLength(1)
 	const [call] = executed
 	assert.ok(call)
