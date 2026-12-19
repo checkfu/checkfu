@@ -104,7 +104,7 @@ Two binding options let users connect their own accounts straight from chat with
 ## Update, test, and inspect events
 
 - **Update** (`POST /v1/inbound_channels/{id}` / `checkfu inbound-channels update`): Changes `agent_id`, `environment_id`, or `senders`, or finishes a pending Slack channel. Changing the Agent or Environment starts a fresh Session on each conversation's next message while preserving conversations and identities.
-- **Dry-run test** (`POST /v1/inbound_channels/{id}/test` / `checkfu inbound-channels test`): Runs `{ "text": "..." }` through a fresh Session configured like the channel without posting to the chat platform, waiting up to `timeout_ms` (default 30s, max 120s).
+- **Dry-run test** (`POST /v1/inbound_channels/{id}/test` / `checkfu inbound-channels test`): Runs `{ "text": "..." }` through a fresh Session configured like the channel without posting to the chat platform, waiting up to `timeout_ms` (default 30s, max 120s). The Session is titled `Test of channel <id>` and carries the metadata `inbound_channel_id` and `channel_test: "true"`, so test Sessions can be told apart from conversations.
 - **Event log** (`GET /v1/inbound_channels/{id}/events` / `checkfu inbound-channels list-events`): Records delivery outcomes (`received`, `deduplicated`, `ignored`, `replied`, `failed`) and reasons without storing message text. Retained 14 days (latest 1,000 events per channel). Failed deliveries also emit the `inbound_channel.delivery_failed` [webhook](/concepts/webhooks#events).
 
 ## Custom channels and signed bridges

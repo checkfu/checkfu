@@ -354,6 +354,11 @@ it(
 					expect(conversations.data.map(({ session_id }) => session_id)).not.toContain(
 						run.session_id,
 					)
+					const trialSession = yield* api("GET", `/v1/sessions/${run.session_id}`)
+					expect(yield* Effect.promise(() => trialSession.json())).toMatchObject({
+						title: `Test of channel ${binding.id}`,
+						metadata: { inbound_channel_id: binding.id, channel_test: "true" },
+					})
 					const trial = yield* api("GET", `/v1/sessions/${run.session_id}/resources`)
 					expect(yield* Effect.promise(() => trial.json())).toMatchObject({
 						data: [{ type: "memory_store", memory_store_id: memory.id }],
