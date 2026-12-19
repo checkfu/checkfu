@@ -12,13 +12,16 @@ import {
 	providerRequiredConfigEnvs,
 	providerRequiredSecretEnvs,
 	shouldBindCloudflareAiGateway,
+	MODEL_RETIREMENTS,
+	retiredModelReplacement,
 } from "@checkfu/pi/providers"
-import type { ProviderSpec } from "@checkfu/pi/providers"
+import type { ModelRetirement, ProviderSpec } from "@checkfu/pi/providers"
 import { AlchemyContext } from "alchemy/AlchemyContext"
 import * as Output from "alchemy/Output"
 import { CurrentRuntimeContext, packEnvValue } from "alchemy/RuntimeContext"
 import { Stage } from "alchemy/Stage"
 import * as Config from "effect/Config"
+import * as Context from "effect/Context"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -267,3 +270,15 @@ export const configuredProviderIds = Effect.gen(function* () {
 	}
 	return yield* providersWithCredentials(yield* configuredApiCustomProviders, false)
 }).pipe(Effect.orDie)
+
+/** The models their providers have retired, each with the model to move to. */
+export const ModelRetirements = Context.Reference<ReadonlyArray<ModelRetirement>>(
+	"@checkfu/api/ModelRetirements",
+	{ defaultValue: () => MODEL_RETIREMENTS },
+)
+
+/** The model to use instead of a retired one, or undefined when the model is not retired. */
+export const replacementForRetired = (modelId: string) =>
+	Effect.gen(function* () {
+		return retiredModelReplacement(modelId, yield* ModelRetirements)
+	})

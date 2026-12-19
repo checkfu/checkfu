@@ -37,9 +37,13 @@ import type {
 import { encodeResourceMetadata, resourceMetadataFields } from "@checkfu/domain/ResourceMetadata"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { isAgentHarness, normalizeAgentModel } from "@checkfu/sdk/AgentInput"
-import { MAX_MODEL_ID_LENGTH, resolveModelSpecifier } from "@checkfu/pi/providers"
+import {
+	MAX_MODEL_ID_LENGTH,
+	resolveModelSpecifier,
+	retiredModelMessage,
+} from "@checkfu/pi/providers"
 import { providersForModel } from "../Connection/WorkspaceProviders.ts"
-import { configuredApiCustomProviders } from "../Pi/PiCatalog.ts"
+import { configuredApiCustomProviders, replacementForRetired } from "../Pi/PiCatalog.ts"
 import {
 	MachineTime,
 	conversationName,
@@ -1545,6 +1549,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					modelId.length > MAX_MODEL_ID_LENGTH
 						? customProviders
 						: yield* providersForModel(modelId, customProviders, workspaceId)
+				const replacement = yield* replacementForRetired(modelId)
+				if (replacement !== undefined) {
+					return yield* reject(400, retiredModelMessage(modelId, replacement), {
+						code: ERROR_CODES.modelRetired,
+					})
+				}
 				const resolved = resolveModelSpecifier(modelId, { customProviders: providers })
 				if (modelId.length > MAX_MODEL_ID_LENGTH || resolved === null) {
 					return yield* reject(

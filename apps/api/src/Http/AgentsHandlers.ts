@@ -27,7 +27,11 @@ import {
 } from "@checkfu/domain/ResourceMetadata"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
-import { MAX_MODEL_ID_LENGTH, resolveModelSpecifier } from "@checkfu/pi/providers"
+import {
+	MAX_MODEL_ID_LENGTH,
+	resolveModelSpecifier,
+	retiredModelMessage,
+} from "@checkfu/pi/providers"
 import { subagentCredentialConflict } from "@checkfu/pi/session-protocol"
 import type { SubagentAgent } from "@checkfu/pi/session-protocol"
 import {
@@ -56,6 +60,7 @@ import { MAX_SUBAGENT_NAME_LENGTH, subagentAgentOf } from "../Harness/Subagents.
 import {
 	configuredApiCustomProviders,
 	configuredProviderIds,
+	replacementForRetired,
 	resolveCatalogModel,
 } from "../Pi/PiCatalog.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
@@ -105,6 +110,16 @@ export const IsSupportedAgentModel = Context.Reference<(modelId: string) => bool
 )
 
 const unsupportedModel = (model: AgentModelWithCredential, emptyCreate = false) =>
+	Effect.gen(function* () {
+		const replacement = yield* replacementForRetired(model.id)
+		return replacement === undefined
+			? yield* unavailableModel(model, emptyCreate)
+			: yield* reject(400, retiredModelMessage(model.id, replacement), {
+					code: ERROR_CODES.modelRetired,
+				})
+	})
+
+const unavailableModel = (model: AgentModelWithCredential, emptyCreate: boolean) =>
 	reject(
 		400,
 		model.id.length > MAX_MODEL_ID_LENGTH
@@ -490,7 +505,11 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					providedIsSupportedModel === defaultIsSupportedModel
 						? resolveCatalogModel(model.id, providers) !== null
 						: providedIsSupportedModel(model.id)
-				if (model.id.length > MAX_MODEL_ID_LENGTH || !supportsModel) {
+				if (
+					model.id.length > MAX_MODEL_ID_LENGTH ||
+					!supportsModel ||
+					(yield* replacementForRetired(model.id)) !== undefined
+				) {
 					return yield* unsupportedModel(model, options?.emptyCreate === true)
 				}
 				const provider = target?.provider
