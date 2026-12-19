@@ -928,7 +928,6 @@ const entriesOf = (messages: ReadonlyArray<Message>): ReadonlyArray<ReadonlyArra
 	return entries
 }
 
-/** Starts the conversation from `messages`, the context another one had through `turn`. Does nothing once done. */
 /**
  * Summarizes the older part of the root conversation's context, or starts it over from `summary`. Called between turns:
  * a compaction is waited for until its summary is placed, outside the lock, so the conversation stays readable.
@@ -975,6 +974,7 @@ export const changePiContext = (
 		})
 	})
 
+/** Starts the conversation from `messages`, the context another one had through `turn`. Does nothing once done. */
 export const importPiContext = (
 	backend: PiDurableBackend,
 	turn: number,
