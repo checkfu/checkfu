@@ -175,6 +175,11 @@ it(
 			expect(page.container.textContent).toContain(
 				"1 pending; 1 unpriced; 1 without reported token usage",
 			)
+			const since = page.container.querySelector(`time[datetime="${at}"]`)
+			expect(since?.textContent).toBe(new Date(at).toLocaleString())
+			expect(page.container.textContent).toContain(
+				`Recording since ${new Date(at).toLocaleString()}.`,
+			)
 			expect(requests).toHaveLength(1)
 			button(page.container, "Show requests").click()
 			await waitFor(() => expect(page.container.querySelectorAll("details")).toHaveLength(2))
