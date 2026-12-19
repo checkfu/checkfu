@@ -17,7 +17,23 @@ const imageNames = new Map([
 ])
 const maxImages = 16
 const inlineJsonChars = 4096
+/** Lines of a saved JSON file shown beside its path. */
+const previewLines = 20
+/** Bytes of a saved JSON file shown beside its path. */
+const previewBytes = 2048
 const encoder = new TextEncoder()
+
+// The first lines of a saved file, cut to `previewBytes`. Plain text needs none: the model sees its
+// head already; JSON over the limit is left out of the result whole, so this is all it shows.
+const previewOf = (content: string): string => {
+	const head = content.split("\n").slice(0, previewLines).join("\n")
+	const bytes = encoder.encode(head)
+	return bytes.byteLength <= previewBytes
+		? head
+		: new TextDecoder().decode(bytes.subarray(0, previewBytes)).replace(/\uFFFD$/u, "")
+}
+
+const withPreview = (line: string, content: string) => `${line}\n${previewOf(content)}`
 
 type McpResult = Extract<McpCallOutcome, { readonly ok: true }>
 
@@ -102,9 +118,14 @@ export const prepareMcpToolResult = async (
 	const references = saved
 		? files.map(({ name }) =>
 				name === whole?.name
-					? `Full tool result (${encoder.encode(joined).byteLength} bytes): ${pathOf(name)}`
-					: name === "structured.json"
-						? `Structured tool result: ${pathOf(name)}`
+					? whole.name === "content.json"
+						? withPreview(
+								`Full tool result (${encoder.encode(joined).byteLength} bytes): ${pathOf(name)}`,
+								joined,
+							)
+						: `Full tool result (${encoder.encode(joined).byteLength} bytes): ${pathOf(name)}`
+					: name === "structured.json" && json !== undefined
+						? withPreview(`Structured tool result: ${pathOf(name)}`, json)
 						: `Tool result image: ${pathOf(name)}`,
 			)
 		: ["The tool result files could not be saved in the workspace."]

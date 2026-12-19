@@ -248,4 +248,52 @@ describe("ToolEventBounds and McpToolResult bounds", () => {
 		expect(failedSave.truncated).toBe(true)
 		expect(failedSave.full).toBeUndefined()
 	})
+
+	it("shows the first lines of a spilled JSON result and of large structured content beside their paths", async () => {
+		const rows = Array.from({ length: 3000 }, (_, i) => ({ id: i, name: `row ${i}` }))
+		const pretty = JSON.stringify({ rows }, null, 2)
+		const prepared = await prepareMcpToolResult(
+			{
+				ok: true,
+				isError: false,
+				content: [{ type: "text", text: pretty }],
+				structuredContent: { rows },
+			},
+			{ turn: 2, taskId: 5 },
+			() => Promise.resolve(true),
+			false,
+			() => false,
+		)
+		const preface = prepared.preface.map(({ text }) => text)
+		const whole = preface.find((text) => text.startsWith("Full tool result"))
+		expect(whole).toContain("/workspace/.checkfu/tool-results/2/5/content.json")
+		expect(whole?.split("\n").slice(1)).toEqual(pretty.split("\n").slice(0, 20))
+		const structured = preface.find((text) => text.startsWith("Structured tool result"))
+		expect(structured).toContain("/workspace/.checkfu/tool-results/2/5/structured.json")
+		expect(structured?.split("\n")[1]).toBe(JSON.stringify({ rows }).slice(0, 2048))
+		for (const text of preface) {
+			expect(new TextEncoder().encode(text).byteLength).toBeLessThan(2400)
+		}
+
+		const plain = await prepareMcpToolResult(
+			{ ok: true, isError: false, content: [{ type: "text", text: "line\n".repeat(5000) }] },
+			{ turn: 2, taskId: 6 },
+			() => Promise.resolve(true),
+			false,
+			() => false,
+		)
+		expect(plain.preface.map(({ text }) => text)).toEqual([
+			`Full tool result (25000 bytes): /workspace/.checkfu/tool-results/2/6/content.txt`,
+		])
+
+		const fits = await prepareMcpToolResult(
+			{ ok: true, isError: false, content: [{ type: "text", text: "small" }] },
+			{ turn: 2, taskId: 7 },
+			() => Promise.resolve(true),
+			false,
+			() => true,
+		)
+		expect(fits.preface).toEqual([])
+		expect(fits.content).toEqual([{ type: "text", text: "small" }])
+	})
 })
