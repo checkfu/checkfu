@@ -20,6 +20,11 @@ export const WorkspaceRunHistorySearch = Schema.Struct({
 	status: Schema.optionalKey(Schema.Literals(["failed", "waiting", "succeeded"])),
 	automation_id: optionalTextKey,
 })
+export const RunIndexSearch = Schema.Struct({
+	status: Schema.optionalKey(Schema.Literals(["completed", "failed", "stopped"])),
+	agent_id: optionalTextKey,
+	error_type: optionalTextKey,
+})
 const runHistorySearch = { runs: optionalTextKey, page: optionalTextKey, from: optionalTextKey }
 export const SessionHistorySearch = Schema.Struct({
 	page,
@@ -89,6 +94,7 @@ export const DashboardRoute = Route.union({
 	Environments: Route.make("/environments", { search: catalogSearch }),
 	Automations: Route.make("/automations", { search: catalogSearch }),
 	WorkflowApprovals: Route.make("/automations/approvals"),
+	Runs: Route.make("/runs", { search: RunIndexSearch.fields }),
 	WorkspaceWorkflowRuns: Route.make("/automations/runs", {
 		search: WorkspaceRunHistorySearch.fields,
 	}),

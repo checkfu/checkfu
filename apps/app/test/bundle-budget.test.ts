@@ -25,6 +25,7 @@ const NATIVE_PAGES = new Map<string, string>([
 	["Automation", "src/pages/Automation.ts"],
 	["WorkflowApprovals", "src/pages/WorkflowApprovals.ts"],
 	["WorkspaceWorkflowRuns", "src/pages/WorkspaceWorkflowRuns.ts"],
+	["Runs", "src/pages/Runs.ts"],
 	["AutomationRun", "src/pages/AutomationRun.ts"],
 	["NewAgent", "src/pages/NewAgent.ts"],
 	["AgentDetail", "src/pages/Agent.ts"],

@@ -2,6 +2,7 @@ import { coreSectionFor, screenModules } from "./CoreDashboard.ts"
 
 const sectionScreens = {
 	"/sessions": ["sessions"],
+	"/runs": ["runs"],
 	"/agents": ["catalog"],
 	"/environments": ["catalog"],
 	"/automations": ["catalog"],

@@ -17,6 +17,7 @@ const WorkspaceTransition = Component.lazy("WorkspaceTransition", () =>
 // so they are asked for before the visit: when the shell has drawn, and when a link is about to be used.
 export const screenModules = {
 	sessions: () => import("../pages/Sessions.ts"),
+	runs: () => import("../pages/Runs.ts"),
 	catalog: () => import("./NativeCatalog.ts"),
 	files: () => import("../pages/FileLibrary.ts"),
 	vaults: () => import("../pages/VaultsIndex.ts"),
@@ -44,6 +45,7 @@ const MountAutomationDraft = Component.lazy("MountAutomationDraft", () =>
 const Automation = Component.lazy("AutomationPage", () =>
 	import("../pages/AutomationPage.ts").then(({ AutomationPage }) => AutomationPage),
 )
+const Runs = Component.lazy("Runs", () => screenModules.runs().then(({ Runs }) => Runs))
 const WorkspaceWorkflowRuns = Component.lazy("WorkspaceWorkflowRuns", () =>
 	import("../pages/WorkspaceWorkflowRuns.ts").then(
 		({ WorkspaceWorkflowRuns }) => WorkspaceWorkflowRuns,
@@ -124,6 +126,7 @@ const sidebar: ReadonlyArray<SidebarEntry> = [
 	{ href: "/agents", title: "Agents" },
 	{ href: "/environments", title: "Environments" },
 	{ href: "/automations", title: "Automations" },
+	{ href: "/runs", title: "Runs" },
 	{ href: "/files", title: "Files" },
 	{ href: "/artifacts", title: "Artifacts" },
 	{ href: "/memory-stores", title: "Memory" },
@@ -138,9 +141,9 @@ const sidebar: ReadonlyArray<SidebarEntry> = [
 ]
 
 export const coreSidebarGroups: ReadonlyArray<SidebarGroup> = [
-	{ label: "Work", entries: sidebar.slice(0, 4) },
-	{ label: "Resources", entries: sidebar.slice(4, 8) },
-	{ label: "Connections", entries: sidebar.slice(8) },
+	{ label: "Work", entries: sidebar.slice(0, 5) },
+	{ label: "Resources", entries: sidebar.slice(5, 9) },
+	{ label: "Connections", entries: sidebar.slice(9) },
 ]
 
 export const coreSectionFor = (path: string): SidebarEntry | undefined =>
@@ -331,6 +334,8 @@ export const renderCoreRoute = <M>(
 		}
 		case "Automation":
 			return Automation(h, { key: route.params.id, props: route, fallback })
+		case "Runs":
+			return Runs(h, { props: route.search, fallback })
 		case "WorkspaceWorkflowRuns":
 			return WorkspaceWorkflowRuns(h, { props: route.search, fallback })
 		case "WorkflowApprovals":
