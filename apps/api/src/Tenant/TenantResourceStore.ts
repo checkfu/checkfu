@@ -160,6 +160,7 @@ export interface TenantAgentRecord {
 	readonly subagents: string
 	readonly requires_action_timeout_seconds: number
 	readonly git_identity: string
+	readonly default_model_spend_limit_micro_usd: number | null
 	readonly metadata_json: string
 	readonly created_at: number
 	readonly updated_at: number
@@ -188,6 +189,7 @@ export interface TenantAgentVersionRecord {
 	readonly subagents: string
 	readonly requires_action_timeout_seconds: number
 	readonly git_identity: string
+	readonly default_model_spend_limit_micro_usd: number | null
 	readonly metadata_json: string
 	readonly created_at: number
 }
@@ -455,6 +457,10 @@ const decodeAgentRow = (row: SqlRow): TenantAgentRecord => ({
 	subagents: rowString(row, "subagents"),
 	requires_action_timeout_seconds: rowNumber(row, "requires_action_timeout_seconds"),
 	git_identity: rowString(row, "git_identity"),
+	default_model_spend_limit_micro_usd: rowNullableNumber(
+		row,
+		"default_model_spend_limit_micro_usd",
+	),
 	metadata_json: rowString(row, "metadata_json"),
 	created_at: rowNumber(row, "created_at"),
 	updated_at: rowNumber(row, "updated_at"),
@@ -482,6 +488,10 @@ const decodeAgentVersionRow = (row: SqlRow): TenantAgentVersionRecord => ({
 	subagents: rowString(row, "subagents"),
 	requires_action_timeout_seconds: rowNumber(row, "requires_action_timeout_seconds"),
 	git_identity: rowString(row, "git_identity"),
+	default_model_spend_limit_micro_usd: rowNullableNumber(
+		row,
+		"default_model_spend_limit_micro_usd",
+	),
 	metadata_json: rowString(row, "metadata_json"),
 	created_at: rowNumber(row, "created_at"),
 })
@@ -1197,6 +1207,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		readonly subagents: string
 		readonly requires_action_timeout_seconds?: number
 		readonly git_identity?: string
+		readonly default_model_spend_limit_micro_usd?: number | null
 		readonly metadata_json: string
 		readonly idempotency_key_hash?: string
 		readonly idempotency_fingerprint?: string
@@ -1224,7 +1235,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				return { status: "already_exists" as const }
 			}
 			sql.exec(
-				"INSERT INTO agents_v2 (id, workspace_id, status, version, current_version_id, name, name_search, harness, replies_only, model_id, provider_credential_id, model_effort, has_system, system, has_description, description, mcp_servers, tools, skills, skill_history, subagents, requires_action_timeout_seconds, git_identity, metadata_json, created_at, updated_at, archived_at) VALUES (?, ?, 'active', 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+				"INSERT INTO agents_v2 (id, workspace_id, status, version, current_version_id, name, name_search, harness, replies_only, model_id, provider_credential_id, model_effort, has_system, system, has_description, description, mcp_servers, tools, skills, skill_history, subagents, requires_action_timeout_seconds, git_identity, default_model_spend_limit_micro_usd, metadata_json, created_at, updated_at, archived_at) VALUES (?, ?, 'active', 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
 				input.id,
 				input.workspace_id,
 				input.version_id,
@@ -1246,12 +1257,13 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				input.subagents,
 				input.requires_action_timeout_seconds ?? 0,
 				input.git_identity ?? "",
+				input.default_model_spend_limit_micro_usd ?? null,
 				input.metadata_json,
 				ts,
 				ts,
 			)
 			sql.exec(
-				"INSERT INTO agent_versions_v2 (agent_id, version, version_id, workspace_id, name, harness, replies_only, model_id, provider_credential_id, model_effort, has_system, system, has_description, description, mcp_servers, tools, skills, subagents, requires_action_timeout_seconds, git_identity, metadata_json, created_at) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+				"INSERT INTO agent_versions_v2 (agent_id, version, version_id, workspace_id, name, harness, replies_only, model_id, provider_credential_id, model_effort, has_system, system, has_description, description, mcp_servers, tools, skills, subagents, requires_action_timeout_seconds, git_identity, default_model_spend_limit_micro_usd, metadata_json, created_at) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 				input.id,
 				input.version_id,
 				input.workspace_id,
@@ -1271,6 +1283,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				input.subagents,
 				input.requires_action_timeout_seconds ?? 0,
 				input.git_identity ?? "",
+				input.default_model_spend_limit_micro_usd ?? null,
 				input.metadata_json,
 				ts,
 			)
@@ -1309,6 +1322,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		readonly subagents: string
 		readonly requires_action_timeout_seconds?: number
 		readonly git_identity?: string
+		readonly default_model_spend_limit_micro_usd?: number | null
 		readonly metadata_json: string
 		readonly now_ms?: number
 	}): TenantAgentMutationResult =>
@@ -1326,7 +1340,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			const ts = input.now_ms ?? now()
 			const nextVersion = existing.version + 1
 			sql.exec(
-				"UPDATE agents_v2 SET version = ?, current_version_id = ?, name = ?, name_search = ?, harness = ?, replies_only = ?, model_id = ?, provider_credential_id = ?, model_effort = ?, has_system = ?, system = ?, has_description = ?, description = ?, mcp_servers = ?, tools = ?, skills = ?, skill_history = ?, subagents = ?, requires_action_timeout_seconds = ?, git_identity = ?, metadata_json = ?, updated_at = ? WHERE id = ?",
+				"UPDATE agents_v2 SET version = ?, current_version_id = ?, name = ?, name_search = ?, harness = ?, replies_only = ?, model_id = ?, provider_credential_id = ?, model_effort = ?, has_system = ?, system = ?, has_description = ?, description = ?, mcp_servers = ?, tools = ?, skills = ?, skill_history = ?, subagents = ?, requires_action_timeout_seconds = ?, git_identity = ?, default_model_spend_limit_micro_usd = ?, metadata_json = ?, updated_at = ? WHERE id = ?",
 				nextVersion,
 				input.version_id,
 				input.name,
@@ -1347,12 +1361,13 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				input.subagents,
 				input.requires_action_timeout_seconds ?? 0,
 				input.git_identity ?? "",
+				input.default_model_spend_limit_micro_usd ?? null,
 				input.metadata_json,
 				ts,
 				input.id,
 			)
 			sql.exec(
-				"INSERT INTO agent_versions_v2 (agent_id, version, version_id, workspace_id, name, harness, replies_only, model_id, provider_credential_id, model_effort, has_system, system, has_description, description, mcp_servers, tools, skills, subagents, requires_action_timeout_seconds, git_identity, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+				"INSERT INTO agent_versions_v2 (agent_id, version, version_id, workspace_id, name, harness, replies_only, model_id, provider_credential_id, model_effort, has_system, system, has_description, description, mcp_servers, tools, skills, subagents, requires_action_timeout_seconds, git_identity, default_model_spend_limit_micro_usd, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 				input.id,
 				nextVersion,
 				input.version_id,
@@ -1373,6 +1388,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				input.subagents,
 				input.requires_action_timeout_seconds ?? 0,
 				input.git_identity ?? "",
+				input.default_model_spend_limit_micro_usd ?? null,
 				input.metadata_json,
 				ts,
 			)

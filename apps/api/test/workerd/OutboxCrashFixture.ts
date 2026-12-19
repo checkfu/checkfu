@@ -177,6 +177,7 @@ export default OutboxCrashWorker.make(
 						agent_version: 1,
 						environment_id: "env_fork_1",
 						harness: "pi",
+						agent_default_model_spend_limit_micro_usd: null,
 						model: "openai/gpt-5.4-mini",
 						title: "Workerd Fork Source",
 						metadata_json: "{}",

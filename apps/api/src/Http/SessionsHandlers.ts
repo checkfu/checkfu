@@ -2220,6 +2220,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					environment_id: environmentId,
 					harness: pinnedReady.harness,
 					model: overrideModel?.id ?? pinnedReady.model.id,
+					agent_default_model_spend_limit_micro_usd:
+						pinnedReady.default_model_spend_limit_micro_usd ?? null,
 					title,
 					metadata_json:
 						payload.metadata === undefined ? "{}" : encodeResourceMetadata(payload.metadata),

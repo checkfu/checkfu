@@ -29,6 +29,7 @@ export const normalizeAgentCreateBody = ({
 	subagents,
 	requires_action_timeout_seconds,
 	git_identity,
+	default_model_spend_limit_micro_usd,
 }: CreateAgentBody) => ({
 	name,
 	harness: harness ?? DEFAULT_AGENT_HARNESS,
@@ -43,4 +44,7 @@ export const normalizeAgentCreateBody = ({
 	...(subagents ? { subagents } : {}),
 	...(requires_action_timeout_seconds === undefined ? {} : { requires_action_timeout_seconds }),
 	...(git_identity === undefined ? {} : { git_identity }),
+	...(default_model_spend_limit_micro_usd === undefined
+		? {}
+		: { default_model_spend_limit_micro_usd }),
 })

@@ -334,4 +334,12 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"ALTER TABLE agent_versions_v2 ADD COLUMN git_identity TEXT NOT NULL DEFAULT ''",
 		],
 	},
+	{
+		version: 29,
+		name: "agent_default_spend_limit",
+		statements: [
+			"ALTER TABLE agents_v2 ADD COLUMN default_model_spend_limit_micro_usd INTEGER",
+			"ALTER TABLE agent_versions_v2 ADD COLUMN default_model_spend_limit_micro_usd INTEGER",
+		],
+	},
 ]

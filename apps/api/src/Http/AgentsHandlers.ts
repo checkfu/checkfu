@@ -240,6 +240,9 @@ const agentResource = (record: TenantAgentRecord) => ({
 		? {}
 		: { requires_action_timeout_seconds: record.requires_action_timeout_seconds }),
 	...gitIdentityField(record.git_identity),
+	...(record.default_model_spend_limit_micro_usd === null
+		? {}
+		: { default_model_spend_limit_micro_usd: record.default_model_spend_limit_micro_usd }),
 	...resourceMetadataFields(StoredResourceMetadata.make(record.metadata_json)),
 	created_at: recordedAt(record.created_at),
 	updated_at: recordedAt(record.updated_at),
@@ -268,6 +271,9 @@ const agentVersionResource = (head: TenantAgentRecord, snapshot: TenantAgentVers
 		? {}
 		: { requires_action_timeout_seconds: snapshot.requires_action_timeout_seconds }),
 	...gitIdentityField(snapshot.git_identity),
+	...(snapshot.default_model_spend_limit_micro_usd === null
+		? {}
+		: { default_model_spend_limit_micro_usd: snapshot.default_model_spend_limit_micro_usd }),
 	...resourceMetadataFields(StoredResourceMetadata.make(snapshot.metadata_json)),
 	created_at: recordedAt(head.created_at),
 	updated_at: recordedAt(snapshot.created_at),
@@ -583,6 +589,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						subagents,
 						requires_action_timeout_seconds: actionTimeout,
 						git_identity: gitIdentity,
+						default_model_spend_limit_micro_usd: defaultSpendLimit,
 					} = normalizeAgentCreateBody(payload)
 					const mcpServers = yield* declaredMcpServers(mcp_servers ?? [])
 					const serverNames = mcpServers.servers.map((server) => server.name)
@@ -606,6 +613,9 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 								? {}
 								: { requires_action_timeout_seconds: actionTimeout }),
 							...(gitIdentity === undefined ? {} : { git_identity: gitIdentity }),
+							...(defaultSpendLimit === undefined
+								? {}
+								: { default_model_spend_limit_micro_usd: defaultSpendLimit }),
 							...(metadata === undefined ? {} : { metadata }),
 						},
 					})
@@ -676,6 +686,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						subagents: subagentsText,
 						requires_action_timeout_seconds: actionTimeout ?? 0,
 						git_identity: encodeAgentGitIdentity(gitIdentity),
+						default_model_spend_limit_micro_usd: defaultSpendLimit ?? null,
 						metadata_json: metadataJson,
 						...(identity.options === undefined
 							? {}
@@ -921,6 +932,10 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						named.git_identity === undefined
 							? head.git_identity
 							: encodeAgentGitIdentity(named.git_identity)
+					const nextDefaultSpendLimit =
+						named.default_model_spend_limit_micro_usd === undefined
+							? head.default_model_spend_limit_micro_usd
+							: named.default_model_spend_limit_micro_usd
 					const nextMetadataJson =
 						metadataPatch === undefined
 							? head.metadata_json
@@ -943,6 +958,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						nextSubagents === head.subagents &&
 						nextActionTimeout === head.requires_action_timeout_seconds &&
 						nextGitIdentity === head.git_identity &&
+						nextDefaultSpendLimit === head.default_model_spend_limit_micro_usd &&
 						nextMetadataJson === head.metadata_json
 					if (unchanged) {
 						return agentResource(head)
@@ -974,6 +990,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						subagents: nextSubagents,
 						requires_action_timeout_seconds: nextActionTimeout,
 						git_identity: nextGitIdentity,
+						default_model_spend_limit_micro_usd: nextDefaultSpendLimit,
 						metadata_json: nextMetadataJson,
 					})
 					if (updated.status === "not_found") {
