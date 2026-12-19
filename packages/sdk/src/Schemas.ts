@@ -1181,6 +1181,10 @@ export const SessionErrorBody = Schema.Struct({
 		description:
 			"The MCP server a turn could not use. The turn continues without that server's tools.",
 	}),
+	resource_id: Schema.optionalKey(Schema.String).annotate({
+		description:
+			"The repository resource a turn could not clone. The turn continues without that mount, and the next turn tries the clone again.",
+	}),
 })
 export type SessionErrorBody = typeof SessionErrorBody.Type
 

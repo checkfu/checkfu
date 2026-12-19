@@ -1014,6 +1014,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						)
 					})
 					storage.kv.put(REPOSITORIES, repositories)
+					const unavailable: Array<{ readonly resource_id: string; readonly message: string }> = []
 					for (const repository of repositories) {
 						if (signal.aborted) {
 							return INTERRUPTED
@@ -1028,13 +1029,14 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								throw error
 							})
 							if (!ready) {
-								return signal.aborted
-									? INTERRUPTED
-									: {
-											ok: false,
-											resource_id: repository.id,
-											message: "Repository token was not stored.",
-										}
+								if (signal.aborted) {
+									return INTERRUPTED
+								}
+								unavailable.push({
+									resource_id: repository.id,
+									message: "Repository token was not stored.",
+								})
+								continue
 							}
 						}
 						await initializeWorkspace((await workspace()).fs)
@@ -1051,21 +1053,21 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							return INTERRUPTED
 						}
 						if (cloned.isError) {
-							return {
-								ok: false,
+							unavailable.push({
 								resource_id: repository.id,
 								message: isAllowedHost(allowedHosts(), GITHUB_HOST)
 									? cloned.content.map((part) => (part.type === "text" ? part.text : "")).join("")
 									: notAllowed(GITHUB_HOST),
-							}
+							})
 						}
 					}
-					if (repositories.length > 0) {
+					const clonedCount = repositories.length - unavailable.length
+					if (clonedCount > 0) {
 						await machine.setUp(signal)
 						// A save that fails leaves the clone in run 1's diff, which is a lesser fault than a failed turn.
 						await saveCloneBaseline({
 							turn,
-							repositories: repositories.length,
+							repositories: clonedCount,
 							recorded: storage.kv.get<string>(RECORDED_COMMIT) !== undefined,
 							checkpoint: () => machine.checkpoint(signal),
 							record: (before) => recordCommit(before, signal),
@@ -1085,6 +1087,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								ok: true,
 								machine_credentials: binding,
 								environment_config: config,
+								...(unavailable.length === 0 ? {} : { unavailable_repositories: unavailable }),
 							}
 				}
 				let preparing: Promise<unknown> = Promise.resolve()

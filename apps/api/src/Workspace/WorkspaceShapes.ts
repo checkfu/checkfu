@@ -37,6 +37,10 @@ export const WorkspacePreparation = Schema.Union([
 		ok: Schema.Literal(true),
 		environment_config: Schema.NullOr(EnvironmentConfig),
 		machine_credentials: Schema.Array(MachineCredentialBinding),
+		/** Repositories that could not be cloned; the turn runs without their mounts. */
+		unavailable_repositories: Schema.optionalKey(
+			Schema.Array(Schema.Struct({ resource_id: Schema.String, message: Schema.String })),
+		),
 	}),
 	Schema.Struct({ ok: Schema.Literal(false), resource_id: Schema.String, message: Schema.String }),
 	Schema.Struct({ ok: Schema.Literal(false), interrupted: Schema.Literal(true) }),

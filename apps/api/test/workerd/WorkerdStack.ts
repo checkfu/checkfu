@@ -52,6 +52,12 @@ export interface SessionEventItem {
 	readonly model_usage?: { readonly input_tokens: number; readonly output_tokens: number }
 	readonly start_event_id?: string
 	readonly stop_reason?: { readonly type: string; readonly event_ids?: ReadonlyArray<string> }
+	readonly error?: {
+		readonly type: string
+		readonly message?: string
+		readonly resource_id?: string
+		readonly retry_status?: { readonly type: string }
+	}
 }
 
 interface ApiRequestOptions {

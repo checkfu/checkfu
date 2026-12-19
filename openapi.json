@@ -167722,6 +167722,10 @@
 										"maxLength": 32,
 										"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$",
 										"description": "The MCP server a turn could not use. The turn continues without that server's tools."
+									},
+									"resource_id": {
+										"type": "string",
+										"description": "The repository resource a turn could not clone. The turn continues without that mount, and the next turn tries the clone again."
 									}
 								},
 								"required": ["type", "message", "retry_status"],

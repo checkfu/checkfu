@@ -6967,6 +6967,7 @@ export type JsonSessionErrorBody = {
 	readonly message: string
 	readonly retry_status: JsonRetryStatus
 	readonly mcp_server_name?: string
+	readonly resource_id?: string
 }
 export type JsonToolConfirmationResultInput = "allow" | "deny"
 export type JsonSendSessionEventsBodyInput = {

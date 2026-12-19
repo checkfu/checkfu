@@ -1046,6 +1046,13 @@ const serializeStoredEventRow = (
 				typeof errVal.mcp_server_name === "string"
 					? errVal.mcp_server_name
 					: undefined
+			const resourceId =
+				typeof errVal === "object" &&
+				errVal !== null &&
+				"resource_id" in errVal &&
+				typeof errVal.resource_id === "string"
+					? errVal.resource_id
+					: undefined
 			return {
 				...base,
 				type,
@@ -1054,6 +1061,7 @@ const serializeStoredEventRow = (
 					message: errorMessage,
 					retry_status: retryStatus,
 					...(mcpServerName === undefined ? {} : { mcp_server_name: mcpServerName }),
+					...(resourceId === undefined ? {} : { resource_id: resourceId }),
 				},
 			}
 		}
