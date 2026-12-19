@@ -188,6 +188,7 @@ export const makeSessionClientFromStores = (
 			applyAction: (action) => Effect.sync(() => s().applyAction(action)),
 			submitUserInput: (input) => Effect.promise(() => s().submitUserInput(input)),
 			listPendingInputs: () => Effect.sync(() => s().listPendingInputs()),
+			cancelPendingInput: (inputId) => Effect.promise(() => s().cancelPendingInput(inputId)),
 			countPendingInputs: () => Effect.sync(() => s().countPendingInputs()),
 			drainPendingInputs: (input) => Effect.sync(() => s().drainPendingInputs(input)),
 			heartbeatRun: (runId) => Effect.sync(() => s().heartbeatRun(runId)),
