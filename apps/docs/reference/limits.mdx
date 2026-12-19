@@ -61,33 +61,33 @@ Custom tools cannot reuse reserved names (`read`, `ls`, `find`, `grep`, `write`,
 
 ## Sessions
 
-| Limit                                     | Value                                                                                    |
-| :---------------------------------------- | :--------------------------------------------------------------------------------------- |
-| `title` / `key`                           | 1,024 / 255                                                                              |
-| Initial messages                          | 50, and 1,048,576 bytes of text total                                                    |
-| Vaults / `machine_credentials`            | 20 / 16                                                                                  |
-| Resources                                 | 72 total: repositories 8, memory stores 8, artifacts 8, skills 16, files 32              |
-| Repository / file / artifact `mount_path` | 1,024 / 512 / 504                                                                        |
-| Branch / repository token                 | 255 / 4,096                                                                              |
-| Repository clone `depth`                  | 0 (whole history) to 1,000,000; omitted clones one commit                                |
-| Memory store `instructions`               | 4,096                                                                                    |
-| Skill `name` / `description` / `SKILL.md` | 64 / 1,024 / 262,144 bytes                                                               |
-| `output_schema` / `output_schema_retries` | 16,384 chars / 5 retries                                                                 |
-| Events per send                           | 8                                                                                        |
-| One `user.message`                        | 16,384 UTF-16 code units (blocks joined with `\n`)                                       |
-| One `user.custom_tool_result`             | 16,384 UTF-16 code units (up to 64 blocks)                                               |
-| Images per message or tool result         | 8 (`image/png`, `image/jpeg`, `image/gif`, `image/webp`); max 1,500,000 JSON bytes total |
-| `system.message`                          | 1,000 blocks per event; 100,000 cumulative JSON chars per Session                        |
-| Event `id`, `Idempotency-Key`             | 1 to 128                                                                                 |
-| Queued messages during a turn             | 8 (9th returns `429`)                                                                    |
-| Tool calls per turn / per run             | 64 / 100                                                                                 |
-| `bash` timeout                            | 120 seconds default, 600 max                                                             |
-| Image returned to the model               | 1,048,576 bytes                                                                          |
-| Turn deadline                             | 10 minutes from start or resume (`model_request_timeout`)                                |
-| MCP response / tool list per server       | 4,194,304 / 262,144 bytes                                                                |
-| MCP tool call / tool listing              | 5 minutes / 10 seconds                                                                   |
-| Tool result read by model                 | 51,200 bytes or 2,000 lines (full output saved under `/workspace/.checkfu/tool-results`) |
-| Tool result text in events                | 100,000 characters per result, 1,048,576 per turn                                        |
+| Limit                                     | Value                                                                                            |
+| :---------------------------------------- | :----------------------------------------------------------------------------------------------- |
+| `title` / `key`                           | 1,024 / 255                                                                                      |
+| Initial messages                          | 50, and 1,048,576 bytes of text total                                                            |
+| Vaults / `machine_credentials`            | 20 / 16                                                                                          |
+| Resources                                 | 72 total: repositories 8, memory stores 8, artifacts 8, skills 16, files 32                      |
+| Repository / file / artifact `mount_path` | 1,024 / 512 / 504                                                                                |
+| Branch / repository token                 | 255 / 4,096                                                                                      |
+| Repository clone `depth`                  | 0 (whole history) to 1,000,000; omitted clones one commit                                        |
+| Memory store `instructions`               | 4,096                                                                                            |
+| Skill `name` / `description` / `SKILL.md` | 64 / 1,024 / 262,144 bytes                                                                       |
+| `output_schema` / `output_schema_retries` | 16,384 chars / 5 retries                                                                         |
+| Events per send                           | 8                                                                                                |
+| One `user.message`                        | 16,384 UTF-16 code units (blocks joined with `\n`)                                               |
+| One `user.custom_tool_result`             | 16,384 UTF-16 code units (up to 64 blocks)                                                       |
+| Images per message or tool result         | 8 (`image/png`, `image/jpeg`, `image/gif`, `image/webp`); max 1,500,000 JSON bytes total         |
+| `system.message`                          | 1,000 blocks per event; 100,000 cumulative JSON chars per Session                                |
+| Event `id`, `Idempotency-Key`             | 1 to 128                                                                                         |
+| Queued messages during a turn             | 8 (9th returns `429`)                                                                            |
+| Tool calls per turn                       | 64                                                                                               |
+| `bash` timeout                            | 120 seconds default, 600 max                                                                     |
+| Image returned to the model               | 1,048,576 bytes                                                                                  |
+| Turn deadline                             | 10 minutes from start or resume, or the Agent's `turn_timeout_seconds` (`model_request_timeout`) |
+| MCP response / tool list per server       | 4,194,304 / 262,144 bytes                                                                        |
+| MCP tool call / tool listing              | 5 minutes / 10 seconds                                                                           |
+| Tool result read by model                 | 51,200 bytes or 2,000 lines (full output saved under `/workspace/.checkfu/tool-results`)         |
+| Tool result text in events                | 100,000 characters per result, 1,048,576 per turn                                                |
 
 ## Session workspace and outputs
 
