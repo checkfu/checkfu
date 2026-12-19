@@ -1002,6 +1002,62 @@ export const EnvironmentPackages = Schema.Struct({
 })
 export type EnvironmentPackages = typeof EnvironmentPackages.Type
 
+export const MAX_ENVIRONMENT_VARIABLES = 100
+export const MAX_ENVIRONMENT_VARIABLE_NAME_LENGTH = 128
+export const MAX_ENVIRONMENT_VARIABLE_VALUE_LENGTH = 4096
+export const ENVIRONMENT_VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u
+export const RESERVED_ENVIRONMENT_VARIABLE_PREFIX = "CHECKFU_"
+
+export const EnvironmentVariables = Schema.Record(
+	Schema.String.check(
+		Schema.isMaxLength(MAX_ENVIRONMENT_VARIABLE_NAME_LENGTH),
+		Schema.isPattern(ENVIRONMENT_VARIABLE_NAME, {
+			expected: "a variable name of letters, digits and underscores, not starting with a digit",
+		}),
+		Schema.makeFilter(
+			(name: string) =>
+				!name.toUpperCase().startsWith(RESERVED_ENVIRONMENT_VARIABLE_PREFIX) ||
+				`${name} starts with ${RESERVED_ENVIRONMENT_VARIABLE_PREFIX}, which Checkfu keeps for itself`,
+		),
+	),
+	Schema.String.check(
+		Schema.isMaxLength(MAX_ENVIRONMENT_VARIABLE_VALUE_LENGTH),
+		Schema.makeFilter(
+			(value: string) => !value.includes("\0") || "A variable's value cannot hold a NUL character",
+		),
+	),
+)
+	.check(Schema.isMaxProperties(MAX_ENVIRONMENT_VARIABLES))
+	.annotate({
+		description:
+			"Variables set for the setup and for every command of the session's machine. They are returned when the environment is read, so keep secrets in a vault's environment_variable credential instead. A variable a credential or repository sets wins over one of the same name here.",
+	})
+export type EnvironmentVariables = typeof EnvironmentVariables.Type
+
+export const MAX_SETUP_STEPS = 50
+export const MAX_SETUP_STEP_CWD_LENGTH = 1024
+
+export const EnvironmentSetupStep = Schema.Struct({
+	command: Schema.String.check(
+		Schema.isMinLength(1),
+		Schema.isMaxLength(MAX_SETUP_SCRIPT_LENGTH),
+	).annotate({ description: "A bash command or script for this step" }),
+	cwd: Schema.optionalKey(
+		Schema.String.check(
+			Schema.isMaxLength(MAX_SETUP_STEP_CWD_LENGTH),
+			Schema.isPattern(/^\/[^\0\n\r]*$/u, { expected: "an absolute path, such as /workspace/app" }),
+		).annotate({
+			description: "The directory the step runs in, which must exist by then. Defaults to /.",
+		}),
+	),
+	env: Schema.optionalKey(
+		EnvironmentVariables.annotate({
+			description: "Variables for this step only, over the environment's own env",
+		}),
+	),
+}).annotate({ description: "One setup step, run as root with bash" })
+export type EnvironmentSetupStep = typeof EnvironmentSetupStep.Type
+
 export const EnvironmentSetup = Schema.Struct({
 	script: Schema.optionalKey(
 		Schema.String.check(
@@ -1011,10 +1067,27 @@ export const EnvironmentSetup = Schema.Struct({
 			description: "A bash script run after the packages are installed",
 		}),
 	),
-}).annotate({
-	description:
-		"Imperative setup for the session's machine. The script runs as root after the environment's packages are installed, each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules.",
+	steps: Schema.optionalKey(
+		Schema.Array(EnvironmentSetupStep)
+			.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_SETUP_STEPS))
+			.annotate({
+				description:
+					"Steps run in order after the packages are installed, each in its own directory with its own variables; the first that fails stops the setup. Give steps or script, not both.",
+			}),
+	),
 })
+	.check(
+		Schema.makeFilter(
+			(setup: { readonly script?: string; readonly steps?: ReadonlyArray<unknown> }) =>
+				setup.script === undefined ||
+				setup.steps === undefined ||
+				"Give setup.steps or setup.script, not both: a script is one step.",
+		),
+	)
+	.annotate({
+		description:
+			"Imperative setup for the session's machine. The script or steps run as root after the environment's packages are installed, each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules.",
+	})
 export type EnvironmentSetup = typeof EnvironmentSetup.Type
 
 export const EnvironmentType = Schema.Literals(["cloud", "self_hosted"]).annotate({
@@ -1063,38 +1136,6 @@ export const EnvironmentMachine = Schema.Struct({
 		"The session's machine, for a cloud environment. Defaults to standard-1. A change applies when a session's machine next starts.",
 })
 export type EnvironmentMachine = typeof EnvironmentMachine.Type
-
-export const MAX_ENVIRONMENT_VARIABLES = 100
-export const MAX_ENVIRONMENT_VARIABLE_NAME_LENGTH = 128
-export const MAX_ENVIRONMENT_VARIABLE_VALUE_LENGTH = 4096
-export const ENVIRONMENT_VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u
-export const RESERVED_ENVIRONMENT_VARIABLE_PREFIX = "CHECKFU_"
-
-export const EnvironmentVariables = Schema.Record(
-	Schema.String.check(
-		Schema.isMaxLength(MAX_ENVIRONMENT_VARIABLE_NAME_LENGTH),
-		Schema.isPattern(ENVIRONMENT_VARIABLE_NAME, {
-			expected: "a variable name of letters, digits and underscores, not starting with a digit",
-		}),
-		Schema.makeFilter(
-			(name: string) =>
-				!name.toUpperCase().startsWith(RESERVED_ENVIRONMENT_VARIABLE_PREFIX) ||
-				`${name} starts with ${RESERVED_ENVIRONMENT_VARIABLE_PREFIX}, which Checkfu keeps for itself`,
-		),
-	),
-	Schema.String.check(
-		Schema.isMaxLength(MAX_ENVIRONMENT_VARIABLE_VALUE_LENGTH),
-		Schema.makeFilter(
-			(value: string) => !value.includes("\0") || "A variable's value cannot hold a NUL character",
-		),
-	),
-)
-	.check(Schema.isMaxProperties(MAX_ENVIRONMENT_VARIABLES))
-	.annotate({
-		description:
-			"Variables set for the setup and for every command of the session's machine. They are returned when the environment is read, so keep secrets in a vault's environment_variable credential instead. A variable a credential or repository sets wins over one of the same name here.",
-	})
-export type EnvironmentVariables = typeof EnvironmentVariables.Type
 
 export const EnvironmentConfigInput = Schema.Struct({
 	type: EnvironmentType,

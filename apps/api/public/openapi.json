@@ -54622,10 +54622,49 @@
 															"minLength": 1,
 															"maxLength": 16384,
 															"description": "A bash script run after the packages are installed"
+														},
+														"steps": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"command": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 16384,
+																		"description": "A bash command or script for this step"
+																	},
+																	"cwd": {
+																		"type": "string",
+																		"maxLength": 1024,
+																		"pattern": "^\\/[^\\0\\n\\r]*$",
+																		"description": "The directory the step runs in, which must exist by then. Defaults to /."
+																	},
+																	"env": {
+																		"type": "object",
+																		"propertyNames": {
+																			"type": "string",
+																			"maxLength": 128,
+																			"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																		},
+																		"additionalProperties": {
+																			"type": "string",
+																			"maxLength": 4096
+																		},
+																		"maxProperties": 100,
+																		"description": "Variables for this step only, over the environment's own env"
+																	}
+																},
+																"required": ["command"],
+																"additionalProperties": false,
+																"description": "One setup step, run as root with bash"
+															},
+															"minItems": 1,
+															"maxItems": 50,
+															"description": "Steps run in order after the packages are installed, each in its own directory with its own variables; the first that fails stops the setup. Give steps or script, not both."
 														}
 													},
-													"additionalProperties": false,
-													"description": "Imperative setup for the session's machine. The script runs as root after the environment's packages are installed, each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules."
+													"additionalProperties": false
 												},
 												"browser": {
 													"type": "object",
@@ -55365,10 +55404,49 @@
 														"minLength": 1,
 														"maxLength": 16384,
 														"description": "A bash script run after the packages are installed"
+													},
+													"steps": {
+														"type": "array",
+														"items": {
+															"type": "object",
+															"properties": {
+																"command": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 16384,
+																	"description": "A bash command or script for this step"
+																},
+																"cwd": {
+																	"type": "string",
+																	"maxLength": 1024,
+																	"pattern": "^\\/[^\\0\\n\\r]*$",
+																	"description": "The directory the step runs in, which must exist by then. Defaults to /."
+																},
+																"env": {
+																	"type": "object",
+																	"propertyNames": {
+																		"type": "string",
+																		"maxLength": 128,
+																		"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																	},
+																	"additionalProperties": {
+																		"type": "string",
+																		"maxLength": 4096
+																	},
+																	"maxProperties": 100,
+																	"description": "Variables for this step only, over the environment's own env"
+																}
+															},
+															"required": ["command"],
+															"additionalProperties": false,
+															"description": "One setup step, run as root with bash"
+														},
+														"minItems": 1,
+														"maxItems": 50,
+														"description": "Steps run in order after the packages are installed, each in its own directory with its own variables; the first that fails stops the setup. Give steps or script, not both."
 													}
 												},
-												"additionalProperties": false,
-												"description": "Imperative setup for the session's machine. The script runs as root after the environment's packages are installed, each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules."
+												"additionalProperties": false
 											},
 											"browser": {
 												"type": "object",
@@ -55651,10 +55729,49 @@
 																		"minLength": 1,
 																		"maxLength": 16384,
 																		"description": "A bash script run after the packages are installed"
+																	},
+																	"steps": {
+																		"type": "array",
+																		"items": {
+																			"type": "object",
+																			"properties": {
+																				"command": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 16384,
+																					"description": "A bash command or script for this step"
+																				},
+																				"cwd": {
+																					"type": "string",
+																					"maxLength": 1024,
+																					"pattern": "^\\/[^\\0\\n\\r]*$",
+																					"description": "The directory the step runs in, which must exist by then. Defaults to /."
+																				},
+																				"env": {
+																					"type": "object",
+																					"propertyNames": {
+																						"type": "string",
+																						"maxLength": 128,
+																						"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																					},
+																					"additionalProperties": {
+																						"type": "string",
+																						"maxLength": 4096
+																					},
+																					"maxProperties": 100,
+																					"description": "Variables for this step only, over the environment's own env"
+																				}
+																			},
+																			"required": ["command"],
+																			"additionalProperties": false,
+																			"description": "One setup step, run as root with bash"
+																		},
+																		"minItems": 1,
+																		"maxItems": 50,
+																		"description": "Steps run in order after the packages are installed, each in its own directory with its own variables; the first that fails stops the setup. Give steps or script, not both."
 																	}
 																},
-																"additionalProperties": false,
-																"description": "Imperative setup for the session's machine. The script runs as root after the environment's packages are installed, each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules."
+																"additionalProperties": false
 															},
 															"browser": {
 																"type": "object",
@@ -56363,10 +56480,49 @@
 															"minLength": 1,
 															"maxLength": 16384,
 															"description": "A bash script run after the packages are installed"
+														},
+														"steps": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"command": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 16384,
+																		"description": "A bash command or script for this step"
+																	},
+																	"cwd": {
+																		"type": "string",
+																		"maxLength": 1024,
+																		"pattern": "^\\/[^\\0\\n\\r]*$",
+																		"description": "The directory the step runs in, which must exist by then. Defaults to /."
+																	},
+																	"env": {
+																		"type": "object",
+																		"propertyNames": {
+																			"type": "string",
+																			"maxLength": 128,
+																			"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																		},
+																		"additionalProperties": {
+																			"type": "string",
+																			"maxLength": 4096
+																		},
+																		"maxProperties": 100,
+																		"description": "Variables for this step only, over the environment's own env"
+																	}
+																},
+																"required": ["command"],
+																"additionalProperties": false,
+																"description": "One setup step, run as root with bash"
+															},
+															"minItems": 1,
+															"maxItems": 50,
+															"description": "Steps run in order after the packages are installed, each in its own directory with its own variables; the first that fails stops the setup. Give steps or script, not both."
 														}
 													},
-													"additionalProperties": false,
-													"description": "Imperative setup for the session's machine. The script runs as root after the environment's packages are installed, each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules."
+													"additionalProperties": false
 												},
 												"browser": {
 													"type": "object",
@@ -57043,10 +57199,49 @@
 															"minLength": 1,
 															"maxLength": 16384,
 															"description": "A bash script run after the packages are installed"
+														},
+														"steps": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"command": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 16384,
+																		"description": "A bash command or script for this step"
+																	},
+																	"cwd": {
+																		"type": "string",
+																		"maxLength": 1024,
+																		"pattern": "^\\/[^\\0\\n\\r]*$",
+																		"description": "The directory the step runs in, which must exist by then. Defaults to /."
+																	},
+																	"env": {
+																		"type": "object",
+																		"propertyNames": {
+																			"type": "string",
+																			"maxLength": 128,
+																			"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																		},
+																		"additionalProperties": {
+																			"type": "string",
+																			"maxLength": 4096
+																		},
+																		"maxProperties": 100,
+																		"description": "Variables for this step only, over the environment's own env"
+																	}
+																},
+																"required": ["command"],
+																"additionalProperties": false,
+																"description": "One setup step, run as root with bash"
+															},
+															"minItems": 1,
+															"maxItems": 50,
+															"description": "Steps run in order after the packages are installed, each in its own directory with its own variables; the first that fails stops the setup. Give steps or script, not both."
 														}
 													},
-													"additionalProperties": false,
-													"description": "Imperative setup for the session's machine. The script runs as root after the environment's packages are installed, each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules."
+													"additionalProperties": false
 												},
 												"browser": {
 													"type": "object",
@@ -57799,10 +57994,49 @@
 														"minLength": 1,
 														"maxLength": 16384,
 														"description": "A bash script run after the packages are installed"
+													},
+													"steps": {
+														"type": "array",
+														"items": {
+															"type": "object",
+															"properties": {
+																"command": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 16384,
+																	"description": "A bash command or script for this step"
+																},
+																"cwd": {
+																	"type": "string",
+																	"maxLength": 1024,
+																	"pattern": "^\\/[^\\0\\n\\r]*$",
+																	"description": "The directory the step runs in, which must exist by then. Defaults to /."
+																},
+																"env": {
+																	"type": "object",
+																	"propertyNames": {
+																		"type": "string",
+																		"maxLength": 128,
+																		"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																	},
+																	"additionalProperties": {
+																		"type": "string",
+																		"maxLength": 4096
+																	},
+																	"maxProperties": 100,
+																	"description": "Variables for this step only, over the environment's own env"
+																}
+															},
+															"required": ["command"],
+															"additionalProperties": false,
+															"description": "One setup step, run as root with bash"
+														},
+														"minItems": 1,
+														"maxItems": 50,
+														"description": "Steps run in order after the packages are installed, each in its own directory with its own variables; the first that fails stops the setup. Give steps or script, not both."
 													}
 												},
-												"additionalProperties": false,
-												"description": "Imperative setup for the session's machine. The script runs as root after the environment's packages are installed, each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules."
+												"additionalProperties": false
 											},
 											"browser": {
 												"type": "object",
@@ -58493,10 +58727,49 @@
 															"minLength": 1,
 															"maxLength": 16384,
 															"description": "A bash script run after the packages are installed"
+														},
+														"steps": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"command": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 16384,
+																		"description": "A bash command or script for this step"
+																	},
+																	"cwd": {
+																		"type": "string",
+																		"maxLength": 1024,
+																		"pattern": "^\\/[^\\0\\n\\r]*$",
+																		"description": "The directory the step runs in, which must exist by then. Defaults to /."
+																	},
+																	"env": {
+																		"type": "object",
+																		"propertyNames": {
+																			"type": "string",
+																			"maxLength": 128,
+																			"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																		},
+																		"additionalProperties": {
+																			"type": "string",
+																			"maxLength": 4096
+																		},
+																		"maxProperties": 100,
+																		"description": "Variables for this step only, over the environment's own env"
+																	}
+																},
+																"required": ["command"],
+																"additionalProperties": false,
+																"description": "One setup step, run as root with bash"
+															},
+															"minItems": 1,
+															"maxItems": 50,
+															"description": "Steps run in order after the packages are installed, each in its own directory with its own variables; the first that fails stops the setup. Give steps or script, not both."
 														}
 													},
-													"additionalProperties": false,
-													"description": "Imperative setup for the session's machine. The script runs as root after the environment's packages are installed, each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules."
+													"additionalProperties": false
 												},
 												"browser": {
 													"type": "object",
@@ -59703,10 +59976,49 @@
 															"minLength": 1,
 															"maxLength": 16384,
 															"description": "A bash script run after the packages are installed"
+														},
+														"steps": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"command": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 16384,
+																		"description": "A bash command or script for this step"
+																	},
+																	"cwd": {
+																		"type": "string",
+																		"maxLength": 1024,
+																		"pattern": "^\\/[^\\0\\n\\r]*$",
+																		"description": "The directory the step runs in, which must exist by then. Defaults to /."
+																	},
+																	"env": {
+																		"type": "object",
+																		"propertyNames": {
+																			"type": "string",
+																			"maxLength": 128,
+																			"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																		},
+																		"additionalProperties": {
+																			"type": "string",
+																			"maxLength": 4096
+																		},
+																		"maxProperties": 100,
+																		"description": "Variables for this step only, over the environment's own env"
+																	}
+																},
+																"required": ["command"],
+																"additionalProperties": false,
+																"description": "One setup step, run as root with bash"
+															},
+															"minItems": 1,
+															"maxItems": 50,
+															"description": "Steps run in order after the packages are installed, each in its own directory with its own variables; the first that fails stops the setup. Give steps or script, not both."
 														}
 													},
-													"additionalProperties": false,
-													"description": "Imperative setup for the session's machine. The script runs as root after the environment's packages are installed, each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules."
+													"additionalProperties": false
 												},
 												"browser": {
 													"type": "object",

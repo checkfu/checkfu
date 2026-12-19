@@ -2,6 +2,7 @@ import { blockedSetupRegistries } from "@checkfu/authoring/environment-setup"
 import type {
 	EnvironmentConfig,
 	EnvironmentPackages,
+	EnvironmentSetupStep,
 	EnvironmentVariables,
 } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
@@ -32,18 +33,47 @@ export interface MachineSetupPlan {
 	readonly env?: EnvironmentVariables
 }
 
+const quoted = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`
+
+/**
+ * One bash script that runs the steps in order, each in a subshell with its directory and variables,
+ * and stops at the first that fails, naming it.
+ */
+export const setupStepsScript = (steps: ReadonlyArray<EnvironmentSetupStep>): string =>
+	steps
+		.map((step, index) => {
+			const name = `Setup step ${index + 1} of ${steps.length}`
+			const exports = Object.entries(step.env ?? {}).map(
+				([key, value]) => `export ${key}=${quoted(value)}`,
+			)
+			return [
+				"(",
+				`\tcd -- ${quoted(step.cwd ?? "/")} || exit $?`,
+				...exports.map((line) => `\t${line}`),
+				`\tbash -c ${quoted(step.command)}`,
+				`) || { code=$?; printf '%s failed with exit code %s.\\n' ${quoted(name)} "$code" >&2; exit "$code"; }`,
+			].join("\n")
+		})
+		.join("\n")
+
+const scriptOf = (setup: EnvironmentConfig["setup"]): string | undefined =>
+	setup?.steps === undefined ? setup?.script : setupStepsScript(setup.steps)
+
 export const machineSetupOf = (
 	config: EnvironmentConfig | null | undefined,
-): MachineSetupPlan | null =>
-	config === null || config === undefined
-		? null
-		: {
-				...(config.packages === undefined ? {} : { packages: config.packages }),
-				...(config.setup?.script === undefined ? {} : { script: config.setup.script }),
-				...(config.env === undefined || Object.keys(config.env).length === 0
-					? {}
-					: { env: config.env }),
-			}
+): MachineSetupPlan | null => {
+	if (config === null || config === undefined) {
+		return null
+	}
+	const script = scriptOf(config.setup)
+	return {
+		...(config.packages === undefined ? {} : { packages: config.packages }),
+		...(script === undefined ? {} : { script }),
+		...(config.env === undefined || Object.keys(config.env).length === 0
+			? {}
+			: { env: config.env }),
+	}
+}
 
 const managersOf = (plan: MachineSetupPlan | undefined) =>
 	(["apt", "npm", "pip"] as const).filter((manager) => (plan?.packages?.[manager] ?? []).length > 0)

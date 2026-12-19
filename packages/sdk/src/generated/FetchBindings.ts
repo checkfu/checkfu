@@ -6755,6 +6755,11 @@ export type JsonEnvironmentNetworking =
 			readonly allow_package_managers: boolean
 			readonly allowed_hosts: ReadonlyArray<string>
 	  }
+export type JsonEnvironmentSetupStep = {
+	readonly command: string
+	readonly cwd?: string
+	readonly env?: { readonly [key: string]: string }
+}
 export type JsonEnvironmentConfig = {
 	readonly type: JsonEnvironmentType
 	readonly networking: JsonEnvironmentNetworking
@@ -6764,7 +6769,10 @@ export type JsonEnvironmentConfig = {
 		readonly pip?: ReadonlyArray<string>
 	}
 	readonly env?: { readonly [key: string]: string }
-	readonly setup?: { readonly script?: string }
+	readonly setup?: {
+		readonly script?: string
+		readonly steps?: ReadonlyArray<JsonEnvironmentSetupStep>
+	}
 	readonly browser?: { readonly type: "cloud" }
 	readonly machine?: {
 		readonly instance_type?: "standard-1" | "standard-2" | "standard-3" | "standard-4"
@@ -6773,6 +6781,11 @@ export type JsonEnvironmentConfig = {
 }
 export type JsonEnvironmentRunnerKey = { readonly created_at: string }
 export type JsonEnvironmentTypeInput = "cloud" | "self_hosted"
+export type JsonEnvironmentSetupStepInput = {
+	readonly command: string
+	readonly cwd?: string | undefined
+	readonly env?: { readonly [key: string]: string } | undefined
+}
 export type JsonCreateEnvironmentBodyInput = {
 	readonly name: string
 	readonly description?: string | null | undefined
@@ -6797,7 +6810,12 @@ export type JsonCreateEnvironmentBodyInput = {
 					  }
 					| undefined
 				readonly env?: { readonly [key: string]: string } | undefined
-				readonly setup?: { readonly script?: string | undefined } | undefined
+				readonly setup?:
+					| {
+							readonly script?: string | undefined
+							readonly steps?: ReadonlyArray<JsonEnvironmentSetupStepInput> | undefined
+					  }
+					| undefined
 				readonly browser?: { readonly type: "cloud" } | undefined
 				readonly machine?:
 					| {
@@ -6839,7 +6857,12 @@ export type JsonUpdateEnvironmentBodyInput = {
 					  }
 					| undefined
 				readonly env?: { readonly [key: string]: string } | undefined
-				readonly setup?: { readonly script?: string | undefined } | undefined
+				readonly setup?:
+					| {
+							readonly script?: string | undefined
+							readonly steps?: ReadonlyArray<JsonEnvironmentSetupStepInput> | undefined
+					  }
+					| undefined
 				readonly browser?: { readonly type: "cloud" } | undefined
 				readonly machine?:
 					| {

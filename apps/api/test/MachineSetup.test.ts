@@ -24,6 +24,7 @@ import {
 	SETUP_STATE,
 	machineSetupOf,
 	readSetupResult,
+	setupStepsScript,
 	runSetup,
 	setupCommand,
 	setupNetworkingProblem,
@@ -59,6 +60,52 @@ describe("an environment's variables in its setup", () => {
 		expect(await planDigest({ ...bare, env: { A: "1" } })).not.toBe(
 			await planDigest({ ...bare, env: { A: "2" } }),
 		)
+	})
+})
+
+describe("an environment's setup steps", () => {
+	it("runs each step in its directory with its variables, and stops at the first that fails, naming it", () => {
+		const root = mkdtempSync(join(tmpdir(), "checkfu-steps-"))
+		try {
+			const script = setupStepsScript([
+				{ command: "mkdir -p app && printf one > app/log", cwd: root },
+				{
+					command: `printf ' %s %s %s' "$PWD" "$GREETING" "$SHARED" >> log`,
+					cwd: `${root}/app`,
+					env: { GREETING: "it's $HOME" },
+				},
+				{ command: "exit 7" },
+				{ command: `printf never >> ${root}/app/log` },
+			])
+			const ran = spawnSync("bash", ["-c", script], {
+				encoding: "utf8",
+				env: { ...process.env, SHARED: "from the environment" },
+			})
+			expect(ran.status).toBe(7)
+			expect(ran.stderr).toContain("Setup step 3 of 4 failed with exit code 7.")
+			expect(readFileSync(join(root, "app", "log"), "utf8")).toBe(
+				`one ${root}/app it's $HOME from the environment`,
+			)
+		} finally {
+			rmSync(root, { recursive: true, force: true })
+		}
+	})
+
+	it("takes steps or a script, not both, and makes the steps the setup's script", () => {
+		const steps = [{ command: "make", cwd: "/workspace/app" }]
+		expect(decodeConfig(configWith({ setup: { steps } }))._tag).toBe("Success")
+		expect(decodeConfig(configWith({ setup: { steps, script: "make" } }))._tag).toBe("Failure")
+		expect(
+			decodeConfig(configWith({ setup: { steps: [{ command: "make", cwd: "app" }] } }))._tag,
+		).toBe("Failure")
+		expect(
+			decodeConfig(
+				configWith({ setup: { steps: Array.from({ length: 51 }, () => ({ command: "true" })) } }),
+			)._tag,
+		).toBe("Failure")
+		expect(
+			machineSetupOf({ type: "cloud", networking: { type: "unrestricted" }, setup: { steps } }),
+		).toEqual({ script: setupStepsScript(steps) })
 	})
 })
 
