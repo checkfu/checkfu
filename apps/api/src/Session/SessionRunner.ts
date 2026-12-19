@@ -1449,7 +1449,11 @@ export const makeSessionRunner = Effect.gen(function* () {
 					const steerPrefix = `${turnOperationId(turn)}:steer:`
 					yield* stub.applyAction({
 						type: "complete_turn",
-						stopReason: stopReason.type,
+						stopReason: interruptedByUser
+							? "interrupted"
+							: reply.stop_reason.type === "refusal"
+								? "refusal"
+								: "end_turn",
 						...(reply.late_steers === undefined
 							? {}
 							: {
