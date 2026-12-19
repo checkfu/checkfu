@@ -10,6 +10,7 @@ import {
 	PreviewSourceLive,
 	RunnerWorkLive,
 	SessionWorkspacesLive,
+	WorkspaceRelayLive,
 	SkillReaderLive,
 } from "./Harness/SessionHostClient.ts"
 import { MachineCredentialAccess } from "./MachineCredentialAccess.ts"
@@ -492,6 +493,7 @@ export const ApiWorkerLive = Layer.mergeAll(
 	BrowserSourceLive,
 	PreviewSourceLive,
 	RunnerWorkLive,
+	WorkspaceRelayLive,
 	ConnectionExecutorLive,
 	CustodyRewrapperLive,
 	CredentialSecretsLive.pipe(Layer.provide(ConnectionExecutorLive)),

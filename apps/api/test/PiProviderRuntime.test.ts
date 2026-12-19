@@ -272,6 +272,7 @@ describe("PiProviderRuntime", () => {
 								sealVault: () => Effect.void,
 								rewrapVaultSecrets: () => Effect.succeed({ updated: 0, skipped: 0, locked: 0 }),
 								rewrapWorkspaceTokens: () => Effect.succeed({ updated: 0, skipped: 0, locked: 0 }),
+								relayWorkspaceEgress: () => Effect.die("unused"),
 								callerPublicKeys: () => Effect.succeed([]),
 								callToolUrl: () => Effect.die("unused"),
 								pauseUsage: () => Effect.die(new Error("plan only")),

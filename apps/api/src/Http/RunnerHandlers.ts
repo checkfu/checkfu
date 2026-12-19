@@ -11,7 +11,17 @@ import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { FileStoreError } from "../Files/FileStore.ts"
 import { makeWorkBodies } from "../SelfHosted/WorkBodies.ts"
 import type { EnvironmentId } from "@checkfu/domain/Environment"
-import { RunnerAuthentication, RunnerCredential, WorkBodyLimit } from "@checkfu/sdk/Api"
+import {
+	RELAY_METHOD_HEADER,
+	RELAY_URL_HEADER,
+	RelayMethod,
+	RunnerAuthentication,
+	RunnerCredential,
+	WorkBodyLimit,
+} from "@checkfu/sdk/Api"
+import * as Schema from "effect/Schema"
+import { SessionRunner } from "../Session/SessionRunner.ts"
+import { WorkspaceRelay } from "../SelfHosted/WorkspaceRelay.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { CheckfuApi } from "./Api.ts"
 import { handled, reject } from "./HttpHelpers.ts"
@@ -34,6 +44,22 @@ export const RunnerAuthenticationLive = Layer.succeed(RunnerAuthentication, {
 	runnerKey: (httpEffect, { credential }) =>
 		Effect.provideService(httpEffect, RunnerCredential, credential),
 })
+
+const isRelayMethod = Schema.is(RelayMethod)
+
+// The runner's own credential and hop headers stay here; the machine's headers go on.
+const RELAY_DROPPED_HEADERS = new Set([
+	"authorization",
+	"connection",
+	"content-length",
+	"host",
+	"keep-alive",
+	"proxy-authorization",
+	"te",
+	"trailer",
+	"transfer-encoding",
+	"upgrade",
+])
 
 const OUTPUT_TOO_LARGE =
 	"The command's output was over 1 MiB inline: upload stdout to the item's output endpoint and name it as stdout_file."
@@ -61,6 +87,8 @@ export const RunnerLive = HttpApiBuilder.group(CheckfuApi, "runner", (handlers) 
 		const work = yield* RunnerWork
 		const tenants = yield* TenantClient
 		const bodies = yield* makeWorkBodies
+		const sessions = yield* SessionRunner
+		const relay = yield* WorkspaceRelay
 
 		const authorized = (environmentId: EnvironmentId) =>
 			Effect.gen(function* () {
@@ -218,6 +246,57 @@ export const RunnerLive = HttpApiBuilder.group(CheckfuApi, "runner", (handlers) 
 						file_id: id,
 						size: outcome.state.size,
 					})
+				}).pipe(handled, guarded(params.environment_id)),
+			)
+			.handleRaw("relayEgress", ({ params, request }) =>
+				Effect.gen(function* () {
+					const method = request.headers[RELAY_METHOD_HEADER]
+					const url = request.headers[RELAY_URL_HEADER]
+					if (
+						!isRelayMethod(method) ||
+						url === undefined ||
+						URL.parse(url)?.protocol !== "https:"
+					) {
+						return yield* reject(
+							400,
+							`Name the machine's request with ${RELAY_METHOD_HEADER} and an https ${RELAY_URL_HEADER}.`,
+						)
+					}
+					const workspaceId = WorkspaceId.make(
+						yield* tenants.resolveEnvironmentWorkspace(params.environment_id),
+					)
+					const session = yield* sessions.getSession(params.session_id, workspaceId)
+					if (session === null || session.environment_id !== params.environment_id) {
+						return yield* reject(
+							404,
+							`Session ${params.session_id} does not run on environment ${params.environment_id}.`,
+							{ resource_id: params.session_id },
+						)
+					}
+					if (session.status === "terminated") {
+						return yield* reject(409, `Session ${params.session_id} is terminated.`)
+					}
+					const headers = new Headers()
+					for (const [name, value] of Object.entries(request.headers)) {
+						if (!RELAY_DROPPED_HEADERS.has(name) && !name.startsWith("x-checkfu-")) {
+							headers.set(name, value)
+						}
+					}
+					const body =
+						method === "GET" || method === "HEAD" ? null : Stream.toReadableStream(request.stream)
+					const answer = yield* relay
+						.relay(
+							params.session_id,
+							new Request(url, {
+								method,
+								headers,
+								body,
+								redirect: "manual",
+								...(body === null ? {} : { duplex: "half" }),
+							}),
+						)
+						.pipe(Effect.catchTag("WorkspaceRelayFailed", unavailable))
+					return HttpServerResponse.fromWeb(answer)
 				}).pipe(handled, guarded(params.environment_id)),
 			)
 	}),

@@ -1,3 +1,5 @@
+import * as HttpServerRequest from "effect/http/HttpServerRequest"
+import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { sandboxSession } from "../Workspace/EnvironmentLayers.ts"
 import { CALLER_SIGNING_KEYS } from "../Connection/CallerSigning.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
@@ -301,6 +303,10 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 			readSkill: (markdown) =>
 				Effect.promise(() =>
 					import("../Skills/ReadSkill.ts").then(({ readSkill }) => readSkill(markdown)),
+				),
+			relayWorkspaceEgress: (sessionId, request) =>
+				Effect.orDie(workspace(sessionId).fetch(HttpServerRequest.fromWeb(request))).pipe(
+					Effect.map(HttpServerResponse.toWeb),
 				),
 			fetch: yield* sandboxEgress((key, request) =>
 				Effect.orDie(workspace(sandboxSession(key)).fetch(request)),
