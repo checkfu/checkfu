@@ -1,0 +1,238 @@
+import { Chip, DataTable, PageHeader } from "@checkfu/ui/collection"
+import type { Tone } from "@checkfu/ui/chip-styles"
+import { Button, Callout } from "@checkfu/ui/controls"
+import { shortId, timeAgo } from "@checkfu/ui/format"
+import { ui } from "@checkfu/ui/layout-styles"
+import { sx } from "@checkfu/ui/sx"
+import { space } from "@checkfu/ui/tokens.stylex"
+import * as stylex from "@stylexjs/stylex"
+import { Component, Head, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
+import { Schema } from "effect"
+import { actionLink, routeLink } from "../effect-ui/Collection.ts"
+import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
+import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { RunIndexSearch } from "../effect-ui/routes.ts"
+import { ListRunFailures, ListRunIndex, RefreshRunIndex } from "../effect-ui/RunIndexReads.ts"
+import type { RunFailureGroup, RunIndexRow } from "../effect-ui/RunIndexReads.ts"
+import { usd } from "../session-usage-format.ts"
+import { sessionPath } from "../session-navigation.ts"
+
+const styles = stylex.create({
+	page: { display: "grid", gap: space.lg },
+	wrap: { overflowWrap: "anywhere" },
+	filters: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: space.sm },
+	section: { display: "grid", gap: space.sm },
+})
+
+const filters = [
+	["All runs", undefined],
+	["Failed", "failed"],
+	["Completed", "completed"],
+	["Stopped", "stopped"],
+] as const
+
+const outcomes = new Map<string, readonly [string, Tone]>([
+	["completed", ["Completed", "green"]],
+	["failed", ["Failed", "red"]],
+	["stopped", ["Stopped", "gray"]],
+	["requires_action", ["Waiting on you", "yellow"]],
+])
+
+type Search = typeof RunIndexSearch.Type
+const runsPath = (search: Search) => hrefWith("/runs", search)
+const seconds = (ms: number | null) => (ms === null ? "—" : `${(ms / 1000).toFixed(1)} s`)
+
+const Message = UiSchema.TaggedEnum({
+	Navigate: { href: Schema.String },
+	Refresh: {},
+	More: {},
+})
+type Message = typeof Message.Type
+
+export const Runs = Html.component({
+	name: "Runs",
+	props: RunIndexSearch,
+	model: Schema.Null,
+	message: Message,
+	queries: {
+		runs: { query: ListRunIndex, args: ({ props }) => props, dropPrevious: true },
+		failures: { query: ListRunFailures, args: ({ props }) => props, dropPrevious: true },
+	},
+	restore: false,
+})
+	.make({
+		head: () => [Head.title("Runs · Checkfu")],
+		init: () => null,
+		update: {
+			Navigate: ($, { href }) => $.run(Navigate.make({ href })),
+			Refresh: ($) => $.run(RefreshRunIndex.make({})),
+			More: ($) => $.loadMore("runs"),
+		},
+		view: (h) => {
+			const search = h.props
+			const result = valueOf(h.queries.runs)
+			const error = errorOf(h.queries.runs)
+			const failures = valueOf(h.queries.failures)
+			const failuresError = errorOf(h.queries.failures)
+			const link = (href: string) => Message.Navigate({ href })
+			const filtered = (next: Search) => {
+				const href = runsPath(next)
+				return { href, message: link(href) }
+			}
+			const filtering =
+				search.status !== undefined ||
+				search.agent_id !== undefined ||
+				search.error_type !== undefined
+			return h.div.attrs(sx(styles.page)).children(
+				PageHeader(h, {
+					title: "Runs",
+					focus: true,
+					actions: [
+						Button(h, { variant: "outline" }).on("click", Message.Refresh()).children("Refresh"),
+					],
+				}),
+				h.nav.attrs({ ...sx(styles.filters), "aria-label": "Filter runs" }).children(
+					...filters.map(([label, status]) => {
+						const { href, message } = filtered({
+							...(status === undefined ? {} : { status }),
+							...(search.agent_id === undefined ? {} : { agent_id: search.agent_id }),
+						})
+						const active = status === search.status && search.error_type === undefined
+						return actionLink(h, href, message, active ? "default" : "outline")
+							.attr("aria-current", active ? "page" : undefined)
+							.children(label)
+					}),
+				),
+				search.agent_id === undefined && search.error_type === undefined
+					? null
+					: h.div
+							.attrs(sx(styles.filters))
+							.children(
+								search.agent_id === undefined
+									? null
+									: Chip(h, `Agent ${shortId(search.agent_id)}`, "neutral"),
+								search.error_type === undefined ? null : Chip(h, search.error_type, "red"),
+								actionLink(h, "/runs", link("/runs"), "outline").children("Clear filters"),
+							),
+				h.section.attrs({ ...sx(styles.section), "aria-labelledby": "run-failures" }).children(
+					h.h2.attrs({ id: "run-failures", ...sx(ui.medium) }).children("Failures by error type"),
+					failuresError === undefined ? null : Callout(h, "error", [failuresError.message]),
+					failures === undefined
+						? failuresError === undefined
+							? h.p.attr("role", "status").children("Loading failures…")
+							: null
+						: DataTable<Message, RunFailureGroup>(h, {
+								label: "Failures by error type",
+								stackOnSmall: true,
+								rows: failures,
+								rowKey: ({ key }) => key ?? "",
+								empty: "No failed runs.",
+								columns: [
+									{
+										key: "error",
+										heading: "Error type",
+										cell: ({ key }) => {
+											const { href, message } = filtered({
+												status: "failed",
+												...(search.agent_id === undefined ? {} : { agent_id: search.agent_id }),
+												...(key === null ? {} : { error_type: key }),
+											})
+											return routeLink(h, href, message)
+												.attrs(sx(ui.underlined, ui.medium))
+												.children(key ?? "No error recorded")
+										},
+									},
+									{ key: "runs", heading: "Failed runs", cell: ({ runs }) => String(runs) },
+									{ key: "cost", heading: "Cost", cell: (group) => usd(group.cost_micro_usd) },
+									{
+										key: "p90",
+										heading: "p90 duration",
+										style: ui.muted,
+										cell: (group) => seconds(group.p90_duration_ms),
+									},
+								],
+							}),
+				),
+				h.section.attrs({ ...sx(styles.section), "aria-labelledby": "run-list" }).children(
+					h.h2.attrs({ id: "run-list", ...sx(ui.medium) }).children("Recent runs"),
+					error === undefined ? null : Callout(h, "error", [error.message]),
+					result === undefined
+						? error === undefined
+							? h.p.attr("role", "status").children("Loading runs…")
+							: null
+						: DataTable<Message, RunIndexRow>(h, {
+								label: "Runs",
+								stackOnSmall: true,
+								rows: result.items,
+								rowKey: ({ id }) => id,
+								empty: filtering ? "No runs match these filters." : "No runs yet.",
+								columns: [
+									{
+										key: "session",
+										heading: "Run",
+										cell: (row) => {
+											const href = sessionPath(row.session_id, {
+												turn: row.turn,
+												from: runsPath(search),
+											})
+											return routeLink(h, href, link(href))
+												.attrs(sx(ui.underlined, ui.medium))
+												.children(`${shortId(row.session_id)} · turn ${row.turn}`)
+										},
+									},
+									{
+										key: "agent",
+										heading: "Agent",
+										cell: (row) => {
+											const { href, message } = filtered({
+												...(search.status === undefined ? {} : { status: search.status }),
+												agent_id: row.agent_id,
+											})
+											return routeLink(h, href, message)
+												.attrs(sx(ui.underlined))
+												.attr("aria-label", `Filter to agent ${row.agent_id}`)
+												.children(`${shortId(row.agent_id)} v${row.agent_version}`)
+										},
+									},
+									{
+										key: "status",
+										heading: "Outcome",
+										cell: (row) => {
+											const [label, tone] = outcomes.get(row.status) ?? [row.status, "gray"]
+											return Chip(h, label, tone)
+										},
+									},
+									{
+										key: "reason",
+										heading: "Reason",
+										style: [ui.muted, styles.wrap],
+										cell: (row) => row.error_type ?? row.stop_reason ?? "—",
+									},
+									{ key: "cost", heading: "Cost", cell: (row) => usd(row.cost_micro_usd) },
+									{
+										key: "first",
+										heading: "First token",
+										style: ui.muted,
+										cell: (row) => seconds(row.first_token_ms),
+									},
+									{
+										key: "finished",
+										heading: "Finished",
+										style: ui.muted,
+										cell: (row) => timeAgo(row.finished_at),
+									},
+								],
+							}),
+					result?.more._tag === "Failed" ? Callout(h, "error", [result.more.error.message]) : null,
+					result === undefined || result.more._tag === "End"
+						? null
+						: Button(h, { variant: "outline" })
+								.disabled(result.more._tag === "Loading")
+								.on("click", Message.More())
+								.children("Load more"),
+				),
+			)
+		},
+	})
+	.pipe(Component.provide([ListRunIndex.layer, ListRunFailures.layer, RefreshRunIndex.layer]))
