@@ -517,11 +517,37 @@ describe("session workspace", () => {
 			grepPatternRefusal(grep({ query: String.raw`^fn [a-z]+\(`, regex: true })),
 		).toBeUndefined()
 		expect(grepPatternRefusal(grep({ query: "(a+)+$" }))).toBeUndefined()
-		for (const runaway of ["(a+)+$", String.raw`(\w*)*x`, "(ab|a+){2,}"]) {
+		for (const runaway of [
+			"(a+)+$",
+			String.raw`(\w*)*x`,
+			"(ab|a+){2,}",
+			"^(a|a)*$",
+			"^(a|aa)*$",
+			String.raw`(\w|\d)+$`,
+			"((a|a))*",
+			"(?:(a|a)b?)+",
+			"(a?){3}",
+			"(?<x>a|a){2,5}",
+		]) {
 			expect(grepPatternRefusal(grep({ query: runaway, regex: true })), runaway).toContain(
-				"repeats a group that itself repeats",
+				"repeats a group that holds a repeat or a choice",
 			)
 		}
+		for (const safe of [
+			"(ab)*c",
+			"(?:abc)+x",
+			"(a|b)?c",
+			"a+|b+",
+			String.raw`(?<year>\d{4})-(\d{2})`,
+			"[(a|b)*]+",
+			String.raw`\(a|b\)*`,
+			"(a){1}",
+		]) {
+			expect(grepPatternRefusal(grep({ query: safe, regex: true })), safe).toBeUndefined()
+		}
+		expect(grepPatternRefusal(grep({ query: "([a", regex: true }))).toBe(
+			"Invalid regular expression: /([a/: Unterminated character class. Fix the pattern, or search for the text as written without regex: true.",
+		)
 		expect(
 			grepPatternRefusal(grep({ query: "x".repeat(MAX_GREP_PATTERN_LENGTH + 1), regex: true })),
 		).toContain(`at most ${MAX_GREP_PATTERN_LENGTH} characters`)

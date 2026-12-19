@@ -178,8 +178,79 @@ const DECLARATIONS_ONLY = {
 
 export const MAX_GREP_PATTERN_LENGTH = 1000
 
-// A group that repeats and holds a repeat, such as (a+)+, can take exponential time on one long line.
-const NESTED_REPEAT = /\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*\)\s*(?:[+*]|\{\d)/u
+const QUANTIFIER = /^(?:[*+?]|\{(\d+)(,?)(\d*)\})/u
+
+/** The quantifier at `at`: its length, and whether it lets what it follows match more than once. */
+const quantifierAt = (pattern: string, at: number) => {
+	const found = QUANTIFIER.exec(pattern.slice(at))
+	if (found === null) {
+		return undefined
+	}
+	const [text, least, comma, most] = found
+	const repeats =
+		text === "*" ||
+		text === "+" ||
+		(least !== undefined && (comma === "," ? most === "" || Number(most) > 1 : Number(least) > 1))
+	return { length: text.length, repeats }
+}
+
+/**
+ * Whether a group that can match more than once holds a repeat or a choice, such as (a+)+ or
+ * (a|a)*: a backtracking engine tries every way such a group can split a line, which doubles with
+ * each character.
+ */
+const repeatsAnAmbiguousGroup = (pattern: string): boolean => {
+	const open: Array<{ ambiguous: boolean }> = [{ ambiguous: false }]
+	let at = 0
+	while (at < pattern.length) {
+		const char = pattern[at]
+		const current = open.at(-1)
+		if (char === "\\") {
+			at += 2
+		} else if (char === "[") {
+			at += 1
+			while (at < pattern.length && pattern[at] !== "]") {
+				at += pattern[at] === "\\" ? 2 : 1
+			}
+			at += 1
+		} else if (char === "(") {
+			open.push({ ambiguous: false })
+			at += 1
+			if (pattern[at] === "?") {
+				const named = /^\?(?::|=|!|<=|<!|<[^>]*>)/u.exec(pattern.slice(at))
+				at += named?.[0].length ?? 1
+			}
+			continue
+		} else if (char === ")" && open.length > 1) {
+			const closed = open.pop()
+			const quantifier = quantifierAt(pattern, at + 1)
+			if (closed?.ambiguous === true && quantifier?.repeats === true) {
+				return true
+			}
+			const parent = open.at(-1)
+			if (parent !== undefined && (closed?.ambiguous === true || quantifier !== undefined)) {
+				parent.ambiguous = true
+			}
+			at += 1 + (quantifier?.length ?? 0)
+			continue
+		} else if (char === "|") {
+			if (current !== undefined) {
+				current.ambiguous = true
+			}
+			at += 1
+		} else {
+			at += 1
+		}
+		const quantifier = quantifierAt(pattern, at)
+		if (quantifier !== undefined) {
+			if (current !== undefined) {
+				current.ambiguous = true
+			}
+			at += quantifier.length
+		}
+	}
+	return false
+}
 
 /** Why a grep pattern is refused before it reaches the workspace, or undefined when it may run. */
 export const grepPatternRefusal = (call: WorkspaceToolCall): string | undefined => {
@@ -197,8 +268,13 @@ export const grepPatternRefusal = (call: WorkspaceToolCall): string | undefined 
 	if (query.length > MAX_GREP_PATTERN_LENGTH) {
 		return `A regular expression may be at most ${MAX_GREP_PATTERN_LENGTH} characters; this one is ${query.length}.`
 	}
-	return NESTED_REPEAT.test(query)
-		? "This regular expression repeats a group that itself repeats, such as (a+)+, which can take too long on one line. Write it without the nested repeat, or run rg with bash."
+	try {
+		new RegExp(query)
+	} catch (error) {
+		return `${error instanceof Error ? error.message : String(error)}. Fix the pattern, or search for the text as written without regex: true.`
+	}
+	return repeatsAnAmbiguousGroup(query)
+		? "This regular expression repeats a group that holds a repeat or a choice, such as (a+)+ or (a|b)*, which can take too long on one line. Write it without that, for example with a character class such as [ab]*, or run rg with bash."
 		: undefined
 }
 
