@@ -20,6 +20,7 @@ import {
 	storedWrites,
 } from "@checkfu/pi/testing/pi"
 import { withScriptBounds } from "@checkfu/pi/pi"
+import type { PiWebBindings } from "@checkfu/pi/pi"
 import type { ScriptDeadline, ScriptLimits } from "@checkfu/pi/testing/pi"
 import {
 	AUTH_HEADERS,
@@ -192,9 +193,13 @@ const webSurface = async () => {
 			new Response(JSON.stringify(RATES), { headers: { "content-type": "application/json" } }),
 		)
 	})
-	const ai = { toMarkdown: () => Promise.reject(new Error("not for JSON")) } as unknown as Ai
+	const ai = {
+		toMarkdown: () => Promise.reject(new Error("not for JSON")),
+	} as unknown as PiWebBindings["ai"]
 	const web = await loadWebTools({ ai }, () => ({
 		type: "limited",
+		allow_mcp_servers: false,
+		allow_package_managers: false,
 		allowed_hosts: ["data.example.com"],
 	}))
 	const files: Extension = {
@@ -208,7 +213,8 @@ const webSurface = async () => {
 					properties: { path: { type: "string" }, content: { type: "string" } },
 				},
 				execute: (args) => {
-					saved.set(String(args["path"]), String(args["content"]))
+					const { path, content } = args as { readonly path: string; readonly content: string }
+					saved.set(path, content)
 					return Promise.resolve({ output: [{ type: "text", text: "saved" }] })
 				},
 			},
