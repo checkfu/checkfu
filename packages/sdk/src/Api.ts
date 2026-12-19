@@ -49,6 +49,7 @@ import {
 	MAX_MULTIPART_FILE_BYTES,
 	MAX_FILE_NAME_LENGTH,
 	MAX_SESSION_BODY_BYTES,
+	MAX_PENDING_USER_MESSAGES,
 	MAX_SESSION_EVENTS_PER_BATCH,
 	MAX_SESSION_INITIAL_MESSAGES_BYTES,
 	MAX_QUERY_INTEGER,
@@ -3154,6 +3155,25 @@ export const UserMessageEventReceipt = Schema.Struct({
 })
 /** Decoded receipt type for an accepted `user.message` session event. */
 export type UserMessageEventReceipt = typeof UserMessageEventReceipt.Type
+
+/** Schema for a message waiting behind a session's running turn. */
+export const SessionQueuedInput = Schema.Struct({
+	type: Schema.Literal("session_input"),
+	id: Schema.String.annotate({ description: "The ID of the message's user.message event." }),
+	turn: PositiveInt.annotate({ description: "The turn the message joins when it starts." }),
+	queued_at: Schema.DateTimeUtc,
+	content: SessionEventFields["user.message"].content,
+})
+/** Decoded type for a message waiting behind a session's running turn. */
+export type SessionQueuedInput = typeof SessionQueuedInput.Type
+
+/** Schema answered when a queued message is taken back. */
+export const SessionQueuedInputCancelled = Schema.Struct({
+	type: Schema.Literal("session_input_cancelled"),
+	id: Schema.String,
+})
+/** Decoded type answered when a queued message is taken back. */
+export type SessionQueuedInputCancelled = typeof SessionQueuedInputCancelled.Type
 
 /** Receipt schema returned when a `user.interrupt` event is accepted by a session. */
 export const UserInterruptEventReceipt = Schema.Struct({
@@ -6601,6 +6621,49 @@ const Sessions = HttpApiGroup.make("sessions")
 				},
 			})
 			.annotate(SessionTokenAccess, ["events:read"]),
+	)
+	.add(
+		HttpApiEndpoint.get("listInputs", "/v1/sessions/:session_id/inputs", {
+			params: sessionParams,
+			success: listResponse(SessionQueuedInput),
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List queued messages")
+			.annotate(
+				OpenApi.Description,
+				`List the messages waiting behind the session's running turn, oldest first, with the turn each joins. At most ${MAX_PENDING_USER_MESSAGES} wait; one more is refused with 429 session_queue_full.`,
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.inputs",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "listInputs" },
+				"x-checkfu-mcp": { name: "sessions_listInputs" },
+				"x-checkfu-cli": { groupDescription: "List the messages waiting behind a session's turn" },
+			})
+			.annotate(SessionTokenAccess, ["events:read"]),
+	)
+	.add(
+		HttpApiEndpoint.delete("cancelInput", "/v1/sessions/:session_id/inputs/:input_id", {
+			params: {
+				...sessionParams,
+				input_id: Schema.String.annotate({
+					description: "The ID of the queued message's user.message event",
+				}),
+			},
+			success: SessionQueuedInputCancelled,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Cancel a queued message")
+			.annotate(
+				OpenApi.Description,
+				"Take back a message waiting behind the session's running turn: it never joins a turn and its user.message event is removed from the session's events. Answers 404 once the message joined a turn.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.inputs",
+				"x-forge-method-name": "cancel",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "cancelInput" },
+				"x-checkfu-mcp": { name: "sessions_cancelInput", destructive: true },
+			}),
 	)
 	.add(
 		HttpApiEndpoint.get("getRun", "/v1/sessions/:session_id/runs/:run_id", {

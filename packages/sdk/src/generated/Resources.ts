@@ -1220,6 +1220,22 @@ export interface CheckfuOperations {
 		never,
 		EndpointSseEvent<"sessions", "streamEvents">
 	>
+	readonly "sessions.inputs.cancel": OperationShape<
+		EndpointParams<"sessions", "cancelInput">,
+		EndpointQuery<"sessions", "cancelInput">,
+		RequestBody<"sessions", "cancelInput">,
+		EndpointSuccess<"sessions", "cancelInput">,
+		EndpointJsonSuccess<"sessions", "cancelInput">,
+		EndpointJsonBody<"sessions", "cancelInput">
+	>
+	readonly "sessions.inputs.list": OperationShape<
+		EndpointParams<"sessions", "listInputs">,
+		EndpointQuery<"sessions", "listInputs">,
+		RequestBody<"sessions", "listInputs">,
+		EndpointSuccess<"sessions", "listInputs">,
+		EndpointJsonSuccess<"sessions", "listInputs">,
+		EndpointJsonBody<"sessions", "listInputs">
+	>
 	readonly "sessions.outputs.history": OperationShape<
 		EndpointParams<"sessions", "listOutputHistory">,
 		RelaxOptionalProps<EndpointQuery<"sessions", "listOutputHistory">>,
@@ -8380,6 +8396,100 @@ export class EffectSessionsEventsResource {
 	}
 }
 
+export class EffectSessionsInputsResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Take back a message waiting behind the session's running turn: it never joins a turn and its user.message event is removed from the session's events. Answers 404 once the message joined a turn. */
+	cancel(
+		sessionId: PathParam<"sessions", "cancelInput", "session_id">,
+		inputId: PathParam<"sessions", "cancelInput", "input_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "cancelInput">>, CheckfuSdkError>
+	cancel(
+		sessionId: PathParam<"sessions", "cancelInput", "session_id">,
+		inputId: PathParam<"sessions", "cancelInput", "input_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "cancelInput">, CheckfuSdkError>
+	cancel(
+		sessionId: PathParam<"sessions", "cancelInput", "session_id">,
+		inputId: PathParam<"sessions", "cancelInput", "input_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "cancelInput">
+		| WithResponse<EndpointSuccess<"sessions", "cancelInput">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "cancelInput", {
+					session_id: sessionId,
+					input_id: inputId,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.inputs.cancel", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.inputs.cancel",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.cancelInput({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** List the messages waiting behind the session's running turn, oldest first, with the turn each joins. At most 32 wait; one more is refused with 429 session_queue_full. */
+	list(
+		sessionId: PathParam<"sessions", "listInputs", "session_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "listInputs">>, CheckfuSdkError>
+	list(
+		sessionId: PathParam<"sessions", "listInputs", "session_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "listInputs">, CheckfuSdkError>
+	list(
+		sessionId: PathParam<"sessions", "listInputs", "session_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "listInputs">
+		| WithResponse<EndpointSuccess<"sessions", "listInputs">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "listInputs", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.inputs.list", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.inputs.list",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.listInputs({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+}
+
 export class EffectSessionsOutputsResource {
 	readonly #runtime: EffectSdkRuntime
 
@@ -9514,6 +9624,7 @@ export class EffectSessionsResource {
 	readonly #runtime: EffectSdkRuntime
 	readonly browser: EffectSessionsBrowserResource
 	readonly events: EffectSessionsEventsResource
+	readonly inputs: EffectSessionsInputsResource
 	readonly outputs: EffectSessionsOutputsResource
 	readonly resources: EffectSessionsResourcesResource
 	readonly runs: EffectSessionsRunsResource
@@ -9524,6 +9635,7 @@ export class EffectSessionsResource {
 		this.#runtime = runtime
 		this.browser = new EffectSessionsBrowserResource(runtime)
 		this.events = new EffectSessionsEventsResource(runtime)
+		this.inputs = new EffectSessionsInputsResource(runtime)
 		this.outputs = new EffectSessionsOutputsResource(runtime)
 		this.resources = new EffectSessionsResourcesResource(runtime)
 		this.runs = new EffectSessionsRunsResource(runtime)

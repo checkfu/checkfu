@@ -1539,6 +1539,7 @@ export const makeSessionObjectController = (
 				return result
 			}),
 		listPendingInputs: () => Effect.sync(() => store().listPendingInputs()),
+		cancelPendingInput: (inputId) => Effect.promise(() => store().cancelPendingInput(inputId)),
 		countPendingInputs: () => Effect.sync(() => store().countPendingInputs()),
 		drainPendingInputs: (input) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
@@ -2041,6 +2042,7 @@ export const SessionDOLive = SessionDO.make(
 					applyAction: controller.applyAction,
 					submitUserInput: controller.submitUserInput,
 					listPendingInputs: controller.listPendingInputs,
+					cancelPendingInput: controller.cancelPendingInput,
 					countPendingInputs: controller.countPendingInputs,
 					drainPendingInputs: controller.drainPendingInputs,
 					heartbeatRun: controller.heartbeatRun,

@@ -95,7 +95,11 @@ export type RunnerSendUserMessageResult =
 	| { readonly status: "terminated" }
 	| { readonly status: "workspace_paused" }
 	| { readonly status: "concurrency_limited"; readonly limit: number }
-	| { readonly status: "queue_full"; readonly awaiting_action?: true }
+	| {
+			readonly status: "queue_full"
+			readonly awaiting_action?: true
+			readonly queue_length?: number
+	  }
 
 /** Wire-safe input payload for `SessionDO.runnerSendSystemMessage`. */
 export interface RunnerSendSystemMessageInput {
@@ -227,6 +231,8 @@ export type SessionObjectShape = {
 	readonly applyAction: (action: SessionAction) => Effect.Effect<SessionTransitionResult>
 	readonly submitUserInput: (input: SubmitUserInputRequest) => Effect.Effect<SubmitUserInputResult>
 	readonly listPendingInputs: () => Effect.Effect<ReadonlyArray<PendingInputRow>>
+	/** Removes a message still waiting behind the running turn; false once it joined a turn. */
+	readonly cancelPendingInput: (inputId: string) => Effect.Effect<boolean>
 	readonly countPendingInputs: () => Effect.Effect<number>
 	readonly drainPendingInputs: (input: {
 		readonly runId: string

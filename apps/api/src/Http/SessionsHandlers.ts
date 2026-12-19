@@ -174,6 +174,7 @@ import {
 	randomId,
 	reject,
 	rejectConcurrencyLimited,
+	rejectQueueFull,
 	rejectWorkspacePaused,
 	settled,
 	sha256Json,
@@ -1295,7 +1296,7 @@ export const runSessionPrompt = Effect.fnUntraced(function* (
 				code: ERROR_CODES.sessionAwaitingAction,
 			})
 		}
-		return yield* reject(429, `Session ${sessionId} has too many queued messages.`)
+		return yield* rejectQueueFull(sessionId, sent.queue_length)
 	}
 	// The run is read through the message, which moves to a later turn when the one it joined ends unread.
 	const readRun = sessions.forSession(sessionId).getRunForEvent(eventId)
@@ -3116,7 +3117,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 										code: ERROR_CODES.sessionAwaitingAction,
 									})
 								}
-								return yield* reject(429, `Session ${id} has too many queued messages.`)
+								return yield* rejectQueueFull(id, res.queue_length)
 							}
 							return yield* persistReceipt({
 								type: "user.message" as const,
@@ -3357,6 +3358,40 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						page.data.map((run) => serializeSessionRun(params.session_id, run)),
 						page.nextAfterTurn,
 					)
+				}).pipe(handled),
+			)
+			.handle("listInputs", ({ params }) =>
+				Effect.gen(function* () {
+					yield* existing(params.session_id)
+					const waiting = yield* sessions.forSession(params.session_id).listPendingInputs()
+					return listPage(
+						waiting.map((input) => ({
+							type: "session_input" as const,
+							id: input.payload.event_id,
+							turn: input.payload.turn,
+							queued_at: DateTime.makeUnsafe(input.createdAt),
+							content: messageBlocks(
+								[{ type: "text" as const, text: input.payload.text }],
+								input.payload.images.length === 0 ? undefined : input.payload.images,
+							),
+						})),
+						null,
+					)
+				}).pipe(handled),
+			)
+			.handle("cancelInput", ({ params }) =>
+				Effect.gen(function* () {
+					yield* existing(params.session_id)
+					const cancelled = yield* sessions
+						.forSession(params.session_id)
+						.cancelPendingInput(params.input_id)
+					if (!cancelled) {
+						return yield* reject(
+							404,
+							`No message ${params.input_id} waits in session ${params.session_id}; it may have joined a turn.`,
+						)
+					}
+					return { type: "session_input_cancelled" as const, id: params.input_id }
 				}).pipe(handled),
 			)
 			.handle("getRun", ({ params }) =>

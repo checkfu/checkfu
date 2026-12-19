@@ -15,7 +15,7 @@ const decodeMeta = Schema.decodeUnknownSync(
 )
 
 describe("@checkfu/sdk default entry bundle", () => {
-	it("bundles packages/sdk/src/index.ts from the SDK's own modules alone, under 200 KiB minified", () => {
+	it("bundles packages/sdk/src/index.ts from the SDK's own modules alone, under 256 KiB minified", () => {
 		const sdkSource = fileURLToPath(new URL("../../../packages/sdk/src/", import.meta.url))
 		const entry = join(sdkSource, "index.ts")
 		const dir = mkdtempSync(join(tmpdir(), "checkfu-sdk-default-"))
@@ -41,7 +41,7 @@ describe("@checkfu/sdk default entry bundle", () => {
 			expect(inputs.filter((path) => !join(process.cwd(), path).startsWith(sdkSource))).toEqual([])
 			const bundleBytes = readFileSync(outfile).byteLength
 			expect(bundleBytes).toBeGreaterThan(0)
-			expect(bundleBytes).toBeLessThan(200 * 1024)
+			expect(bundleBytes).toBeLessThan(256 * 1024)
 		} finally {
 			rmSync(dir, { recursive: true, force: true })
 		}

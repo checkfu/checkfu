@@ -618,6 +618,22 @@ assert.ok(
 		({ id }) => id === singleRun.id,
 	),
 )
+assert.deepEqual(
+	(await run(["sessions:inputs", "list", "--session-id", forkedSession.id])).data,
+	[],
+)
+await fails(
+	[
+		"sessions:inputs",
+		"cancel",
+		"--session-id",
+		forkedSession.id,
+		"--input-id",
+		"sevt_never_queued",
+	],
+	4,
+	/404/,
+)
 assert.deepEqual((await run(["sessions:workspace", "list-files", ...sessionId])).data, [])
 assert.deepEqual((await run(["sessions:workspace", "list-commits", ...sessionId])).data, [])
 assert.deepEqual(
