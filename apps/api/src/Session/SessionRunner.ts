@@ -1415,8 +1415,13 @@ export const makeSessionRunner = Effect.gen(function* () {
 							is_error: false,
 						},
 					})
-					const stopReason: StopReason =
-						reply.stop_reason.type === "refusal" ? { type: "refusal" } : { type: "end_turn" }
+					// A person who interrupted the turn stopped it, even if the harness finished it after the aborted tool.
+					const interruptedByUser = details.interrupted
+					const stopReason: StopReason = interruptedByUser
+						? { type: "interrupted" }
+						: reply.stop_reason.type === "refusal"
+							? { type: "refusal" }
+							: { type: "end_turn" }
 					const turnBatch = activeTurnInputs.get(`${sessionId}:${turn}`) ?? []
 					const nextExt = yield* updateExtendedContext(sessionId, (cur) => ({
 						...cur,
@@ -1424,7 +1429,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 						turn_usage: addModelUsage(cur.turn_usage, modelUsage),
 						preview: { ...EMPTY_PREVIEW_STATE, stopped_request_id: requestId },
 						last_reply_turn: turn,
-						...(stopReason.type === "refusal"
+						...(reply.stop_reason.type === "refusal"
 							? {}
 							: {
 									last_context_turn: turn,
@@ -1444,7 +1449,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					const steerPrefix = `${turnOperationId(turn)}:steer:`
 					yield* stub.applyAction({
 						type: "complete_turn",
-						stopReason: stopReason.type === "end_turn" ? "end_turn" : "refusal",
+						stopReason: stopReason.type,
 						...(reply.late_steers === undefined
 							? {}
 							: {
@@ -1461,6 +1466,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 							type: "session.status_idle",
 							turn,
 							stop_reason: stopReason,
+							...(interruptedByUser ? { interrupted_by_user: true as const } : {}),
 							usage: nextExt.turn_usage,
 						},
 						...(reply.output === undefined ? {} : { runOutput: reply.output }),

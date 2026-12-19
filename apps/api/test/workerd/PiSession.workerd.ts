@@ -1861,6 +1861,35 @@ describe("PiSession real Durable Object under workerd", () => {
 		expect((await diffOfTurn(2)).file_count).toBe(0)
 	}, 120_000)
 
+	it("stops the run of a turn the person interrupted during a tool call, rather than completing it", async () => {
+		fakeOpenAI.setHandler((req) =>
+			req.toolOutputs.length === 0
+				? { kind: "tool_call", name: "bash", arguments: { command: "sleep 30; echo done" } }
+				: { kind: "reply", text: "Stopped." },
+		)
+		const session = await createSession()
+		const send = (events: ReadonlyArray<unknown>) =>
+			apiJson(`/v1/sessions/${session.id}/events`, { method: "POST", body: { events } })
+		expect(
+			(await send([{ type: "user.message", content: [{ type: "text", text: "Wait." }] }])).status,
+		).toBe(200)
+		await fakeOpenAI.waitForRequest((req) => req.lastUserText === "Wait.")
+		await sleep(5000)
+		expect((await send([{ type: "user.interrupt" }])).status).toBe(200)
+		await waitForSession(session.id, (s) => s.status === "idle" && s.turn === 1, 60_000)
+
+		const events = await listAllEvents(session.id)
+		expect(events.findLast((e) => e.type === "session.status_idle")?.stop_reason).toEqual({
+			type: "end_turn",
+		})
+		const runs = await apiJson<{
+			readonly data: ReadonlyArray<{ readonly status: string; readonly stop_reason: unknown }>
+		}>(`/v1/sessions/${session.id}/runs`)
+		expect(runs.body.data.map(({ status, stop_reason }) => ({ status, stop_reason }))).toEqual([
+			{ status: "stopped", stop_reason: { type: "end_turn" } },
+		])
+	}, 120_000)
+
 	it("finds and greps the workspace with globs", async () => {
 		const steps = new Map<string, ReadonlyArray<FakeOpenAIAction>>(
 			Object.entries({
