@@ -25,6 +25,7 @@ import { MAX_AGENT_BODY_BYTES, handled, toApiError } from "../src/Http/HttpHelpe
 import { MAX_SESSION_BODY_BYTES } from "@checkfu/sdk/Limits"
 import { ApiTracerDisabledWhen, makeApiHandler } from "../src/Http/Router.ts"
 import { AgentVersionLookupTimeout } from "../src/Harness/SessionHarness.ts"
+import { orDieObjectUpdating } from "../src/Placement.ts"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import type { TenantClientService } from "../src/Tenant/TenantClient.ts"
@@ -1439,6 +1440,56 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						error: {
 							type: "internal_error",
 							message: "Internal server error.",
+						},
+						request_id: res.headers.get(REQUEST_ID_HEADER),
+					})
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
+	it("answers a call to an object still on the release before, which lacks the method, with a retryable 503", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const realTenants = yield* TenantClient
+					const olderTenants: TenantClientService = {
+						...realTenants,
+						forTenant: (tenantId) => ({
+							...realTenants.forTenant(tenantId),
+							getAgentV2: () =>
+								orDieObjectUpdating(
+									Effect.die(
+										new Error("RPC call failed", {
+											cause: new TypeError(
+												'The RPC receiver does not implement the method "getAgentV2".',
+											),
+										}),
+									),
+								),
+						}),
+					}
+					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(TenantClient, olderTenants),
+					)
+					const res = yield* sendRequest(apiFetch, {
+						method: "GET",
+						path: "/v1/agents/agent_skewed",
+						headers: AUTH_HEADERS,
+					})
+					expect(res.status).toBe(503)
+					expect(res.headers.get("x-should-retry")).toBe("true")
+					expect(res.headers.get("retry-after")).toBe("10")
+					expect(yield* Effect.promise(() => res.json())).toEqual({
+						type: "error",
+						error: {
+							type: "service_unavailable",
+							message: "The service is updating to a new release. Retry shortly.",
 						},
 						request_id: res.headers.get(REQUEST_ID_HEADER),
 					})

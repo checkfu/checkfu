@@ -2,7 +2,7 @@ import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
-import { COMPATIBILITY_DATE } from "../Compatibility.ts"
+import { COMPATIBILITY_DATE, LEAN_CODE_UPDATE_STRATEGY } from "../Compatibility.ts"
 import { PlacedObjectHost } from "../PlacedDurableObjects.ts"
 import { RepoLineageDO, RepoLineageDOLive } from "./RepoLineage.do.ts"
 import { RepoWorker } from "./RepoWorkerDef.ts"
@@ -17,6 +17,7 @@ export const REPO_WORKER_PROPS = {
 		date: COMPATIBILITY_DATE,
 		flags: ["global_fetch_strictly_public"],
 	},
+	codeUpdateStrategy: LEAN_CODE_UPDATE_STRATEGY,
 	observability: { enabled: true, issues: { enabled: true } },
 } satisfies Cloudflare.WorkerProps
 

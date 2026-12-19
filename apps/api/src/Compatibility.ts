@@ -9,6 +9,15 @@ export const TURN_CODE_UPDATE_STRATEGY = {
 	maxDelay: "24 hours",
 } as const
 
+/**
+ * The tenant and repo objects take new code within the platform's default five minutes: a longer
+ * wait keeps old code answering new callers longer, which `ObjectUpdating` then turns away.
+ */
+export const LEAN_CODE_UPDATE_STRATEGY = {
+	mode: "deferred",
+	maxDelay: "5 minutes",
+} as const
+
 export const TURN_WORKER_PROPS = {
 	compatibility: {
 		date: COMPATIBILITY_DATE,

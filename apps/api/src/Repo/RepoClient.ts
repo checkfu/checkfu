@@ -4,7 +4,7 @@ import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Stream from "effect/Stream"
-import { placedStub, placement } from "../Placement.ts"
+import { orDieObjectUpdating, placedStub, placement } from "../Placement.ts"
 import { RepoLineageDO } from "./RepoLineage.do.ts"
 import type { RepoLineageShape } from "./RepoLineage.do.ts"
 import { commitOutcome, readTreeOf } from "./RepoStore.ts"
@@ -36,7 +36,7 @@ const makeRepoClientLayer = <E, R>(
 			const runtime = yield* Cloudflare.Worker
 			const stubs = placedStub(namespace, where)
 			const run = <A, E2>(effect: Effect.Effect<A, E2, RuntimeContext>): Effect.Effect<A> =>
-				effect.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
+				orDieObjectUpdating(Effect.provideService(effect, RuntimeContext, runtime))
 
 			const forLineage = (lineageId: string): RepoStub => {
 				const call = <A, E2>(
