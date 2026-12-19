@@ -4455,7 +4455,12 @@ const approvalFixture =
 					return {
 						...makeAssistantReply(model, null, "", 1, 1),
 						content: [
-							{ type: "toolCall", id: "call-report", name: "mcp__reports__publish", arguments: {} },
+							{
+								type: "toolCall",
+								id: "call-report",
+								name: "mcp__reports__publish",
+								arguments: { title: "Q3 report" },
+							},
 						],
 						stopReason: "toolUse",
 					}
@@ -4662,7 +4667,7 @@ it(
 			const [prompt] = prompts
 			expect(prompt).toMatchObject({
 				space: "654321",
-				text: "I need approval to use publish before I can continue.",
+				text: 'I need approval to use publish before I can continue.\n{"title":"Q3 report"}',
 			})
 			expect(prompt?.actions.map(({ label }) => label)).toEqual(["Approve", "Deny"])
 			const [approve, deny] = (prompt?.actions ?? []).map(({ id }) => id)

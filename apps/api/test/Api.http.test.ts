@@ -1128,6 +1128,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 				"name",
 				"input",
 				"evaluated_permission",
+				"approval_summary",
 				"truncated",
 				"subagent_id",
 				"tool_title",

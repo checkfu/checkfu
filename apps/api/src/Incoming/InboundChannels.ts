@@ -84,7 +84,9 @@ import { makeSessionInputs } from "../Http/SessionInputs.ts"
 import { publishVaultEvent } from "../Http/VaultEvents.ts"
 import type { ChannelDocumentRequest, ChannelImageRequest } from "../Connection/VaultChannelFile.ts"
 import { callPlacedObject } from "../Placement.ts"
+import { approvalSummary } from "../Session/ApprovalSummary.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
+import type { SessionToolConfirmationRecord } from "../Session/SessionRuntimeStore.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { newWebhookSecretSalt, WEBHOOK_SECRET_PREFIX } from "../Webhooks/WebhookSigning.ts"
@@ -539,7 +541,22 @@ const PRESS_MS = 10 * 60 * 1000
 const APPROVE = "y"
 const DENY = "n"
 const PROMPT_TOKEN = "a"
-const actionPrompt = (tool: string) => `I need approval to use ${tool} before I can continue.`
+/** A call waiting on a person, as the session lists it. */
+type ApprovalAsk = Pick<
+	SessionToolConfirmationRecord,
+	"tool_use_id" | "tool_name" | "server_name" | "input_json"
+>
+const decodeInput = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
+const inputOf = (json: string): Schema.Json => Option.getOrNull(decodeInput(json))
+const actionPrompt = (pending: ApprovalAsk) => {
+	const summary = approvalSummary({
+		name: pending.tool_name,
+		server: pending.server_name,
+		input: inputOf(pending.input_json),
+	})
+	const asked = `I need approval to use ${pending.tool_name} before I can continue.`
+	return summary === null ? asked : `${asked}\n${summary}`
+}
 const APPROVED_TEXT = "Approved."
 const DENIED_TEXT = "Denied."
 const ANSWERED_TEXT = "This request was already answered."
@@ -563,8 +580,18 @@ const pressAddress = ({ space, thread, route, base }: ChannelAction): ChannelAdd
 	...(base === undefined ? {} : { base }),
 })
 const utf8Bytes = (value: string) => new TextEncoder().encode(value).byteLength
-const approvalNotice = (tools: ReadonlyArray<string>) =>
-	`I need approval to use ${[...new Set(tools)].slice(0, 5).join(", ")} before I can continue. Someone with access to this workspace can approve or deny it.`
+const approvalNotice = (tools: ReadonlyArray<string>, only?: ApprovalAsk) => {
+	const notice = `I need approval to use ${[...new Set(tools)].slice(0, 5).join(", ")} before I can continue. Someone with access to this workspace can approve or deny it.`
+	const summary =
+		only === undefined
+			? null
+			: approvalSummary({
+					name: only.tool_name,
+					server: only.server_name,
+					input: inputOf(only.input_json),
+				})
+	return summary === null ? notice : `${notice}\n${summary}`
+}
 const MAX_REPLY_ATTEMPTS = 5
 const REPLY_BACKOFF_MS = 2000
 const MAX_REPLY_BACKOFF_MS = 60_000
@@ -1710,7 +1737,7 @@ const channelObject = Effect.gen(function* () {
 				owned: Binding,
 				route: NonNullable<ReturnType<typeof replyRoute>>,
 				job: ReplyJob,
-				pending: { readonly tool_use_id: string; readonly tool_name: string },
+				pending: ApprovalAsk,
 				limits: ChannelActionLimits,
 				key: string,
 				window: number,
@@ -1742,7 +1769,7 @@ const channelObject = Effect.gen(function* () {
 						owned,
 						route,
 						job,
-						{ text: truncateText(actionPrompt(pending.tool_name), limits.maxText), actions },
+						{ text: truncateText(actionPrompt(pending), limits.maxText), actions },
 						callId,
 						scope,
 					).pipe(Effect.catchDefect(() => Effect.succeed({ status: "refused" } as const)))
@@ -1755,7 +1782,7 @@ const channelObject = Effect.gen(function* () {
 					owned,
 					route,
 					job,
-					approvalNotice([pending.tool_name]),
+					approvalNotice([pending.tool_name], pending),
 					`${callId}:text`,
 					[...scope, "text"],
 					true,
