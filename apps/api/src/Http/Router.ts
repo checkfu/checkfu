@@ -1,6 +1,7 @@
 import * as ByteSize from "effect/ByteSize"
 import { CallerKeys } from "../Connection/CallerSigning.ts"
 import { isObjectUpdating } from "../Placement.ts"
+import { isRuntimeUnreachable } from "../RuntimeCall.ts"
 import * as Cause from "effect/Cause"
 import * as Config from "effect/Config"
 import * as Context from "effect/Context"
@@ -265,6 +266,12 @@ export const makeApiHandlerFor = Effect.fnUntraced(function* <A, E, R>(
 						reason.reason === "BodyTooLarge"
 							? apiError(413, "Request body is too large.", requestId)
 							: apiError(400, "Request body must be valid JSON.", requestId),
+					)
+				}
+				if (isRuntimeUnreachable(error)) {
+					retryHint.retry = true
+					return errorResponse(
+						apiError(503, "The agent runtime could not be reached. Retry shortly.", requestId),
 					)
 				}
 				if (isObjectUpdating(error)) {

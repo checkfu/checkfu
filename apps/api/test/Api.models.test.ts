@@ -7,7 +7,10 @@ import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
 import { BUILTIN_PROVIDERS } from "@checkfu/pi/providers"
-import { ProviderCredentialRegistry } from "../src/Connection/ProviderCredentialRegistry.ts"
+import {
+	ProviderCredentialRegistry,
+	reachRegistry,
+} from "../src/Connection/ProviderCredentialRegistry.ts"
 import { ModelCatalogHarnessPolicy } from "../src/Http/ModelsHandlers.ts"
 import { CUSTOM_PROVIDERS_ENV, apiWorkerConfiguredProvidersEnv } from "../src/Pi/PiCatalog.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
@@ -931,3 +934,50 @@ it.effect("plans the API Worker's provider list from the harness env without its
 		})
 	}),
 )
+
+it("answers models and provider credentials with a retryable 503 when the agent runtime cannot be reached", async () => {
+	const store = makeProviderCredentialTestStore()
+	const unreachable = Effect.die(new Error("RPC call failed: Worker not found"))
+	const registry = reachRegistry({
+		...store.registry,
+		listProviderCredentials: () => unreachable,
+		listProviderModels: () => unreachable,
+	})
+	const base = makePiDurableTestLayer(
+		async (model) => makeAssistantReply(model, null, "ok", 1, 1),
+		{
+			env: { CHECKFU_API_KEY: TEST_API_KEY },
+		},
+	)
+	const layer = base.layer.pipe(
+		Layer.provideMerge(Layer.succeed(ProviderCredentialRegistry, registry)),
+	)
+	try {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					for (const path of ["/v1/models", "/v1/provider_credentials"]) {
+						const response = yield* sendRequest(fetch, {
+							method: "GET",
+							path,
+							headers: AUTH_HEADERS,
+						})
+						expect([path, response.status, response.headers.get("x-should-retry")]).toEqual([
+							path,
+							503,
+							"true",
+						])
+						const body: { readonly error: unknown } = yield* Effect.promise(() => response.json())
+						expect(body.error).toEqual({
+							type: "service_unavailable",
+							message: "The agent runtime could not be reached. Retry shortly.",
+						})
+					}
+				}),
+			).pipe(Effect.provide(layer)),
+		)
+	} finally {
+		await base.closeAll()
+	}
+})
