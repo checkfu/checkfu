@@ -802,11 +802,13 @@ export const AgentGitIdentity = Schema.Struct({
 	name: Schema.String.check(
 		Schema.isMinLength(1),
 		Schema.isMaxLength(MAX_GIT_IDENTITY_NAME_LENGTH),
-		Schema.isPattern(/^[^<>\n\r\0]+$/u),
+		Schema.isPattern(/^[^<>\n\r\0]+$/u, { expected: "a name without < > or line breaks" }),
 	).annotate({ description: "The commit author and committer name" }),
 	email: Schema.String.check(
 		Schema.isMaxLength(MAX_GIT_IDENTITY_EMAIL_LENGTH),
-		Schema.isPattern(/^[^\s<>@]+@[^\s<>@]+$/u),
+		Schema.isPattern(/^[^\s<>@]+@[^\s<>@]+$/u, {
+			expected: "an email address such as bot@example.com",
+		}),
 	).annotate({ description: "The commit author and committer email" }),
 }).annotate({
 	identifier: "AgentGitIdentity",
