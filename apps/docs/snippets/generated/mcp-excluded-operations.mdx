@@ -1,0 +1,39 @@
+| Method   | Endpoint                                                                     | Operation                                                    |
+| :------- | :--------------------------------------------------------------------------- | :----------------------------------------------------------- |
+| `POST`   | `/v1/api_keys/{api_key_id}/archive`                                          | Archive an API key                                           |
+| `GET`    | `/v1/api_keys/{api_key_id}`                                                  | Retrieve an API key                                          |
+| `GET`    | `/v1/api_keys`                                                               | List API keys                                                |
+| `POST`   | `/v1/api_keys`                                                               | Create an API key                                            |
+| `GET`    | `/v1/audit/export`                                                           | Export audit log                                             |
+| `POST`   | `/v1/automation_runs/{automation_run_id}/resume`                             | Resume a workflow waiting for a signal                       |
+| `GET`    | `/v1/automation_runs/{automation_run_id}/signal_token`                       | Read the token for an active workflow signal                 |
+| `POST`   | `/v1/budgets/{budget_id}/archive`                                            | Archive a budget                                             |
+| `POST`   | `/v1/budgets/{budget_id}/pause`                                              | Pause a budget                                               |
+| `POST`   | `/v1/budgets/{budget_id}/resume`                                             | Resume a budget                                              |
+| `POST`   | `/v1/budgets/{budget_id}`                                                    | Update a budget                                              |
+| `POST`   | `/v1/budgets`                                                                | Create a budget                                              |
+| `POST`   | `/v1/custody/rewrap`                                                         | Rewrap stored secrets                                        |
+| `POST`   | `/v1/inbound_bindings/{binding_id}/confirm`                                  | Confirm a Notion webhook after verifying its subscription    |
+| `GET`    | `/v1/inbound_bindings/{binding_id}/setup`                                    | Read the status of incoming endpoint setup                   |
+| `PUT`    | `/v1/inbound_bindings/{binding_id}/signing_secret`                           | Install or replace an incoming webhook signing secret        |
+| `POST`   | `/v1/inbound_bindings/{binding_id}/subscription`                             | Register an incoming endpoint through a workspace credential |
+| `DELETE` | `/v1/inbound_bindings/{binding_id}`                                          | Revoke a signed endpoint                                     |
+| `POST`   | `/v1/inbound_bindings/{binding_id}`                                          | Update an incoming endpoint                                  |
+| `POST`   | `/v1/inbound_bindings`                                                       | Create a signed endpoint for an automation                   |
+| `POST`   | `/v1/inbound_channels/{channel_id}/conversations/{conversation_id}/messages` | Send a message to a channel conversation                     |
+| `DELETE` | `/v1/inbound_channels/{channel_id}/identities/{identity_id}`                 | Delete a channel identity                                    |
+| `POST`   | `/v1/inbound_channels/{channel_id}/identities`                               | Link a channel sender to vaults                              |
+| `POST`   | `/v1/inbound_channels/{channel_id}/test`                                     | Test a channel's agent without posting                       |
+| `DELETE` | `/v1/inbound_channels/{channel_id}`                                          | Revoke a bound incoming channel                              |
+| `POST`   | `/v1/inbound_channels/{channel_id}`                                          | Update a bound incoming channel                              |
+| `POST`   | `/v1/inbound_channels`                                                       | Bind an agent to an incoming channel                         |
+| `POST`   | `/v1/oauth_clients/{oauth_client_id}`                                        | Update an OAuth client                                       |
+| `POST`   | `/v1/oauth_clients`                                                          | Create an OAuth client                                       |
+| `POST`   | `/v1/provider_credentials/{credential_id}`                                   | Update a provider credential                                 |
+| `POST`   | `/v1/provider_credentials`                                                   | Create a provider credential                                 |
+| `GET`    | `/v1/sessions/{session_id}/events/stream`                                    | Stream session events                                        |
+| `POST`   | `/v1/sessions/{session_id}/resources/{resource_id}`                          | Rotate a repository's token                                  |
+| `POST`   | `/v1/vaults/{vault_id}/catalog_credentials`                                  | Create a credential from a catalog service                   |
+| `POST`   | `/v1/vaults/{vault_id}/credentials/{credential_id}`                          | Update a credential                                          |
+| `POST`   | `/v1/vaults/{vault_id}/credentials`                                          | Create a credential                                          |
+| `POST`   | `/v1/webhooks/{webhook_id}/rotate_secret`                                    | Rotate a webhook signing secret                              |

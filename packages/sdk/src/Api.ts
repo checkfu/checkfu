@@ -5392,7 +5392,7 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 				"x-forge-group-name": "inboundChannels",
 				"x-forge-method-name": "list",
 				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "list" },
-				"x-checkfu-mcp": false,
+				"x-checkfu-mcp": { name: "inboundChannels_listInboundChannels" },
 				"x-checkfu-cli": resourceListCli,
 			}),
 	)
@@ -5407,7 +5407,7 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 				"x-forge-group-name": "inboundChannels",
 				"x-forge-method-name": "retrieve",
 				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "get" },
-				"x-checkfu-mcp": false,
+				"x-checkfu-mcp": { name: "inboundChannels_getInboundChannel" },
 			}),
 	)
 	.add(
@@ -5470,7 +5470,7 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 				"x-forge-group-name": "inboundChannels",
 				"x-forge-method-name": "listConversations",
 				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "list_conversations" },
-				"x-checkfu-mcp": false,
+				"x-checkfu-mcp": { name: "inboundChannels_listConversations" },
 				"x-checkfu-cli": resourceListCli,
 			}),
 	)
@@ -5493,7 +5493,7 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 				"x-forge-group-name": "inboundChannels",
 				"x-forge-method-name": "listEvents",
 				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "list_events" },
-				"x-checkfu-mcp": false,
+				"x-checkfu-mcp": { name: "inboundChannels_listEvents" },
 				"x-checkfu-cli": resourceListCli,
 			}),
 	)
@@ -5580,7 +5580,7 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 				"x-forge-group-name": "inboundChannels.identities",
 				"x-forge-method-name": "list",
 				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "list_identities" },
-				"x-checkfu-mcp": false,
+				"x-checkfu-mcp": { name: "inboundChannels_listIdentities" },
 				"x-checkfu-cli": resourceListCli,
 			}),
 	)
@@ -5599,7 +5599,7 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 				"x-forge-group-name": "inboundChannels.identities",
 				"x-forge-method-name": "retrieve",
 				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "get_identity" },
-				"x-checkfu-mcp": false,
+				"x-checkfu-mcp": { name: "inboundChannels_getIdentity" },
 			}),
 	)
 	.add(
@@ -10612,7 +10612,7 @@ const Budgets = HttpApiGroup.make("budgets")
 				"x-forge-group-name": "budgets",
 				"x-forge-method-name": "list",
 				"x-checkfu-endpoint": { group: "budgets", endpoint: "list" },
-				"x-checkfu-mcp": false,
+				"x-checkfu-mcp": { name: "budgets_listBudgets" },
 				"x-checkfu-cli": resourceListCli,
 			}),
 	)
@@ -10628,7 +10628,7 @@ const Budgets = HttpApiGroup.make("budgets")
 				"x-forge-group-name": "budgets",
 				"x-forge-method-name": "retrieve",
 				"x-checkfu-endpoint": { group: "budgets", endpoint: "get" },
-				"x-checkfu-mcp": false,
+				"x-checkfu-mcp": { name: "budgets_getBudget" },
 			}),
 	)
 	.add(
@@ -10749,7 +10749,7 @@ const Usage = HttpApiGroup.make("usage")
 				"x-forge-method-name": "list",
 				"x-checkfu-cli": { groupDescription: "Read model usage and cost across the workspace" },
 				"x-checkfu-endpoint": { group: "usage", endpoint: "list" },
-				"x-checkfu-mcp": false,
+				"x-checkfu-mcp": { name: "usage_listUsage" },
 			}),
 	)
 	.add(
@@ -10774,7 +10774,7 @@ const Usage = HttpApiGroup.make("usage")
 				"x-forge-group-name": "usage",
 				"x-forge-method-name": "series",
 				"x-checkfu-endpoint": { group: "usage", endpoint: "series" },
-				"x-checkfu-mcp": false,
+				"x-checkfu-mcp": { name: "usage_getUsageSeries" },
 			}),
 	)
 	.annotate(OpenApi.Description, "Query workspace model token and cost rollups.")
@@ -10804,7 +10804,7 @@ const Audit = HttpApiGroup.make("audit")
 				"x-forge-method-name": "list",
 				"x-checkfu-cli": { groupDescription: "List, verify and export the audit log" },
 				"x-checkfu-endpoint": { group: "audit", endpoint: "list" },
-				"x-checkfu-mcp": false,
+				"x-checkfu-mcp": { name: "audit_listAuditRecords" },
 			}),
 	)
 	.add(
@@ -10821,7 +10821,7 @@ const Audit = HttpApiGroup.make("audit")
 				"x-forge-group-name": "audit",
 				"x-forge-method-name": "verify",
 				"x-checkfu-endpoint": { group: "audit", endpoint: "verify" },
-				"x-checkfu-mcp": false,
+				"x-checkfu-mcp": { name: "audit_verifyAuditChain" },
 			}),
 	)
 	.add(

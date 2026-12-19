@@ -332,20 +332,24 @@ for (const [url, method] of [
 	[`${collection}/{binding_id}/signing_secret`, "put"],
 	[`${collection}/{binding_id}/subscription`, "post"],
 	[channelCollection, "post"],
-	[channelCollection, "get"],
-	[`${channelCollection}/{channel_id}`, "get"],
 	[`${channelCollection}/{channel_id}`, "post"],
 	[`${channelCollection}/{channel_id}`, "delete"],
 	[`${channelCollection}/{channel_id}/test`, "post"],
-	[`${channelCollection}/{channel_id}/conversations`, "get"],
-	[`${channelCollection}/{channel_id}/events`, "get"],
 	[`${channelCollection}/{channel_id}/conversations/{conversation_id}/messages`, "post"],
 	[`${channelCollection}/{channel_id}/identities`, "post"],
-	[`${channelCollection}/{channel_id}/identities`, "get"],
-	[`${channelCollection}/{channel_id}/identities/{identity_id}`, "get"],
 	[`${channelCollection}/{channel_id}/identities/{identity_id}`, "delete"],
 ]) {
 	assert.equal(openapi.paths[url][method]["x-checkfu-mcp"], false)
+}
+for (const [url, name] of [
+	[channelCollection, "inboundChannels_listInboundChannels"],
+	[`${channelCollection}/{channel_id}`, "inboundChannels_getInboundChannel"],
+	[`${channelCollection}/{channel_id}/conversations`, "inboundChannels_listConversations"],
+	[`${channelCollection}/{channel_id}/events`, "inboundChannels_listEvents"],
+	[`${channelCollection}/{channel_id}/identities`, "inboundChannels_listIdentities"],
+	[`${channelCollection}/{channel_id}/identities/{identity_id}`, "inboundChannels_getIdentity"],
+]) {
+	assert.equal(openapi.paths[url].get["x-checkfu-mcp"].name, name)
 }
 
 let calls = 0

@@ -186,6 +186,7 @@ describe("Checkfu 3-tool Code Mode MCP server", () => {
 					const reads = [
 						{ method: "GET", path: "/v1/api_keys" },
 						{ method: "GET", path: "/v1/sessions/sess_x/events/stream" },
+						{ method: "GET", path: "/v1/audit/export" },
 					]
 					const writes = [
 						{ method: "POST", path: "/v1/api_keys", body: { name: "via-mcp" } },
@@ -197,6 +198,7 @@ describe("Checkfu 3-tool Code Mode MCP server", () => {
 						},
 						{ method: "POST", path: "/v1/provider_credentials", body: {} },
 						{ method: "POST", path: "/v1/webhooks/whe_x/rotate_secret" },
+						{ method: "POST", path: "/v1/budgets", body: {} },
 					]
 					const before = apiRequests.length
 					const refusals: Array<string> = []
@@ -224,9 +226,25 @@ describe("Checkfu 3-tool Code Mode MCP server", () => {
 
 					const allowed = await client.callTool({
 						name: "execute_read",
-						arguments: { calls: [{ method: "GET", path: "/v1/agents" }] },
+						arguments: {
+							calls: [
+								"/v1/agents",
+								"/v1/budgets",
+								"/v1/budgets/bdg_x",
+								"/v1/usage",
+								"/v1/usage/series",
+								"/v1/audit",
+								"/v1/audit/verify",
+								"/v1/inbound_channels",
+								"/v1/inbound_channels/ich_x",
+								"/v1/inbound_channels/ich_x/conversations",
+								"/v1/inbound_channels/ich_x/events",
+								"/v1/inbound_channels/ich_x/identities",
+								"/v1/inbound_channels/ich_x/identities/cid_x",
+							].map((path) => ({ method: "GET", path })),
+						},
 					})
-					expect(allowed.isError).not.toBe(true)
+					expect(JSON.stringify(allowed.content)).not.toContain("is not available over MCP")
 				} finally {
 					await client.close()
 				}
