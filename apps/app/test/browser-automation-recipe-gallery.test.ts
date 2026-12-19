@@ -110,6 +110,12 @@ it.skipIf(!required && !chrome)(
 									await text("No model calls")
 									await click("Choose Follow up on an idle Session")
 									await click("Use recipe")
+									await text("Runs when any Session in this workspace goes idle.")
+									expect(
+										await evaluate<ReadonlyArray<string>>(
+											`[...document.querySelectorAll('main [aria-pressed]')].map((button) => button.textContent)`,
+										),
+									).not.toContain("On demand")
 									await click("Create automation")
 									await click("Edit workflow")
 									await text("No model calls")

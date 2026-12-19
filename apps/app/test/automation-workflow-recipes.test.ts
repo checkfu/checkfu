@@ -3,6 +3,7 @@ import { parseProjectDocument } from "@checkfu/authoring/document"
 import { CreateAutomationBody } from "@checkfu/sdk/Api"
 import { Schema } from "effect"
 import { expect, it } from "vitest"
+import { platformEventsSentence } from "../src/automation-labels.ts"
 import { creationRecipeIds, creationRecipes } from "../src/pages/AutomationWorkflowRecipes.ts"
 
 it("publishes the same complete workflow recipes in the Dashboard and the YAML guide", async () => {
@@ -15,4 +16,13 @@ it("publishes the same complete workflow recipes in the Dashboard and the YAML g
 		doc(parseProjectDocument(yaml ?? "", "mapping").body),
 	)
 	expect(documented).toEqual(creationRecipeIds.map((id) => doc(creationRecipes[id].document)))
+})
+
+it("says which platform events start a recipe's runs", () => {
+	expect(platformEventsSentence(["session.status_idled"])).toBe(
+		"Runs when any Session in this workspace goes idle.",
+	)
+	expect(platformEventsSentence(["session.status_idled", "artifact.created"])).toBe(
+		"Runs when any Session in this workspace goes idle or the artifact.created event happens.",
+	)
 })

@@ -62,7 +62,9 @@ const Model = Schema.Struct({
 	selected: Schema.NullOr(RecipeId),
 	values: InputValues,
 	credential: Schema.String,
-	seed: Schema.NullOr(Schema.Struct({ draft: Draft, plan: Schema.JsonObject })),
+	seed: Schema.NullOr(
+		Schema.Struct({ draft: Draft, plan: Schema.JsonObject, events: Schema.Array(Schema.String) }),
+	),
 	invalid: Schema.Boolean,
 })
 const Message = UiSchema.TaggedEnum({
@@ -167,6 +169,7 @@ const prepareRecipe = (id: RecipeId, values: typeof InputValues.Type, credential
 			...(polling === undefined ? {} : { polling }),
 			...(platform_triggers === undefined ? {} : { platform_triggers }),
 		}),
+		events: (platform_triggers ?? []).map(({ event }) => event),
 	}
 }
 
