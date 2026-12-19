@@ -79900,6 +79900,43 @@
 										"minimum": 0,
 										"maximum": 5,
 										"description": "How many times a reply that does not match output_schema is sent back to the agent with the errors, in the same run (default 0, at most 5)."
+									},
+									"verify": {
+										"type": "object",
+										"properties": {
+											"command": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 4096,
+												"description": "A shell command, such as a test command."
+											},
+											"timeout_seconds": {
+												"type": "integer",
+												"minimum": 1,
+												"maximum": 600,
+												"description": "How long the command may run (default 120, at most 600)."
+											},
+											"cwd": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 1024,
+												"description": "Where it runs (default /workspace)."
+											},
+											"env": {
+												"type": "object",
+												"propertyNames": {
+													"type": "string"
+												},
+												"additionalProperties": {
+													"type": "string",
+													"maxLength": 4096
+												},
+												"description": "Variables set for the command."
+											}
+										},
+										"required": ["command"],
+										"additionalProperties": false,
+										"description": "A command run in the session's machine after the agent's final reply, in the workspace it left, before the run completes. Its result is the run's verification; it never changes how the run ended. Cannot be combined with while_running: steer."
 									}
 								},
 								"required": ["prompt"],
@@ -171506,6 +171543,47 @@
 							}
 						],
 						"description": "How the final reply measured against output_schema. Null when the run asked for none or has not completed."
+					},
+					"verification": {
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"status": {
+										"type": "string",
+										"enum": ["passed", "failed", "timed_out", "error"],
+										"description": "passed: exit code 0. failed: another exit code. timed_out: stopped at timeout_seconds. error: the command could not be run."
+									},
+									"exit_code": {
+										"anyOf": [
+											{
+												"type": "integer",
+												"minimum": -9007199254740991,
+												"maximum": 9007199254740991
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"duration_ms": {
+										"type": "integer",
+										"minimum": -9007199254740991,
+										"maximum": 9007199254740991
+									},
+									"output_excerpt": {
+										"type": "string",
+										"description": "The last 4000 characters of what the command printed, standard error included."
+									}
+								},
+								"required": ["status", "exit_code", "duration_ms", "output_excerpt"],
+								"additionalProperties": false
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "What the run's verify step found. Null when the run asked for none or has not completed."
 					}
 				},
 				"required": [

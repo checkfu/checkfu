@@ -13614,11 +13614,12 @@
 						"output_schema_retries",
 						"prompt",
 						"timeout_ms",
+						"verify",
 						"wait",
 						"while_running"
 					],
 					"requiredFields": ["prompt"],
-					"schemaHash": "99fd53156e3ef0ea189c29f8f11eaa43029f68653b87bd600972fff28263e4f4"
+					"schemaHash": "8e46e1d928199203d3fd45ff2a0e27e4c29ab0801255e55000f5765152ddcda5"
 				},
 				"responses": {
 					"201": {
@@ -16544,7 +16545,8 @@
 					"tool_calls",
 					"turn",
 					"type",
-					"usage"
+					"usage",
+					"verification"
 				],
 				"required": [
 					"completed_at",
@@ -16565,7 +16567,7 @@
 					"type",
 					"usage"
 				],
-				"schemaHash": "3aacc1b14981f64b1d241c58794ae482d2d2ca3fd619667e548804e0309c5f1f"
+				"schemaHash": "8b4be0c6314ceb43614cce7d5c59064d4686cffbfa1164c16ce1b80f0cf76d25"
 			},
 			"SessionWorkspaceCommit": {
 				"fields": ["created_at", "id", "message", "type"],
@@ -26152,6 +26154,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "INT"
+				},
+				{
+					"name": "verify",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
 				},
 				{
 					"name": "wait",

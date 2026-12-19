@@ -1,4 +1,5 @@
 import { REPLAY_SAFE_WORKSPACE_TOOLS, toolResultFilePath } from "@checkfu/pi/workspace"
+import type { RunVerification, RunVerifyStep } from "@checkfu/pi/session-protocol"
 import { isToolResultFileName } from "./ToolResultFileName.ts"
 import { SCRIPT_OUTPUT, WORKING_DIRECTORY } from "./WorkspacePolicy.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
@@ -390,6 +391,7 @@ export interface SessionWorkspaceShape {
 	readonly enter: (token: TurnToken) => Effect.Effect<boolean>
 	readonly interrupt: (token: TurnToken) => Effect.Effect<void>
 	readonly checkpoint: (token: TurnToken) => Effect.Effect<void>
+	readonly verify: (token: TurnToken, step: RunVerifyStep) => Effect.Effect<RunVerification>
 	readonly runTool: (
 		call: WorkspaceToolCall,
 		token: TurnToken,
@@ -1560,6 +1562,21 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 									}
 								})
 							}
+						}),
+					verify: (token: TurnToken, step: RunVerifyStep): Effect.Effect<RunVerification> =>
+						Effect.promise(async () => {
+							const verification =
+								storage.kv.get(DISCARDED) === true
+									? undefined
+									: await fence.run(token, (signal) => machine.verify(step, signal))
+							return (
+								verification ?? {
+									status: "error" as const,
+									exit_code: null,
+									duration_ms: 0,
+									output_excerpt: "The turn's machine is no longer this session's.",
+								}
+							)
 						}),
 					restore: (commitId: string, turn: number): Effect.Effect<WorkspaceRestore> =>
 						Effect.promise((signal) => restoreTo(commitId, () => recordCommit(turn, signal))),

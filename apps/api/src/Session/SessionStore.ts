@@ -1,6 +1,6 @@
 import { MAX_SESSION_RUN_PAGE_SIZE, MAX_SESSION_RUN_TOOL_CALLS } from "@checkfu/sdk/Limits"
 import * as Schema from "effect/Schema"
-import { TurnOutput } from "@checkfu/pi/session-protocol"
+import { RunVerification, TurnOutput } from "@checkfu/pi/session-protocol"
 import { sessionEventId } from "@checkfu/domain/Session"
 import { applyMigrations } from "../Sqlite/Migrations.ts"
 import { drainSqlOutbox } from "../Sqlite/Outbox.ts"
@@ -348,6 +348,7 @@ const SessionRunRecordSchema = Schema.Struct({
 	toolCalls: Schema.Array(SessionRunToolCallSchema),
 	toolCallCount: Schema.Int,
 	output: Schema.optionalKey(TurnOutput),
+	verification: Schema.optionalKey(RunVerification),
 })
 
 /** One turn of a session read as a run: where it stands and the events that describe its outcome. */
@@ -1072,6 +1073,7 @@ export const makeSessionStore = (
 		readonly payload: unknown
 		readonly commitId?: string | null
 		readonly runOutput?: TurnOutput
+		readonly runVerification?: RunVerification
 	}): Promise<SessionEventRow> => {
 		const rawJson = JSON.stringify(input.payload)
 		const rawBytes = textEncoder.encode(rawJson)
@@ -1115,7 +1117,7 @@ export const makeSessionStore = (
 		)
 		if (inserted !== undefined) {
 			if (input.type === "session.status_idle" || input.type === "session.status_terminated") {
-				storeSettledRun(input.turn, input.runOutput)
+				storeSettledRun(input.turn, input.runOutput, input.runVerification)
 			}
 			return {
 				seq: rowNumber(inserted, "seq"),
@@ -1264,13 +1266,21 @@ export const makeSessionStore = (
 	}
 
 	// Written once when the settle event lands, so a settled run is read as one row.
-	const storeSettledRun = (turn: number, output?: TurnOutput): void => {
+	const storeSettledRun = (
+		turn: number,
+		output?: TurnOutput,
+		verification?: RunVerification,
+	): void => {
 		const run = summarizeTurn(turn)
 		if (run.status === "settled") {
 			sql.exec(
 				"INSERT INTO run_records (turn, record_json) VALUES (?, ?) ON CONFLICT(turn) DO UPDATE SET record_json = excluded.record_json",
 				turn,
-				JSON.stringify(output === undefined ? run : { ...run, output }),
+				JSON.stringify({
+					...run,
+					...(output === undefined ? {} : { output }),
+					...(verification === undefined ? {} : { verification }),
+				}),
 			)
 		}
 	}

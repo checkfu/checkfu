@@ -34,7 +34,13 @@ import { MAX_SETTLEMENT_BUDGETS } from "@checkfu/domain/Usage"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
 import { conversationName, turnOperationId, unpublishedTurns } from "@checkfu/pi/session-protocol"
-import type { TurnOutput, TurnOutputContract, Unattended } from "@checkfu/pi/session-protocol"
+import type {
+	RunVerification,
+	RunVerifyStep,
+	TurnOutput,
+	TurnOutputContract,
+	Unattended,
+} from "@checkfu/pi/session-protocol"
 import { TurnExecutor } from "../Harness/TurnExecutor.ts"
 import type { TurnExecutorService } from "../Harness/TurnExecutor.ts"
 import { DEFAULT_WORKSPACE_ID, MAX_AGENT_SYSTEM_LENGTH, WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -237,6 +243,7 @@ export interface SessionRunnerService {
 		readonly while_running?: "queue" | "steer"
 		/** The JSON Schema the reply of the turn that reads the message must match; such a message is never steered. */
 		readonly output?: TurnOutputContract
+		readonly verify?: RunVerifyStep
 	}) => Effect.Effect<
 		| {
 				readonly status: "ok"
@@ -714,6 +721,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 			readonly payload: unknown
 			readonly commitId?: string | null
 			readonly runOutput?: TurnOutput
+			readonly runVerification?: RunVerification
 		},
 	): Effect.Effect<SessionEventRow> =>
 		Effect.gen(function* () {
@@ -1113,6 +1121,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 				...(ext.output_contracts?.[String(turn)] === undefined
 					? {}
 					: { output: ext.output_contracts[String(turn)] }),
+				...(ext.verify_steps?.[String(turn)] === undefined
+					? {}
+					: { verify: ext.verify_steps[String(turn)] }),
 			}
 
 			let effectivePreloaded = preloadedReads
@@ -1478,6 +1489,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 							usage: nextExt.turn_usage,
 						},
 						...(reply.output === undefined ? {} : { runOutput: reply.output }),
+						...(reply.verification === undefined ? {} : { runVerification: reply.verification }),
 					})
 					yield* updateExtendedContext(sessionId, (cur) => ({
 						...cur,
@@ -1486,6 +1498,13 @@ export const makeSessionRunner = Effect.gen(function* () {
 							: {
 									output_contracts: Object.fromEntries(
 										Object.entries(cur.output_contracts).filter(([key]) => key !== String(turn)),
+									),
+								}),
+						...(cur.verify_steps?.[String(turn)] === undefined
+							? {}
+							: {
+									verify_steps: Object.fromEntries(
+										Object.entries(cur.verify_steps).filter(([key]) => key !== String(turn)),
 									),
 								}),
 						turn_completed_at: {
@@ -2315,6 +2334,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					if (
 						input.while_running === "steer" &&
 						input.output === undefined &&
+						input.verify === undefined &&
 						turnExecutor !== undefined &&
 						!willStartTurn &&
 						snapshot.state.status === "running" &&
@@ -2413,6 +2433,19 @@ export const makeSessionRunner = Effect.gen(function* () {
 									Object.entries(cur.output_contracts ?? {}).filter(([key]) => Number(key) >= turn),
 								),
 								[String(turn)]: output,
+							},
+						}))
+					}
+					const verify = input.verify
+					if (verify !== undefined) {
+						const turn = submitted.turn
+						yield* updateExtendedContext(input.session_id, (cur) => ({
+							...cur,
+							verify_steps: {
+								...Object.fromEntries(
+									Object.entries(cur.verify_steps ?? {}).filter(([key]) => Number(key) >= turn),
+								),
+								[String(turn)]: verify,
 							},
 						}))
 					}

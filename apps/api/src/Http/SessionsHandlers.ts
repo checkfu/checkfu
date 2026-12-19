@@ -1210,6 +1210,7 @@ const serializeSessionRun = (sessionId: SessionId, run: SessionRunRecord): Sessi
 			run.output === undefined
 				? null
 				: { status: run.output.status, attempts: run.output.attempts, errors: run.output.errors },
+		verification: run.verification ?? null,
 	}
 }
 
@@ -1265,6 +1266,7 @@ export const runSessionPrompt = Effect.fnUntraced(function* (
 		readonly eventId: string
 		readonly whileRunning?: WhileRunning
 		readonly output?: Parameters<SessionRunner["Service"]["sendUserMessage"]>[0]["output"]
+		readonly verify?: Parameters<SessionRunner["Service"]["sendUserMessage"]>[0]["verify"]
 		readonly waitMs?: number
 	},
 ) {
@@ -1277,6 +1279,7 @@ export const runSessionPrompt = Effect.fnUntraced(function* (
 		event_id: eventId,
 		...(input.whileRunning === undefined ? {} : { while_running: input.whileRunning }),
 		...(input.output === undefined ? {} : { output: input.output }),
+		...(input.verify === undefined ? {} : { verify: input.verify }),
 	})
 	if (sent.status === "not_found") {
 		return yield* reject(404, `Session ${sessionId} not found.`, { resource_id: sessionId })
@@ -3299,6 +3302,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							reject(400, `prompt must be between 1 and ${MAX_MESSAGE_TEXT_LENGTH} characters.`),
 						),
 					)
+					if (payload.verify !== undefined && payload.while_running === "steer") {
+						return yield* reject(400, "A run with verify starts its own turn: it cannot steer.")
+					}
 					const outputSchema = payload.output_schema
 					if (outputSchema !== undefined) {
 						if (payload.while_running === "steer") {
@@ -3342,6 +3348,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 										retries: payload.output_schema_retries ?? 0,
 									},
 								}),
+						...(payload.verify === undefined ? {} : { verify: payload.verify }),
 						...(payload.wait === true ? { waitMs: payload.timeout_ms ?? 30_000 } : {}),
 					})
 				}).pipe(handled),

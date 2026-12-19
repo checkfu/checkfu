@@ -10,7 +10,7 @@ import type {
 	SessionRuntime,
 	SessionViewSnapshot,
 } from "@checkfu/domain/Session"
-import { TurnOutputContract, Unattended } from "@checkfu/pi/session-protocol"
+import { RunVerifyStep, TurnOutputContract, Unattended } from "@checkfu/pi/session-protocol"
 import type { PublishedTurn } from "@checkfu/pi/session-protocol"
 import {
 	AutomationId,
@@ -65,6 +65,8 @@ export interface SessionExtendedContext {
 	readonly turn_completed_at?: Readonly<Record<string, number>>
 	/** The output schema each turn that asked for one must match, by turn number. */
 	readonly output_contracts?: Readonly<Record<string, TurnOutputContract>>
+	/** The verify step each turn that asked for one runs before it ends, by turn number. */
+	readonly verify_steps?: Readonly<Record<string, RunVerifyStep>>
 }
 
 /** Zero-initialized model token usage baseline. */
@@ -159,6 +161,7 @@ const StoredExtendedContextSchema = Schema.Struct({
 	seed_published: Schema.optionalKey(Schema.Literal(true)),
 	turn_completed_at: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
 	output_contracts: Schema.optionalKey(Schema.Record(Schema.String, TurnOutputContract)),
+	verify_steps: Schema.optionalKey(Schema.Record(Schema.String, RunVerifyStep)),
 })
 
 const decodeSessionResourcesOpt = Schema.decodeUnknownOption(
@@ -230,6 +233,7 @@ export const decodeSessionExtendedContext = (raw: string): SessionExtendedContex
 			? {}
 			: { turn_completed_at: record.turn_completed_at }),
 		...(record.output_contracts === undefined ? {} : { output_contracts: record.output_contracts }),
+		...(record.verify_steps === undefined ? {} : { verify_steps: record.verify_steps }),
 	}
 }
 

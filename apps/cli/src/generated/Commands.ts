@@ -9798,6 +9798,14 @@ const sessionsRunsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "verify",
+			flagName: "verify",
+			wireName: "verify",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "idempotencyKey",
 			flagName: "idempotency-key",
 			wireName: "idempotency-key",
@@ -9847,6 +9855,13 @@ const sessionsRunsCreateCommand = CommandMake(
 			FlagWithMetavar("INT"),
 			FlagWithDescription(
 				"How many times a reply that does not match output_schema is sent back to the agent with the errors, in the same run (default 0, at most 5).",
+			),
+			FlagOptional,
+		),
+		verify: FlagString("verify").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"A command run in the session's machine after the agent's final reply, in the workspace it left, before the run completes. Its result is the run's verification; it never changes how the run ended. Cannot be combined with while_running: steer. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),

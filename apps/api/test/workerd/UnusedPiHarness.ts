@@ -48,6 +48,7 @@ export const unusedPiHarnessRoutes = {
 	storeRepositoryToken: unavailable,
 	interruptWorkspace: unavailable,
 	checkpointWorkspace: unavailable,
+	verifyWorkspace: unavailable,
 	restoreWorkspace: unavailable,
 	discardWorkspace: unavailable,
 	leaseWork: unavailable,
