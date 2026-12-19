@@ -586,7 +586,7 @@ export const makeTenantClientFromStores = (
 			deleteAuditChainRowsByWorkspace: (wsId) =>
 				Effect.sync(() => s().deleteAuditChainRowsByWorkspace(wsId)),
 			recordUsageSettlement: (entry) => Effect.sync(() => s().recordUsageSettlement(entry).alerts),
-			recordMachineUsage: (entry) => Effect.sync(() => s().recordMachineUsage(entry)),
+			recordMachineUsage: (entry) => Effect.sync(() => s().recordMachineUsage(entry).alerts),
 			listUsageLedgerRows: (filter, options) =>
 				Effect.sync(() => s().listUsageLedgerRows(filter, options)),
 			aggregateUsageLedgerSeries: (filter, granularity) =>
