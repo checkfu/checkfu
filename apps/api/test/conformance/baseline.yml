@@ -1,7 +1,7 @@
 client:
   # bug: the harness MCP client does not reopen a stream with GET after a graceful SSE close (checkfu/harnesses)
   - sse-retry
-  # not offered: the harness MCP client does not advertise elicitation; agents run without a person to answer
+  # not offered: this scenario sends elicitation/create as a server request (2025 protocols); the client answers elicitation only as a 2026-07-28 paused tool call, which the session shows the person
   - elicitation-sep1034-client-defaults
   # intended: Checkfu uses its own dashboard's client metadata document; the suite accepts only its fixed URL
   - auth/basic-cimd

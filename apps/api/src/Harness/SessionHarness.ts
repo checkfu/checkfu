@@ -815,7 +815,9 @@ export const SessionHarnessLive = boundedHarness(
 									name: call.name,
 									input: call.input,
 									...(kind === "confirmation" ? { evaluated_permission: "ask" as const } : {}),
-									...(call.mcp_server_name === undefined
+									// A custom tool waits on no server; an MCP call waits on its server for a confirmation or the person's input.
+									...(call.mcp_server_name === undefined ||
+									(kind === "custom_tool" && call.mcp_server_name === "")
 										? {}
 										: { mcp_server_name: call.mcp_server_name }),
 									...(call.tool_title === undefined ? {} : { tool_title: call.tool_title }),

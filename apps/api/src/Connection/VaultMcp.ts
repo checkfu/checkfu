@@ -10,6 +10,7 @@ import {
 import type {
 	McpCallOutcome,
 	McpCallScope,
+	McpContinuation,
 	McpExit,
 	McpListOutcome,
 	McpToolDescriptor,
@@ -247,6 +248,7 @@ export const makeVaultMcp = (
 			expectedAuthorization?: string,
 			idempotencyKey?: string,
 			callerToken?: string,
+			continuation?: McpContinuation,
 		): Promise<Schema.Json> =>
 			answered(
 				credentialId,
@@ -254,7 +256,7 @@ export const makeVaultMcp = (
 				url,
 				MAX_MCP_RESPONSE_BYTES,
 				callId,
-				(client, key, peer, scope) => client.call(key, peer, scope, tool, args),
+				(client, key, peer, scope) => client.call(key, peer, scope, tool, args, continuation),
 				expectedAuthorization,
 				idempotencyKey,
 				callerToken,

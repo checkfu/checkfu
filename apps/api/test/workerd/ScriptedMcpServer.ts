@@ -10,7 +10,12 @@ export interface ScriptedMcpServer {
 	readonly streamedRequests: ReadonlyArray<string | number>
 	readonly closedStreams: ReadonlyArray<string | number>
 	readonly cancellations: ReadonlyArray<string | number>
-	readonly calls: ReadonlyArray<{ readonly name: string; readonly arguments: unknown }>
+	readonly calls: ReadonlyArray<{
+		readonly name: string
+		readonly arguments: unknown
+		readonly inputResponses?: unknown
+		readonly requestState?: string
+	}>
 	readonly holdHandshakes: () => () => void
 	readonly holdMethod: (method: string) => () => void
 	readonly expireSessions: () => void
@@ -25,6 +30,8 @@ interface Message {
 		readonly name?: string
 		readonly requestId?: string | number
 		readonly arguments?: { readonly text?: string; readonly delay_ms?: number }
+		readonly inputResponses?: unknown
+		readonly requestState?: string
 	}
 }
 
@@ -57,6 +64,13 @@ export const startScriptedMcpServer = async (
 		}>
 		readonly hugeBytes?: number
 		readonly answer?: (name: string, args: unknown) => string
+		/** A tools/call without input responses pauses for these input requests (protocol 2026-07-28). */
+		readonly elicit?: {
+			readonly requests: Readonly<
+				Record<string, { readonly method: string; readonly params?: object }>
+			>
+			readonly answer: (inputResponses: unknown) => string
+		}
 	} = {},
 ): Promise<ScriptedMcpServer> => {
 	const methods: Array<string> = []
@@ -65,7 +79,12 @@ export const startScriptedMcpServer = async (
 	const streamedRequests: Array<string | number> = []
 	const closedStreams: Array<string | number> = []
 	const cancellations: Array<string | number> = []
-	const calls: Array<{ readonly name: string; readonly arguments: unknown }> = []
+	const calls: Array<{
+		readonly name: string
+		readonly arguments: unknown
+		readonly inputResponses?: unknown
+		readonly requestState?: string
+	}> = []
 	const answers = new Map<string, () => void>()
 	let pings = 0
 	const sockets = new Set<Socket>()
@@ -132,11 +151,41 @@ export const startScriptedMcpServer = async (
 							...(pages > 1 ? [tool(`filler_${page}`, "x".repeat(options.pageBytes ?? 0))] : []),
 						],
 						...(page + 1 < pages ? { nextCursor: String(page + 1) } : {}),
+						...(options.protocolVersion === "2026-07-28"
+							? { resultType: "complete", ttlMs: 0, cacheScope: "private" }
+							: {}),
 					},
 				}
 			}
 			case "tools/call": {
-				calls.push({ name: message.params?.name ?? "", arguments: message.params?.arguments })
+				calls.push({
+					name: message.params?.name ?? "",
+					arguments: message.params?.arguments,
+					...(message.params?.inputResponses === undefined
+						? {}
+						: { inputResponses: message.params.inputResponses }),
+					...(message.params?.requestState === undefined
+						? {}
+						: { requestState: message.params.requestState }),
+				})
+				if (options.elicit !== undefined) {
+					return message.params?.inputResponses === undefined
+						? {
+								result: {
+									resultType: "input_required",
+									inputRequests: options.elicit.requests,
+									requestState: "asked-once",
+								},
+							}
+						: {
+								result: {
+									resultType: "complete",
+									content: [
+										{ type: "text", text: options.elicit.answer(message.params.inputResponses) },
+									],
+								},
+							}
+				}
 				if (options.answer !== undefined) {
 					return {
 						result: {

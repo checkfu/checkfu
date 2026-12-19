@@ -413,6 +413,35 @@ export const waitedOnAnAnswer = (details: unknown): boolean =>
 	details !== null &&
 	(details as { readonly checkfu_action?: unknown }).checkfu_action === true
 
+type ToolExecute = NonNullable<ToolRegistration["execute"]>
+type ToolExecutionApi = Parameters<ToolExecute>[1]
+type ToolContext = Parameters<ToolExecute>[2]
+
+/** What a person sent for a call parked for a result, once it has arrived. */
+export const parkedCallResult = (api: ToolExecutionApi, context: ToolContext) =>
+	api.readSignal(CustomToolResultSignal, ANSWER, context)
+
+/** Parks a call until a person sends its result; `memo` is what the session shows them. */
+export const parkForResult = async (
+	api: ToolExecutionApi,
+	context: ToolContext,
+	memo: Omit<ActionMemo, "awaits">,
+	checkpoint: unknown,
+) => {
+	await api.memo(ACTION_MEMO, jsonObjectOf({ ...memo, awaits: "result" }) ?? {}, context)
+	return {
+		kind: "sleep" as const,
+		signals: [CustomToolResultSignal.key(ANSWER)],
+		checkpoint: jsonObjectOf(checkpoint) ?? {},
+	}
+}
+
+/** Whether `input` is small enough to wait on a person's answer. */
+export const fitsAParkedCall = (input: unknown): boolean => {
+	const object = jsonObjectOf(input)
+	return object !== undefined && fitsAnAction(object)
+}
+
 /** Pi Durable extension exposing session custom tools that sleep until an external result signal arrives. */
 export const customToolsExtension = (tools: ReadonlyArray<CustomTool>): Extension =>
 	defineExtension({

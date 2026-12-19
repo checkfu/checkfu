@@ -18,6 +18,7 @@ import {
 	IDEMPOTENCY_KEY_META,
 	MAX_MCP_RESPONSE_BYTES,
 	McpCall,
+	McpInputRequests,
 	McpToolDescriptors,
 } from "./PiMcpTypes.ts"
 import { clampToolTitle } from "../Protocol/ToolEventBounds.ts"
@@ -25,6 +26,7 @@ import type {
 	McpCallOutcome,
 	McpCallScope,
 	McpContent,
+	McpContinuation,
 	McpExit,
 	McpFailureKind,
 	McpToolDescriptor,
@@ -233,7 +235,14 @@ export const connectMcp = (
 ): Effect.Effect<McpClient.McpClient, McpClientError, Scope.Scope> => {
 	const target = new URL(url).href
 	const speaking = (protocol: (typeof MCP_PROTOCOLS)[number]) =>
-		McpClient.make({ name: "checkfu", version: "1" }).pipe(
+		McpClient.make({
+			name: "checkfu",
+			version: "1",
+			// Only 2026-07-28 asks for input as a paused call the turn can answer later.
+			...(protocol === McpProtocol.v2026_07_28
+				? { capabilities: { elicitation: { form: {} } } }
+				: {}),
+		}).pipe(
 			Effect.provideServiceEffect(
 				McpClient.Transport,
 				McpClient.http({ url: target, protocol, maxMessageBytes: MAX_MCP_RESPONSE_BYTES }),
@@ -321,6 +330,7 @@ export const callMcpTool = (
 	client: McpClient.McpClient,
 	descriptor: McpToolDescriptor,
 	args: Schema.JsonObject,
+	continuation?: McpContinuation,
 ): Effect.Effect<McpCallOutcome, McpClientError> =>
 	Option.match(asTool(descriptor), {
 		onNone: () =>
@@ -330,31 +340,54 @@ export const callMcpTool = (
 				message: "The MCP tool's stored description is unreadable.",
 			}),
 		onSome: (tool) =>
-			Effect.map(client.callTool({ tool, arguments: args }), (result) => {
-				const blocks = result.content.map(content)
-				const structured = isJson(result.structuredContent) ? result.structuredContent : undefined
-				const size = structured === undefined ? 0 : JSON.stringify(structured).length
-				if (size > MAX_STRUCTURED_CHARS) {
+			client.callTool({ tool, arguments: args, ...continuation }).pipe(
+				Effect.map((result): McpCallOutcome => {
+					const blocks = result.content.map(content)
+					const structured = isJson(result.structuredContent) ? result.structuredContent : undefined
+					const size = structured === undefined ? 0 : JSON.stringify(structured).length
+					if (size > MAX_STRUCTURED_CHARS) {
+						return {
+							ok: true as const,
+							content: [
+								{
+									type: "text" as const,
+									text: `The tool ran, but its structured result of ${size} characters was left out: a tool result carries at most ${MAX_STRUCTURED_CHARS}.`,
+								},
+								...blocks,
+							],
+							isError: true,
+						}
+					}
 					return {
 						ok: true as const,
-						content: [
-							{
-								type: "text" as const,
-								text: `The tool ran, but its structured result of ${size} characters was left out: a tool result carries at most ${MAX_STRUCTURED_CHARS}.`,
-							},
-							...blocks,
-						],
-						isError: true,
+						content: blocks,
+						...(structured === undefined ? {} : { structuredContent: structured }),
+						isError: result.isError === true,
 					}
-				}
-				return {
-					ok: true as const,
-					content: blocks,
-					...(structured === undefined ? {} : { structuredContent: structured }),
-					isError: result.isError === true,
-				}
-			}),
+				}),
+				Effect.catchIf(
+					(error) => error.reason._tag === "InputRequiredError",
+					(error) =>
+						Effect.succeed<McpCallOutcome>(
+							error.reason._tag === "InputRequiredError"
+								? pausedForInput(error.reason.result)
+								: { ok: false, kind: "connection", message: error.message },
+						),
+				),
+			),
 	})
+
+const decodeInputRequests = Schema.decodeUnknownOption(McpInputRequests)
+
+const pausedForInput = (result: {
+	readonly inputRequests?: unknown
+	readonly requestState?: string | undefined
+}): McpCallOutcome => ({
+	ok: false,
+	kind: "input_required",
+	inputRequests: Option.getOrElse(decodeInputRequests(result.inputRequests ?? {}), () => ({})),
+	...(result.requestState === undefined ? {} : { requestState: result.requestState }),
+})
 
 const refusalOf = (error: McpClientError): HttpClientError.HttpClientError | undefined => {
 	const cause = error.reason._tag === "TransportError" ? error.reason.cause : undefined

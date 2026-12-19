@@ -4,6 +4,7 @@ import type { ToolAuthorization } from "../Protocol/ToolAuthorization.ts"
 import { isJsonValue } from "@earendil-works/chord/json"
 import { renderToolSample } from "@earendil-works/pi-codemode/declarations"
 import type { Extension, ToolRegistration } from "@earendil-works/pi-durable"
+import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { prepareMcpToolResult, publishedMcpResult } from "../Harness/McpToolResult.ts"
 import type { ToolResultFile } from "../Workspace/ToolResultFiles.ts"
@@ -11,6 +12,7 @@ import {
 	MAX_TOOL_LIST_BYTES,
 	MCP_PUBLISHED_KEY,
 	MCP_UNCONFIRMED_KEY,
+	McpInputRequests as McpInputRequestsSchema,
 	McpToolDescriptors,
 	MCP_IDEMPOTENT_RETRY,
 	mcpFailureText,
@@ -18,13 +20,23 @@ import {
 } from "./PiMcpTypes.ts"
 import type {
 	McpCallOutcome,
+	McpContinuation,
 	McpFailureKind,
+	McpInputRequests,
 	McpListOutcome,
 	McpToolDescriptor,
 } from "./PiMcpTypes.ts"
 import { MCP_AUTHENTICATION_FAILED, MCP_CONNECTION_FAILED } from "../Harness/TurnContract.ts"
 import type { McpServerErrorType } from "../Harness/TurnContract.ts"
-import { ACTION_MEMO, actionAuthorization, mcpIdempotent, mcpPermission } from "./PiActions.ts"
+import {
+	ACTION_MEMO,
+	actionAuthorization,
+	fitsAParkedCall,
+	mcpIdempotent,
+	mcpPermission,
+	parkForResult,
+	parkedCallResult,
+} from "./PiActions.ts"
 import type { Permission } from "./PiActions.ts"
 import type { PermissionSource } from "../Protocol/SessionFields.ts"
 import { assignToolNames } from "./PiToolNames.ts"
@@ -279,13 +291,57 @@ export type McpDispatch = (
 		readonly callId?: string
 		readonly taskId?: number
 		readonly authorization?: ToolAuthorization | null
+		readonly continuation?: McpContinuation
 	},
 ) => Promise<McpCallOutcome>
+
+/** Where a call the server paused for input waits: its input requests and the state to send back. */
+const PausedCall = Schema.Struct({
+	input_requests: McpInputRequestsSchema,
+	request_state: Schema.optionalKey(Schema.String),
+})
+type PausedCall = typeof PausedCall.Type
+const decodePausedCall = Schema.decodeUnknownOption(PausedCall)
+
+const DECLINED = { action: "decline" } as const
+
+const parseAnswer = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
+
+const isResult = (value: Schema.Json | undefined): value is Schema.JsonObject =>
+	isJsonObject(value) && typeof value["action"] === "string"
+
+/**
+ * The answers a person's result gives a paused call's requests. The result is JSON: one elicitation result
+ * (`{"action":"accept","content":{...}}`) when the server asked one thing, or those results keyed as the server keyed
+ * its requests. Anything else, or no answer at all, declines every request.
+ */
+export const continuationOf = (paused: PausedCall, text: string | undefined): McpContinuation => {
+	const keys = Object.keys(paused.input_requests)
+	const parsed = text === undefined ? undefined : Option.getOrUndefined(parseAnswer(text))
+	const answerOf = (key: string): Schema.JsonObject => {
+		if (keys.length === 1 && isResult(parsed)) {
+			return parsed
+		}
+		const keyed = isJsonObject(parsed) ? parsed[key] : undefined
+		return isResult(keyed) ? keyed : DECLINED
+	}
+	return {
+		inputResponses: Object.fromEntries(keys.map((key) => [key, answerOf(key)])),
+		...(paused.request_state === undefined ? {} : { requestState: paused.request_state }),
+	}
+}
+
+const pausedFrom = (inputRequests: McpInputRequests, requestState?: string): PausedCall => ({
+	input_requests: inputRequests,
+	...(requestState === undefined ? {} : { request_state: requestState }),
+})
 
 /** Workspace callbacks allowing MCP tool execution to save spilled files and check model image support. */
 export interface McpResultWorkspace {
 	readonly admittedTurn: () => number
 	readonly acceptsImages: (provider: string, modelId: string) => boolean
+	/** True when no person answers this session, so a server's request for input is declined at once. */
+	readonly nobodyAnswers?: () => boolean
 	readonly saveFiles: (
 		files: ReadonlyArray<ToolResultFile>,
 		turn: number,
@@ -330,11 +386,70 @@ export const mcpExtension = (
 					permission === "ask" && binding.credential_id !== null
 						? (actionAuthorization(await api.memo(ACTION_MEMO, context)) ?? null)
 						: undefined
-				const outcome = await dispatch(binding, tool, isJsonObject(args) ? args : {}, signal, {
-					callId: api.callId,
-					taskId: api.taskId,
-					...(approved === undefined ? {} : { authorization: approved }),
-				})
+				const input = isJsonObject(args) ? args : {}
+				const parkForInput = (asked: PausedCall) => {
+					const shown = { input_requests: asked.input_requests }
+					return fitsAParkedCall(shown)
+						? parkForResult(
+								api,
+								context,
+								{
+									name: tool.name,
+									mcp_server_name: binding.name,
+									input: shown,
+									...(approved ? { authorization: approved } : {}),
+								},
+								asked,
+							)
+						: {
+								output: [
+									{
+										type: "text" as const,
+										text: `${tool.name} asked for more input than a session can show, so the call ended.`,
+									},
+								],
+								isError: true,
+							}
+				}
+				const paused = Option.getOrUndefined(decodePausedCall(api.checkpoint))
+				let continuation: McpContinuation | undefined
+				if (paused !== undefined) {
+					const answer = await parkedCallResult(api, context)
+					if (answer === undefined) {
+						return parkForInput(paused)
+					}
+					continuation = continuationOf(
+						paused,
+						answer.kind === "value" && !answer.value.is_error ? answer.value.text : undefined,
+					)
+				}
+				const send = (next: McpContinuation | undefined) =>
+					dispatch(binding, tool, input, signal, {
+						callId: api.callId,
+						taskId: api.taskId,
+						...(approved === undefined ? {} : { authorization: approved }),
+						...(next === undefined ? {} : { continuation: next }),
+					})
+				let outcome = await send(continuation)
+				if (!outcome.ok && outcome.kind === "input_required") {
+					const asked = pausedFrom(outcome.inputRequests, outcome.requestState)
+					if (paused === undefined && workspace?.nobodyAnswers?.() !== true) {
+						return parkForInput(asked)
+					}
+					// One question a call: a server that asks again after its answer, or that nobody can answer, is declined.
+					outcome = await send(continuationOf(asked, undefined))
+				}
+				if (!outcome.ok && outcome.kind === "input_required") {
+					return {
+						output: [
+							{
+								type: "text" as const,
+								text: `${tool.name} asked for input again after it was declined, so the call ended.`,
+							},
+						],
+						isError: true,
+					}
+				}
 				if (!outcome.ok) {
 					return {
 						output: [

@@ -1133,7 +1133,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 				"unconfirmed",
 				"subagent_id",
 			],
-			"agent.custom_tool_use": ["tool_use_id", "name", "input", "subagent_id"],
+			"agent.custom_tool_use": ["tool_use_id", "name", "input", "mcp_server_name", "subagent_id"],
 			"agent.message": ["content", "truncated"],
 			"agent.thinking": [],
 			"span.model_request_start": ["model_request_start_id"],

@@ -7787,6 +7787,7 @@ export type JsonAgentCustomToolUseSessionEvent = {
 	readonly tool_use_id: string
 	readonly name: string
 	readonly input: { readonly [key: string]: JsonValue }
+	readonly mcp_server_name?: string
 	readonly subagent_id?: string
 }
 export type JsonAgentThinkingSessionEvent = {
@@ -12390,6 +12391,7 @@ export interface PromiseOperationTypes {
 						readonly tool_use_id: string
 						readonly name: string
 						readonly input: { readonly [key: string]: JsonValue }
+						readonly mcp_server_name?: string
 						readonly subagent_id?: string
 				  }
 				| {

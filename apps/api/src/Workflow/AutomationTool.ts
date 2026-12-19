@@ -29,7 +29,8 @@ import { harnessCall } from "../HarnessCall.ts"
 import { ApiAnswer, buildRequest } from "@checkfu/pi/openapi"
 import { SessionHostWorker } from "../Harness/SessionHost.ts"
 import type { SessionHostShape } from "../Harness/SessionHost.ts"
-import { MAX_TOOL_LIST_BYTES, McpCallOutcome, McpListOutcome } from "@checkfu/pi/mcp"
+import { MAX_TOOL_LIST_BYTES, McpCallOutcome, McpListOutcome, declineInput } from "@checkfu/pi/mcp"
+import type { McpContinuation } from "@checkfu/pi/mcp"
 import { makeWorkspaceCredentialCheck } from "../Connection/WorkspaceCredentials.ts"
 import type { WorkspaceCredentialCheck } from "../Connection/WorkspaceCredentials.ts"
 
@@ -251,19 +252,37 @@ export const makeAutomationTool = (
 		if (tool === undefined) {
 			return yield* Effect.fail(missing)
 		}
-		const response = yield* harnessCall(
-			harness.mcpCall(
-				request.vault_id,
-				request.credential_id,
-				callId,
-				url,
-				tool,
-				request.arguments,
-				callId,
-			),
-		).pipe(Effect.mapError(() => workflowToolOutcomeUnconfirmed))
-		const answer = Option.getOrUndefined(decodeToolCall(response))
-		if (answer === undefined || (answer.ok === false && answer.unconfirmed === true)) {
+		const call = (continuation?: McpContinuation) =>
+			harnessCall(
+				harness.mcpCall(
+					request.vault_id,
+					request.credential_id,
+					callId,
+					url,
+					tool,
+					request.arguments,
+					callId,
+					undefined,
+					undefined,
+					undefined,
+					continuation,
+				),
+			).pipe(
+				Effect.mapBoth({
+					onFailure: () => workflowToolOutcomeUnconfirmed,
+					onSuccess: (response) => Option.getOrUndefined(decodeToolCall(response)),
+				}),
+			)
+		const first = yield* call()
+		// No person answers a workflow step, so a server's request for input is declined.
+		const answer =
+			first?.ok === false && first.kind === "input_required"
+				? yield* call(declineInput(first))
+				: first
+		if (
+			answer === undefined ||
+			(answer.ok === false && answer.kind !== "input_required" && answer.unconfirmed === true)
+		) {
 			return yield* Effect.fail(workflowToolOutcomeUnconfirmed)
 		}
 		if (!answer.ok || answer.isError) {

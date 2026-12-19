@@ -3351,6 +3351,133 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		}
 	}, 120_000)
 
+	it("pauses a call whose server asks the person for a field, and finishes it with their answer", async () => {
+		const asking = await startScriptedMcpServer({
+			protocolVersion: "2026-07-28",
+			tools: [
+				{
+					name: "book",
+					description: "Books a seat.",
+					inputSchema: { type: "object", properties: { flight: { type: "string" } } },
+				},
+			],
+			elicit: {
+				requests: {
+					seat: {
+						method: "elicitation/create",
+						params: {
+							mode: "form",
+							message: "Which seat?",
+							requestedSchema: {
+								type: "object",
+								properties: { seat: { type: "string" } },
+								required: ["seat"],
+							},
+						},
+					},
+				},
+				answer: (responses) => `booked:${JSON.stringify(responses)}`,
+			},
+		})
+		try {
+			const environment = await createResource<{ readonly id: string }>("/v1/environments", {
+				name: "Asking MCP",
+				config: limitedTo([new URL(asking.url).host]),
+			})
+			const agent = await createResource<{ readonly id: string }>("/v1/agents", {
+				name: "Booking Agent",
+				model: "gpt-4o-mini",
+				mcp_servers: [{ type: "url", name: "air", url: asking.url }],
+				tools: [
+					{
+						type: "mcp_toolset",
+						mcp_server_name: "air",
+						default_config: { permission_policy: { type: "always_allow" } },
+					},
+				],
+			})
+			fakeOpenAI.setHandler((req) => {
+				switch (req.toolOutputs.length) {
+					case 0:
+						return { kind: "tool_call", name: "tool_search", arguments: { query: "book" } }
+					case 1:
+						return { kind: "tool_call", name: "mcp__air__book", arguments: { flight: "CF1" } }
+					default:
+						return { kind: "reply", text: `Result: ${req.toolOutputs.at(-1) ?? ""}` }
+				}
+			})
+			const session = await createResource<SessionResource>("/v1/sessions", {
+				agent: agent.id,
+				environment_id: environment.id,
+			})
+			const send = (event: unknown) =>
+				apiJson(`/v1/sessions/${session.id}/events`, { method: "POST", body: { events: [event] } })
+			expect(
+				(await send({ type: "user.message", content: [{ type: "text", text: "Book it." }] }))
+					.status,
+			).toBe(200)
+			let events = await listAllEvents(session.id)
+			for (
+				let attempt = 0;
+				attempt < 600 &&
+				!events.some(
+					(e) => e.type === "session.status_idle" && e.stop_reason?.type === "requires_action",
+				);
+				attempt++
+			) {
+				await sleep(100)
+				events = await listAllEvents(session.id)
+			}
+			const question = events.find((e) => e.type === "agent.custom_tool_use")
+			expect(question).toMatchObject({
+				name: "book",
+				mcp_server_name: "air",
+				input: {
+					input_requests: {
+						seat: { method: "elicitation/create", params: { message: "Which seat?" } },
+					},
+				},
+			})
+			expect(asking.calls).toHaveLength(1)
+			expect(
+				(
+					await send({
+						type: "user.custom_tool_result",
+						custom_tool_use_id: question?.tool_use_id,
+						content: [
+							{
+								type: "text",
+								text: JSON.stringify({ action: "accept", content: { seat: "12A" } }),
+							},
+						],
+					})
+				).status,
+			).toBe(200)
+			for (
+				let attempt = 0;
+				attempt < 600 && !events.some((e) => e.type === "agent.message");
+				attempt++
+			) {
+				await sleep(100)
+				events = await listAllEvents(session.id)
+			}
+			expect(asking.calls.at(-1)).toMatchObject({
+				name: "book",
+				arguments: { flight: "CF1" },
+				inputResponses: { seat: { action: "accept", content: { seat: "12A" } } },
+				requestState: "asked-once",
+			})
+			expect(events.find((e) => e.type === "agent.message")?.content?.[0]?.text).toContain(
+				"booked:",
+			)
+			expect(events.filter((e) => e.type === "session.status_idle").at(-1)?.stop_reason?.type).toBe(
+				"end_turn",
+			)
+		} finally {
+			await asking.close()
+		}
+	}, 120_000)
+
 	it(
 		"materializes skills, uploads, artifacts, and writable memory stores directly for bash and emits tool_kind",
 		{ timeout: 240_000, tags: ["acceptance"] },
