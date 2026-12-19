@@ -1,8 +1,10 @@
 import { defineExtension, defineTool } from "@earendil-works/pi-durable"
 import type { Extension, ToolExecutionResult } from "@earendil-works/pi-durable"
-import { int, obj, opt, str } from "@earendil-works/pi-schema"
+import { int, obj, oneOf, opt, str } from "@earendil-works/pi-schema"
 import {
+	HISTORY_AUTHORS,
 	HISTORY_MAX_QUERY_CHARS,
+	HISTORY_MAX_SEARCH_MATCHES,
 	HISTORY_MAX_TERMS,
 	HISTORY_READ_CHARS,
 	HISTORY_SEARCH_MATCHES,
@@ -62,7 +64,7 @@ export const formatTurnPage = (page: HistoryTurnPage): string => {
 			: `${heading}\n${message.text}`
 	})
 	if (parts.length === 0) {
-		parts.push(`No user or agent messages in this part of turn ${page.turn}.`)
+		parts.push(`No messages or tool results in this part of turn ${page.turn}.`)
 	}
 	parts.push(
 		page.next === null
@@ -85,13 +87,27 @@ export const historyExtension = (history: PiHistory): Extension =>
 		tools: [
 			defineTool({
 				name: SEARCH_HISTORY_TOOL,
-				description: `Search this session's earlier user and agent messages, including ones no longer in your context. A message matches when it contains every word of the query, ignoring case. Returns up to ${HISTORY_SEARCH_MATCHES} matches, newest first, each with its turn, event number, author and a short excerpt; read a whole turn with ${READ_HISTORY_TOOL}. Each call searches part of a long history and returns a cursor for the rest.`,
+				description: `Search this whole session's earlier user and agent messages and tool results, including ones no longer in your context. An entry matches when it holds every word of the query or a word of the same stem, ignoring case. Returns up to ${HISTORY_SEARCH_MATCHES} matches (limit, up to ${HISTORY_MAX_SEARCH_MATCHES}), best first, each with its turn, event number, author and a short excerpt; read around a match with ${READ_HISTORY_TOOL}.`,
 				parameters: obj({
 					query: str({
 						description: "Words to find.",
 						minLength: 1,
 						maxLength: HISTORY_MAX_QUERY_CHARS,
 					}),
+					author: opt(
+						oneOf(HISTORY_AUTHORS, {
+							description: "Only entries by this author; tool means tool results.",
+						}),
+					),
+					turn_after: opt(int({ description: "Only turns after this one.", minimum: 0 })),
+					turn_before: opt(int({ description: "Only turns before this one.", minimum: 1 })),
+					limit: opt(
+						int({
+							description: "How many matches to return.",
+							minimum: 1,
+							maximum: HISTORY_MAX_SEARCH_MATCHES,
+						}),
+					),
 					cursor: opt(
 						str({ description: "The cursor an earlier call with the same query returned." }),
 					),
@@ -109,6 +125,10 @@ export const historyExtension = (history: PiHistory): Extension =>
 						const page = await history.search({
 							terms,
 							...(args.cursor === undefined ? {} : { beforeSeq: Number(args.cursor) }),
+							...(args.author === undefined ? {} : { author: args.author }),
+							...(args.turn_after === undefined ? {} : { turnAfter: args.turn_after }),
+							...(args.turn_before === undefined ? {} : { turnBefore: args.turn_before }),
+							...(args.limit === undefined ? {} : { limit: args.limit }),
 						})
 						return text(formatSearchPage(page))
 					} catch (error) {
@@ -118,7 +138,7 @@ export const historyExtension = (history: PiHistory): Extension =>
 			}),
 			defineTool({
 				name: READ_HISTORY_TOOL,
-				description: `Read the user and agent messages of one turn of this session, in order, including turns no longer in your context. Returns up to ${HISTORY_READ_CHARS} characters and a cursor for the rest of a long turn.`,
+				description: `Read the user and agent messages and tool results of one turn of this session, in order, including turns no longer in your context. Returns up to ${HISTORY_READ_CHARS} characters and a cursor for the rest of a long turn; to read around a search match, pass its turn and the cursor "<event>:0".`,
 				parameters: obj({
 					turn: int({ description: "The turn's number.", minimum: 1 }),
 					cursor: opt(str({ description: "The cursor an earlier call for this turn returned." })),

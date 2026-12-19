@@ -2417,6 +2417,49 @@ describe("PiSession real Durable Object under workerd", () => {
 		expect(await turn("Look.")).toContain("handoff.txt\nfrom the caller")
 	}, 240_000)
 
+	it("searches the session's past messages and tool results through its full-text index", async () => {
+		const steps = new Map<string, ReadonlyArray<FakeOpenAIAction>>(
+			Object.entries({
+				"Check the box.": [
+					{ kind: "tool_call", name: "bash", arguments: { command: "echo label: OKRA-77" } },
+				],
+				"Find it.": [
+					{ kind: "tool_call", name: "search_history", arguments: { query: "mangoes" } },
+					{
+						kind: "tool_call",
+						name: "search_history",
+						arguments: { query: "okra-77", author: "tool" },
+					},
+				],
+			}),
+		)
+		fakeOpenAI.setHandler(
+			(req) =>
+				steps.get(req.lastUserText)?.[req.toolOutputs.length] ?? {
+					kind: "reply",
+					text: `Result: ${req.toolOutputs.join(" | ")}`,
+				},
+		)
+		const session = await createSession()
+		let number = 0
+		const turn = async (text: string) => {
+			number += 1
+			const sent = await apiJson(`/v1/sessions/${session.id}/events`, {
+				method: "POST",
+				body: { events: [{ type: "user.message", content: [{ type: "text", text }] }] },
+			})
+			expect(sent.status).toBe(200)
+			await waitForSession(session.id, (s) => s.status === "idle" && s.turn === number, 120_000)
+			return (await listAllEvents(session.id)).findLast((e) => e.type === "agent.message")
+				?.content?.[0]?.text
+		}
+		await turn("The vault code is MANGO-42.")
+		await turn("Check the box.")
+		const found = (await turn("Find it.")) ?? ""
+		expect(found).toContain("[turn 1, event 1, user] The vault code is MANGO-42.")
+		expect(found).toMatch(/\[turn 2, event \d+, tool\] [^|]*OKRA-77/u)
+	}, 180_000)
+
 	it("gives the working directory back, empty, after the agent deletes it", async () => {
 		fakeOpenAI.setHandler((req) => {
 			const [output] = req.toolOutputs

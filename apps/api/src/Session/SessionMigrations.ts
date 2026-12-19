@@ -106,4 +106,12 @@ export const SESSION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 		name: "session_event_archive",
 		statements: ["ALTER TABLE events ADD COLUMN archive_r2_key TEXT"],
 	},
+	{
+		version: 15,
+		name: "session_history_index",
+		statements: [
+			"CREATE VIRTUAL TABLE IF NOT EXISTS history_index USING fts5(body, content='', tokenize='porter unicode61')",
+			"CREATE TABLE IF NOT EXISTS history_index_state (id INTEGER PRIMARY KEY CHECK (id = 1), indexed_seq INTEGER NOT NULL)",
+		],
+	},
 ]
