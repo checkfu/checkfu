@@ -36,6 +36,25 @@ import {
 const PNG =
 	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
 
+const JPEG = btoa(
+	String.fromCharCode(
+		0xff,
+		0xd8,
+		0xff,
+		0xe0,
+		0x00,
+		0x10,
+		0x4a,
+		0x46,
+		0x49,
+		0x46,
+		0x00,
+		0x01,
+		0xff,
+		0xd9,
+	),
+)
+
 const LOOKUP = {
 	type: "custom",
 	name: "take_screenshot",
@@ -229,6 +248,37 @@ describe("image input", () => {
 				expect(imagesOf(contexts[0]!, "user")).toEqual([
 					{ type: "image", data: PNG, mimeType: "image/png" },
 				])
+			}),
+		)
+	}, 30_000)
+
+	it("refuses an image whose bytes are another type than its media_type, and takes a JPEG sent as one", async () => {
+		await world((call) =>
+			Effect.gen(function* () {
+				const id = yield* session(call)
+				const asJpeg = (data: string) => ({
+					type: "image",
+					source: { type: "base64", media_type: "image/jpeg", data },
+				})
+				const mislabeled = yield* call("POST", `/v1/sessions/${id}/events`, {
+					events: [message([{ type: "text", text: "look" }, base64(PNG), asJpeg(PNG)])],
+				})
+				expect(mislabeled.status).toBe(400)
+				expect(mislabeled.body.error.message).toBe(
+					"events[0] image 2 is PNG data sent as image/jpeg.",
+				)
+				const text = yield* call("POST", `/v1/sessions/${id}/events`, {
+					events: [message([asJpeg(btoa("not an image"))])],
+				})
+				expect(text.status).toBe(400)
+				expect(text.body.error.message).toBe(
+					"events[0] image 1 is not PNG, JPEG, GIF or WebP data sent as image/jpeg.",
+				)
+				const jpeg = yield* call("POST", `/v1/sessions/${id}/events`, {
+					events: [message([asJpeg(JPEG)])],
+				})
+				expect(jpeg.status, JSON.stringify(jpeg.body)).toBe(200)
+				expect(jpeg.body.data[0].content[0]).toMatchObject({ media_type: "image/jpeg" })
 			}),
 		)
 	}, 30_000)
