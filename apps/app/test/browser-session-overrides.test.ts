@@ -134,7 +134,10 @@ it.skipIf(!required && !chrome)(
 										await click("Session details")
 										await click("Session instructions", "summary")
 										await text(overrides.system)
-										await click("Reuse workspace", "a")
+										await click("Copy setup", "a")
+										await text(
+											": its agent, environment and resources. Its files are not copied; to keep them, fork that session with checkfu sessions fork.",
+										)
 										await text("This draft uses the saved Agent settings.")
 										await customize()
 										await until(
@@ -272,7 +275,7 @@ it.skipIf(!required && !chrome)(
 									await send("Page.navigate", { url })
 									await enterDashboardKey(browser, MCP_TEST_API_KEY)
 									await click("Sign in")
-									await click("Reuse workspace", "a")
+									await click("Copy setup", "a")
 									await click("Start session")
 									const reused = await until(
 										() =>

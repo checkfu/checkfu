@@ -1133,7 +1133,7 @@ it.skipIf(!required && !chrome)(
 											"the source Session",
 										)
 										failSource = true
-										await click("a", "Reuse workspace")
+										await click("a", "Copy setup")
 										await until(
 											() =>
 												evaluate<boolean>(
@@ -1261,7 +1261,7 @@ it.skipIf(!required && !chrome)(
 											mobile: false,
 										})
 										await send("Page.navigate", { url: origin + "/sessions/" + source.id })
-										await click("a", "Reuse workspace")
+										await click("a", "Copy setup")
 										await until(
 											() =>
 												evaluate<boolean>(`document.querySelector('#session-task')?.value === ""`),

@@ -346,9 +346,9 @@ export const SessionWorkspaceNotice = Html.component({
 		if (workspace !== null) {
 			return Callout(h, "info", [
 				h.p.children(
-					"Workspace from ",
+					"Setup from ",
 					link(`/sessions/${encodeURIComponent(workspace.sessionId)}`, workspace.title),
-					". Add a task for the new session.",
+					": its agent, environment and resources. Its files are not copied; to keep them, fork that session with checkfu sessions fork. Add a task for the new session.",
 				),
 				workspace.repositoryAccess
 					? h.p.children("Enter a fresh token for each private repository.")
