@@ -45,8 +45,6 @@ beforeEach(() => {
 			? { status: 204, body: null }
 			: { body: { data: [], next_page: null, prev_page: null } },
 	)
-	// The browser is never idle here, so only the pointer asks for a chunk.
-	vi.stubGlobal("requestIdleCallback", () => 0)
 })
 afterEach(() => {
 	vi.unstubAllGlobals()
