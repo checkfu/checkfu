@@ -85,6 +85,7 @@ import {
 import type { SessionCoreState } from "./SessionState.ts"
 import {
 	decodeSessionStatusSyncOutboxPayload,
+	decodeSessionMachineUsageOutboxPayload,
 	decodeSessionUsageSettlementOutboxPayload,
 	makeSessionStore,
 } from "./SessionStore.ts"
@@ -1217,6 +1218,23 @@ export const makeSessionObjectController = (
 			throw new Error(
 				`Outbox item ${item.seq} was written by a newer release; it waits for that release to deliver it.`,
 			)
+		}
+		if (item.kind === "machine_usage") {
+			const payload = decodeSessionMachineUsageOutboxPayload(item.payloadJson)
+			await runEffect(
+				tenantClient
+					.forTenant(payload.workspaceId)
+					.recordMachineUsage({
+						id: payload.eventId,
+						workspace_id: payload.workspaceId,
+						session_id: payload.sessionId,
+						agent_id: payload.agentId,
+						duration_ms: payload.durationMs,
+						occurred_at_ms: payload.occurredAt,
+					})
+					.pipe(Effect.provideService(TurnTelemetryCaller, "SessionDO:outbox")),
+			)
+			return
 		}
 		if (item.kind === "usage_settlement") {
 			const payload = decodeSessionUsageSettlementOutboxPayload(item.payloadJson)

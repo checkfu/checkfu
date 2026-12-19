@@ -306,6 +306,7 @@ export const UsageLive = HttpApiBuilder.group(CheckfuApi, "usage", (handlers) =>
 						return {
 							workspace_id: workspaceId,
 							totals: result.totals,
+							machine: { duration_ms: result.machine_ms },
 							...(result.groups === undefined
 								? {}
 								: {

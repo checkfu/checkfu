@@ -12952,6 +12952,20 @@
 											],
 											"additionalProperties": false
 										},
+										"machine": {
+											"type": "object",
+											"properties": {
+												"duration_ms": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 9007199254740991,
+													"description": "Milliseconds the sessions' machines spent running tool calls"
+												}
+											},
+											"required": ["duration_ms"],
+											"additionalProperties": false,
+											"description": "Time the sessions' machines ran under the same filters as totals. The machine's setup is not counted yet."
+										},
 										"groups": {
 											"type": "array",
 											"items": {

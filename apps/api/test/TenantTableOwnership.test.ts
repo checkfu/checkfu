@@ -77,6 +77,7 @@ const LIVE_TENANT_TABLE_OWNERS = {
 	budget_alerts: "budget_alert",
 	usage_ledger: "usage_ledger",
 	usage_day_totals: "usage_day_totals",
+	machine_usage: "machine_usage",
 	audit_records: "audit_record",
 	audit_chain_head: "audit_chain_head",
 } as const satisfies Readonly<Record<string, string>>

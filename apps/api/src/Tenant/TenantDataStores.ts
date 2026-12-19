@@ -220,6 +220,7 @@ export const TenantUsageStore = Layer.effect(
 					.pipe(
 						Effect.map((result) => ({
 							totals: result.totals,
+							machine_ms: result.machine_ms,
 							entries: result.entries.map(toUsageLedgerRow),
 							...(result.groups === undefined ? {} : { groups: result.groups }),
 							next_page: result.next_page,

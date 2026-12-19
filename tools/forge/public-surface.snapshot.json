@@ -7133,9 +7133,9 @@
 				"responses": {
 					"200": {
 						"contentTypes": ["application/json"],
-						"fields": ["data", "groups", "next_page", "totals", "workspace_id"],
+						"fields": ["data", "groups", "machine", "next_page", "totals", "workspace_id"],
 						"requiredFields": ["data", "next_page", "totals", "workspace_id"],
-						"schemaHash": "d31de7ad1a1b842c258a9ca42b43d75862f415c90bb4c99b2df2cf760a21ed9a"
+						"schemaHash": "ae85a26a1fea620687d3f370615d4647f371d13e50fa6357fd64ab6d6cc249af"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -19719,6 +19719,7 @@
 					"UsageEntry",
 					"UsageGroup",
 					"UsageGroupBy",
+					"UsageMachine",
 					"UsageSeriesGranularity",
 					"UsageSeriesPoint",
 					"UsageSeriesResponse",
@@ -20120,6 +20121,7 @@
 					"UsageEntry",
 					"UsageGroupBy",
 					"UsageListParams",
+					"UsageMachine",
 					"UsageSeriesGranularity",
 					"UsageSeriesParams",
 					"UsageSeriesPoint",
@@ -21131,6 +21133,7 @@
 					"UsageEntry",
 					"UsageGroup",
 					"UsageGroupBy",
+					"UsageMachine",
 					"UsageSeriesGranularity",
 					"UsageSeriesPoint",
 					"UsageSeriesResponse",
@@ -21344,6 +21347,7 @@
 					"ToolTitle",
 					"UsageEntry",
 					"UsageGroupBy",
+					"UsageMachine",
 					"UsageSeriesGranularity",
 					"UsageSeriesPoint",
 					"UsageSeriesResponse",

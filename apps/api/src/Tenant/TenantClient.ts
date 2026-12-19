@@ -250,6 +250,8 @@ const makeTenantClientLayer = <E, R>(
 						call("deleteAuditChainRowsByWorkspace", (s) => s.deleteAuditChainRowsByWorkspace(wsId)),
 					recordUsageSettlement: (entry) =>
 						call("recordUsageSettlement", (s) => s.recordUsageSettlement(entry)),
+					recordMachineUsage: (entry) =>
+						call("recordMachineUsage", (s) => s.recordMachineUsage(entry)),
 					listUsageLedgerRows: (filter, options) =>
 						call("listUsageLedgerRows", (s) => s.listUsageLedgerRows(filter, options)),
 					aggregateUsageLedgerSeries: (filter, granularity) =>
@@ -584,6 +586,7 @@ export const makeTenantClientFromStores = (
 			deleteAuditChainRowsByWorkspace: (wsId) =>
 				Effect.sync(() => s().deleteAuditChainRowsByWorkspace(wsId)),
 			recordUsageSettlement: (entry) => Effect.sync(() => s().recordUsageSettlement(entry).alerts),
+			recordMachineUsage: (entry) => Effect.sync(() => s().recordMachineUsage(entry)),
 			listUsageLedgerRows: (filter, options) =>
 				Effect.sync(() => s().listUsageLedgerRows(filter, options)),
 			aggregateUsageLedgerSeries: (filter, granularity) =>

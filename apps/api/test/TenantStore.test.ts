@@ -547,6 +547,36 @@ describe("TenantDO SQLite store", () => {
 		}
 	})
 
+	it("sums machine time once per tool call under the usage filters, and drops it with the workspace", () => {
+		const { sql, close } = makeTestDoSql()
+		const at = Date.UTC(2026, 11, 11, 12, 0, 0)
+		const time = (id: string, workspace_id: string, session_id: string, duration_ms: number) => ({
+			id,
+			workspace_id,
+			session_id,
+			agent_id: "agnt_1",
+			duration_ms,
+			occurred_at_ms: at,
+		})
+		try {
+			const store = makeTenantStore(sql, () => at)
+			store.recordMachineUsage(time("evt_a", "ws_1", "sesn_1", 1004))
+			store.recordMachineUsage(time("evt_a", "ws_1", "sesn_1", 1004))
+			store.recordMachineUsage(time("evt_b", "ws_1", "sesn_2", 500))
+			store.recordMachineUsage(time("evt_c", "ws_2", "sesn_3", 7))
+			expect(store.listUsageLedgerRows({ workspace_id: "ws_1" }).machine_ms).toBe(1504)
+			expect(
+				store.listUsageLedgerRows({ workspace_id: "ws_1", session_id: "sesn_1" }).machine_ms,
+			).toBe(1004)
+			expect(store.listUsageLedgerRows({ workspace_id: "ws_1", to_ms: at - 1 }).machine_ms).toBe(0)
+			store.deleteUsageLedgerRowsByWorkspace("ws_1")
+			expect(store.listUsageLedgerRows({ workspace_id: "ws_1" }).machine_ms).toBe(0)
+			expect(store.listUsageLedgerRows({ workspace_id: "ws_2" }).machine_ms).toBe(7)
+		} finally {
+			close()
+		}
+	})
+
 	it("debits, blocks and aborts on a workspace budget created after 120 other sessions' budgets", () => {
 		const { sql, close } = makeTestDoSql()
 		const at = Date.UTC(2026, 11, 11, 12, 0, 0)

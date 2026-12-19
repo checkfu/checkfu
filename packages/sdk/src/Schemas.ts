@@ -3900,9 +3900,20 @@ export const UsageGroup = Schema.Struct({
 	...UsageTotals.fields,
 })
 
+export const UsageMachine = Schema.Struct({
+	duration_ms: NonNegativeInt.annotate({
+		description: "Milliseconds the sessions' machines spent running tool calls",
+	}),
+}).annotate({
+	description:
+		"Time the sessions' machines ran under the same filters as totals. The machine's setup is not counted yet.",
+})
+export type UsageMachine = typeof UsageMachine.Type
+
 export const ListUsageResponse = Schema.Struct({
 	workspace_id: WorkspaceId,
 	totals: UsageTotals,
+	machine: UsageMachine.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ duration_ms: 0 }))),
 	groups: Schema.optionalKey(
 		Schema.Array(UsageGroup).annotate({
 			description:

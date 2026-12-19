@@ -74,6 +74,7 @@ import type {
 	TenantTurnContextInput,
 	TenantTurnContextResult,
 	TenantUsageLedgerFilter,
+	TenantMachineUsageRow,
 	TenantUsageLedgerRow,
 	TenantUsageListOptions,
 	TenantUsageListResult,
@@ -199,6 +200,7 @@ export type TenantObjectShape = {
 	readonly recordUsageSettlement: (
 		entry: TenantUsageLedgerRow,
 	) => Effect.Effect<ReadonlyArray<TenantBudgetAlert>>
+	readonly recordMachineUsage: (entry: TenantMachineUsageRow) => Effect.Effect<void>
 	readonly listUsageLedgerRows: (
 		filter: TenantUsageLedgerFilter,
 		options?: TenantUsageListOptions,
@@ -1040,6 +1042,11 @@ export const TenantDOLive = TenantDO.make(
 						const settled = store().recordUsageSettlement(entry)
 						await ensureRetentionAlarmArmed(entry.occurred_at_ms)
 						return settled.alerts
+					}),
+				recordMachineUsage: (entry) =>
+					Effect.promise(async () => {
+						store().recordMachineUsage(entry)
+						await ensureRetentionAlarmArmed(entry.occurred_at_ms)
 					}),
 				listUsageLedgerRows: (filter, options) =>
 					Effect.sync(() => store().listUsageLedgerRows(filter, options)),

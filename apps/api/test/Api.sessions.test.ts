@@ -747,6 +747,11 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						[true, machine],
 						[true, undefined],
 					])
+					yield* (yield* SessionClient).forSession(id).flushTenantOutbox()
+					const usage = yield* (yield* TenantClient)
+						.forTenant(DEFAULT_WORKSPACE_ID)
+						.listUsageLedgerRows({ workspace_id: DEFAULT_WORKSPACE_ID, session_id: id })
+					expect(usage.machine_ms).toBe(1004)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {
