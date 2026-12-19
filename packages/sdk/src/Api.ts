@@ -3706,9 +3706,17 @@ const IdempotencyHeaders = Schema.Struct({
 	),
 })
 
+/** The release this server was built from: the version a release tag names. Kept equal to apps/cli/package.json by a test. */
+export const RELEASE_VERSION = "0.0.7"
+
 const Health = HttpApiGroup.make("health").add(
 	HttpApiEndpoint.get("health", "/health", {
-		success: Schema.Struct({ status: Schema.Literal("ok") }),
+		success: Schema.Struct({
+			status: Schema.Literal("ok"),
+			version: Schema.String.annotate({
+				description: "The release this server runs, such as 0.0.8.",
+			}).pipe(Schema.withDecodingDefaultKey(Effect.succeed("unknown"))),
+		}),
 	})
 		.annotate(OpenApi.Summary, "Health check")
 		.annotate(OpenApi.Override, { "x-forge-skip": true }),
@@ -9896,7 +9904,7 @@ export const CheckfuApi: HttpApi.HttpApi<
 		Runner,
 	)
 	.annotate(OpenApi.Title, "Checkfu API")
-	.annotate(OpenApi.Version, "0.0.1")
+	.annotate(OpenApi.Version, RELEASE_VERSION)
 	.annotate(
 		OpenApi.Description,
 		"Managed agents API for managing agents, environments, sessions, automations, artifacts, vaults, memory stores, and outbound webhooks.",

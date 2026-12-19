@@ -2,7 +2,7 @@
 
 import type { GeneratedToolDescriptor } from "../GeneratedRuntime.ts"
 
-export const GENERATED_API_VERSION = "0.0.1"
+export const GENERATED_API_VERSION = "0.0.7"
 
 export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 	{
