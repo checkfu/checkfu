@@ -260,6 +260,36 @@ const HealthLive = HttpRouter.add(
 	HttpServerResponse.json({ status: "ok", version: GENERATED_API_VERSION }),
 )
 
+const wordsOf = (text: string): ReadonlyArray<string> =>
+	text
+		.replaceAll(/([a-z0-9])([A-Z])/gu, "$1 $2")
+		.toLowerCase()
+		.split(/[^a-z0-9]+/u)
+		.filter((word) => word.length > 0)
+
+/** Whether a query term names a word, either one in the singular or the plural. */
+const namesWord = (term: string, word: string) =>
+	word === term || word === `${term}s` || term === `${word}s`
+
+/**
+ * How well an endpoint matches the query's terms, higher first: a term in its name counts most, then in its title
+ * or path, then only in its description, and a name whose operation words the terms all name comes first.
+ */
+const searchScore = (tool: GeneratedToolDescriptor, terms: ReadonlyArray<string>): number => {
+	const [group = "", operation = ""] = tool.name.split("_", 2)
+	const operationWords = wordsOf(operation)
+	const nameWords = [...wordsOf(group), ...operationWords]
+	const titleWords = wordsOf(`${tool.title} ${tool.path}`)
+	const weight = (term: string) =>
+		nameWords.some((word) => namesWord(term, word))
+			? 3
+			: titleWords.some((word) => namesWord(term, word))
+				? 2
+				: 1
+	const named = operationWords.every((word) => terms.some((term) => namesWord(term, word)))
+	return terms.reduce((total, term) => total + weight(term), 0) + (named ? 10 : 0)
+}
+
 const makeCodeModeLayer = (
 	catalog: ReadonlyArray<GeneratedToolDescriptor>,
 	includesOperation?: (operation: Pick<GeneratedToolDescriptor, "method" | "path">) => boolean,
@@ -307,7 +337,14 @@ const makeCodeModeLayer = (
 							`${tool.name} ${tool.title} ${tool.method} ${tool.path} ${tool.description}`.toLowerCase()
 						return terms.every((term) => haystack.includes(term))
 					})
-					const endpoints: Array<Schema.JsonObject> = matches.slice(0, limit).map((tool) => ({
+					const ranked =
+						terms.length === 0
+							? matches
+							: matches
+									.map((tool, index) => ({ tool, index, score: searchScore(tool, terms) }))
+									.toSorted((a, b) => b.score - a.score || a.index - b.index)
+									.map(({ tool }) => tool)
+					const endpoints: Array<Schema.JsonObject> = ranked.slice(0, limit).map((tool) => ({
 						name: tool.name,
 						method: tool.method,
 						path: tool.path,
