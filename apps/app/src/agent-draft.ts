@@ -59,7 +59,7 @@ export interface CustomToolDraft {
 }
 
 /** The commit author fields as typed; both empty means the agent commits with the default identity. */
-export interface GitIdentityDraft {
+interface GitIdentityDraft {
 	readonly name: string
 	readonly email: string
 }
