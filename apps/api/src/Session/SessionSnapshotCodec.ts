@@ -23,6 +23,7 @@ import type { ModelUsage } from "@checkfu/sdk/Schemas"
 import * as DateTime from "effect/DateTime"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import { decodeStoredOrThrow } from "../Sqlite/StoredValue.ts"
 import type { SessionCoreState } from "./SessionState.ts"
 import type { SessionDetailsRecord, SessionMeta } from "./SessionStore.ts"
 
@@ -161,11 +162,13 @@ const StoredExtendedContextSchema = Schema.Struct({
 	output_contracts: Schema.optionalKey(Schema.Record(Schema.String, TurnOutputContract)),
 })
 
-const decodeSessionResourcesOpt = Schema.decodeUnknownOption(
+const decodeSessionResources = decodeStoredOrThrow(
 	Schema.fromJsonString(SessionResources),
+	"resources_json",
 )
-const decodeExtendedContextOpt = Schema.decodeUnknownOption(
+const decodeExtendedContext = decodeStoredOrThrow(
 	Schema.fromJsonString(StoredExtendedContextSchema),
+	"system_context_json",
 )
 const decodeSessionRuntimeOpt = Schema.decodeUnknownOption(
 	Schema.fromJsonString(SessionRuntimeSchema),
@@ -173,18 +176,14 @@ const decodeSessionRuntimeOpt = Schema.decodeUnknownOption(
 
 /** Decodes the serialized `resources_json` column into validated session resource entries. */
 export const decodeSessionResourcesJson = (raw: string): ReadonlyArray<SessionResource> =>
-	raw === "" ? [] : Option.getOrElse(decodeSessionResourcesOpt(raw), () => [])
+	raw === "" ? [] : decodeSessionResources(raw)
 
-/** Decodes `system_context_json` into a normalized `SessionExtendedContext` with safe defaults. */
+/** Decodes `system_context_json` into a normalized `SessionExtendedContext`; a value it cannot read throws StoredValueUnreadable. */
 export const decodeSessionExtendedContext = (raw: string): SessionExtendedContext => {
 	if (raw === "") {
 		return DEFAULT_EXTENDED_CONTEXT
 	}
-	const decoded = decodeExtendedContextOpt(raw)
-	if (Option.isNone(decoded)) {
-		return DEFAULT_EXTENDED_CONTEXT
-	}
-	const record = decoded.value
+	const record = decodeExtendedContext(raw)
 	const automationRun =
 		record.automation_run === undefined
 			? undefined
