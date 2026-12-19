@@ -15,6 +15,8 @@ export const SandboxImage = Schema.String.check(
 const Source = Schema.Struct({
 	revision,
 	image: SandboxImage,
+	/** Deployed from a checkout, not a release: its revision may carry changes no release has. */
+	patched: Schema.optionalKey(Schema.Literal(true)),
 })
 type Source = typeof Source.Type
 const Destroy = Schema.Struct({
@@ -102,6 +104,7 @@ export const DEPLOY_SANDBOX_IMAGE = "CHECKFU_SANDBOX_IMAGE"
 /** The stage env file a deploy reads provider keys from; apps/api/src/Pi/PiCatalog.ts reads the same name. */
 export const DEPLOY_ENV_FILE = "CHECKFU_DEPLOY_ENV_FILE"
 export const MANAGED_DEPLOYMENT = "CHECKFU_MANAGED_DEPLOYMENT"
+export const DEPLOY_PATCHED = "CHECKFU_DEPLOY_PATCHED"
 
 export const writeJson = async (file: string, value: unknown): Promise<void> => {
 	await mkdir(dirname(file), { recursive: true, mode: 0o700 })

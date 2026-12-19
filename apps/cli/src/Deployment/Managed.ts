@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process"
+import { execFile, spawn } from "node:child_process"
 import { createHash } from "node:crypto"
 import { mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises"
 import { delimiter, dirname, join } from "node:path"
@@ -22,6 +22,7 @@ import {
 } from "./Release.ts"
 import type { DeploymentRelease } from "./Release.ts"
 import {
+	DEPLOY_PATCHED,
 	DEPLOY_SOURCE_REVISION,
 	MANAGED_DEPLOYMENT,
 	checkDeploymentRevision,
@@ -463,12 +464,79 @@ const prepareSource = async (
 	}
 }
 
+const headOf = (checkout: string) =>
+	new Promise<string>((resolve, reject) => {
+		execFile("git", ["-C", checkout, "rev-parse", "HEAD"], (error, stdout) => {
+			if (error === null) {
+				resolve(stdout.trim())
+			} else {
+				reject(new Error(`${checkout} is not a git checkout: ${error.message}`))
+			}
+		})
+	})
+
+/** A checkout deployed into a managed stage: journaled like a release, and marked as patched. */
+const prepareCheckout = async (
+	{ base, stage, dataRoot, recorded }: Awaited<ReturnType<typeof resolveManagedStage>>,
+	checkout: string,
+	options: ManagedOptions,
+	signal: AbortSignal,
+) => {
+	const pending = recorded.destroy?.phase
+	if (pending === "confirmed" || pending === "applying") {
+		throw new Error(`Finish the previous destroy with \`checkfu destroy --stage ${stage}\` first.`)
+	}
+	const revision = checkDeploymentRevision(recorded, await headOf(checkout), stage)
+	const manifest = await readManifest(join(checkout, "checkfu.deployment.json"))
+	if ((await statIfPresent(join(checkout, "node_modules", "alchemy", "bin", "cli.js"))) === null) {
+		throw new Error(`Run \`bun install\` in ${checkout} before deploying it.`)
+	}
+	const runtime = await installRuntime(
+		join(base, "runtimes"),
+		manifest.runtime,
+		options.target,
+		options.distribution,
+		signal,
+	)
+	options.announce(
+		`Deploying the checkout ${checkout} at ${revision.slice(0, 12)} (stage ${stage}).`,
+	)
+	return {
+		root: checkout,
+		dataRoot,
+		runtime,
+		environment: {
+			...options.env,
+			PATH: [dirname(runtime), options.env.PATH].filter(Boolean).join(delimiter),
+		},
+		stage,
+		revision,
+		image: recorded.candidate?.image,
+		verifyOnly: false,
+		patched: true,
+		rollbackTo: { unavailable: "a checkout is not a qualified release" } as AutomaticRollback,
+		verify: () => confirmReadiness(dataRoot, revision, stage),
+		release: undefined,
+		select: () => writeJson(join(base, "active.json"), { stage }),
+	}
+}
+
+const prepareStage = async (
+	local: Awaited<ReturnType<typeof resolveManagedStage>>,
+	request: CheckoutRequest,
+	options: ManagedOptions,
+	signal: AbortSignal,
+) =>
+	request.operation === "deploy" && request.fromCheckout !== undefined
+		? prepareCheckout(local, request.fromCheckout, options, signal)
+		: { ...(await prepareSource(local, request, options, signal)), patched: false }
+
 export const prepareManaged = async (
 	directory: string,
 	request: CheckoutRequest,
 	options: ManagedOptions,
 	signal: AbortSignal,
-) => prepareSource(await resolveManagedStage(directory, request), request, options, signal)
+) => prepareStage(await resolveManagedStage(directory, request), request, options, signal)
 
 /** Keep caller-provided preload/configuration hooks out of the managed runtime. */
 export const managedEnvironment = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
@@ -522,7 +590,7 @@ export const makeManagedResolver =
 			if (request.operation === "destroy" && local.recorded.destroy?.phase === "confirmed") {
 				return { dataRoot: local.dataRoot, finishedDestroy: local.recorded.destroy }
 			}
-			const installed = yield* attempt((signal) => prepareSource(local, request, options, signal))
+			const installed = yield* attempt((signal) => prepareStage(local, request, options, signal))
 			return {
 				root: installed.root,
 				dataRoot: installed.dataRoot,
@@ -531,6 +599,7 @@ export const makeManagedResolver =
 				runtimeEnv: {
 					[MANAGED_DEPLOYMENT]: "1",
 					[DEPLOY_SOURCE_REVISION]: installed.revision,
+					...(installed.patched ? { [DEPLOY_PATCHED]: "1" } : {}),
 				},
 				...(installed.image === undefined ? {} : { sandboxImage: installed.image }),
 				environment: installed.environment,

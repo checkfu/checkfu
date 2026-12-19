@@ -16,6 +16,7 @@ import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import * as Deferred from "effect/Deferred"
 import * as Stream from "effect/Stream"
+import type * as ChildProcess from "effect/process/ChildProcess"
 import { readDotEnvValue, setDotEnvValue } from "../src/Commands/Deploy.ts"
 import type { AutomaticRollback, CheckoutRequest } from "../src/Commands/Deploy.ts"
 import { makeGithubDistribution } from "../src/Deployment/Distribution.ts"
@@ -940,6 +941,64 @@ describe("checkfu deploy", () => {
 			expect(files[recordFile("live")]).toBe(record("live"))
 			expect(files[CONFIG_FILE]).toBeUndefined()
 		}),
+	)
+
+	it.live(
+		"deploys a checkout into a managed stage through the journaled deploy, marked patched",
+		() =>
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const requests: Array<CheckoutRequest> = []
+				const spawned: Array<{
+					readonly args: ReadonlyArray<string>
+					readonly env: ChildProcess.CommandOptions["env"]
+				}> = []
+				const calls: Array<ReadonlyArray<string>> = []
+				const alchemy = fakeAlchemy(calls)
+				const run = (flags: ReadonlyArray<string>) =>
+					cli.run(["deploy", "--stage", "live", "--yes", ...flags], {
+						env: deployEnv,
+						readyWithin: "5 seconds",
+						files: virtualFiles(checkout),
+						spawn: (args, env) => {
+							spawned.push({ args, env })
+							return alchemy(args)
+						},
+						checkoutResolver: (request) => {
+							requests.push(request)
+							return Effect.succeed({
+								root: "/checkout",
+								runtime: "bun",
+								runtimeEnv: {
+									CHECKFU_MANAGED_DEPLOYMENT: "1",
+									CHECKFU_DEPLOY_SOURCE_REVISION: "c".repeat(40),
+									CHECKFU_DEPLOY_PATCHED: "1",
+								},
+								readyWithin: "5 seconds",
+								managed: true,
+								rollbackTo: { unavailable: "a checkout is not a qualified release" },
+							})
+						},
+					})
+
+				const deployed = yield* run(["--from-checkout", "/work/checkfu"])
+				expect(deployed.exitCode, deployed.errorMessage).toBe(0)
+				expect(requests).toEqual([
+					{ operation: "deploy", stage: "live", fromCheckout: "/work/checkfu" },
+				])
+				const apply = spawned.find(({ args }) => args.includes("deploy"))
+				expect(apply?.args.some((arg) => arg.endsWith("apps/cli/scripts/Deployment.ts"))).toBe(true)
+				expect(apply?.env).toMatchObject({
+					CHECKFU_DEPLOY_SOURCE_REVISION: "c".repeat(40),
+					CHECKFU_DEPLOY_PATCHED: "1",
+					CHECKFU_SANDBOX_IMAGE: `registry.cloudflare.com/${ACCOUNT}/checkfu-sandbox@sha256:${"a".repeat(64)}`,
+				})
+
+				const withRelease = yield* run(["--from-checkout", "/work/checkfu", "--release", "v1.0.0"])
+				expect(withRelease.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(withRelease.errorMessage).toContain("--from-checkout on its own")
+				expect(requests).toHaveLength(1)
+			}),
 	)
 
 	it.live("rolls a deploy that never becomes ready back to the previous release once", () =>

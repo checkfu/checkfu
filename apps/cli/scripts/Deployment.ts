@@ -10,6 +10,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Stdio from "effect/Stdio"
 import {
+	DEPLOY_PATCHED,
 	DEPLOY_SANDBOX_IMAGE,
 	DEPLOY_SOURCE_REVISION,
 	MANAGED_DEPLOYMENT,
@@ -171,6 +172,9 @@ const operation = (name: "deploy" | "destroy") =>
 				{
 					revision: revision.value,
 					image: image.value,
+					...((yield* Config.Boolean(DEPLOY_PATCHED).pipe(Config.withDefault(false)))
+						? { patched: true as const }
+						: {}),
 				},
 			)
 			yield* writeStderrLine(`Planning ${name} for "${input.stage}"…`)
