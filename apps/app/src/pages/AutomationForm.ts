@@ -1333,7 +1333,7 @@ function formState(
 		!model.pending &&
 		model.recovery === null &&
 		!model.uploadBlocked &&
-		(model.trigger !== "once" || onceTime(draft.onceAt?.trim() ?? "") > 0) &&
+		(model.trigger !== "once" || onceTime(draft.onceAt?.trim() ?? "") > Date.now()) &&
 		(retry !== null ||
 			!needsContext ||
 			(ready &&
