@@ -212,6 +212,37 @@ describe("Named API keys", () => {
 		)
 	})
 
+	it("keeps archiving, restoring and deleting a workspace to the root key, and archives the keys pinned to a deleted workspace", async () => {
+		await run((call) =>
+			Effect.gen(function* () {
+				const workspace = (
+					(yield* call("POST", "/v1/workspaces", { name: "Pinned" })).body as { id: string }
+				).id
+				const pinned = decodeKey(
+					(yield* call("POST", "/v1/api_keys", { name: "backend", workspace_id: workspace })).body,
+				)
+				const secret = pinned.secret ?? ""
+				for (const [method, path] of [
+					["POST", `/v1/workspaces/${workspace}/archive`],
+					["POST", `/v1/workspaces/${workspace}/restore`],
+					["DELETE", `/v1/workspaces/${workspace}`],
+				] as const) {
+					const refused = yield* call(method, path, undefined, bearer(secret))
+					expect(refused.status, `${method} ${path}`).toBe(403)
+					expect(decodeError(refused.body).error.type).toBe("permission_error")
+				}
+				expect(
+					(yield* call("GET", `/v1/workspaces/${workspace}`, undefined, bearer(secret))).status,
+				).toBe(200)
+
+				expect((yield* call("DELETE", `/v1/workspaces/${workspace}`)).status).toBe(200)
+				const after = decodeKey((yield* call("GET", `/v1/api_keys/${pinned.id}`)).body)
+				expect(after.status).toBe("archived")
+				expect((yield* call("GET", "/v1/auth/verify", undefined, bearer(secret))).status).toBe(401)
+			}),
+		)
+	})
+
 	it("refuses unknown keys, blank names and missing ids", async () => {
 		await run((call) =>
 			Effect.gen(function* () {

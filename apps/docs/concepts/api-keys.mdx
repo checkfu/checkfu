@@ -7,12 +7,12 @@ Every deployment has one root key (`CHECKFU_API_KEY`). Create named API keys (`c
 
 ## Auth credentials at a glance
 
-| Credential        | Prefix / Source                                | Scope                                                                                                                                                 |
-| :---------------- | :--------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Root key**      | `CHECKFU_API_KEY`                              | Full access to every Workspace, `/v1/api_keys`, Workspace `limits`/`admission`, and `/v1/custody/rewrap`.                                             |
-| **Named API key** | `cfk_...` (`/v1/api_keys`)                     | All Workspaces or one pinned Workspace; cannot call `/v1/api_keys`, Workspace `limits`/`admission`, or `/v1/custody/rewrap` (`403 permission_error`). |
-| **Session token** | `ses_tok_...` (`/v1/sessions/{id}/token`)      | One Session only, bounded by `events:read`, `events:write`, and `actions:respond` scopes; short TTL.                                                  |
-| **Runner key**    | `ckr_...` (`/v1/environments/{id}/runner_key`) | One `self_hosted` Environment's Docker runner long-poll routes only.                                                                                  |
+| Credential        | Prefix / Source                                | Scope                                                                                                                                                                                                                                  |
+| :---------------- | :--------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Root key**      | `CHECKFU_API_KEY`                              | Full access to every Workspace, `/v1/api_keys`, Workspace `limits`/`admission`, archive, restore and delete, and `/v1/custody/rewrap`.                                                                                                 |
+| **Named API key** | `cfk_...` (`/v1/api_keys`)                     | All Workspaces or one pinned Workspace; cannot call `/v1/api_keys`, Workspace `limits`/`admission`, archive, restore or delete, or `/v1/custody/rewrap` (`403 permission_error`). Deleting a Workspace archives the keys pinned to it. |
+| **Session token** | `ses_tok_...` (`/v1/sessions/{id}/token`)      | One Session only, bounded by `events:read`, `events:write`, and `actions:respond` scopes; short TTL.                                                                                                                                   |
+| **Runner key**    | `ckr_...` (`/v1/environments/{id}/runner_key`) | One `self_hosted` Environment's Docker runner long-poll routes only.                                                                                                                                                                   |
 
 Send API keys and Session tokens as `Authorization: Bearer <key>` or `x-api-key: <key>`.
 
