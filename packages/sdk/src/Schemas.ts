@@ -1740,9 +1740,15 @@ export const SessionEventFields = {
 			Schema.Struct({
 				started_at: Schema.DateTimeUtc,
 				duration_ms: NonNegativeInt,
+				setup_ms: Schema.optionalKey(
+					NonNegativeInt.annotate({
+						description:
+							"Milliseconds the call waited for the machine to start or wake and to run the environment's setup; absent when the machine was already up",
+					}),
+				),
 			}).annotate({
 				description:
-					"Present when the call ran in the session's machine: when its first operation there started, and how long its operations ran there in all, whether they succeeded, failed or timed out. Waiting for the machine to start or wake is not counted. Absent for a call that did not use the machine.",
+					"Present when the call used the session's machine: when it first did, how long its operations ran there in all, whether they succeeded, failed or timed out, and how long it waited for the machine's start and setup. Absent for a call that did not use the machine.",
 			}),
 		),
 		subagent_id: SubagentId,
@@ -3977,11 +3983,12 @@ export const UsageGroup = Schema.Struct({
 
 export const UsageMachine = Schema.Struct({
 	duration_ms: NonNegativeInt.annotate({
-		description: "Milliseconds the sessions' machines spent running tool calls",
+		description:
+			"Milliseconds the sessions' machines spent running tool calls, and starting and setting up for them",
 	}),
 }).annotate({
 	description:
-		"Time the sessions' machines ran under the same filters as totals. The machine's setup is not counted yet.",
+		"Time the sessions' machines ran under the same filters as totals: each tool call's operations, and the start and setup it waited for. Time a machine sat idle between calls is not counted.",
 })
 export type UsageMachine = typeof UsageMachine.Type
 
