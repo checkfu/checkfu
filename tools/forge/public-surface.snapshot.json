@@ -881,6 +881,63 @@
 					}
 				}
 			},
+			"DELETE /v1/sessions/{session_id}/inputs/{input_id}": {
+				"operationId": "sessions.cancelInput",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "input_id",
+						"required": true,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					},
+					{
+						"in": "path",
+						"name": "session_id",
+						"required": true,
+						"schemaHash": "22ccdeb48f624bafdacfb712e743ec4657e45ec75873bfb84d42d95a29ada24c"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["id", "type"],
+						"requiredFields": ["id", "type"],
+						"schemaHash": "337ba2b5b2ca02aa7c71c157b691ddf0fc6726b7ba5db10c61b9cabc9acfb4bc"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"DELETE /v1/sessions/{session_id}/resources/{resource_id}": {
 				"operationId": "sessions.deleteResource",
 				"parameters": [
@@ -5880,6 +5937,57 @@
 						"fields": [],
 						"requiredFields": [],
 						"schemaHash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"GET /v1/sessions/{session_id}/inputs": {
+				"operationId": "sessions.listInputs",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "session_id",
+						"required": true,
+						"schemaHash": "22ccdeb48f624bafdacfb712e743ec4657e45ec75873bfb84d42d95a29ada24c"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["data", "next_page"],
+						"requiredFields": ["data", "next_page"],
+						"schemaHash": "01bd30dab8593df80b8883405da2782795a28e4f2458f85027923f6d3741f702"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -17399,6 +17507,8 @@
 					"SessionEventTypes",
 					"SessionOutputCapture",
 					"SessionOutputsResource",
+					"SessionQueuedInput",
+					"SessionQueuedInputCancelled",
 					"SessionResource",
 					"SessionResourceDeleted",
 					"SessionResourceItem",
@@ -17580,6 +17690,8 @@
 					"SessionEventPreview",
 					"SessionOutputs",
 					"SessionPreviewType",
+					"SessionQueuedInput",
+					"SessionQueuedInputCancelled",
 					"SessionResourceDeleted",
 					"SessionResourceItem",
 					"SessionRunDiffResource",
@@ -17787,6 +17899,8 @@
 					"SessionEventTypes",
 					"SessionOutputCapture",
 					"SessionOutputsResource",
+					"SessionQueuedInput",
+					"SessionQueuedInputCancelled",
 					"SessionResource",
 					"SessionResourceDeleted",
 					"SessionResourceItem",
@@ -17968,6 +18082,8 @@
 					"SessionEventPreview",
 					"SessionOutputs",
 					"SessionPreviewType",
+					"SessionQueuedInput",
+					"SessionQueuedInputCancelled",
 					"SessionResourceDeleted",
 					"SessionResourceItem",
 					"SessionRunDiffResource",
@@ -19252,6 +19368,8 @@
 					"sessionsEventsSend",
 					"sessionsEventsStream",
 					"sessionsFork",
+					"sessionsInputsCancel",
+					"sessionsInputsList",
 					"sessionsList",
 					"sessionsOutputsHistory",
 					"sessionsOutputsRetrieve",
@@ -19354,6 +19472,7 @@
 					"MAX_OUTPUT_HISTORY_PAGE_SIZE",
 					"MAX_OUTPUT_SCHEMA_LENGTH",
 					"MAX_OUTPUT_SCHEMA_RETRIES",
+					"MAX_PENDING_USER_MESSAGES",
 					"MAX_QUERY_INTEGER",
 					"MAX_SESSION_BODY_BYTES",
 					"MAX_SESSION_EVENTS_PER_BATCH",
@@ -20967,6 +21086,16 @@
 			"sessions.fork": {
 				"httpMethod": "POST",
 				"path": "/v1/sessions/{session_id}/fork",
+				"kind": "unary"
+			},
+			"sessions.inputs.cancel": {
+				"httpMethod": "DELETE",
+				"path": "/v1/sessions/{session_id}/inputs/{input_id}",
+				"kind": "unary"
+			},
+			"sessions.inputs.list": {
+				"httpMethod": "GET",
+				"path": "/v1/sessions/{session_id}/inputs",
 				"kind": "unary"
 			},
 			"sessions.list": {
@@ -25784,6 +25913,41 @@
 				}
 			]
 		},
+		"checkfu sessions:inputs": {
+			"command": "checkfu sessions:inputs",
+			"args": [],
+			"flags": []
+		},
+		"checkfu sessions:inputs cancel": {
+			"command": "checkfu sessions:inputs cancel",
+			"args": [],
+			"flags": [
+				{
+					"name": "input-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "session-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
+		"checkfu sessions:inputs list": {
+			"command": "checkfu sessions:inputs list",
+			"args": [],
+			"flags": [
+				{
+					"name": "session-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
 		"checkfu sessions:outputs": {
 			"command": "checkfu sessions:outputs",
 			"args": [],
@@ -27904,6 +28068,13 @@
 				"idempotent": true,
 				"destructive": true
 			},
+			"sessions_cancelInput": {
+				"method": "DELETE",
+				"path": "/v1/sessions/{session_id}/inputs/{input_id}",
+				"readOnly": false,
+				"idempotent": true,
+				"destructive": true
+			},
 			"sessions_createBrowserLiveView": {
 				"method": "POST",
 				"path": "/v1/sessions/{session_id}/browser/live_view",
@@ -28005,6 +28176,13 @@
 			"sessions_listEvents": {
 				"method": "GET",
 				"path": "/v1/sessions/{session_id}/events",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
+			"sessions_listInputs": {
+				"method": "GET",
+				"path": "/v1/sessions/{session_id}/inputs",
 				"readOnly": true,
 				"idempotent": true,
 				"destructive": false
