@@ -10,6 +10,7 @@ export class StoredValueUnreadable extends Schema.TaggedError<
 	{ readonly brand: unique symbol }
 >()("StoredValueUnreadable", { column: Schema.String, issue: Schema.String }) {}
 
+/** Whether a failure is a stored value this release cannot read. */
 export const isStoredValueUnreadable = Schema.is(StoredValueUnreadable)
 
 /** A decoder for a stored value that throws StoredValueUnreadable, naming its column, when it does not decode. */
