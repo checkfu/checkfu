@@ -12818,7 +12818,8 @@
 						"name": "from",
 						"in": "query",
 						"schema": {
-							"type": "string"
+							"type": "string",
+							"description": "Inclusive start: an RFC 3339 UTC time such as 2026-12-18T00:00:00Z, or a date. Not after to."
 						},
 						"required": false
 					},
@@ -12826,7 +12827,8 @@
 						"name": "to",
 						"in": "query",
 						"schema": {
-							"type": "string"
+							"type": "string",
+							"description": "Inclusive end: an RFC 3339 UTC time such as 2026-12-19T00:00:00Z, or a date. Not before from."
 						},
 						"required": false
 					},
@@ -13546,7 +13548,8 @@
 						"name": "from",
 						"in": "query",
 						"schema": {
-							"type": "string"
+							"type": "string",
+							"description": "Inclusive start: an RFC 3339 UTC time such as 2026-12-18T00:00:00Z, or a date. Not after to."
 						},
 						"required": false
 					},
@@ -13554,7 +13557,8 @@
 						"name": "to",
 						"in": "query",
 						"schema": {
-							"type": "string"
+							"type": "string",
+							"description": "Inclusive end: an RFC 3339 UTC time such as 2026-12-19T00:00:00Z, or a date. Not before from."
 						},
 						"required": false
 					},

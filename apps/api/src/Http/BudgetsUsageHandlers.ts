@@ -255,6 +255,21 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 	}),
 )
 
+// A usage range in milliseconds; a start after its end is refused rather than answered as no usage.
+const usageRange = (query: {
+	readonly from?: DateTime.Utc | undefined
+	readonly to?: DateTime.Utc | undefined
+}) => {
+	const from_ms = query.from === undefined ? undefined : DateTime.toEpochMillis(query.from)
+	const to_ms = query.to === undefined ? undefined : DateTime.toEpochMillis(query.to)
+	return from_ms !== undefined && to_ms !== undefined && from_ms > to_ms
+		? reject(400, "from must not be after to.")
+		: Effect.succeed({
+				...(from_ms === undefined ? {} : { from_ms }),
+				...(to_ms === undefined ? {} : { to_ms }),
+			})
+}
+
 export const UsageLive = HttpApiBuilder.group(CheckfuApi, "usage", (handlers) =>
 	Effect.gen(function* () {
 		const usageStore = yield* UsageStore
@@ -266,10 +281,7 @@ export const UsageLive = HttpApiBuilder.group(CheckfuApi, "usage", (handlers) =>
 						const result = yield* usageStore.list(
 							{
 								workspace_id: workspaceId,
-								...(query.from === undefined
-									? {}
-									: { from_ms: DateTime.toEpochMillis(query.from) }),
-								...(query.to === undefined ? {} : { to_ms: DateTime.toEpochMillis(query.to) }),
+								...(yield* usageRange(query)),
 								...(query.agent_id === undefined ? {} : { agent_id: query.agent_id }),
 								...(query.session_id === undefined ? {} : { session_id: query.session_id }),
 								...(query.automation_id === undefined
@@ -322,10 +334,7 @@ export const UsageLive = HttpApiBuilder.group(CheckfuApi, "usage", (handlers) =>
 						const result = yield* usageStore.series(
 							{
 								workspace_id: workspaceId,
-								...(query.from === undefined
-									? {}
-									: { from_ms: DateTime.toEpochMillis(query.from) }),
-								...(query.to === undefined ? {} : { to_ms: DateTime.toEpochMillis(query.to) }),
+								...(yield* usageRange(query)),
 								...(query.agent_id === undefined ? {} : { agent_id: query.agent_id }),
 								...(query.session_id === undefined ? {} : { session_id: query.session_id }),
 								...(query.automation_id === undefined

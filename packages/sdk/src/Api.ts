@@ -10140,14 +10140,20 @@ const Budgets = HttpApiGroup.make("budgets")
 
 const usageRangeQuery = {
 	from: Schema.optionalKey(
-		Schema.DateTimeUtcFromString.annotate({
-			description: "Inclusive start timestamp (RFC 3339).",
-		}),
+		Schema.DateTimeUtcFromString.pipe(
+			Schema.annotateEncoded({
+				description:
+					"Inclusive start: an RFC 3339 UTC time such as 2026-12-18T00:00:00Z, or a date. Not after to.",
+			}),
+		),
 	),
 	to: Schema.optionalKey(
-		Schema.DateTimeUtcFromString.annotate({
-			description: "Inclusive end timestamp (RFC 3339).",
-		}),
+		Schema.DateTimeUtcFromString.pipe(
+			Schema.annotateEncoded({
+				description:
+					"Inclusive end: an RFC 3339 UTC time such as 2026-12-19T00:00:00Z, or a date. Not before from.",
+			}),
+		),
 	),
 	agent_id: Schema.optionalKey(AgentId.annotate({ description: "Filter to one agent ID." })),
 	session_id: Schema.optionalKey(SessionId.annotate({ description: "Filter to one session ID." })),
