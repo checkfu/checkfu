@@ -1277,6 +1277,46 @@ describe("Cloudflare Forge pipeline", () => {
 		expect(bindingsFile?.content).toContain('cliCommand: "agents list"')
 	})
 
+	it("refuses a request body field without a description, naming the field", () => {
+		const spec = JSON.parse(exportDeterministicOpenApiJson()) as {
+			paths: Record<string, Record<string, Json>>
+		}
+		spec.paths["/v1/agents/rename"] = {
+			post: {
+				operationId: "agents.rename",
+				summary: "Rename an agent",
+				"x-forge-group-name": "agents",
+				"x-forge-method-name": "rename",
+				"x-checkfu-endpoint": { group: "agents", endpoint: "rename" },
+				requestBody: {
+					required: true,
+					content: {
+						"application/json": {
+							schema: {
+								type: "object",
+								properties: {
+									name: { type: "string", description: "New name" },
+									nickname: { type: "string" },
+								},
+								required: ["name"],
+							},
+						},
+					},
+				},
+				responses: {
+					"200": {
+						description: "Success",
+						content: { "application/json": { schema: { type: "object" } } },
+					},
+				},
+			},
+		}
+
+		const forge = parse(JSON.stringify(spec))
+		expect(() => generateCliFiles(forge)).toThrow(/^POST \/v1\/agents\/rename nickname$/mu)
+		expect(() => generateCliFiles(forge)).not.toThrow(/rename name$/mu)
+	})
+
 	it("writes the docs reference tables from the surface catalog, with hand-written CLI commands last", () => {
 		const openApi = exportDeterministicOpenApiJson()
 		const [cli, sdk] = generateDocsTables(parse(openApi), openApi)

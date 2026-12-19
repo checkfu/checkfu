@@ -727,12 +727,12 @@ export const MAX_SESSION_SKILLS = 16
 export const MAX_AGENT_SKILLS = 16
 
 export const AgentSkills = Schema.Array(SkillMountParams).check(
-	Schema.isMaxLength(MAX_AGENT_SKILLS),
 	Schema.makeFilter(
 		(skills) =>
 			new Set(skills.map((skill) => skill.artifact_id)).size === skills.length ||
 			"Each skill artifact can be listed once.",
 	),
+	Schema.isMaxLength(MAX_AGENT_SKILLS),
 )
 export type AgentSkills = typeof AgentSkills.Type
 
@@ -2630,8 +2630,8 @@ const isWellFormedText = Schema.makeFilter((text: string) => text.isWellFormed()
 })
 
 export const MemoryContent = Schema.String.check(
-	Schema.isMaxLength(MAX_MEMORY_CONTENT_BYTES),
 	isWellFormedText,
+	Schema.isMaxLength(MAX_MEMORY_CONTENT_BYTES),
 )
 
 export const ContentSha256 = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u))
@@ -2747,7 +2747,7 @@ export const ArtifactMountParams = Schema.Struct({
 const RelativeFileMountPath = ArtifactPath.check(Schema.isMaxLength(MAX_FILE_MOUNT_RELATIVE_LENGTH))
 
 const StoredFileMountParams = Schema.Struct({
-	type: Schema.Literal("file"),
+	type: Schema.Literal("file").annotate({ description: "Resource kind: always `file`" }),
 	file_id: FileId.annotate({
 		description: "File to place in the session's uploads directory, read-only",
 	}),

@@ -658,9 +658,9 @@ export const canonicalMcpServerUrl = (input: string): string => {
 }
 
 const McpServerUrlInput = Schema.String.check(
+	Schema.makeFilter((input) => URL.canParse(input) || "a URL that can be parsed"),
 	Schema.isMaxLength(MAX_MCP_SERVER_URL_LENGTH),
 	Schema.isPattern(MCP_SERVER_URL, { expected: "an https:// URL of an MCP server" }),
-	Schema.makeFilter((input) => URL.canParse(input) || "a URL that can be parsed"),
 ).pipe(
 	Schema.decodeTo(McpServerUrl, {
 		decode: SchemaGetter.transform(canonicalMcpServerUrl),
@@ -1088,7 +1088,9 @@ export const CreateEnvironmentBody = Schema.Struct({
 			description: "Environment description",
 		}),
 	),
-	metadata: Schema.optionalKey(ResourceMetadata),
+	metadata: Schema.optionalKey(
+		ResourceMetadata.annotate({ description: "Up to 16 string key/value pairs" }),
+	),
 	config: Schema.optionalKey(
 		EnvironmentConfigInput.annotate({
 			description: "Environment configuration. Omitted networking uses the default policy.",
@@ -1505,16 +1507,16 @@ export const CreateSessionRunBody = Schema.Struct({
 	),
 	while_running: Schema.optionalKey(WhileRunning),
 	output_schema: Schema.optionalKey(
-		Schema.JsonObject.check(
+		Schema.JsonObject.annotate({
+			description:
+				"A JSON Schema the agent's final reply must match. The agent is told to end with only a JSON value of this shape, the reply is checked, and the parsed value is returned as the run's output.",
+		}).check(
 			Schema.makeFilter(
 				(schema) =>
 					JSON.stringify(schema).length <= MAX_OUTPUT_SCHEMA_LENGTH ||
 					`An output_schema is at most ${MAX_OUTPUT_SCHEMA_LENGTH} characters of JSON.`,
 			),
-		).annotate({
-			description:
-				"A JSON Schema the agent's final reply must match. The agent is told to end with only a JSON value of this shape, the reply is checked, and the parsed value is returned as the run's output.",
-		}),
+		),
 	),
 	output_schema_retries: Schema.optionalKey(
 		Schema.Int.check(
@@ -1861,7 +1863,10 @@ export type CreateAutomationBody = typeof CreateAutomationBody.Type
 /** Schema for the editable automation definition stored inside a draft (without metadata). */
 export const AutomationDraftDocument = CreateAutomationBody.mapFields(
 	({ metadata: _metadata, ...definition }) => definition,
-).annotate({ identifier: "AutomationDraftDocument" })
+).annotate({
+	identifier: "AutomationDraftDocument",
+	description: "A complete workflow document: the fields of create without metadata.",
+})
 /** Decoded automation definition type stored inside a draft. */
 export type AutomationDraftDocument = typeof AutomationDraftDocument.Type
 
@@ -1929,7 +1934,12 @@ export const UpdateAutomationBody = Schema.Struct({
 				"New description. To clear it, send null for description in a JSON or YAML body on stdin; the --description flag always sends text.",
 		}),
 	),
-	agent: Schema.optionalKey(Schema.NullOr(AutomationAgentReference)),
+	agent: Schema.optionalKey(
+		Schema.NullOr(AgentReference).annotate({
+			description:
+				'New default Agent for agent nodes that do not select one: an ID to pin the latest version, or an object with type "agent", id, and version. Send null to clear it.',
+		}),
+	),
 	environment_id: Schema.optionalKey(
 		Schema.NullOr(ResourceId).annotate({
 			description: "Default Environment. Send null to clear it.",
@@ -2772,12 +2782,21 @@ export const AutomationDecisionCalibration = Schema.Struct({
 /** Request body schema for dry-running or previewing an automation workflow graph. */
 export const TestAutomationBody = Schema.Struct({
 	...automationGraphFields,
-	automation_id: Schema.optionalKey(AutomationId),
+	automation_id: Schema.optionalKey(
+		AutomationId.annotate({
+			description: "Saved Automation whose stored state scripts without declared tools may read.",
+		}),
+	),
 	step: Schema.optionalKey(AutomationStepPreview).annotate({
 		description:
 			"Preview one step with supplied sample outputs. This mode never calls a model or a workflow tool.",
 	}),
-	text: Schema.optionalKey(MessageText),
+	text: Schema.optionalKey(
+		MessageText.annotate({
+			description:
+				"Default prompt for agent nodes without one. When the test reaches an agent node, the response shows it rendered against the sample.",
+		}),
+	),
 	trigger: Schema.Struct({
 		type: Schema.optionalKey(
 			Schema.Literals(["manual", "schedule", "incoming", "platform", "poll"]),
@@ -2786,6 +2805,9 @@ export const TestAutomationBody = Schema.Struct({
 		event: Schema.optionalKey(Schema.String),
 		scheduled_at: Schema.optionalKey(Schema.DateTimeUtc),
 		body: Schema.Json,
+	}).annotate({
+		description:
+			"Sample delivery to evaluate against: body is the trigger data, with optional type, source, event and scheduled_at.",
 	}),
 })
 /** Decoded request body type for dry-running or previewing an automation. */
@@ -4344,7 +4366,11 @@ export const CreateOAuthClientBody = Schema.Struct({
 		}),
 	),
 	settings: Schema.optionalKey(OAuthClientSettings),
-	scopes: Schema.optionalKey(Schema.NullOr(OAuthClientScopes)),
+	scopes: Schema.optionalKey(
+		Schema.NullOr(OAuthClientScopes).annotate({
+			description: "Scopes to request. Null requests the service's default scopes.",
+		}),
+	),
 	display_name: Schema.optionalKey(
 		Schema.NullOr(CredentialDisplayName).annotate({ description: "Human-readable name" }),
 	),
@@ -4367,7 +4393,11 @@ export const UpdateOAuthClientBody = Schema.Struct({
 		}),
 	),
 	settings: Schema.optionalKey(OAuthClientSettings),
-	scopes: Schema.optionalKey(Schema.NullOr(OAuthClientScopes)),
+	scopes: Schema.optionalKey(
+		Schema.NullOr(OAuthClientScopes).annotate({
+			description: "Scopes to request. Null requests the service's default scopes.",
+		}),
+	),
 	display_name: Schema.optionalKey(
 		Schema.NullOr(CredentialDisplayName).annotate({ description: "Updated name" }),
 	),
@@ -4537,10 +4567,20 @@ const inboundChannelTarget = {
 		Schema.isPattern(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u),
 		Schema.isMaxLength(96),
 	).annotate({ description: "A channel identifier listed in the integration catalog." }),
-	agent_id: AgentId,
-	environment_id: EnvironmentId,
-	application_id: Schema.optionalKey(channelCoordinate),
-	team_id: Schema.optionalKey(channelCoordinate),
+	agent_id: AgentId.annotate({ description: "Agent that answers the channel's conversations." }),
+	environment_id: EnvironmentId.annotate({
+		description: "Environment each conversation's session runs in.",
+	}),
+	application_id: Schema.optionalKey(
+		channelCoordinate.annotate({
+			description: "The application that, with team_id, names the installation the channel covers.",
+		}),
+	),
+	team_id: Schema.optionalKey(
+		channelCoordinate.annotate({
+			description: "The team that, with application_id, names the installation the channel covers.",
+		}),
+	),
 	identity_id: Schema.optionalKey(channelResource).annotate({
 		description:
 			"The installation the credential answers for, such as the bot, page, number or account ID the vendor's deliveries name, or the organization that owns a shared thread.",
@@ -4586,7 +4626,7 @@ const inboundChannelTarget = {
 			Schema.String.check(Schema.isPattern(/^[A-Za-z][A-Za-z0-9_]{0,63}$/u)),
 			Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
 		)
-			.check(Schema.makeFilter((settings) => Object.keys(settings).length <= 8))
+			.check(Schema.isMaxProperties(8))
 			.annotate({
 				description:
 					"Values for the catalog channel's settings, such as the tenant its sign-in address names. Used by a channel proven by the vendor's signed token.",
@@ -4596,7 +4636,7 @@ const inboundChannelTarget = {
 const InboundCustomChannelOptions = Schema.Record(
 	Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,63}$/u)),
 	Schema.String.check(Schema.isMaxLength(2048)),
-).check(Schema.makeFilter((options) => Object.keys(options).length <= 32))
+).check(Schema.isMaxProperties(32))
 const InboundChannelCredential = Schema.Struct({ vault_id: VaultId, credential_id: CredentialId })
 /** Request body schema for binding an agent to an inbound channel installation. */
 export const CreateInboundChannel = Schema.Struct({
@@ -4605,8 +4645,17 @@ export const CreateInboundChannel = Schema.Struct({
 		description:
 			"The bot credential replies are sent with. Omitted only for a channel whose catalog entry offers channel.create_without_credential, with no signing secret or installation IDs: the channel is created pending, its setup carries an app manifest with receiver_url in it, and update finishes it with credential and signing_secret within 24 hours or it is deleted.",
 	}),
-	vault_ids: Schema.optionalKey(AutomationSessionInputs.fields.vault_ids),
-	mcp_server_credentials: Schema.optionalKey(AutomationSessionInputs.fields.mcp_server_credentials),
+	vault_ids: Schema.optionalKey(
+		AutomationSessionInputs.fields.vault_ids.annotate({
+			description: "Vaults whose credentials each conversation's session may use.",
+		}),
+	),
+	mcp_server_credentials: Schema.optionalKey(
+		AutomationSessionInputs.fields.mcp_server_credentials.annotate({
+			description:
+				"Explicit credentials for named servers in each conversation's session. An explicit binding wins over vault matching.",
+		}),
+	),
 	resources: Schema.optionalKey(AutomationSessionInputs.fields.resources).annotate({
 		description:
 			"Memory stores, repositories, artifacts, skills and files to mount in each conversation's session, as an automation mounts them in each run's session.",
@@ -4621,7 +4670,10 @@ export const CreateInboundChannel = Schema.Struct({
 			inputs: Schema.Record(
 				Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,63}$/u)),
 				Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9:@._-]{0,255}$/u)),
-			).check(Schema.makeFilter((inputs) => Object.keys(inputs).length <= 8)),
+			).check(Schema.isMaxProperties(8)),
+		}).annotate({
+			description:
+				"Subscribes to a resource at the vendor with the credential, for a catalog channel that supports it: the tenant and up to 8 inputs naming the resource. Not accepted with installation IDs, options or a verification token.",
 		}),
 	),
 	reply_signing_secret: Schema.optionalKey(InboundSigningSecret).annotate({
@@ -4681,8 +4733,16 @@ export const ListInboundChannelsResponse = listResponse(InboundChannel)
 export type ListInboundChannelsResponse = typeof ListInboundChannelsResponse.Type
 /** Request body schema for updating an inbound channel. Omitted fields keep their value. */
 export const UpdateInboundChannel = Schema.Struct({
-	agent_id: Schema.optionalKey(inboundChannelTarget.agent_id),
-	environment_id: Schema.optionalKey(inboundChannelTarget.environment_id),
+	agent_id: Schema.optionalKey(
+		AgentId.annotate({
+			description: "New agent. Each conversation's next message opens a session with it.",
+		}),
+	),
+	environment_id: Schema.optionalKey(
+		EnvironmentId.annotate({
+			description: "New environment. Each conversation's next message opens a session in it.",
+		}),
+	),
 	senders: inboundChannelTarget.senders,
 	credential: Schema.optionalKey(InboundChannelCredential).annotate({
 		description:
@@ -4768,7 +4828,12 @@ export const ListChannelEventsResponse = listResponse(ChannelEvent)
 export type ListChannelEventsResponse = typeof ListChannelEventsResponse.Type
 /** Request body schema for testing an inbound channel's agent without posting to the channel. */
 export const TestInboundChannel = Schema.Struct({
-	text: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH)),
+	text: Schema.String.check(
+		Schema.isMinLength(1),
+		Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH),
+	).annotate({
+		description: "Message the channel's agent answers, without posting to the channel.",
+	}),
 	timeout_ms: Schema.optionalKey(
 		Schema.Int.check(
 			Schema.isGreaterThanOrEqualTo(100),
@@ -5121,11 +5186,14 @@ const InboundBindingMetadata = Schema.optionalKey(
 /** Request body schema for creating an inbound event binding to an automation. */
 export const InboundBindingInput = Schema.Union([
 	Schema.Struct({
-		type: Schema.Literal("webhook"),
-		automation_id: AutomationId,
+		type: Schema.Literal("webhook").annotate({ description: "Source that delivers the events." }),
+		automation_id: AutomationId.annotate({ description: "Automation the incoming events start." }),
 		metadata: InboundBindingMetadata,
 		catalog_source: Schema.optionalKey(
-			Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,79}$/u)),
+			Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,79}$/u)).annotate({
+				description:
+					"Catalog source whose webhook the endpoint receives. Needed to pin an event or an account, and not accepted with verification.",
+			}),
 		),
 		verification: Schema.optionalKey(
 			Schema.Struct({
@@ -5135,35 +5203,63 @@ export const InboundBindingInput = Schema.Union([
 				description: "Verification form options for a private webhook. Set its secret separately.",
 			}),
 		),
-		event: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100))),
-		source_account: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[!-~]{1,256}$/u))),
+		event: Schema.optionalKey(
+			Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)).annotate({
+				description:
+					"Event from the source that starts the automation. It must be one the source supports.",
+			}),
+		),
+		source_account: Schema.optionalKey(
+			Schema.String.check(Schema.isPattern(/^[!-~]{1,256}$/u)).annotate({
+				description:
+					"Account at the catalog source whose events are accepted. Required when the source needs one, and not accepted otherwise.",
+			}),
+		),
 	}),
 	Schema.Struct({
 		type: Schema.Literal("github"),
-		automation_id: AutomationId,
+		automation_id: AutomationId.annotate({ description: "Automation the incoming events start." }),
 		metadata: InboundBindingMetadata,
-		repository_id: NumericId,
-		event: Schema.Literals(GitHubWebhookEvents),
+		repository_id: NumericId.annotate({
+			description: "Numeric ID of the repository whose events start the automation.",
+		}),
+		event: Schema.Literals(GitHubWebhookEvents).annotate({
+			description:
+				"Event from the source that starts the automation. It must be one the source supports.",
+		}),
 	}),
 	Schema.Struct({
 		type: Schema.Literal("linear"),
-		automation_id: AutomationId,
+		automation_id: AutomationId.annotate({ description: "Automation the incoming events start." }),
 		metadata: InboundBindingMetadata,
-		organization_id: InboundAccountId,
-		event: Schema.Literals(LinearWebhookEvents),
+		organization_id: InboundAccountId.annotate({
+			description: "Organization whose events start the automation.",
+		}),
+		event: Schema.Literals(LinearWebhookEvents).annotate({
+			description:
+				"Event from the source that starts the automation. It must be one the source supports.",
+		}),
 	}),
 	Schema.Struct({
 		type: Schema.Literal("notion"),
-		automation_id: AutomationId,
+		automation_id: AutomationId.annotate({ description: "Automation the incoming events start." }),
 		metadata: InboundBindingMetadata,
-		workspace_id: InboundAccountId,
-		event: Schema.Literals(NotionWebhookEvents),
+		workspace_id: InboundAccountId.annotate({
+			description: "Workspace at the source whose events start the automation.",
+		}),
+		event: Schema.Literals(NotionWebhookEvents).annotate({
+			description:
+				"Event from the source that starts the automation. It must be one the source supports.",
+		}),
 	}),
 	Schema.Struct({
-		type: EndpointWebhookSource,
-		automation_id: AutomationId,
+		type: EndpointWebhookSource.annotate({ description: "Source that delivers the events." }),
+		automation_id: AutomationId.annotate({ description: "Automation the incoming events start." }),
 		metadata: InboundBindingMetadata,
-		event: Schema.String.check(Schema.isMaxLength(100)),
+		event: Schema.String.check(Schema.isMaxLength(100)).annotate({
+			description:
+				"Event from the source that starts the automation. It must be one the source supports.",
+		}),
 	}),
 ])
 /** Decoded request body type for creating an inbound automation binding. */
@@ -5189,24 +5285,46 @@ export type UpdateInboundBindingBody = typeof UpdateInboundBindingBody.Type
 
 /** Request body schema for registering a remote event subscription on an inbound binding. */
 export const RegisterInboundSubscriptionBody = Schema.Struct({
-	credential: Schema.Struct({ vault_id: VaultId, credential_id: CredentialId }),
-	events: Schema.Array(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100))).check(
-		Schema.isMinLength(1),
-		Schema.isMaxLength(20),
+	credential: Schema.Struct({ vault_id: VaultId, credential_id: CredentialId }).annotate({
+		description:
+			"Workspace Vault credential that creates the subscription at the source: `{vault_id, credential_id}`.",
+	}),
+	events: Schema.Array(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)))
+		.check(Schema.isMinLength(1), Schema.isMaxLength(20))
+		.annotate({
+			description: "Events to subscribe to: the one event the endpoint was created for.",
+		}),
+	inputs: Schema.optionalKey(
+		ResourceMetadata.annotate({
+			description:
+				"Values the source's subscription needs, such as the account the endpoint was created for, up to 16 string pairs.",
+		}),
 	),
-	inputs: Schema.optionalKey(ResourceMetadata),
-	settings: Schema.optionalKey(ResourceMetadata),
+	settings: Schema.optionalKey(
+		ResourceMetadata.annotate({
+			description: "Settings for the source's subscription, up to 16 string pairs.",
+		}),
+	),
 })
 /** Decoded request body type for registering a remote inbound event subscription. */
 export type RegisterInboundSubscriptionBody = typeof RegisterInboundSubscriptionBody.Type
 
 /** Request body schema for subscribing an automation to events from an MCP server. */
 export const CreateMcpEventSubscriptionBody = Schema.Struct({
-	automation_id: AutomationId,
-	mcp_server_url: McpServerUrlInput,
-	credential: Schema.Struct({ vault_id: VaultId, credential_id: CredentialId }),
-	event: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)),
-	arguments: Schema.optionalKey(Schema.JsonObject),
+	automation_id: AutomationId.annotate({ description: "Active automation the events start." }),
+	mcp_server_url: McpServerUrlInput.pipe(
+		Schema.annotateEncoded({ description: "URL of the webhook-capable MCP server." }),
+	),
+	credential: Schema.Struct({ vault_id: VaultId, credential_id: CredentialId }).annotate({
+		description:
+			"Workspace Vault credential scoped to the MCP server: `{vault_id, credential_id}`.",
+	}),
+	event: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
+		description: "Event to subscribe to, as discovering the server's events lists it.",
+	}),
+	arguments: Schema.optionalKey(
+		Schema.JsonObject.annotate({ description: "Arguments for the event subscription." }),
+	),
 })
 /** Decoded request body type for creating an MCP event subscription. */
 export type CreateMcpEventSubscriptionBody = typeof CreateMcpEventSubscriptionBody.Type
@@ -5395,8 +5513,13 @@ const InboundBindings = HttpApiGroup.make("inbound_bindings")
 	.add(
 		HttpApiEndpoint.post("discover_mcp_events", "/v1/inbound_bindings/mcp_events", {
 			payload: Schema.Struct({
-				mcp_server_url: McpServerUrlInput,
-				credential: Schema.Struct({ vault_id: VaultId, credential_id: CredentialId }),
+				mcp_server_url: McpServerUrlInput.pipe(
+					Schema.annotateEncoded({ description: "URL of the webhook-capable MCP server." }),
+				),
+				credential: Schema.Struct({ vault_id: VaultId, credential_id: CredentialId }).annotate({
+					description:
+						"Workspace Vault credential scoped to the MCP server: `{vault_id, credential_id}`.",
+				}),
 			}),
 			success: Schema.Struct({ events: Schema.Array(Schema.String) }),
 			error: BodyErrors,
@@ -6360,8 +6483,10 @@ const Sessions = HttpApiGroup.make("sessions")
 		HttpApiEndpoint.post("selectRuntime", "/v1/sessions/:session_id/runtime", {
 			params: sessionParams,
 			payload: Schema.Struct({
-				harness: AgentHarness,
-				model: Schema.Union([NonEmptyString, AgentModel]),
+				harness: AgentHarness.annotate({ description: "Agent harness for future turns." }),
+				model: Schema.Union([NonEmptyString, AgentModel]).annotate({
+					description: "Model for future turns: a model ID string or an object with an ID.",
+				}),
 			}),
 			success: SessionResource,
 			error: BodyErrors,
@@ -7220,8 +7345,14 @@ const Automations = HttpApiGroup.make("automations")
 		HttpApiEndpoint.put("updateSample", "/v1/automations/:automation_id/sample", {
 			params: automationParams,
 			payload: Schema.Struct({
-				revision: NonNegativeInt,
-				run_id: Schema.NullOr(ResourceId),
+				revision: NonNegativeInt.annotate({
+					description:
+						"Current sample revision, as reading the sample returns it. The update fails if it has changed.",
+				}),
+				run_id: Schema.NullOr(ResourceId).annotate({
+					description:
+						"Run of this Automation whose retained delivery becomes the sample, or null to clear it.",
+				}),
 			}),
 			success: AutomationSamplePinResource,
 			error: BodyErrors,
@@ -7444,7 +7575,9 @@ const Automations = HttpApiGroup.make("automations")
 		HttpApiEndpoint.post("runWithInput", "/v1/automations/:automation_id/run_with_input", {
 			params: automationParams,
 			headers: IdempotencyHeaders,
-			payload: Schema.Struct({ input: Schema.Json }),
+			payload: Schema.Struct({
+				input: Schema.Json.annotate({ description: "JSON value the run reads as trigger.body." }),
+			}),
 			success: AutomationRunQueued,
 			error: BodyErrors,
 		})
@@ -7651,10 +7784,22 @@ const Automations = HttpApiGroup.make("automations")
 		HttpApiEndpoint.post("resolveApproval", "/v1/automation_runs/:automation_run_id/approval", {
 			params: { automation_run_id: ResourceId },
 			payload: Schema.Struct({
-				node: AutomationNodeId,
-				resolution: Schema.Literals(["approved", "declined"]),
-				visit: Schema.optionalKey(PositiveInt),
-				branch_id: Schema.optionalKey(ResourceId),
+				node: AutomationNodeId.annotate({ description: "Workflow node the run is waiting at." }),
+				resolution: Schema.Literals(["approved", "declined"]).annotate({
+					description: "Whether to approve or decline the waiting step.",
+				}),
+				visit: Schema.optionalKey(
+					PositiveInt.annotate({
+						description:
+							"Which visit of the node to answer, as the run's wait reports it (default 1).",
+					}),
+				),
+				branch_id: Schema.optionalKey(
+					ResourceId.annotate({
+						description:
+							"Inline branch whose wait to answer, as the run's branch_waits report it. Omit it for the run's own wait.",
+					}),
+				),
 			}),
 			success: Schema.Struct({
 				run_id: ResourceId,
@@ -7680,7 +7825,11 @@ const Automations = HttpApiGroup.make("automations")
 			"/v1/automation_runs/:automation_run_id/steps/:node/feedback",
 			{
 				params: { automation_run_id: ResourceId, node: AutomationNodeId },
-				payload: Schema.Struct({ expected_exit: AutomationNodeId }),
+				payload: Schema.Struct({
+					expected_exit: AutomationNodeId.annotate({
+						description: "The exit the decision should have taken in this run.",
+					}),
+				}),
 				success: Schema.Struct({
 					run_id: ResourceId,
 					node: AutomationNodeId,
@@ -7764,9 +7913,19 @@ const Automations = HttpApiGroup.make("automations")
 		HttpApiEndpoint.post("resumeRun", "/v1/automation_runs/:automation_run_id/resume", {
 			params: { automation_run_id: ResourceId },
 			payload: Schema.Struct({
-				node: AutomationNodeId,
-				visit: Schema.optionalKey(PositiveInt),
-				branch_id: Schema.optionalKey(ResourceId),
+				node: AutomationNodeId.annotate({ description: "Workflow node the run is waiting at." }),
+				visit: Schema.optionalKey(
+					PositiveInt.annotate({
+						description:
+							"Which visit of the node to answer, as the run's wait reports it (default 1).",
+					}),
+				),
+				branch_id: Schema.optionalKey(
+					ResourceId.annotate({
+						description:
+							"Inline branch whose wait to answer, as the run's branch_waits report it. Omit it for the run's own wait.",
+					}),
+				),
 				token: secretText([
 					{
 						accepts: (value) => value.length >= 1,

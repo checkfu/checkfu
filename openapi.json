@@ -18458,7 +18458,8 @@
 											"required": ["type", "artifact_id"],
 											"additionalProperties": false
 										},
-										"maxItems": 16
+										"maxItems": 16,
+										"description": "Skills mounted into every session of this agent, up to 16. A session's own skill resource for the same artifact replaces the agent's."
 									},
 									"subagents": {
 										"anyOf": [
@@ -24565,7 +24566,8 @@
 											"required": ["type", "artifact_id"],
 											"additionalProperties": false
 										},
-										"maxItems": 16
+										"maxItems": 16,
+										"description": "Replacement list of the agent's skills"
 									},
 									"subagents": {
 										"anyOf": [
@@ -33769,7 +33771,8 @@
 											{
 												"type": "null"
 											}
-										]
+										],
+										"description": "Scopes to request. Null requests the service's default scopes."
 									},
 									"display_name": {
 										"anyOf": [
@@ -35329,7 +35332,8 @@
 											{
 												"type": "null"
 											}
-										]
+										],
+										"description": "Scopes to request. Null requests the service's default scopes."
 									},
 									"display_name": {
 										"anyOf": [
@@ -37003,12 +37007,14 @@
 										"properties": {
 											"type": {
 												"type": "string",
-												"enum": ["webhook"]
+												"enum": ["webhook"],
+												"description": "Source that delivers the events."
 											},
 											"automation_id": {
 												"type": "string",
 												"minLength": 1,
-												"maxLength": 128
+												"maxLength": 128,
+												"description": "Automation the incoming events start."
 											},
 											"metadata": {
 												"type": "object",
@@ -37025,7 +37031,8 @@
 											},
 											"catalog_source": {
 												"type": "string",
-												"pattern": "^[a-z0-9][a-z0-9-]{0,79}$"
+												"pattern": "^[a-z0-9][a-z0-9-]{0,79}$",
+												"description": "Catalog source whose webhook the endpoint receives. Needed to pin an event or an account, and not accepted with verification."
 											},
 											"verification": {
 												"type": "object",
@@ -37054,11 +37061,13 @@
 											"event": {
 												"type": "string",
 												"minLength": 1,
-												"maxLength": 100
+												"maxLength": 100,
+												"description": "Event from the source that starts the automation. It must be one the source supports."
 											},
 											"source_account": {
 												"type": "string",
-												"pattern": "^[!-~]{1,256}$"
+												"pattern": "^[!-~]{1,256}$",
+												"description": "Account at the catalog source whose events are accepted. Required when the source needs one, and not accepted otherwise."
 											}
 										},
 										"required": ["type", "automation_id"],
@@ -37074,7 +37083,8 @@
 											"automation_id": {
 												"type": "string",
 												"minLength": 1,
-												"maxLength": 128
+												"maxLength": 128,
+												"description": "Automation the incoming events start."
 											},
 											"metadata": {
 												"type": "object",
@@ -37091,7 +37101,8 @@
 											},
 											"repository_id": {
 												"type": "string",
-												"pattern": "^[0-9]{1,20}$"
+												"pattern": "^[0-9]{1,20}$",
+												"description": "Numeric ID of the repository whose events start the automation."
 											},
 											"event": {
 												"type": "string",
@@ -37100,7 +37111,8 @@
 													"issues.closed",
 													"pull_request.opened",
 													"pull_request.closed"
-												]
+												],
+												"description": "Event from the source that starts the automation. It must be one the source supports."
 											}
 										},
 										"required": ["type", "automation_id", "repository_id", "event"],
@@ -37116,7 +37128,8 @@
 											"automation_id": {
 												"type": "string",
 												"minLength": 1,
-												"maxLength": 128
+												"maxLength": 128,
+												"description": "Automation the incoming events start."
 											},
 											"metadata": {
 												"type": "object",
@@ -37132,11 +37145,13 @@
 												"description": "Key-value metadata for the incoming endpoint."
 											},
 											"organization_id": {
-												"type": "string"
+												"type": "string",
+												"description": "Organization whose events start the automation."
 											},
 											"event": {
 												"type": "string",
-												"enum": ["Issue.create", "Issue.update"]
+												"enum": ["Issue.create", "Issue.update"],
+												"description": "Event from the source that starts the automation. It must be one the source supports."
 											}
 										},
 										"required": ["type", "automation_id", "organization_id", "event"],
@@ -37152,7 +37167,8 @@
 											"automation_id": {
 												"type": "string",
 												"minLength": 1,
-												"maxLength": 128
+												"maxLength": 128,
+												"description": "Automation the incoming events start."
 											},
 											"metadata": {
 												"type": "object",
@@ -37168,11 +37184,13 @@
 												"description": "Key-value metadata for the incoming endpoint."
 											},
 											"workspace_id": {
-												"type": "string"
+												"type": "string",
+												"description": "Workspace at the source whose events start the automation."
 											},
 											"event": {
 												"type": "string",
-												"enum": ["page.created", "page.content_updated"]
+												"enum": ["page.created", "page.content_updated"],
+												"description": "Event from the source that starts the automation. It must be one the source supports."
 											}
 										},
 										"required": ["type", "automation_id", "workspace_id", "event"],
@@ -37183,12 +37201,14 @@
 										"properties": {
 											"type": {
 												"type": "string",
-												"enum": ["clerk", "paddle", "polar", "resend", "stripe"]
+												"enum": ["clerk", "paddle", "polar", "resend", "stripe"],
+												"description": "Source that delivers the events."
 											},
 											"automation_id": {
 												"type": "string",
 												"minLength": 1,
-												"maxLength": 128
+												"maxLength": 128,
+												"description": "Automation the incoming events start."
 											},
 											"metadata": {
 												"type": "object",
@@ -37205,7 +37225,8 @@
 											},
 											"event": {
 												"type": "string",
-												"maxLength": 100
+												"maxLength": 100,
+												"description": "Event from the source that starts the automation. It must be one the source supports."
 											}
 										},
 										"required": ["type", "automation_id", "event"],
@@ -41651,7 +41672,8 @@
 									"mcp_server_url": {
 										"type": "string",
 										"maxLength": 2048,
-										"pattern": "^(?:https:\\/\\/[^\\s/?#@]+|http:\\/\\/(?:localhost|127\\.0\\.0\\.1|\\[::1\\])(?::\\d{1,5})?)(?:[/?#]\\S*)?$"
+										"pattern": "^(?:https:\\/\\/[^\\s/?#@]+|http:\\/\\/(?:localhost|127\\.0\\.0\\.1|\\[::1\\])(?::\\d{1,5})?)(?:[/?#]\\S*)?$",
+										"description": "URL of the webhook-capable MCP server."
 									},
 									"credential": {
 										"type": "object",
@@ -41666,7 +41688,8 @@
 											}
 										},
 										"required": ["vault_id", "credential_id"],
-										"additionalProperties": false
+										"additionalProperties": false,
+										"description": "Workspace Vault credential scoped to the MCP server: `{vault_id, credential_id}`."
 									}
 								},
 								"required": ["mcp_server_url", "credential"],
@@ -42764,12 +42787,14 @@
 									"automation_id": {
 										"type": "string",
 										"minLength": 1,
-										"maxLength": 128
+										"maxLength": 128,
+										"description": "Active automation the events start."
 									},
 									"mcp_server_url": {
 										"type": "string",
 										"maxLength": 2048,
-										"pattern": "^(?:https:\\/\\/[^\\s/?#@]+|http:\\/\\/(?:localhost|127\\.0\\.0\\.1|\\[::1\\])(?::\\d{1,5})?)(?:[/?#]\\S*)?$"
+										"pattern": "^(?:https:\\/\\/[^\\s/?#@]+|http:\\/\\/(?:localhost|127\\.0\\.0\\.1|\\[::1\\])(?::\\d{1,5})?)(?:[/?#]\\S*)?$",
+										"description": "URL of the webhook-capable MCP server."
 									},
 									"credential": {
 										"type": "object",
@@ -42784,15 +42809,18 @@
 											}
 										},
 										"required": ["vault_id", "credential_id"],
-										"additionalProperties": false
+										"additionalProperties": false,
+										"description": "Workspace Vault credential scoped to the MCP server: `{vault_id, credential_id}`."
 									},
 									"event": {
 										"type": "string",
 										"minLength": 1,
-										"maxLength": 128
+										"maxLength": 128,
+										"description": "Event to subscribe to, as discovering the server's events lists it."
 									},
 									"arguments": {
-										"type": "object"
+										"type": "object",
+										"description": "Arguments for the event subscription."
 									}
 								},
 								"required": ["automation_id", "mcp_server_url", "credential", "event"],
@@ -44412,7 +44440,8 @@
 											}
 										},
 										"required": ["vault_id", "credential_id"],
-										"additionalProperties": false
+										"additionalProperties": false,
+										"description": "Workspace Vault credential that creates the subscription at the source: `{vault_id, credential_id}`."
 									},
 									"events": {
 										"type": "array",
@@ -44422,7 +44451,8 @@
 											"maxLength": 100
 										},
 										"minItems": 1,
-										"maxItems": 20
+										"maxItems": 20,
+										"description": "Events to subscribe to: the one event the endpoint was created for."
 									},
 									"inputs": {
 										"type": "object",
@@ -44434,7 +44464,8 @@
 											"minLength": 1,
 											"maxLength": 64
 										},
-										"maxProperties": 16
+										"maxProperties": 16,
+										"description": "Values the source's subscription needs, such as the account the endpoint was created for, up to 16 string pairs."
 									},
 									"settings": {
 										"type": "object",
@@ -44446,7 +44477,8 @@
 											"minLength": 1,
 											"maxLength": 64
 										},
-										"maxProperties": 16
+										"maxProperties": 16,
+										"description": "Settings for the source's subscription, up to 16 string pairs."
 									}
 								},
 								"required": ["credential", "events"],
@@ -44498,19 +44530,23 @@
 										},
 										"agent_id": {
 											"type": "string",
-											"minLength": 1
+											"minLength": 1,
+											"description": "Agent that answers the channel's conversations."
 										},
 										"environment_id": {
 											"type": "string",
-											"minLength": 1
+											"minLength": 1,
+											"description": "Environment each conversation's session runs in."
 										},
 										"application_id": {
 											"type": "string",
-											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$"
+											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$",
+											"description": "The application that, with team_id, names the installation the channel covers."
 										},
 										"team_id": {
 											"type": "string",
-											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$"
+											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$",
+											"description": "The team that, with application_id, names the installation the channel covers."
 										},
 										"identity_id": {
 											"type": "string",
@@ -44610,7 +44646,9 @@
 													"maxLength": 256
 												}
 											},
-											"additionalProperties": false
+											"additionalProperties": false,
+											"maxProperties": 8,
+											"description": "Values for the catalog channel's settings, such as the tenant its sign-in address names. Used by a channel proven by the vendor's signed token."
 										},
 										"bot_user_id": {
 											"type": "string",
@@ -45191,19 +45229,23 @@
 									},
 									"agent_id": {
 										"type": "string",
-										"minLength": 1
+										"minLength": 1,
+										"description": "Agent that answers the channel's conversations."
 									},
 									"environment_id": {
 										"type": "string",
-										"minLength": 1
+										"minLength": 1,
+										"description": "Environment each conversation's session runs in."
 									},
 									"application_id": {
 										"type": "string",
-										"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$"
+										"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$",
+										"description": "The application that, with team_id, names the installation the channel covers."
 									},
 									"team_id": {
 										"type": "string",
-										"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$"
+										"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$",
+										"description": "The team that, with application_id, names the installation the channel covers."
 									},
 									"identity_id": {
 										"type": "string",
@@ -45303,7 +45345,9 @@
 												"maxLength": 256
 											}
 										},
-										"additionalProperties": false
+										"additionalProperties": false,
+										"maxProperties": 8,
+										"description": "Values for the catalog channel's settings, such as the tenant its sign-in address names. Used by a channel proven by the vendor's signed token."
 									},
 									"credential": {
 										"type": "object",
@@ -45327,7 +45371,8 @@
 											"type": "string",
 											"minLength": 1
 										},
-										"maxItems": 20
+										"maxItems": 20,
+										"description": "Vaults whose credentials each conversation's session may use."
 									},
 									"mcp_server_credentials": {
 										"type": "array",
@@ -45348,7 +45393,8 @@
 											"required": ["mcp_server_name", "credential_id"],
 											"additionalProperties": false
 										},
-										"maxItems": 40
+										"maxItems": 40,
+										"description": "Explicit credentials for named servers in each conversation's session. An explicit binding wins over vault matching."
 									},
 									"resources": {
 										"type": "array",
@@ -45522,7 +45568,8 @@
 													"properties": {
 														"type": {
 															"type": "string",
-															"enum": ["file"]
+															"enum": ["file"],
+															"description": "Resource kind: always `file`"
 														},
 														"file_id": {
 															"type": "string",
@@ -45567,11 +45614,13 @@
 														"pattern": "^[A-Za-z0-9][A-Za-z0-9:@._-]{0,255}$"
 													}
 												},
-												"additionalProperties": false
+												"additionalProperties": false,
+												"maxProperties": 8
 											}
 										},
 										"required": ["tenant", "inputs"],
-										"additionalProperties": false
+										"additionalProperties": false,
+										"description": "Subscribes to a resource at the vendor with the credential, for a catalog channel that supports it: the tenant and up to 8 inputs naming the resource. Not accepted with installation IDs, options or a verification token."
 									},
 									"reply_signing_secret": {
 										"type": "string",
@@ -45588,7 +45637,9 @@
 												"maxLength": 2048
 											}
 										},
-										"additionalProperties": false
+										"additionalProperties": false,
+										"maxProperties": 32,
+										"description": "The non-secret guided channel definition when type is custom."
 									},
 									"verification_token": {
 										"type": "string",
@@ -45670,19 +45721,23 @@
 													},
 													"agent_id": {
 														"type": "string",
-														"minLength": 1
+														"minLength": 1,
+														"description": "Agent that answers the channel's conversations."
 													},
 													"environment_id": {
 														"type": "string",
-														"minLength": 1
+														"minLength": 1,
+														"description": "Environment each conversation's session runs in."
 													},
 													"application_id": {
 														"type": "string",
-														"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$"
+														"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$",
+														"description": "The application that, with team_id, names the installation the channel covers."
 													},
 													"team_id": {
 														"type": "string",
-														"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$"
+														"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$",
+														"description": "The team that, with application_id, names the installation the channel covers."
 													},
 													"identity_id": {
 														"type": "string",
@@ -45782,7 +45837,9 @@
 																"maxLength": 256
 															}
 														},
-														"additionalProperties": false
+														"additionalProperties": false,
+														"maxProperties": 8,
+														"description": "Values for the catalog channel's settings, such as the tenant its sign-in address names. Used by a channel proven by the vendor's signed token."
 													},
 													"bot_user_id": {
 														"type": "string",
@@ -46331,19 +46388,23 @@
 										},
 										"agent_id": {
 											"type": "string",
-											"minLength": 1
+											"minLength": 1,
+											"description": "Agent that answers the channel's conversations."
 										},
 										"environment_id": {
 											"type": "string",
-											"minLength": 1
+											"minLength": 1,
+											"description": "Environment each conversation's session runs in."
 										},
 										"application_id": {
 											"type": "string",
-											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$"
+											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$",
+											"description": "The application that, with team_id, names the installation the channel covers."
 										},
 										"team_id": {
 											"type": "string",
-											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$"
+											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$",
+											"description": "The team that, with application_id, names the installation the channel covers."
 										},
 										"identity_id": {
 											"type": "string",
@@ -46443,7 +46504,9 @@
 													"maxLength": 256
 												}
 											},
-											"additionalProperties": false
+											"additionalProperties": false,
+											"maxProperties": 8,
+											"description": "Values for the catalog channel's settings, such as the tenant its sign-in address names. Used by a channel proven by the vendor's signed token."
 										},
 										"bot_user_id": {
 											"type": "string",
@@ -46964,19 +47027,23 @@
 										},
 										"agent_id": {
 											"type": "string",
-											"minLength": 1
+											"minLength": 1,
+											"description": "Agent that answers the channel's conversations."
 										},
 										"environment_id": {
 											"type": "string",
-											"minLength": 1
+											"minLength": 1,
+											"description": "Environment each conversation's session runs in."
 										},
 										"application_id": {
 											"type": "string",
-											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$"
+											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$",
+											"description": "The application that, with team_id, names the installation the channel covers."
 										},
 										"team_id": {
 											"type": "string",
-											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$"
+											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$",
+											"description": "The team that, with application_id, names the installation the channel covers."
 										},
 										"identity_id": {
 											"type": "string",
@@ -47076,7 +47143,9 @@
 													"maxLength": 256
 												}
 											},
-											"additionalProperties": false
+											"additionalProperties": false,
+											"maxProperties": 8,
+											"description": "Values for the catalog channel's settings, such as the tenant its sign-in address names. Used by a channel proven by the vendor's signed token."
 										},
 										"bot_user_id": {
 											"type": "string",
@@ -47652,11 +47721,13 @@
 								"properties": {
 									"agent_id": {
 										"type": "string",
-										"minLength": 1
+										"minLength": 1,
+										"description": "New agent. Each conversation's next message opens a session with it."
 									},
 									"environment_id": {
 										"type": "string",
-										"minLength": 1
+										"minLength": 1,
+										"description": "New environment. Each conversation's next message opens a session in it."
 									},
 									"senders": {
 										"anyOf": [
@@ -49818,7 +49889,8 @@
 									"text": {
 										"type": "string",
 										"minLength": 1,
-										"maxLength": 16384
+										"maxLength": 16384,
+										"description": "Message the channel's agent answers, without posting to the channel."
 									},
 									"timeout_ms": {
 										"type": "integer",
@@ -54408,7 +54480,8 @@
 											"minLength": 1,
 											"maxLength": 64
 										},
-										"maxProperties": 16
+										"maxProperties": 16,
+										"description": "Up to 16 string key/value pairs"
 									},
 									"config": {
 										"type": "object",
@@ -63951,7 +64024,8 @@
 													"properties": {
 														"type": {
 															"type": "string",
-															"enum": ["file"]
+															"enum": ["file"],
+															"description": "Resource kind: always `file`"
 														},
 														"file_id": {
 															"type": "string",
@@ -78034,7 +78108,8 @@
 								"properties": {
 									"harness": {
 										"type": "string",
-										"enum": ["pi"]
+										"enum": ["pi"],
+										"description": "Agent harness for future turns."
 									},
 									"model": {
 										"anyOf": [
@@ -78053,7 +78128,8 @@
 												"required": ["id"],
 												"additionalProperties": false
 											}
-										]
+										],
+										"description": "Model for future turns: a model ID string or an object with an ID."
 									}
 								},
 								"required": ["harness", "model"],
@@ -79692,7 +79768,8 @@
 										"description": "What the message does when a turn is running. queue (default) holds it for the next turn. steer shows it to the running turn before its next model call. A message with images, or one the running turn can no longer read, queues."
 									},
 									"output_schema": {
-										"type": "object"
+										"type": "object",
+										"description": "A JSON Schema the agent's final reply must match. The agent is told to end with only a JSON value of this shape, the reply is checked, and the parsed value is returned as the run's output."
 									},
 									"output_schema_retries": {
 										"type": "integer",
@@ -96062,7 +96139,8 @@
 								"properties": {
 									"type": {
 										"type": "string",
-										"enum": ["file"]
+										"enum": ["file"],
+										"description": "Resource kind: always `file`"
 									},
 									"file_id": {
 										"type": "string",
@@ -98819,7 +98897,8 @@
 									"automation_id": {
 										"type": "string",
 										"minLength": 1,
-										"maxLength": 128
+										"maxLength": 128,
+										"description": "Saved Automation whose stored state scripts without declared tools may read."
 									},
 									"step": {
 										"type": "object",
@@ -98866,7 +98945,8 @@
 									"text": {
 										"type": "string",
 										"minLength": 1,
-										"maxLength": 16384
+										"maxLength": 16384,
+										"description": "Default prompt for agent nodes without one. When the test reaches an agent node, the response shows it rendered against the sample."
 									},
 									"trigger": {
 										"type": "object",
@@ -98887,7 +98967,8 @@
 											"body": {}
 										},
 										"required": ["body"],
-										"additionalProperties": false
+										"additionalProperties": false,
+										"description": "Sample delivery to evaluate against: body is the trigger data, with optional type, source, event and scheduled_at."
 									}
 								},
 								"required": ["start", "nodes", "trigger"],
@@ -99890,7 +99971,8 @@
 														"properties": {
 															"type": {
 																"type": "string",
-																"enum": ["file"]
+																"enum": ["file"],
+																"description": "Resource kind: always `file`"
 															},
 															"file_id": {
 																"type": "string",
@@ -101149,7 +101231,8 @@
 													"properties": {
 														"type": {
 															"type": "string",
-															"enum": ["file"]
+															"enum": ["file"],
+															"description": "Resource kind: always `file`"
 														},
 														"file_id": {
 															"type": "string",
@@ -101316,7 +101399,8 @@
 											"required": ["event"],
 											"additionalProperties": false
 										},
-										"maxItems": 16
+										"maxItems": 16,
+										"description": "Platform events that start this automation. Send an empty list to clear them."
 									},
 									"polling": {
 										"anyOf": [
@@ -101932,7 +102016,8 @@
 																	"properties": {
 																		"type": {
 																			"type": "string",
-																			"enum": ["file"]
+																			"enum": ["file"],
+																			"description": "Resource kind: always `file`"
 																		},
 																		"file_id": {
 																			"type": "string",
@@ -103236,7 +103321,8 @@
 														"properties": {
 															"type": {
 																"type": "string",
-																"enum": ["file"]
+																"enum": ["file"],
+																"description": "Resource kind: always `file`"
 															},
 															"file_id": {
 																"type": "string",
@@ -104507,7 +104593,8 @@
 														"properties": {
 															"type": {
 																"type": "string",
-																"enum": ["file"]
+																"enum": ["file"],
+																"description": "Resource kind: always `file`"
 															},
 															"file_id": {
 																"type": "string",
@@ -105480,40 +105567,36 @@
 									"agent": {
 										"anyOf": [
 											{
-												"anyOf": [
-													{
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 256
+											},
+											{
+												"type": "object",
+												"properties": {
+													"type": {
+														"type": "string",
+														"enum": ["agent"]
+													},
+													"id": {
 														"type": "string",
 														"minLength": 1,
 														"maxLength": 256
 													},
-													{
-														"type": "object",
-														"properties": {
-															"type": {
-																"type": "string",
-																"enum": ["agent"]
-															},
-															"id": {
-																"type": "string",
-																"minLength": 1,
-																"maxLength": 256
-															},
-															"version": {
-																"type": "integer",
-																"minimum": 1,
-																"maximum": 9007199254740991
-															}
-														},
-														"required": ["type", "id"],
-														"additionalProperties": false
+													"version": {
+														"type": "integer",
+														"minimum": 1,
+														"maximum": 9007199254740991
 													}
-												],
-												"description": "Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version, or pass an object with type \"agent\", id, and version to pin a specific version."
+												},
+												"required": ["type", "id"],
+												"additionalProperties": false
 											},
 											{
 												"type": "null"
 											}
-										]
+										],
+										"description": "New default Agent for agent nodes that do not select one: an ID to pin the latest version, or an object with type \"agent\", id, and version. Send null to clear it."
 									},
 									"environment_id": {
 										"anyOf": [
@@ -105792,7 +105875,8 @@
 													"properties": {
 														"type": {
 															"type": "string",
-															"enum": ["file"]
+															"enum": ["file"],
+															"description": "Resource kind: always `file`"
 														},
 														"file_id": {
 															"type": "string",
@@ -105973,7 +106057,8 @@
 											"required": ["event"],
 											"additionalProperties": false
 										},
-										"maxItems": 16
+										"maxItems": 16,
+										"description": "Platform events that start this automation. Send an empty list to clear them."
 									},
 									"polling": {
 										"anyOf": [
@@ -107539,7 +107624,8 @@
 									"revision": {
 										"type": "integer",
 										"minimum": 0,
-										"maximum": 9007199254740991
+										"maximum": 9007199254740991,
+										"description": "Current sample revision, as reading the sample returns it. The update fails if it has changed."
 									},
 									"run_id": {
 										"anyOf": [
@@ -107551,7 +107637,8 @@
 											{
 												"type": "null"
 											}
-										]
+										],
+										"description": "Run of this Automation whose retained delivery becomes the sample, or null to clear it."
 									}
 								},
 								"required": ["revision", "run_id"],
@@ -111610,7 +111697,8 @@
 														"properties": {
 															"type": {
 																"type": "string",
-																"enum": ["file"]
+																"enum": ["file"],
+																"description": "Resource kind: always `file`"
 															},
 															"file_id": {
 																"type": "string",
@@ -112883,7 +112971,8 @@
 														"properties": {
 															"type": {
 																"type": "string",
-																"enum": ["file"]
+																"enum": ["file"],
+																"description": "Resource kind: always `file`"
 															},
 															"file_id": {
 																"type": "string",
@@ -114166,7 +114255,8 @@
 														"properties": {
 															"type": {
 																"type": "string",
-																"enum": ["file"]
+																"enum": ["file"],
+																"description": "Resource kind: always `file`"
 															},
 															"file_id": {
 																"type": "string",
@@ -116141,7 +116231,9 @@
 							"schema": {
 								"type": "object",
 								"properties": {
-									"input": {}
+									"input": {
+										"description": "JSON value the run reads as trigger.body."
+									}
 								},
 								"required": ["input"],
 								"additionalProperties": false
@@ -121876,21 +121968,25 @@
 									"node": {
 										"type": "string",
 										"pattern": "^[a-z][a-z0-9_]*$",
-										"maxLength": 40
+										"maxLength": 40,
+										"description": "Workflow node the run is waiting at."
 									},
 									"resolution": {
 										"type": "string",
-										"enum": ["approved", "declined"]
+										"enum": ["approved", "declined"],
+										"description": "Whether to approve or decline the waiting step."
 									},
 									"visit": {
 										"type": "integer",
 										"minimum": 1,
-										"maximum": 9007199254740991
+										"maximum": 9007199254740991,
+										"description": "Which visit of the node to answer, as the run's wait reports it (default 1)."
 									},
 									"branch_id": {
 										"type": "string",
 										"minLength": 1,
-										"maxLength": 256
+										"maxLength": 256,
+										"description": "Inline branch whose wait to answer, as the run's branch_waits report it. Omit it for the run's own wait."
 									}
 								},
 								"required": ["node", "resolution"],
@@ -122475,7 +122571,8 @@
 									"expected_exit": {
 										"type": "string",
 										"pattern": "^[a-z][a-z0-9_]*$",
-										"maxLength": 40
+										"maxLength": 40,
+										"description": "The exit the decision should have taken in this run."
 									}
 								},
 								"required": ["expected_exit"],
@@ -124420,17 +124517,20 @@
 									"node": {
 										"type": "string",
 										"pattern": "^[a-z][a-z0-9_]*$",
-										"maxLength": 40
+										"maxLength": 40,
+										"description": "Workflow node the run is waiting at."
 									},
 									"visit": {
 										"type": "integer",
 										"minimum": 1,
-										"maximum": 9007199254740991
+										"maximum": 9007199254740991,
+										"description": "Which visit of the node to answer, as the run's wait reports it (default 1)."
 									},
 									"branch_id": {
 										"type": "string",
 										"minLength": 1,
-										"maxLength": 256
+										"maxLength": 256,
+										"description": "Inline branch whose wait to answer, as the run's branch_waits report it. Omit it for the run's own wait."
 									},
 									"token": {
 										"type": "string",
@@ -153838,7 +153938,8 @@
 									},
 									"content": {
 										"type": "string",
-										"maxLength": 100000
+										"maxLength": 100000,
+										"description": "Text of the memory, up to 100 kB"
 									}
 								},
 								"required": ["path", "content"],
@@ -155543,7 +155644,8 @@
 								"properties": {
 									"content": {
 										"type": "string",
-										"maxLength": 100000
+										"maxLength": 100000,
+										"description": "New text of the memory"
 									},
 									"precondition": {
 										"type": "object",
@@ -160834,7 +160936,8 @@
 											"properties": {
 												"type": {
 													"type": "string",
-													"enum": ["file"]
+													"enum": ["file"],
+													"description": "Resource kind: always `file`"
 												},
 												"file_id": {
 													"type": "string",
@@ -164075,7 +164178,8 @@
 									"properties": {
 										"type": {
 											"type": "string",
-											"enum": ["file"]
+											"enum": ["file"],
+											"description": "Resource kind: always `file`"
 										},
 										"file_id": {
 											"type": "string",
@@ -164229,7 +164333,8 @@
 							"required": ["event"],
 							"additionalProperties": false
 						},
-						"maxItems": 16
+						"maxItems": 16,
+						"description": "Platform events that start this automation. Send an empty list to clear them."
 					},
 					"polling": {
 						"anyOf": [
@@ -164341,7 +164446,8 @@
 					}
 				},
 				"required": ["name"],
-				"additionalProperties": false
+				"additionalProperties": false,
+				"description": "A complete workflow document: the fields of create without metadata."
 			},
 			"AutomationNode": {
 				"anyOf": [
@@ -164553,7 +164659,8 @@
 											"properties": {
 												"type": {
 													"type": "string",
-													"enum": ["file"]
+													"enum": ["file"],
+													"description": "Resource kind: always `file`"
 												},
 												"file_id": {
 													"type": "string",
@@ -167808,7 +167915,8 @@
 									"properties": {
 										"type": {
 											"type": "string",
-											"enum": ["file"]
+											"enum": ["file"],
+											"description": "Resource kind: always `file`"
 										},
 										"file_id": {
 											"type": "string",

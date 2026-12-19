@@ -228,7 +228,9 @@ const agentsCreateCommand = CommandMake(
 		),
 		skills: FlagString("skills").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field skills (JSON, YAML, or @file)"),
+			FlagWithDescription(
+				"Skills mounted into every session of this agent, up to 16. A session's own skill resource for the same artifact replaces the agent's. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
 		subagents: FlagString("subagents").pipe(
@@ -571,7 +573,7 @@ const agentsUpdateCommand = CommandMake(
 		),
 		skills: FlagString("skills").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field skills (JSON, YAML, or @file)"),
+			FlagWithDescription("Replacement list of the agent's skills (JSON, YAML, or @file)"),
 			FlagOptional,
 		),
 		subagents: FlagString("subagents").pipe(
@@ -1595,7 +1597,7 @@ const automationRunsLabelDecisionCommand = CommandMake(
 		),
 		node: FlagString("node").pipe(FlagWithMetavar("ID"), FlagWithDescription("node parameter")),
 		expectedExit: FlagString("expected-exit").pipe(
-			FlagWithDescription("Body field expected_exit"),
+			FlagWithDescription("The exit the decision should have taken in this run."),
 			FlagOptional,
 		),
 	},
@@ -1923,19 +1925,26 @@ const automationRunsResolveApprovalCommand = CommandMake(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("automation run id parameter"),
 		),
-		node: FlagString("node").pipe(FlagWithDescription("Body field node"), FlagOptional),
+		node: FlagString("node").pipe(
+			FlagWithDescription("Workflow node the run is waiting at."),
+			FlagOptional,
+		),
 		resolution: FlagLiterals("resolution", ["approved", "declined"]).pipe(
-			FlagWithDescription("Body field resolution"),
+			FlagWithDescription("Whether to approve or decline the waiting step."),
 			FlagOptional,
 		),
 		visit: FlagInt("visit").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Body field visit"),
+			FlagWithDescription(
+				"Which visit of the node to answer, as the run's wait reports it (default 1).",
+			),
 			FlagOptional,
 		),
 		branchId: FlagString("branch-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Body field branch_id"),
+			FlagWithDescription(
+				"Inline branch whose wait to answer, as the run's branch_waits report it. Omit it for the run's own wait.",
+			),
 			FlagOptional,
 		),
 	},
@@ -1994,15 +2003,22 @@ const automationRunsResumeCommand = CommandMake(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("automation run id parameter"),
 		),
-		node: FlagString("node").pipe(FlagWithDescription("Body field node"), FlagOptional),
+		node: FlagString("node").pipe(
+			FlagWithDescription("Workflow node the run is waiting at."),
+			FlagOptional,
+		),
 		visit: FlagInt("visit").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Body field visit"),
+			FlagWithDescription(
+				"Which visit of the node to answer, as the run's wait reports it (default 1).",
+			),
 			FlagOptional,
 		),
 		branchId: FlagString("branch-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Body field branch_id"),
+			FlagWithDescription(
+				"Inline branch whose wait to answer, as the run's branch_waits report it. Omit it for the run's own wait.",
+			),
 			FlagOptional,
 		),
 	},
@@ -2546,7 +2562,9 @@ const automationsCreateCommand = CommandMake(
 		),
 		platformTriggers: FlagString("platform-triggers").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field platform_triggers (JSON, YAML, or @file)"),
+			FlagWithDescription(
+				"Platform events that start this automation. Send an empty list to clear them. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
 		polling: FlagString("polling").pipe(
@@ -3145,7 +3163,7 @@ const automationsRunWithInputCommand = CommandMake(
 		),
 		input: FlagString("input").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field input (JSON, YAML, or @file)"),
+			FlagWithDescription("JSON value the run reads as trigger.body. (JSON, YAML, or @file)"),
 			FlagOptional,
 		),
 		idempotencyKey: FlagString("idempotency-key").pipe(
@@ -3221,7 +3239,9 @@ const automationsSaveDraftCommand = CommandMake(
 		),
 		definition: FlagString("definition").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field definition (JSON, YAML, or @file)"),
+			FlagWithDescription(
+				"A complete workflow document: the fields of create without metadata. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
 	},
@@ -3320,7 +3340,9 @@ const automationsTestCommand = CommandMake(
 		),
 		automationId: FlagString("automation-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Body field automation_id"),
+			FlagWithDescription(
+				"Saved Automation whose stored state scripts without declared tools may read.",
+			),
 			FlagOptional,
 		),
 		step: FlagString("step").pipe(
@@ -3330,10 +3352,17 @@ const automationsTestCommand = CommandMake(
 			),
 			FlagOptional,
 		),
-		text: FlagString("text").pipe(FlagWithDescription("Body field text"), FlagOptional),
+		text: FlagString("text").pipe(
+			FlagWithDescription(
+				"Default prompt for agent nodes without one. When the test reaches an agent node, the response shows it rendered against the sample.",
+			),
+			FlagOptional,
+		),
 		trigger: FlagString("trigger").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field trigger (JSON, YAML, or @file)"),
+			FlagWithDescription(
+				"Sample delivery to evaluate against: body is the trigger data, with optional type, source, event and scheduled_at. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
 	},
@@ -3632,7 +3661,9 @@ const automationsUpdateCommand = CommandMake(
 		),
 		agent: FlagString("agent").pipe(
 			FlagWithMetavar("VALUE|JSON|@FILE"),
-			FlagWithDescription("Body field agent (accepts value, JSON/YAML object, or @file)"),
+			FlagWithDescription(
+				'New default Agent for agent nodes that do not select one: an ID to pin the latest version, or an object with type "agent", id, and version. Send null to clear it. (accepts value, JSON/YAML object, or @file)',
+			),
 			FlagOptional,
 		),
 		environmentId: FlagString("environment-id").pipe(
@@ -3719,7 +3750,9 @@ const automationsUpdateCommand = CommandMake(
 		),
 		platformTriggers: FlagString("platform-triggers").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field platform_triggers (JSON, YAML, or @file)"),
+			FlagWithDescription(
+				"Platform events that start this automation. Send an empty list to clear them. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
 		polling: FlagString("polling").pipe(
@@ -3779,12 +3812,16 @@ const automationsUpdateSampleCommand = CommandMake(
 		),
 		revision: FlagInt("revision").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Body field revision"),
+			FlagWithDescription(
+				"Current sample revision, as reading the sample returns it. The update fails if it has changed.",
+			),
 			FlagOptional,
 		),
 		runId: FlagString("run-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Body field run_id"),
+			FlagWithDescription(
+				"Run of this Automation whose retained delivery becomes the sample, or null to clear it.",
+			),
 			FlagOptional,
 		),
 	},
@@ -4647,7 +4684,7 @@ const environmentsCreateCommand = CommandMake(
 		),
 		metadata: FlagString("metadata").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field metadata (JSON, YAML, or @file)"),
+			FlagWithDescription("Up to 16 string key/value pairs (JSON, YAML, or @file)"),
 			FlagOptional,
 		),
 		config: FlagString("config").pipe(
@@ -5240,12 +5277,12 @@ const inboundBindingsCreateCommand = CommandMake(
 	"create",
 	{
 		type: FlagLiterals("type", ["webhook"]).pipe(
-			FlagWithDescription("Body field type"),
+			FlagWithDescription("Source that delivers the events."),
 			FlagOptional,
 		),
 		automationId: FlagString("automation-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Body field automation_id"),
+			FlagWithDescription("Automation the incoming events start."),
 			FlagOptional,
 		),
 		metadata: FlagString("metadata").pipe(
@@ -5254,7 +5291,9 @@ const inboundBindingsCreateCommand = CommandMake(
 			FlagOptional,
 		),
 		catalogSource: FlagString("catalog-source").pipe(
-			FlagWithDescription("Body field catalog_source"),
+			FlagWithDescription(
+				"Catalog source whose webhook the endpoint receives. Needed to pin an event or an account, and not accepted with verification.",
+			),
 			FlagOptional,
 		),
 		verification: FlagString("verification").pipe(
@@ -5264,24 +5303,31 @@ const inboundBindingsCreateCommand = CommandMake(
 			),
 			FlagOptional,
 		),
-		event: FlagString("event").pipe(FlagWithDescription("Body field event"), FlagOptional),
+		event: FlagString("event").pipe(
+			FlagWithDescription(
+				"Event from the source that starts the automation. It must be one the source supports.",
+			),
+			FlagOptional,
+		),
 		sourceAccount: FlagString("source-account").pipe(
-			FlagWithDescription("Body field source_account"),
+			FlagWithDescription(
+				"Account at the catalog source whose events are accepted. Required when the source needs one, and not accepted otherwise.",
+			),
 			FlagOptional,
 		),
 		repositoryId: FlagString("repository-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Body field repository_id"),
+			FlagWithDescription("Numeric ID of the repository whose events start the automation."),
 			FlagOptional,
 		),
 		organizationId: FlagString("organization-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Body field organization_id"),
+			FlagWithDescription("Organization whose events start the automation."),
 			FlagOptional,
 		),
 		workspaceId: FlagString("workspace-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Body field workspace_id"),
+			FlagWithDescription("Workspace at the source whose events start the automation."),
 			FlagOptional,
 		),
 	},
@@ -5354,22 +5400,27 @@ const inboundBindingsCreateMcpEventSubscriptionCommand = CommandMake(
 	{
 		automationId: FlagString("automation-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Body field automation_id"),
+			FlagWithDescription("Active automation the events start."),
 			FlagOptional,
 		),
 		mcpServerUrl: FlagString("mcp-server-url").pipe(
-			FlagWithDescription("Body field mcp_server_url"),
+			FlagWithDescription("URL of the webhook-capable MCP server."),
 			FlagOptional,
 		),
 		credential: FlagString("credential").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field credential (JSON, YAML, or @file)"),
+			FlagWithDescription(
+				"Workspace Vault credential scoped to the MCP server: `{vault_id, credential_id}`. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
-		event: FlagString("event").pipe(FlagWithDescription("Body field event"), FlagOptional),
+		event: FlagString("event").pipe(
+			FlagWithDescription("Event to subscribe to, as discovering the server's events lists it."),
+			FlagOptional,
+		),
 		arguments: FlagString("arguments").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field arguments (JSON, YAML, or @file)"),
+			FlagWithDescription("Arguments for the event subscription. (JSON, YAML, or @file)"),
 			FlagOptional,
 		),
 		idempotencyKey: FlagString("idempotency-key").pipe(
@@ -5414,12 +5465,14 @@ const inboundBindingsDiscoverMcpEventsCommand = CommandMake(
 	"discover-mcp-events",
 	{
 		mcpServerUrl: FlagString("mcp-server-url").pipe(
-			FlagWithDescription("Body field mcp_server_url"),
+			FlagWithDescription("URL of the webhook-capable MCP server."),
 			FlagOptional,
 		),
 		credential: FlagString("credential").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field credential (JSON, YAML, or @file)"),
+			FlagWithDescription(
+				"Workspace Vault credential scoped to the MCP server: `{vault_id, credential_id}`. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
 	},
@@ -5564,22 +5617,30 @@ const inboundBindingsRegisterSubscriptionCommand = CommandMake(
 		),
 		credential: FlagString("credential").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field credential (JSON, YAML, or @file)"),
+			FlagWithDescription(
+				"Workspace Vault credential that creates the subscription at the source: `{vault_id, credential_id}`. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
 		events: FlagString("events").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field events (JSON, YAML, or @file)"),
+			FlagWithDescription(
+				"Events to subscribe to: the one event the endpoint was created for. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
 		inputs: FlagString("inputs").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field inputs (JSON, YAML, or @file)"),
+			FlagWithDescription(
+				"Values the source's subscription needs, such as the account the endpoint was created for, up to 16 string pairs. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
 		settings: FlagString("settings").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field settings (JSON, YAML, or @file)"),
+			FlagWithDescription(
+				"Settings for the source's subscription, up to 16 string pairs. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
 	},
@@ -5976,22 +6037,26 @@ const inboundChannelsCreateCommand = CommandMake(
 		),
 		agentId: FlagString("agent-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Body field agent_id"),
+			FlagWithDescription("Agent that answers the channel's conversations."),
 			FlagOptional,
 		),
 		environmentId: FlagString("environment-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Body field environment_id"),
+			FlagWithDescription("Environment each conversation's session runs in."),
 			FlagOptional,
 		),
 		applicationId: FlagString("application-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Body field application_id"),
+			FlagWithDescription(
+				"The application that, with team_id, names the installation the channel covers.",
+			),
 			FlagOptional,
 		),
 		teamId: FlagString("team-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Body field team_id"),
+			FlagWithDescription(
+				"The team that, with application_id, names the installation the channel covers.",
+			),
 			FlagOptional,
 		),
 		identityId: FlagString("identity-id").pipe(
@@ -6036,7 +6101,9 @@ const inboundChannelsCreateCommand = CommandMake(
 		),
 		settings: FlagString("settings").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field settings (JSON, YAML, or @file)"),
+			FlagWithDescription(
+				"Values for the catalog channel's settings, such as the tenant its sign-in address names. Used by a channel proven by the vendor's signed token. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
 		credential: FlagString("credential").pipe(
@@ -6048,12 +6115,16 @@ const inboundChannelsCreateCommand = CommandMake(
 		),
 		vaultIds: FlagString("vault-ids").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field vault_ids (JSON, YAML, or @file)"),
+			FlagWithDescription(
+				"Vaults whose credentials each conversation's session may use. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
 		mcpServerCredentials: FlagString("mcp-server-credentials").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field mcp_server_credentials (JSON, YAML, or @file)"),
+			FlagWithDescription(
+				"Explicit credentials for named servers in each conversation's session. An explicit binding wins over vault matching. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
 		resources: FlagString("resources").pipe(
@@ -6065,12 +6136,16 @@ const inboundChannelsCreateCommand = CommandMake(
 		),
 		resourceSubscription: FlagString("resource-subscription").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field resource_subscription (JSON, YAML, or @file)"),
+			FlagWithDescription(
+				"Subscribes to a resource at the vendor with the credential, for a catalog channel that supports it: the tenant and up to 8 inputs naming the resource. Not accepted with installation IDs, options or a verification token. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
 		options: FlagString("options").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field options (JSON, YAML, or @file)"),
+			FlagWithDescription(
+				"The non-secret guided channel definition when type is custom. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
 	},
@@ -6403,7 +6478,10 @@ const inboundChannelsTestCommand = CommandMake(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("channel id parameter"),
 		),
-		text: FlagString("text").pipe(FlagWithDescription("Body field text"), FlagOptional),
+		text: FlagString("text").pipe(
+			FlagWithDescription("Message the channel's agent answers, without posting to the channel."),
+			FlagOptional,
+		),
 		timeoutMs: FlagInt("timeout-ms").pipe(
 			FlagWithMetavar("INT"),
 			FlagWithDescription("Maximum wait in milliseconds (default 30000)."),
@@ -6491,12 +6569,14 @@ const inboundChannelsUpdateCommand = CommandMake(
 		),
 		agentId: FlagString("agent-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Body field agent_id"),
+			FlagWithDescription("New agent. Each conversation's next message opens a session with it."),
 			FlagOptional,
 		),
 		environmentId: FlagString("environment-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Body field environment_id"),
+			FlagWithDescription(
+				"New environment. Each conversation's next message opens a session in it.",
+			),
 			FlagOptional,
 		),
 		senders: FlagString("senders").pipe(
@@ -7106,7 +7186,7 @@ const memoryStoresMemoriesCreateCommand = CommandMake(
 		),
 		content: FlagString("content").pipe(
 			FlagWithMetavar("TEXT|@FILE"),
-			FlagWithDescription("Body field content (supports @file)"),
+			FlagWithDescription("Text of the memory, up to 100 kB (supports @file)"),
 			FlagOptional,
 		),
 	},
@@ -7339,7 +7419,7 @@ const memoryStoresMemoriesUpdateCommand = CommandMake(
 		memoryId: FlagString("memory-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Memory ID")),
 		content: FlagString("content").pipe(
 			FlagWithMetavar("TEXT|@FILE"),
-			FlagWithDescription("Body field content (supports @file)"),
+			FlagWithDescription("New text of the memory (supports @file)"),
 			FlagOptional,
 		),
 		precondition: FlagString("precondition").pipe(
@@ -7556,7 +7636,9 @@ const oauthClientsCreateCommand = CommandMake(
 		),
 		scopes: FlagString("scopes").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field scopes (JSON, YAML, or @file)"),
+			FlagWithDescription(
+				"Scopes to request. Null requests the service's default scopes. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
 		displayName: FlagString("display-name").pipe(
@@ -7776,7 +7858,9 @@ const oauthClientsUpdateCommand = CommandMake(
 		),
 		scopes: FlagString("scopes").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field scopes (JSON, YAML, or @file)"),
+			FlagWithDescription(
+				"Scopes to request. Null requests the service's default scopes. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
 		displayName: FlagString("display-name").pipe(FlagWithDescription("Updated name"), FlagOptional),
@@ -8766,12 +8850,14 @@ const sessionsSelectRuntimeCommand = CommandMake(
 			FlagWithDescription("Session ID"),
 		),
 		harness: FlagLiterals("harness", ["pi"]).pipe(
-			FlagWithDescription("Body field harness"),
+			FlagWithDescription("Agent harness for future turns."),
 			FlagOptional,
 		),
 		model: FlagString("model").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field model (JSON, YAML, or @file)"),
+			FlagWithDescription(
+				"Model for future turns: a model ID string or an object with an ID. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
 	},
@@ -9364,7 +9450,10 @@ const sessionsResourcesAddCommand = CommandMake(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Session ID"),
 		),
-		type: FlagLiterals("type", ["file"]).pipe(FlagWithDescription("Body field type"), FlagOptional),
+		type: FlagLiterals("type", ["file"]).pipe(
+			FlagWithDescription("Resource kind: always `file`"),
+			FlagOptional,
+		),
 		fileId: FlagString("file-id").pipe(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("File to place in the session's uploads directory, read-only"),
@@ -9673,7 +9762,9 @@ const sessionsRunsCreateCommand = CommandMake(
 		),
 		outputSchema: FlagString("output-schema").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field output_schema (JSON, YAML, or @file)"),
+			FlagWithDescription(
+				"A JSON Schema the agent's final reply must match. The agent is told to end with only a JSON value of this shape, the reply is checked, and the parsed value is returned as the run's output. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
 		outputSchemaRetries: FlagInt("output-schema-retries").pipe(
