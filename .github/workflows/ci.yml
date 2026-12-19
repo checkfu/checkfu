@@ -27,7 +27,7 @@ env:
   TURBO_TELEMETRY_DISABLED: 1
 
 # One job runs many things. The lane plan lives in tools/release/Lanes.ts, not here: this file only
-# lists lane numbers, and `LaneRun.ts` runs the items the plan put on each machine, three at a
+# lists lane numbers, and `LaneRun.ts` runs the items the plan put on each machine, two at a
 # time. A run holds at most ten machines of the free plan's twenty. A test in tools/release
 # checks that the numbers below are the plan's.
 #
@@ -57,6 +57,7 @@ jobs:
           machine-images: "true"
       - name: Run the lane
         run: bun tools/release/LaneRun.ts "$LANE_EVENT" run ${{ matrix.lane }}
+        timeout-minutes: 15
         env:
           CHECKFU_LOG_DOCKER_READINESS: "1"
           PR_BASE_REF: ${{ github.event.pull_request.base.sha }}
@@ -110,6 +111,7 @@ jobs:
           CHROME_VERSION: "158.0.8127.88"
       - name: Run the lane
         run: bun tools/release/LaneRun.ts "$LANE_EVENT" run ${{ matrix.lane }}
+        timeout-minutes: 30
         env:
           CHECKFU_LOG_DOCKER_READINESS: "1"
           CHECKFU_JOURNEY_REPORT_DIR: ${{ runner.temp }}/verification
@@ -176,8 +178,9 @@ jobs:
         env:
           LANES: ${{ needs.main.result }}
 
+  # Beside the lanes, not after them: it is three machines for four minutes, and with the eight lanes
+  # a run holds ten.
   cli-platforms:
-    needs: [main]
     if: github.event_name == 'push'
     uses: ./.github/workflows/npm-packages.yml
 

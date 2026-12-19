@@ -1,17 +1,10 @@
 import { readFileSync } from "node:fs"
 import { expect, it } from "vitest"
-import {
-	closeToLimit,
-	DEFAULT_JOB_TIMEOUT,
-	DEFAULT_STEP_TIMEOUT,
-	legLimits,
-	measure,
-	percentile,
-} from "./LegDurations.ts"
+import { closeToLimit, LANE_STEP, legLimits, measure, percentile } from "./LegDurations.ts"
 
 const ci = readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8")
 
-it("reads a step limit and a job limit for every workerd leg in ci.yml", () => {
+it("reads a step limit and a job limit for every lane in ci.yml", () => {
 	const limits = legLimits(ci)
 	expect(limits.length).toBeGreaterThan(0)
 	for (const limit of limits) {
@@ -20,9 +13,8 @@ it("reads a step limit and a job limit for every workerd leg in ci.yml", () => {
 	}
 })
 
-it("uses the same default limits as ci.yml", () => {
-	expect(ci).toContain(`timeout-minutes: \${{ matrix.leg.timeout || ${DEFAULT_STEP_TIMEOUT} }}`)
-	expect(ci).toContain(`timeout-minutes: \${{ matrix.leg.jobTimeout || ${DEFAULT_JOB_TIMEOUT} }}`)
+it("names the step it measures as ci.yml does", () => {
+	expect(ci).toContain(`- name: ${LANE_STEP}`)
 })
 
 it("takes the nearest-rank percentile", () => {

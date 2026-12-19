@@ -3,19 +3,19 @@ import { readFileSync } from "node:fs"
 import * as Schema from "effect/Schema"
 import { parse } from "yaml"
 
-export const DEFAULT_STEP_TIMEOUT = 12
-export const DEFAULT_JOB_TIMEOUT = 32
+export const LANE_STEP = "Run the lane"
 
-const Leg = Schema.Struct({
-	name: Schema.String,
-	timeout: Schema.optional(Schema.Finite),
-	jobTimeout: Schema.optional(Schema.Finite),
+const CiStep = Schema.Struct({
+	name: Schema.optional(Schema.String),
+	"timeout-minutes": Schema.optional(Schema.Finite),
 })
 
 const Ci = Schema.Struct({
 	jobs: Schema.Struct({
-		"workerd-tests": Schema.Struct({
-			strategy: Schema.Struct({ matrix: Schema.Struct({ leg: Schema.Array(Leg) }) }),
+		main: Schema.Struct({
+			"timeout-minutes": Schema.Finite,
+			strategy: Schema.Struct({ matrix: Schema.Struct({ lane: Schema.Array(Schema.Int) }) }),
+			steps: Schema.Array(CiStep),
 		}),
 	}),
 })
@@ -53,14 +53,19 @@ export interface Measured {
 	readonly timeout: number
 }
 
-export const legLimits = (ciYaml: string): ReadonlyArray<Limits> =>
-	Schema.decodeUnknownSync(Ci)(parse(ciYaml)).jobs["workerd-tests"].strategy.matrix.leg.map(
-		(leg) => ({
-			name: leg.name,
-			timeout: leg.timeout ?? DEFAULT_STEP_TIMEOUT,
-			jobTimeout: leg.jobTimeout ?? DEFAULT_JOB_TIMEOUT,
-		}),
-	)
+/** Each lane's limits: its run step's, and the job's that holds it. */
+export const legLimits = (ciYaml: string): ReadonlyArray<Limits> => {
+	const { main } = Schema.decodeUnknownSync(Ci)(parse(ciYaml)).jobs
+	const timeout = main.steps.find((step) => step.name === LANE_STEP)?.["timeout-minutes"]
+	if (timeout === undefined) {
+		throw new Error(`The ${LANE_STEP} step in ci.yml needs a time limit.`)
+	}
+	return main.strategy.matrix.lane.map((lane) => ({
+		name: `lane ${lane}`,
+		timeout,
+		jobTimeout: main["timeout-minutes"],
+	}))
+}
 
 export const percentile = (values: ReadonlyArray<number>, fraction: number): number => {
 	const sorted = values.toSorted((a, b) => a - b)
@@ -85,9 +90,6 @@ export const measure = (
 export const closeToLimit = (measured: Measured): boolean =>
 	measured.samples > 0 && measured.p95Minutes > (measured.timeout * 2) / 3
 
-const VERIFY_STEP = "Run bun run verify"
-const LEG_PREFIX = "workerd ("
-
 const gh = (path: string): string =>
 	execFileSync("gh", ["api", path], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
 
@@ -106,11 +108,8 @@ const collect = (repository: string, runCount: number, perLeg: number) => {
 			gh(`repos/${repository}/actions/runs/${run.id}/jobs?per_page=100`),
 		)
 		for (const job of jobs) {
-			const leg =
-				job.name.startsWith(LEG_PREFIX) && job.name.endsWith(")")
-					? job.name.slice(LEG_PREFIX.length, -1)
-					: undefined
-			const step = job.steps.find((candidate) => candidate.name.startsWith(VERIFY_STEP))
+			const leg = /^lane \d+$/u.test(job.name) ? job.name : undefined
+			const step = job.steps.find((candidate) => candidate.name === LANE_STEP)
 			if (leg === undefined || step?.conclusion !== "success") {
 				continue
 			}
@@ -145,7 +144,7 @@ if (import.meta.main) {
 	const close = measured.filter(closeToLimit)
 	if (check && close.length > 0) {
 		process.stderr.write(
-			`Over two thirds of the step limit at the 95th percentile: ${close.map((row) => row.leg).join(", ")}. Split the leg or raise its limit in ci.yml from these numbers.\n`,
+			`Over two thirds of the step limit at the 95th percentile: ${close.map((row) => row.leg).join(", ")}. Move items to other lanes in tools/release/Lanes.ts (LaneWeights.json), or raise the limit in ci.yml, from these numbers.\n`,
 		)
 		process.exit(1)
 	}

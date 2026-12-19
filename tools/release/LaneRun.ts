@@ -1,11 +1,11 @@
-import { spawn, spawnSync } from "node:child_process"
+import { spawn } from "node:child_process"
 import { mkdirSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { MACHINES, plan, SLOTS } from "./Lanes.ts"
 import type { Command, Event, Item, Lane } from "./Lanes.ts"
 
 // `bun tools/release/LaneRun.ts <event> plan` prints every lane; `... run <n>` runs lane n's items,
-// three at a time, and fails when any item did. `... needs <n> <chrome|docker|machines>` tells the
+// two at a time, and fails when any item did. `... needs <n> <chrome|docker|machines>` tells the
 // workflow what the lane's machine must set up, from the same plan, so no list lives in the YAML.
 
 const root = resolve(import.meta.dirname, "../..")
@@ -28,7 +28,7 @@ const runCommand = (command: Command, limitMs: number, sink: (text: string) => v
 			stdio: ["ignore", "pipe", "pipe"],
 		})
 		const stop = setTimeout(() => {
-			sink(`\n::error::killed after ${Math.round(limitMs / 60000)} minutes\n`)
+			sink(`\n::error::killed after ${Math.round(limitMs / 60_000)} minutes\n`)
 			child.kill("SIGKILL")
 		}, limitMs)
 		child.stdout.on("data", (chunk: Buffer) => sink(chunk.toString("utf8")))
@@ -44,49 +44,15 @@ const runCommand = (command: Command, limitMs: number, sink: (text: string) => v
 		})
 	})
 
-// With CHECKFU_LANE_NAMESPACES set, each slot gets a network namespace of its own: its processes
-// share no loopback port with another slot's, whatever ports their stacks ask for.
-const namespaced = (command: Command, slot: number): Command => {
-	if (process.env["CHECKFU_LANE_NAMESPACES"] !== "1") {
-		return command
-	}
-	const name = `lane-slot-${slot}`
-	spawnSync("sudo", ["ip", "netns", "add", name])
-	spawnSync("sudo", ["ip", "netns", "exec", name, "ip", "link", "set", "lo", "up"])
-	return {
-		...command,
-		argv: [
-			"sudo",
-			"ip",
-			"netns",
-			"exec",
-			name,
-			"sudo",
-			"-u",
-			process.env["USER"] ?? "runner",
-			"-E",
-			"env",
-			`PATH=${process.env["PATH"] ?? ""}`,
-			`HOME=${process.env["HOME"] ?? ""}`,
-			...Object.entries(command.env ?? {}).map(([key, value]) => `${key}=${value}`),
-			...command.argv,
-		],
-	}
-}
-
-const runItem = async (each: Item, slot: number): Promise<Outcome> => {
+const runItem = async (each: Item): Promise<Outcome> => {
 	const started = Date.now()
 	let output = ""
 	let code = 0
 	for (const command of each.commands) {
 		output += `$ ${command.argv.join(" ")}\n`
-		const status = await runCommand(
-			namespaced(command, slot),
-			each.limitMinutes * 60_000,
-			(text) => {
-				output += text
-			},
-		)
+		const status = await runCommand(command, each.limitMinutes * 60_000, (text) => {
+			output += text
+		})
 		code = code === 0 ? status : code
 	}
 	return { item: each, code, seconds: Math.round((Date.now() - started) / 1000), output }
@@ -96,7 +62,6 @@ const runItem = async (each: Item, slot: number): Promise<Outcome> => {
 export const runLane = async (lane: Lane): Promise<ReadonlyArray<Outcome>> => {
 	const queue = [...lane.items].toSorted((a, b) => b.seconds * b.slots - a.seconds * a.slots)
 	const outcomes: Array<Outcome> = []
-	const taken: Array<boolean> = Array.from({ length: SLOTS }, () => false)
 	let free = SLOTS
 	let running = 0
 	await new Promise<void>((finished) => {
@@ -109,18 +74,8 @@ export const runLane = async (lane: Lane): Promise<ReadonlyArray<Outcome>> => {
 				queue.splice(queue.indexOf(head), 1)
 				free -= head.slots
 				running += 1
-				const held: Array<number> = []
-				for (let slot = 0; held.length < head.slots; slot += 1) {
-					if (taken[slot] !== true) {
-						taken[slot] = true
-						held.push(slot)
-					}
-				}
-				void runItem(head, held[0] ?? 0).then((outcome) => {
+				void runItem(head).then((outcome) => {
 					outcomes.push(outcome)
-					for (const slot of held) {
-						taken[slot] = false
-					}
 					free += head.slots
 					running -= 1
 					// the item's own output, whole and grouped, once it is done

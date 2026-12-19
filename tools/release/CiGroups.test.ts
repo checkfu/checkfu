@@ -3,35 +3,9 @@ import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
 import { parse } from "yaml"
 import { groupNames, groups } from "./Journeys.ts"
+import { catalog } from "./Lanes.ts"
 
 const TimeoutMinutes = Schema.Int.check(Schema.isGreaterThan(0))
-
-const Ci = Schema.Struct({
-	jobs: Schema.Struct({
-		"workerd-tests": Schema.Struct({
-			strategy: Schema.Struct({
-				matrix: Schema.Struct({
-					leg: Schema.Array(
-						Schema.Struct({
-							group: Schema.String,
-							timeout: Schema.optionalKey(TimeoutMinutes),
-							jobTimeout: Schema.optionalKey(TimeoutMinutes),
-						}),
-					),
-				}),
-			}),
-			steps: Schema.Array(
-				Schema.Struct({
-					run: Schema.optionalKey(Schema.String),
-					"timeout-minutes": Schema.optionalKey(Schema.String),
-				}),
-			),
-		}),
-		journeys: Schema.Struct({
-			strategy: Schema.Struct({ matrix: Schema.Struct({ group: Schema.Array(Schema.String) }) }),
-		}),
-	}),
-})
 
 const Candidate = Schema.Struct({
 	on: Schema.Struct({
@@ -65,38 +39,27 @@ const workflow = <A, I>(name: string, schema: Schema.Codec<A, I>): A =>
 
 const isWorkerd = (name: (typeof groupNames)[number]) => groups[name].script === "test:workerd"
 
-it("runs every Workerd group in exactly one CI leg after merge", () => {
-	const legs = workflow("ci.yml", Ci).jobs["workerd-tests"].strategy.matrix.leg
-	expect(legs.map((leg) => leg.group).toSorted()).toEqual(groupNames.filter(isWorkerd).toSorted())
-})
-
-it("runs every other journey group in the journeys job after merge", () => {
-	const journeys = workflow("ci.yml", Ci).jobs.journeys.strategy.matrix.group
-	expect(journeys.toSorted()).toEqual(groupNames.filter((name) => !isWorkerd(name)).toSorted())
-})
-
 it("offers every group when verifying a candidate by hand", () => {
 	const options = workflow("verify-candidate.yml", Candidate).on.workflow_dispatch.inputs.group
 		.options
 	expect(options.toSorted()).toEqual(["all", ...groupNames].toSorted())
 })
 
-it("gives candidate Workerd journeys at least the time they get on main", () => {
-	const main = workflow("ci.yml", Ci).jobs["workerd-tests"]
+// A group the candidate workflow runs in one piece must have at least the time main's lanes give its
+// files one after another, on an idle machine.
+it("gives candidate Workerd journeys at least the time their files take on main", () => {
 	const budgets = workflow("verify-candidate.yml", Candidate).jobs.packages.env
 		.WORKERD_JOURNEY_BUDGETS
-	const defaultStep = main.steps.find(({ run }) => run?.includes("bun run verify"))
-	const defaultTimeout = Number(defaultStep?.["timeout-minutes"]?.match(/\|\| (\d+)/u)?.[1])
-	for (const group of ["project", "tool-contract", "workerd-rest"]) {
-		const mainLeg = main.strategy.matrix.leg.find((leg) => leg.group === group)
-		const candidateLeg = budgets?.[group]
-		expect(mainLeg, group).toBeDefined()
-		expect(candidateLeg?.journeyTimeout ?? 0, group).toBeGreaterThanOrEqual(
-			mainLeg?.timeout ?? defaultTimeout,
-		)
-		if (mainLeg?.jobTimeout !== undefined) {
-			expect(candidateLeg?.jobTimeout ?? 0, group).toBeGreaterThanOrEqual(mainLeg.jobTimeout)
-		}
+	for (const group of ["project", "tool-contract", "workerd-rest"] as const) {
+		const seconds = catalog("push")
+			.filter((each) =>
+				each.commands.some((command) =>
+					command.argv.some((arg) => (groups[group].files as ReadonlyArray<string>).includes(arg)),
+				),
+			)
+			.reduce((sum, each) => sum + each.seconds, 0)
+		expect(seconds, group).toBeGreaterThan(0)
+		expect((budgets?.[group]?.journeyTimeout ?? 0) * 60, group).toBeGreaterThanOrEqual(seconds)
 	}
 })
 

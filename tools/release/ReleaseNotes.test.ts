@@ -151,7 +151,9 @@ it("keeps every note in the repository readable", () => {
 
 it("checks pull requests and gathers the notes when a release is written", () => {
 	const workflow = (name: string) => readFileSync(join(root, ".github/workflows", name), "utf8")
-	expect(workflow("ci.yml")).toContain("run: bun tools/release/ReleaseNotes.ts")
+	expect(readFileSync(join(root, "tools/release/Lanes.ts"), "utf8")).toContain(
+		'bun("tools/release/ReleaseNotes.ts")',
+	)
 	expect(workflow("verify-candidate.yml")).toContain(`path: .checkfu/release/${RELEASE_NOTES}`)
 	expect(existsSync(join(root, SURFACE_SNAPSHOT))).toBe(true)
 })

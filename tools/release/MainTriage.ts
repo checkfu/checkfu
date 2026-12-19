@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process"
 import { appendFileSync, readFileSync } from "node:fs"
 import * as Schema from "effect/Schema"
 import { parse } from "yaml"
-import { DEFAULT_STEP_TIMEOUT } from "./LegDurations.ts"
+import { plan as lanePlan } from "./Lanes.ts"
 
 export const RESULT_JOB = "main result"
 const RED_TITLE = "main is red: CI"
@@ -10,16 +10,25 @@ const FLAKE_TITLE = "CI flakes on main"
 export const MAX_LEGS = 6
 const MAX_BISECT_LEGS = 2
 export const MAX_CANDIDATES = 6
-export const BROWSER_STEP_TIMEOUT = 30
-export const JOURNEY_STEP_TIMEOUT = 10
+/** The minutes a lane's run step may take: ci.yml gives it the same. */
+export const LANE_STEP_TIMEOUT = 30
 // A rerun starts without the turbo cache the original job restored.
 const COLD_FACTOR = 3
 const SETUP_MINUTES = 15
 
-// Jobs in ci.yml that a rerun cannot or need not repeat: summaries of other jobs, the pull request
-// legs, the packaging workflow, and the job that marks a run as finished.
-export const NOT_RERUN = ["test", "workerd", "workerd-pr", "cli-platforms", "main-result"] as const
-const SUMMARY_JOBS = new Set(["test", "workerd", RESULT_JOB])
+// Jobs in ci.yml that a rerun cannot or need not repeat: the gates that sum up the lanes, the pull
+// request lanes, the packaging workflow, and the job that marks a run as finished.
+export const NOT_RERUN = [
+	"pr",
+	"static",
+	"test",
+	"workerd",
+	"domain",
+	"domain-checkfu",
+	"cli-platforms",
+	"main-result",
+] as const
+const SUMMARY_JOBS = new Set(["static", "test", "workerd", "domain", "domain-checkfu", RESULT_JOB])
 
 const Step = Schema.Struct({
 	run: Schema.optional(Schema.String),
@@ -38,13 +47,10 @@ const CiJob = Schema.Struct({
 						Schema.Struct({
 							name: Schema.String,
 							filter: Schema.optional(Schema.String),
-							group: Schema.optional(Schema.String),
-							mode: Schema.optional(Schema.String),
-							timeout: Schema.optional(Schema.Finite),
 						}),
 					),
 				),
-				group: Schema.optional(Schema.Array(Schema.String)),
+				lane: Schema.optional(Schema.Array(Schema.Int)),
 			}),
 		}),
 	),
@@ -140,34 +146,22 @@ export const legs = (ciYaml: string): ReadonlyArray<Leg> => {
 		.flatMap(([key, job]): ReadonlyArray<Leg> => {
 			const title = job.name ?? key
 			const steps = job.steps ?? []
-			if (key === "workerd-tests") {
-				return (job.strategy?.matrix.leg ?? []).map((entry) =>
-					leg({
-						job: key,
-						name: title.replace("${{ matrix.leg.name }}", entry.name),
-						command:
-							`export CHECKFU_LOG_DOCKER_READINESS=1\nbun run verify ${entry.group ?? ""} ${entry.mode ?? ""}`.trim(),
-						timeout: entry.timeout ?? DEFAULT_STEP_TIMEOUT,
-						machineImages: "true",
-					}),
-				)
-			}
-			if (key === "journeys") {
+			if (key === "main") {
+				// a lane is rerun whole: what is on it is the plan's, the same as in the run it repeats
 				const chrome =
 					steps.find((step) => step.env?.["CHROME_VERSION"] !== undefined)?.env?.[
 						"CHROME_VERSION"
 					] ?? ""
-				return (job.strategy?.matrix.group ?? []).map((group) => {
-					const browser = group.startsWith("browser")
-					return leg({
+				return (job.strategy?.matrix.lane ?? []).map((number) =>
+					leg({
 						job: key,
-						name: title.replace("${{ matrix.group }}", group),
-						command: `bun run verify ${group}`,
-						timeout: browser ? BROWSER_STEP_TIMEOUT : JOURNEY_STEP_TIMEOUT,
-						machineImages: browser ? "true" : "false",
-						chrome: browser ? chrome : "",
-					})
-				})
+						name: title.replace("${{ matrix.lane }}", String(number)),
+						command: `export CHECKFU_LOG_DOCKER_READINESS=1\nbun tools/release/LaneRun.ts push run ${number}`,
+						timeout: LANE_STEP_TIMEOUT,
+						machineImages: "true",
+						chrome: lanePlan("push")[number - 1]?.needs.has("chrome") === true ? chrome : "",
+					}),
+				)
 			}
 			const limit = job["timeout-minutes"]
 			if (typeof limit !== "number") {

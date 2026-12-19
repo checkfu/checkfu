@@ -1,12 +1,12 @@
 import { readdirSync } from "node:fs"
-import { groups } from "./Journeys.ts"
+import { groupNames, groups } from "./Journeys.ts"
 import type { Group } from "./Journeys.ts"
 import weightsOf from "./LaneWeights.json" with { type: "json" }
 
 // The CI lane plan, in one place. A run of CI is a handful of machines, not a job per test group:
 // the workflow lists lane numbers only, and `LaneRun.ts` runs the items this file puts on each. An
 // item is one unit of work (a test file, a group of files that must stay in order, a check); a
-// machine has three slots and runs three items side by side, since a Workerd file leaves most of
+// machine has two slots and runs two items side by side, since a Workerd file leaves most of
 // a four-core runner idle. Weights are seconds on an idle machine, measured from a green main run
 // (`LaneWeights.json`); an item without one weighs the median of its kind.
 
@@ -26,7 +26,7 @@ export interface Item {
 	readonly id: string
 	readonly seconds: number
 	/** how many of a machine's slots it holds while it runs: a check that needs the memory holds all */
-	readonly slots: 1 | 2 | 3
+	readonly slots: 1 | 2
 	/** run in order; every command runs even when an earlier one failed, as the separate steps did */
 	readonly commands: ReadonlyArray<Command>
 	readonly needs: ReadonlyArray<Need>
@@ -34,7 +34,7 @@ export interface Item {
 	readonly limitMinutes: number
 }
 
-export const SLOTS = 3
+export const SLOTS = 2
 export const SETUP_SECONDS = 60
 export const CHROME_SECONDS = 60
 
@@ -78,6 +78,8 @@ export const FULL: ReadonlySet<Group> = new Set<Group>([
 /** Groups whose files share Docker state: one item runs them in order. */
 const IN_ORDER: ReadonlySet<Group> = new Set<Group>(["machines", "sandboxes"])
 
+const itemName = (file: string) => fileId(file).replace(/^workerd\//u, "")
+
 const fileId = (file: string) => file.replace(/^test\//u, "").replace(/\.workerd\.ts$/u, "")
 
 const reportDirectory = process.env["CHECKFU_JOURNEY_REPORT_DIR"]
@@ -107,21 +109,20 @@ const workerdCommand = (group: Group, files: ReadonlyArray<string>): Command => 
 }
 
 const workerdItems = (): ReadonlyArray<Item> =>
-	(Object.keys(groups) as ReadonlyArray<Group>)
+	groupNames
 		.filter((group) => groups[group].script === "test:workerd")
 		.flatMap((group) => {
-			const files = groups[group].files as ReadonlyArray<string>
-			const name = (file: string) => fileId(file).replace(/^workerd\//u, "")
+			const files: ReadonlyArray<string> = groups[group].files
 			return IN_ORDER.has(group)
 				? [
 						item(
 							`workerd:${group}`,
-							files.reduce((sum, file) => sum + weightOf(`workerd:${name(file)}`, 60), 0),
+							files.reduce((sum, file) => sum + weightOf(`workerd:${itemName(file)}`, 60), 0),
 							{ commands: [workerdCommand(group, files)], needs: ["docker"] },
 						),
 					]
 				: files.map((file) =>
-						item(`workerd:${name(file)}`, 60, {
+						item(`workerd:${itemName(file)}`, 60, {
 							commands: [workerdCommand(group, [file])],
 							needs: ["docker"],
 						}),
@@ -141,15 +142,13 @@ const unique = (items: ReadonlyArray<Item>): ReadonlyArray<Item> => {
 // `browser` names two prefixes, not files: the files they match are listed from the directory.
 const browserFiles = (group: "browser" | "browser-rest"): ReadonlyArray<string> =>
 	group === "browser-rest"
-		? (groups[group].files as ReadonlyArray<string>)
+		? groups[group].files
 		: readdirSync(new URL("../../apps/app/test/", import.meta.url))
 				.map((name) => `test/${name}`)
 				.filter(
 					(file) =>
 						file.endsWith(".test.ts") &&
-						(groups[group].files as ReadonlyArray<string>).some((prefix) =>
-							file.startsWith(prefix),
-						),
+						groups[group].files.some((prefix) => file.startsWith(prefix)),
 				)
 				.toSorted()
 
@@ -232,7 +231,7 @@ const packageItems = (event: Event): ReadonlyArray<Item> => [
 
 const staticItem = (event: Event): Item =>
 	item("static", 150, {
-		slots: 3,
+		slots: 2,
 		commands: [
 			...(event === "push"
 				? []
@@ -249,8 +248,7 @@ const staticItem = (event: Event): Item =>
 		],
 	})
 
-const typecheckItem = (): Item =>
-	item("typecheck", 190, { slots: 2, commands: [bun("run", "typecheck")] })
+const typecheckItem = (): Item => item("typecheck", 190, { commands: [bun("run", "typecheck")] })
 
 const domainItem = (): Item =>
 	item("domain", 25, {

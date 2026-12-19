@@ -1,13 +1,25 @@
 import { readFileSync } from "node:fs"
+import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
 import { parse } from "yaml"
 import { groupNames, groups } from "./Journeys.ts"
 import { catalog, FULL, MACHINES, plan, SLOTS } from "./Lanes.ts"
 import type { Event } from "./Lanes.ts"
 
-const workflow = parse(
-	readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8"),
-) as { jobs: Record<string, { strategy?: { matrix: { lane: ReadonlyArray<number> } } }> }
+const Workflow = Schema.Struct({
+	jobs: Schema.Record(
+		Schema.String,
+		Schema.Struct({
+			strategy: Schema.optionalKey(
+				Schema.Struct({ matrix: Schema.Struct({ lane: Schema.Array(Schema.Int) }) }),
+			),
+		}),
+	),
+})
+
+const workflow = Schema.decodeUnknownSync(Workflow)(
+	parse(readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8")),
+)
 
 const events: ReadonlyArray<Event> = ["push", "pull_request", "merge_group"]
 
