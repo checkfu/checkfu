@@ -18,6 +18,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 const readme = "# Acme API"
 const mountedReadme = "/workspace/review/README.md"
 const expectedReply = "The repository title is Acme API."
+const unmountedReply = "The repository is not mounted."
 
 interface RepositoryFixture {
 	readonly fakeGitHub: Awaited<ReturnType<typeof startFakeGitHubServer>>
@@ -35,7 +36,12 @@ describe.skipIf(!required && !chrome)("repository access in Chrome", () => {
 			const provider = await startFakeOpenAIResponsesServer(({ toolOutputs }) =>
 				toolOutputs.length === 0
 					? { kind: "tool_call", name: "read", arguments: { path: mountedReadme } }
-					: { kind: "reply", text: expectedReply },
+					: {
+							kind: "reply",
+							text: toolOutputs.some((output) => output.includes(readme))
+								? expectedReply
+								: unmountedReply,
+						},
 			)
 			fakeOpenAI = provider
 			const running = await startAlchemyDev(provider.baseUrl, fakeGitHub.baseUrl, undefined, {
@@ -58,7 +64,7 @@ describe.skipIf(!required && !chrome)("repository access in Chrome", () => {
 	}, 480_000)
 
 	it(
-		"repairs a private repository from its failed turn in Chrome and runs the unchanged draft",
+		"repairs a private repository that a turn ran without in Chrome and runs the unchanged draft",
 		{ timeout: 240_000, tags: ["acceptance"] },
 		async ({ signal, task }) => {
 			assert.ok(chrome, "Set CHROME_PATH to run the repository recovery journey.")
@@ -110,7 +116,7 @@ describe.skipIf(!required && !chrome)("repository access in Chrome", () => {
 			)
 			expect(failed).toMatchObject({ error: { type: "repository_unavailable" } })
 			expect(fakeGitHub.requests.some(({ status }) => status === 401)).toBe(true)
-			expect(provider.requests).toHaveLength(0)
+			expect(provider.requests).toHaveLength(2)
 			const before = fakeGitHub.requests.length
 			const tokenWrites: Array<string> = []
 			await withDashboard(
@@ -224,7 +230,7 @@ describe.skipIf(!required && !chrome)("repository access in Chrome", () => {
 						expect(confirmed.resources).toEqual(session.resources)
 						expect(JSON.stringify(confirmed)).not.toContain(TEST_GITHUB_TOKEN)
 						expect(confirmed.turn).toBe(1)
-						expect(provider.requests).toHaveLength(0)
+						expect(provider.requests).toHaveLength(2)
 						expect(fakeGitHub.requests).toHaveLength(before)
 						await activate("Send")
 						await until(
@@ -261,7 +267,7 @@ describe.skipIf(!required && !chrome)("repository access in Chrome", () => {
 				activity
 					.filter(({ type }) => type === "agent.message")
 					.map(({ content }) => content?.[0]?.text),
-			).toEqual([expectedReply])
+			).toEqual([unmountedReply, expectedReply])
 			const clone = fakeGitHub.requests.slice(before)
 			expect(
 				clone.some(({ path, status }) => path.endsWith("/git-upload-pack") && status === 200),
@@ -273,7 +279,7 @@ describe.skipIf(!required && !chrome)("repository access in Chrome", () => {
 						`Basic ${Buffer.from(`x-access-token:${TEST_GITHUB_TOKEN}`).toString("base64")}`,
 				),
 			).toBe(true)
-			expect(provider.requests).toHaveLength(2)
+			expect(provider.requests).toHaveLength(4)
 			expect(provider.requests.at(-1)?.toolOutputs).toEqual([expect.stringContaining(readme)])
 			expect(JSON.stringify(provider.requests)).not.toContain(TEST_GITHUB_TOKEN)
 		},
