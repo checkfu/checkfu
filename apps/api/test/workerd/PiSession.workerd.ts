@@ -47,6 +47,9 @@ import {
 	startPiSessionStack,
 } from "./PiSessionStack.ts"
 
+const processOf = (output: string | undefined) =>
+	/background process (p[0-9a-f]{12})/u.exec(output ?? "")?.[1] ?? ""
+
 const repliesOnlyOutputPath = (turn: string) => `/mnt/session/outputs/${turn}.txt`
 
 describe("PiSession real Durable Object under workerd", () => {
@@ -1889,6 +1892,46 @@ describe("PiSession real Durable Object under workerd", () => {
 			{ status: "stopped", stop_reason: { type: "end_turn" } },
 		])
 	}, 120_000)
+
+	it("starts a server in the background, keeps working, and is told when it prints listening", async () => {
+		fakeOpenAI.setHandler((req) => {
+			const id = processOf(req.toolOutputs[0])
+			const steps: ReadonlyArray<FakeOpenAIAction> = [
+				{
+					kind: "tool_call",
+					name: "process_start",
+					arguments: { command: "sleep 3; echo listening on 8080; sleep 300" },
+				},
+				{ kind: "tool_call", name: "bash", arguments: { command: "echo still working" } },
+				{
+					kind: "tool_call",
+					name: "process_watch",
+					arguments: { process_id: id, pattern: "listening", timeout_seconds: 60 },
+				},
+				{ kind: "tool_call", name: "process_list", arguments: {} },
+				{ kind: "tool_call", name: "process_stop", arguments: { process_id: id } },
+				{ kind: "tool_call", name: "process_list", arguments: {} },
+			]
+			return steps[req.toolOutputs.length] ?? { kind: "reply", text: "Server checked." }
+		})
+		const session = await createSession()
+		const sent = await apiJson(`/v1/sessions/${session.id}/events`, {
+			method: "POST",
+			body: { events: [userMessage("Start the server.")] },
+		})
+		expect(sent.status).toBe(200)
+		await waitForSession(session.id, (s) => s.status === "idle" && s.turn === 1, 180_000)
+		const outputs = (await listAllEvents(session.id))
+			.filter((e) => e.type === "agent.tool_result")
+			.map((e) => e.content?.map((block) => block.text).join("") ?? "")
+		const id = processOf(outputs[0])
+		expect(id).not.toBe("")
+		expect(outputs[1]).toContain("still working")
+		expect(outputs[2]).toContain(`${id} printed a matching line: listening on 8080`)
+		expect(outputs[3]).toContain(`${id} | running`)
+		expect(outputs[4]).toContain(`Stopped ${id}.`)
+		expect(outputs[5]).not.toContain(id)
+	}, 240_000)
 
 	it("finds and greps the workspace with globs", async () => {
 		const steps = new Map<string, ReadonlyArray<FakeOpenAIAction>>(

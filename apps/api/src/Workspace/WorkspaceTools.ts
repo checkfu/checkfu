@@ -214,6 +214,7 @@ export const workspaceToolDeclarations = async (): Promise<ReadonlyArray<Workspa
 			asDeclared,
 		),
 		BASH_TOOL,
+		...(await import("./ProcessTools.ts")).PROCESS_TOOL_DECLARATIONS,
 		COPY_FILE_TOOL,
 		ARTIFACT_TOOL,
 		HISTORY_TOOL,

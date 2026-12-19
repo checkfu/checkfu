@@ -1,0 +1,344 @@
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+import type { WorkspaceTool, WorkspaceToolResult } from "./WorkspaceTools.ts"
+import { toolParameters } from "./WorkspaceTools.ts"
+
+/** Where a background process's output, input and exit code are kept; the folder is saved with /workspace. */
+export const PROCESS_DIRECTORY = "/workspace/.checkfu/processes"
+/** The longest `process_watch` waits in one call. */
+export const MAX_PROCESS_WATCH_SECONDS = 600
+const DEFAULT_PROCESS_WATCH_SECONDS = 60
+const READ_BYTES = 48 * 1024
+const WATCH_POLL_MS = 2000
+const SCRIPT_SECONDS = 30
+
+/** The background process tools, offered beside bash. */
+export const PROCESS_TOOL_NAMES = [
+	"process_start",
+	"process_read",
+	"process_write",
+	"process_stop",
+	"process_list",
+	"process_watch",
+] as const
+/** The name of one background process tool. */
+export type ProcessToolName = (typeof PROCESS_TOOL_NAMES)[number]
+
+const processId = () =>
+	Schema.String.check(Schema.isPattern(/^p[0-9a-f]{12}$/u)).annotate({
+		description: "The process's ID, as process_start or process_list gave it.",
+	})
+
+/** The arguments of each background process tool. */
+export const ProcessToolArguments = {
+	process_start: Schema.Struct({
+		command: Schema.String.check(Schema.isMinLength(1)).annotate({
+			description: "The command, run with bash.",
+		}),
+		cwd: Schema.optionalKey(
+			Schema.String.check(Schema.isMinLength(1)).annotate({
+				description: "The directory to run in, /workspace when left out.",
+			}),
+		),
+	}),
+	process_read: Schema.Struct({
+		process_id: processId(),
+		offset: Schema.optionalKey(
+			Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+				description:
+					"Read from this byte of the output, as an earlier read named it; 0 when left out.",
+			}),
+		),
+	}),
+	process_write: Schema.Struct({
+		process_id: processId(),
+		input: Schema.String.check(Schema.isMinLength(1)).annotate({
+			description: "Text written to the process's standard input; end a line with a newline.",
+		}),
+	}),
+	process_stop: Schema.Struct({ process_id: processId() }),
+	process_list: Schema.Struct({}),
+	process_watch: Schema.Struct({
+		process_id: processId(),
+		offset: Schema.optionalKey(
+			Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+				description:
+					"Look at output from this byte on, 0 when left out, so a line printed before the watch began counts.",
+			}),
+		),
+		pattern: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512)).annotate({
+			description: "An extended regular expression one line of new output must match.",
+		}),
+		timeout_seconds: Schema.optionalKey(
+			Schema.Int.check(
+				Schema.isGreaterThanOrEqualTo(1),
+				Schema.isLessThanOrEqualTo(MAX_PROCESS_WATCH_SECONDS),
+			).annotate({
+				description: `How long to watch, ${DEFAULT_PROCESS_WATCH_SECONDS} seconds when left out.`,
+			}),
+		),
+	}),
+} satisfies Record<ProcessToolName, Schema.Top>
+
+const descriptions: Record<ProcessToolName, string> = {
+	process_start: `Start a command in the background in the session's machine and return at once with its ID, so you can keep working while it runs, such as a development server, a watcher or a long build. Its output goes to ${PROCESS_DIRECTORY}/<id>.log. The machine stays awake while it runs.`,
+	process_read:
+		"Read a background process's output from a byte offset, and whether it still runs or how it exited. Returns the offset to read from next.",
+	process_write: "Write text to a background process's standard input.",
+	process_stop: "Stop a background process and the processes it started.",
+	process_list: "List the background processes started in this machine, with each one's state.",
+	process_watch: `Wait until a background process prints a line that matches a pattern, or exits, or the timeout passes, at most ${MAX_PROCESS_WATCH_SECONDS} seconds. Returns the matched line and the output printed meanwhile.`,
+}
+
+/** The background process tool declarations. */
+export const PROCESS_TOOL_DECLARATIONS: ReadonlyArray<WorkspaceTool> = PROCESS_TOOL_NAMES.map(
+	(name) => ({
+		name,
+		description: descriptions[name],
+		// An empty struct describes any value, so the tool without arguments states its object itself.
+		parameters:
+			name === "process_list"
+				? { type: "object", properties: {}, additionalProperties: false }
+				: toolParameters(ProcessToolArguments[name]),
+	}),
+)
+
+/** Whether `name` is one of the background process tools. */
+export const isProcessTool = (name: string): name is ProcessToolName =>
+	PROCESS_TOOL_NAMES.some((tool) => tool === name)
+
+const dir = PROCESS_DIRECTORY
+
+// setsid gives the process its own group, so the command that started it can end without it, and stop reaches
+// what it started. Descriptor 3 holds the input pipe open, so the process sees no end of input until it stops.
+const START = `set -e; id=$1; cwd=$2; cmd=$3; d=${dir}; mkdir -p "$d"; cd "$cwd"
+mkfifo "$d/$id.in"; printf '%s' "$cmd" >"$d/$id.cmd"; : >"$d/$id.log"
+setsid bash -c 'exec 3<>"$4"; bash -c "$1" <&3 >"$2" 2>&1; echo $? >"$3"' _ "$cmd" "$d/$id.log" "$d/$id.exit" "$d/$id.in" </dev/null >/dev/null 2>&1 &
+echo $! >"$d/$id.pid"; echo started`
+
+const STATE = `state() { if [ -s "$d/$1.exit" ]; then echo "exited $(cat "$d/$1.exit")"; elif [ -e "$d/$1.stopped" ]; then echo stopped; elif kill -0 "$(cat "$d/$1.pid" 2>/dev/null)" 2>/dev/null; then echo running; else echo ended; fi; }`
+
+const READ = `d=${dir}; id=$1; offset=$2; [ -e "$d/$id.pid" ] || { echo "missing"; exit 0; }
+${STATE}
+size=$(wc -c <"$d/$id.log"); echo "$(state "$id") $size"; tail -c +$((offset + 1)) "$d/$id.log" | head -c ${READ_BYTES}`
+
+const WRITE = `d=${dir}; id=$1; [ -e "$d/$id.pid" ] || { echo missing; exit 0; }
+${STATE}
+[ "$(state "$id")" = running ] || { echo "not running"; exit 0; }
+printf '%s' "$2" >"$d/$id.in"; echo written`
+
+const STOP = `d=${dir}; id=$1; [ -e "$d/$id.pid" ] || { echo missing; exit 0; }
+pid=$(cat "$d/$id.pid"); : >"$d/$id.stopped"; kill -TERM -- "-$pid" 2>/dev/null || true
+for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+kill -KILL -- "-$pid" 2>/dev/null || true; rm -f -- "$d/$id.in" "$d/$id.pid"; echo stopped`
+
+const LIST = `d=${dir}; [ -d "$d" ] || exit 0
+${STATE}
+for p in "$d"/*.pid; do [ -e "$p" ] || continue; id=$(basename "$p" .pid); printf '%s\\t%s\\t%s\\n' "$id" "$(state "$id")" "$(head -c 200 "$d/$id.cmd")"; done`
+
+/** Prints how many background processes run, to keep the machine awake while any do. */
+export const RUNNING_PROCESSES_SCRIPT = `d=${dir}; [ -d "$d" ] || { echo 0; exit 0; }
+${STATE}
+n=0; for p in "$d"/*.pid; do [ -e "$p" ] || continue; [ "$(state "$(basename "$p" .pid)")" = running ] && n=$((n + 1)); done; echo $n`
+
+/** Runs a short script in the machine as the agent and returns its standard output. */
+export type MachineScript = (
+	script: string,
+	args: ReadonlyArray<string>,
+	options: { readonly cwd: string; readonly seconds: number },
+	signal: AbortSignal,
+) => Promise<{ readonly ok: boolean; readonly output: string }>
+
+const failed = (text: string): WorkspaceToolResult => ({
+	content: [{ type: "text", text }],
+	isError: true,
+})
+const answered = (text: string): WorkspaceToolResult => ({
+	content: [{ type: "text", text }],
+	isError: false,
+})
+
+const notFound = (id: string) =>
+	failed(`No background process ${id} was started in this machine. process_list names them.`)
+
+const readOnce = async (
+	run: MachineScript,
+	id: string,
+	offset: number,
+	signal: AbortSignal,
+): Promise<
+	| { readonly found: false }
+	| { readonly found: true; readonly state: string; readonly size: number; readonly text: string }
+> => {
+	const result = await run(
+		READ,
+		[id, String(offset)],
+		{ cwd: "/", seconds: SCRIPT_SECONDS },
+		signal,
+	)
+	const [head = "", ...rest] = result.output.split("\n")
+	const parsed = /^(.+) (\d+)$/u.exec(head)
+	if (!result.ok || head === "missing" || parsed === null) {
+		return { found: false }
+	}
+	return {
+		found: true,
+		state: parsed[1] ?? "",
+		size: Number(parsed[2]),
+		text: rest.join("\n"),
+	}
+}
+
+const decoders = {
+	process_start: Schema.decodeUnknownOption(ProcessToolArguments.process_start),
+	process_read: Schema.decodeUnknownOption(ProcessToolArguments.process_read),
+	process_write: Schema.decodeUnknownOption(ProcessToolArguments.process_write),
+	process_stop: Schema.decodeUnknownOption(ProcessToolArguments.process_stop),
+	process_list: Schema.decodeUnknownOption(ProcessToolArguments.process_list),
+	process_watch: Schema.decodeUnknownOption(ProcessToolArguments.process_watch),
+}
+
+const badArguments = (name: string) => failed(`The arguments of ${name} do not fit its parameters.`)
+
+/** Runs one background process tool call. */
+export const runProcessTool = async (
+	name: ProcessToolName,
+	args: unknown,
+	run: MachineScript,
+	options: {
+		readonly workingDirectory: string
+		readonly newId: () => string
+		readonly sleep: (ms: number, signal: AbortSignal) => Promise<void>
+	},
+	signal: AbortSignal,
+): Promise<WorkspaceToolResult> => {
+	switch (name) {
+		case "process_start": {
+			const decoded = Option.getOrUndefined(decoders.process_start(args))
+			if (decoded === undefined) {
+				return badArguments(name)
+			}
+			const id = options.newId()
+			const started = await run(
+				START,
+				[id, decoded.cwd ?? options.workingDirectory, decoded.command],
+				{ cwd: "/", seconds: SCRIPT_SECONDS },
+				signal,
+			)
+			return started.ok && started.output.trim().endsWith("started")
+				? answered(
+						`Started background process ${id}. Its output goes to ${PROCESS_DIRECTORY}/${id}.log; read it with process_read, wait for a line with process_watch.`,
+					)
+				: failed(`The process did not start: ${started.output.trim()}`)
+		}
+		case "process_read": {
+			const decoded = Option.getOrUndefined(decoders.process_read(args))
+			if (decoded === undefined) {
+				return badArguments(name)
+			}
+			const offset = decoded.offset ?? 0
+			const read = await readOnce(run, decoded.process_id, offset, signal)
+			if (!read.found) {
+				return notFound(decoded.process_id)
+			}
+			const next = Math.min(read.size, offset + new TextEncoder().encode(read.text).byteLength)
+			return answered(
+				[
+					`${decoded.process_id}: ${read.state}. Output ${offset} to ${next} of ${read.size} bytes; read from offset ${next} next.`,
+					read.text,
+				].join("\n"),
+			)
+		}
+		case "process_write": {
+			const decoded = Option.getOrUndefined(decoders.process_write(args))
+			if (decoded === undefined) {
+				return badArguments(name)
+			}
+			const written = await run(
+				WRITE,
+				[decoded.process_id, decoded.input],
+				{ cwd: "/", seconds: SCRIPT_SECONDS },
+				signal,
+			)
+			const outcome = written.output.trim()
+			return outcome === "written"
+				? answered(`Wrote ${decoded.input.length} characters to ${decoded.process_id}.`)
+				: outcome === "missing"
+					? notFound(decoded.process_id)
+					: failed(`${decoded.process_id} is not running.`)
+		}
+		case "process_stop": {
+			const decoded = Option.getOrUndefined(decoders.process_stop(args))
+			if (decoded === undefined) {
+				return badArguments(name)
+			}
+			const stopped = await run(
+				STOP,
+				[decoded.process_id],
+				{ cwd: "/", seconds: SCRIPT_SECONDS },
+				signal,
+			)
+			return stopped.output.trim() === "missing"
+				? notFound(decoded.process_id)
+				: answered(`Stopped ${decoded.process_id}.`)
+		}
+		case "process_list": {
+			if (Option.isNone(decoders.process_list(args))) {
+				return badArguments(name)
+			}
+			const listed = await run(LIST, [], { cwd: "/", seconds: SCRIPT_SECONDS }, signal)
+			const lines = listed.output.trim()
+			return answered(
+				lines.length === 0
+					? "No background processes were started in this machine."
+					: lines
+							.split("\n")
+							.map((line) => line.split("\t").join(" | "))
+							.join("\n"),
+			)
+		}
+		case "process_watch": {
+			const decoded = Option.getOrUndefined(decoders.process_watch(args))
+			if (decoded === undefined) {
+				return badArguments(name)
+			}
+			let pattern: RegExp
+			try {
+				pattern = new RegExp(decoded.pattern, "u")
+			} catch {
+				return failed(`The pattern ${decoded.pattern} is not a valid regular expression.`)
+			}
+			const from = decoded.offset ?? 0
+			let offset = from
+			let seen = ""
+			const deadline =
+				Date.now() + (decoded.timeout_seconds ?? DEFAULT_PROCESS_WATCH_SECONDS) * 1000
+			for (;;) {
+				const read = await readOnce(run, decoded.process_id, offset, signal)
+				if (!read.found) {
+					return notFound(decoded.process_id)
+				}
+				seen += read.text
+				offset = Math.min(read.size, offset + new TextEncoder().encode(read.text).byteLength)
+				const matched = seen.split("\n").find((line) => pattern.test(line))
+				const tail = seen.slice(-READ_BYTES)
+				if (matched !== undefined) {
+					return answered(
+						`${decoded.process_id} printed a matching line: ${matched}\nOutput since the watch began (from offset ${from}):\n${tail}`,
+					)
+				}
+				if (read.state !== "running") {
+					return answered(
+						`${decoded.process_id} ${read.state} before printing a matching line.\nOutput since the watch began (from offset ${from}):\n${tail}`,
+					)
+				}
+				if (Date.now() >= deadline || signal.aborted) {
+					return answered(
+						`No matching line yet; ${decoded.process_id} still runs. Read on from offset ${offset}.\nOutput since the watch began:\n${tail}`,
+					)
+				}
+				await options.sleep(WATCH_POLL_MS, signal)
+			}
+		}
+	}
+}

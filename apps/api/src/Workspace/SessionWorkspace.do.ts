@@ -4,6 +4,7 @@ import { SCRIPT_OUTPUT, WORKING_DIRECTORY } from "./WorkspacePolicy.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type { EnvironmentConfig } from "@checkfu/sdk/Schemas"
 import type { Workspace } from "@cloudflare/computer"
+import type { MachineScript } from "./ProcessTools.ts"
 import type { createPiTools } from "@cloudflare/computer/tools/pi-ai"
 import { makeCallback } from "alchemy/Callback"
 import { RuntimeContext } from "alchemy/RuntimeContext"
@@ -26,7 +27,13 @@ import type {
 import { placedStub, placement } from "../Placement.ts"
 import { RepoLineageDO } from "../Repo/RepoLineage.do.ts"
 import { RepoWorker } from "../Repo/RepoWorkerDef.ts"
-import { SandboxError, Sandboxes, machineIdle, machineSizeOf } from "../Sandbox/Sandboxes.ts"
+import {
+	AGENT_UNIX_USER,
+	SandboxError,
+	Sandboxes,
+	machineIdle,
+	machineSizeOf,
+} from "../Sandbox/Sandboxes.ts"
 import type { Sandbox } from "../Sandbox/Sandboxes.ts"
 import { SelfHostedWorkFailed } from "../SelfHosted/SelfHostedPlatform.ts"
 import { SelfHostedSandboxes } from "../SelfHosted/SelfHostedSandboxes.ts"
@@ -332,6 +339,19 @@ export const resolveWorkspaceStorageScope = (
 }
 
 type WorkspaceFenceResult = { readonly kind: "tool"; readonly value: WorkspaceToolResult }
+
+const pause = (ms: number, signal: AbortSignal): Promise<void> =>
+	new Promise((resolve) => {
+		const timer = setTimeout(resolve, ms)
+		signal.addEventListener(
+			"abort",
+			() => {
+				clearTimeout(timer)
+				resolve()
+			},
+			{ once: true },
+		)
+	})
 
 const failed = (text: string): WorkspaceToolResult => ({
 	content: [{ type: "text", text }],
@@ -1176,6 +1196,9 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					}
 				}
 
+				const machineScript: MachineScript = (script, args, options, signal) =>
+					machine.script(["bash", "-c", script, "bash", ...args], options, signal)
+
 				let wasInMachine = false
 				const onActive = async <A>(work: (on: Files) => Promise<A>): Promise<A> => {
 					const inMachine = machine.engaged()
@@ -1263,6 +1286,22 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				): Promise<WorkspaceToolResult> => {
 					if (call.name === BASH_TOOL.name) {
 						return runBash(call.arguments, signal)
+					}
+					if (call.name.startsWith("process_")) {
+						const { isProcessTool, runProcessTool } = await import("./ProcessTools.ts")
+						if (isProcessTool(call.name)) {
+							return runProcessTool(
+								call.name,
+								call.arguments,
+								machineScript,
+								{
+									workingDirectory: WORKING_DIRECTORY,
+									newId: () => `p${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`,
+									sleep: pause,
+								},
+								signal,
+							).catch((error: unknown) => failed(messageOf(error)))
+						}
 					}
 					if (call.name === COPY_FILE_TOOL.name) {
 						const copy = decodeCopyFileArguments(call.arguments)
@@ -1435,21 +1474,35 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						.schedule(FINISH_SAVE, { after: Duration.millis(PENDING_SAVE_RETRY_MS), payload: null })
 						.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie),
 				)
+				const putToSleep = Effect.promise(sleepNow).pipe(
+					Effect.flatMap((slept) =>
+						slept ? Effect.logInfo("Machine asleep", sessionId) : Effect.void,
+					),
+					Effect.catchCause((cause) =>
+						Effect.andThen(
+							Effect.logError("Machine not put to sleep", sessionId, cause),
+							retrySleep,
+						),
+					),
+				)
+				// A background process the agent started keeps the machine awake while it runs.
+				const processesRun = Effect.promise(async () => {
+					const { RUNNING_PROCESSES_SCRIPT } = await import("./ProcessTools.ts")
+					const counted = await machine
+						.inRunningMachine((sandbox) =>
+							sandbox.exec(["bash", "-c", RUNNING_PROCESSES_SCRIPT], {
+								timeout: 30_000,
+								user: AGENT_UNIX_USER,
+							}),
+						)
+						.catch(() => ({ running: false as const }))
+					return counted.running && Number(counted.value.stdout.trim()) > 0
+				})
 				const idle = yield* makeCallback(SLEEP, (_: null) =>
 					Effect.suspend(() =>
 						machine.busy()
 							? stayAwake
-							: Effect.promise(sleepNow).pipe(
-									Effect.flatMap((slept) =>
-										slept ? Effect.logInfo("Machine asleep", sessionId) : Effect.void,
-									),
-									Effect.catchCause((cause) =>
-										Effect.andThen(
-											Effect.logError("Machine not put to sleep", sessionId, cause),
-											retrySleep,
-										),
-									),
-								),
+							: Effect.flatMap(processesRun, (held) => (held ? stayAwake : putToSleep)),
 					),
 				)
 
