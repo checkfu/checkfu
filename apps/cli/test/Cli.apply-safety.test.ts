@@ -202,6 +202,42 @@ it(
 	30_000,
 )
 
+it("keeps an unchanged Automation unchanged when a file it refers to is blocked, and never plans a path for an id", () =>
+	Effect.runPromise(
+		testProject((project) =>
+			Effect.gen(function* () {
+				const { apply, run } = project
+				yield* standardProject(project)
+				const initial = rows(yield* apply([report]))
+				const environmentId = idOf(initial, cloud)
+				const agentId = idOf(initial, reporter)
+
+				const editedEnvironment = yield* run(
+					["environments", "update", "--environment-id", environmentId],
+					{ stdin: JSON.stringify({ description: "Edited outside git" }) },
+				)
+				expect(editedEnvironment.exitCode, editedEnvironment.stderr).toBe(0)
+				const afterEnvironment = rows(yield* apply([report], ["--dry-run"]))
+				expect(afterEnvironment.find((row) => row.file === `./${cloud}`)?.action).toBe("blocked")
+				expect(afterEnvironment.find((row) => row.file === `./${report}`)).toMatchObject({
+					action: "unchanged",
+				})
+
+				const editedAgent = yield* run(["agents", "update", "--agent-id", agentId], {
+					stdin: JSON.stringify({ version: 1, system: "Edited outside git" }),
+				})
+				expect(editedAgent.exitCode, editedAgent.stderr).toBe(0)
+				const afterAgent = yield* apply([report], ["--dry-run"])
+				const planned = rows(afterAgent)
+				expect(planned.find((row) => row.file === `./${report}`)).toMatchObject({
+					action: "blocked",
+					reason: expect.stringContaining(`Depends on ./${reporter}`),
+				})
+				expect(afterAgent.stdout).not.toContain("../")
+			}),
+		),
+	))
+
 it("checks tool-shaped Agent metadata and nested schema values for independent drift", () =>
 	Effect.runPromise(
 		testProject(({ apply, run, write }) =>

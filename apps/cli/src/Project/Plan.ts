@@ -111,6 +111,7 @@ export const planProject = (
 	Effect.gen(function* () {
 		const { api } = client
 		const applied = new Map<string, AppliedReference>()
+		const blockedFiles = new Set<string>()
 		const pinAutomationAgent = yield* makeAutomationAgentPinResolver(api, project.resources.length)
 		const resources: Array<PlannedResource> = []
 		for (const source of project.resources) {
@@ -187,6 +188,15 @@ export const planProject = (
 					fields: Object.keys(configurationChanges(current, desired.body)),
 				}
 			}
+			const blockedTarget = deferredReferences.find(({ target }) => blockedFiles.has(target))
+			if (blockedTarget !== undefined && row.action !== "blocked" && row.action !== "unchanged") {
+				row = {
+					file,
+					action: "blocked",
+					...(row.id === undefined ? {} : { id: row.id }),
+					reason: `Depends on ${blockedTarget.target}, which is blocked.`,
+				}
+			}
 			// A pending create can already be committed, so its idempotent replay takes precedence.
 			if (
 				pending === undefined &&
@@ -203,6 +213,19 @@ export const planProject = (
 				const reason = yield* invalidAutomationSkill(api, desired)
 				if (reason !== undefined) {
 					row = { ...row, action: "blocked", reason }
+				}
+			}
+			// A blocked resource keeps its id, so a reference to it is not compared as a path.
+			if (row.action === "blocked") {
+				blockedFiles.add(file)
+				if (
+					current !== null &&
+					!replacing &&
+					pending === undefined &&
+					current.type !== "agent" &&
+					entry?.kind === definition.kind
+				) {
+					applied.set(file, { id: current.id })
 				}
 			}
 			if (current !== null && (row.action === "unchanged" || row.action === "update")) {
