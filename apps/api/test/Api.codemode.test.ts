@@ -502,6 +502,9 @@ describe("Code mode and tool search", () => {
 
 		const results = events.filter((event) => event["type"] === "agent.tool_result")
 		expect(results[0]).toMatchObject({ is_error: true })
+		expect(resultText(results[0])).toContain(
+			"ticket_lookup is not loaded yet. Call tool_search with words from its name or description to load it",
+		)
 		expect(results[1]).toMatchObject({ is_error: false })
 		expect(resultText(results[1])).toContain("ticket_lookup")
 		expect(results[2]).toMatchObject({ is_error: false })

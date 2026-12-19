@@ -371,6 +371,26 @@ export type ToolSurface = (
 	options?: ScriptSurfaceOptions,
 ) => ReadonlyArray<Extension>
 
+/** The answer to a model call of a deferred tool that tool_search has not loaded yet. */
+const notLoadedText = (name: string) =>
+	`${name} is not loaded yet. Call tool_search with words from its name or description to load it, then call it again.`
+
+/** Tells a model that calls a deferred tool by name before loading it to load it with tool_search. */
+const deferredCallsExtension = (deferred: ReadonlySet<string>): Extension =>
+	defineExtension({
+		name: "checkfu.deferred-calls",
+		hooks: [
+			hook(ToolTask, {
+				afterTool: (call, result) =>
+					call.parent === undefined &&
+					deferred.has(call.name) &&
+					(result.diagnostics ?? []).some(({ code }) => code === "tool_unavailable")
+						? { ...result, output: [{ type: "text", text: notLoadedText(call.name) }] }
+						: undefined,
+			}),
+		],
+	})
+
 /** Dynamically loads the codemode and tool-search extensions and returns a `ToolSurface` builder. */
 export const loadToolSurface = async (): Promise<ToolSurface> => {
 	const [codemode, { createToolSearchExtension }, source] = await Promise.all([
@@ -380,11 +400,13 @@ export const loadToolSurface = async (): Promise<ToolSurface> => {
 	])
 	return (sandbox, extensions, options = {}) => {
 		const created = codemode.createCodemodeExtension({ sandbox, models: false })
-		const search = extensions.some((extension) =>
-			extension.tools?.some((tool) => tool.deferred === true),
+		const deferred = new Set(
+			extensions.flatMap((extension) =>
+				(extension.tools ?? []).flatMap((tool) => (tool.deferred === true ? [tool.name] : [])),
+			),
 		)
-			? createToolSearchExtension()
-			: undefined
+		const search =
+			deferred.size > 0 ? [createToolSearchExtension(), deferredCallsExtension(deferred)] : []
 		return [
 			scriptOptionsExtension(codemode.CODEMODE_TOOL_NAME, source, options),
 			...extensions,
@@ -396,7 +418,7 @@ export const loadToolSurface = async (): Promise<ToolSurface> => {
 						: tool,
 				),
 			},
-			...(search === undefined ? [] : [search]),
+			...search,
 		]
 	}
 }
