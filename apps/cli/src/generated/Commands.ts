@@ -4971,7 +4971,7 @@ const environmentsImportDockerfileCommand = CommandMake(
 	{
 		dockerfile: FlagString("dockerfile").pipe(
 			FlagWithMetavar("TEXT|@FILE"),
-			FlagWithDescription("Body field dockerfile (supports @file)"),
+			FlagWithDescription("The Dockerfile's text (supports @file)"),
 			FlagOptional,
 		),
 		strict: FlagBoolean("strict").pipe(

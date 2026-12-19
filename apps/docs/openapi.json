@@ -56503,7 +56503,8 @@
 																	"items": {
 																		"type": "string",
 																		"minLength": 1
-																	}
+																	},
+																	"description": "Hosts the machine may reach. Each is matched exactly, ignoring case: a host name or IP address, with its port when it is not the default, and no scheme, path or wildcard."
 																}
 															},
 															"required": [
@@ -56906,6 +56907,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -56954,6 +56959,10 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
 												}
 											},
 											"required": ["type", "message"],
@@ -57230,6 +57239,7 @@
 								"properties": {
 									"dockerfile": {
 										"type": "string",
+										"description": "The Dockerfile's text",
 										"minLength": 1
 									},
 									"strict": {

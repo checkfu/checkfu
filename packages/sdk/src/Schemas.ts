@@ -1239,14 +1239,14 @@ export type EnvironmentConfig = typeof EnvironmentConfig.Type
 export const MAX_DOCKERFILE_BYTES = 262_144
 
 export const ImportDockerfileBody = Schema.Struct({
-	dockerfile: Schema.String.check(
+	dockerfile: Schema.String.annotate({ description: "The Dockerfile's text" }).check(
 		Schema.isMinLength(1),
 		Schema.makeFilter(
 			(text: string) =>
 				utf8Bytes(text) <= MAX_DOCKERFILE_BYTES ||
 				`A Dockerfile holds at most ${MAX_DOCKERFILE_BYTES} bytes`,
 		),
-	).annotate({ description: "The Dockerfile's text" }),
+	),
 	strict: Schema.optionalKey(
 		Schema.Boolean.annotate({
 			description:
