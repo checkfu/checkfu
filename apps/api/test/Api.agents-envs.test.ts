@@ -406,6 +406,33 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					expect(invalid.status).toBe(400)
 					const stale = yield* post(updatePath, { version: 2, metadata: { region: null } })
 					expect(stale.status).toBe(409)
+					const audit = yield* sendRequest(fetch, {
+						method: "GET",
+						path: "/v1/audit?limit=100",
+						headers: AUTH_HEADERS,
+					})
+					const records = (yield* Effect.promise(() => audit.json())) as {
+						readonly data: ReadonlyArray<{
+							readonly action: string
+							readonly resource_id: string
+							readonly detail: unknown
+						}>
+					}
+					expect(
+						records.data
+							.filter((record) => record.resource_id === environment.id)
+							.map(({ action, detail }) => ({ action, detail }))
+							.toReversed(),
+					).toEqual([
+						{
+							action: "environment.networking_changed",
+							detail: { from: { type: "unrestricted" }, to: network },
+						},
+						{
+							action: "environment.networking_changed",
+							detail: { from: network, to: { type: "unrestricted" } },
+						},
+					])
 					const hosts = (allowed_hosts: ReadonlyArray<string>) =>
 						post(path, {
 							name: "Hosts",
