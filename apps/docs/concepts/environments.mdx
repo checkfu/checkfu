@@ -50,7 +50,7 @@ flowchart LR
 - **`unrestricted`** (default): The sandbox can reach any public host over HTTP or HTTPS.
 - **`limited`**: Blocks every host except `allowed_hosts`, common package registries when `allow_package_managers` is `true`, and MCP servers when `allow_mcp_servers` is `true` (otherwise only MCP servers whose host appears in `allowed_hosts`).
 
-Blocked requests fail inside the sandbox with `403` naming the rejected host. Include `github.com` under `limited` networking when mounting GitHub repositories. Only HTTP and HTTPS leave the sandbox, so clone repositories over `https`. See [Create an environment](/api-reference/environments/create-an-environment) for host-matching rules and the registry list.
+Blocked requests fail inside the sandbox with `403` naming the rejected host. Include `github.com` under `limited` networking when mounting GitHub repositories. Only HTTP and HTTPS leave the sandbox, so clone repositories over `https`. Each `allowed_hosts` entry is matched exactly, ignoring case: a host name or IP address such as `api.example.com` or `10.0.0.1:8080`, with its port when it is not the default. A scheme, path or wildcard (`https://x.com`, `x.com/path`, `*.example.com`) is refused with a message naming the entry. See [Create an environment](/api-reference/environments/create-an-environment) for the registry list.
 
 ## Execution and persistence
 
