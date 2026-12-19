@@ -4453,7 +4453,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "73cb531e35781b87a43628040791c272d84f3089d28277f5c4e8b10f6ee5e08b"
+						"schemaHash": "aed5c1301a75724f4b0a016de64571f25897d825d279b36ed0aabdb5404e2a34"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -4524,7 +4524,7 @@
 							"type"
 						],
 						"requiredFields": ["agent_id", "environment_id", "id", "path", "type"],
-						"schemaHash": "e6545b321d14f2eca5db81dadf0c996f2cacabc50a3b33f28e5b6693ea9f9dd5"
+						"schemaHash": "b3c119bdc23617016402a54d11bb110c3db5e5f4094f99a4fc560c001e569e71"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -8944,7 +8944,7 @@
 						"vault_ids"
 					],
 					"requiredFields": [],
-					"schemaHash": "8a5ec1928d92a74522d1e5da06ea2dfa01324b848644900bc2b6be2e5c1ae6b2"
+					"schemaHash": "a34f3ecec66834964a9638b7d92d25f628eb34db700f42ae17f482a4635bb07c"
 				},
 				"responses": {
 					"200": {
@@ -11512,7 +11512,7 @@
 						"verification_token"
 					],
 					"requiredFields": ["agent_id", "environment_id", "type"],
-					"schemaHash": "6786e3860c80cb35326ea3b5b1f58fd7761ecf5311c2130150370cee7e01cf24"
+					"schemaHash": "e9a4fe3bd4ef88819200da19194b7110b232b84e30fdb4e74bc083d0b2e1a165"
 				},
 				"responses": {
 					"201": {
@@ -11539,7 +11539,7 @@
 							"type"
 						],
 						"requiredFields": ["agent_id", "environment_id", "id", "path", "type"],
-						"schemaHash": "e6545b321d14f2eca5db81dadf0c996f2cacabc50a3b33f28e5b6693ea9f9dd5"
+						"schemaHash": "b3c119bdc23617016402a54d11bb110c3db5e5f4094f99a4fc560c001e569e71"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11633,7 +11633,7 @@
 							"type"
 						],
 						"requiredFields": ["agent_id", "environment_id", "id", "path", "type"],
-						"schemaHash": "e6545b321d14f2eca5db81dadf0c996f2cacabc50a3b33f28e5b6693ea9f9dd5"
+						"schemaHash": "b3c119bdc23617016402a54d11bb110c3db5e5f4094f99a4fc560c001e569e71"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -27210,7 +27210,7 @@
 			],
 			"required": ["agent", "channel", "token_env"],
 			"defs": [],
-			"schemaHash": "516ee6fc22a5edf6b0792b34c02aba127d35cf2b69ffd9faf9940390e3ae022a"
+			"schemaHash": "e6bbcb3019f5eab8f3f1248d589c58974092dd23c1b73d36a9ba705a4d1d6a9a"
 		},
 		"environment": {
 			"fields": ["$schema", "config", "description", "metadata", "name", "type"],

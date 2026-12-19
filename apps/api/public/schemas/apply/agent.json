@@ -1264,7 +1264,8 @@
 				"required": ["type", "artifact_id"],
 				"additionalProperties": false
 			},
-			"maxItems": 16
+			"maxItems": 16,
+			"description": "Skills mounted into every session of this agent, up to 16. A session's own skill resource for the same artifact replaces the agent's."
 		},
 		"subagents": {
 			"anyOf": [

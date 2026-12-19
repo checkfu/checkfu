@@ -30,7 +30,8 @@
 				"minLength": 1,
 				"maxLength": 64
 			},
-			"maxProperties": 16
+			"maxProperties": 16,
+			"description": "Up to 16 string key/value pairs"
 		},
 		"config": {
 			"type": "object",

@@ -34,11 +34,11 @@ export const AutomationPlatformTrigger = Schema.Struct({
 })
 
 export const AutomationPlatformTriggers = Schema.Array(AutomationPlatformTrigger).check(
-	Schema.isMaxLength(AUTOMATION_PLATFORM_EVENTS.length),
 	Schema.makeFilter(
 		(triggers) => new Set(triggers.map(({ event }) => event)).size === triggers.length,
 		{ title: "Each platform event must appear at most once." },
 	),
+	Schema.isMaxLength(AUTOMATION_PLATFORM_EVENTS.length),
 )
 
 const AutomationCredentialReference = Schema.Struct({

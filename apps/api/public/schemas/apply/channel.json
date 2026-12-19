@@ -68,11 +68,13 @@
 		},
 		"application_id": {
 			"type": "string",
-			"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$"
+			"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$",
+			"description": "The application that, with team_id, names the installation the channel covers."
 		},
 		"team_id": {
 			"type": "string",
-			"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$"
+			"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$",
+			"description": "The team that, with application_id, names the installation the channel covers."
 		},
 		"identity_id": {
 			"type": "string",
@@ -100,7 +102,9 @@
 					"maxLength": 256
 				}
 			},
-			"additionalProperties": false
+			"additionalProperties": false,
+			"maxProperties": 8,
+			"description": "Values for the catalog channel's settings, such as the tenant its sign-in address names. Used by a channel proven by the vendor's signed token."
 		},
 		"token_env": {
 			"type": "string",

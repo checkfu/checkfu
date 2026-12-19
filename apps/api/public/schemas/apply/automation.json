@@ -315,7 +315,8 @@
 						"properties": {
 							"type": {
 								"type": "string",
-								"enum": ["file"]
+								"enum": ["file"],
+								"description": "Resource kind: always `file`"
 							},
 							"file_id": {
 								"type": "string",
@@ -515,7 +516,8 @@
 				"required": ["event"],
 				"additionalProperties": false
 			},
-			"maxItems": 16
+			"maxItems": 16,
+			"description": "Platform events that start this automation. Send an empty list to clear them."
 		},
 		"polling": {
 			"anyOf": [
@@ -2378,7 +2380,8 @@
 										"properties": {
 											"type": {
 												"type": "string",
-												"enum": ["file"]
+												"enum": ["file"],
+												"description": "Resource kind: always `file`"
 											},
 											"file_id": {
 												"type": "string",
