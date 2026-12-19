@@ -2516,6 +2516,56 @@ describe("custom tools", () => {
 		)
 	}, 30_000)
 
+	it("takes an archived agent out of use as a listed subagent: new sessions and parent edits are refused", async () => {
+		await world((call) =>
+			Effect.gen(function* () {
+				const helper = yield* call("POST", "/v1/agents", { name: "Helper", model: "gpt-4o-mini" })
+				const lead = yield* call("POST", "/v1/agents", {
+					name: "Lead",
+					model: "gpt-4o-mini",
+					subagents: { max_concurrent: 1, agents: [{ agent_id: helper.body.id }] },
+				})
+				expect(lead.status).toBe(201)
+				const env = yield* call("POST", "/v1/environments", { name: "Env" })
+				const before = yield* call("POST", "/v1/sessions", {
+					agent: lead.body.id,
+					environment_id: env.body.id,
+				})
+				expect(before.status).toBe(201)
+				expect((yield* call("POST", `/v1/agents/${helper.body.id}/archive`)).status).toBe(200)
+
+				const session = yield* call("POST", "/v1/sessions", {
+					agent: lead.body.id,
+					environment_id: env.body.id,
+				})
+				expect(session.status).toBe(409)
+				expect(session.body).toMatchObject({
+					error: {
+						code: "resource_archived",
+						message: `Subagent ${helper.body.id} is archived. Edit agent ${lead.body.id} to drop it from its subagents.`,
+					},
+				})
+				const edited = yield* call("POST", `/v1/agents/${lead.body.id}`, { description: "edit" })
+				expect(edited.status).toBe(400)
+				expect(JSON.stringify(edited.body)).toContain(
+					`Subagent ${helper.body.id} is not an active agent.`,
+				)
+				const dropped = yield* call("POST", `/v1/agents/${lead.body.id}`, {
+					description: "edit",
+					subagents: { max_concurrent: 1 },
+				})
+				expect(dropped.status).toBe(200)
+				expect(
+					(yield* call("POST", "/v1/sessions", {
+						agent: lead.body.id,
+						environment_id: env.body.id,
+					})).status,
+				).toBe(201)
+				expect((yield* call("GET", `/v1/sessions/${before.body.id}`)).status).toBe(200)
+			}),
+		)
+	}, 30_000)
+
 	it("refuses a session model that would give one provider two credentials across subagents", async () => {
 		const credential = "pcrd_" + "a".repeat(32)
 		const unused = () => Effect.die("unused")

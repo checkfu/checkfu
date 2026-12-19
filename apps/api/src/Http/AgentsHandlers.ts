@@ -983,16 +983,16 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						skillsInput === undefined
 							? head.skills
 							: yield* declaredSkills(skillsInput, workspaceId)
+					const keptSubagents = decodeAgentSubagents(head.subagents)
 					const nextSubagents =
 						subagentsInput === undefined &&
 						named.harness === undefined &&
 						named.replies_only === undefined &&
-						modelInput === undefined
+						modelInput === undefined &&
+						(keptSubagents?.agents ?? []).length === 0
 							? head.subagents
 							: yield* declaredSubagents(
-									subagentsInput === undefined
-										? decodeAgentSubagents(head.subagents)
-										: subagentsInput,
+									subagentsInput === undefined ? keptSubagents : subagentsInput,
 									{ harness, repliesOnly, model: resolvedModel },
 									workspaceId,
 								)
