@@ -18,6 +18,7 @@ import {
 	FAILURE_EXIT_CODE,
 	actionRequired,
 	formatClientError,
+	isGatewayError,
 	networkFailure,
 	notFound,
 	usageError,
@@ -294,7 +295,13 @@ const collectTurnOutcomeAfterEvent = (
 						...(page === undefined ? {} : { page }),
 					},
 				})
-				.pipe(Effect.mapError(formatClientError))
+				.pipe(
+					Effect.catchIf(isGatewayError, () => Effect.succeed(null)),
+					Effect.mapError(formatClientError),
+				)
+			if (response === null) {
+				return undefined
+			}
 			for (const entry of response.data) {
 				if (entry.id === runEventId) {
 					foundBoundary = true
@@ -368,10 +375,11 @@ const executeRun = (
 		}
 
 		while (true) {
-			const snapshot = yield* client.api.sessions
-				.get({ params: { session_id: sessionId } })
-				.pipe(Effect.mapError(formatClientError))
-			if (snapshot.status === "idle" || snapshot.status === "terminated") {
+			const snapshot = yield* client.api.sessions.get({ params: { session_id: sessionId } }).pipe(
+				Effect.catchIf(isGatewayError, () => Effect.succeed(null)),
+				Effect.mapError(formatClientError),
+			)
+			if (snapshot !== null && (snapshot.status === "idle" || snapshot.status === "terminated")) {
 				const settled = yield* collectTurnOutcomeAfterEvent(
 					client,
 					sessionId,
