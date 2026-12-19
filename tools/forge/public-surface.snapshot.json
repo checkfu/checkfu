@@ -1366,7 +1366,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "c1967f7c5fb3447a52b0417503a010cf19f18324a542a95d2ea4e532ba49f9b1"
+						"schemaHash": "a82f6d5a0ca5304d3aadac732426c5a361eaec42943e80d9d5599fae7942dcec"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -1430,6 +1430,7 @@
 							"harness",
 							"id",
 							"mcp_servers",
+							"memory_stores",
 							"metadata",
 							"model",
 							"name",
@@ -1459,7 +1460,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "683c9422be3b5cc3f68f37bfc48a78414a0d137a028cbc0035397f5755f74436"
+						"schemaHash": "413c4f19ac0c66d0c8ac65c0aaff68a781e8c272c892e1380b77bc8d83544212"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -1522,7 +1523,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "6e4c268971d644619f30e048f8dfe28a03064a7853c9757db7c4632d8f76c6bc"
+						"schemaHash": "74d8d301c8a2f5f406371191ab3f116d9ee718ddcfb67493d0f0d004dba2ecf4"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -7949,6 +7950,7 @@
 						"git_identity",
 						"harness",
 						"mcp_servers",
+						"memory_stores",
 						"metadata",
 						"model",
 						"name",
@@ -7960,7 +7962,7 @@
 						"tools"
 					],
 					"requiredFields": ["model", "name"],
-					"schemaHash": "96a7f5b015863768a7c6fed5525f1bdd8bda2ace399798d12220a77762c7e1a2"
+					"schemaHash": "67ab16bf3008ff4e1923e6661d67d719046a1a5ce70597c4d577b104a3a38d47"
 				},
 				"responses": {
 					"201": {
@@ -7974,6 +7976,7 @@
 							"harness",
 							"id",
 							"mcp_servers",
+							"memory_stores",
 							"metadata",
 							"model",
 							"name",
@@ -8003,7 +8006,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "683c9422be3b5cc3f68f37bfc48a78414a0d137a028cbc0035397f5755f74436"
+						"schemaHash": "413c4f19ac0c66d0c8ac65c0aaff68a781e8c272c892e1380b77bc8d83544212"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -8066,6 +8069,7 @@
 						"git_identity",
 						"harness",
 						"mcp_servers",
+						"memory_stores",
 						"metadata",
 						"model",
 						"name",
@@ -8078,7 +8082,7 @@
 						"version"
 					],
 					"requiredFields": [],
-					"schemaHash": "919c9ea7424de8e506c9dadf29e241f896903db05ab14ef20603558112e16bc3"
+					"schemaHash": "dee1a2e920ca5c1e0b84352f2d16ea2f94219e969a249a7771777ba94cc66bcc"
 				},
 				"responses": {
 					"200": {
@@ -8092,6 +8096,7 @@
 							"harness",
 							"id",
 							"mcp_servers",
+							"memory_stores",
 							"metadata",
 							"model",
 							"name",
@@ -8121,7 +8126,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "683c9422be3b5cc3f68f37bfc48a78414a0d137a028cbc0035397f5755f74436"
+						"schemaHash": "413c4f19ac0c66d0c8ac65c0aaff68a781e8c272c892e1380b77bc8d83544212"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -8193,6 +8198,7 @@
 							"harness",
 							"id",
 							"mcp_servers",
+							"memory_stores",
 							"metadata",
 							"model",
 							"name",
@@ -8222,7 +8228,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "683c9422be3b5cc3f68f37bfc48a78414a0d137a028cbc0035397f5755f74436"
+						"schemaHash": "413c4f19ac0c66d0c8ac65c0aaff68a781e8c272c892e1380b77bc8d83544212"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -18974,6 +18980,8 @@
 					"AgentGitIdentity",
 					"AgentHarness",
 					"AgentId",
+					"AgentMemoryStore",
+					"AgentMemoryStores",
 					"AgentModel",
 					"AgentModelWithCredential",
 					"AgentName",
@@ -19213,6 +19221,7 @@
 					"matchesAutomationArgumentTypes",
 					"matchesBinding",
 					"MAX_AGENT_DESCRIPTION_LENGTH",
+					"MAX_AGENT_MEMORY_STORES",
 					"MAX_AGENT_NAME_LENGTH",
 					"MAX_AGENT_SKILLS",
 					"MAX_AGENT_SYSTEM_LENGTH",
@@ -19569,6 +19578,8 @@
 					"AgentHarness",
 					"AgentId",
 					"AgentListParams",
+					"AgentMemoryStore",
+					"AgentMemoryStores",
 					"AgentModel",
 					"AgentModelWithCredential",
 					"AgentRetrieveParams",
@@ -20419,6 +20430,8 @@
 					"AgentGitIdentity",
 					"AgentHarness",
 					"AgentId",
+					"AgentMemoryStore",
+					"AgentMemoryStores",
 					"AgentModel",
 					"AgentModelWithCredential",
 					"AgentName",
@@ -20614,6 +20627,7 @@
 					"matchesAutomationArgumentTypes",
 					"matchesBinding",
 					"MAX_AGENT_DESCRIPTION_LENGTH",
+					"MAX_AGENT_MEMORY_STORES",
 					"MAX_AGENT_NAME_LENGTH",
 					"MAX_AGENT_SKILLS",
 					"MAX_AGENT_SYSTEM_LENGTH",
@@ -20927,6 +20941,8 @@
 					"AgentGitIdentity",
 					"AgentHarness",
 					"AgentId",
+					"AgentMemoryStore",
+					"AgentMemoryStores",
 					"AgentModel",
 					"AgentModelWithCredential",
 					"AgentSkills",
@@ -22346,6 +22362,12 @@
 					"type": "JSON|YAML|@FILE"
 				},
 				{
+					"name": "memory-stores",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
 					"name": "metadata",
 					"aliases": [],
 					"required": false,
@@ -22497,6 +22519,12 @@
 				},
 				{
 					"name": "mcp-servers",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "memory-stores",
 					"aliases": [],
 					"required": false,
 					"type": "JSON|YAML|@FILE"
@@ -28407,6 +28435,7 @@
 				"git_identity",
 				"harness",
 				"mcp_servers",
+				"memory_stores",
 				"metadata",
 				"model",
 				"name",
@@ -28420,7 +28449,7 @@
 			],
 			"required": ["model", "name"],
 			"defs": ["AgentGitIdentity"],
-			"schemaHash": "71a81d12466ee79118b78232cabec6e23af3002bebefe9f63b2053cd33a295d3"
+			"schemaHash": "d3fec21226c3ec63369d306339960efb82ec1462eb3e509c8c9545fb1153318f"
 		},
 		"automation": {
 			"fields": [
