@@ -6763,6 +6763,7 @@ export type JsonEnvironmentConfig = {
 		readonly npm?: ReadonlyArray<string>
 		readonly pip?: ReadonlyArray<string>
 	}
+	readonly env?: { readonly [key: string]: string }
 	readonly setup?: { readonly script?: string }
 	readonly browser?: { readonly type: "cloud" }
 	readonly machine?: {
@@ -6795,6 +6796,7 @@ export type JsonCreateEnvironmentBodyInput = {
 							readonly pip?: ReadonlyArray<string> | undefined
 					  }
 					| undefined
+				readonly env?: { readonly [key: string]: string } | undefined
 				readonly setup?: { readonly script?: string | undefined } | undefined
 				readonly browser?: { readonly type: "cloud" } | undefined
 				readonly machine?:
@@ -6836,6 +6838,7 @@ export type JsonUpdateEnvironmentBodyInput = {
 							readonly pip?: ReadonlyArray<string> | undefined
 					  }
 					| undefined
+				readonly env?: { readonly [key: string]: string } | undefined
 				readonly setup?: { readonly script?: string | undefined } | undefined
 				readonly browser?: { readonly type: "cloud" } | undefined
 				readonly machine?:

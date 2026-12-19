@@ -772,6 +772,34 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 						version: 2,
 						config: { type: "cloud", networking: { type: "unrestricted" }, packages: pip, setup },
 					})
+
+					const variables = { NODE_ENV: "test", APP_REGION: "eu-west" }
+					const addedEnv = yield* post(`/v1/environments/${env.id}`, {
+						config: { type: "cloud", env: variables },
+					})
+					expect(addedEnv.status).toBe(200)
+					expect(yield* Effect.promise(() => addedEnv.json())).toMatchObject({
+						version: 3,
+						config: { packages: pip, setup, env: variables },
+					})
+					const keptEnv = yield* post(`/v1/environments/${env.id}`, {
+						config: { type: "cloud", setup: scriptOnly },
+					})
+					expect(yield* Effect.promise(() => keptEnv.json())).toMatchObject({
+						config: { setup: scriptOnly, env: variables },
+					})
+					for (const wrong of [
+						{ CHECKFU_TOKEN: "x" },
+						{ "1BAD": "x" },
+						{ "NO-DASH": "x" },
+						{ LONG: "x".repeat(4097) },
+						Object.fromEntries(Array.from({ length: 101 }, (_, i) => [`V${i}`, "x"])),
+					]) {
+						const refusedEnv = yield* post(`/v1/environments/${env.id}`, {
+							config: { type: "cloud", env: wrong },
+						})
+						expect(refusedEnv.status, JSON.stringify(Object.keys(wrong).slice(0, 1))).toBe(400)
+					}
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

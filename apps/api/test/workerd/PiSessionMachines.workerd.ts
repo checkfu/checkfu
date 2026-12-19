@@ -778,6 +778,32 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		},
 	)
 
+	it("sets the environment's variables for its setup and for the agent's commands", async () => {
+		const environment = await createResource<{ readonly id: string }>("/v1/environments", {
+			name: "With variables",
+			config: {
+				type: "cloud",
+				networking: { type: "unrestricted" },
+				env: { APP_REGION: "eu-west" },
+				setup: { script: 'printf "%s" "$APP_REGION" > /etc/checkfu-region' },
+			},
+		})
+		fakeOpenAI.setHandler((req) =>
+			req.toolOutputs.length === 0
+				? {
+						kind: "tool_call",
+						name: "bash",
+						arguments: { command: 'printf "%s %s" "$(cat /etc/checkfu-region)" "$APP_REGION"' },
+					}
+				: { kind: "reply", text: `Region: ${req.toolOutputs[0] ?? ""}` },
+		)
+		const session = await createResource<SessionResource>("/v1/sessions", {
+			agent: agentId,
+			environment_id: environment.id,
+		})
+		expect(await replyAfterTurn(session.id, "Where are we?", 1)).toContain("eu-west eu-west")
+	}, 300_000)
+
 	it("checks out the branch it was asked for when a tag has the same name", async () => {
 		const tree = fakeGitHub.git("acme/api", "rev-parse", "main^{tree}").trim()
 		const tip = fakeGitHub.git("acme/api", "rev-parse", "main").trim()

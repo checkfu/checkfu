@@ -16,11 +16,13 @@ import * as Schema from "effect/Schema"
 import { afterEach, describe, expect, it } from "vitest"
 import type { ExecOptions, ExecResult, Sandbox } from "../src/Sandbox/Sandboxes.ts"
 import { SandboxError, TIMED_OUT } from "../src/Sandbox/Sandboxes.ts"
+import { planDigest } from "../src/Workspace/EnvironmentLayers.ts"
 import { PACKAGE_REGISTRY_HOSTS, SETUP_REGISTRY_HOSTS } from "../src/Workspace/MachineEgress.ts"
 import {
 	SETUP_DRIVER,
 	SETUP_LOCK,
 	SETUP_STATE,
+	machineSetupOf,
 	readSetupResult,
 	runSetup,
 	setupCommand,
@@ -34,6 +36,30 @@ const configWith = (fields: { readonly packages?: unknown; readonly setup?: unkn
 	type: "cloud",
 	networking: { type: "unrestricted" },
 	...fields,
+})
+
+describe("an environment's variables in its setup", () => {
+	it("carries the variables into the setup plan, and a change of them into the layer's digest", async () => {
+		const plan = machineSetupOf({
+			type: "cloud",
+			networking: { type: "unrestricted" },
+			packages: { npm: ["typescript"] },
+			env: { B: "2", A: "1" },
+		})
+		expect(plan).toEqual({ packages: { npm: ["typescript"] }, env: { B: "2", A: "1" } })
+		expect(
+			machineSetupOf({ type: "cloud", networking: { type: "unrestricted" }, env: {} }),
+		).toEqual({})
+		const bare = { packages: { npm: ["typescript"] } }
+		const digest = await planDigest(bare)
+		expect(await planDigest({ ...bare, env: { A: "1", B: "2" } })).toBe(
+			await planDigest({ ...bare, env: { B: "2", A: "1" } }),
+		)
+		expect(await planDigest({ ...bare, env: { A: "1" } })).not.toBe(digest)
+		expect(await planDigest({ ...bare, env: { A: "1" } })).not.toBe(
+			await planDigest({ ...bare, env: { A: "2" } }),
+		)
+	})
 })
 
 describe("environment setup contract", () => {
@@ -277,8 +303,12 @@ describe("the setup command", () => {
 		const outcome = await Effect.runPromise(
 			runSetup(
 				sandbox,
-				{ packages: { npm: ["typescript"] }, script: "cd /workspace/app" },
-				{ now: () => 0 },
+				{
+					packages: { npm: ["typescript"] },
+					script: "cd /workspace/app",
+					env: { NODE_ENV: "test", DEBIAN_FRONTEND: "readline", REPO: "mine" },
+				},
+				{ now: () => 0, env: { REPO: "credential" } },
 			),
 		)
 		expect(outcome).toEqual({ ok: true, seconds: 0 })
@@ -297,7 +327,7 @@ describe("the setup command", () => {
 		expect(only?.argv[18]).toBe(SETUP_LOCK)
 		expect(written.get(scriptPath)).toBe("cd /workspace/app")
 		expect(only?.options).toEqual({
-			env: { DEBIAN_FRONTEND: "noninteractive" },
+			env: { NODE_ENV: "test", REPO: "credential", DEBIAN_FRONTEND: "noninteractive" },
 			timeout: 330_000,
 		})
 		expect(cleanup?.argv).toEqual(["rm", "-f", "--", scriptPath])

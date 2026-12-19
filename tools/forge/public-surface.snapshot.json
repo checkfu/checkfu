@@ -301,7 +301,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "fb8575002953e0488cc410f278bd94a20ae0f637d4d1c1c5a7d6f1de4cc727a9"
+						"schemaHash": "5cf5edaecf5b6cd671da2a8e37ce04a8924ccd2c8b71a1c053124900698ee094"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -3793,7 +3793,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "1b7a8cc849b09f5b4433af468745e0ef8eb582acf11f39ab26ace42254882a60"
+						"schemaHash": "330dc46a58771fb4e72a04bf8cefb542666ed4cba5fe1e1813e191722e6a96cc"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -3867,7 +3867,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "fb8575002953e0488cc410f278bd94a20ae0f637d4d1c1c5a7d6f1de4cc727a9"
+						"schemaHash": "5cf5edaecf5b6cd671da2a8e37ce04a8924ccd2c8b71a1c053124900698ee094"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -10717,7 +10717,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["config", "description", "metadata", "name"],
 					"requiredFields": ["name"],
-					"schemaHash": "5c00f0f33e6b405eda48c82282996518297ff91a2204a238b8fb44f4151aea36"
+					"schemaHash": "0a57992ae9d768a6800530ef9cba5d2648319dd1e63b067d5b753c958d2f2ed0"
 				},
 				"responses": {
 					"201": {
@@ -10747,7 +10747,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "fb8575002953e0488cc410f278bd94a20ae0f637d4d1c1c5a7d6f1de4cc727a9"
+						"schemaHash": "5cf5edaecf5b6cd671da2a8e37ce04a8924ccd2c8b71a1c053124900698ee094"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -10806,7 +10806,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["config", "description", "metadata", "name", "version"],
 					"requiredFields": [],
-					"schemaHash": "3dabb00c5046e0524e381510b1149be41bc65501ef0d2708516573a48a035e99"
+					"schemaHash": "675b450c3990f095f9d2d72c6fa090cf7d4b43478ca0dda8cf1c6159f92490c7"
 				},
 				"responses": {
 					"200": {
@@ -10836,7 +10836,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "fb8575002953e0488cc410f278bd94a20ae0f637d4d1c1c5a7d6f1de4cc727a9"
+						"schemaHash": "5cf5edaecf5b6cd671da2a8e37ce04a8924ccd2c8b71a1c053124900698ee094"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -10924,7 +10924,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "fb8575002953e0488cc410f278bd94a20ae0f637d4d1c1c5a7d6f1de4cc727a9"
+						"schemaHash": "5cf5edaecf5b6cd671da2a8e37ce04a8924ccd2c8b71a1c053124900698ee094"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -19231,6 +19231,7 @@
 					"EffectSessionsEventsResource",
 					"EffectSessionsResource",
 					"EffectWebhooks",
+					"ENVIRONMENT_VARIABLE_NAME",
 					"EnvironmentBrowser",
 					"EnvironmentConfig",
 					"EnvironmentConfigInput",
@@ -19247,6 +19248,7 @@
 					"EnvironmentSetup",
 					"EnvironmentSnapshot",
 					"EnvironmentType",
+					"EnvironmentVariables",
 					"ErrorMessage",
 					"ErrorType",
 					"EvaluatedPermission",
@@ -19377,6 +19379,9 @@
 					"MAX_DENY_MESSAGE_LENGTH",
 					"MAX_ENVIRONMENT_DESCRIPTION_LENGTH",
 					"MAX_ENVIRONMENT_NAME_LENGTH",
+					"MAX_ENVIRONMENT_VARIABLE_NAME_LENGTH",
+					"MAX_ENVIRONMENT_VARIABLE_VALUE_LENGTH",
+					"MAX_ENVIRONMENT_VARIABLES",
 					"MAX_ERROR_MESSAGE_LENGTH",
 					"MAX_ERROR_TYPE_LENGTH",
 					"MAX_FILE_BYTES",
@@ -19539,6 +19544,7 @@
 					"RequestId",
 					"RequiresActionStopReason",
 					"RequiresActionTimeoutSeconds",
+					"RESERVED_ENVIRONMENT_VARIABLE_PREFIX",
 					"ResolvedAutomationScriptTools",
 					"ResolvedAutomationToolTarget",
 					"ResourceId",
@@ -19824,6 +19830,7 @@
 					"EnvironmentSnapshot",
 					"EnvironmentType",
 					"EnvironmentUpdateParams",
+					"EnvironmentVariables",
 					"EvaluatedPermission",
 					"FetchRequestOptions",
 					"FileCompleteUploadParams",
@@ -20652,6 +20659,7 @@
 					"defaultAutomationReplayNode",
 					"DeletedWorkspace",
 					"DenyMessage",
+					"ENVIRONMENT_VARIABLE_NAME",
 					"EnvironmentBrowser",
 					"EnvironmentConfig",
 					"EnvironmentConfigInput",
@@ -20667,6 +20675,7 @@
 					"EnvironmentSetup",
 					"EnvironmentSnapshot",
 					"EnvironmentType",
+					"EnvironmentVariables",
 					"ErrorMessage",
 					"ErrorType",
 					"EvaluatedPermission",
@@ -20783,6 +20792,9 @@
 					"MAX_DENY_MESSAGE_LENGTH",
 					"MAX_ENVIRONMENT_DESCRIPTION_LENGTH",
 					"MAX_ENVIRONMENT_NAME_LENGTH",
+					"MAX_ENVIRONMENT_VARIABLE_NAME_LENGTH",
+					"MAX_ENVIRONMENT_VARIABLE_VALUE_LENGTH",
+					"MAX_ENVIRONMENT_VARIABLES",
 					"MAX_ERROR_MESSAGE_LENGTH",
 					"MAX_ERROR_TYPE_LENGTH",
 					"MAX_FILE_BYTES",
@@ -20933,6 +20945,7 @@
 					"RepositoryUrl",
 					"RequiresActionStopReason",
 					"RequiresActionTimeoutSeconds",
+					"RESERVED_ENVIRONMENT_VARIABLE_PREFIX",
 					"ResolvedAutomationScriptTools",
 					"ResolvedAutomationToolTarget",
 					"ResourceId",
@@ -21110,6 +21123,7 @@
 					"EnvironmentSetup",
 					"EnvironmentSnapshot",
 					"EnvironmentType",
+					"EnvironmentVariables",
 					"EvaluatedPermission",
 					"FileId",
 					"FileMount",
@@ -28609,7 +28623,7 @@
 			"fields": ["$schema", "config", "description", "metadata", "name", "type"],
 			"required": ["name"],
 			"defs": [],
-			"schemaHash": "e2e640facb18a1282569f60c45da6ff676b86f529c85309582bac70be9798522"
+			"schemaHash": "bd6b5a88bb630cba7318fdec9d180e991bb4bd4659f39afba05d0fd1686ba237"
 		},
 		"memory_store": {
 			"fields": ["$schema", "description", "metadata", "name", "type"],

@@ -54600,6 +54600,20 @@
 													"additionalProperties": false,
 													"description": "Packages installed as root each time the session's machine starts, before the agent's first command and before the setup script: apt, then npm, then pip."
 												},
+												"env": {
+													"type": "object",
+													"propertyNames": {
+														"type": "string",
+														"maxLength": 128,
+														"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+													},
+													"additionalProperties": {
+														"type": "string",
+														"maxLength": 4096
+													},
+													"maxProperties": 100,
+													"description": "Variables set for the setup and for every command of the session's machine. They are returned when the environment is read, so keep secrets in a vault's environment_variable credential instead. A variable a credential or repository sets wins over one of the same name here."
+												},
 												"setup": {
 													"type": "object",
 													"properties": {
@@ -55329,6 +55343,20 @@
 												"additionalProperties": false,
 												"description": "Packages installed as root each time the session's machine starts, before the agent's first command and before the setup script: apt, then npm, then pip."
 											},
+											"env": {
+												"type": "object",
+												"propertyNames": {
+													"type": "string",
+													"maxLength": 128,
+													"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+												},
+												"additionalProperties": {
+													"type": "string",
+													"maxLength": 4096
+												},
+												"maxProperties": 100,
+												"description": "Variables set for the setup and for every command of the session's machine. They are returned when the environment is read, so keep secrets in a vault's environment_variable credential instead. A variable a credential or repository sets wins over one of the same name here."
+											},
 											"setup": {
 												"type": "object",
 												"properties": {
@@ -55600,6 +55628,20 @@
 																},
 																"additionalProperties": false,
 																"description": "Packages installed as root each time the session's machine starts, before the agent's first command and before the setup script: apt, then npm, then pip."
+															},
+															"env": {
+																"type": "object",
+																"propertyNames": {
+																	"type": "string",
+																	"maxLength": 128,
+																	"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																},
+																"additionalProperties": {
+																	"type": "string",
+																	"maxLength": 4096
+																},
+																"maxProperties": 100,
+																"description": "Variables set for the setup and for every command of the session's machine. They are returned when the environment is read, so keep secrets in a vault's environment_variable credential instead. A variable a credential or repository sets wins over one of the same name here."
 															},
 															"setup": {
 																"type": "object",
@@ -56299,6 +56341,20 @@
 													"additionalProperties": false,
 													"description": "Packages installed as root each time the session's machine starts, before the agent's first command and before the setup script: apt, then npm, then pip."
 												},
+												"env": {
+													"type": "object",
+													"propertyNames": {
+														"type": "string",
+														"maxLength": 128,
+														"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+													},
+													"additionalProperties": {
+														"type": "string",
+														"maxLength": 4096
+													},
+													"maxProperties": 100,
+													"description": "Variables set for the setup and for every command of the session's machine. They are returned when the environment is read, so keep secrets in a vault's environment_variable credential instead. A variable a credential or repository sets wins over one of the same name here."
+												},
 												"setup": {
 													"type": "object",
 													"properties": {
@@ -56964,6 +57020,20 @@
 													},
 													"additionalProperties": false,
 													"description": "Packages installed as root each time the session's machine starts, before the agent's first command and before the setup script: apt, then npm, then pip."
+												},
+												"env": {
+													"type": "object",
+													"propertyNames": {
+														"type": "string",
+														"maxLength": 128,
+														"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+													},
+													"additionalProperties": {
+														"type": "string",
+														"maxLength": 4096
+													},
+													"maxProperties": 100,
+													"description": "Variables set for the setup and for every command of the session's machine. They are returned when the environment is read, so keep secrets in a vault's environment_variable credential instead. A variable a credential or repository sets wins over one of the same name here."
 												},
 												"setup": {
 													"type": "object",
@@ -57707,6 +57777,20 @@
 												"additionalProperties": false,
 												"description": "Packages installed as root each time the session's machine starts, before the agent's first command and before the setup script: apt, then npm, then pip."
 											},
+											"env": {
+												"type": "object",
+												"propertyNames": {
+													"type": "string",
+													"maxLength": 128,
+													"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+												},
+												"additionalProperties": {
+													"type": "string",
+													"maxLength": 4096
+												},
+												"maxProperties": 100,
+												"description": "Variables set for the setup and for every command of the session's machine. They are returned when the environment is read, so keep secrets in a vault's environment_variable credential instead. A variable a credential or repository sets wins over one of the same name here."
+											},
 											"setup": {
 												"type": "object",
 												"properties": {
@@ -57753,7 +57837,7 @@
 										},
 										"required": ["type"],
 										"additionalProperties": false,
-										"description": "The type must match the saved type. Without networking, the saved networking policy is kept and packages or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup."
+										"description": "The type must match the saved type. Without networking, the saved networking policy is kept and packages, env or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup."
 									}
 								},
 								"additionalProperties": false
@@ -58386,6 +58470,20 @@
 													},
 													"additionalProperties": false,
 													"description": "Packages installed as root each time the session's machine starts, before the agent's first command and before the setup script: apt, then npm, then pip."
+												},
+												"env": {
+													"type": "object",
+													"propertyNames": {
+														"type": "string",
+														"maxLength": 128,
+														"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+													},
+													"additionalProperties": {
+														"type": "string",
+														"maxLength": 4096
+													},
+													"maxProperties": 100,
+													"description": "Variables set for the setup and for every command of the session's machine. They are returned when the environment is read, so keep secrets in a vault's environment_variable credential instead. A variable a credential or repository sets wins over one of the same name here."
 												},
 												"setup": {
 													"type": "object",
@@ -59582,6 +59680,20 @@
 													},
 													"additionalProperties": false,
 													"description": "Packages installed as root each time the session's machine starts, before the agent's first command and before the setup script: apt, then npm, then pip."
+												},
+												"env": {
+													"type": "object",
+													"propertyNames": {
+														"type": "string",
+														"maxLength": 128,
+														"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+													},
+													"additionalProperties": {
+														"type": "string",
+														"maxLength": 4096
+													},
+													"maxProperties": 100,
+													"description": "Variables set for the setup and for every command of the session's machine. They are returned when the environment is read, so keep secrets in a vault's environment_variable credential instead. A variable a credential or repository sets wins over one of the same name here."
 												},
 												"setup": {
 													"type": "object",

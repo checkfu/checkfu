@@ -1064,10 +1064,43 @@ export const EnvironmentMachine = Schema.Struct({
 })
 export type EnvironmentMachine = typeof EnvironmentMachine.Type
 
+export const MAX_ENVIRONMENT_VARIABLES = 100
+export const MAX_ENVIRONMENT_VARIABLE_NAME_LENGTH = 128
+export const MAX_ENVIRONMENT_VARIABLE_VALUE_LENGTH = 4096
+export const ENVIRONMENT_VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u
+export const RESERVED_ENVIRONMENT_VARIABLE_PREFIX = "CHECKFU_"
+
+export const EnvironmentVariables = Schema.Record(
+	Schema.String.check(
+		Schema.isMaxLength(MAX_ENVIRONMENT_VARIABLE_NAME_LENGTH),
+		Schema.isPattern(ENVIRONMENT_VARIABLE_NAME, {
+			expected: "a variable name of letters, digits and underscores, not starting with a digit",
+		}),
+		Schema.makeFilter(
+			(name: string) =>
+				!name.toUpperCase().startsWith(RESERVED_ENVIRONMENT_VARIABLE_PREFIX) ||
+				`${name} starts with ${RESERVED_ENVIRONMENT_VARIABLE_PREFIX}, which Checkfu keeps for itself`,
+		),
+	),
+	Schema.String.check(
+		Schema.isMaxLength(MAX_ENVIRONMENT_VARIABLE_VALUE_LENGTH),
+		Schema.makeFilter(
+			(value: string) => !value.includes("\0") || "A variable's value cannot hold a NUL character",
+		),
+	),
+)
+	.check(Schema.isMaxProperties(MAX_ENVIRONMENT_VARIABLES))
+	.annotate({
+		description:
+			"Variables set for the setup and for every command of the session's machine. They are returned when the environment is read, so keep secrets in a vault's environment_variable credential instead. A variable a credential or repository sets wins over one of the same name here.",
+	})
+export type EnvironmentVariables = typeof EnvironmentVariables.Type
+
 export const EnvironmentConfigInput = Schema.Struct({
 	type: EnvironmentType,
 	networking: Schema.optionalKey(EnvironmentNetworkingInput),
 	packages: Schema.optionalKey(EnvironmentPackages),
+	env: Schema.optionalKey(EnvironmentVariables),
 	setup: Schema.optionalKey(EnvironmentSetup),
 	browser: Schema.optionalKey(EnvironmentBrowser),
 	machine: Schema.optionalKey(EnvironmentMachine),
@@ -1078,6 +1111,7 @@ export const EnvironmentConfig = Schema.Struct({
 	type: EnvironmentType,
 	networking: EnvironmentNetworking,
 	packages: Schema.optionalKey(EnvironmentPackages),
+	env: Schema.optionalKey(EnvironmentVariables),
 	setup: Schema.optionalKey(EnvironmentSetup),
 	browser: Schema.optionalKey(EnvironmentBrowser),
 	machine: Schema.optionalKey(EnvironmentMachine),

@@ -11,6 +11,7 @@ export const materializeEnvironmentConfig = (
 	type: config?.type ?? "cloud",
 	networking: config?.networking ?? DEFAULT_ENVIRONMENT_CONFIG.networking,
 	...(config?.packages === undefined ? {} : { packages: config.packages }),
+	...(config?.env === undefined ? {} : { env: config.env }),
 	...(config?.setup === undefined ? {} : { setup: config.setup }),
 	...(config?.browser === undefined ? {} : { browser: config.browser }),
 	...(config?.machine === undefined ? {} : { machine: config.machine }),

@@ -146,6 +146,9 @@ export const planDigest = async (plan: MachineSetupPlan): Promise<string> => {
 		npm: plan.packages?.npm ?? [],
 		pip: plan.packages?.pip ?? [],
 		script: plan.script ?? null,
+		...(plan.env === undefined
+			? {}
+			: { env: Object.entries(plan.env).toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)) }),
 	})
 	const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical))
 	return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")

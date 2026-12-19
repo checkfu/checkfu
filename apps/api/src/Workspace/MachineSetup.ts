@@ -1,5 +1,9 @@
 import { blockedSetupRegistries } from "@checkfu/authoring/environment-setup"
-import type { EnvironmentConfig, EnvironmentPackages } from "@checkfu/sdk/Schemas"
+import type {
+	EnvironmentConfig,
+	EnvironmentPackages,
+	EnvironmentVariables,
+} from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import type { Sandbox } from "../Sandbox/Sandboxes.ts"
@@ -25,6 +29,7 @@ export type SetupOutcome =
 export interface MachineSetupPlan {
 	readonly packages?: EnvironmentPackages
 	readonly script?: string
+	readonly env?: EnvironmentVariables
 }
 
 export const machineSetupOf = (
@@ -35,6 +40,9 @@ export const machineSetupOf = (
 		: {
 				...(config.packages === undefined ? {} : { packages: config.packages }),
 				...(config.setup?.script === undefined ? {} : { script: config.setup.script }),
+				...(config.env === undefined || Object.keys(config.env).length === 0
+					? {}
+					: { env: config.env }),
 			}
 
 const managersOf = (plan: MachineSetupPlan | undefined) =>
@@ -220,7 +228,7 @@ export const runSetup = (
 						tailBytes: TAIL_BYTES + 1024,
 						lines: TAIL_BYTES + 1024,
 						markStderr: false,
-						env: { ...options.env, DEBIAN_FRONTEND: "noninteractive" },
+						env: { ...setup.env, ...options.env, DEBIAN_FRONTEND: "noninteractive" },
 						killImmediately: true,
 					},
 					options.signal,
