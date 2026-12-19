@@ -18,6 +18,8 @@ it.effect("writes each metric as one data point named by its index", () =>
 		yield* Effect.gen(function* () {
 			const metrics = yield* Metrics
 			yield* metrics.turnFinished({ harness: "pi", outcome: "completed", durationMs: 1250 })
+			yield* metrics.turnFirstToken({ harness: "pi", outcome: "completed", ms: 300 })
+			yield* metrics.turnFirstTool({ harness: "pi", outcome: "paused", ms: 900 })
 			yield* metrics.toolCallFailed({ tool: "bash", reason: "error" })
 			yield* metrics.commandRejected({ aggregate: "Session", rejection: "SessionTerminated" })
 		}).pipe(Effect.provide(recordingSink(points)))
@@ -26,6 +28,16 @@ it.effect("writes each metric as one data point named by its index", () =>
 				indexes: ["turn_finished"],
 				blobs: ["turn_finished", "pi", "completed"],
 				doubles: [1250],
+			},
+			{
+				indexes: ["turn_first_token"],
+				blobs: ["turn_first_token", "pi", "completed"],
+				doubles: [300],
+			},
+			{
+				indexes: ["turn_first_tool"],
+				blobs: ["turn_first_tool", "pi", "paused"],
+				doubles: [900],
 			},
 			{ indexes: ["tool_call_failed"], blobs: ["tool_call_failed", "bash", "error"], doubles: [1] },
 			{

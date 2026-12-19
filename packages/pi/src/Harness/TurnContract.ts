@@ -5,6 +5,7 @@ import {
 	EnvironmentNetworking,
 	MAX_THINKING_TEXT_LENGTH,
 	NonEmptyString,
+	NonNegativeInt,
 } from "../Protocol/ProtocolSchemas.ts"
 import { isAgentHarness } from "../Protocol/HarnessIds.ts"
 import { MAX_MESSAGE_TEXT_LENGTH } from "../Protocol/Limits.ts"
@@ -155,12 +156,20 @@ export const HarnessParkedCall = Schema.Struct({
 })
 export type HarnessParkedCall = typeof HarnessParkedCall.Type
 
+/** Milliseconds from the turn's start to its first streamed delta and to its first tool call, each reported once. */
+export const TurnTiming = Schema.Struct({
+	first_token_ms: Schema.optionalKey(NonNegativeInt),
+	first_tool_ms: Schema.optionalKey(NonNegativeInt),
+})
+export type TurnTiming = typeof TurnTiming.Type
+
 export const HarnessPausedTurn = Schema.Struct({
 	ok: Schema.Literal("paused"),
 	calls: Schema.Array(HarnessParkedCall),
 	pause_usage: Schema.optionalKey(ModelUsage),
 	tool_events: Schema.optionalKey(Schema.Array(ToolEvent)),
 	mcp_errors: Schema.optionalKey(McpServerErrors),
+	timing: Schema.optionalKey(TurnTiming),
 })
 
 export const HarnessSettledTurn = Schema.Union([
@@ -170,6 +179,7 @@ export const HarnessSettledTurn = Schema.Union([
 		tool_events: Schema.optionalKey(Schema.Array(ToolEvent)),
 		mcp_errors: Schema.optionalKey(McpServerErrors),
 		mcp_tool_bytes: Schema.optionalKey(Schema.Int),
+		timing: Schema.optionalKey(TurnTiming),
 	}),
 	Schema.Struct({
 		ok: Schema.Literal(false),
@@ -177,6 +187,7 @@ export const HarnessSettledTurn = Schema.Union([
 		tool_events: Schema.optionalKey(Schema.Array(ToolEvent)),
 		mcp_errors: Schema.optionalKey(McpServerErrors),
 		mcp_tool_bytes: Schema.optionalKey(Schema.Int),
+		timing: Schema.optionalKey(TurnTiming),
 	}),
 ])
 export const HarnessTurnOutcome = Schema.Union([...HarnessSettledTurn.members, HarnessPausedTurn])

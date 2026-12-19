@@ -125,6 +125,40 @@ export class TurnExecutor extends Context.Service<TurnExecutor, TurnExecutorServ
 	"@checkfu/api/TurnExecutor",
 ) {}
 
+/**
+ * Runs a turn and writes its metrics: how long it took, and, when the harness reports them, how long until its first
+ * token and its first tool call. An interrupted call writes nothing.
+ */
+export const measuredTurn = <E, R>(
+	metrics: MetricsService,
+	harness: AgentHarness,
+	turn: Effect.Effect<HarnessTurnOutcome, E, R>,
+): Effect.Effect<HarnessTurnOutcome, E, R> =>
+	Effect.flatMap(Clock.currentTimeMillis, (startedAt) =>
+		turn.pipe(
+			Effect.onExit((exit) =>
+				Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
+					? Effect.void
+					: Effect.flatMap(Clock.currentTimeMillis, (now) => {
+							const outcome = Exit.isSuccess(exit) ? turnOutcomeKind(exit.value) : "unreachable"
+							const timing = Exit.isSuccess(exit) ? exit.value.timing : undefined
+							return Effect.all(
+								[
+									metrics.turnFinished({ harness, outcome, durationMs: now - startedAt }),
+									timing?.first_token_ms === undefined
+										? Effect.void
+										: metrics.turnFirstToken({ harness, outcome, ms: timing.first_token_ms }),
+									timing?.first_tool_ms === undefined
+										? Effect.void
+										: metrics.turnFirstTool({ harness, outcome, ms: timing.first_tool_ms }),
+								],
+								{ discard: true },
+							)
+						}),
+			),
+		),
+	)
+
 export const makeTurnExecutor = (
 	pi: HarnessTurnWorker,
 	metrics: MetricsService,
@@ -136,20 +170,10 @@ export const makeTurnExecutor = (
 				failedHarnessTurn("unsupported_harness", "Only the Pi runtime is supported.", true),
 			)
 		}
-		return Effect.flatMap(Clock.currentTimeMillis, (startedAt) =>
-			harnessCall(Effect.suspend(() => pi.runTurn(conversation, request))).pipe(
-				Effect.onExit((exit) =>
-					Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
-						? Effect.void
-						: Effect.flatMap(Clock.currentTimeMillis, (now) =>
-								metrics.turnFinished({
-									harness,
-									outcome: Exit.isSuccess(exit) ? turnOutcomeKind(exit.value) : "unreachable",
-									durationMs: now - startedAt,
-								}),
-							),
-				),
-			),
+		return measuredTurn(
+			metrics,
+			harness,
+			harnessCall(Effect.suspend(() => pi.runTurn(conversation, request))),
 		).pipe(Effect.withSpan("TurnExecutor.runTurn"))
 	},
 	recoverTurn: (conversation, operationId, _route, segment) =>

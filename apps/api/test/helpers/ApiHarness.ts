@@ -94,7 +94,9 @@ import { makeTenantClientMemory } from "../../src/Tenant/TenantClientMemory.ts"
 import { TenantListingStore } from "../../src/Tenant/TenantDataStores.ts"
 import { makeUsageStoreMemory } from "../../src/Usage/UsageStore.ts"
 import { publishBudgetAlerts } from "../../src/Webhooks/BudgetAlerts.ts"
+import { measuredTurn } from "../../src/Harness/TurnExecutor.ts"
 import type { TurnExecutor } from "../../src/Harness/TurnExecutor.ts"
+import { Metrics } from "../../src/Metrics.ts"
 import type { SessionWorkspaces } from "../../src/Workspace/SessionWorkspaces.ts"
 import { SessionArtifactAccess } from "../../src/SessionArtifactAccess.ts"
 import { SessionArtifactSaves } from "../../src/SessionArtifactSaves.ts"
@@ -875,7 +877,13 @@ export const makePiDurableTestLayer = (
 						conversation,
 						Math.max(enteredTurns.get(conversation) ?? 0, request.turn),
 					)
-					return onObject(conversation, (backend) => runPiDurableTurn(backend, request))
+					return Metrics.use((metrics) =>
+						measuredTurn(
+							metrics,
+							"pi",
+							onObject(conversation, (backend) => runPiDurableTurn(backend, request)),
+						),
+					)
 				}),
 			pauseUsage: (conversation, operationId, pause, _route, segment) =>
 				onObject(conversation, (backend) =>
