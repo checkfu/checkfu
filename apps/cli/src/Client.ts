@@ -184,6 +184,28 @@ const probeProtectedRoute = (baseUrl: string, apiKey: Option.Option<string>) =>
 		}),
 	)
 
+const HealthAnswer = Schema.fromJsonString(
+	Schema.Struct({ version: Schema.optionalKey(Schema.String) }),
+)
+
+/** The release a deployment reports on /health, or "unknown" when it does not say or cannot be reached. */
+export const readServerVersion = (baseUrl: string) =>
+	Effect.gen(function* () {
+		const http = yield* HttpClient.HttpClient
+		const response = yield* http.execute(HttpClientRequest.get(`${baseUrl}/health`))
+		const text = yield* readBoundedResponseText(
+			response,
+			VERIFY_MAX_BODY_BYTES,
+			VERIFY_BODY_TIMEOUT_MS,
+		)
+		const answer = yield* Schema.decodeEffect(HealthAnswer)(text)
+		return answer.version ?? "unknown"
+	}).pipe(
+		Effect.scoped,
+		Effect.timeout(VERIFY_TIMEOUT),
+		Effect.orElseSucceed(() => "unknown"),
+	)
+
 export const isSendableApiKey = (apiKey: string): boolean => /^[!-~]+$/.test(apiKey)
 
 export const verifyApiKey = (

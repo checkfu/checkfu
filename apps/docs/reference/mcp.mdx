@@ -65,7 +65,7 @@ console.log(result.structuredContent)
 | :---------------- | :--------------------------------------------------------------------------------------- |
 | Production URL    | The `MCP` URL printed by `checkfu deploy`, or `https://<CHECKFU_MCP_DOMAIN>/mcp`         |
 | Local URL         | `http://localhost:1338/mcp` under `bun run dev`                                          |
-| Health check      | `GET /health` (unauthenticated, returns `{"status":"ok"}`)                               |
+| Health check      | `GET /health` (unauthenticated, returns `{"status":"ok","version":"<release>"}`)         |
 | Authentication    | `Authorization: Bearer <key>` or `x-api-key` (root or named API key). No OAuth.          |
 | Workspace header  | Optional `X-Checkfu-Workspace` is forwarded to `ApiWorker` (defaults to `ws_default`).   |
 | Transport         | Streamable HTTP, stateless JSON-RPC over `POST` (`Cache-Control: no-store` on responses) |

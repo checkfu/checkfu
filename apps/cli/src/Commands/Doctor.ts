@@ -1,5 +1,6 @@
 import { DEPLOY_CONFIG_REQUIREMENTS } from "@checkfu/pi/config-manifest"
 import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
+import { RELEASE_VERSION } from "@checkfu/sdk/Api"
 import type { AgentHarness, AgentId, EnvironmentId, SessionId } from "@checkfu/sdk/Schemas"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
@@ -9,7 +10,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import * as Schedule from "effect/Schedule"
-import { resolveApiKey, resolveBaseUrl, verifyApiKey } from "../Client.ts"
+import { readServerVersion, resolveApiKey, resolveBaseUrl, verifyApiKey } from "../Client.ts"
 import type { CheckfuClient } from "../Client.ts"
 import { failure, formatClientError, usageError } from "../Errors.ts"
 import { COMMAND } from "../Invocation.ts"
@@ -250,6 +251,7 @@ export const doctorCommand = Command.make("doctor", doctorFlags, (input) =>
 		const baseUrl = yield* resolveBaseUrl(root.baseUrl, readSavedConnection)
 		const apiKey = yield* resolveApiKey(baseUrl, readSavedConnection)
 		yield* verifyApiKey(baseUrl, Redacted.value(apiKey))
+		const serverVersion = yield* readServerVersion(baseUrl)
 		const client = yield* getClient
 
 		const credentialsResult = yield* client.api.provider_credentials
@@ -320,6 +322,8 @@ export const doctorCommand = Command.make("doctor", doctorFlags, (input) =>
 		const report = {
 			base_url: baseUrl,
 			auth: "ok" as const,
+			cli_version: RELEASE_VERSION,
+			server_version: serverVersion,
 			config: DEPLOY_CONFIG_REQUIREMENTS,
 			provider_credentials: credentialsResult.credentials,
 			...(credentialsResult.warning === undefined
