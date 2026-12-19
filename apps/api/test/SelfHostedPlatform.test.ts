@@ -148,7 +148,7 @@ describe("self-hosted platform", () => {
 			const sandbox = yield* sandboxes.open("sesn_2")
 			const failed = yield* Effect.flip(sandbox.exec(["true"]))
 			expect(failed._tag).toBe("SandboxError")
-			expect(failed.message).toContain("the container is gone")
+			expect(failed.message).toBe("the container is gone")
 		}),
 	)
 

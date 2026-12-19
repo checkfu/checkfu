@@ -23,6 +23,7 @@ import {
 	machineIdle,
 	machineSizeOf,
 	sandboxCommand,
+	sandboxFailure,
 } from "./Sandboxes.ts"
 import { WRITE_FILE } from "./WriteFile.ts"
 import type { MachineSize, Sandbox, SandboxExecOptions } from "./Sandboxes.ts"
@@ -432,9 +433,7 @@ export const SandboxesCloudflare = Layer.effect(
 			call: Effect.Effect<A, E, RuntimeContext>,
 		): Effect.Effect<A, SandboxError> =>
 			Effect.catchCause(Effect.provideService(call, RuntimeContext, runtime), (cause) =>
-				Cause.hasInterruptsOnly(cause)
-					? Effect.interrupt
-					: Effect.fail(new SandboxError({ message: Cause.pretty(cause) })),
+				Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.fail(sandboxFailure(cause)),
 			)
 		const text = new TextDecoder()
 

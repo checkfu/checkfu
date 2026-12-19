@@ -5,7 +5,7 @@ import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
-import { SandboxError, Sandboxes, TIMED_OUT, sandboxCommand } from "./Sandboxes.ts"
+import { SandboxError, Sandboxes, TIMED_OUT, sandboxCommand, sandboxFailure } from "./Sandboxes.ts"
 import { WRITE_FILE } from "./WriteFile.ts"
 import type { ExecOptions, ExecResult, Sandbox } from "./Sandboxes.ts"
 
@@ -81,9 +81,7 @@ export const makePlatformSandboxes = <E, R>(
 		const runtime = yield* RuntimeContext
 		const asked = <A>(call: Effect.Effect<A, E, RuntimeContext>): Effect.Effect<A, SandboxError> =>
 			Effect.catchCause(Effect.provideService(call, RuntimeContext, runtime), (cause) =>
-				Cause.hasInterruptsOnly(cause)
-					? Effect.interrupt
-					: Effect.fail(new SandboxError({ message: Cause.pretty(cause) })),
+				Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.fail(sandboxFailure(cause)),
 			)
 
 		const sandboxOf = (handle: SandboxExec<E>, incarnation: string, marker: string): Sandbox => {

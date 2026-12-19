@@ -1,7 +1,9 @@
+import * as Cause from "effect/Cause"
 import * as Config from "effect/Config"
 import * as Duration from "effect/Duration"
 import type { ExecOptions, ExecResult } from "alchemy/Sandbox"
 import * as Context from "effect/Context"
+import * as Predicate from "effect/Predicate"
 import type * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import type { EnvironmentInstanceType, EnvironmentMachine } from "@checkfu/sdk/Schemas"
@@ -10,6 +12,22 @@ export class SandboxError extends Schema.TaggedError<
 	SandboxError,
 	{ readonly brand: unique symbol }
 >()("SandboxError", { message: Schema.String }) {}
+
+/**
+ * A failed machine call as the model and the person read it: the error's own message, never its
+ * class name or stack frames.
+ */
+export const sandboxFailure = (cause: Cause.Cause<unknown>): SandboxError => {
+	const error = Cause.squash(cause)
+	return new SandboxError({
+		message:
+			error instanceof Error
+				? error.message
+				: Predicate.hasProperty(error, "message") && typeof error.message === "string"
+					? error.message
+					: String(error),
+	})
+}
 
 export type { ExecOptions, ExecResult } from "alchemy/Sandbox"
 
