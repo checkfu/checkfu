@@ -1,0 +1,108 @@
+// @vitest-environment happy-dom
+
+import { BrowserHost } from "effect/ui/html"
+import { waitFor } from "@testing-library/dom"
+import { Effect } from "effect"
+import { afterEach, expect, it, vi } from "vitest"
+import { Usage } from "../src/pages/Usage.ts"
+import { durationLabel, usageWindowOf, usageWindowStart } from "../src/usage-format.ts"
+import { click, mountView, stubApi } from "./native-dom.ts"
+
+afterEach(() => {
+	vi.unstubAllGlobals()
+	vi.useRealTimers()
+})
+
+const totals = (requests: number, tokens: number, cost: number) => ({
+	requests,
+	input_tokens: tokens,
+	output_tokens: 0,
+	total_tokens: tokens,
+	cost_micro_usd: cost,
+})
+
+it("shows the workspace's model, machine and agent usage for the window, by day and by agent", async () => {
+	vi.useFakeTimers({ now: Date.parse("2026-12-19T15:00:00.000Z"), toFake: ["Date"] })
+	const sent = stubApi(({ method, path }) => {
+		if (method === "GET" && path.startsWith("/v1/usage/series?")) {
+			return {
+				body: {
+					workspace_id: "wrk_1",
+					granularity: "day",
+					totals: totals(3, 1500, 4_200_000),
+					machine: { duration_ms: 125_000 },
+					agent: { duration_ms: 7_380_000 },
+					buckets: [
+						{
+							bucket_start: "2026-12-18T00:00:00.000Z",
+							...totals(1, 500, 1_200_000),
+							machine: { duration_ms: 5000 },
+							agent: { duration_ms: 0 },
+						},
+						{
+							bucket_start: "2026-12-19T00:00:00.000Z",
+							...totals(2, 1000, 3_000_000),
+							machine: { duration_ms: 120_000 },
+							agent: { duration_ms: 7_380_000 },
+						},
+					],
+				},
+			}
+		}
+		if (method === "GET" && path.startsWith("/v1/usage?")) {
+			return {
+				body: {
+					workspace_id: "wrk_1",
+					totals: totals(3, 1500, 4_200_000),
+					machine: { duration_ms: 125_000 },
+					agent: { duration_ms: 7_380_000 },
+					groups: [
+						{ key: "agent_release", ...totals(2, 1200, 4_000_000) },
+						{ key: null, ...totals(1, 300, 200_000) },
+					],
+					data: [],
+					next_page: null,
+				},
+			}
+		}
+		throw new Error(`Unexpected request ${method} ${path}`)
+	})
+	const page = await mountView("/usage", (container) =>
+		BrowserHost.mountEffect(Usage, Effect.succeed({}), container),
+	)
+	const shown = (await page.findByText("Agent time", { selector: "dt" })).closest("dl")
+	expect(shown?.textContent).toContain("$4.20")
+	expect(shown?.textContent).toContain("1,500")
+	expect(shown?.textContent).toContain("2 min 5 s")
+	expect(shown?.textContent).toContain("2 h 3 min")
+	const since = "2026-12-13T00:00:00.000Z"
+	expect(sent.map(({ path }) => path).toSorted()).toEqual([
+		`/v1/usage/series?from=${encodeURIComponent(since)}&granularity=day`,
+		`/v1/usage?from=${encodeURIComponent(since)}&limit=1&group_by=agent`,
+	])
+	const days = page.getByRole("table", { name: "Usage by day" })
+	const rows = [...days.querySelectorAll("tbody tr")].map((row) => row.textContent)
+	expect(rows[0]).toContain("$3.00")
+	expect(rows[1]).toContain("5 s")
+	const agents = page.getByRole("table", { name: "Model usage by agent" })
+	expect(agents.textContent).toContain("agent_release")
+	expect(agents.textContent).toContain("No agent")
+
+	await click(page.getByRole("button", { name: "Last 30 days" }))
+	await waitFor(() => expect(page.location().url).toBe("/usage?days=30"))
+})
+
+it("reads a window from the address, 7 days when it names none, and starts it at midnight UTC", () => {
+	expect([usageWindowOf("30"), usageWindowOf("12"), usageWindowOf(undefined)]).toEqual([30, 7, 7])
+	expect(usageWindowStart(7, Date.parse("2026-12-19T23:59:00.000Z")).toISOString()).toBe(
+		"2026-12-13T00:00:00.000Z",
+	)
+	expect([350, 12_400, 60_000, 184_000, 3_600_000, 7_380_000].map(durationLabel)).toEqual([
+		"350 ms",
+		"12 s",
+		"1 min",
+		"3 min 4 s",
+		"1 h",
+		"2 h 3 min",
+	])
+})
