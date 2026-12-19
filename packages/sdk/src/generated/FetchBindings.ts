@@ -5204,6 +5204,7 @@ export type JsonAutomationRepositoryParams = {
 		| { readonly type: "branch"; readonly name: string }
 		| { readonly type: "commit"; readonly sha: string }
 		| null
+	readonly depth?: number
 	readonly mount_path?: string
 }
 export type JsonMemoryStoreParams = {
@@ -5771,6 +5772,7 @@ export type JsonAutomationRepositoryParamsInput = {
 		| { readonly type: "commit"; readonly sha: string }
 		| null
 		| undefined
+	readonly depth?: number | undefined
 	readonly mount_path?: string | undefined
 }
 export type JsonMemoryStoreParamsInput = {
@@ -7012,6 +7014,7 @@ export type JsonGitHubRepositoryParamsInput = {
 		| { readonly type: "commit"; readonly sha: string }
 		| null
 		| undefined
+	readonly depth?: number | undefined
 	readonly mount_path?: string | undefined
 }
 export type JsonCreateSessionResourceInput =
@@ -11061,6 +11064,7 @@ export interface PromiseOperationTypes {
 							| { readonly type: "commit"; readonly sha: string }
 							| null
 						readonly access: JsonRepositoryAccess
+						readonly depth?: number
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -11175,6 +11179,7 @@ export interface PromiseOperationTypes {
 							| { readonly type: "commit"; readonly sha: string }
 							| null
 						readonly access: JsonRepositoryAccess
+						readonly depth?: number
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -11307,6 +11312,7 @@ export interface PromiseOperationTypes {
 							| { readonly type: "commit"; readonly sha: string }
 							| null
 						readonly access: JsonRepositoryAccess
+						readonly depth?: number
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -11441,6 +11447,7 @@ export interface PromiseOperationTypes {
 								| { readonly type: "commit"; readonly sha: string }
 								| null
 							readonly access: JsonRepositoryAccess
+							readonly depth?: number
 							readonly created_at: string
 							readonly updated_at: string
 					  }
@@ -11558,6 +11565,7 @@ export interface PromiseOperationTypes {
 							| { readonly type: "commit"; readonly sha: string }
 							| null
 						readonly access: JsonRepositoryAccess
+						readonly depth?: number
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -11672,6 +11680,7 @@ export interface PromiseOperationTypes {
 							| { readonly type: "commit"; readonly sha: string }
 							| null
 						readonly access: JsonRepositoryAccess
+						readonly depth?: number
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -11786,6 +11795,7 @@ export interface PromiseOperationTypes {
 							| { readonly type: "commit"; readonly sha: string }
 							| null
 						readonly access: JsonRepositoryAccess
+						readonly depth?: number
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -12250,6 +12260,7 @@ export interface PromiseOperationTypes {
 						| { readonly type: "commit"; readonly sha: string }
 						| null
 					readonly access: JsonRepositoryAccess
+					readonly depth?: number
 					readonly created_at: string
 					readonly updated_at: string
 			  }
@@ -12321,6 +12332,7 @@ export interface PromiseOperationTypes {
 							| { readonly type: "commit"; readonly sha: string }
 							| null
 						readonly access: JsonRepositoryAccess
+						readonly depth?: number
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -12388,6 +12400,7 @@ export interface PromiseOperationTypes {
 						| { readonly type: "commit"; readonly sha: string }
 						| null
 					readonly access: JsonRepositoryAccess
+					readonly depth?: number
 					readonly created_at: string
 					readonly updated_at: string
 			  }
@@ -12452,6 +12465,7 @@ export interface PromiseOperationTypes {
 						| { readonly type: "commit"; readonly sha: string }
 						| null
 					readonly access: JsonRepositoryAccess
+					readonly depth?: number
 					readonly created_at: string
 					readonly updated_at: string
 			  }

@@ -332,6 +332,10 @@ export const withRepositoryCredentials =
 
 export type RepositoryCloneDepth = number | "full" | null
 
+/** A resource's depth: omitted keeps the one-commit clone, 0 clones the whole history. */
+export const cloneDepthOf = (depth: number | undefined): RepositoryCloneDepth | undefined =>
+	depth === undefined ? undefined : depth === 0 ? "full" : depth
+
 export const CLONE = `set -e
 url=$1 dir=$2 kind=$3 ref=$4 depth=$5
 if [ -e "$dir" ] || [ -L "$dir" ]; then
@@ -401,7 +405,7 @@ const normalizeCloneDepth = (depth: RepositoryCloneDepth | undefined): string =>
 
 export const cloneCommand = (
 	repository: RepositoryMount,
-	options?: { readonly depth?: RepositoryCloneDepth },
+	options?: { readonly depth?: RepositoryCloneDepth | undefined },
 ): ReadonlyArray<string> => {
 	const { checkout } = repository
 	const [kind, ref] =
@@ -435,7 +439,7 @@ export const cloneRepository = (
 	},
 	repository: RepositoryMount,
 	signal: AbortSignal | undefined,
-	options?: { readonly depth?: RepositoryCloneDepth },
+	options?: { readonly depth?: RepositoryCloneDepth | undefined },
 ): Promise<WorkspaceToolResult> =>
 	machine.command(
 		cloneCommand(repository, options),

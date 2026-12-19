@@ -438,11 +438,13 @@ describe("Session resources", () => {
 									type: "github_repository",
 									url: "https://github.com/acme/api",
 									checkout: { type: "commit", sha: "0123456789abcdef0123456789abcdef01234567" },
+									depth: 0,
 								},
 							],
 						}),
 					)
 					const [repository] = session.resources
+					expect(repository).toMatchObject({ depth: 0 })
 					const mount = {
 						id: repository?.id,
 						type: "github_repository",
@@ -450,6 +452,7 @@ describe("Session resources", () => {
 						mount_path: "/workspace/api",
 						checkout: { type: "commit", sha: "0123456789abcdef0123456789abcdef01234567" },
 						access: "read_write",
+						depth: 0,
 					}
 
 					preparations.push({
