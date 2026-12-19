@@ -7163,6 +7163,14 @@ export type JsonCreateSessionRunBodyInput = {
 	readonly while_running?: "queue" | "steer" | undefined
 	readonly output_schema?: { readonly [key: string]: JsonValue } | undefined
 	readonly output_schema_retries?: number | undefined
+	readonly verify?:
+		| {
+				readonly command: string
+				readonly timeout_seconds?: number | undefined
+				readonly cwd?: string | undefined
+				readonly env?: { readonly [key: string]: string } | undefined
+		  }
+		| undefined
 }
 export type JsonSessionRunDiffResource = {
 	readonly type: "session_run_diff"
@@ -10528,6 +10536,12 @@ export interface PromiseOperationTypes {
 				readonly attempts: number
 				readonly errors: ReadonlyArray<string>
 			} | null
+			readonly verification: {
+				readonly status: "passed" | "failed" | "timed_out" | "error"
+				readonly exit_code: number | null
+				readonly duration_ms: number
+				readonly output_excerpt: string
+			} | null
 		}
 	}
 	"inboundChannels.update": {
@@ -12507,6 +12521,12 @@ export interface PromiseOperationTypes {
 				readonly attempts: number
 				readonly errors: ReadonlyArray<string>
 			} | null
+			readonly verification: {
+				readonly status: "passed" | "failed" | "timed_out" | "error"
+				readonly exit_code: number | null
+				readonly duration_ms: number
+				readonly output_excerpt: string
+			} | null
 		}
 	}
 	"sessions.runs.diff": {
@@ -12546,6 +12566,12 @@ export interface PromiseOperationTypes {
 					readonly attempts: number
 					readonly errors: ReadonlyArray<string>
 				} | null
+				readonly verification: {
+					readonly status: "passed" | "failed" | "timed_out" | "error"
+					readonly exit_code: number | null
+					readonly duration_ms: number
+					readonly output_excerpt: string
+				} | null
 			}>
 			readonly next_page: string | null
 		}
@@ -12575,6 +12601,12 @@ export interface PromiseOperationTypes {
 				readonly status: "valid" | "invalid"
 				readonly attempts: number
 				readonly errors: ReadonlyArray<string>
+			} | null
+			readonly verification: {
+				readonly status: "passed" | "failed" | "timed_out" | "error"
+				readonly exit_code: number | null
+				readonly duration_ms: number
+				readonly output_excerpt: string
 			} | null
 		}
 	}

@@ -21,7 +21,11 @@ import {
 } from "@checkfu/pi/testing/pi"
 import { makeSessionMcp } from "@checkfu/pi/mcp"
 import { decodeAgentTools } from "@checkfu/pi/session-protocol"
-import type { HarnessTurnRequest } from "@checkfu/pi/session-protocol"
+import type {
+	HarnessTurnRequest,
+	RunVerification,
+	RunVerifyStep,
+} from "@checkfu/pi/session-protocol"
 import type { TurnFailed } from "@checkfu/domain/Session"
 import { Harness, OutputsSaver, OutputsUnsaved, FILE_MOUNT_ROOT } from "@checkfu/domain/Session"
 import type { Api, AssistantMessage, Model, TranscriptContext } from "@earendil-works/pi-ai"
@@ -415,6 +419,7 @@ export const makePiDurableTestLayer = (
 		systemOneNetwork = fetch,
 		automationHttpNetwork = fetch,
 		workflowModelDispatch,
+		verify,
 	}: {
 		readonly env?: Record<string, string>
 		readonly registry?: () => Registry
@@ -434,6 +439,8 @@ export const makePiDurableTestLayer = (
 		readonly systemOneNetwork?: typeof fetch
 		readonly automationHttpNetwork?: typeof fetch
 		readonly workflowModelDispatch?: WorkflowModelDispatch["dispatch"]
+		/** What a run's verify step finds; without it, the step reports that there is no machine. */
+		readonly verify?: (step: RunVerifyStep) => RunVerification
 	} = {},
 ) => {
 	const fetchMcp = mcpTools === undefined ? undefined : fixtureMcpFetch(mcpTools)
@@ -980,6 +987,16 @@ export const makePiDurableTestLayer = (
 					workspaceCalls.push(`interrupt ${sessionId} ${token.turn}`)
 				}),
 			checkpointWorkspace: () => Effect.void,
+			verifyWorkspace: (_sessionId, _token, step) =>
+				Effect.sync(
+					() =>
+						verify?.(step) ?? {
+							status: "error" as const,
+							exit_code: null,
+							duration_ms: 0,
+							output_excerpt: "This test has no machine.",
+						},
+				),
 			restoreWorkspace: (sessionId, commitId, turn) =>
 				Effect.promise(async () => {
 					const session = sessionClientMem.storeFor(sessionId)

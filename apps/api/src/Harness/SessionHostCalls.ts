@@ -13,6 +13,8 @@ import {
 	HarnessRecoveredTurn,
 	HarnessTurnOutcome,
 	HarnessTurnRequest,
+	RunVerification,
+	RunVerifyStep,
 	SessionBrowserLiveView,
 	ToolEvent,
 } from "@checkfu/pi/session-protocol"
@@ -132,6 +134,10 @@ export const SessionHostCalls = {
 	},
 	interruptWorkspace: { args: Schema.Tuple([Schema.String, TurnToken]), result: Schema.Void },
 	checkpointWorkspace: { args: Schema.Tuple([Schema.String, TurnToken]), result: Schema.Void },
+	verifyWorkspace: {
+		args: Schema.Tuple([Schema.String, TurnToken, RunVerifyStep]),
+		result: RunVerification,
+	},
 	restoreWorkspace: {
 		args: Schema.Tuple([Schema.String, Schema.String, Schema.Int]),
 		result: WorkspaceRestore,

@@ -91,6 +91,7 @@ import type {
 	HarnessTurnOutcome,
 	HarnessTurnRequest,
 	McpServerError,
+	RunVerifyStep,
 } from "@checkfu/pi/session-protocol"
 import { HarnessCallFailed, HarnessLimits } from "../HarnessCall.ts"
 import { Metrics, toolFailuresOf } from "../Metrics.ts"
@@ -601,6 +602,7 @@ export const SessionHarnessLive = boundedHarness(
 			readonly segment: number
 			readonly actionTimeoutSeconds?: number
 			readonly toolUrls?: ToolUrls
+			readonly verify?: RunVerifyStep
 		}
 
 		const toolUrlCall = (
@@ -974,11 +976,31 @@ export const SessionHarnessLive = boundedHarness(
 							)
 				}
 				if (outcome.ok === true) {
+					const verification =
+						args.verify === undefined
+							? undefined
+							: args.repliesOnly
+								? {
+										status: "error" as const,
+										exit_code: null,
+										duration_ms: 0,
+										output_excerpt: "The agent replies only, so it has no machine to verify in.",
+									}
+								: yield* workspaces
+										.verifyWorkspace(args.session_id, { turn: args.turn }, args.verify)
+										.pipe(
+											Effect.orElseSucceed(() => ({
+												status: "error" as const,
+												exit_code: null,
+												duration_ms: 0,
+												output_excerpt: "The session's machine could not be reached.",
+											})),
+										)
 					yield* checkpointAtEnd(outcome)
 					yield* record(args, outcome)
-					return args.repliesOnly
-						? { ...outcome.reply, replies_only: true as const }
-						: outcome.reply
+					const reply =
+						verification === undefined ? outcome.reply : { ...outcome.reply, verification }
+					return args.repliesOnly ? { ...reply, replies_only: true as const } : reply
 				}
 				if (outcome.ok === false) {
 					yield* checkpointAtEnd(outcome)
@@ -1087,6 +1109,7 @@ export const SessionHarnessLive = boundedHarness(
 						session_id: args.session_id,
 						turn: args.turn,
 						segment: args.segment,
+						...(args.verify === undefined ? {} : { verify: args.verify }),
 						conversation,
 						operationId,
 						route: selection,
