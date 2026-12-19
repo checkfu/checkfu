@@ -1097,7 +1097,7 @@ export const SessionDetail = Html.component({
 						.children(
 							routeLink(h, reuseHref, to(reuseHref))
 								.attrs(sx(ui.underlined, styles.workspaceAction))
-								.children("Reuse workspace"),
+								.children("Copy setup"),
 							routeLink(h, scheduleHref, to(scheduleHref))
 								.attrs(sx(ui.underlined, styles.workspaceAction))
 								.children("Schedule this session"),
