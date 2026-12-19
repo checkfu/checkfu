@@ -607,6 +607,13 @@ const statelessRun = await run([
 ])
 assert.equal(statelessRun.status, "completed")
 await fails(["sessions", "retrieve", "--session-id", statelessRun.session_id], 4, /404/)
+// This backend serves sessions without the agent runtime that holds a context, so both reach the API and answer 503.
+await fails(["sessions", "compact", "--session-id", forkedSession.id], 7, /503/)
+await fails(
+	["sessions", "reset-context", "--session-id", forkedSession.id, "--summary", "Start from this."],
+	7,
+	/503/,
+)
 assert.equal(
 	(
 		await run([
