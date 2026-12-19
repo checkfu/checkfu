@@ -43,7 +43,9 @@ export function workspaceChoice<M>(
 		pinnedVersion === undefined
 			? items
 			: items.filter(({ id, version }) => id !== selected || version === pinnedVersion)
-	const options = namedOptions(choices.map((item) => ({ id: item.id, label: title(item) })))
+	const options = namedOptions(
+		choices.map((item) => ({ id: item.id, label: title(item), name: item.name })),
+	)
 	const unavailable = selected !== "" && !options.some(({ id }) => id === selected)
 	const selectionError =
 		selection?.error ??

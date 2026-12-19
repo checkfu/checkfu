@@ -1,27 +1,29 @@
 const displayText = (text: string): string => text.replaceAll(/[\t\n\f\r ]+/gu, " ").trim()
 
-type Choice = { readonly id: string; readonly text: string }
+/** An option: `name`, when given, is what two options must share to need their ids. */
+type Choice = { readonly id: string; readonly text: string; readonly name?: string }
 
 export const distinctOptionLabels = (choices: ReadonlyArray<Choice>) => {
+	const keyOf = (choice: Choice) => displayText(choice.name ?? choice.text)
+	const labels = new Set(choices.map(({ text }) => displayText(text)))
 	const matching = new Set<string>()
-	const reserved = new Map<string, string>()
-	for (const { id, text } of choices) {
-		const label = displayText(text)
-		const existing = reserved.get(label)
+	const owners = new Map<string, string>()
+	for (const choice of choices) {
+		const key = keyOf(choice)
+		const existing = owners.get(key)
 		if (existing === undefined) {
-			reserved.set(label, id)
-		} else if (existing !== id) {
-			matching.add(label)
+			owners.set(key, choice.id)
+		} else if (existing !== choice.id) {
+			matching.add(key)
 		}
 	}
-	return ({ id, text }: Choice) => {
-		const label = displayText(text)
-		if (!matching.has(label)) {
-			return text
+	return (choice: Choice) => {
+		if (!matching.has(keyOf(choice))) {
+			return choice.text
 		}
-		const suffix = ` · ${id}`
-		let described = displayText(label + suffix)
-		while (reserved.has(described)) {
+		const suffix = ` · ${choice.id}`
+		let described = displayText(displayText(choice.text) + suffix)
+		while (labels.has(described)) {
 			described += suffix
 		}
 		return described
@@ -29,9 +31,13 @@ export const distinctOptionLabels = (choices: ReadonlyArray<Choice>) => {
 }
 
 export function namedOptions(
-	options: ReadonlyArray<{ readonly id: string; readonly label: string }>,
+	options: ReadonlyArray<{ readonly id: string; readonly label: string; readonly name?: string }>,
 ) {
-	const choices = options.map(({ id, label }) => ({ id, text: displayText(label) }))
+	const choices = options.map(({ id, label, name }) => ({
+		id,
+		text: displayText(label),
+		...(name === undefined ? {} : { name }),
+	}))
 	const labelFor = distinctOptionLabels(choices)
 	return choices.map((choice) => ({ id: choice.id, label: labelFor(choice) }))
 }
