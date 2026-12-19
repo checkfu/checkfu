@@ -988,6 +988,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: true,
 	},
 	{
+		name: "sessions_cancelInput",
+		title: "Cancel a queued message",
+		description:
+			"Take back a message waiting behind the session's running turn: it never joins a turn and its user.message event is removed from the session's events. Answers 404 once the message joined a turn.",
+		method: "DELETE",
+		path: "/v1/sessions/{session_id}/inputs/{input_id}",
+		readOnly: false,
+		idempotent: true,
+		destructive: true,
+	},
+	{
 		name: "sessions_createBrowserLiveView",
 		title: "Get a live view link for a session's browser",
 		description:

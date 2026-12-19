@@ -1042,6 +1042,29 @@ export const makeSessionStore = (
 		sql.exec("DELETE FROM pending_inputs")
 	}
 
+	const cancelPendingInput = async (inputId: string): Promise<boolean> => {
+		const spilloverKey = sql.transaction(() => {
+			const queued = sqlOne(sql, "SELECT seq FROM pending_inputs WHERE input_id = ?", inputId)
+			if (queued === undefined) {
+				return undefined
+			}
+			sql.exec("DELETE FROM pending_inputs WHERE input_id = ?", inputId)
+			const event = sqlOne(
+				sql,
+				"DELETE FROM events WHERE event_id = ? AND type = 'user.message' RETURNING spillover_r2_key",
+				inputId,
+			)
+			return event === undefined ? null : rowNullableString(event, "spillover_r2_key")
+		})
+		if (spilloverKey === undefined) {
+			return false
+		}
+		if (spilloverKey !== null) {
+			await bestEffortDeleteSpillover(options?.spillover, [spilloverKey])
+		}
+		return true
+	}
+
 	const appendEvent = async (input: {
 		readonly eventId: string
 		readonly turn: number
@@ -2373,6 +2396,7 @@ export const makeSessionStore = (
 		admitModelRequest,
 		submitUserInput,
 		listPendingInputs,
+		cancelPendingInput,
 		countPendingInputs,
 		clearPendingInputs,
 		drainPendingInputs,

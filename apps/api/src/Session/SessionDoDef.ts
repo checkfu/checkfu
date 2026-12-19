@@ -231,6 +231,8 @@ export type SessionObjectShape = {
 	readonly applyAction: (action: SessionAction) => Effect.Effect<SessionTransitionResult>
 	readonly submitUserInput: (input: SubmitUserInputRequest) => Effect.Effect<SubmitUserInputResult>
 	readonly listPendingInputs: () => Effect.Effect<ReadonlyArray<PendingInputRow>>
+	/** Removes a message still waiting behind the running turn; false once it joined a turn. */
+	readonly cancelPendingInput: (inputId: string) => Effect.Effect<boolean>
 	readonly countPendingInputs: () => Effect.Effect<number>
 	readonly drainPendingInputs: (input: {
 		readonly runId: string

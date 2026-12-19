@@ -3131,6 +3131,14 @@ export const SessionQueuedInput = Schema.Struct({
 /** Decoded type for a message waiting behind a session's running turn. */
 export type SessionQueuedInput = typeof SessionQueuedInput.Type
 
+/** Schema answered when a queued message is taken back. */
+export const SessionQueuedInputCancelled = Schema.Struct({
+	type: Schema.Literal("session_input_cancelled"),
+	id: Schema.String,
+})
+/** Decoded type answered when a queued message is taken back. */
+export type SessionQueuedInputCancelled = typeof SessionQueuedInputCancelled.Type
+
 /** Receipt schema returned when a `user.interrupt` event is accepted by a session. */
 export const UserInterruptEventReceipt = Schema.Struct({
 	type: Schema.Literal("user.interrupt"),
@@ -6486,6 +6494,29 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-checkfu-cli": { groupDescription: "List the messages waiting behind a session's turn" },
 			})
 			.annotate(SessionTokenAccess, ["events:read"]),
+	)
+	.add(
+		HttpApiEndpoint.delete("cancelInput", "/v1/sessions/:session_id/inputs/:input_id", {
+			params: {
+				...sessionParams,
+				input_id: Schema.String.annotate({
+					description: "The ID of the queued message's user.message event",
+				}),
+			},
+			success: SessionQueuedInputCancelled,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Cancel a queued message")
+			.annotate(
+				OpenApi.Description,
+				"Take back a message waiting behind the session's running turn: it never joins a turn and its user.message event is removed from the session's events. Answers 404 once the message joined a turn.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.inputs",
+				"x-forge-method-name": "cancel",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "cancelInput" },
+				"x-checkfu-mcp": { name: "sessions_cancelInput", destructive: true },
+			}),
 	)
 	.add(
 		HttpApiEndpoint.get("getRun", "/v1/sessions/:session_id/runs/:run_id", {

@@ -881,6 +881,63 @@
 					}
 				}
 			},
+			"DELETE /v1/sessions/{session_id}/inputs/{input_id}": {
+				"operationId": "sessions.cancelInput",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "input_id",
+						"required": true,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					},
+					{
+						"in": "path",
+						"name": "session_id",
+						"required": true,
+						"schemaHash": "22ccdeb48f624bafdacfb712e743ec4657e45ec75873bfb84d42d95a29ada24c"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["id", "type"],
+						"requiredFields": ["id", "type"],
+						"schemaHash": "337ba2b5b2ca02aa7c71c157b691ddf0fc6726b7ba5db10c61b9cabc9acfb4bc"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "a8224a7f020f1e78e98ec172c47d31b9d5b338fb1f3d1c1b604d2a87790ba6db"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "dd59a132ffaf024c8d3a915e312acb9e1ddc8f33a618e1c6d5fd56aa95c6bad3"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"DELETE /v1/sessions/{session_id}/resources/{resource_id}": {
 				"operationId": "sessions.deleteResource",
 				"parameters": [
@@ -17450,6 +17507,7 @@
 					"SessionOutputCapture",
 					"SessionOutputsResource",
 					"SessionQueuedInput",
+					"SessionQueuedInputCancelled",
 					"SessionResource",
 					"SessionResourceDeleted",
 					"SessionResourceItem",
@@ -17632,6 +17690,7 @@
 					"SessionOutputs",
 					"SessionPreviewType",
 					"SessionQueuedInput",
+					"SessionQueuedInputCancelled",
 					"SessionResourceDeleted",
 					"SessionResourceItem",
 					"SessionRunDiffResource",
@@ -17839,6 +17898,7 @@
 					"SessionOutputCapture",
 					"SessionOutputsResource",
 					"SessionQueuedInput",
+					"SessionQueuedInputCancelled",
 					"SessionResource",
 					"SessionResourceDeleted",
 					"SessionResourceItem",
@@ -18021,6 +18081,7 @@
 					"SessionOutputs",
 					"SessionPreviewType",
 					"SessionQueuedInput",
+					"SessionQueuedInputCancelled",
 					"SessionResourceDeleted",
 					"SessionResourceItem",
 					"SessionRunDiffResource",
@@ -19305,6 +19366,7 @@
 					"sessionsEventsSend",
 					"sessionsEventsStream",
 					"sessionsFork",
+					"sessionsInputsCancel",
 					"sessionsInputsList",
 					"sessionsList",
 					"sessionsOutputsHistory",
@@ -21022,6 +21084,11 @@
 			"sessions.fork": {
 				"httpMethod": "POST",
 				"path": "/v1/sessions/{session_id}/fork",
+				"kind": "unary"
+			},
+			"sessions.inputs.cancel": {
+				"httpMethod": "DELETE",
+				"path": "/v1/sessions/{session_id}/inputs/{input_id}",
 				"kind": "unary"
 			},
 			"sessions.inputs.list": {
@@ -25849,6 +25916,24 @@
 			"args": [],
 			"flags": []
 		},
+		"checkfu sessions:inputs cancel": {
+			"command": "checkfu sessions:inputs cancel",
+			"args": [],
+			"flags": [
+				{
+					"name": "input-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "session-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
 		"checkfu sessions:inputs list": {
 			"command": "checkfu sessions:inputs list",
 			"args": [],
@@ -27977,6 +28062,13 @@
 			"sessions_archiveSession": {
 				"method": "POST",
 				"path": "/v1/sessions/{session_id}/archive",
+				"readOnly": false,
+				"idempotent": true,
+				"destructive": true
+			},
+			"sessions_cancelInput": {
+				"method": "DELETE",
+				"path": "/v1/sessions/{session_id}/inputs/{input_id}",
 				"readOnly": false,
 				"idempotent": true,
 				"destructive": true

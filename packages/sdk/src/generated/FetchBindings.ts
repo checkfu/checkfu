@@ -2915,6 +2915,25 @@ export class SessionsInputsResource {
 		this.#runtime = runtime
 	}
 
+	/** Take back a message waiting behind the session's running turn: it never joins a turn and its user.message event is removed from the session's events. Answers 404 once the message joined a turn. */
+	cancel(
+		sessionId: PromiseOperationTypes["sessions.inputs.cancel"]["path"]["session_id"],
+		inputId: PromiseOperationTypes["sessions.inputs.cancel"]["path"]["input_id"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.inputs.cancel"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "sessions.inputs.cancel",
+				method: "DELETE",
+				path: "/v1/sessions/{session_id}/inputs/{input_id}",
+				safety: "idempotent",
+			},
+			{ path: { session_id: sessionId, input_id: inputId } },
+			options,
+		)
+	}
+
 	/** List the messages waiting behind the session's running turn, oldest first, with the turn each joins. At most 32 wait; one more is refused with 429 session_queue_full. */
 	list(
 		sessionId: PromiseOperationTypes["sessions.inputs.list"]["path"]["session_id"],
@@ -7027,6 +7046,10 @@ export type JsonSendSessionEventsBodyInput = {
 				readonly is_error?: boolean | undefined
 		  }
 	>
+}
+export type JsonSessionQueuedInputCancelled = {
+	readonly type: "session_input_cancelled"
+	readonly id: string
 }
 export type JsonSessionResourceDeleted = {
 	readonly id: string
@@ -11909,6 +11932,12 @@ export interface PromiseOperationTypes {
 		}
 		readonly body: never
 		readonly result: void
+	}
+	"sessions.inputs.cancel": {
+		readonly path: { readonly session_id: string; readonly input_id: string }
+		readonly query: never
+		readonly body: never
+		readonly result: JsonSessionQueuedInputCancelled
 	}
 	"sessions.inputs.list": {
 		readonly path: { readonly session_id: string }
