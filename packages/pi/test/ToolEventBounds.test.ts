@@ -16,6 +16,7 @@ import {
 import {
 	machineTimeIn,
 	piWorkspaceExtension,
+	READ_ONLY_WORKSPACE_TOOLS,
 	totalMachineTime,
 } from "../src/Workspace/PiWorkspace.ts"
 import type { ToolResultFile } from "../src/Workspace/ToolResultFiles.ts"
@@ -40,6 +41,38 @@ describe("ToolEventBounds and McpToolResult bounds", () => {
 		expect(calls.admit(0)).toBe(true)
 		expect(calls.admit(MAX_TOOL_CALLS_PER_TURN)).toBe(false)
 		expect(calls.admitted()).toHaveLength(MAX_TOOL_CALLS_PER_TURN)
+	})
+
+	it("reruns only bounded reads after a crash, never a pattern search that can run until a reset", () => {
+		const replay = Object.fromEntries(
+			(
+				piWorkspaceExtension(
+					[
+						"read",
+						"ls",
+						"workspace_history",
+						"workspace_diff",
+						"find",
+						"grep",
+						"bash",
+						"write",
+					].map((name) => ({ name, description: name, parameters: { type: "object" } })),
+					undefined,
+					async () => ({ content: [], isError: false }),
+				).tools ?? []
+			).map(({ name, replay }) => [name, replay]),
+		)
+		expect(replay).toEqual({
+			read: "safe",
+			ls: "safe",
+			workspace_history: "safe",
+			workspace_diff: "safe",
+			find: "unsafe",
+			grep: "unsafe",
+			bash: "unsafe",
+			write: "unsafe",
+		})
+		expect([...READ_ONLY_WORKSPACE_TOOLS]).toEqual(expect.arrayContaining(["find", "grep"]))
 	})
 
 	it("carries the machine time a workspace tool reported onto its result, failed or not", async () => {
