@@ -580,6 +580,38 @@ const handlerErrors = <Conflict extends Schema.Constraint>(conflict: Conflict) =
 	ERRORS[503],
 ]
 const HandlerErrors = handlerErrors(ERRORS[409])
+
+/** A download's answers: the whole file, one requested byte range, or 304 for a matching validator. */
+const RANGED_DOWNLOAD = [
+	HttpApiSchema.StreamUint8Array().annotate({ description: "Complete file" }),
+	Schema.Uint8Array.pipe(
+		HttpApiSchema.asUint8Array({ contentType: "application/octet-stream" }),
+		HttpApiSchema.status(206),
+	).annotate({ description: "Requested byte range" }),
+	HttpApiSchema.Empty(304).annotate({
+		description: "The file matches the supplied validator",
+	}),
+] as const
+
+/** Documents a download's 416, which the handler answers with no body. */
+const withRangeNotSatisfiable = <O extends { readonly responses?: unknown }>(operation: O) => {
+	const responses: unknown = operation.responses
+	return {
+		...operation,
+		responses: {
+			...(typeof responses === "object" ? responses : {}),
+			416: {
+				description: "The requested range does not overlap the file.",
+				headers: {
+					"Content-Range": {
+						description: "The complete file size in the form bytes */size.",
+						schema: { type: "string" },
+					},
+				},
+			},
+		},
+	}
+}
 const GuardedArchiveErrors = handlerErrors(
 	errorEnvelope(409, {
 		resource_id: ResourceIdField,
@@ -7332,16 +7364,7 @@ const Sessions = HttpApiGroup.make("sessions")
 				path: WorkspacePath.annotate({ description: "Absolute path of the file to download" }),
 				at_commit: WorkspaceCommitQuery,
 			},
-			success: [
-				HttpApiSchema.StreamUint8Array().annotate({ description: "Complete file" }),
-				Schema.Uint8Array.pipe(
-					HttpApiSchema.asUint8Array({ contentType: "application/octet-stream" }),
-					HttpApiSchema.status(206),
-				).annotate({ description: "Requested byte range" }),
-				HttpApiSchema.Empty(304).annotate({
-					description: "The file matches the supplied validator",
-				}),
-			],
+			success: RANGED_DOWNLOAD,
 			error: HandlerErrors,
 		})
 			.annotate(OpenApi.Summary, "Download a session's workspace file")
@@ -7353,24 +7376,7 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-forge-skip": true,
 				"x-checkfu-endpoint": { group: "sessions", endpoint: "downloadWorkspaceFile" },
 			})
-			.annotate(OpenApi.Transform, (operation) => {
-				const responses: unknown = operation.responses
-				return {
-					...operation,
-					responses: {
-						...(typeof responses === "object" ? responses : {}),
-						416: {
-							description: "The requested range does not overlap the file.",
-							headers: {
-								"Content-Range": {
-									description: "The complete file size in the form bytes */size.",
-									schema: { type: "string" },
-								},
-							},
-						},
-					},
-				}
-			}),
+			.annotate(OpenApi.Transform, withRangeNotSatisfiable),
 	)
 	.add(
 		HttpApiEndpoint.get("searchWorkspace", "/v1/sessions/:session_id/workspace/search", {
@@ -8904,16 +8910,7 @@ const Files = HttpApiGroup.make("files")
 	.add(
 		HttpApiEndpoint.get("content", "/v1/files/:file_id/content", {
 			params: fileParams,
-			success: [
-				HttpApiSchema.StreamUint8Array().annotate({ description: "Complete file" }),
-				Schema.Uint8Array.pipe(
-					HttpApiSchema.asUint8Array({ contentType: "application/octet-stream" }),
-					HttpApiSchema.status(206),
-				).annotate({ description: "Requested byte range" }),
-				HttpApiSchema.Empty(304).annotate({
-					description: "The file matches the supplied validator",
-				}),
-			],
+			success: RANGED_DOWNLOAD,
 			error: HandlerErrors,
 		})
 			.annotate(OpenApi.Summary, "Download a file")
@@ -8925,24 +8922,7 @@ const Files = HttpApiGroup.make("files")
 				"x-forge-skip": true,
 				"x-checkfu-endpoint": { group: "files", endpoint: "content" },
 			})
-			.annotate(OpenApi.Transform, (operation) => {
-				const responses: unknown = operation.responses
-				return {
-					...operation,
-					responses: {
-						...(typeof responses === "object" ? responses : {}),
-						416: {
-							description: "The requested range does not overlap the file.",
-							headers: {
-								"Content-Range": {
-									description: "The complete file size in the form bytes */size.",
-									schema: { type: "string" },
-								},
-							},
-						},
-					},
-				}
-			}),
+			.annotate(OpenApi.Transform, withRangeNotSatisfiable),
 	)
 	.add(
 		HttpApiEndpoint.post("createUpload", "/v1/files/uploads", {
@@ -9262,18 +9242,19 @@ const Artifacts = HttpApiGroup.make("artifacts")
 					description: "Path of the file inside the version, for example index.html",
 				}),
 			},
-			success: HttpApiSchema.StreamUint8Array(),
+			success: RANGED_DOWNLOAD,
 			error: HandlerErrors,
 		})
 			.annotate(OpenApi.Summary, "Download an artifact file")
 			.annotate(
 				OpenApi.Description,
-				"Download one file of an artifact version as its raw bytes, with its content type",
+				"Download one file of an artifact version as its raw bytes, with its content type. Its ETag is the file's sha256. A single HTTP byte range returns 206. A range outside the file returns 416. A matching If-None-Match returns 304. If-Range falls back to the complete file when the validator does not match.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-skip": true,
 				"x-checkfu-endpoint": { group: "artifacts", endpoint: "getFileContent" },
-			}),
+			})
+			.annotate(OpenApi.Transform, withRangeNotSatisfiable),
 	)
 	.annotate(OpenApi.Description, "Manage artifacts")
 	.middleware(WorkspaceScope)

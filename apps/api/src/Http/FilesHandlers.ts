@@ -26,7 +26,6 @@ import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import { retainInWorkerContext } from "../CloudflareWaitUntil.ts"
-import { attachmentNamed, contentRange, matchesETag, requestedRange } from "../Files/ByteRange.ts"
 import { FileCleanup } from "../Files/FileBytesLive.ts"
 import { FileStore, FileStoreError, partBytes, partCount } from "../Files/FileStore.ts"
 import type { PartUpload } from "../Files/FileStore.ts"
@@ -38,6 +37,7 @@ import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.
 import { CheckfuApi, ERRORS, FileResource, FileUploadResource } from "./Api.ts"
 import { fileResource } from "./FileResources.ts"
 import { errorResponse, handled, reject, reusedKey } from "./HttpHelpers.ts"
+import { serveBytes } from "./ServedBytes.ts"
 import { listPage } from "./Listing.ts"
 import { keyedWorkspaceCreationId, randomCreationId } from "./ResourceCreation.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
@@ -538,53 +538,21 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.file_id
 					const state = yield* requireReady(id, workspaceId)
-					const etag = `"${state.sha256}"`
-					const headers = {
-						"content-disposition": attachmentNamed(state.filename),
-						"content-security-policy": "sandbox",
-						"x-content-type-options": "nosniff",
-						"accept-ranges": "bytes",
-						etag,
-					}
-					if (matchesETag(request.headers["if-none-match"], etag)) {
-						return HttpServerResponse.empty({ status: 304, headers })
-					}
-					if (request.method === "HEAD") {
-						return HttpServerResponse.empty({
-							status: 200,
-							headers: {
-								...headers,
-								"content-type": state.content_type,
-								"content-length": String(state.size),
-							},
-						})
-					}
-					const range = requestedRange(
-						request.headers.range,
-						request.headers["if-range"],
-						etag,
-						state.size,
-					)
-					if (range === "unsatisfiable") {
-						return HttpServerResponse.empty({
-							status: 416,
-							headers: { ...headers, "content-range": `bytes */${state.size}` },
-						})
-					}
-					const body = yield* stored(store.content(id, range))
-					if (body === null) {
-						yield* requireReady(id, workspaceId)
-						yield* Effect.logError("File bytes are missing", { file_id: id })
-						return yield* reject(500, "Failed to load the file.")
-					}
-					return HttpServerResponse.stream(body, {
-						status: range === undefined ? 200 : 206,
+					return yield* serveBytes(request, {
+						etag: `"${state.sha256}"`,
+						size: state.size,
 						contentType: state.content_type,
-						contentLength: range?.length ?? state.size,
-						headers:
-							range === undefined
-								? headers
-								: { ...headers, "content-range": contentRange(range, state.size) },
+						filename: state.filename,
+						read: (range) =>
+							Effect.gen(function* () {
+								const body = yield* stored(store.content(id, range))
+								if (body === null) {
+									yield* requireReady(id, workspaceId)
+									yield* Effect.logError("File bytes are missing", { file_id: id })
+									return yield* reject(500, "Failed to load the file.")
+								}
+								return body
+							}),
 					})
 				}).pipe(handled),
 			)
