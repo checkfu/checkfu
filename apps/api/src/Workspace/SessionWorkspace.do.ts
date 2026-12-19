@@ -1243,6 +1243,14 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						record,
 					})
 
+				const markToolWrite = (): void => {
+					if (cachedLocalWrites !== true) {
+						storage.kv.put(LOCAL_WRITES, true)
+						cachedLocalWrites = true
+					}
+					noteLocalWrite()
+				}
+
 				const answer = async (
 					call: WorkspaceToolCall,
 					signal: AbortSignal,
@@ -1258,6 +1266,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							return failed("Provide source and destination paths for copy_file.")
 						}
 						try {
+							markToolWrite()
 							await onActive((on) => copyMountedFile(on.fs, copy.value, signal))
 							return {
 								content: [{ type: "text", text: `Copied to ${copy.value.path}.` }],
@@ -1342,11 +1351,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						})
 					}
 					if (!REPLAY_SAFE_WORKSPACE_TOOLS.has(call.name)) {
-						if (cachedLocalWrites !== true) {
-							storage.kv.put(LOCAL_WRITES, true)
-							cachedLocalWrites = true
-						}
-						noteLocalWrite()
+						markToolWrite()
 					}
 					return withCallSignal(signal, () =>
 						onActive((on) => on.tools.execute(asLiteral(call), { abortSignal: signal })),
