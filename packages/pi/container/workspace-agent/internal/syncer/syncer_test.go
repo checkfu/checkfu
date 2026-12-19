@@ -27,6 +27,12 @@ import (
 	"github.com/checkfu/checkfu/packages/pi/container/workspace-agent/internal/scanner"
 )
 
+// The storage proxy's limits on one POST /blobs/check (WorkspaceStorageProxy.ts), which the mock keeps too.
+const (
+	proxyBlobsCheckBytes = 1 << 20
+	proxyBlobsCheckCount = 10_000
+)
+
 type mockRepoLineageServer struct {
 	server *httptest.Server
 
@@ -39,6 +45,7 @@ type mockRepoLineageServer struct {
 	blobGets      map[string]int
 	blobPuts      map[string]int
 	commitSeq     int
+	blobChecks    int
 	lastCommitReq mockCommit
 
 	inFlight    atomic.Int32
@@ -136,12 +143,26 @@ func (m *mockRepoLineageServer) handle(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(manifest)
 
 	case r.Method == http.MethodPost && r.URL.Path == "/blobs/check":
-		var req checkBlobsRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		body, err := io.ReadAll(io.LimitReader(r.Body, proxyBlobsCheckBytes+1))
+		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+		if len(body) > proxyBlobsCheckBytes {
+			http.Error(w, "blobs/check payload exceeds 1048576-byte limit", http.StatusRequestEntityTooLarge)
+			return
+		}
+		var req checkBlobsRequest
+		if err := json.Unmarshal(body, &req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if len(req.SHA256s) > proxyBlobsCheckCount {
+			http.Error(w, "too many digests", http.StatusBadRequest)
+			return
+		}
 		m.mu.Lock()
+		m.blobChecks++
 		var missing []string
 		for _, sha := range req.SHA256s {
 			if _, ok := m.blobs[sha]; !ok {
@@ -1343,6 +1364,32 @@ func TestCommitRefusesWorkspaceOverStorageLimitsBeforeUploading(t *testing.T) {
 	roomy := New(Config{StateDir: filepath.Join(t.TempDir(), "state"), RepoEndpoint: mock.server.URL})
 	if _, err := roomy.Commit(ctx, CommitRequest{Ref: DefaultRef, TargetDir: ws}); err != nil {
 		t.Fatalf("Commit within limits failed: %v", err)
+	}
+}
+
+func TestCommitChecksMoreBlobsThanOneRequestTakesInBatches(t *testing.T) {
+	ctx := context.Background()
+	mock := newMockRepoLineageServer(t)
+	ws := t.TempDir()
+	const files = 25_000
+	for i := range files {
+		if err := os.WriteFile(filepath.Join(ws, fmt.Sprintf("f%d.txt", i)), []byte(fmt.Sprintf("file%d\n", i)), 0o644); err != nil {
+			t.Fatalf("write f%d: %v", i, err)
+		}
+	}
+
+	syncer := New(Config{StateDir: filepath.Join(t.TempDir(), "state"), RepoEndpoint: mock.server.URL})
+	if _, err := syncer.Commit(ctx, CommitRequest{Ref: DefaultRef, TargetDir: ws}); err != nil {
+		t.Fatalf("Commit of %d files failed: %v", files, err)
+	}
+
+	mock.mu.Lock()
+	defer mock.mu.Unlock()
+	if len(mock.blobPuts) != files || mock.blobChecks != 3 {
+		t.Fatalf("expected %d blobs uploaded after 3 checks, got %d after %d", files, len(mock.blobPuts), mock.blobChecks)
+	}
+	if got := len(mock.refs[DefaultRef].Entries); got != files {
+		t.Fatalf("expected the commit to hold %d files, got %d", files, got)
 	}
 }
 
