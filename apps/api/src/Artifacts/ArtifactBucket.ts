@@ -2,6 +2,7 @@ import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Config from "effect/Config"
 import { SourceError } from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
+import { FILE_UPLOAD_WINDOW_SECONDS } from "@checkfu/sdk/Limits"
 import { JURISDICTION_ENV, placement } from "../Placement.ts"
 
 /** Key prefix of environment layers, which expire and are built again from their setup. */
@@ -13,6 +14,13 @@ const ENVIRONMENT_LAYER_DAYS = 30
 export const ARTIFACT_BUCKET_PROPS = {
 	forceDestroy: true,
 	lifecycleRules: [
+		{
+			id: "abort-unfinished-file-uploads",
+			prefix: "files/",
+			abortMultipartUploadsTransition: {
+				condition: { type: "Age", maxAge: FILE_UPLOAD_WINDOW_SECONDS },
+			},
+		},
 		{
 			id: "expire-environment-layers",
 			prefix: ENVIRONMENT_LAYER_ROOT,

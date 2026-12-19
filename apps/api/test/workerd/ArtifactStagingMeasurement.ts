@@ -351,6 +351,10 @@ export const verifyStoreFileAndPurgeInWorkerd = (bucket: ReadWriteBucketClient) 
 		}
 
 		const fileStore: FileStoreService = {
+			beginParts: () => Effect.die(new Error("Uploads in parts are not measured here.")),
+			partUpload: () => Effect.succeed(null),
+			putPart: () => Effect.succeed(null),
+			joinParts: () => Effect.succeed({ _tag: "Gone" }),
 			put: (fileId, reservation, body, size) =>
 				ownerOf(fileId).writeAlone(
 					reservation,

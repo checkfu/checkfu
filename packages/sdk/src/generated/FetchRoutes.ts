@@ -155,12 +155,18 @@ export const environmentsRetrieve =
 	"environments.retrieve GET /v1/environments/{environment_id} 0" as SdkFetchRoute<"environments.retrieve">
 export const environmentsUpdate =
 	"environments.update POST /v1/environments/{environment_id} 24" as SdkFetchRoute<"environments.update">
+export const filesCompleteUpload =
+	"files.completeUpload POST /v1/files/{file_id}/complete 24" as SdkFetchRoute<"files.completeUpload">
+export const filesCreateUpload =
+	"files.createUpload POST /v1/files/uploads 24" as SdkFetchRoute<"files.createUpload">
 export const filesDelete =
 	"files.delete DELETE /v1/files/{file_id} 0" as SdkFetchRoute<"files.delete">
 export const filesList =
 	"files.list GET /v1/files 0 page limit order filename session_id" as SdkFetchRoute<"files.list">
 export const filesRetrieve =
 	"files.retrieve GET /v1/files/{file_id} 0" as SdkFetchRoute<"files.retrieve">
+export const filesRetrieveUpload =
+	"files.retrieveUpload GET /v1/files/{file_id}/upload 0" as SdkFetchRoute<"files.retrieveUpload">
 export const inboundBindingsConfirm =
 	"inboundBindings.confirm POST /v1/inbound_bindings/{binding_id}/confirm 24" as SdkFetchRoute<"inboundBindings.confirm">
 export const inboundBindingsCreate =

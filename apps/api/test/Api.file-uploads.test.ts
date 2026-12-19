@@ -1,10 +1,16 @@
 import { createHash } from "node:crypto"
 import { FileId } from "@checkfu/domain/File"
-import { MAX_FILE_BYTES, MAX_MULTIPART_FILE_BYTES } from "@checkfu/sdk/Limits"
+import {
+	FILE_PART_BYTES,
+	MAX_FILE_BYTES,
+	MAX_MULTIPART_FILE_BYTES,
+	MAX_PART_UPLOAD_FILE_BYTES,
+} from "@checkfu/sdk/Limits"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import { describe, expect, it } from "vitest"
 import * as Clock from "effect/Clock"
+import * as DateTime from "effect/DateTime"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
@@ -62,6 +68,13 @@ const withFiles = <A>(
 			path: string,
 			headers?: Record<string, string>,
 		) => Effect.Effect<Response>
+		readonly send: (input: {
+			readonly method: string
+			readonly path: string
+			readonly body?: unknown
+			readonly bytes?: Uint8Array
+			readonly headers?: Record<string, string>
+		}) => Effect.Effect<Response>
 		readonly transfers: ReadonlyArray<{ readonly range: ByteRange | undefined; size: number }>
 		readonly upload: (
 			query: string,
@@ -126,6 +139,23 @@ const withFiles = <A>(
 					transfers,
 					call: (method, path, headers) =>
 						sendRequest(apiFetch, { method, path, headers: { ...AUTH_HEADERS, ...headers } }),
+					send: ({ bytes, headers, ...input }) =>
+						sendRequest(apiFetch, {
+							...input,
+							...(bytes === undefined
+								? {}
+								: { rawBody: new Blob([new Uint8Array(bytes)]).stream() }),
+							headers: {
+								...AUTH_HEADERS,
+								...(bytes === undefined
+									? {}
+									: {
+											"content-type": "application/octet-stream",
+											"content-length": String(bytes.byteLength),
+										}),
+								...headers,
+							},
+						}),
 					upload: (query, body, headers) => {
 						const isFormData = Object.prototype.toString.call(body) === "[object FormData]"
 						const requestHeaders = new Headers({
@@ -162,7 +192,127 @@ const withFiles = <A>(
 	)
 }
 
+interface UploadBody {
+	readonly id: string
+	readonly type: string
+	readonly size: number
+	readonly part_size: number
+	readonly parts: number
+	readonly uploaded_parts: ReadonlyArray<number>
+	readonly expires_at: string
+}
+
 describe("Files API", () => {
+	it("uploads a file in parts, resumes after a missing part, and completes it once its SHA-256 matches", () => {
+		let clock = Date.UTC(2026, 11, 19)
+		return withFiles(
+			({ send, call, store }) =>
+				Effect.gen(function* () {
+					const data = bytesOf(FILE_PART_BYTES + 1000)
+					const started = yield* send({
+						method: "POST",
+						path: "/v1/files/uploads",
+						body: { filename: "big.bin", size: data.byteLength },
+					})
+					expect(started.status).toBe(201)
+					const upload = yield* json<UploadBody>(started)
+					expect(upload).toMatchObject({
+						type: "file_upload",
+						size: data.byteLength,
+						part_size: FILE_PART_BYTES,
+						parts: 2,
+						uploaded_parts: [],
+						expires_at: DateTime.formatIso(DateTime.makeUnsafe(clock + 24 * 60 * 60 * 1000)),
+					})
+					const part = (n: number, bytes: Uint8Array) =>
+						send({ method: "PUT", path: `/v1/files/${upload.id}/parts/${n}`, bytes })
+					const complete = (digest: string) =>
+						send({
+							method: "POST",
+							path: `/v1/files/${upload.id}/complete`,
+							body: { sha256: digest },
+						})
+
+					const second = yield* part(2, data.subarray(FILE_PART_BYTES))
+					expect(second.status).toBe(200)
+					expect((yield* json<UploadBody>(second)).uploaded_parts).toEqual([2])
+					const early = yield* complete(sha256(data))
+					expect(early.status).toBe(409)
+					expect((yield* json<ErrorBody>(early)).error.message).toContain("missing parts 1")
+					expect((yield* part(1, data.subarray(0, 1000))).status).toBe(400)
+					expect((yield* part(3, data.subarray(0, 1000))).status).toBe(400)
+					expect(
+						(yield* json<UploadBody>(yield* call("GET", `/v1/files/${upload.id}/upload`)))
+							.uploaded_parts,
+					).toEqual([2])
+
+					expect((yield* part(1, data.subarray(0, FILE_PART_BYTES))).status).toBe(200)
+					const done = yield* complete(sha256(data))
+					expect(done.status).toBe(201)
+					const file = yield* json<FileBody>(done)
+					expect(file).toMatchObject({
+						id: upload.id,
+						type: "file",
+						filename: "big.bin",
+						content_type: "application/octet-stream",
+						size: data.byteLength,
+						sha256: sha256(data),
+						origin: { type: "upload" },
+					})
+					expect(store.objects.get(contentKey(upload.id))).toEqual(data)
+					expect(yield* json(yield* complete(sha256(data)))).toEqual(file)
+					expect((yield* call("GET", `/v1/files/${upload.id}/upload`)).status).toBe(404)
+					const download = yield* call("GET", `/v1/files/${upload.id}/content`)
+					expect(new Uint8Array(yield* Effect.promise(() => download.arrayBuffer()))).toEqual(data)
+
+					const other = yield* json<UploadBody>(
+						yield* send({
+							method: "POST",
+							path: "/v1/files/uploads",
+							body: { filename: "other.bin", size: 10 },
+						}),
+					)
+					expect(other.parts).toBe(1)
+					yield* send({ method: "PUT", path: `/v1/files/${other.id}/parts/1`, bytes: bytesOf(10) })
+					const wrong = yield* send({
+						method: "POST",
+						path: `/v1/files/${other.id}/complete`,
+						body: { sha256: sha256(bytesOf(10, 3)) },
+					})
+					expect(wrong.status).toBe(400)
+					expect((yield* call("GET", `/v1/files/${other.id}/upload`)).status).toBe(404)
+					expect((yield* call("GET", `/v1/files/${other.id}`)).status).toBe(404)
+					expect(store.objects.has(contentKey(other.id))).toBe(false)
+
+					const lapsing = yield* json<UploadBody>(
+						yield* send({
+							method: "POST",
+							path: "/v1/files/uploads",
+							body: { filename: "late.bin", size: 10 },
+						}),
+					)
+					clock += 24 * 60 * 60 * 1000
+					expect((yield* call("GET", `/v1/files/${lapsing.id}/upload`)).status).toBe(404)
+					expect(
+						(yield* send({
+							method: "PUT",
+							path: `/v1/files/${lapsing.id}/parts/1`,
+							bytes: bytesOf(10),
+						})).status,
+					).toBe(404)
+					expect(
+						(yield* send({
+							method: "POST",
+							path: "/v1/files/uploads",
+							body: { filename: "huge.bin", size: MAX_PART_UPLOAD_FILE_BYTES + 1 },
+						})).status,
+					).toBe(400)
+				}),
+			undefined,
+			() => clock,
+		)
+	})
+
 	it("admits one multipart file through the same guarded upload path", () =>
 		withFiles(({ upload, call }) =>
 			Effect.gen(function* () {

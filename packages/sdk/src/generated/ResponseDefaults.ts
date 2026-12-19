@@ -73,6 +73,7 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 	},
 	"environments.retrieve": { object: { runner_key: { default: null } } },
 	"environments.update": { object: { runner_key: { default: null } } },
+	"files.completeUpload": { object: { expires_at: { default: null } } },
 	"files.list": {
 		object: { data: { plan: { array: { object: { expires_at: { default: null } } } } } },
 	},

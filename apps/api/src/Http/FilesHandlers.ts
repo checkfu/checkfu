@@ -1,10 +1,17 @@
 import { FileId } from "@checkfu/domain/File"
 import { DELETED } from "@checkfu/domain/Listing"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
-import { MAX_FILE_BYTES, MAX_MULTIPART_FILE_BYTES } from "@checkfu/sdk/Limits"
+import {
+	FILE_PART_BYTES,
+	FILE_UPLOAD_WINDOW_SECONDS,
+	MAX_FILE_BYTES,
+	MAX_MULTIPART_FILE_BYTES,
+} from "@checkfu/sdk/Limits"
+import type { FileUpload } from "@checkfu/sdk/Api"
 import { ArtifactContentType, FileName } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
+import * as DateTime from "effect/DateTime"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
@@ -21,13 +28,14 @@ import * as Stream from "effect/Stream"
 import { retainInWorkerContext } from "../CloudflareWaitUntil.ts"
 import { contentRange, matchesETag, requestedRange } from "../Files/ByteRange.ts"
 import { FileCleanup } from "../Files/FileBytesLive.ts"
-import { FileStore, FileStoreError } from "../Files/FileStore.ts"
-import { makeStoreFile } from "../Files/StoreFile.ts"
+import { FileStore, FileStoreError, partBytes, partCount } from "../Files/FileStore.ts"
+import type { PartUpload } from "../Files/FileStore.ts"
+import { makeCommitFile, makeStoreFile } from "../Files/StoreFile.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantStub } from "../Tenant/TenantClient.ts"
 import type { TenantFileRecord, TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
 import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
-import { CheckfuApi, ERRORS, FileResource } from "./Api.ts"
+import { CheckfuApi, ERRORS, FileResource, FileUploadResource } from "./Api.ts"
 import { fileResource } from "./FileResources.ts"
 import { errorResponse, handled, reject, reusedKey } from "./HttpHelpers.ts"
 import { listPage } from "./Listing.ts"
@@ -116,6 +124,19 @@ const rawUpload = Effect.fnUntraced(function* (
 	}
 })
 
+const uploadResource = (id: FileId, upload: PartUpload): FileUpload => ({
+	id,
+	type: "file_upload",
+	filename: upload.filename,
+	content_type: upload.content_type,
+	size: upload.size,
+	part_size: upload.part_size,
+	parts: partCount(upload),
+	uploaded_parts: upload.uploaded,
+	expires_at: DateTime.makeUnsafe(upload.started_at + FILE_UPLOAD_WINDOW_SECONDS * 1000),
+})
+const encodeUpload = Schema.encodeEffect(FileUploadResource)
+
 const multipartLimits = Multipart.limitsServices({
 	maxParts: 2,
 	maxFieldSize: 1024,
@@ -180,6 +201,7 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 		const tenants = yield* TenantClient
 		const store = yield* FileStore
 		const storeFile = yield* makeStoreFile
+		const { commit, settled, releaseReservation } = yield* makeCommitFile
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
 		const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
@@ -299,7 +321,148 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 				return state
 			})
 
+		const requireUpload = (id: FileId, workspaceId: WorkspaceId) =>
+			Effect.gen(function* () {
+				const upload = yield* store.partUpload(id)
+				if (upload === null || upload.workspace_id !== workspaceId) {
+					return yield* reject(404, `Upload ${id} not found.`, { resource_id: id })
+				}
+				return upload
+			})
+
 		return handlers
+			.handle("createUpload", ({ payload }) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					const id = FileId.make(yield* randomCreationId(random, "file"))
+					const reserved = yield* tenants
+						.forTenant(workspaceId)
+						.reserveFile({ id, workspace_id: workspaceId })
+					if (reserved.status !== "reserved") {
+						return yield* reject(503, "The upload could not be started; retry the request.")
+					}
+					const plan = {
+						workspace_id: workspaceId,
+						filename: payload.filename,
+						content_type:
+							payload.content_type ??
+							Option.getOrElse(Mime.getType(`./${payload.filename}`), () => DEFAULT_CONTENT_TYPE),
+						size: payload.size,
+						part_size: FILE_PART_BYTES,
+						expires_in_seconds: payload.expires_in_seconds ?? 0,
+						started_at: yield* Clock.currentTimeMillis,
+					}
+					yield* store.beginParts(id, reserved.reservation, plan).pipe(
+						Effect.catchTags({
+							BytesPurged: () => reject(503, "The upload could not be started; retry the request."),
+							ReservationStale: () =>
+								reject(503, "The upload could not be started; retry the request."),
+						}),
+					)
+					return uploadResource(id, { ...plan, reservation: reserved.reservation, uploaded: [] })
+				}).pipe(handled),
+			)
+			.handle("getUpload", ({ params }) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					return uploadResource(params.file_id, yield* requireUpload(params.file_id, workspaceId))
+				}).pipe(handled),
+			)
+			.handleRaw("uploadPart", ({ params, request }) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					const id = params.file_id
+					const part = params.part_number
+					const upload = yield* requireUpload(id, workspaceId)
+					if (part > partCount(upload)) {
+						return yield* reject(
+							400,
+							`Upload ${id} has ${partCount(upload)} parts; there is no part ${part}.`,
+						)
+					}
+					const expected = partBytes(upload, part)
+					const size = Number(request.headers["content-length"] ?? Number.NaN)
+					if (size !== expected) {
+						return yield* reject(
+							400,
+							`Part ${part} must be sent with a Content-Length of exactly ${expected} bytes.`,
+						)
+					}
+					const stored = yield* store
+						.putPart(
+							id,
+							part,
+							request.stream.pipe(Stream.mapError((cause) => new FileStoreError({ cause }))),
+						)
+						.pipe(
+							Effect.catchTag("FileSizeMismatch", ({ declared, received }) =>
+								reject(400, `Part ${part} was ${received} bytes, not ${declared}.`),
+							),
+						)
+					if (stored === null) {
+						return yield* reject(404, `Upload ${id} not found.`, { resource_id: id })
+					}
+					return HttpServerResponse.jsonUnsafe(
+						yield* Effect.orDie(encodeUpload(uploadResource(id, stored))),
+					)
+				}).pipe(handled),
+			)
+			.handle("completeUpload", ({ params, payload }) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					const id = params.file_id
+					const upload = yield* store.partUpload(id)
+					if (upload === null) {
+						const file = yield* tenants.forTenant(workspaceId).getFile(id)
+						if (
+							file?.status === "ready" &&
+							file.workspace_id === workspaceId &&
+							file.sha256 === payload.sha256
+						) {
+							return fileResource(id, file)
+						}
+						return yield* reject(404, `Upload ${id} not found.`, { resource_id: id })
+					}
+					if (upload.workspace_id !== workspaceId) {
+						return yield* reject(404, `Upload ${id} not found.`, { resource_id: id })
+					}
+					const joined = yield* store.joinParts(id)
+					if (joined._tag === "Gone") {
+						return yield* reject(404, `Upload ${id} not found.`, { resource_id: id })
+					}
+					if (joined._tag === "Missing") {
+						return yield* reject(
+							409,
+							`Upload ${id} is missing parts ${joined.parts.join(", ")}; send them, then complete it.`,
+							{ resource_id: id },
+						)
+					}
+					const { bytes } = joined
+					if (bytes.sha256 !== payload.sha256 || bytes.size !== upload.size) {
+						yield* releaseReservation(workspaceId, id, upload.reservation)
+						return yield* reject(
+							400,
+							`The uploaded parts have SHA-256 ${bytes.sha256}, not ${payload.sha256}; the upload was removed, start it again.`,
+						)
+					}
+					const committed = {
+						id,
+						workspace_id: workspaceId,
+						filename: upload.filename,
+						content_type: upload.content_type,
+						origin: null,
+						bytes,
+						expires_in_seconds: upload.expires_in_seconds,
+						internal: false,
+					}
+					const failed = yield* commit({ ...committed, reservation: upload.reservation })
+					const outcome = failed ?? (yield* settled(committed))
+					if (outcome._tag !== "Stored") {
+						return yield* reject(503, "The upload could not be completed; retry the request.")
+					}
+					return fileResource(id, outcome.state)
+				}).pipe(handled),
+			)
 			.handleRaw("upload", ({ query, headers, request }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
