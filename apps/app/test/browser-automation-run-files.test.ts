@@ -435,9 +435,9 @@ it.skipIf(!required && !chrome)(
 										finish = Promise.withResolvers<void>()
 										running = Promise.withResolvers<void>()
 										const receipt = await owner.automations.run(workflow.id)
-										assert.ok(receipt.session_id)
+										expect(receipt.session_id).toBeNull()
 										await running.promise
-										const stepSession = `${receipt.session_id}_draft`
+										const stepSession = `sess_${workflow.id}_${receipt.run}_draft`
 										const stepText = "Reading report from the workflow draft step."
 										const stepFile = await save(stepSession, stepText)
 										const completed = await until(async () => {
