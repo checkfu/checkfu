@@ -9206,6 +9206,38 @@ const sessionsEventsStreamCommand = CommandMake(
 	]),
 )
 
+const sessionsInputsListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:inputs list",
+	apiGroup: "sessions",
+	apiEndpoint: "listInputs",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const sessionsInputsListCommand = CommandMake(
+	"list",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsInputsListCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List the messages waiting behind the session's running turn, oldest first, with the turn each joins. At most 32 wait; one more is refused with 429 session_queue_full.",
+	),
+)
+
 const sessionsOutputsHistoryCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "sessions:outputs history",
 	apiGroup: "sessions",
@@ -12208,6 +12240,7 @@ export const buildGeneratedResourceCommands = <
 	const SessionsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsBrowserExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsEventsExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const SessionsInputsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsOutputsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsResourcesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsRunsExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -12249,6 +12282,7 @@ export const buildGeneratedResourceCommands = <
 	readonly sessions?: SessionsExtras
 	readonly "sessions:browser"?: SessionsBrowserExtras
 	readonly "sessions:events"?: SessionsEventsExtras
+	readonly "sessions:inputs"?: SessionsInputsExtras
 	readonly "sessions:outputs"?: SessionsOutputsExtras
 	readonly "sessions:resources"?: SessionsResourcesExtras
 	readonly "sessions:runs"?: SessionsRunsExtras
@@ -12561,6 +12595,13 @@ export const buildGeneratedResourceCommands = <
 				sessionsEventsSendCommand,
 				sessionsEventsStreamCommand,
 				...(extras?.["sessions:events"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("sessions:inputs").pipe(
+			CommandWithDescription("List the messages waiting behind a session's turn"),
+			CommandWithSubcommands([
+				sessionsInputsListCommand,
+				...(extras?.["sessions:inputs"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("sessions:outputs").pipe(

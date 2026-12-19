@@ -1151,6 +1151,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: false,
 	},
 	{
+		name: "sessions_listInputs",
+		title: "List queued messages",
+		description:
+			"List the messages waiting behind the session's running turn, oldest first, with the turn each joins. At most 32 wait; one more is refused with 429 session_queue_full.",
+		method: "GET",
+		path: "/v1/sessions/{session_id}/inputs",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+	},
+	{
 		name: "sessions_listOutputHistory",
 		title: "List a session's output history",
 		description:

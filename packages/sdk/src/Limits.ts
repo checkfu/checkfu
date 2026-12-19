@@ -26,6 +26,8 @@ export const MAX_TOOL_CALLS_PER_TURN = 64
 export const MAX_TOOL_INPUT_JSON_LENGTH = 16_384
 export const MAX_SESSION_BODY_BYTES = 2 * 1024 * 1024
 export const MAX_SESSION_EVENTS_PER_BATCH = 8
+/** How many messages may wait behind a session's running turn. */
+export const MAX_PENDING_USER_MESSAGES = 32
 export const MAX_QUERY_INTEGER = 999_999_999_999_999
 export const MAX_OUTPUT_HISTORY_PAGE_SIZE = 10
 export const MAX_SESSION_RUN_PAGE_SIZE = 100

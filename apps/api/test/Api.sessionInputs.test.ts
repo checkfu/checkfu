@@ -1,0 +1,91 @@
+import { MAX_PENDING_USER_MESSAGES } from "@checkfu/sdk/Limits"
+import * as Effect from "effect/Effect"
+import { expect, it } from "vitest"
+import { makeApiHandler } from "../src/Http/Router.ts"
+import {
+	AUTH_HEADERS,
+	createIdleSession,
+	makeAssistantReply,
+	makePiDurableTestLayer,
+	sendRequest,
+} from "./helpers/ApiHarness.ts"
+
+it(
+	"lists the messages waiting behind a running turn, and holds up to the cap before 429",
+	{ timeout: 30_000 },
+	async () => {
+		const entered = Promise.withResolvers<void>()
+		const resume = Promise.withResolvers<void>()
+		const world = makePiDurableTestLayer(
+			async (model) => makeAssistantReply(model, null, "Done", 1, 1),
+			{
+				beforePrepare: () =>
+					Effect.promise(async () => {
+						entered.resolve()
+						await resume.promise
+					}),
+			},
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(fetch)
+					const send = (text: string) =>
+						sendRequest(fetch, {
+							method: "POST",
+							path: `/v1/sessions/${session.id}/events`,
+							headers: AUTH_HEADERS,
+							body: { events: [{ type: "user.message", content: [{ type: "text", text }] }] },
+						})
+					const json = <A>(response: Response) =>
+						Effect.promise(() => response.json() as Promise<A>)
+					expect((yield* send("start")).status).toBe(200)
+					yield* Effect.promise(() => entered.promise)
+
+					const queued = yield* Effect.forEach(
+						Array.from({ length: MAX_PENDING_USER_MESSAGES }, (_, index) => `wait ${index + 1}`),
+						(text) => Effect.map(send(text), (response) => response.status),
+					)
+					expect(queued).toEqual(queued.map(() => 200))
+					const full = yield* send("one too many")
+					expect(full.status).toBe(429)
+					const refused = yield* json<{
+						readonly error: { readonly code?: string; readonly message: string }
+					}>(full)
+					expect(refused.error.code).toBe("session_queue_full")
+					expect(refused.error.message).toContain(`${MAX_PENDING_USER_MESSAGES} messages waiting`)
+
+					const listed = yield* json<{
+						readonly data: ReadonlyArray<{
+							readonly type: string
+							readonly id: string
+							readonly turn: number
+							readonly content: ReadonlyArray<{ readonly type: string; readonly text?: string }>
+						}>
+						readonly next_page: string | null
+					}>(
+						yield* sendRequest(fetch, {
+							method: "GET",
+							path: `/v1/sessions/${session.id}/inputs`,
+							headers: AUTH_HEADERS,
+						}),
+					)
+					expect(listed.next_page).toBeNull()
+					expect(listed.data).toHaveLength(MAX_PENDING_USER_MESSAGES)
+					expect(listed.data[0]).toMatchObject({
+						type: "session_input",
+						turn: 2,
+						content: [{ type: "text", text: "wait 1" }],
+					})
+					expect(listed.data.at(-1)?.content).toEqual([
+						{ type: "text", text: `wait ${MAX_PENDING_USER_MESSAGES}` },
+					])
+				}).pipe(Effect.scoped, Effect.provide(world.layer)),
+			)
+		} finally {
+			resume.resolve()
+			await world.closeAll()
+		}
+	},
+)

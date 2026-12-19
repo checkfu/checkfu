@@ -207,7 +207,7 @@ export type SubmitUserInputResult =
 	| { readonly status: "not_found" }
 	| { readonly status: "archived" }
 	| { readonly status: "paused" }
-	| { readonly status: "queue_full" }
+	| { readonly status: "queue_full"; readonly queue_length: number }
 	| {
 			readonly status: "duplicate"
 			readonly turn: number
@@ -1944,8 +1944,9 @@ export const makeSessionStore = (
 						event: existingEvent,
 					}
 				}
-				if (preState.status !== "idle" && countPendingInputs() >= input.maxPending) {
-					return { status: "queue_full" }
+				const waiting = preState.status === "idle" ? 0 : countPendingInputs()
+				if (waiting >= input.maxPending) {
+					return { status: "queue_full", queue_length: waiting }
 				}
 				spilloverR2Key = `${sessionSpilloverPrefix(preMeta.tenantId, preMeta.sessionId)}${input.inputId}.json`
 				await options.spillover.put(spilloverR2Key, rawBytes)
@@ -2108,7 +2109,7 @@ export const makeSessionStore = (
 
 				const currentDepth = countPendingInputs()
 				if (currentDepth >= input.maxPending) {
-					return { status: "queue_full" as const }
+					return { status: "queue_full" as const, queue_length: currentDepth }
 				}
 				const targetTurn = before.turn + 1
 				const payloadJson = encodeSessionPendingInputPayload({
