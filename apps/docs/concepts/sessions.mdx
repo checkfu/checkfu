@@ -70,7 +70,7 @@ const session = await client.sessions.create({
 })
 ```
 
-The first call creates the Session; subsequent calls with the same `key` return it unchanged (and deliver `initial_events` only if no turn has run yet). Pass `if_exists: "fail"` to get `409` instead. Do not combine `key` with `Idempotency-Key` (`400`). Look up a Session by key without creating one via `GET /v1/sessions?key=thread_8841`.
+The first call creates the Session; subsequent calls with the same `key` return it unchanged (and deliver `initial_events` only if no turn has run yet). Archiving or deleting the Session releases the key: the next create with it makes a new Session with a new ID, and `GET /v1/sessions?key=...&include_archived=true` finds the newest archived one while no Session is live. A Session ID is never used again, even after `DELETE`, and an `Idempotency-Key` create retried after its Session was deleted answers `409`. Pass `if_exists: "fail"` to get `409` instead. Do not combine `key` with `Idempotency-Key` (`400`). Look up a Session by key without creating one via `GET /v1/sessions?key=thread_8841`.
 
 ## Overrides, metadata, and model switching
 

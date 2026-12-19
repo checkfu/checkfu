@@ -196,7 +196,7 @@ import {
 import { SessionClient } from "../Session/SessionClient.ts"
 import { SessionEventBus } from "../Session/SessionEventBus.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
-import { keyedSessionId } from "../Session/SessionKey.ts"
+import { keyedSession } from "../Session/SessionKey.ts"
 import { CustomToolFaults } from "./ToolSchemas.ts"
 import { sessionCreateKey } from "../Session/SessionRuntimeStore.ts"
 import {
@@ -1652,6 +1652,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				return { overrides: overrides ?? null, mcp_server_credentials }
 			})
 
+		const slotOf = (id: SessionId) => sessions.forSession(id).slot()
+
 		const retrieve = (id: SessionId, resolve = resolvePinnedAgent) =>
 			Effect.gen(function* () {
 				const snapshot = yield* existing(id)
@@ -1893,7 +1895,14 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 										body: bodyForFingerprint,
 									})).id,
 								)
-							: yield* keyedSessionId(key, workspaceId)
+							: (yield* keyedSession(key, workspaceId, slotOf).pipe(
+									Effect.catchTag("KeyGenerationsExhausted", () =>
+										reject(409, `The key ${key} has had too many sessions; use another key.`),
+									),
+								)).id
+					if (idempotencyKey !== undefined && (yield* slotOf(id)) === "deleted") {
+						return yield* reusedKey
+					}
 					const bodyFingerprint = yield* sha256Json(digest, bodyForFingerprint)
 					const retryKey = key === undefined ? idempotencyKey : `key\n${key}`
 
@@ -2213,14 +2222,19 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								`key cannot be combined with ${Object.keys(others).join(", ")}.`,
 							)
 						}
-						const keyed = yield* runner.getSession(
-							yield* keyedSessionId(key, workspaceId),
-							workspaceId,
+						const keyed = yield* keyedSession(key, workspaceId, slotOf).pipe(
+							Effect.catchTag("KeyGenerationsExhausted", () => Effect.succeed(null)),
 						)
 						const shown =
-							keyed !== null && (include_archived === true || keyed.archived_at === null)
+							keyed === null
+								? null
+								: keyed.slot === "live"
+									? keyed.id
+									: include_archived === true
+										? keyed.archived
+										: null
 						return {
-							data: shown ? [yield* retrieve(keyed.id)] : [],
+							data: shown === null ? [] : [yield* retrieve(shown)],
 							next_page: null,
 							prev_page: null,
 						}

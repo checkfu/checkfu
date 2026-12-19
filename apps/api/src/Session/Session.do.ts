@@ -1457,6 +1457,7 @@ export const makeSessionObjectController = (
 		getMeta: () => Effect.sync(() => store().getMeta()),
 		getState: () => Effect.sync(() => store().getState()),
 		getSnapshot: () => Effect.sync(() => store().getSnapshot()),
+		slot: () => Effect.sync(() => store().slot()),
 		applyAction: (action) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
@@ -2034,6 +2035,7 @@ export const SessionDOLive = SessionDO.make(
 					getMeta: controller.getMeta,
 					getState: controller.getState,
 					getSnapshot: controller.getSnapshot,
+					slot: controller.slot,
 					applyAction: controller.applyAction,
 					submitUserInput: controller.submitUserInput,
 					listPendingInputs: controller.listPendingInputs,

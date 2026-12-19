@@ -450,6 +450,12 @@ export interface SessionForkSnapshot {
 /** Summary report produced when flushing `SessionDO.tenant_outbox` rows. */
 export type OutboxFlushResult = SqlOutboxDrainResult
 
+/**
+ * What a session's object holds: no session, a session, an archived one, or one deleted (its ID is
+ * never used again).
+ */
+export type SessionSlot = "free" | "live" | "archived" | "deleted"
+
 /** Initial metadata and core state returned by `initSession`. */
 export interface InitSessionResult {
 	readonly meta: SessionMeta
@@ -725,6 +731,9 @@ export const makeSessionStore = (
 	}): InitSessionResult => {
 		if (sqlOne(sql, "SELECT id FROM session_deletion WHERE id = 1") !== undefined) {
 			throw new Error("SessionDO deletion is in progress")
+		}
+		if (sqlOne(sql, "SELECT id FROM session_tombstone WHERE id = 1") !== undefined) {
+			throw new Error("SessionDO held a session that was deleted; its ID is not used again")
 		}
 		const ts = now()
 		const lineageId = input.lineageId ?? input.sessionId
@@ -2286,16 +2295,35 @@ export const makeSessionStore = (
 
 	const eraseAll = (): void => {
 		sql.transaction(() => {
+			const deleted = getDeletionMarker()
 			eraseSessionDataInTx()
 			sql.exec("DELETE FROM session_deletion")
 			sql.exec("DELETE FROM alarm_jobs")
+			if (deleted !== null) {
+				sql.exec(
+					"INSERT OR IGNORE INTO session_tombstone (id, deleted_at) VALUES (1, ?)",
+					Math.floor(now()),
+				)
+			}
 		})
+	}
+
+	const slot = (): SessionSlot => {
+		if (
+			sqlOne(sql, "SELECT id FROM session_tombstone WHERE id = 1") !== undefined ||
+			getDeletionMarker() !== null
+		) {
+			return "deleted"
+		}
+		const snapshot = getSnapshot()
+		return snapshot === null ? "free" : snapshot.details.archived ? "archived" : "live"
 	}
 
 	return {
 		...runtimeStore,
 		migrationReport,
 		initSession,
+		slot,
 		getMeta,
 		getState,
 		getSnapshot,
