@@ -5,7 +5,8 @@ import type * as HttpApiGroup from "effect/http-api/HttpApiGroup"
 import * as OpenApi from "effect/http-api/OpenApi"
 import * as Schema from "effect/Schema"
 
-const includeAnnotationKey = (key: string): boolean => key === "x-forge-sensitive"
+const includeAnnotationKey = (key: string): boolean =>
+	key === "x-forge-sensitive" || key === "deprecated"
 
 const webhookHeader = (name: string, description: string) => ({
 	name,
