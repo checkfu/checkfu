@@ -201,6 +201,8 @@ export type ProviderCredentialUpdateParams =
 	PromiseOperationTypes["providerCredentials.update"]["body"]
 /** Parameters for `runs.create`. */
 export type RunCreateParams = PromiseOperationTypes["runs.create"]["body"]
+/** Parameters for `sessions.compact`. */
+export type SessionCompactParams = PromiseOperationTypes["sessions.compact"]["body"]
 /** Parameters for `sessions.create`. */
 export type SessionCreateParams = PromiseOperationTypes["sessions.create"]["body"]
 /** Parameters for `sessions.createToken`. */
@@ -209,6 +211,8 @@ export type SessionCreateTokenParams = PromiseOperationTypes["sessions.createTok
 export type SessionForkParams = PromiseOperationTypes["sessions.fork"]["body"]
 /** Parameters for `sessions.list`. */
 export type SessionListParams = PromiseOperationTypes["sessions.list"]["query"]
+/** Parameters for `sessions.resetContext`. */
+export type SessionResetContextParams = PromiseOperationTypes["sessions.resetContext"]["body"]
 /** Parameters for `sessions.selectRuntime`. */
 export type SessionSelectRuntimeParams = PromiseOperationTypes["sessions.selectRuntime"]["body"]
 /** Parameters for `sessions.update`. */
@@ -400,10 +404,12 @@ export interface ParamsByOperation {
 	readonly "providerCredentials.list": ProviderCredentialListParams
 	readonly "providerCredentials.update": ProviderCredentialUpdateParams
 	readonly "runs.create": RunCreateParams
+	readonly "sessions.compact": SessionCompactParams
 	readonly "sessions.create": SessionCreateParams
 	readonly "sessions.createToken": SessionCreateTokenParams
 	readonly "sessions.fork": SessionForkParams
 	readonly "sessions.list": SessionListParams
+	readonly "sessions.resetContext": SessionResetContextParams
 	readonly "sessions.selectRuntime": SessionSelectRuntimeParams
 	readonly "sessions.update": SessionUpdateParams
 	readonly "sessions.events.list": SessionEventsListParams

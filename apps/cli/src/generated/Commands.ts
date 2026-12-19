@@ -8458,6 +8458,50 @@ const sessionsArchiveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsArchiveCommandSpec, flags),
 ).pipe(CommandWithDescription("Archive a session"))
 
+const sessionsCompactCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions compact",
+	apiGroup: "sessions",
+	apiEndpoint: "compact",
+	hasBody: true,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "instructions",
+			flagName: "instructions",
+			wireName: "instructions",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const sessionsCompactCommand = CommandMake(
+	"compact",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+		instructions: FlagString("instructions").pipe(
+			FlagWithDescription("What the summary should keep, for the model that writes it."),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsCompactCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Summarize the older part of the model's context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. Every event stays readable. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const sessionsCreateCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "sessions create",
 	apiGroup: "sessions",
@@ -9077,6 +9121,52 @@ const sessionsListCommand = CommandMake(
 ).pipe(
 	CommandWithDescription(
 		"List sessions in creation order, newest first by default. Archived sessions are left out unless include_archived is true.",
+	),
+)
+
+const sessionsResetContextCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions reset-context",
+	apiGroup: "sessions",
+	apiEndpoint: "resetContext",
+	hasBody: true,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "summary",
+			flagName: "summary",
+			wireName: "summary",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const sessionsResetContextCommand = CommandMake(
+	"reset-context",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+		summary: FlagString("summary").pipe(
+			FlagWithDescription(
+				"The only thing the next turn's context starts from. Left out, it starts empty.",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsResetContextCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Start the model's context over: the next turn sees only the summary given here, then its own message. Refused with 409 while a turn runs or waits for an action. Every event stays readable. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -13077,11 +13167,13 @@ export const buildGeneratedResourceCommands = <
 			CommandWithDescription("Manage sessions"),
 			CommandWithSubcommands([
 				sessionsArchiveCommand,
+				sessionsCompactCommand,
 				sessionsCreateCommand,
 				sessionsCreateTokenCommand,
 				sessionsDeleteCommand,
 				sessionsForkCommand,
 				sessionsListCommand,
+				sessionsResetContextCommand,
 				sessionsRetrieveCommand,
 				sessionsSelectRuntimeCommand,
 				sessionsUpdateCommand,

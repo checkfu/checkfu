@@ -240,6 +240,7 @@ describe("PiProviderRuntime", () => {
 								abortTurn: () => Effect.succeed(false),
 								eraseConversation: () => Effect.void,
 								forkConversation: () => Effect.succeed(false),
+								changeContext: () => Effect.succeed("no_context" as const),
 								browserLiveView: () => Effect.succeed({ tabs: [], expires_in_ms: 0 }),
 								prepareWorkspace: (_sessionId, _token, _repositories, config) =>
 									Effect.succeed({

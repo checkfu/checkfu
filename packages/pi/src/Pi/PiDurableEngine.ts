@@ -91,6 +91,8 @@ import {
 } from "../Harness/TurnContract.ts"
 import type {
 	AgentEffort,
+	ContextChange,
+	ContextChangeResult,
 	ConversationCut,
 	McpServerError,
 	HarnessTurnOutcome,
@@ -929,6 +931,52 @@ const entriesOf = (messages: ReadonlyArray<Message>): ReadonlyArray<ReadonlyArra
 	}
 	return entries
 }
+
+/**
+ * Summarizes the older part of the root conversation's context, or starts it over from `summary`. Called between turns:
+ * a compaction is waited for until its summary is placed, outside the lock, so the conversation stays readable.
+ */
+export const changePiContext = (
+	backend: PiDurableBackend,
+	change: ContextChange,
+): Effect.Effect<ContextChangeResult> =>
+	Effect.gen(function* () {
+		const admitted = yield* backend.withLock(
+			Effect.promise(async () => {
+				const pi = await backend.pi()
+				const conversation = await pi.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)
+				if (conversation === undefined) {
+					return undefined
+				}
+				if (change._tag === "Reset") {
+					await conversation.reset(change.summary, BACKGROUND_CONTEXT)
+					return null
+				}
+				return { pi, task: await conversation.compact(change.instructions, BACKGROUND_CONTEXT) }
+			}),
+		)
+		if (admitted === undefined) {
+			return "no_context" as const
+		}
+		if (admitted === null) {
+			return "changed" as const
+		}
+		return yield* Effect.promise(async () => {
+			const settled = await admitted.pi.waitForTask(admitted.task, BACKGROUND_CONTEXT)
+			const outcome = settled.state.outcome
+			if (outcome.status !== "completed") {
+				throw new Error(`The compaction ended ${outcome.status}.`)
+			}
+			if (outcome.result.submissionId !== undefined) {
+				await (
+					await admitted.pi.submission(outcome.result.submissionId, BACKGROUND_CONTEXT)
+				)?.wait(BACKGROUND_CONTEXT)
+			}
+			return outcome.result.submissionId === undefined && outcome.result.entryId === undefined
+				? ("unchanged" as const)
+				: ("changed" as const)
+		})
+	})
 
 /** Starts the conversation from `messages`, the context another one had through `turn`. Does nothing once done. */
 export const importPiContext = (

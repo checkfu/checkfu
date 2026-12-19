@@ -2245,6 +2245,47 @@ export const SessionDeleted = Schema.Struct({
 /** Decoded response type confirming deletion of a session. */
 export type SessionDeleted = typeof SessionDeleted.Type
 
+/** Request body schema for compacting a session's context now. */
+export const CompactSessionBody = Schema.Struct({
+	instructions: Schema.optionalKey(
+		Schema.String.check(
+			Schema.isMinLength(1),
+			Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH),
+		).annotate({
+			description: "What the summary should keep, for the model that writes it.",
+		}),
+	),
+})
+/** Decoded request body type for compacting a session's context now. */
+export type CompactSessionBody = typeof CompactSessionBody.Type
+
+/** Request body schema for starting a session's context over. */
+export const ResetSessionContextBody = Schema.Struct({
+	summary: Schema.optionalKey(
+		Schema.String.check(
+			Schema.isMinLength(1),
+			Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH),
+		).annotate({
+			description: "The only thing the next turn's context starts from. Left out, it starts empty.",
+		}),
+	),
+})
+/** Decoded request body type for starting a session's context over. */
+export type ResetSessionContextBody = typeof ResetSessionContextBody.Type
+
+/** Response schema confirming a change to a session's context. */
+export const SessionContextChanged = Schema.Struct({
+	type: Schema.Literal("session_context_changed"),
+	session_id: Schema.String,
+	change: Schema.Literals(["compact", "reset"]),
+	changed: Schema.Boolean.annotate({
+		description:
+			"False when a compaction found nothing old enough to summarize, so the context is as it was.",
+	}),
+})
+/** Decoded response type confirming a change to a session's context. */
+export type SessionContextChanged = typeof SessionContextChanged.Type
+
 /** Response schema confirming removal of a resource mounted in a session. */
 export const SessionResourceDeleted = Schema.Struct({
 	id: Schema.String,
@@ -7182,6 +7223,46 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-forge-method-name": "fork",
 				"x-checkfu-endpoint": { group: "sessions", endpoint: "fork" },
 				"x-checkfu-mcp": { name: "sessions_forkSession", destructive: false },
+			})
+			.middleware(SessionBodyLimit),
+	)
+	.add(
+		HttpApiEndpoint.post("compact", "/v1/sessions/:session_id/compact", {
+			params: sessionParams,
+			payload: CompactSessionBody,
+			success: SessionContextChanged,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Compact a session's context")
+			.annotate(
+				OpenApi.Description,
+				"Summarize the older part of the model's context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. Every event stays readable.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions",
+				"x-forge-method-name": "compact",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "compact" },
+				"x-checkfu-mcp": { name: "sessions_compact", destructive: false },
+			})
+			.middleware(SessionBodyLimit),
+	)
+	.add(
+		HttpApiEndpoint.post("resetContext", "/v1/sessions/:session_id/reset-context", {
+			params: sessionParams,
+			payload: ResetSessionContextBody,
+			success: SessionContextChanged,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Start a session's context over")
+			.annotate(
+				OpenApi.Description,
+				"Start the model's context over: the next turn sees only the summary given here, then its own message. Refused with 409 while a turn runs or waits for an action. Every event stays readable.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions",
+				"x-forge-method-name": "resetContext",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "resetContext" },
+				"x-checkfu-mcp": { name: "sessions_resetContext", destructive: true },
 			})
 			.middleware(SessionBodyLimit),
 	)

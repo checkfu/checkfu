@@ -768,6 +768,12 @@ describe("Cloudflare Forge pipeline", () => {
 				httpMethod: "POST",
 				path: "/v1/sessions/{session_id}/archive",
 			},
+			{
+				group: "sessions",
+				name: "compact",
+				httpMethod: "POST",
+				path: "/v1/sessions/{session_id}/compact",
+			},
 			{ group: "sessions", name: "create", httpMethod: "POST", path: "/v1/sessions" },
 			{
 				group: "sessions",
@@ -788,6 +794,12 @@ describe("Cloudflare Forge pipeline", () => {
 				path: "/v1/sessions/{session_id}/fork",
 			},
 			{ group: "sessions", name: "list", httpMethod: "GET", path: "/v1/sessions" },
+			{
+				group: "sessions",
+				name: "reset-context",
+				httpMethod: "POST",
+				path: "/v1/sessions/{session_id}/reset-context",
+			},
 			{ group: "sessions", name: "retrieve", httpMethod: "GET", path: "/v1/sessions/{session_id}" },
 			{
 				group: "sessions",

@@ -1158,6 +1158,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"sessions", "archive">,
 		EndpointJsonBody<"sessions", "archive">
 	>
+	readonly "sessions.compact": OperationShape<
+		EndpointParams<"sessions", "compact">,
+		EndpointQuery<"sessions", "compact">,
+		RequestBody<"sessions", "compact">,
+		EndpointSuccess<"sessions", "compact">,
+		EndpointJsonSuccess<"sessions", "compact">,
+		EndpointJsonBody<"sessions", "compact">
+	>
 	readonly "sessions.create": OperationShape<
 		EndpointParams<"sessions", "create">,
 		EndpointQuery<"sessions", "create">,
@@ -1197,6 +1205,14 @@ export interface CheckfuOperations {
 		EndpointSuccess<"sessions", "list">,
 		EndpointJsonSuccess<"sessions", "list">,
 		EndpointJsonBody<"sessions", "list">
+	>
+	readonly "sessions.resetContext": OperationShape<
+		EndpointParams<"sessions", "resetContext">,
+		EndpointQuery<"sessions", "resetContext">,
+		RequestBody<"sessions", "resetContext">,
+		EndpointSuccess<"sessions", "resetContext">,
+		EndpointJsonSuccess<"sessions", "resetContext">,
+		EndpointJsonBody<"sessions", "resetContext">
 	>
 	readonly "sessions.retrieve": OperationShape<
 		EndpointParams<"sessions", "get">,
@@ -9880,6 +9896,50 @@ export class EffectSessionsResource {
 		)
 	}
 
+	/** Summarize the older part of the model's context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. Every event stays readable. */
+	compact(
+		sessionId: PathParam<"sessions", "compact", "session_id">,
+		params: RequestBody<"sessions", "compact">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "compact">>, CheckfuSdkError>
+	compact(
+		sessionId: PathParam<"sessions", "compact", "session_id">,
+		params: RequestBody<"sessions", "compact">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "compact">, CheckfuSdkError>
+	compact(
+		sessionId: PathParam<"sessions", "compact", "session_id">,
+		params: RequestBody<"sessions", "compact">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"sessions", "compact"> | WithResponse<EndpointSuccess<"sessions", "compact">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "compact", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.compact", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.compact",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.sessions.compact({
+									params: pathParams,
+									payload: requestPayload("sessions", "compact", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "compact" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+
 	/** Create an agent instance in an environment. Include initial user messages to start work immediately. The whole request body can contain up to 2097152 UTF-8 bytes. */
 	create(
 		params: RequestBody<"sessions", "create">,
@@ -10139,6 +10199,51 @@ export class EffectSessionsResource {
 				query?.page,
 			)
 		})
+	}
+
+	/** Start the model's context over: the next turn sees only the summary given here, then its own message. Refused with 409 while a turn runs or waits for an action. Every event stays readable. */
+	resetContext(
+		sessionId: PathParam<"sessions", "resetContext", "session_id">,
+		params: RequestBody<"sessions", "resetContext">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "resetContext">>, CheckfuSdkError>
+	resetContext(
+		sessionId: PathParam<"sessions", "resetContext", "session_id">,
+		params: RequestBody<"sessions", "resetContext">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "resetContext">, CheckfuSdkError>
+	resetContext(
+		sessionId: PathParam<"sessions", "resetContext", "session_id">,
+		params: RequestBody<"sessions", "resetContext">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "resetContext">
+		| WithResponse<EndpointSuccess<"sessions", "resetContext">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "resetContext", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.resetContext", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.resetContext",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.sessions.resetContext({
+									params: pathParams,
+									payload: requestPayload("sessions", "resetContext", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "resetContext" }),
+						),
+					),
+			),
+			options,
+		)
 	}
 
 	/** Retrieve a session by ID */

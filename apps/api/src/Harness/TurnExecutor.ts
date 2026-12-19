@@ -16,6 +16,8 @@ import { readTurnTelemetryReporter, traceRpcEffect } from "../Sqlite/TurnTelemet
 import { SessionHostWorker } from "./SessionHost.ts"
 import { failedHarnessTurn } from "@checkfu/pi/session-protocol"
 import type {
+	ContextChange,
+	ContextChangeResult,
 	ConversationCut,
 	HarnessActionAnswer,
 	HarnessTurnOutcome,
@@ -41,6 +43,10 @@ export interface HarnessTurnWorker {
 		text: string,
 	) => Effect.Effect<"steered" | "idle">
 	readonly eraseConversation: (conversation: string) => Effect.Effect<void>
+	readonly changeContext: (
+		conversation: string,
+		change: ContextChange,
+	) => Effect.Effect<ContextChangeResult>
 	readonly forkConversation: (
 		source: string,
 		target: string,
@@ -91,6 +97,11 @@ export interface TurnExecutorService {
 		text: string,
 	) => Effect.Effect<"steered" | "idle", HarnessCallFailed>
 	readonly eraseConversation: (conversation: string) => Effect.Effect<void, HarnessCallFailed>
+	/** Summarizes `conversation`'s older context, waiting until the summary is placed, or starts it over. */
+	readonly changeContext: (
+		conversation: string,
+		change: ContextChange,
+	) => Effect.Effect<ContextChangeResult, HarnessCallFailed>
 	/**
 	 * Starts `target` from the context `source` had at `cut`. `false` when `source` cannot tell that context, which
 	 * leaves `target` untouched.
@@ -174,6 +185,10 @@ export const makeTurnExecutor = (
 		harnessCall(Effect.suspend(() => pi.eraseConversation(conversation))).pipe(
 			Effect.withSpan("TurnExecutor.eraseConversation"),
 		),
+	changeContext: (conversation, change) =>
+		harnessCall(Effect.suspend(() => pi.changeContext(conversation, change))).pipe(
+			Effect.withSpan("TurnExecutor.changeContext"),
+		),
 	forkConversation: (source, target, cut) =>
 		harnessCall(Effect.suspend(() => pi.forkConversation(source, target, cut))).pipe(
 			Effect.withSpan("TurnExecutor.forkConversation"),
@@ -240,6 +255,14 @@ export const TurnExecutorLive = Layer.effect(
 								"SessionHostWorker",
 								"eraseConversation",
 								raw.eraseConversation(conversation),
+							),
+						changeContext: (conversation, change) =>
+							traceRpcEffect(
+								telemetry,
+								"ApiWorker",
+								"SessionHostWorker",
+								"changeContext",
+								raw.changeContext(conversation, change),
 							),
 						forkConversation: (source, target, cut) =>
 							traceRpcEffect(

@@ -3502,6 +3502,25 @@ export class SessionsResource {
 		)
 	}
 
+	/** Summarize the older part of the model's context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. Every event stays readable. */
+	compact(
+		sessionId: PromiseOperationTypes["sessions.compact"]["path"]["session_id"],
+		params: PromiseOperationTypes["sessions.compact"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.compact"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "sessions.compact",
+				method: "POST",
+				path: "/v1/sessions/{session_id}/compact",
+				safety: "pre-commit-only",
+			},
+			{ path: { session_id: sessionId }, body: params },
+			options,
+		)
+	}
+
 	/** Create an agent instance in an environment. Include initial user messages to start work immediately. The whole request body can contain up to 2097152 UTF-8 bytes. */
 	create(
 		params: PromiseOperationTypes["sessions.create"]["body"],
@@ -3615,6 +3634,25 @@ export class SessionsResource {
 				],
 			},
 			{ query: params },
+			options,
+		)
+	}
+
+	/** Start the model's context over: the next turn sees only the summary given here, then its own message. Refused with 409 while a turn runs or waits for an action. Every event stays readable. */
+	resetContext(
+		sessionId: PromiseOperationTypes["sessions.resetContext"]["path"]["session_id"],
+		params: PromiseOperationTypes["sessions.resetContext"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.resetContext"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "sessions.resetContext",
+				method: "POST",
+				path: "/v1/sessions/{session_id}/reset-context",
+				safety: "pre-commit-only",
+			},
+			{ path: { session_id: sessionId }, body: params },
 			options,
 		)
 	}
@@ -7045,6 +7083,13 @@ export type JsonMachineCredential = {
 }
 export type JsonRepositoryAccess = "read_write" | "read_only"
 export type JsonMemoryAccess = "read_write" | "read_only"
+export type JsonCompactSessionBodyInput = { readonly instructions?: string | undefined }
+export type JsonSessionContextChanged = {
+	readonly type: "session_context_changed"
+	readonly session_id: string
+	readonly change: "compact" | "reset"
+	readonly changed: boolean
+}
 export type JsonTextBlockInput = { readonly type: "text"; readonly text: string }
 export type JsonImageMediaTypeInput = "image/png" | "image/jpeg" | "image/gif" | "image/webp"
 export type JsonImageInputBlockInput = {
@@ -7133,6 +7178,7 @@ export type JsonForkSessionBodyInput = {
 	readonly at_seq?: number | undefined
 	readonly title?: string | null | undefined
 }
+export type JsonResetSessionContextBodyInput = { readonly summary?: string | undefined }
 export type JsonUpdateSessionBodyInput = {
 	readonly title?: string | null | undefined
 	readonly metadata?: JsonResourceMetadataPatchInput | null | undefined
@@ -11204,6 +11250,12 @@ export interface PromiseOperationTypes {
 			>
 		}
 	}
+	"sessions.compact": {
+		readonly path: { readonly session_id: string }
+		readonly query: never
+		readonly body: JsonCompactSessionBodyInput
+		readonly result: JsonSessionContextChanged
+	}
 	"sessions.create": {
 		readonly path: never
 		readonly query: never
@@ -11589,6 +11641,12 @@ export interface PromiseOperationTypes {
 			readonly next_page: string | null
 			readonly prev_page?: string | null
 		}
+	}
+	"sessions.resetContext": {
+		readonly path: { readonly session_id: string }
+		readonly query: never
+		readonly body: JsonResetSessionContextBodyInput
+		readonly result: JsonSessionContextChanged
 	}
 	"sessions.retrieve": {
 		readonly path: { readonly session_id: string }

@@ -161,6 +161,14 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 					"eraseConversation",
 					Effect.orDie(piSession(conversation).eraseConversation()),
 				),
+			changeContext: (conversation, change) =>
+				traceRpcEffect(
+					telemetry,
+					"SessionHostWorker",
+					"PiSession",
+					"changeContext",
+					Effect.orDie(piSession(conversation).changeContext(change)),
+				),
 			forkConversation: (source, target, cut) =>
 				Effect.gen(function* () {
 					const messages = yield* traceRpcEffect(
