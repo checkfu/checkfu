@@ -942,6 +942,64 @@ describe("checkfu deploy", () => {
 		}),
 	)
 
+	it.live(
+		"deploys a checkout into a managed stage through the journaled deploy, marked patched",
+		() =>
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const requests: Array<CheckoutRequest> = []
+				const spawned: Array<{
+					readonly args: ReadonlyArray<string>
+					readonly env: Readonly<Record<string, string | undefined>>
+				}> = []
+				const calls: Array<ReadonlyArray<string>> = []
+				const alchemy = fakeAlchemy(calls)
+				const run = (flags: ReadonlyArray<string>) =>
+					cli.run(["deploy", "--stage", "live", "--yes", ...flags], {
+						env: deployEnv,
+						readyWithin: "5 seconds",
+						files: virtualFiles(checkout),
+						spawn: (args, env) => {
+							spawned.push({ args, env: env ?? {} })
+							return alchemy(args)
+						},
+						checkoutResolver: (request) => {
+							requests.push(request)
+							return Effect.succeed({
+								root: "/checkout",
+								runtime: "bun",
+								runtimeEnv: {
+									CHECKFU_MANAGED_DEPLOYMENT: "1",
+									CHECKFU_DEPLOY_SOURCE_REVISION: "c".repeat(40),
+									CHECKFU_DEPLOY_PATCHED: "1",
+								},
+								readyWithin: "5 seconds",
+								managed: true,
+								rollbackTo: { unavailable: "a checkout is not a qualified release" },
+							})
+						},
+					})
+
+				const deployed = yield* run(["--from-checkout", "/work/checkfu"])
+				expect(deployed.exitCode, deployed.errorMessage).toBe(0)
+				expect(requests).toEqual([
+					{ operation: "deploy", stage: "live", fromCheckout: "/work/checkfu" },
+				])
+				const apply = spawned.find(({ args }) => args.includes("deploy"))
+				expect(apply?.args.some((arg) => arg.endsWith("apps/cli/scripts/Deployment.ts"))).toBe(true)
+				expect(apply?.env).toMatchObject({
+					CHECKFU_DEPLOY_SOURCE_REVISION: "c".repeat(40),
+					CHECKFU_DEPLOY_PATCHED: "1",
+					CHECKFU_SANDBOX_IMAGE: `registry.cloudflare.com/${ACCOUNT}/checkfu-sandbox@sha256:${"a".repeat(64)}`,
+				})
+
+				const withRelease = yield* run(["--from-checkout", "/work/checkfu", "--release", "v1.0.0"])
+				expect(withRelease.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(withRelease.errorMessage).toContain("--from-checkout on its own")
+				expect(requests).toHaveLength(1)
+			}),
+	)
+
 	it.live("rolls a deploy that never becomes ready back to the previous release once", () =>
 		Effect.gen(function* () {
 			const cli = yield* makeTestServer()

@@ -195,6 +195,8 @@ export interface CheckoutRequest {
 	readonly release?: string
 	readonly edge?: boolean
 	readonly rollback?: boolean
+	/** A checkout to deploy into the managed stage instead of a release. */
+	readonly fromCheckout?: string
 }
 
 interface CompletedDestroy {
@@ -1007,6 +1009,13 @@ const deployFlags = {
 			"Run a verified rollback to the qualified release selected with --release TAG.",
 		),
 	),
+	fromCheckout: Flag.String("from-checkout").pipe(
+		Flag.withMetavar("DIR"),
+		Flag.withDescription(
+			"Deploy this Checkfu checkout into the stage instead of a release. The stage's journal records its revision and marks it patched.",
+		),
+		Flag.optional,
+	),
 	autoRollback: Flag.Boolean("auto-rollback").pipe(
 		Flag.withDefault(true),
 		Flag.withDescription(
@@ -1021,6 +1030,7 @@ interface DeployInput {
 	readonly release: Option.Option<string>
 	readonly edge: boolean
 	readonly rollback: boolean
+	readonly fromCheckout: Option.Option<string>
 	readonly autoRollback: boolean
 }
 
@@ -1032,25 +1042,39 @@ const deploy = (input: DeployInput) =>
 		) {
 			return yield* usageError("Use --release <tag> with --rollback, and use --edge on its own.")
 		}
-		const retry = `${COMMAND} deploy${Option.isSome(input.stage) ? ` --stage ${input.stage.value}` : ""}${Option.isSome(input.release) ? ` --release ${input.release.value}` : ""}${input.edge ? " --edge" : ""}${input.rollback ? " --rollback" : ""}`
+		if (
+			Option.isSome(input.fromCheckout) &&
+			(input.edge || input.rollback || Option.isSome(input.release))
+		) {
+			return yield* usageError("Use --from-checkout on its own, without a release.")
+		}
+		const path = yield* Path.Path
+		const fromCheckout = Option.map(input.fromCheckout, (dir) => path.resolve(dir))
+		const retry = `${COMMAND} deploy${Option.isSome(input.stage) ? ` --stage ${input.stage.value}` : ""}${Option.isSome(input.release) ? ` --release ${input.release.value}` : ""}${input.edge ? " --edge" : ""}${input.rollback ? " --rollback" : ""}${Option.isSome(fromCheckout) ? ` --from-checkout ${formatShellArg(fromCheckout.value)}` : ""}`
 		const stdio = yield* Stdio.Stdio
 		if (!input.yes && !(yield* stdio.stdinIsTerminal)) {
 			return yield* usageError(`Run ${retry} --yes to approve a non-interactive deploy.`)
 		}
-		const path = yield* Path.Path
 		const checkout = yield* requireCheckout({
 			operation: "deploy",
 			...Option.match(input.stage, { onNone: () => ({}), onSome: (stage) => ({ stage }) }),
 			...Option.match(input.release, { onNone: () => ({}), onSome: (release) => ({ release }) }),
 			...(input.edge ? { edge: true } : {}),
 			...(input.rollback ? { rollback: true } : {}),
+			...Option.match(fromCheckout, {
+				onNone: () => ({}),
+				onSome: (dir) => ({ fromCheckout: dir }),
+			}),
 		})
 		if ("finishedDestroy" in checkout) {
 			return yield* configError(
 				`Finish the previous destroy with \`${COMMAND} destroy --stage ${checkout.finishedDestroy.stage}\` first.`,
 			)
 		}
-		if (!checkout.managed && (input.edge || Option.isSome(input.release))) {
+		if (
+			!checkout.managed &&
+			(input.edge || Option.isSome(input.release) || Option.isSome(fromCheckout))
+		) {
 			return yield* usageError(
 				"Release selection is available in the installed Checkfu CLI. A source checkout uses its checked-out revision.",
 			)
@@ -1255,6 +1279,7 @@ export const deployCommand = Command.make("deploy", deployFlags, (input) =>
 			release: Option.some(unready.tag),
 			edge: false,
 			rollback: true,
+			fromCheckout: Option.none(),
 		}).pipe(Effect.result)
 		return yield* Result.isSuccess(rolledBack)
 			? failure(

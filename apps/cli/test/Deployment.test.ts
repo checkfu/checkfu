@@ -1,4 +1,5 @@
 import { unifiedSandboxImageTag } from "../scripts/Image.ts"
+import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import {
 	chmod,
@@ -935,6 +936,64 @@ describe("managed deployment lifecycle", () => {
 			prepareManaged(directory, { operation: "deploy", stage: "staging" }, f.options, signal()),
 		).rejects.toThrow(
 			`${releaseFile} for stage "staging" is not a valid recorded release manifest.`,
+		)
+	})
+
+	it("deploys a checkout into a managed stage, journaled as patched, and refuses one it cannot journal", async () => {
+		const directory = await temporary()
+		const checkout = await temporary()
+		const f = await fixture()
+		const git = (...args: ReadonlyArray<string>) =>
+			execFileSync("git", ["-C", checkout, ...args], { encoding: "utf8" }).trim()
+		await writeFile(
+			join(checkout, "checkfu.deployment.json"),
+			JSON.stringify({ protocol: 3, runtime: f.runtimeSpec }),
+		)
+		git("init", "--quiet")
+		git("add", ".")
+		git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "-m", "seed")
+		const head = git("rev-parse", "HEAD")
+		const request = { operation: "deploy", stage: "staging", fromCheckout: checkout } as const
+
+		await expect(prepareManaged(directory, request, f.options, signal())).rejects.toThrow(
+			`Run \`bun install\` in ${checkout} before deploying it.`,
+		)
+		await mkdir(join(checkout, "node_modules", "alchemy", "bin"), { recursive: true })
+		await writeFile(join(checkout, "node_modules", "alchemy", "bin", "cli.js"), "")
+
+		const installed = await prepareManaged(directory, request, f.options, signal())
+		expect(installed).toMatchObject({
+			root: checkout,
+			revision: head,
+			patched: true,
+			image: undefined,
+			release: undefined,
+			rollbackTo: { unavailable: "a checkout is not a qualified release" },
+		})
+		expect(f.calls).toEqual(["runtime"])
+		const patched = { ...source(head), patched: true } as const
+		await beginApply(installed.dataRoot, patched)
+		await confirmApply(installed.dataRoot, patched)
+		await expect(readRevisions(installed.dataRoot, "staging")).resolves.toEqual({
+			applied: patched,
+			candidate: null,
+		})
+
+		const next = { ...source(first), patched: true } as const
+		await chmod(join(installed.dataRoot, ".checkfu"), 0o500)
+		try {
+			await expect(beginApply(installed.dataRoot, next)).rejects.toThrow()
+		} finally {
+			await chmod(join(installed.dataRoot, ".checkfu"), 0o700)
+		}
+		await expect(readRevisions(installed.dataRoot, "staging")).resolves.toEqual({
+			applied: patched,
+			candidate: null,
+		})
+
+		await beginApply(installed.dataRoot, next)
+		await expect(prepareManaged(directory, request, f.options, signal())).rejects.toThrow(
+			`An apply from source ${first} may have changed this stage.`,
 		)
 	})
 
