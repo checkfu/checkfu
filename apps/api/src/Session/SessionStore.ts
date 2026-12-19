@@ -1119,9 +1119,13 @@ export const makeSessionStore = (
 		sql.exec("DELETE FROM pending_inputs")
 	}
 
-	const cancelPendingInput = async (inputId: string): Promise<boolean> => {
-		const spilloverKey = sql.transaction(() => {
-			const queued = sqlOne(sql, "SELECT seq FROM pending_inputs WHERE input_id = ?", inputId)
+	const cancelPendingInput = async (inputId: string): Promise<SessionEventRow | null> => {
+		const cancelled = sql.transaction(() => {
+			const queued = sqlOne(
+				sql,
+				"SELECT json_extract(payload_json, '$.turn') AS turn FROM pending_inputs WHERE input_id = ?",
+				inputId,
+			)
 			if (queued === undefined) {
 				return undefined
 			}
@@ -1131,15 +1135,34 @@ export const makeSessionStore = (
 				"DELETE FROM events WHERE event_id = ? AND type = 'user.message' RETURNING spillover_r2_key",
 				inputId,
 			)
-			return event === undefined ? null : rowNullableString(event, "spillover_r2_key")
+			const payloadJson = JSON.stringify({
+				type: "user.message_cancelled",
+				cancelled_event_id: inputId,
+			})
+			const row = sqlOne(
+				sql,
+				"INSERT INTO events (event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at) VALUES (?, ?, 'user.message_cancelled', ?, NULL, ?, NULL, ?) RETURNING seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at",
+				`${inputId}_cancelled`,
+				rowNumber(queued, "turn"),
+				payloadJson,
+				textEncoder.encode(payloadJson).byteLength,
+				Math.floor(now()),
+			)
+			if (row === undefined) {
+				throw new Error(`The take-back of ${inputId} was not recorded.`)
+			}
+			return {
+				row: decodeEventRow(row),
+				spilloverKey: event === undefined ? null : rowNullableString(event, "spillover_r2_key"),
+			}
 		})
-		if (spilloverKey === undefined) {
-			return false
+		if (cancelled === undefined) {
+			return null
 		}
-		if (spilloverKey !== null) {
-			await bestEffortDeleteSpillover(options?.spillover, [spilloverKey])
+		if (cancelled.spilloverKey !== null) {
+			await bestEffortDeleteSpillover(options?.spillover, [cancelled.spilloverKey])
 		}
-		return true
+		return cancelled.row
 	}
 
 	const recordSubagentSession = (sessionId: string, turn: number): void => {

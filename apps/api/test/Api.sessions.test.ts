@@ -3806,6 +3806,17 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					processed_at: "2026-01-01T00:00:00.000Z",
 				},
 			},
+			{
+				event: { _tag: "user.message_cancelled", cancelled_event_id: `sevt_${sessionId}_input_x` },
+				expectedJson: {
+					id: `sevt_${sessionId}_22`,
+					seq: 22,
+					type: "user.message_cancelled",
+					created_at: "2026-01-01T00:00:00.000Z",
+					processed_at: "2026-01-01T00:00:00.000Z",
+					cancelled_event_id: `sevt_${sessionId}_input_x`,
+				},
+			},
 		]
 
 		const expectedTags = [...SessionEventTypes.value.literals].toSorted()

@@ -1650,6 +1650,11 @@ export const SessionEventFields = {
 		content: Schema.Array(ContentBlock).check(Schema.isMinLength(1)),
 	},
 	"user.interrupt": {},
+	"user.message_cancelled": {
+		cancelled_event_id: ResourceId.annotate({
+			description: "The id of the queued user.message that was taken back.",
+		}),
+	},
 	"user.tool_confirmation": {
 		tool_use_id: ResourceId,
 		result: ToolConfirmationResult,

@@ -5949,7 +5949,7 @@
 						"in": "query",
 						"name": "types",
 						"required": false,
-						"schemaHash": "15d7140c68ee8a8c50057c996ccffea3c89f4fa1ef414af1b45da3c275b0ef10"
+						"schemaHash": "e4915bb9035e08679c0b5caa076758de1edc9d2d6afd0dea5f2b6eefec429594"
 					}
 				],
 				"responses": {
@@ -17324,6 +17324,7 @@
 			},
 			"SessionEvent": {
 				"fields": [
+					"cancelled_event_id",
 					"cancelled_event_ids",
 					"content",
 					"created_at",
@@ -17360,6 +17361,7 @@
 					"usage"
 				],
 				"required": [
+					"cancelled_event_id",
 					"content",
 					"created_at",
 					"custom_tool_use_id",
@@ -17379,7 +17381,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "44e2c460db75e4320b1a1a0fde6830cd70a7a610ba9b7e7fcad957f255ebab3f"
+				"schemaHash": "6fff699f018de7fc170d3e9dee4324fadad4112c73990765d73917535c766db1"
 			},
 			"SessionEventPreview": {
 				"fields": ["delta", "event", "event_id", "type"],
@@ -17786,6 +17788,11 @@
 				"fields": ["content", "created_at", "id", "processed_at", "seq", "type"],
 				"required": ["content", "created_at", "id", "processed_at", "seq", "type"],
 				"schemaHash": "89eaef9fb78221f20046689a0359287aed74085178e12c59b61c7bd1f88337ef"
+			},
+			"user.message_cancelled": {
+				"fields": ["cancelled_event_id", "created_at", "id", "processed_at", "seq", "type"],
+				"required": ["cancelled_event_id", "created_at", "id", "processed_at", "seq", "type"],
+				"schemaHash": "f38d2ce549a6dd1ecdd0bfa279a7870b9e566c6d05337a27bb4c244bbc766852"
 			},
 			"user.tool_confirmation": {
 				"fields": [
@@ -18470,6 +18477,7 @@
 					"UserCustomToolResultSessionEvent",
 					"UserInterruptEventReceipt",
 					"UserInterruptSessionEvent",
+					"UserMessageCancelledSessionEvent",
 					"UserMessageEventReceipt",
 					"UserMessageSessionEvent",
 					"UserToolConfirmationEventReceipt",
@@ -18886,6 +18894,7 @@
 					"UserCustomToolResultSessionEvent",
 					"UserInterruptEventReceipt",
 					"UserInterruptSessionEvent",
+					"UserMessageCancelledSessionEvent",
 					"UserMessageEventReceipt",
 					"UserMessageSessionEvent",
 					"UserToolConfirmationEventReceipt",

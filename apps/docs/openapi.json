@@ -98659,6 +98659,7 @@
 									"system.message",
 									"user.message",
 									"user.interrupt",
+									"user.message_cancelled",
 									"user.tool_confirmation",
 									"user.custom_tool_result",
 									"session.status_running",
@@ -179599,6 +179600,45 @@
 						"required": ["id", "seq", "type", "created_at", "processed_at"],
 						"additionalProperties": false,
 						"description": "An interrupt that stops the agent's current turn."
+					},
+					{
+						"type": "object",
+						"properties": {
+							"id": {
+								"type": "string"
+							},
+							"seq": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 9007199254740991
+							},
+							"type": {
+								"type": "string",
+								"enum": ["user.message_cancelled"]
+							},
+							"created_at": {
+								"type": "string"
+							},
+							"processed_at": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"cancelled_event_id": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256,
+								"description": "The id of the queued user.message that was taken back."
+							}
+						},
+						"required": ["id", "seq", "type", "created_at", "processed_at", "cancelled_event_id"],
+						"additionalProperties": false,
+						"description": "A queued user.message was taken back before it joined a turn. That message is no longer in the log; a client that already showed it drops it."
 					},
 					{
 						"type": "object",

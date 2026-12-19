@@ -245,8 +245,11 @@ export type SessionObjectShape = {
 	readonly applyAction: (action: SessionAction) => Effect.Effect<SessionTransitionResult>
 	readonly submitUserInput: (input: SubmitUserInputRequest) => Effect.Effect<SubmitUserInputResult>
 	readonly listPendingInputs: () => Effect.Effect<ReadonlyArray<PendingInputRow>>
-	/** Removes a message still waiting behind the running turn; false once it joined a turn. */
-	readonly cancelPendingInput: (inputId: string) => Effect.Effect<boolean>
+	/**
+	 * Removes a message still waiting behind the running turn and records its take-back, answering
+	 * that event to publish; null once it joined a turn.
+	 */
+	readonly cancelPendingInput: (inputId: string) => Effect.Effect<SessionEventRow | null>
 	readonly countPendingInputs: () => Effect.Effect<number>
 	/** Records a session a subagent tool of this session started. */
 	readonly recordSubagentSession: (sessionId: string, turn: number) => Effect.Effect<void>

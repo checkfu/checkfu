@@ -7678,6 +7678,14 @@ export type JsonUserInterruptSessionEvent = {
 	readonly created_at: string
 	readonly processed_at: string | null
 }
+export type JsonUserMessageCancelledSessionEvent = {
+	readonly id: string
+	readonly seq: number
+	readonly type: "user.message_cancelled"
+	readonly created_at: string
+	readonly processed_at: string | null
+	readonly cancelled_event_id: string
+}
 export type JsonUserToolConfirmationSessionEvent = {
 	readonly id: string
 	readonly seq: number
@@ -7869,6 +7877,7 @@ export type JsonSessionEvent =
 	| JsonSystemMessageSessionEvent
 	| JsonUserMessageSessionEvent
 	| JsonUserInterruptSessionEvent
+	| JsonUserMessageCancelledSessionEvent
 	| JsonUserToolConfirmationSessionEvent
 	| JsonUserCustomToolResultSessionEvent
 	| JsonSessionStatusRunningEvent
@@ -7903,6 +7912,7 @@ export type JsonSessionStreamEvent =
 	| JsonSystemMessageSessionEvent
 	| JsonUserMessageSessionEvent
 	| JsonUserInterruptSessionEvent
+	| JsonUserMessageCancelledSessionEvent
 	| JsonUserToolConfirmationSessionEvent
 	| JsonUserCustomToolResultSessionEvent
 	| JsonSessionStatusRunningEvent
@@ -12225,6 +12235,7 @@ export interface PromiseOperationTypes {
 						| "system.message"
 						| "user.message"
 						| "user.interrupt"
+						| "user.message_cancelled"
 						| "user.tool_confirmation"
 						| "user.custom_tool_result"
 						| "session.status_running"
@@ -12274,6 +12285,14 @@ export interface PromiseOperationTypes {
 						readonly type: "user.interrupt"
 						readonly created_at: string
 						readonly processed_at: string | null
+				  }
+				| {
+						readonly id: string
+						readonly seq: number
+						readonly type: "user.message_cancelled"
+						readonly created_at: string
+						readonly processed_at: string | null
+						readonly cancelled_event_id: string
 				  }
 				| {
 						readonly id: string
