@@ -80,6 +80,72 @@ describe("checkfu doctor", () => {
 		}),
 	)
 
+	it.live("with --workspace, fails a probe whose session's workspace saved no commit", () =>
+		Effect.gen(function* () {
+			const cli = yield* makeTestServer()
+			const env = { CHECKFU_API_KEY: TEST_API_KEY }
+			const prompts: Array<string> = []
+			const probe = (commits: ReadonlyArray<unknown>) =>
+				cli.run(
+					[
+						"--format",
+						"json",
+						"doctor",
+						"--probe",
+						"--workspace",
+						"--harness",
+						"pi",
+						"--model",
+						"gpt-4o-mini",
+						"--timeout",
+						"15",
+					],
+					{
+						env,
+						interceptFetch: async (next, request) => {
+							if (request.method === "POST" && new URL(request.url).pathname === "/v1/sessions") {
+								prompts.push(await request.clone().text())
+							}
+							return new URL(request.url).pathname.endsWith("/workspace/commits")
+								? Response.json({ data: commits, next_page: null })
+								: next(request)
+						},
+					},
+				)
+			type Report = {
+				harnesses: ReadonlyArray<{
+					status: string
+					probe?: { status: string; error_message?: string; workspace_commits?: number }
+				}>
+			}
+
+			const unsaved = yield* probe([])
+			expect(unsaved.exitCode).toBe(FAILURE_EXIT_CODE)
+			const failed = (JSON.parse(unsaved.stdout) as Report).harnesses[0]
+			expect(failed?.status).toBe("failed")
+			expect(failed?.probe?.workspace_commits).toBe(0)
+			expect(failed?.probe?.error_message).toContain("recorded no commit")
+			expect(prompts[0]).toContain("checkfu-doctor-probe.txt")
+
+			const saved = yield* probe([
+				{
+					type: "session_workspace_commit",
+					id: "c1",
+					message: "workspace command",
+					created_at: "2026-12-18T00:00:00.000Z",
+				},
+			])
+			expect(saved.exitCode, saved.stderr).toBe(0)
+			const passed = (JSON.parse(saved.stdout) as Report).harnesses[0]
+			expect(passed?.status).toBe("ok")
+			expect(passed?.probe?.workspace_commits).toBe(1)
+
+			const noProbe = yield* cli.run(["doctor", "--workspace"], { env })
+			expect(noProbe.exitCode).toBe(USAGE_EXIT_CODE)
+			expect(noProbe.errorMessage).toContain("--probe")
+		}),
+	)
+
 	it.live("validates doctor flag combinations", () =>
 		Effect.gen(function* () {
 			const cli = yield* makeTestServer()

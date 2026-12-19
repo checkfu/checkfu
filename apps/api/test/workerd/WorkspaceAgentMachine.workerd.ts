@@ -179,6 +179,9 @@ describe("the sandbox machine runs its workspace agent behind a per-boot storage
 			owner,
 			"--add-host",
 			"host.docker.internal:host-gateway",
+			// The runtime mounts its own tmpfs on /run, over the directories the image made there.
+			"--tmpfs",
+			"/run",
 			...["http_proxy", "HTTP_PROXY"].flatMap((name) => ["--env", `${name}=${proxy}`]),
 			"--entrypoint",
 			"sh",

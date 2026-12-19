@@ -1241,6 +1241,73 @@ describe("workspace machine", () => {
 		expect(calls).toEqual(["/commit workspace command"])
 	})
 
+	it("still counts failed agent commits after a save falls back to an archive, and tells the model once", async () => {
+		let failCommits = true
+		const client = makeWorkspaceAgentClient({
+			request: async ({ path }) =>
+				path === "/commit" && failCommits
+					? { status: 502, body: "agent socket missing" }
+					: path === "/commit"
+						? {
+								status: 200,
+								body: JSON.stringify({
+									commit_id: "c1",
+									ref: "refs/heads/main",
+									changed_files: 1,
+									deleted_files: 0,
+									uploaded_blobs: 1,
+									hashed_files: 1,
+									total_files: 1,
+									scan_ms: 1,
+									commit_ms: 1,
+								}),
+							}
+						: { status: 404, body: "" },
+		})
+		const events: Array<WorkspaceMachineEvent> = []
+		const { machine, state, saved } = makeMachine(undefined, {
+			workspaceAgent: () => ({ client: () => client, refName: "refs/heads/main" }),
+			onEvent: (event) => {
+				events.push(event)
+			},
+		})
+		state.answer = () => Promise.resolve({ exitCode: 0, stdout: "built\n", stderr: "6 0" })
+		const textOf = (result: WorkspaceToolResult): string =>
+			result.content[0]?.type === "text" ? result.content[0].text : ""
+		const ran = () =>
+			machine.command(["bash", "-c", "make"], { cwd: "/workspace", seconds: 5 }, undefined)
+
+		await ran()
+		await ran()
+		expect(events.some((event) => event.event === "workspace.save.history_failing")).toBe(false)
+		await machine.checkpoint()
+		expect(saved.archive).toBeDefined()
+		expect(
+			events.filter((event) => event.event === "workspace.save.history_failing").at(-1),
+		).toMatchObject({
+			level: "error",
+			fields: { agent_commit_failures: 3, cause: expect.stringContaining("agent socket missing") },
+		})
+		expect(events.at(-1)).toMatchObject({
+			event: "workspace.save.succeeded",
+			fields: { mode: "checkpoint", agent_commit_failures: 3 },
+		})
+
+		failCommits = true
+		expect(textOf(await ran())).toContain(
+			"the last 4 saves of this workspace could not be committed",
+		)
+		expect(textOf(await ran())).not.toContain("could not be committed")
+
+		failCommits = false
+		await ran()
+		await machine.checkpoint()
+		expect(events.at(-1)).toMatchObject({
+			event: "workspace.save.succeeded",
+			fields: { agent_commit_failures: 0 },
+		})
+	})
+
 	it("answers a command with the end of its output, what was cut, and how it ended", async () => {
 		const { machine, state } = makeMachine()
 		const run = (answer: ExecResult) => {
