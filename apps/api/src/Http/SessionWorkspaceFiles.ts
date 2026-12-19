@@ -8,13 +8,13 @@ import type {
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Base64 from "effect/encoding/Base64"
-import * as HttpServerResponse from "effect/http/HttpServerResponse"
-import { attachmentNamed, contentRange, matchesETag, requestedRange } from "../Files/ByteRange.ts"
+import * as Stream from "effect/Stream"
 import type { RepoStub } from "../Repo/RepoClient.ts"
 import { isDirectoryMode } from "../Repo/RepoStore.ts"
 import { ERROR_CODES } from "./Api.ts"
 import { reject } from "./HttpHelpers.ts"
 import { listPage } from "./Listing.ts"
+import { serveBytes } from "./ServedBytes.ts"
 
 /** Where a session saves its workspace: its ref in its lineage. */
 export interface SavedWorkspace {
@@ -132,41 +132,18 @@ export const downloadWorkspaceFile = (
 ) =>
 	Effect.gen(function* () {
 		const { treePath, entry } = yield* savedFileEntry(saved, query)
-		const etag = `"${entry.sha256}"`
-		const headers = {
-			"content-disposition": attachmentNamed(treePath.slice(treePath.lastIndexOf("/") + 1)),
-			"content-security-policy": "sandbox",
-			"x-content-type-options": "nosniff",
-			"accept-ranges": "bytes",
-			etag,
-		}
-		if (matchesETag(request.headers["if-none-match"], etag)) {
-			return HttpServerResponse.empty({ status: 304, headers })
-		}
-		const range = requestedRange(
-			request.headers.range,
-			request.headers["if-range"],
-			etag,
-			entry.size,
-		)
-		if (range === "unsatisfiable") {
-			return HttpServerResponse.empty({
-				status: 416,
-				headers: { ...headers, "content-range": `bytes */${entry.size}` },
-			})
-		}
-		const bytes = yield* savedFileBytes(saved, query, treePath)
-		return HttpServerResponse.uint8Array(
-			range === undefined ? bytes : bytes.subarray(range.offset, range.offset + range.length),
-			{
-				status: range === undefined ? 200 : 206,
-				contentType: "application/octet-stream",
-				headers:
-					range === undefined
-						? headers
-						: { ...headers, "content-range": contentRange(range, entry.size) },
-			},
-		)
+		return yield* serveBytes(request, {
+			etag: `"${entry.sha256}"`,
+			size: entry.size,
+			contentType: "application/octet-stream",
+			filename: treePath.slice(treePath.lastIndexOf("/") + 1),
+			read: (range) =>
+				Effect.map(savedFileBytes(saved, query, treePath), (bytes) =>
+					Stream.succeed(
+						range === undefined ? bytes : bytes.subarray(range.offset, range.offset + range.length),
+					),
+				),
+		})
 	})
 
 export const searchWorkspace = (
