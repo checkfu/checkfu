@@ -20,9 +20,10 @@ import type { WorkspaceTool, WorkspaceToolCall, WorkspaceToolResult } from "@che
 import { REQUEST_CONNECTION_TOOL } from "@checkfu/pi/session-protocol"
 export type { WorkspaceTool, WorkspaceToolCall, WorkspaceToolResult } from "@checkfu/pi/workspace"
 import { MAX_ARTIFACT_PATH_LENGTH, MAX_INLINE_FILE_BYTES } from "@checkfu/sdk/Limits"
-import { MAX_MOUNT_PATH_LENGTH } from "@checkfu/sdk/Schemas"
+import { MAX_MOUNT_PATH_LENGTH, MEMORY_MOUNT_ROOT } from "@checkfu/sdk/Schemas"
+import { ARTIFACT_MOUNT_ROOT, FILE_MOUNT_ROOT, SKILL_MOUNT_ROOT } from "@checkfu/domain/Session"
 import * as Predicate from "effect/Predicate"
-import { SESSION_OUTPUTS_PATH, WORKSPACE_PROMPT } from "./WorkspacePolicy.ts"
+import { SESSION_OUTPUTS_PATH, WORKING_DIRECTORY, WORKSPACE_PROMPT } from "./WorkspacePolicy.ts"
 import * as Schema from "effect/Schema"
 import { ArtifactToolArguments } from "./ArtifactTool.ts"
 import { ChannelMessageArguments } from "./ChannelMessageTool.ts"
@@ -276,6 +277,59 @@ export const grepPatternRefusal = (call: WorkspaceToolCall): string | undefined 
 	return repeatsAnAmbiguousGroup(query)
 		? "This regular expression repeats a group that holds a repeat or a choice, such as (a+)+ or (a|b)*, which can take too long on one line. Write it without that, for example with a character class such as [ab]*, or run rg with bash."
 		: undefined
+}
+
+/** The directories the file tools and the machine both see; anywhere else, only bash reaches the machine. */
+export const SHARED_FILE_ROOTS = [
+	WORKING_DIRECTORY,
+	SESSION_OUTPUTS_PATH,
+	FILE_MOUNT_ROOT,
+	SKILL_MOUNT_ROOT,
+	ARTIFACT_MOUNT_ROOT,
+	MEMORY_MOUNT_ROOT,
+] as const
+
+const FILE_TOOLS = new Set(["read", "write", "edit", "delete", "ls", "find", "grep"])
+const LISTING_TOOLS = new Set(["ls", "find", "grep"])
+
+const canonicalPath = (path: string): string | undefined => {
+	if (!path.startsWith("/")) {
+		return undefined
+	}
+	const parts: Array<string> = []
+	for (const part of path.split("/")) {
+		if (part === "..") {
+			if (parts.pop() === undefined) {
+				return undefined
+			}
+		} else if (part !== "" && part !== ".") {
+			parts.push(part)
+		}
+	}
+	return `/${parts.join("/")}`
+}
+
+const within = (path: string, root: string) =>
+	root === "/" || path === root || path.startsWith(`${root}/`)
+
+/**
+ * Why a file tool's path is refused, or undefined when it may run: the file tools work only where
+ * the machine sees the same files. A listing may also start above those directories, such as /mnt.
+ */
+export const filePathRefusal = (call: WorkspaceToolCall): string | undefined => {
+	if (!FILE_TOOLS.has(call.name) || !Predicate.isObject(call.arguments)) {
+		return undefined
+	}
+	const given = call.arguments["path"]
+	const path = typeof given === "string" ? canonicalPath(given) : undefined
+	if (
+		path === undefined ||
+		SHARED_FILE_ROOTS.some((root) => within(path, root)) ||
+		(LISTING_TOOLS.has(call.name) && SHARED_FILE_ROOTS.some((root) => within(root, path)))
+	) {
+		return undefined
+	}
+	return `${String(given)} is outside the directories the file tools share with the machine (${SHARED_FILE_ROOTS.join(", ")}). Use bash for other paths on the machine.`
 }
 
 /** A grep matches its query as written unless the call asks for a regular expression. */

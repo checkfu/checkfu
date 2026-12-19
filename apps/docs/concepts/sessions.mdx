@@ -209,7 +209,7 @@ The fork inherits events up to `at_seq`, `/workspace` at that commit, compacted 
 | `/mnt/session/uploads/<path>` | Attached [Files](/concepts/files)                              | Read-only               |
 | `/mnt/skills/<name>`          | Mounted Skills (`SKILL.md` + resources)                        | Read-only               |
 
-Both file tools and `bash` read every mount directly. Four API routes inspect saved `/workspace` commits without starting the Linux container:
+Both file tools and `bash` read every mount directly. The file tools work only in these paths, and refuse any other, such as `/tmp` or `/etc`; `bash` reaches the rest of the Linux container. Four API routes inspect saved `/workspace` commits without starting the Linux container:
 
 - `GET /v1/sessions/{session_id}/workspace/files?path=/workspace` — directory listing
 - `GET /v1/sessions/{session_id}/workspace/files/content?path=...` — single file up to 1 MiB (`utf8` or `base64`)

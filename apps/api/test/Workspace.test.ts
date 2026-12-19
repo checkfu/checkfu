@@ -18,6 +18,7 @@ import {
 	MAX_INLINE_IMAGE_BYTES,
 	WORKSPACE_TOOL_OPTIONS,
 	asLiteral,
+	filePathRefusal,
 	grepPatternRefusal,
 	workspaceExtension,
 	workspaceToolDeclarations,
@@ -551,6 +552,45 @@ describe("session workspace", () => {
 		expect(
 			grepPatternRefusal(grep({ query: "x".repeat(MAX_GREP_PATTERN_LENGTH + 1), regex: true })),
 		).toContain(`at most ${MAX_GREP_PATTERN_LENGTH} characters`)
+	})
+
+	it("refuses a file tool's path outside the directories it shares with the machine", () => {
+		const call = (name: string, path?: string) => ({
+			id: "f",
+			name,
+			arguments: path === undefined ? {} : { path },
+		})
+		for (const [name, path] of [
+			["write", "/tmp/w.txt"],
+			["read", "/etc/hostname"],
+			["edit", "/etc/x"],
+			["delete", "/tmp"],
+			["ls", "/workspace/../etc"],
+			["read", "/workspacex/a"],
+			["find", "/tmp"],
+		] as const) {
+			expect(filePathRefusal(call(name, path)), `${name} ${path}`).toBe(
+				`${path} is outside the directories the file tools share with the machine (/workspace, /mnt/session/outputs, /mnt/session/uploads, /mnt/skills, /mnt/artifacts, /mnt/memory). Use bash for other paths on the machine.`,
+			)
+		}
+		for (const [name, path] of [
+			["write", "/workspace/a.txt"],
+			["read", "/workspace"],
+			["write", "/mnt/session/outputs/r.md"],
+			["read", "/mnt/session/uploads/b.bin"],
+			["read", "/mnt/skills/s/SKILL.md"],
+			["read", "/mnt/artifacts/a/x"],
+			["edit", "/mnt/memory/notes/a.md"],
+			["read", "/tmp/../workspace/a"],
+			["ls", "/"],
+			["ls", "/mnt"],
+			["find", "/mnt/session"],
+			["grep", undefined],
+			["read", "relative.txt"],
+			["bash", "/tmp"],
+		] as const) {
+			expect(filePathRefusal(call(name, path)), `${name} ${path}`).toBeUndefined()
+		}
 	})
 
 	it("sends nothing to the workspace for a call whose turn was interrupted", async () => {
