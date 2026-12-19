@@ -720,6 +720,7 @@ export const makePiDurableTestLayer = (
 		readonly paths: ReadonlyArray<string>
 	}> = []
 	let beforeOutputsRead: ((sessionId: string) => void | Promise<void>) | undefined
+	let beforeDiscard: ((sessionId: string) => Promise<void>) | undefined
 	const enteredTurns = new Map<string, number>()
 	const superseded = (sessionId: string, turn: number) => (enteredTurns.get(sessionId) ?? 0) > turn
 	const savedTurns: Array<string> = []
@@ -1084,7 +1085,8 @@ export const makePiDurableTestLayer = (
 					),
 				),
 			discardWorkspace: (sessionId) =>
-				Effect.sync(() => {
+				Effect.promise(async () => {
+					await beforeDiscard?.(sessionId)
 					discardedWorkspaces.push(sessionId)
 					workspaces.get(sessionId)?.clear()
 				}),
@@ -1397,6 +1399,10 @@ export const makePiDurableTestLayer = (
 		saveOutputs,
 		setBeforeOutputsRead: (run: (sessionId: string) => void | Promise<void>) => {
 			beforeOutputsRead = run
+		},
+		/** Holds each workspace discard until `run` settles, as a machine no runner removes would. */
+		setBeforeDiscard: (run: (sessionId: string) => Promise<void>) => {
+			beforeDiscard = run
 		},
 		preparedWorkspaces,
 		workspaceCalls,

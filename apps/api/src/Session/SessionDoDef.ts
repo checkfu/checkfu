@@ -414,7 +414,10 @@ export type SessionObjectShape = {
 	readonly driveDeletionCleanup: () => Effect.Effect<boolean>
 	/** Records that the archive's terminated webhook was delivered, so its alarm stops publishing it. */
 	readonly settleArchiveWebhook: () => Effect.Effect<void>
-	/** Stops an archived session's turn and discards its workspace now; the archive alarm retries a failure. */
+	/**
+	 * Stops an archived session's turn and discards its workspace, waiting a short while for it: true
+	 * when it finished. One that takes longer goes on, and the archive alarm retries a failure.
+	 */
 	readonly driveArchiveTeardown: () => Effect.Effect<boolean>
 	readonly erase: () => Effect.Effect<void>
 	readonly runnerOpenSession: (input: OpenSessionInput) => Effect.Effect<SessionSnapshot>

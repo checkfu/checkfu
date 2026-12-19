@@ -140,6 +140,9 @@ export const CREATION_JOB_KIND = "session_creation"
 // An operation still running in this isolate finishes its own teardown; its alarm job waits this
 // long before taking over, and takes over at once in an isolate that never saw the operation.
 const INLINE_TEARDOWN_HOLD_MS = 120_000
+// How long an archive waits for its teardown before answering; a slower one, such as a machine no
+// runner is polling to remove, goes on here and under the archive alarm.
+const ARCHIVE_TEARDOWN_WAIT = Duration.seconds(2)
 const INLINE_RECHECK_MS = 5000
 
 const OUTBOX_FLUSH_JOB_ID = "session:tenant-outbox-flush"
@@ -1812,7 +1815,11 @@ export const makeSessionObjectController = (
 					})
 				}
 			}),
-		driveArchiveTeardown: () => Effect.promise(() => executeArchiveTeardown()),
+		driveArchiveTeardown: () =>
+			Effect.promise(() => executeArchiveTeardown()).pipe(
+				Effect.timeoutOption(ARCHIVE_TEARDOWN_WAIT),
+				Effect.map(Option.getOrElse(() => false)),
+			),
 		driveDeletionCleanup: () => Effect.promise(() => executeDeletionCleanup()),
 		beginPublish: () =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>

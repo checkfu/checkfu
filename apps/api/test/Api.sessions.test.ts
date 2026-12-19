@@ -31,6 +31,7 @@ import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Logger from "effect/Logger"
+import * as Option from "effect/Option"
 import * as Queue from "effect/Queue"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
@@ -1564,6 +1565,42 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 			await closeAll()
 		}
 	})
+
+	it("answers an archive while the workspace discard is still waiting, and discards it once that can finish", async () => {
+		const { layer, closeAll, discardedWorkspaces, setBeforeDiscard } = makePiDurableTestLayer(
+			async (model) => makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		let release: () => void = () => undefined
+		setBeforeDiscard(
+			() =>
+				new Promise<void>((resolve) => {
+					release = resolve
+				}),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(apiFetch)
+					const archived = yield* sendRequest(apiFetch, {
+						method: "POST",
+						path: `/v1/sessions/${session.id}/archive`,
+						headers: AUTH_HEADERS,
+					}).pipe(Effect.timeoutOption("10 seconds"))
+					expect(Option.map(archived, (response) => response.status)).toEqual(Option.some(200))
+					expect(discardedWorkspaces).toEqual([])
+					release()
+					for (let attempt = 0; attempt < 400 && discardedWorkspaces.length === 0; attempt++) {
+						yield* Effect.sleep("5 millis")
+					}
+					expect(discardedWorkspaces).toEqual([session.id])
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			release()
+			await closeAll()
+		}
+	}, 30_000)
 
 	it("validates oversized joined user.message text, reports partial event-batch failures, and prefers Last-Event-ID over ?after=", async () => {
 		let releaseTurn: (() => void) | undefined
