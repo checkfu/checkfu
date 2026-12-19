@@ -70,10 +70,6 @@ Preinstalled binaries: `git`, `gh`, `node`, `npm`, `python3`, `uv`, `ripgrep`, `
 
 Install extra packages on container start with `config.packages` (`apt`, `npm`, `pip`) and run a shell setup hook with `config.setup.script` (up to 64 packages, 16,384-character script, 5-minute timeout). Setup runs after repository mounts are ready and obeys the Environment's networking policy.
 
-### Variables
-
-`config.env` sets up to 100 variables for the setup and for every command the agent runs, such as `{ "NODE_ENV": "test" }`. Names use letters, digits and underscores, do not start with a digit or `CHECKFU_`, and values are up to 4,096 characters. Variables are returned when the Environment is read, so put secrets in a vault's `environment_variable` credential instead. A variable that a credential or a mounted repository sets wins over one with the same name here. Changing the variables rebuilds the setup.
-
 ## Machine size and idle timeout
 
 On `cloud` environments, pick container resources with `config.machine.instance_type`:

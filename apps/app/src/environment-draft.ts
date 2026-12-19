@@ -239,7 +239,6 @@ export const changesOf = (
 			? {
 					config: {
 						...configInput(policy, setup, base.config.type),
-						...(base.config.env === undefined ? {} : { env: base.config.env }),
 						...(base.config.browser === undefined ? {} : { browser: base.config.browser }),
 						...(base.config.machine === undefined ? {} : { machine: base.config.machine }),
 					},
