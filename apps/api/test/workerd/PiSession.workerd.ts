@@ -2010,6 +2010,41 @@ describe("PiSession real Durable Object under workerd", () => {
 		expect(outputs[5]).not.toContain(id)
 	}, 240_000)
 
+	it("runs a run's verify step in the machine the agent left and records a failing check on a completed run", async () => {
+		fakeOpenAI.setHandler((req) =>
+			req.toolOutputs.length === 0
+				? {
+						kind: "tool_call",
+						name: "write",
+						arguments: { path: "/workspace/result.txt", content: "half done\n" },
+					}
+				: { kind: "reply", text: "Fixed." },
+		)
+		const session = await createSession()
+		const created = await apiJson<{
+			readonly verification: { readonly output_excerpt: string }
+		}>(`/v1/sessions/${session.id}/runs`, {
+			method: "POST",
+			body: {
+				prompt: "Fix it.",
+				verify: {
+					command: 'cat result.txt; echo "from $CHECK" >&2; grep -q done-done result.txt',
+					env: { CHECK: "verify" },
+				},
+				wait: true,
+				timeout_ms: 120_000,
+			},
+		})
+		expect(created.status).toBe(201)
+		expect(created.body).toMatchObject({
+			status: "completed",
+			text: "Fixed.",
+			verification: { status: "failed", exit_code: 1 },
+		})
+		expect(created.body.verification.output_excerpt).toContain("half done")
+		expect(created.body.verification.output_excerpt).toContain("from verify")
+	}, 240_000)
+
 	it("finds and greps the workspace with globs", async () => {
 		const steps = new Map<string, ReadonlyArray<FakeOpenAIAction>>(
 			Object.entries({

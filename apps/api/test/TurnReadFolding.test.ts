@@ -177,6 +177,13 @@ const makeFakeWorkspaces = (
 			return { ok: true, environment_config: config, machine_credentials: [] }
 		}),
 	storeRepositoryToken: () => Effect.void,
+	verifyWorkspace: () =>
+		Effect.succeed({
+			status: "error" as const,
+			exit_code: null,
+			duration_ms: 0,
+			output_excerpt: "",
+		}),
 	restoreWorkspace: () => Effect.succeed({ status: "unknown_commit" }),
 	interruptWorkspace: () => Effect.void,
 	checkpointWorkspace: () =>

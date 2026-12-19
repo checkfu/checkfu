@@ -1536,6 +1536,32 @@ export const CreateSessionRunBody = Schema.Struct({
 			description: `How many times a reply that does not match output_schema is sent back to the agent with the errors, in the same run (default 0, at most ${MAX_OUTPUT_SCHEMA_RETRIES}).`,
 		}),
 	),
+	verify: Schema.optionalKey(
+		Schema.Struct({
+			command: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096)).annotate({
+				description: "A shell command, such as a test command.",
+			}),
+			timeout_seconds: Schema.optionalKey(
+				Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 600 })).annotate({
+					description: "How long the command may run (default 120, at most 600).",
+				}),
+			),
+			cwd: Schema.optionalKey(
+				Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1024)).annotate({
+					description: "Where it runs (default /workspace).",
+				}),
+			),
+			env: Schema.optionalKey(
+				Schema.Record(
+					Schema.String.check(Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/)),
+					Schema.String.check(Schema.isMaxLength(4096)),
+				).annotate({ description: "Variables set for the command." }),
+			),
+		}).annotate({
+			description:
+				"A command run in the session's machine after the agent's final reply, in the workspace it left, before the run completes. Its result is the run's verification; it never changes how the run ended. Cannot be combined with while_running: steer.",
+		}),
+	),
 })
 /** Decoded request body type for submitting a prompt run to a session. */
 export type CreateSessionRunBody = typeof CreateSessionRunBody.Type
@@ -1629,6 +1655,25 @@ export const SessionRunResource = Schema.Struct({
 		description:
 			"How the final reply measured against output_schema. Null when the run asked for none or has not completed.",
 	}),
+	verification: Schema.NullOr(
+		Schema.Struct({
+			status: Schema.Literals(["passed", "failed", "timed_out", "error"]).annotate({
+				description:
+					"passed: exit code 0. failed: another exit code. timed_out: stopped at timeout_seconds. error: the command could not be run.",
+			}),
+			exit_code: Schema.NullOr(Schema.Int),
+			duration_ms: Schema.Int,
+			output_excerpt: Schema.String.annotate({
+				description:
+					"The last 4000 characters of what the command printed, standard error included.",
+			}),
+		}),
+	)
+		.annotate({
+			description:
+				"What the run's verify step found. Null when the run asked for none or has not completed.",
+		})
+		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 }).annotate({ identifier: "SessionRunResource" })
 /** Decoded response type for a session run. */
 export type SessionRunResource = typeof SessionRunResource.Type

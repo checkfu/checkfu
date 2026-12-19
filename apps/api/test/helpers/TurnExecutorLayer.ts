@@ -12,6 +12,13 @@ const NO_WORKSPACES: SessionWorkspacesService = {
 	storeRepositoryToken: () => Effect.void,
 	interruptWorkspace: () => Effect.void,
 	checkpointWorkspace: () => Effect.void,
+	verifyWorkspace: () =>
+		Effect.succeed({
+			status: "error" as const,
+			exit_code: null,
+			duration_ms: 0,
+			output_excerpt: "",
+		}),
 	restoreWorkspace: () => Effect.succeed({ status: "unknown_commit" }),
 	listOutputs: () => Effect.succeed({ ok: true, files: [], skipped: [] }),
 	readOutputs: () => Effect.succeed([]),

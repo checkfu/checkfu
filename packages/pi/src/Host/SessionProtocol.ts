@@ -9,6 +9,12 @@ export { failedHarnessTurn } from "../Harness/HarnessTurn.ts"
 export { canonicalSessionOf, conversationName } from "../Harness/RuntimeConversation.ts"
 export { MAX_HARNESS_TOOL_IMAGE_CHARS, toolImageWireSize } from "../Protocol/ImageInput.ts"
 export {
+	DEFAULT_VERIFY_SECONDS,
+	RunVerification,
+	RunVerifyStep,
+	verifyOutputExcerpt,
+} from "../Protocol/RunVerification.ts"
+export {
 	AgentEffort,
 	HARNESS_IMAGE_MEDIA_TYPES,
 	HarnessActionAnswer,

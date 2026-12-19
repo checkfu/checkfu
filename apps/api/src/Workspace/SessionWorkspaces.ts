@@ -1,4 +1,5 @@
 import type { EnvironmentConfig } from "@checkfu/sdk/Schemas"
+import type { RunVerification, RunVerifyStep } from "@checkfu/pi/session-protocol"
 import * as Context from "effect/Context"
 import type * as Effect from "effect/Effect"
 import type { HarnessCallFailed } from "../HarnessCall.ts"
@@ -32,6 +33,12 @@ export interface SessionWorkspacesService {
 		sessionId: string,
 		token: TurnToken,
 	) => Effect.Effect<void, HarnessCallFailed>
+	/** Runs a run's verify step in the machine the turn left, before the turn ends. */
+	readonly verifyWorkspace: (
+		sessionId: string,
+		token: TurnToken,
+		step: RunVerifyStep,
+	) => Effect.Effect<RunVerification, HarnessCallFailed>
 	/** Puts the saved workspace back to an earlier commit, recorded against `turn`. */
 	readonly restoreWorkspace: (
 		sessionId: string,

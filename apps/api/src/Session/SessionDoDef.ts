@@ -6,6 +6,8 @@ import type {
 	HistorySearchInput,
 	HistorySearchPage,
 	HistoryTurnPage,
+	RunVerification,
+	RunVerifyStep,
 	TurnOutput,
 	TurnOutputContract,
 } from "@checkfu/pi/session-protocol"
@@ -82,6 +84,7 @@ export interface RunnerSendUserMessageInput {
 	readonly event_id?: string
 	readonly while_running?: "queue" | "steer"
 	readonly output?: TurnOutputContract
+	readonly verify?: RunVerifyStep
 }
 
 /** Wire-safe outcome returned by `SessionDO.runnerSendUserMessage`. */
@@ -251,6 +254,8 @@ export type SessionObjectShape = {
 		readonly commitId?: string | null
 		/** On a settle event: the turn's final reply checked against its output schema, kept on its run. */
 		readonly runOutput?: TurnOutput
+		/** On a settle event: what the run's verify step found, kept on its run. */
+		readonly runVerification?: RunVerification
 	}) => Effect.Effect<SessionEventRow>
 	readonly listEvents: (options?: {
 		readonly afterSeq?: number

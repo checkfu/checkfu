@@ -7,6 +7,8 @@ import {
 	machineStartRequested,
 	machineStarted,
 } from "@checkfu/domain/Workspace"
+import { DEFAULT_VERIFY_SECONDS, verifyOutputExcerpt } from "@checkfu/pi/session-protocol"
+import type { RunVerification, RunVerifyStep } from "@checkfu/pi/session-protocol"
 import * as Effect from "effect/Effect"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
@@ -1067,6 +1069,63 @@ export const makeWorkspaceMachine = (options: {
 			return {
 				content: [{ type: "text", text: [...notice, text || "(no output)"].join("\n") }],
 				isError: exitCode !== 0 || interrupted(),
+			}
+		},
+		/** Runs a verify step as the agent after a turn, without saving the workspace after it. */
+		verify: async (
+			step: RunVerifyStep,
+			signal: AbortSignal | undefined,
+		): Promise<RunVerification> => {
+			const startedAt = Date.now()
+			const seconds = step.timeout_seconds ?? DEFAULT_VERIFY_SECONDS
+			try {
+				await setUp(signal)
+				const { exitCode, stdout, stderr } = await inMachine(
+					(sandbox) =>
+						runMachineCommand(
+							sandbox,
+							["bash", "-c", step.command],
+							{
+								cwd: step.cwd ?? options.directory,
+								seconds,
+								root: options.directory,
+								headBytes: COMMAND_HEAD_BYTES,
+								tailBytes: COMMAND_TAIL_BYTES,
+								lines: COMMAND_OUTPUT_LINES,
+								markStderr: true,
+								env: {
+									HOME: AGENT_HOME,
+									USER: AGENT_UNIX_USER,
+									LOGNAME: AGENT_UNIX_USER,
+									...options.environment?.(),
+									...DEFAULT_GIT_IDENTITY,
+									...step.env,
+								},
+								user: AGENT_UNIX_USER,
+							},
+							signal,
+						),
+					signal,
+				)
+				const deadline = /^\d+ ([01])$/mu.exec(stderr.trimEnd())?.[1]
+				const timedOut =
+					(exitCode === TIMED_OUT && deadline !== "0") ||
+					(exitCode === KILLED_EXIT_CODE && deadline === "1")
+				return {
+					status: timedOut ? "timed_out" : exitCode === 0 ? "passed" : "failed",
+					exit_code: timedOut ? null : exitCode,
+					duration_ms: Date.now() - startedAt,
+					output_excerpt: verifyOutputExcerpt(stdout.trimEnd()),
+				}
+			} catch (error: unknown) {
+				return {
+					status: "error",
+					exit_code: null,
+					duration_ms: Date.now() - startedAt,
+					output_excerpt: verifyOutputExcerpt(
+						error instanceof Error ? error.message : String(error),
+					),
+				}
 			}
 		},
 		/** Runs a short script as the agent and returns its standard output, without saving the workspace after it. */

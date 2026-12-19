@@ -1,6 +1,12 @@
-import { PublishedTurn, TurnOutputContract, truncateText } from "@checkfu/pi/session-protocol"
+import {
+	PublishedTurn,
+	RunVerifyStep,
+	TurnOutputContract,
+	truncateText,
+} from "@checkfu/pi/session-protocol"
 import type {
 	ModelStopReason,
+	RunVerification,
 	TurnFailed,
 	TurnInterrupted,
 	TurnOutput,
@@ -64,6 +70,8 @@ export const HarnessTurnInput = Schema.Struct({
 	published: Schema.optionalKey(Schema.Array(PublishedTurn)),
 	fresh_dispatch: Schema.optionalKey(Schema.Literal(true)),
 	output: Schema.optionalKey(TurnOutputContract),
+	/** Run in the machine after the turn's final reply, before the turn ends. */
+	verify: Schema.optionalKey(RunVerifyStep),
 })
 export type HarnessTurnInput = typeof HarnessTurnInput.Type
 
@@ -78,6 +86,7 @@ export interface HarnessReply extends ModelUsage {
 	readonly truncated?: true
 	readonly replies_only?: true
 	readonly output?: TurnOutput
+	readonly verification?: RunVerification
 }
 
 export interface HarnessService {

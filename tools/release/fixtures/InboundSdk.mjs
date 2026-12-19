@@ -228,6 +228,7 @@ const channelRun = {
 	completed_at: at,
 	output: null,
 	output_grade: null,
+	verification: null,
 }
 const decodedRun = {
 	...channelRun,
