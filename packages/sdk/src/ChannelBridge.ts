@@ -8,8 +8,16 @@ import {
 } from "./WebhookVerification.ts"
 import { parsePublicHttpsWebhookUrl } from "./WebhookUrl.ts"
 
-const coordinate = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/u))
-const deliveryId = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/u))
+const coordinate = Schema.String.check(
+	Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/u, {
+		expected: "an ID of letters, digits, ., _ or -",
+	}),
+)
+const deliveryId = Schema.String.check(
+	Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/u, {
+		expected: "an ID of letters, digits, ., :, _ or -",
+	}),
+)
 const text = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH))
 const bridgeMessage = Schema.Struct({
 	id: deliveryId,

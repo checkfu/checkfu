@@ -132,7 +132,7 @@ export const SinglePathSegmentCheck = Schema.isPattern(/^(?!\.\.?$)[^/\\]+$/, {
 })
 
 export const ResourceListCursor = Schema.String.check(
-	Schema.isPattern(/^\d{1,15}:[^/\\]+$/u),
+	Schema.isPattern(/^\d{1,15}:[^/\\]+$/u, { expected: "a page token from this list's next_page" }),
 ).annotate({
 	description: "Opaque page token from the previous response's next_page.",
 })
@@ -185,11 +185,13 @@ export const AgentSystem = Schema.String.check(Schema.isMaxCodePoints(MAX_AGENT_
 export const AgentHarness = Schema.Literal("pi")
 export type AgentHarness = typeof AgentHarness.Type
 
-export const ProviderCredentialId = Schema.String.check(Schema.isPattern(/^pcrd_[0-9a-f]{32}$/u))
+export const ProviderCredentialId = Schema.String.check(
+	Schema.isPattern(/^pcrd_[0-9a-f]{32}$/u, { expected: "a provider credential ID (pcrd_...)" }),
+)
 export type ProviderCredentialId = typeof ProviderCredentialId.Type
 
 export const ProviderCredentialProvider = Schema.String.check(
-	Schema.isPattern(/^[a-z][a-z0-9-]{0,63}$/u),
+	Schema.isPattern(/^[a-z][a-z0-9-]{0,63}$/u, { expected: "a lowercase ID: a-z, 0-9 or -" }),
 ).annotate({
 	description:
 		"Model provider ID, such as openai. A key can be saved for each catalog provider Checkfu runs with a saved key.",
@@ -491,7 +493,9 @@ export type OpenApiOperation = typeof OpenApiOperation.Type
 
 export const OpenApiPathItemSource = Schema.Struct({
 	path: OpenApiOperation.fields.path,
-	openapi: Schema.String.check(Schema.isPattern(/^3\.[01]\.\d+$/u)),
+	openapi: Schema.String.check(
+		Schema.isPattern(/^3\.[01]\.\d+$/u, { expected: "an OpenAPI 3.0 or 3.1 version" }),
+	),
 })
 export type OpenApiPathItemSource = typeof OpenApiPathItemSource.Type
 
@@ -1406,7 +1410,9 @@ export type SessionResourceId = typeof SessionResourceId.Type
 
 export const MountPath = Schema.String.check(
 	Schema.isMaxLength(MAX_MOUNT_PATH_LENGTH),
-	Schema.isPattern(ABSOLUTE_MOUNT_PATH),
+	Schema.isPattern(ABSOLUTE_MOUNT_PATH, {
+		expected: "an absolute path without empty segments, . or ..",
+	}),
 )
 
 export const RepositoryMountPath = MountPath.check(
@@ -1456,7 +1462,9 @@ export const RepositoryCheckout = Schema.Union([
 	}),
 	Schema.Struct({
 		type: Schema.Literal("commit"),
-		sha: Schema.String.check(Schema.isPattern(REPOSITORY_COMMIT)),
+		sha: Schema.String.check(
+			Schema.isPattern(REPOSITORY_COMMIT, { expected: "a 40-character commit SHA" }),
+		),
 	}),
 ])
 export type RepositoryCheckout = typeof RepositoryCheckout.Type
@@ -2035,7 +2043,9 @@ export const ResolvedAutomationToolTarget = Schema.Union([
 ]).annotate({ identifier: "AutomationToolTarget" })
 export const WorkflowToolUrl = Schema.Union([
 	OpenApiBaseUrl,
-	Schema.String.check(Schema.isPattern(/^connection:[a-z][a-z0-9_]{0,39}$/u)).annotate({
+	Schema.String.check(
+		Schema.isPattern(/^connection:[a-z][a-z0-9_]{0,39}$/u, { expected: "connection:<name>" }),
+	).annotate({
 		description:
 			"Reference to a server declared in the workflow's connections, such as connection:tracker.",
 	}),
@@ -2253,11 +2263,13 @@ export const ArtifactName = Schema.String.check(
 	Schema.isMaxCodePoints(MAX_ARTIFACT_NAME_LENGTH),
 )
 
+const PATH_EXPECTED = "a relative path without a leading /, empty segments, . or .."
+
 export const ArtifactPath = Schema.String.check(
 	Schema.isMinLength(1),
 	Schema.isMaxCodePoints(MAX_ARTIFACT_PATH_LENGTH),
 	Schema.makeFilter((path) => (path.isWellFormed() ? undefined : "Expected well-formed Unicode")),
-	Schema.isPattern(ARTIFACT_PATH),
+	Schema.isPattern(ARTIFACT_PATH, { expected: PATH_EXPECTED }),
 )
 export type ArtifactPath = typeof ArtifactPath.Type
 
@@ -2266,10 +2278,13 @@ export const ArtifactContentType = Schema.String.check(
 	Schema.isMaxCodePoints(MAX_ARTIFACT_CONTENT_TYPE_LENGTH),
 	Schema.isPattern(
 		/^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*(?:; ?[ -~]+)?$/u,
+		{ expected: "a media type such as text/html" },
 	),
 )
 
-export const Sha256Hex = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u))
+export const Sha256Hex = Schema.String.check(
+	Schema.isPattern(/^[0-9a-f]{64}$/u, { expected: "64 lowercase hexadecimal characters" }),
+)
 
 export const FileId = Schema.String.check(Schema.isMinLength(1)).pipe(Schema.brand("FileId"))
 export type FileId = typeof FileId.Type
@@ -2278,7 +2293,9 @@ export const FileName = Schema.String.check(
 	Schema.isMinLength(1),
 	Schema.isMaxCodePoints(MAX_FILE_NAME_LENGTH),
 	Schema.makeFilter((name) => (name.isWellFormed() ? undefined : "Expected well-formed Unicode")),
-	Schema.isPattern(ARTIFACT_FILE_NAME),
+	Schema.isPattern(ARTIFACT_FILE_NAME, {
+		expected: String.raw`a file name without / or \, not . or ..`,
+	}),
 )
 export type FileName = typeof FileName.Type
 
@@ -2523,15 +2540,19 @@ export const ProviderCredentialDeleted = Schema.Struct({
 })
 export type ProviderCredentialDeleted = typeof ProviderCredentialDeleted.Type
 
-export const OAuthClientId = Schema.String.check(Schema.isPattern(/^oac_[0-9a-f]{32}$/u))
+export const OAuthClientId = Schema.String.check(
+	Schema.isPattern(/^oac_[0-9a-f]{32}$/u, { expected: "an OAuth client ID (oac_...)" }),
+)
 export type OAuthClientId = typeof OAuthClientId.Type
 
 export const OAuthClientService = Schema.String.check(
-	Schema.isPattern(/^[a-z][a-z0-9_-]{0,79}$/u),
+	Schema.isPattern(/^[a-z][a-z0-9_-]{0,79}$/u, { expected: "a catalog entry ID such as github" }),
 ).annotate({ description: "Catalog entry ID of the service, such as github" })
 
 export const OAuthClientSettings = Schema.Record(
-	Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_-]{0,79}$/u)),
+	Schema.String.check(
+		Schema.isPattern(/^[a-z][a-z0-9_-]{0,79}$/u, { expected: "a setting name such as host" }),
+	),
 	Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512)),
 )
 	.check(Schema.isMaxProperties(16))
@@ -2544,7 +2565,7 @@ export const OAuthClientScopes = Schema.Array(
 	Schema.String.check(
 		Schema.isMinLength(1),
 		Schema.isMaxLength(256),
-		Schema.isPattern(/^[!#-+\--[\]-~]+$/u),
+		Schema.isPattern(/^[!#-+\--[\]-~]+$/u, { expected: "a scope without spaces, quotes or \\" }),
 	),
 )
 	.check(Schema.isMaxLength(100))
@@ -2661,7 +2682,9 @@ export const MemoryContent = Schema.String.check(
 	Schema.isMaxLength(MAX_MEMORY_CONTENT_BYTES),
 )
 
-export const ContentSha256 = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u))
+export const ContentSha256 = Schema.String.check(
+	Schema.isPattern(/^[0-9a-f]{64}$/u, { expected: "64 lowercase hexadecimal characters" }),
+)
 
 export const MemorySize = NonNegativeInt.check(Schema.isLessThanOrEqualTo(MAX_MEMORY_CONTENT_BYTES))
 
@@ -2764,7 +2787,7 @@ export const ArtifactMountParams = Schema.Struct({
 	mount_path: Schema.optionalKey(
 		ArtifactPath.check(
 			Schema.isMaxCodePoints(MAX_ARTIFACT_MOUNT_NAME_CODE_POINTS),
-			Schema.isPattern(/^[^/]+$/u),
+			Schema.isPattern(/^[^/]+$/u, { expected: "a directory name without /" }),
 		).annotate({
 			description: `Directory name under ${ARTIFACT_MOUNT_ROOT}. Defaults to a name derived from the artifact's name.`,
 		}),
@@ -2788,7 +2811,9 @@ const StoredFileMountParams = Schema.Struct({
 const RootedFileMountPath = Schema.String.check(
 	Schema.isMinLength(2),
 	Schema.isMaxLength(MAX_FILE_MOUNT_RELATIVE_LENGTH + 1),
-	Schema.isPattern(new RegExp(`^/${ARTIFACT_PATH.source.slice(1)}`, "u")),
+	Schema.isPattern(new RegExp(`^/${ARTIFACT_PATH.source.slice(1)}`, "u"), {
+		expected: "a path starting with / without empty segments, . or ..",
+	}),
 	Schema.makeFilter((path) =>
 		isRelativeFileMountPath(path.slice(1))
 			? undefined
@@ -2996,7 +3021,9 @@ export const AutomationModelNode = Schema.Struct({
 	type: Schema.Literal("model"),
 	model: Schema.String.check(
 		Schema.isMaxLength(MAX_AUTOMATION_MODEL_LENGTH),
-		Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9._-]*\/[a-zA-Z0-9][a-zA-Z0-9._:-]*$/),
+		Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9._-]*\/[a-zA-Z0-9][a-zA-Z0-9._:-]*$/, {
+			expected: "a model ID such as provider/model",
+		}),
 	),
 	provider_credential_id: ProviderCredentialId,
 	prompt: AutomationTemplate,
@@ -3279,7 +3306,9 @@ export type WorkspaceStatus = typeof WorkspaceStatus.Type
 
 export const WorkspaceNewWork = Schema.Literals(["allowed", "paused"])
 
-export const WorkspaceAdmissionReason = Schema.String.check(Schema.isPattern(/^[a-z0-9_]{1,64}$/u))
+export const WorkspaceAdmissionReason = Schema.String.check(
+	Schema.isPattern(/^[a-z0-9_]{1,64}$/u, { expected: "a reason code: a-z, 0-9 or _" }),
+)
 
 export const WorkspaceAdmission = Schema.Struct({
 	new_work: WorkspaceNewWork.annotate({

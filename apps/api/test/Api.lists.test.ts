@@ -686,10 +686,27 @@ describe("List endpoints", () => {
 						"order=newest",
 						...(path === "/v1/artifacts" ? [] : ["include_archived=yes"]),
 					]) {
-						const refused = yield* call(apiFetch, "GET", `${path}?${query}`)
+						const refused = yield* call<{ readonly error: { readonly message: string } }>(
+							apiFetch,
+							"GET",
+							`${path}?${query}`,
+						)
 						expect([path, query, refused.status]).toEqual([path, query, 400])
+						expect(refused.body.error.message).not.toContain("RegExp")
 					}
 				}
+				const zero = yield* call<{ readonly error: { readonly message: string } }>(
+					apiFetch,
+					"GET",
+					"/v1/agents?limit=0",
+				)
+				expect(zero.body.error.message).toContain("a whole number from 1 to 100")
+				const foreignPage = yield* call<{ readonly error: { readonly message: string } }>(
+					apiFetch,
+					"GET",
+					"/v1/sessions?page=garbage",
+				)
+				expect(foreignPage.body.error.message).toContain("a page token from this list's next_page")
 			}),
 		))
 })
