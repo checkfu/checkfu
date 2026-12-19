@@ -1963,6 +1963,63 @@ describe("PiSession real Durable Object under workerd", () => {
 		])
 	}, 60_000)
 
+	it("saves a grep with thousands of matches to a file the agent can read by pages", async () => {
+		const steps = new Map<string, ReadonlyArray<FakeOpenAIAction>>(
+			Object.entries({
+				"Make files.": [
+					{
+						kind: "tool_call",
+						name: "bash",
+						arguments: {
+							command:
+								'mkdir -p src && for i in $(seq 1 6000); do echo "line $i needle"; done > src/big.txt && wc -l src/big.txt',
+						},
+					},
+				],
+				"Find them.": [
+					{
+						kind: "tool_call",
+						name: "grep",
+						arguments: { query: "needle", limit: 1000 },
+					},
+				],
+			}),
+		)
+		fakeOpenAI.setHandler(
+			(req) =>
+				steps.get(req.lastUserText)?.[req.toolOutputs.length] ?? {
+					kind: "reply",
+					// Only the start: a long echo of repeated lines trips the model's repetition guard.
+					text: `Result: ${(req.toolOutputs.at(-1) ?? "").slice(0, 600)}`,
+				},
+		)
+		const session = await createSession()
+		let number = 0
+		const turn = async (text: string) => {
+			number += 1
+			const sent = await apiJson(`/v1/sessions/${session.id}/events`, {
+				method: "POST",
+				body: { events: [{ type: "user.message", content: [{ type: "text", text }] }] },
+			})
+			expect(sent.status).toBe(200)
+			await waitForSession(session.id, (s) => s.status === "idle" && s.turn === number, 180_000)
+			return (await listAllEvents(session.id)).findLast((e) => e.type === "agent.message")
+				?.content?.[0]?.text
+		}
+		expect(await turn("Make files.")).toContain("6000 src/big.txt")
+		const found = (await turn("Find them.")) ?? ""
+		const path = /saved at (\/workspace\/\.checkfu\/tool-results\/\S+\.txt):/u.exec(found)?.[1]
+		expect(found).toContain("Or ask for less")
+		expect(found).toContain("line 1 needle")
+		expect(path).toBeDefined()
+		const saved = await apiJson<{ readonly content: string }>(
+			`/v1/sessions/${session.id}/workspace/files/content?path=${encodeURIComponent(path ?? "")}`,
+		)
+		expect(saved.status).toBe(200)
+		expect(saved.body.content).toContain('"count":1000')
+		expect(saved.body.content).toContain('"text":"line 1000 needle"')
+	}, 240_000)
+
 	it("gives the working directory back, empty, after the agent deletes it", async () => {
 		fakeOpenAI.setHandler((req) => {
 			const [output] = req.toolOutputs

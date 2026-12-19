@@ -160,6 +160,50 @@ export const boundWorkspaceResult = (
 	}
 }
 
+/**
+ * The whole text of a successful read-only call over its tool's limits, which is saved to a file
+ * instead of refused; undefined for a result that fits, a failure, or a call that changed files.
+ */
+export const oversizedWorkspaceText = (
+	tool: string,
+	result: WorkspaceToolResult,
+): string | undefined => {
+	if (result.isError || !REPLAY_SAFE_WORKSPACE_TOOLS.has(tool)) {
+		return undefined
+	}
+	const text = textOf(result)
+	return fits(text, workspaceOutputLimits(tool)) ? undefined : text
+}
+
+/** Lines of a saved result shown in the call's answer. */
+const SAVED_PREVIEW_LINES = 40
+/** Characters of a saved result shown in the call's answer, for a result of few long lines. */
+const SAVED_PREVIEW_CHARS = 4000
+
+/** The answer for a result saved whole at `path`: where it is, how to ask for less, how it begins. */
+export const savedWorkspaceResult = (
+	tool: string,
+	text: string,
+	path: string,
+): WorkspaceToolResult => {
+	const lines = text.split("\n")
+	const head = lines.slice(0, SAVED_PREVIEW_LINES).join("\n").slice(0, SAVED_PREVIEW_CHARS)
+	return {
+		content: [
+			{
+				type: "text",
+				text: [
+					`${tool} returned ${byteLength(text)} bytes in ${lines.length} lines, more than one call returns. The whole result is saved at ${path}: read it with read and an offset, a page at a time.`,
+					"Or ask for less: a narrower path or pattern, a lower limit, fewer context lines, or a later offset.",
+					"It begins:",
+					head,
+				].join("\n"),
+			},
+		],
+		isError: false,
+	}
+}
+
 const declaredOnly = (): Promise<never> =>
 	Promise.reject(new Error("Workspace tools run in the session's workspace, not here."))
 
