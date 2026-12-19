@@ -178,9 +178,6 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 					handled(
 						Effect.gen(function* () {
 							const name = payload.name.trim()
-							if (name.length === 0) {
-								return yield* reject(400, "Workspace name must not be blank.")
-							}
 							const description = payload.description ?? ""
 							const metadata =
 								payload.metadata === undefined
@@ -330,14 +327,8 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 					return yield* handled(
 						Effect.gen(function* () {
 							const state = yield* requireLive(params.workspace_id)
-							let nextName: string | null = null
-							if (payload.name !== undefined && payload.name !== null) {
-								const trimmed = payload.name.trim()
-								if (trimmed.length === 0) {
-									return yield* reject(400, "Workspace name must not be blank.")
-								}
-								nextName = trimmed
-							}
+							const nextName =
+								payload.name === undefined || payload.name === null ? null : payload.name.trim()
 							const nextDescription =
 								payload.description === undefined ? null : (payload.description ?? "")
 							const nextMetadata =

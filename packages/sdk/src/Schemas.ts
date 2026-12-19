@@ -173,6 +173,12 @@ export const VaultId = Schema.String.check(Schema.isMinLength(1), SinglePathSegm
 )
 export type VaultId = typeof VaultId.Type
 
+/** A request's name check: refused when it holds nothing but white space. */
+export const isNotBlank = (label: string) =>
+	Schema.makeFilter((value: string) => value.trim().length > 0 || `${label} must not be blank.`, {
+		toJsonSchema: () => [{}, true],
+	})
+
 export const AgentName = Schema.String.check(
 	Schema.isMinLength(1),
 	Schema.isMaxCodePoints(MAX_AGENT_NAME_LENGTH),

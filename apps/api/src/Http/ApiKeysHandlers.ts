@@ -45,9 +45,6 @@ export const ApiKeysLive = HttpApiBuilder.group(CheckfuApi, "api_keys", (handler
 				rootOnly(
 					Effect.gen(function* () {
 						const name = payload.name.trim()
-						if (name.length === 0) {
-							return yield* reject(400, "API key name must not be blank.")
-						}
 						const scopedWorkspace = payload.workspace_id
 						if (scopedWorkspace !== undefined && scopedWorkspace !== DEFAULT_WORKSPACE_ID) {
 							const ws = yield* directory.getWorkspace(scopedWorkspace)
