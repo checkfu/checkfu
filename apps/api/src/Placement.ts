@@ -69,17 +69,62 @@ export const placedStub =
 			: inside.getByName(name, { locationHint })
 	}
 
+/**
+ * The object called still runs the release before, which lacks the method: for a while after a
+ * deploy an object's code lags its caller's. Answered as a retryable 503.
+ */
+export class ObjectUpdating extends Schema.TaggedError<
+	ObjectUpdating,
+	{ readonly brand: unique symbol }
+>()("ObjectUpdating", { method: Schema.String }) {}
+
+export const isObjectUpdating = Schema.is(ObjectUpdating)
+
+/**
+ * What a call to a method the object's code lacks fails with: the platform's words for an object
+ * whose methods are its class's, and alchemy's bridge's for one that dispatches by name.
+ */
+const RECEIVER_LACKS_METHOD = [
+	/^The RPC receiver does not implement the method "(?<method>[^"]*)"\.$/u,
+	/^Method "(?<method>[^"]*)" not found on Durable Object$/u,
+]
+
+const lackedMethod = (defect: unknown): string | undefined => {
+	for (let current = defect; current instanceof Error; current = current.cause) {
+		const { message } = current
+		const method = RECEIVER_LACKS_METHOD.map(
+			(pattern) => pattern.exec(message)?.groups?.method,
+		).find((found) => found !== undefined)
+		if (method !== undefined) {
+			return method
+		}
+	}
+	return undefined
+}
+
+/** Ends a call to an object as a defect, an `ObjectUpdating` one when the object lacks the method. */
+export const orDieObjectUpdating = <A, E, R>(
+	call: Effect.Effect<A, E, R>,
+): Effect.Effect<A, never, R> =>
+	call.pipe(
+		Effect.orDie,
+		Effect.catchDefect((defect) => {
+			const method = lackedMethod(defect)
+			return Effect.die(method === undefined ? defect : new ObjectUpdating({ method }))
+		}),
+	)
+
 export const callPlacedObject = <A>(
 	objects: Namespace,
 	name: string,
 	method: string,
 	...args: ReadonlyArray<unknown>
 ): Effect.Effect<A> =>
-	callOnce<A>(
-		Effect.suspend(() => {
-			const call = objects.getByName(name)[method]
-			return call === undefined
-				? Effect.die(new Error(`The object ${name} has no method ${method}.`))
-				: call(...args)
-		}),
+	orDieObjectUpdating(
+		callOnce<A>(
+			Effect.suspend(() => {
+				const call = objects.getByName(name)[method]
+				return call === undefined ? Effect.die(new ObjectUpdating({ method })) : call(...args)
+			}),
+		),
 	)

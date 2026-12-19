@@ -24,6 +24,8 @@ import stack, {
 } from "../../../alchemy.run.ts"
 import ApiWorker, { API_WORKER_PROPS } from "../src/ApiWorker.ts"
 import { SESSION_HOST_WORKER_PROPS } from "../src/Harness/SessionHostWorker.ts"
+import { REPO_WORKER_PROPS } from "../src/Repo/RepoWorker.ts"
+import { TENANT_WORKER_PROPS } from "../src/Tenant/TenantWorker.ts"
 import { ARTIFACT_BUCKET_PROPS, artifactBucketProps } from "../src/Artifacts/ArtifactStore.ts"
 import { JURISDICTION_ENV } from "../src/Placement.ts"
 import { sandboxMachineProps } from "../src/Sandbox/CloudflareSandboxes.do.ts"
@@ -72,6 +74,11 @@ describe("Alchemy stack and worker entry", () => {
 				maxDelay: "24 hours",
 			})
 			expect(SESSION_HOST_WORKER_PROPS.workersDev).toBe(false)
+			for (const props of [TENANT_WORKER_PROPS, REPO_WORKER_PROPS]) {
+				expect(props.compatibility.flags).toEqual(["global_fetch_strictly_public"])
+				expect(props.codeUpdateStrategy).toEqual({ mode: "deferred", maxDelay: "5 minutes" })
+				expect(props.workersDev).toBe(false)
+			}
 			expect(SESSION_HOST_WORKER_PROPS.observability).toEqual({
 				enabled: true,
 				logs: { enabled: true, invocationLogs: false },

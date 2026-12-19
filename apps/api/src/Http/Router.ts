@@ -1,5 +1,6 @@
 import * as ByteSize from "effect/ByteSize"
 import { CallerKeys } from "../Connection/CallerSigning.ts"
+import { isObjectUpdating } from "../Placement.ts"
 import * as Cause from "effect/Cause"
 import * as Config from "effect/Config"
 import * as Context from "effect/Context"
@@ -78,6 +79,10 @@ export {
 } from "./SessionsHandlers.ts"
 
 import { ToolCallbacksLive } from "./ToolCallbacksHandlers.ts"
+
+/** How long a caller waits for an object to take the new release's code before it asks again. */
+const OBJECT_UPDATING_RETRY_AFTER_SECONDS = 10
+
 const HealthLive = HttpApiBuilder.group(CheckfuApi, "health", (handlers) =>
 	handlers.handle("health", () => Effect.succeed({ status: "ok" as const })),
 )
@@ -251,6 +256,13 @@ export const makeApiHandlerFor = Effect.fnUntraced(function* <A, E, R>(
 							: apiError(400, "Request body must be valid JSON.", requestId),
 					)
 				}
+				if (isObjectUpdating(error)) {
+					retryHint.retry = true
+					retryHint.after = OBJECT_UPDATING_RETRY_AFTER_SECONDS
+					return errorResponse(
+						apiError(503, "The service is updating to a new release. Retry shortly.", requestId),
+					)
+				}
 				return Effect.andThen(
 					Effect.logError("Unhandled API failure", cause),
 					errorResponse(apiError(500, "Internal server error.", requestId)),
@@ -269,7 +281,8 @@ export const makeApiHandlerFor = Effect.fnUntraced(function* <A, E, R>(
 					requestId,
 				)
 				const withRetryAfter =
-					response.status === 429
+					response.status === 429 ||
+					(response.status === 503 && retryHint.retry && retryHint.after !== undefined)
 						? HttpServerResponse.setHeader(
 								withRequestId,
 								"retry-after",

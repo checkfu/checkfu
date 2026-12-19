@@ -4,7 +4,7 @@ import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Stream from "effect/Stream"
-import { placedStub, placement } from "../Placement.ts"
+import { orDieObjectUpdating, placedStub, placement } from "../Placement.ts"
 import { readTurnTelemetryReporter, traceRpcEffect } from "../Sqlite/TurnTelemetry.ts"
 import { SessionDO } from "./SessionDoDef.ts"
 import type { SessionObjectShape } from "./SessionDoDef.ts"
@@ -36,7 +36,7 @@ const makeSessionClientLayer = <E, R>(
 			const telemetry = yield* readTurnTelemetryReporter
 			const stubs = placedStub(namespace, where)
 			const run = <A, E2>(effect: Effect.Effect<A, E2, RuntimeContext>): Effect.Effect<A> =>
-				effect.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
+				orDieObjectUpdating(Effect.provideService(effect, RuntimeContext, runtime))
 
 			const stubFor = (sessionId: string): SessionStub => {
 				const call = <A, E2>(

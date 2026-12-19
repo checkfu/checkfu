@@ -1433,6 +1433,36 @@ describe("@checkfu/sdk", () => {
 				}),
 		)
 
+		it.live(
+			"retries the 503 an object still on the release before answers, after its Retry-After",
+			() =>
+				Effect.gen(function* () {
+					const sent: Array<number> = []
+					const mockFetch = (async () => {
+						sent.push(Date.now())
+						return sent.length === 1
+							? jsonResponse(
+									apiErrorBody(
+										"service_unavailable",
+										"The service is updating to a new release. Retry shortly.",
+									),
+									503,
+									{ "x-should-retry": "true", "retry-after": "0.05" },
+								)
+							: jsonResponse(sampleAgent())
+					}) as typeof globalThis.fetch
+
+					const agent = yield* Effect.gen(function* () {
+						const client = yield* CheckfuClient
+						return yield* client.agents.retrieve("agent_1")
+					}).pipe(Effect.provide(makeEffectLayer(mockFetch, { maxRetries: 1 })))
+
+					expect(agent.type).toBe("agent")
+					expect(sent).toHaveLength(2)
+					expect(sent[1]! - sent[0]!).toBeGreaterThanOrEqual(50)
+				}),
+		)
+
 		it.effect("respects x-should-retry: false and avoids unsafe 500 retries on update", () =>
 			Effect.gen(function* () {
 				let noRetryCalls = 0
