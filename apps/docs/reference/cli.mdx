@@ -56,7 +56,7 @@ checkfu agents update --agent-id "$AGENT_ID" --system @prompt.md
 
 `checkfu run "<prompt>"` sends a prompt to a new Session (or `--session ID`), waits for the turn to settle, and prints the reply. Flags: `--agent ID|NAME` (defaults to/creates an Agent named `default`), `--environment ID`, `--session ID`, `--harness pi`, `--model MODEL`, `--timeout SECONDS` (default `60`). Exits with code `3` if the turn pauses for a tool answer or approval. A turn that ends any other way than a reply or a refusal (an error, a spend limit, a terminated Session) prints why on `stderr` and exits non-zero: `6` when the model provider rejected its key, `1` otherwise. The JSON output's `error` holds the turn's last `session.error` (`type`, `message`).
 
-`checkfu sessions connect [SESSION_ID]` (or `--session-id ID`, `--after SEQ`) streams a Session and sends each line as a `user.message`. Messages print to `stdout`; tool calls, thinking, and status print to `stderr`.
+`checkfu sessions connect [SESSION_ID]` (or `--session-id ID`, `--after SEQ`) streams a Session and sends each line as a `user.message`. Messages print to `stdout`; tool calls, thinking, and status print to `stderr`. In a terminal it replays the Session from the start; with piped input it starts at the Session's end, so `stdout` holds only the replies to the piped lines. `--after 0` replays everything.
 
 | Interactive input                         | Action                 |
 | :---------------------------------------- | :--------------------- |

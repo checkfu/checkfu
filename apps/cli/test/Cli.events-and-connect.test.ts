@@ -994,6 +994,44 @@ describe("CLI sessions:events and sessions connect", () => {
 		)
 	})
 
+	it("starts piped connect at the session's end so stdout holds only the new reply, and --after 0 still replays everything", async () => {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeTestServer({
+						generate: (args) =>
+							Effect.succeed({
+								thinking: null,
+								text: `Reply ${args.turn}.`,
+								input_tokens: 4,
+								output_tokens: 4,
+								stop_reason: { type: "end_turn" as const },
+							}),
+					})
+					const sessionId = yield* createReadySession(cli)
+					const first = yield* cli.run(["sessions", "connect", "--session-id", sessionId], {
+						stdin: "first\n",
+					})
+					expect(first.exitCode).toBe(0)
+					expect(first.stdout).toBe("[user] first\nReply 1.\n")
+					const second = yield* cli.run(["sessions", "connect", "--session-id", sessionId], {
+						stdin: "second\n",
+					})
+					expect(second.exitCode).toBe(0)
+					expect(second.stdout).toBe("[user] second\nReply 2.\n")
+					const replay = yield* cli.run(
+						["sessions", "connect", "--session-id", sessionId, "--after", "0"],
+						{ stdin: "third\n" },
+					)
+					expect(replay.exitCode).toBe(0)
+					expect(replay.stdout).toBe(
+						"[user] first\nReply 1.\n[user] second\nReply 2.\n[user] third\nReply 3.\n",
+					)
+				}),
+			),
+		)
+	})
+
 	it("reports an incomplete reply on stderr and preserves its structured event", async () => {
 		await Effect.runPromise(
 			Effect.scoped(
@@ -1309,9 +1347,10 @@ describe("CLI sessions:events and sessions connect", () => {
 						`{"type":"user.tool_confirmation","tool_use_id":"${deploy}","result":"allow"}`,
 					])
 					expect(answered.exitCode).toBe(0)
-					const replayed = yield* cli.run(["sessions", "connect", "--session-id", sessionId], {
-						stdin: "and again\n",
-					})
+					const replayed = yield* cli.run(
+						["sessions", "connect", "--session-id", sessionId, "--after", "0"],
+						{ stdin: "and again\n" },
+					)
 					expect(replayed.exitCode).toBe(0)
 					expect(replayed.stdout).toContain("Echo: deploy it")
 					expect(replayed.stdout).toContain("Echo: and again")
@@ -2060,7 +2099,7 @@ describe("CLI sessions:events and sessions connect", () => {
 						releaseHistoryReplay = resolve
 					})
 					const secondSend = yield* echoCli.run(
-						["sessions", "connect", "--session-id", echoSessionId],
+						["sessions", "connect", "--session-id", echoSessionId, "--after", "0"],
 						{
 							stdin: "same text\n",
 							interceptFetch: async (next, request) => {

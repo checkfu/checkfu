@@ -886,9 +886,13 @@ export const sessionsConnectCommand = Command.make(
 			const rawStructuredMode =
 				root.format !== "auto" || Option.isSome(root.transform) || root.rawOutput
 
-			const after = Option.getOrUndefined(input.after)
+			const isInteractiveTty = yield* stdio.stdinIsTerminal
+			const initiallyLive =
+				initialSession.status !== "terminated" && initialSession.archived_at === null
+			const startsAtEnd = Option.isNone(input.after) && !isInteractiveTty && initiallyLive
+			let after = Option.getOrUndefined(input.after)
 			let headSeq = 0
-			if (after !== undefined && after > 0) {
+			if ((after !== undefined && after > 0) || startsAtEnd) {
 				const latestPage = yield* client.api.sessions
 					.listEvents({
 						params: { session_id: sessionId },
@@ -899,6 +903,9 @@ export const sessionsConnectCommand = Command.make(
 				if (latestEntry !== undefined && typeof latestEntry["seq"] === "number") {
 					headSeq = latestEntry["seq"]
 				}
+			}
+			if (startsAtEnd && headSeq > 0) {
+				after = headSeq
 			}
 
 			const retain: SessionFoldRetention = rawStructuredMode ? "none" : "waiting"
@@ -912,7 +919,6 @@ export const sessionsConnectCommand = Command.make(
 			)
 			const session = baseline.latestSession
 			const initiallyEnded = session.status === "terminated" || session.archived_at !== null
-			const isInteractiveTty = yield* stdio.stdinIsTerminal
 
 			yield* writeStderrLine(
 				`Connected to ${session.id} (agent ${session.agent.id}@v${session.agent.version}, status: ${session.status}). Type a message, /interrupt, or /exit.`,
