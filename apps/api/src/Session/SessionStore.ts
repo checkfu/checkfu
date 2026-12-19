@@ -119,6 +119,13 @@ export const SessionStatusSyncOutboxPayload = Schema.Struct({
 /** Decoded `status_sync` outbox payload type. */
 export type SessionStatusSyncOutboxPayload = typeof SessionStatusSyncOutboxPayload.Type
 
+/**
+ * The model a workspace usage row names: the provider and the model as an agent writes them, such as
+ * openrouter/anthropic/claude-sonnet-5.5, so one model reached through two providers stays two rows.
+ */
+const usageModelId = (provider: string, model: string): string =>
+	provider === "" || model.startsWith(`${provider}/`) ? model : `${provider}/${model}`
+
 /** Strict zero-default payload schema for `usage_settlement` rows in `SessionDO.tenant_outbox`. */
 export const SessionUsageSettlementOutboxPayload = Schema.Struct({
 	requestId: Schema.String,
@@ -2096,7 +2103,7 @@ export const makeSessionStore = (
 			sql.exec(
 				"INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) SELECT 'usage_settlement', json_object('requestId', ?, 'workspaceId', tenant_id, 'sessionId', session_id, 'agentId', agent_id, 'model', ?, 'inputTokens', ?, 'outputTokens', ?, 'totalTokens', ?, 'costMicroUsd', ?, 'settledAt', ?), ?, 0, ?, NULL FROM session_meta WHERE id = 1",
 				settled.request_id,
-				settled.model,
+				usageModelId(settled.provider, settled.model),
 				settled.input_tokens,
 				settled.output_tokens,
 				settled.total_tokens,

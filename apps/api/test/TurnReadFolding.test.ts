@@ -795,6 +795,60 @@ describe("PR 7 turn-path TenantDO & SessionDO read folding", () => {
 		)
 	})
 
+	it("records workspace usage under the provider and model, so one model through two providers stays apart", async () => {
+		const clockMs = Date.UTC(2026, 11, 12, 12, 0, 0)
+		const wsId = WorkspaceId.make("wksp_usage_provider")
+		const sid = SessionId.make("sesn_usage_provider_1")
+		await runDoFixture(
+			() => clockMs,
+			() => true,
+			({ tenantMem, makeCtrl, open }) =>
+				Effect.gen(function* () {
+					const store = tenantMem.storeFor(wsId)
+					const c = makeCtrl({})
+					yield* open(c, sid, wsId, "agnt_usage", "env_usage")
+					yield* c.applyAction({ type: "start_turn", runId: "run_1" })
+					for (const [request_id, provider] of [
+						["req_direct", "anthropic"],
+						["req_routed", "openrouter"],
+					] as const) {
+						yield* c.runnerBeginModelUsage({
+							session_id: sid,
+							workspace_id: wsId,
+							request_id,
+							turn: 1,
+							provider,
+							model: "claude-sonnet-5-5",
+						})
+						yield* c.runnerSettleModelUsage({
+							session_id: sid,
+							workspace_id: wsId,
+							agent_id: "agnt_usage",
+							request_id,
+							model: "claude-sonnet-5-5",
+							status: "settled",
+							input_tokens: 10,
+							output_tokens: 5,
+							total_tokens: 15,
+							cost_micro_usd: 100,
+							priced: true,
+							record_workspace_budgets: true,
+						})
+					}
+					yield* c.flushTenantOutbox()
+					const listed = store.listUsageLedgerRows({ workspace_id: wsId }, { group_by: "model" })
+					expect(listed.entries.map(({ model }) => model).toSorted()).toEqual([
+						"anthropic/claude-sonnet-5-5",
+						"openrouter/claude-sonnet-5-5",
+					])
+					expect(listed.groups?.map(({ key }) => key).toSorted()).toEqual([
+						"anthropic/claude-sonnet-5-5",
+						"openrouter/claude-sonnet-5-5",
+					])
+				}),
+		)
+	})
+
 	it("debits a budget from the session's outbox when the direct debit was lost, and counts a delivery that stays stuck", async () => {
 		let clockMs = Date.UTC(2026, 11, 12, 12, 0, 0)
 		const wsId = WorkspaceId.make("wksp_budget_outbox")
