@@ -143,6 +143,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				heartbeatRun: w1("heartbeatRun", c.heartbeatRun),
 				appendEvent: w1("appendEvent", c.appendEvent),
 				listEvents: w1("listEvents", c.listEvents),
+				archiveTurns: w1("archiveTurns", c.archiveTurns),
 				getLatestSeq: w0("getLatestSeq", c.getLatestSeq),
 				searchHistory: w1("searchHistory", c.searchHistory),
 				readHistory: w1("readHistory", c.readHistory),

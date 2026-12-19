@@ -206,6 +206,107 @@ describe("SessionDO SQLite store", () => {
 		}
 	})
 
+	it("archives the heavy events of old settled turns to R2 and still reads every event by sequence", async () => {
+		const { sql, close } = makeTestDoSql()
+		const r2 = new Map<string, Uint8Array>()
+		const reads: Array<string> = []
+		let clock = 1000
+		try {
+			const store = makeSessionStore(sql, {
+				now: () => (clock += 1),
+				spillover: {
+					put: async (key, bytes) => {
+						r2.set(key, bytes)
+					},
+					get: async (key) => {
+						reads.push(key)
+						return r2.get(key) ?? null
+					},
+				},
+			})
+			store.initSession({
+				sessionId: "sess_archive",
+				tenantId: "t_owner",
+				agentId: "agnt_1",
+				agentVersion: 1,
+				environmentId: "env_1",
+				harness: "pi",
+				model: "openai/gpt-4o-mini",
+			})
+			const turns = 1000
+			const output = "o".repeat(2000)
+			for (let turn = 1; turn <= turns; turn += 1) {
+				await store.submitUserInput({
+					runId: `run_${turn}`,
+					inputId: `in_${turn}`,
+					text: `ask ${turn}`,
+					images: [],
+					maxPending: 8,
+					eventPayload: { type: "user.message", content: [{ type: "text", text: `ask ${turn}` }] },
+				})
+				if (store.getState().turn !== turn) {
+					store.drainPendingInputs({ runId: `run_${turn}` })
+				}
+				expect(store.getState().turn).toBe(turn)
+				const append = (name: string, type: string, payload: TurnEventFields) =>
+					store.appendEvent({
+						eventId: `${name}_${turn}`,
+						turn,
+						type,
+						payload: { type, ...payload },
+					})
+				await append("running", "session.status_running", { turn })
+				await append("use", "agent.tool_use", { tool_use_id: `call_${turn}`, name: "bash" })
+				await append("result", "agent.tool_result", {
+					tool_use_id: `call_${turn}`,
+					content: [{ type: "text", text: output }],
+				})
+				await append("reply", "agent.message", {
+					content: [{ type: "text", text: `done ${turn}` }],
+				})
+				store.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+				await append("idle", "session.status_idle", { turn, stop_reason: { type: "end_turn" } })
+			}
+			const before = await store.readEvents({ afterSeq: 0, limit: 200 })
+			const bytesBefore = sqlAll(sql, "SELECT SUM(length(payload_json)) AS total FROM events")[0]
+				?.total
+
+			let moved = 0
+			for (let step = 0; step < turns; step += 1) {
+				const archived = await store.archiveTurns(10)
+				if (archived === 0) {
+					break
+				}
+				moved += archived
+			}
+			expect(moved).toBe((turns - 10) * 2)
+			expect(r2.size).toBe(turns - 10)
+			const bytesAfter = sqlAll(sql, "SELECT SUM(length(payload_json)) AS total FROM events")[0]
+				?.total
+			expect(Number(bytesAfter)).toBeLessThan(Number(bytesBefore) / 3)
+
+			reads.length = 0
+			const recent = await store.readEvents({ order: "desc", limit: 50 })
+			expect(recent.data).toHaveLength(50)
+			expect(reads).toEqual([])
+			expect(store.getRun(turns - 1)).toMatchObject({ status: "settled" })
+
+			const after = await store.readEvents({ afterSeq: 0, limit: 200 })
+			expect(after.data).toEqual(before.data)
+			expect(new Set(reads).size).toBe(reads.length)
+			const result = (await store.readEvents({ afterSeq: 3, limit: 1 })).data[0]
+			expect(result?.type).toBe("agent.tool_result")
+			expect(JSON.parse(result?.payloadJson ?? "{}")).toMatchObject({ tool_use_id: "call_1" })
+			const fork = await store.exportFork(12)
+			expect(fork.events.map((event) => event.payloadJson)).toEqual(
+				before.data.slice(0, 12).map((event) => event.payloadJson),
+			)
+			expect(await store.archiveTurns(10)).toBe(0)
+		} finally {
+			close()
+		}
+	}, 60_000)
+
 	it("flushes the outbox to TenantStore", async () => {
 		const sessionDb = makeTestDoSql()
 		const tenantDb = makeTestDoSql()

@@ -1578,7 +1578,8 @@ export const makeSessionObjectController = (
 				}
 				return row
 			}),
-		listEvents: (opts) => Effect.sync(() => store().listEvents(opts)),
+		listEvents: (opts) => Effect.promise(() => store().readEvents(opts)),
+		archiveTurns: (keepTurns) => Effect.promise(() => store().archiveTurns(keepTurns)),
 		getLatestSeq: () => Effect.sync(() => store().getLatestSeq()),
 		searchHistory: (input) => Effect.sync(() => store().searchHistory(input)),
 		readHistory: (input) => Effect.sync(() => store().readHistory(input)),
@@ -1616,7 +1617,7 @@ export const makeSessionObjectController = (
 		rebuildSeedForContainer: (maxRecentSteps) =>
 			Effect.sync(() => store().rebuildSeedForContainer(maxRecentSteps)),
 		exportForkSnapshot: (atSeq, exportOptions) =>
-			Effect.sync(() => store().exportForkSnapshot(atSeq, exportOptions)),
+			Effect.promise(() => store().exportFork(atSeq, exportOptions)),
 		importForkEvents: (events, headCommitId, importOptions) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(() => {
@@ -2058,6 +2059,7 @@ export const SessionDOLive = SessionDO.make(
 					heartbeatRun: controller.heartbeatRun,
 					appendEvent: controller.appendEvent,
 					listEvents: controller.listEvents,
+					archiveTurns: controller.archiveTurns,
 					getLatestSeq: controller.getLatestSeq,
 					searchHistory: controller.searchHistory,
 					readHistory: controller.readHistory,

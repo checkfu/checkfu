@@ -593,6 +593,39 @@ const rewriteSpilloverPayloadJson = (payloadJson: string, newSpilloverKey: strin
 	return payloadJson
 }
 
+/**
+ * The events a settled turn moves to R2 when the session archives old turns: the heavy ones no
+ * stored record reads again. Messages stay inline for history search, session events for how turns
+ * ended, and user events for retried inputs.
+ */
+export const ARCHIVED_EVENT_TYPES = [
+	"agent.thinking",
+	"agent.tool_use",
+	"agent.tool_result",
+	"agent.mcp_tool_use",
+	"agent.mcp_tool_result",
+	"agent.custom_tool_use",
+] as const
+
+/** What an archived event's row holds in place of its payload. */
+export const ARCHIVED_PAYLOAD_JSON = '{"archived":true}'
+
+const ARCHIVED_TYPES_SQL = ARCHIVED_EVENT_TYPES.map((type) => `'${type}'`).join(", ")
+
+/** The most turns one call to `archiveTurns` moves, so a long backlog is worked off in steps. */
+export const MAX_ARCHIVED_TURNS_PER_CALL = 8
+
+const ArchivedTurn = Schema.fromJsonString(
+	Schema.Struct({
+		events: Schema.Array(Schema.Struct({ seq: Schema.Int, payload_json: Schema.String })),
+	}),
+)
+const decodeArchivedTurn = Schema.decodeUnknownSync(ArchivedTurn)
+
+/** The bytes a row counts for in a page: its payload as it was appended, archived or not. */
+const pageBytesOf = (row: SessionEventRow): number =>
+	row.payloadJson === ARCHIVED_PAYLOAD_JSON ? row.bytes : row.payloadJson.length
+
 const decodeEventRow = (row: SqlRow): SessionEventRow => ({
 	seq: rowNumber(row, "seq"),
 	eventId: rowString(row, "event_id"),
@@ -1202,7 +1235,7 @@ export const makeSessionStore = (
 		let totalBytes = 0
 		let truncatedByBytes = false
 		for (const row of rows.slice(0, limit)) {
-			const rowBytesLen = row.payloadJson.length
+			const rowBytesLen = pageBytesOf(row)
 			if (page.length > 0 && totalBytes + rowBytesLen > maxBytes) {
 				truncatedByBytes = true
 				break
@@ -1217,6 +1250,106 @@ export const makeSessionStore = (
 			nextAfterSeq: hasMore && last !== undefined ? last.seq : null,
 			hasMore,
 		}
+	}
+
+	// --- Event archive ---
+	// A settled turn older than the turns kept inline moves its heavy events to one R2 object; each
+	// row stays as the event's index and is read back from the object on demand.
+	const archivableTurns = (keepTurns: number): ReadonlyArray<number> =>
+		sqlAll(
+			sql,
+			`SELECT DISTINCT e.turn AS turn FROM events e JOIN run_records r ON r.turn = e.turn WHERE e.turn <= ? AND e.archive_r2_key IS NULL AND e.spillover_r2_key IS NULL AND e.type IN (${ARCHIVED_TYPES_SQL}) ORDER BY e.turn ASC LIMIT ?`,
+			getState().turn - keepTurns,
+			MAX_ARCHIVED_TURNS_PER_CALL,
+		).map((row) => rowNumber(row, "turn"))
+
+	const archiveTurn = async (turn: number, spillover: SessionSpilloverR2Port): Promise<number> => {
+		const rows = sqlAll(
+			sql,
+			`SELECT seq, payload_json FROM events WHERE turn = ? AND archive_r2_key IS NULL AND spillover_r2_key IS NULL AND type IN (${ARCHIVED_TYPES_SQL}) ORDER BY seq ASC`,
+			turn,
+		).map((row) => ({ seq: rowNumber(row, "seq"), payload_json: rowString(row, "payload_json") }))
+		const first = rows[0]
+		if (first === undefined) {
+			return 0
+		}
+		const ids = readSessionIds()
+		const key = `${sessionSpilloverPrefix(ids.tenantId, ids.sessionId)}archive/turn-${turn}-${first.seq}.json`
+		await spillover.put(key, new TextEncoder().encode(JSON.stringify({ events: rows })))
+		return sql.transaction(() => {
+			let archived = 0
+			for (const row of rows) {
+				const changed = sqlOne(
+					sql,
+					"UPDATE events SET payload_json = ?, archive_r2_key = ? WHERE seq = ? AND archive_r2_key IS NULL RETURNING seq",
+					ARCHIVED_PAYLOAD_JSON,
+					key,
+					row.seq,
+				)
+				archived += changed === undefined ? 0 : 1
+			}
+			return archived
+		})
+	}
+
+	/**
+	 * Moves the heavy events of settled turns older than the newest `keepTurns` to R2, a few turns
+	 * at a time. Answers how many events moved; zero once nothing is left to move.
+	 */
+	const archiveTurns = async (keepTurns: number): Promise<number> => {
+		const spillover = options?.spillover
+		if (spillover === undefined || getDeletionMarker() !== null) {
+			return 0
+		}
+		let archived = 0
+		for (const turn of archivableTurns(keepTurns)) {
+			archived += await archiveTurn(turn, spillover)
+		}
+		return archived
+	}
+
+	/** Puts back the payloads of archived events, reading each turn's object once. */
+	const restoreArchived = async (
+		rows: ReadonlyArray<SessionEventRow>,
+	): Promise<ReadonlyArray<SessionEventRow>> => {
+		const archived = rows.filter((row) => row.payloadJson === ARCHIVED_PAYLOAD_JSON)
+		const spillover = options?.spillover
+		if (archived.length === 0 || spillover === undefined) {
+			return rows
+		}
+		const wanted = new Set(archived.map((row) => row.seq))
+		const keys = new Map(
+			sqlAll(
+				sql,
+				"SELECT seq, archive_r2_key FROM events WHERE seq BETWEEN ? AND ? AND archive_r2_key IS NOT NULL",
+				Math.min(...wanted),
+				Math.max(...wanted),
+			)
+				.map((row) => [rowNumber(row, "seq"), rowString(row, "archive_r2_key")] as const)
+				.filter(([seq]) => wanted.has(seq)),
+		)
+		const payloads = new Map<number, string>()
+		for (const key of new Set(keys.values())) {
+			const bytes = await spillover.get(key)
+			if (bytes === null) {
+				throw new Error(`Missing archived events object "${key}"`)
+			}
+			for (const event of decodeArchivedTurn(new TextDecoder().decode(bytes)).events) {
+				payloads.set(event.seq, event.payload_json)
+			}
+		}
+		return rows.map((row) => {
+			const payloadJson = keys.has(row.seq) ? payloads.get(row.seq) : undefined
+			return payloadJson === undefined ? row : { ...row, payloadJson }
+		})
+	}
+
+	/** A page of events with archived payloads read back. */
+	const readEvents = async (
+		listOptions?: Parameters<typeof listEvents>[0],
+	): Promise<SessionEventPage> => {
+		const page = listEvents(listOptions)
+		return { ...page, data: await restoreArchived(page.data) }
 	}
 
 	const getLatestSeq = (): number => {
@@ -1615,7 +1748,7 @@ export const makeSessionStore = (
 		let totalBytes = 0
 		let truncatedByBytes = false
 		for (const row of rows.slice(0, limit)) {
-			const rowBytesLen = row.payloadJson.length
+			const rowBytesLen = pageBytesOf(row)
 			if (page.length > 0 && totalBytes + rowBytesLen > maxBytes) {
 				truncatedByBytes = true
 				break
@@ -2433,6 +2566,14 @@ export const makeSessionStore = (
 		getActiveRunHeartbeat,
 		appendEvent,
 		listEvents,
+		archiveTurns,
+		readEvents,
+		exportFork: async (
+			...args: Parameters<typeof exportForkSnapshot>
+		): Promise<SessionForkSnapshot> => {
+			const snapshot = exportForkSnapshot(...args)
+			return { ...snapshot, events: await restoreArchived(snapshot.events) }
+		},
 		getLatestSeq,
 		searchHistory: (input: Parameters<typeof searchHistory>[1]) => searchHistory(sql, input),
 		readHistory: (input: Parameters<typeof readHistory>[1]) => readHistory(sql, input),
