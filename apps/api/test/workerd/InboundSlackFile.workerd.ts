@@ -346,6 +346,7 @@ it(
 					url_private_download: `${filesOrigin}/files-pri/FREPORT/report.pdf`,
 				}),
 				"Here is the report",
+				root.ts,
 			)
 			const report = await provider.waitForRequest(
 				(request) => request.lastUserText.startsWith("Here is the report"),
