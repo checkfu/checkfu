@@ -6,7 +6,7 @@ import * as Latch from "effect/Latch"
 import * as Layer from "effect/Layer"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { conversationName } from "@checkfu/pi/session-protocol"
-import { HarnessTurnTimeout } from "../src/Harness/SessionHarness.ts"
+import { HarnessTurnDeadlineMargin, HarnessTurnTimeout } from "../src/Harness/SessionHarness.ts"
 import {
 	AUTH_HEADERS,
 	createIdleSession,
@@ -403,6 +403,52 @@ describe("one Pi conversation per session", () => {
 			Effect.scoped,
 			Effect.provide(
 				Layer.succeed(HarnessTurnTimeout, "300 millis").pipe(Layer.provideMerge(layer)),
+			),
+		)
+	})
+
+	it.live("stops a turn at the agent's own limit, not the deadline margin before it", () => {
+		const { layer } = makePiDurableTestLayer(
+			async (model, context) => {
+				await Effect.runPromise(Effect.sleep("1 second"))
+				return makeAssistantReply(model, null, `Echo: ${extractLastUserText(context)}`, 1, 1)
+			},
+			{ abortGrace: "30 millis" },
+		)
+		return Effect.gen(function* () {
+			const { fetch: apiFetch } = yield* makeApiHandler
+			const create = (path: string, body: unknown) =>
+				Effect.flatMap(
+					sendRequest(apiFetch, { method: "POST", path, headers: AUTH_HEADERS, body }),
+					(response) =>
+						Effect.promise(async () => (await response.json()) as { readonly id: string }),
+				)
+			const environment = yield* create("/v1/environments", { name: "Env" })
+			const agent = yield* create("/v1/agents", {
+				name: "Thirty seconds",
+				model: "gpt-4o-mini",
+				turn_timeout_seconds: 30,
+			})
+			const session = yield* create("/v1/sessions", {
+				agent: agent.id,
+				environment_id: environment.id,
+			})
+			yield* sendAndSettle(apiFetch, session.id, ["slow"], 1)
+			const listed = yield* sendRequest(apiFetch, {
+				method: "GET",
+				path: `/v1/sessions/${session.id}/events`,
+				headers: AUTH_HEADERS,
+			})
+			const { data } = (yield* Effect.promise(() => listed.json())) as {
+				readonly data: ReadonlyArray<{ readonly type: string }>
+			}
+			expect(data.findLast((event) => event.type === "session.status_idle")).toMatchObject({
+				stop_reason: { type: "end_turn" },
+			})
+		}).pipe(
+			Effect.scoped,
+			Effect.provide(
+				Layer.succeed(HarnessTurnDeadlineMargin, "29900 millis").pipe(Layer.provideMerge(layer)),
 			),
 		)
 	})
