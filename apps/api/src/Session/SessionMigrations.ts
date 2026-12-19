@@ -94,4 +94,12 @@ export const SESSION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE TABLE IF NOT EXISTS session_tombstone (id INTEGER PRIMARY KEY CHECK (id = 1), deleted_at INTEGER NOT NULL)",
 		],
 	},
+	{
+		version: 13,
+		name: "session_history_index",
+		statements: [
+			"CREATE VIRTUAL TABLE IF NOT EXISTS history_index USING fts5(body, content='', tokenize='porter unicode61')",
+			"CREATE TABLE IF NOT EXISTS history_index_state (id INTEGER PRIMARY KEY CHECK (id = 1), indexed_seq INTEGER NOT NULL)",
+		],
+	},
 ]

@@ -15,7 +15,7 @@ import {
 } from "../Sqlite/SqlStorage.ts"
 import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
 import { SESSION_MIGRATIONS } from "./SessionMigrations.ts"
-import { readHistory, searchHistory } from "./SessionHistory.ts"
+import { clearHistoryIndex, readHistory, searchHistory } from "./SessionHistory.ts"
 import { makeSessionRuntimeStore } from "./SessionRuntimeStore.ts"
 import type { SessionDetailsRecord } from "./SessionRuntimeStore.ts"
 import {
@@ -2226,6 +2226,7 @@ export const makeSessionStore = (
 	const eraseSessionDataInTx = (): void => {
 		runtimeStore.eraseRuntimeTables()
 		sql.exec("DELETE FROM events")
+		clearHistoryIndex(sql)
 		sql.exec("DELETE FROM runs")
 		sql.exec("DELETE FROM run_records")
 		sql.exec("DELETE FROM steps")
