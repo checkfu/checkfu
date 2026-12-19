@@ -2295,6 +2295,19 @@ export const SDK_FETCH_BINDINGS = [
 		bodyRequired: false,
 	},
 	{
+		operationId: "sessions.workspace.writeFile",
+		httpMethod: "POST",
+		path: "/v1/sessions/{session_id}/workspace/files",
+		pathParams: ["session_id"],
+		queryParams: [],
+		requiredQueryParams: [],
+		kind: "unary",
+		supportsIdempotencyKey: false,
+		requiresIdempotencyKey: false,
+		hasBody: true,
+		bodyRequired: true,
+	},
+	{
 		operationId: "usage.list",
 		httpMethod: "GET",
 		path: "/v1/usage",
@@ -4108,6 +4121,7 @@ export const SDK_OPERATION_BINDINGS = [
 	{
 		...SDK_FETCH_BINDINGS[168],
 		apiGroup: "sessions",
+<<<<<<< HEAD
 		apiEndpoint: "getWorkspaceFile",
 		member: SDK_FETCH_BINDINGS[168].operationId,
 		cliCommand: "sessions:workspace read-file",
@@ -4127,107 +4141,211 @@ export const SDK_OPERATION_BINDINGS = [
 		apiEndpoint: "searchWorkspace",
 		member: SDK_FETCH_BINDINGS[170].operationId,
 		cliCommand: "sessions:workspace search",
-		retrySafety: "idempotent",
+=======
+		apiEndpoint: "writeWorkspaceFile",
+		member: SDK_FETCH_BINDINGS[168].operationId,
+		cliCommand: "sessions:workspace write-file",
+		retrySafety: "pre-commit-only",
 	},
 	{
-		...SDK_FETCH_BINDINGS[171],
+		...SDK_FETCH_BINDINGS[169],
 		apiGroup: "usage",
 		apiEndpoint: "list",
-		member: SDK_FETCH_BINDINGS[171].operationId,
+		member: SDK_FETCH_BINDINGS[169].operationId,
 		cliCommand: "usage list",
 		retrySafety: "idempotent",
 	},
 	{
+		...SDK_FETCH_BINDINGS[170],
+		apiGroup: "usage",
+		apiEndpoint: "series",
+		member: SDK_FETCH_BINDINGS[170].operationId,
+		cliCommand: "usage series",
+>>>>>>> b77cd06e5 (Write a file into a session's workspace from the API, under the turn's fence and saved as a commit (KIR-912))
+		retrySafety: "idempotent",
+	},
+	{
+		...SDK_FETCH_BINDINGS[171],
+<<<<<<< HEAD
+		apiGroup: "usage",
+		apiEndpoint: "list",
+		member: SDK_FETCH_BINDINGS[171].operationId,
+		cliCommand: "usage list",
+=======
+		apiGroup: "vaults",
+		apiEndpoint: "archive",
+		member: SDK_FETCH_BINDINGS[171].operationId,
+		cliCommand: "vaults archive",
+>>>>>>> b77cd06e5 (Write a file into a session's workspace from the API, under the turn's fence and saved as a commit (KIR-912))
+		retrySafety: "idempotent",
+	},
+	{
 		...SDK_FETCH_BINDINGS[172],
+<<<<<<< HEAD
 		apiGroup: "usage",
 		apiEndpoint: "series",
 		member: SDK_FETCH_BINDINGS[172].operationId,
 		cliCommand: "usage series",
 		retrySafety: "idempotent",
+=======
+		apiGroup: "vaults",
+		apiEndpoint: "create",
+		member: SDK_FETCH_BINDINGS[172].operationId,
+		cliCommand: "vaults create",
+		retrySafety: "idempotency-key-gated",
+>>>>>>> b77cd06e5 (Write a file into a session's workspace from the API, under the turn's fence and saved as a commit (KIR-912))
 	},
 	{
 		...SDK_FETCH_BINDINGS[173],
 		apiGroup: "vaults",
+<<<<<<< HEAD
 		apiEndpoint: "archive",
 		member: SDK_FETCH_BINDINGS[173].operationId,
 		cliCommand: "vaults archive",
+=======
+		apiEndpoint: "delete",
+		member: SDK_FETCH_BINDINGS[173].operationId,
+		cliCommand: "vaults delete",
+>>>>>>> b77cd06e5 (Write a file into a session's workspace from the API, under the turn's fence and saved as a commit (KIR-912))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[174],
 		apiGroup: "vaults",
+<<<<<<< HEAD
 		apiEndpoint: "create",
 		member: SDK_FETCH_BINDINGS[174].operationId,
 		cliCommand: "vaults create",
 		retrySafety: "idempotency-key-gated",
+=======
+		apiEndpoint: "list",
+		member: SDK_FETCH_BINDINGS[174].operationId,
+		cliCommand: "vaults list",
+		retrySafety: "idempotent",
+>>>>>>> b77cd06e5 (Write a file into a session's workspace from the API, under the turn's fence and saved as a commit (KIR-912))
 	},
 	{
 		...SDK_FETCH_BINDINGS[175],
 		apiGroup: "vaults",
+<<<<<<< HEAD
 		apiEndpoint: "delete",
 		member: SDK_FETCH_BINDINGS[175].operationId,
 		cliCommand: "vaults delete",
+=======
+		apiEndpoint: "get",
+		member: SDK_FETCH_BINDINGS[175].operationId,
+		cliCommand: "vaults retrieve",
+>>>>>>> b77cd06e5 (Write a file into a session's workspace from the API, under the turn's fence and saved as a commit (KIR-912))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[176],
 		apiGroup: "vaults",
+<<<<<<< HEAD
 		apiEndpoint: "list",
 		member: SDK_FETCH_BINDINGS[176].operationId,
 		cliCommand: "vaults list",
 		retrySafety: "idempotent",
+=======
+		apiEndpoint: "update",
+		member: SDK_FETCH_BINDINGS[176].operationId,
+		cliCommand: "vaults update",
+		retrySafety: "pre-commit-only",
+>>>>>>> b77cd06e5 (Write a file into a session's workspace from the API, under the turn's fence and saved as a commit (KIR-912))
 	},
 	{
 		...SDK_FETCH_BINDINGS[177],
 		apiGroup: "vaults",
+<<<<<<< HEAD
 		apiEndpoint: "get",
 		member: SDK_FETCH_BINDINGS[177].operationId,
 		cliCommand: "vaults retrieve",
 		retrySafety: "idempotent",
+=======
+		apiEndpoint: "createCatalogCredential",
+		member: SDK_FETCH_BINDINGS[177].operationId,
+		cliCommand: "vaults:catalog-credentials create",
+		retrySafety: "idempotency-key-gated",
+>>>>>>> b77cd06e5 (Write a file into a session's workspace from the API, under the turn's fence and saved as a commit (KIR-912))
 	},
 	{
 		...SDK_FETCH_BINDINGS[178],
 		apiGroup: "vaults",
+<<<<<<< HEAD
 		apiEndpoint: "update",
 		member: SDK_FETCH_BINDINGS[178].operationId,
 		cliCommand: "vaults update",
 		retrySafety: "pre-commit-only",
+=======
+		apiEndpoint: "createConnectSession",
+		member: SDK_FETCH_BINDINGS[178].operationId,
+		cliCommand: "vaults:connect-sessions create",
+		retrySafety: "idempotent",
+>>>>>>> b77cd06e5 (Write a file into a session's workspace from the API, under the turn's fence and saved as a commit (KIR-912))
 	},
 	{
 		...SDK_FETCH_BINDINGS[179],
 		apiGroup: "vaults",
+<<<<<<< HEAD
 		apiEndpoint: "createCatalogCredential",
 		member: SDK_FETCH_BINDINGS[179].operationId,
 		cliCommand: "vaults:catalog-credentials create",
 		retrySafety: "idempotency-key-gated",
+=======
+		apiEndpoint: "archiveCredential",
+		member: SDK_FETCH_BINDINGS[179].operationId,
+		cliCommand: "vaults:credentials archive",
+		retrySafety: "idempotent",
+>>>>>>> b77cd06e5 (Write a file into a session's workspace from the API, under the turn's fence and saved as a commit (KIR-912))
 	},
 	{
 		...SDK_FETCH_BINDINGS[180],
 		apiGroup: "vaults",
+<<<<<<< HEAD
 		apiEndpoint: "createConnectSession",
 		member: SDK_FETCH_BINDINGS[180].operationId,
 		cliCommand: "vaults:connect-sessions create",
 		retrySafety: "idempotent",
+=======
+		apiEndpoint: "createCredential",
+		member: SDK_FETCH_BINDINGS[180].operationId,
+		cliCommand: "vaults:credentials create",
+		retrySafety: "idempotency-key-gated",
+>>>>>>> b77cd06e5 (Write a file into a session's workspace from the API, under the turn's fence and saved as a commit (KIR-912))
 	},
 	{
 		...SDK_FETCH_BINDINGS[181],
 		apiGroup: "vaults",
+<<<<<<< HEAD
 		apiEndpoint: "archiveCredential",
 		member: SDK_FETCH_BINDINGS[181].operationId,
 		cliCommand: "vaults:credentials archive",
+=======
+		apiEndpoint: "deleteCredential",
+		member: SDK_FETCH_BINDINGS[181].operationId,
+		cliCommand: "vaults:credentials delete",
+>>>>>>> b77cd06e5 (Write a file into a session's workspace from the API, under the turn's fence and saved as a commit (KIR-912))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[182],
 		apiGroup: "vaults",
+<<<<<<< HEAD
 		apiEndpoint: "createCredential",
 		member: SDK_FETCH_BINDINGS[182].operationId,
 		cliCommand: "vaults:credentials create",
 		retrySafety: "idempotency-key-gated",
+=======
+		apiEndpoint: "listCredentials",
+		member: SDK_FETCH_BINDINGS[182].operationId,
+		cliCommand: "vaults:credentials list",
+		retrySafety: "idempotent",
+>>>>>>> b77cd06e5 (Write a file into a session's workspace from the API, under the turn's fence and saved as a commit (KIR-912))
 	},
 	{
 		...SDK_FETCH_BINDINGS[183],
 		apiGroup: "vaults",
+<<<<<<< HEAD
 		apiEndpoint: "deleteCredential",
 		member: SDK_FETCH_BINDINGS[183].operationId,
 		cliCommand: "vaults:credentials delete",
@@ -4256,89 +4374,185 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[186].operationId,
 		cliCommand: "vaults:credentials update",
 		retrySafety: "pre-commit-only",
+=======
+		apiEndpoint: "getCredential",
+		member: SDK_FETCH_BINDINGS[183].operationId,
+		cliCommand: "vaults:credentials retrieve",
+		retrySafety: "idempotent",
 	},
 	{
-		...SDK_FETCH_BINDINGS[187],
+		...SDK_FETCH_BINDINGS[184],
+		apiGroup: "vaults",
+		apiEndpoint: "updateCredential",
+		member: SDK_FETCH_BINDINGS[184].operationId,
+		cliCommand: "vaults:credentials update",
+		retrySafety: "pre-commit-only",
+	},
+	{
+		...SDK_FETCH_BINDINGS[185],
 		apiGroup: "webhooks",
 		apiEndpoint: "create",
-		member: SDK_FETCH_BINDINGS[187].operationId,
+		member: SDK_FETCH_BINDINGS[185].operationId,
 		cliCommand: "webhooks create",
 		retrySafety: "idempotency-key-gated",
 	},
 	{
+		...SDK_FETCH_BINDINGS[186],
+		apiGroup: "webhooks",
+		apiEndpoint: "delete",
+		member: SDK_FETCH_BINDINGS[186].operationId,
+		cliCommand: "webhooks delete",
+		retrySafety: "idempotent",
+>>>>>>> b77cd06e5 (Write a file into a session's workspace from the API, under the turn's fence and saved as a commit (KIR-912))
+	},
+	{
+		...SDK_FETCH_BINDINGS[187],
+		apiGroup: "webhooks",
+<<<<<<< HEAD
+		apiEndpoint: "create",
+		member: SDK_FETCH_BINDINGS[187].operationId,
+		cliCommand: "webhooks create",
+		retrySafety: "idempotency-key-gated",
+=======
+		apiEndpoint: "list",
+		member: SDK_FETCH_BINDINGS[187].operationId,
+		cliCommand: "webhooks list",
+		retrySafety: "idempotent",
+>>>>>>> b77cd06e5 (Write a file into a session's workspace from the API, under the turn's fence and saved as a commit (KIR-912))
+	},
+	{
 		...SDK_FETCH_BINDINGS[188],
 		apiGroup: "webhooks",
+<<<<<<< HEAD
 		apiEndpoint: "delete",
 		member: SDK_FETCH_BINDINGS[188].operationId,
 		cliCommand: "webhooks delete",
+=======
+		apiEndpoint: "pause",
+		member: SDK_FETCH_BINDINGS[188].operationId,
+		cliCommand: "webhooks pause",
+>>>>>>> b77cd06e5 (Write a file into a session's workspace from the API, under the turn's fence and saved as a commit (KIR-912))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[189],
 		apiGroup: "webhooks",
+<<<<<<< HEAD
 		apiEndpoint: "list",
 		member: SDK_FETCH_BINDINGS[189].operationId,
 		cliCommand: "webhooks list",
+=======
+		apiEndpoint: "resume",
+		member: SDK_FETCH_BINDINGS[189].operationId,
+		cliCommand: "webhooks resume",
+>>>>>>> b77cd06e5 (Write a file into a session's workspace from the API, under the turn's fence and saved as a commit (KIR-912))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[190],
 		apiGroup: "webhooks",
+<<<<<<< HEAD
 		apiEndpoint: "pause",
 		member: SDK_FETCH_BINDINGS[190].operationId,
 		cliCommand: "webhooks pause",
+=======
+		apiEndpoint: "get",
+		member: SDK_FETCH_BINDINGS[190].operationId,
+		cliCommand: "webhooks retrieve",
+>>>>>>> b77cd06e5 (Write a file into a session's workspace from the API, under the turn's fence and saved as a commit (KIR-912))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[191],
 		apiGroup: "webhooks",
+<<<<<<< HEAD
 		apiEndpoint: "resume",
 		member: SDK_FETCH_BINDINGS[191].operationId,
 		cliCommand: "webhooks resume",
 		retrySafety: "idempotent",
+=======
+		apiEndpoint: "rotateSecret",
+		member: SDK_FETCH_BINDINGS[191].operationId,
+		cliCommand: "webhooks rotate-secret",
+		retrySafety: "idempotency-key-gated",
+>>>>>>> b77cd06e5 (Write a file into a session's workspace from the API, under the turn's fence and saved as a commit (KIR-912))
 	},
 	{
 		...SDK_FETCH_BINDINGS[192],
 		apiGroup: "webhooks",
+<<<<<<< HEAD
 		apiEndpoint: "get",
 		member: SDK_FETCH_BINDINGS[192].operationId,
 		cliCommand: "webhooks retrieve",
 		retrySafety: "idempotent",
+=======
+		apiEndpoint: "test",
+		member: SDK_FETCH_BINDINGS[192].operationId,
+		cliCommand: "webhooks test",
+		retrySafety: "pre-commit-only",
+>>>>>>> b77cd06e5 (Write a file into a session's workspace from the API, under the turn's fence and saved as a commit (KIR-912))
 	},
 	{
 		...SDK_FETCH_BINDINGS[193],
 		apiGroup: "webhooks",
+<<<<<<< HEAD
 		apiEndpoint: "rotateSecret",
 		member: SDK_FETCH_BINDINGS[193].operationId,
 		cliCommand: "webhooks rotate-secret",
 		retrySafety: "idempotency-key-gated",
+=======
+		apiEndpoint: "update",
+		member: SDK_FETCH_BINDINGS[193].operationId,
+		cliCommand: "webhooks update",
+		retrySafety: "pre-commit-only",
+>>>>>>> b77cd06e5 (Write a file into a session's workspace from the API, under the turn's fence and saved as a commit (KIR-912))
 	},
 	{
 		...SDK_FETCH_BINDINGS[194],
 		apiGroup: "webhooks",
+<<<<<<< HEAD
 		apiEndpoint: "test",
 		member: SDK_FETCH_BINDINGS[194].operationId,
 		cliCommand: "webhooks test",
 		retrySafety: "pre-commit-only",
+=======
+		apiEndpoint: "listDeliveries",
+		member: SDK_FETCH_BINDINGS[194].operationId,
+		cliCommand: "webhooks:deliveries list",
+		retrySafety: "idempotent",
+>>>>>>> b77cd06e5 (Write a file into a session's workspace from the API, under the turn's fence and saved as a commit (KIR-912))
 	},
 	{
 		...SDK_FETCH_BINDINGS[195],
 		apiGroup: "webhooks",
+<<<<<<< HEAD
 		apiEndpoint: "update",
 		member: SDK_FETCH_BINDINGS[195].operationId,
 		cliCommand: "webhooks update",
+=======
+		apiEndpoint: "redeliver",
+		member: SDK_FETCH_BINDINGS[195].operationId,
+		cliCommand: "webhooks:deliveries redeliver",
+>>>>>>> b77cd06e5 (Write a file into a session's workspace from the API, under the turn's fence and saved as a commit (KIR-912))
 		retrySafety: "pre-commit-only",
 	},
 	{
 		...SDK_FETCH_BINDINGS[196],
 		apiGroup: "webhooks",
+<<<<<<< HEAD
 		apiEndpoint: "listDeliveries",
 		member: SDK_FETCH_BINDINGS[196].operationId,
 		cliCommand: "webhooks:deliveries list",
+=======
+		apiEndpoint: "getDelivery",
+		member: SDK_FETCH_BINDINGS[196].operationId,
+		cliCommand: "webhooks:deliveries retrieve",
+>>>>>>> b77cd06e5 (Write a file into a session's workspace from the API, under the turn's fence and saved as a commit (KIR-912))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[197],
+<<<<<<< HEAD
 		apiGroup: "webhooks",
 		apiEndpoint: "redeliver",
 		member: SDK_FETCH_BINDINGS[197].operationId,
@@ -4352,42 +4566,83 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[198].operationId,
 		cliCommand: "webhooks:deliveries retrieve",
 		retrySafety: "idempotent",
+=======
+		apiGroup: "workspaces",
+		apiEndpoint: "archive",
+		member: SDK_FETCH_BINDINGS[197].operationId,
+		cliCommand: "workspaces archive",
+		retrySafety: "idempotent",
+	},
+	{
+		...SDK_FETCH_BINDINGS[198],
+		apiGroup: "workspaces",
+		apiEndpoint: "create",
+		member: SDK_FETCH_BINDINGS[198].operationId,
+		cliCommand: "workspaces create",
+		retrySafety: "idempotency-key-gated",
+>>>>>>> b77cd06e5 (Write a file into a session's workspace from the API, under the turn's fence and saved as a commit (KIR-912))
 	},
 	{
 		...SDK_FETCH_BINDINGS[199],
 		apiGroup: "workspaces",
+<<<<<<< HEAD
 		apiEndpoint: "archive",
 		member: SDK_FETCH_BINDINGS[199].operationId,
 		cliCommand: "workspaces archive",
+=======
+		apiEndpoint: "delete",
+		member: SDK_FETCH_BINDINGS[199].operationId,
+		cliCommand: "workspaces delete",
+>>>>>>> b77cd06e5 (Write a file into a session's workspace from the API, under the turn's fence and saved as a commit (KIR-912))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[200],
 		apiGroup: "workspaces",
+<<<<<<< HEAD
 		apiEndpoint: "create",
 		member: SDK_FETCH_BINDINGS[200].operationId,
 		cliCommand: "workspaces create",
 		retrySafety: "idempotency-key-gated",
+=======
+		apiEndpoint: "list",
+		member: SDK_FETCH_BINDINGS[200].operationId,
+		cliCommand: "workspaces list",
+		retrySafety: "idempotent",
+>>>>>>> b77cd06e5 (Write a file into a session's workspace from the API, under the turn's fence and saved as a commit (KIR-912))
 	},
 	{
 		...SDK_FETCH_BINDINGS[201],
 		apiGroup: "workspaces",
+<<<<<<< HEAD
 		apiEndpoint: "delete",
 		member: SDK_FETCH_BINDINGS[201].operationId,
 		cliCommand: "workspaces delete",
+=======
+		apiEndpoint: "restore",
+		member: SDK_FETCH_BINDINGS[201].operationId,
+		cliCommand: "workspaces restore",
+>>>>>>> b77cd06e5 (Write a file into a session's workspace from the API, under the turn's fence and saved as a commit (KIR-912))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[202],
 		apiGroup: "workspaces",
+<<<<<<< HEAD
 		apiEndpoint: "list",
 		member: SDK_FETCH_BINDINGS[202].operationId,
 		cliCommand: "workspaces list",
+=======
+		apiEndpoint: "get",
+		member: SDK_FETCH_BINDINGS[202].operationId,
+		cliCommand: "workspaces retrieve",
+>>>>>>> b77cd06e5 (Write a file into a session's workspace from the API, under the turn's fence and saved as a commit (KIR-912))
 		retrySafety: "idempotent",
 	},
 	{
 		...SDK_FETCH_BINDINGS[203],
 		apiGroup: "workspaces",
+<<<<<<< HEAD
 		apiEndpoint: "restore",
 		member: SDK_FETCH_BINDINGS[203].operationId,
 		cliCommand: "workspaces restore",
@@ -4406,6 +4661,10 @@ export const SDK_OPERATION_BINDINGS = [
 		apiGroup: "workspaces",
 		apiEndpoint: "update",
 		member: SDK_FETCH_BINDINGS[205].operationId,
+=======
+		apiEndpoint: "update",
+		member: SDK_FETCH_BINDINGS[203].operationId,
+>>>>>>> b77cd06e5 (Write a file into a session's workspace from the API, under the turn's fence and saved as a commit (KIR-912))
 		cliCommand: "workspaces update",
 		retrySafety: "pre-commit-only",
 	},

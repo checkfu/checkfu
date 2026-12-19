@@ -3459,6 +3459,25 @@ export class SessionsWorkspaceResource {
 			options,
 		)
 	}
+
+	/** Write one file, up to 1048576 bytes, into the session's workspace and save it as a commit, so the agent's next command sees it and the commit log lists it. A write while a run is going waits up to 30 seconds for the run to stop, then answers 409. Folders on the way are made. A path outside /workspace answers 400. */
+	writeFile(
+		sessionId: PromiseOperationTypes["sessions.workspace.writeFile"]["path"]["session_id"],
+		params: PromiseOperationTypes["sessions.workspace.writeFile"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.workspace.writeFile"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "sessions.workspace.writeFile",
+				method: "POST",
+				path: "/v1/sessions/{session_id}/workspace/files",
+				safety: "pre-commit-only",
+			},
+			{ path: { session_id: sessionId }, body: params },
+			options,
+		)
+	}
 }
 
 export class SessionsResource {
@@ -7330,6 +7349,12 @@ export type JsonSessionWorkspaceSearch = {
 		readonly text: string
 	}>
 	readonly truncated: boolean
+}
+export type JsonWriteWorkspaceFileBodyInput = {
+	readonly path: string
+	readonly content: string
+	readonly encoding?: "utf8" | "base64" | undefined
+	readonly expected_commit?: string | undefined
 }
 export type JsonUsageTotals = {
 	readonly requests: number
@@ -12908,6 +12933,22 @@ export interface PromiseOperationTypes {
 		}
 		readonly body: never
 		readonly result: JsonSessionWorkspaceSearch
+	}
+	"sessions.workspace.writeFile": {
+		readonly path: { readonly session_id: string }
+		readonly query: never
+		readonly body: JsonWriteWorkspaceFileBodyInput
+		readonly result: {
+			readonly type: "session_workspace_file_written"
+			readonly path: string
+			readonly bytes: number
+			readonly commit: {
+				readonly type: "session_workspace_commit"
+				readonly id: string
+				readonly message: string
+				readonly created_at: string
+			} | null
+		}
 	}
 	"usage.list": {
 		readonly path: never

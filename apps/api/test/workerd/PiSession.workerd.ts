@@ -2173,6 +2173,67 @@ describe("PiSession real Durable Object under workerd", () => {
 		expect(await turn("Runaway.")).toContain("repeats a group that itself repeats")
 	}, 60_000)
 
+	it("puts a file written between two turns where the agent's next ls finds it, as a commit", async () => {
+		const steps = new Map<string, ReadonlyArray<FakeOpenAIAction>>(
+			Object.entries({
+				"Start.": [
+					{ kind: "tool_call", name: "bash", arguments: { command: "echo started > a.txt" } },
+				],
+				"Look.": [
+					{
+						kind: "tool_call",
+						name: "bash",
+						arguments: { command: "ls /workspace/input && cat /workspace/input/handoff.txt" },
+					},
+				],
+			}),
+		)
+		fakeOpenAI.setHandler(
+			(req) =>
+				steps.get(req.lastUserText)?.[req.toolOutputs.length] ?? {
+					kind: "reply",
+					text: `Result: ${req.toolOutputs.at(-1) ?? ""}`,
+				},
+		)
+		const session = await createSession()
+		let number = 0
+		const turn = async (text: string) => {
+			number += 1
+			const sent = await apiJson(`/v1/sessions/${session.id}/events`, {
+				method: "POST",
+				body: { events: [{ type: "user.message", content: [{ type: "text", text }] }] },
+			})
+			expect(sent.status).toBe(200)
+			await waitForSession(session.id, (s) => s.status === "idle" && s.turn === number, 180_000)
+			return (await listAllEvents(session.id)).findLast((e) => e.type === "agent.message")
+				?.content?.[0]?.text
+		}
+		const commits = async () =>
+			(
+				await apiJson<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
+					`/v1/sessions/${session.id}/workspace/commits`,
+				)
+			).body.data.map(({ id }) => id)
+		await turn("Start.")
+		const before = await commits()
+		const written = await apiJson<{ readonly commit: { readonly id: string } | null }>(
+			`/v1/sessions/${session.id}/workspace/files`,
+			{
+				method: "POST",
+				body: { path: "/workspace/input/handoff.txt", content: "from the caller\n" },
+			},
+		)
+		expect(written.status).toBe(200)
+		const after = await commits()
+		expect(after.length).toBe(before.length + 1)
+		expect(written.body.commit?.id).toBe(after[0])
+		const read = await apiJson<{ readonly content: string }>(
+			`/v1/sessions/${session.id}/workspace/files/content?path=${encodeURIComponent("/workspace/input/handoff.txt")}`,
+		)
+		expect(read.body.content).toBe("from the caller\n")
+		expect(await turn("Look.")).toContain("handoff.txt\nfrom the caller")
+	}, 240_000)
+
 	it("gives the working directory back, empty, after the agent deletes it", async () => {
 		fakeOpenAI.setHandler((req) => {
 			const [output] = req.toolOutputs

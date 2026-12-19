@@ -1428,6 +1428,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"sessions", "searchWorkspace">,
 		EndpointJsonBody<"sessions", "searchWorkspace">
 	>
+	readonly "sessions.workspace.writeFile": OperationShape<
+		EndpointParams<"sessions", "writeWorkspaceFile">,
+		EndpointQuery<"sessions", "writeWorkspaceFile">,
+		RequestBody<"sessions", "writeWorkspaceFile">,
+		EndpointSuccess<"sessions", "writeWorkspaceFile">,
+		EndpointJsonSuccess<"sessions", "writeWorkspaceFile">,
+		EndpointJsonBody<"sessions", "writeWorkspaceFile">
+	>
 	readonly "usage.list": OperationShape<
 		EndpointParams<"usage", "list">,
 		RelaxOptionalProps<EndpointQuery<"usage", "list">>,
@@ -9826,6 +9834,51 @@ export class EffectSessionsWorkspaceResource {
 									},
 									responseMode: "decoded-and-response",
 								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Write one file, up to 1048576 bytes, into the session's workspace and save it as a commit, so the agent's next command sees it and the commit log lists it. A write while a run is going waits up to 30 seconds for the run to stop, then answers 409. Folders on the way are made. A path outside /workspace answers 400. */
+	writeFile(
+		sessionId: PathParam<"sessions", "writeWorkspaceFile", "session_id">,
+		params: RequestBody<"sessions", "writeWorkspaceFile">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "writeWorkspaceFile">>, CheckfuSdkError>
+	writeFile(
+		sessionId: PathParam<"sessions", "writeWorkspaceFile", "session_id">,
+		params: RequestBody<"sessions", "writeWorkspaceFile">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "writeWorkspaceFile">, CheckfuSdkError>
+	writeFile(
+		sessionId: PathParam<"sessions", "writeWorkspaceFile", "session_id">,
+		params: RequestBody<"sessions", "writeWorkspaceFile">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "writeWorkspaceFile">
+		| WithResponse<EndpointSuccess<"sessions", "writeWorkspaceFile">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "writeWorkspaceFile", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.workspace.writeFile", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.workspace.writeFile",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.sessions.writeWorkspaceFile({
+									params: pathParams,
+									payload: requestPayload("sessions", "writeWorkspaceFile", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "writeWorkspaceFile" }),
 						),
 					),
 			),

@@ -394,6 +394,12 @@ export interface SessionWorkspaceShape {
 	readonly interrupt: (token: TurnToken) => Effect.Effect<void>
 	readonly checkpoint: (token: TurnToken) => Effect.Effect<void>
 	readonly verify: (token: TurnToken, step: RunVerifyStep) => Effect.Effect<RunVerification>
+	/** Writes a file into the workspace under the turn's fence and saves it as a commit; a refusal says why. */
+	readonly writeFile: (
+		token: TurnToken,
+		path: string,
+		content: Uint8Array,
+	) => Effect.Effect<string | undefined>
 	readonly runTool: (
 		call: WorkspaceToolCall,
 		token: TurnToken,
@@ -1520,6 +1526,36 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					),
 				)
 
+				const checkpointAt = (token: TurnToken) =>
+					Effect.promise(async () => {
+						if (storage.kv.get(DISCARDED) !== true) {
+							await fence.save(token, async (signal) => {
+								await machine.settledSetup()
+								if (signal.aborted) {
+									return
+								}
+								const ended = await boundedSave(
+									(bounded) => saveTurn(token.turn, bounded),
+									TURN_SAVE_BUDGET_MS,
+									signal,
+								)
+								if (ended._tag === "Saved") {
+									saves.put({ _tag: "Saved" })
+								} else if (ended._tag === "TimedOut") {
+									saves.put({ _tag: "Pending", turn: token.turn, attempts: 0 })
+									await runPromise(
+										Effect.logWarning(
+											"Workspace save left pending after its budget",
+											sessionId,
+											token.turn,
+										),
+									)
+									await runPromise(retrySaveLater)
+								}
+							})
+						}
+					})
+
 				return {
 					fetch: Effect.gen(function* () {
 						const request = yield* HttpServerRequest.toWeb(
@@ -1546,35 +1582,6 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						Effect.sync(() => {
 							fence.interrupt(token)
 						}),
-					checkpoint: (token: TurnToken) =>
-						Effect.promise(async () => {
-							if (storage.kv.get(DISCARDED) !== true) {
-								await fence.save(token, async (signal) => {
-									await machine.settledSetup()
-									if (signal.aborted) {
-										return
-									}
-									const ended = await boundedSave(
-										(bounded) => saveTurn(token.turn, bounded),
-										TURN_SAVE_BUDGET_MS,
-										signal,
-									)
-									if (ended._tag === "Saved") {
-										saves.put({ _tag: "Saved" })
-									} else if (ended._tag === "TimedOut") {
-										saves.put({ _tag: "Pending", turn: token.turn, attempts: 0 })
-										await runPromise(
-											Effect.logWarning(
-												"Workspace save left pending after its budget",
-												sessionId,
-												token.turn,
-											),
-										)
-										await runPromise(retrySaveLater)
-									}
-								})
-							}
-						}),
 					verify: (token: TurnToken, step: RunVerifyStep): Effect.Effect<RunVerification> =>
 						Effect.promise(async () => {
 							const verification =
@@ -1590,6 +1597,21 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								}
 							)
 						}),
+					checkpoint: checkpointAt,
+					writeFile: (
+						token: TurnToken,
+						path: string,
+						content: Uint8Array,
+					): Effect.Effect<string | undefined> =>
+						saveFiles(token, `script:api-write:${crypto.randomUUID()}`, (fs) =>
+							writeFileIn(fs, path, content),
+						).pipe(
+							Effect.flatMap((refused) =>
+								refused === undefined
+									? Effect.as(checkpointAt(token), undefined)
+									: Effect.succeed(refused),
+							),
+						),
 					restore: (commitId: string, turn: number): Effect.Effect<WorkspaceRestore> =>
 						Effect.promise((signal) => restoreTo(commitId, () => recordCommit(turn, signal))),
 					runTool: (call: WorkspaceToolCall, token: TurnToken, taskId: number) =>

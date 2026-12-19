@@ -135,6 +135,7 @@ import {
 	openApiServers,
 } from "@checkfu/domain/Mcp"
 import type { AgentTool, McpServer } from "@checkfu/domain/Mcp"
+import { MAX_WORKSPACE_WRITE_BYTES } from "@checkfu/sdk/Api"
 import type { AgentToolInput, CreateSessionBody } from "@checkfu/sdk/Api"
 import { RepoClient } from "../Repo/RepoClient.ts"
 import {
@@ -296,6 +297,16 @@ type PreparedEvent =
 	  }
 
 const decodeAskUserInput = Schema.decodeUnknownOption(Schema.fromJsonString(AskUserInput))
+
+// A normalized absolute path inside the workspace, or undefined for one that leaves it.
+const workspaceWritePath = (path: string): string | undefined => {
+	const segments = path.split("/").slice(1)
+	return path.startsWith("/workspace/") &&
+		segments.length >= 2 &&
+		segments.every((segment) => segment !== "" && segment !== "." && segment !== "..")
+		? path
+		: undefined
+}
 
 const readToolUseId = (sessionId: string, eventId: string) =>
 	Schema.decodeEffect(ResourceId)(toolUseIdFromEvent(sessionId, eventId)).pipe(
@@ -3623,6 +3634,79 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				Effect.flatMap(savedWorkspace(params.session_id), (saved) =>
 					listWorkspaceCommits(saved, query),
 				).pipe(handled),
+			)
+			.handle("writeWorkspaceFile", ({ params, payload }) =>
+				Effect.gen(function* () {
+					const id = params.session_id
+					const path = workspaceWritePath(payload.path)
+					if (path === undefined) {
+						return yield* reject(
+							400,
+							"path must be an absolute path under /workspace, without . or .. segments.",
+						)
+					}
+					const bytes =
+						payload.encoding === "base64"
+							? yield* Effect.try({
+									try: () => Uint8Array.from(atob(payload.content), (c) => c.charCodeAt(0)),
+									catch: () => "invalid",
+								}).pipe(Effect.catch(() => reject(400, "content is not valid base64.")))
+							: new TextEncoder().encode(payload.content)
+					if (bytes.byteLength > MAX_WORKSPACE_WRITE_BYTES) {
+						return yield* reject(400, `content is more than ${MAX_WORKSPACE_WRITE_BYTES} bytes.`)
+					}
+					let session = yield* existing(id)
+					if (session.status === "running") {
+						const waited = yield* runner.waitForTurnSettlement(id, session.turn, "30 seconds")
+						if (!waited.settled) {
+							return yield* reject(
+								409,
+								`Session ${id} has a run going. Write into its workspace once the run stops.`,
+							)
+						}
+						session = yield* existing(id)
+					}
+					if (Option.isNone(workspaces)) {
+						return yield* reject(503, "The session's workspace cannot be reached here.")
+					}
+					const saved = yield* savedWorkspace(id)
+					const head = () =>
+						Effect.map(saved.repo.listCommitHistory(saved.refName, 1), (commits) => commits[0])
+					if (payload.expected_commit !== undefined) {
+						const current = yield* head()
+						if (current?.commitId !== payload.expected_commit) {
+							return yield* reject(
+								409,
+								`The workspace of session ${id} has moved on from commit ${payload.expected_commit}${current === undefined ? "" : `; it is at ${current.commitId}`}.`,
+							)
+						}
+					}
+					const refused = yield* workspaces.value
+						.writeWorkspaceFile(id, { turn: session.turn }, path, bytes)
+						.pipe(
+							Effect.catchTag("HarnessCallFailed", () =>
+								reject(503, "The session's workspace could not be reached. Try again."),
+							),
+						)
+					if (refused !== undefined) {
+						return yield* reject(409, refused)
+					}
+					const commit = yield* head()
+					return {
+						type: "session_workspace_file_written" as const,
+						path,
+						bytes: bytes.byteLength,
+						commit:
+							commit === undefined
+								? null
+								: {
+										type: "session_workspace_commit" as const,
+										id: commit.commitId,
+										message: commit.message,
+										created_at: DateTime.makeUnsafe(commit.createdAt),
+									},
+					}
+				}).pipe(handled),
 			)
 			.handle("restoreWorkspace", ({ params, payload }) =>
 				Effect.gen(function* () {

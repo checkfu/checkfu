@@ -39,6 +39,13 @@ export interface SessionWorkspacesService {
 		token: TurnToken,
 		step: RunVerifyStep,
 	) => Effect.Effect<RunVerification, HarnessCallFailed>
+	/** Writes a file into the workspace under the turn's fence and saves it as a commit; a refusal says why. */
+	readonly writeWorkspaceFile: (
+		sessionId: string,
+		token: TurnToken,
+		path: string,
+		content: Uint8Array,
+	) => Effect.Effect<string | undefined, HarnessCallFailed>
 	/** Puts the saved workspace back to an earlier commit, recorded against `turn`. */
 	readonly restoreWorkspace: (
 		sessionId: string,
