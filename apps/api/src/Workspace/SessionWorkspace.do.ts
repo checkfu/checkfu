@@ -1261,6 +1261,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							return failed("Provide source and destination paths for copy_file.")
 						}
 						try {
+							noteLocalWrite()
 							await onActive((on) => copyMountedFile(on.fs, copy.value, signal))
 							return {
 								content: [{ type: "text", text: `Copied to ${copy.value.path}.` }],
