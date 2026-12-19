@@ -7,6 +7,7 @@ import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
 import * as TestClock from "effect/testing/TestClock"
 import { FileStoreError } from "../src/Files/FileStore.ts"
 import { OutputsSaveTimeout, makeOutputsSaver } from "../src/Files/OutputsSaverLive.ts"
@@ -1051,6 +1052,45 @@ describe("A session's outputs", () => {
 						status: "saved",
 						files: [saved(session.id, 1, "a.txt", "last words", "text/plain")],
 					})
+				}),
+		))
+
+	it("answers an archive while the last turn's outputs are still being saved, and discards the workspace after that save", () =>
+		withSessions(
+			(
+				apiFetch,
+				{
+					workspaceFiles,
+					setBeforeOutputsRead,
+					discardedWorkspaces,
+					onTurn,
+					createSession,
+					outputs,
+				},
+			) =>
+				Effect.gen(function* () {
+					const session = yield* createSession
+					onTurn(() => void workspaceFiles(session.id).set(`${OUTPUTS}/a.txt`, "last words"))
+					let release: () => void = () => undefined
+					setBeforeOutputsRead(
+						() =>
+							new Promise<void>((resolve) => {
+								release = resolve
+							}),
+					)
+					yield* sendAndSettle(apiFetch, session.id, ["Write it."], 1)
+					const archived = yield* request(
+						apiFetch,
+						"POST",
+						`/v1/sessions/${session.id}/archive`,
+					).pipe(Effect.timeoutOption("10 seconds"))
+					expect(Option.map(archived, (response) => response.status)).toEqual(Option.some(200))
+					expect(discardedWorkspaces).not.toContain(session.id)
+					release()
+					while (!discardedWorkspaces.includes(session.id)) {
+						yield* Effect.sleep("5 millis")
+					}
+					expect(yield* outputs(session.id)).toMatchObject({ turn: 1, status: "saved" })
 				}),
 		))
 })

@@ -405,6 +405,9 @@ export interface PreloadedTurnReadsValue {
 	readonly environmentRecord: TenantEnvironmentRecord | null
 }
 
+/** How long an archive waits for the last turn's outputs save and the teardown after it before answering. */
+const ARCHIVE_ANSWER_WAIT = Duration.seconds(2)
+
 /** Internal context reference carrying preloaded `TenantDO` turn reads into `SessionHarnessLive`. */
 export const PreloadedTurnReads = Context.Reference<PreloadedTurnReadsValue | undefined>(
 	"@checkfu/api/PreloadedTurnReads",
@@ -3343,14 +3346,20 @@ export const makeSessionRunner = Effect.gen(function* () {
 			}
 			if (archived.justArchived && teardown) {
 				const outputSaveFiber = activeOutputSaves.get(sessionId)
-				if (outputSaveFiber !== undefined) {
-					yield* Fiber.await(outputSaveFiber).pipe(Effect.ignore)
-				}
 				// A failure stays queued as the session's archive teardown alarm, which retries it.
-				yield* sessions
+				const teardownNow = sessions
 					.forSession(sessionId)
 					.driveArchiveTeardown()
 					.pipe(Effect.catchDefect(() => Effect.succeed(false)))
+				if (outputSaveFiber === undefined) {
+					yield* teardownNow
+				} else {
+					const afterSave = yield* forkBackground(
+						Fiber.await(outputSaveFiber).pipe(Effect.andThen(teardownNow), Effect.asVoid),
+						scope,
+					)
+					yield* Fiber.await(afterSave).pipe(Effect.timeoutOption(ARCHIVE_ANSWER_WAIT))
+				}
 			}
 			return yield* readSnapshot(sessionId, workspaceId)
 		})
