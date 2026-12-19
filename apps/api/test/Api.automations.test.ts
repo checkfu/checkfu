@@ -3745,6 +3745,24 @@ it("expires the entire run while it is waiting for a signal", { timeout: 60_000 
 		(apiFetch) =>
 			Effect.gen(function* () {
 				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const exitsOutside = yield* call<ErrorBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Workflow deadline",
+					start: "await_input",
+					nodes: {
+						await_input: {
+							type: "wait",
+							until: { signal: "ready", timeout: 3600 },
+							out: "done",
+							timed_out: "done",
+						},
+						done: { type: "end", result: "Proceed" },
+					},
+				})
+				expect(exitsOutside.status).toBe(400)
+				expect(exitsOutside.body.error.message).toContain(
+					"A wait step takes for (seconds) with then: { out }, or until: { signal, timeout } with then: { out, timed_out }",
+				)
+				expect(exitsOutside.body.error.message).not.toContain("Expected no excess property")
 				const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
 					name: "Workflow deadline",
 					agent: agentId,

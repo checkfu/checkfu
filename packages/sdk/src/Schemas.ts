@@ -3266,6 +3266,9 @@ const AutomationEachNode = Schema.Struct({
 	then: Schema.Struct({ out: AutomationTarget, error: AutomationTarget }),
 }).annotate({ identifier: "AutomationEachNode" })
 
+const WAIT_SHAPE =
+	"A wait step takes for (seconds) with then: { out }, or until: { signal, timeout } with then: { out, timed_out }"
+
 export const AutomationNode = Schema.Union([
 	AutomationModelNode,
 	AutomationAgentNode,
@@ -3287,7 +3290,7 @@ export const AutomationNode = Schema.Union([
 			description: "Duration in seconds.",
 		}),
 		then: Schema.Struct({ out: AutomationTarget }),
-	}),
+	}).annotate({ messageUnexpectedKey: WAIT_SHAPE }),
 	Schema.Struct({
 		type: Schema.Literal("wait"),
 		until: Schema.Struct({
@@ -3295,7 +3298,7 @@ export const AutomationNode = Schema.Union([
 			timeout: PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_WAIT_SECONDS)),
 		}),
 		then: Schema.Struct({ out: AutomationTarget, timed_out: AutomationTarget }),
-	}),
+	}).annotate({ messageUnexpectedKey: WAIT_SHAPE }),
 	Schema.Struct({
 		type: Schema.Literal("approve"),
 		message: AutomationTemplate,
@@ -3307,6 +3310,9 @@ export const AutomationNode = Schema.Union([
 			declined: AutomationTarget,
 			timed_out: AutomationTarget,
 		}),
+	}).annotate({
+		messageUnexpectedKey:
+			"An approve step takes message, an optional timeout, and its exits under then: { approved, declined, timed_out }",
 	}),
 	Schema.Struct({
 		type: Schema.Literal("if"),
