@@ -1656,6 +1656,8 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			environment_id: environmentId,
 			harness: agentVer?.harness ?? agentHead.harness,
 			model: agentVer?.model_id ?? agentHead.model_id,
+			agent_default_model_spend_limit_micro_usd: (agentVer ?? agentHead)
+				.default_model_spend_limit_micro_usd,
 			title: params.automationName,
 			metadata_json: "{}",
 			resources: [],

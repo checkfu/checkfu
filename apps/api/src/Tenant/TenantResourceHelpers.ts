@@ -56,6 +56,9 @@ export const tenantAgentVersionToSnapshot = (
 		? {}
 		: { requires_action_timeout_seconds: record.requires_action_timeout_seconds }),
 	...gitIdentityField(record.git_identity),
+	...(record.default_model_spend_limit_micro_usd === null
+		? {}
+		: { default_model_spend_limit_micro_usd: record.default_model_spend_limit_micro_usd }),
 	metadata: record.metadata_json,
 	created_at: DateTime.makeUnsafe(record.created_at),
 })
@@ -86,6 +89,9 @@ export const tenantAgentHeadToVersionSnapshot = (
 		? {}
 		: { requires_action_timeout_seconds: record.requires_action_timeout_seconds }),
 	...gitIdentityField(record.git_identity),
+	...(record.default_model_spend_limit_micro_usd === null
+		? {}
+		: { default_model_spend_limit_micro_usd: record.default_model_spend_limit_micro_usd }),
 	metadata: record.metadata_json,
 	created_at: DateTime.makeUnsafe(record.updated_at),
 })

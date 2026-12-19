@@ -95,6 +95,7 @@ export const agentDefinitionYaml = ({
 	subagents,
 	requires_action_timeout_seconds,
 	git_identity,
+	default_model_spend_limit_micro_usd,
 }: CreateAgentBody): string =>
 	YAML.stringify(
 		{
@@ -116,6 +117,9 @@ export const agentDefinitionYaml = ({
 			...(subagents ? { subagents } : {}),
 			...(requires_action_timeout_seconds === undefined ? {} : { requires_action_timeout_seconds }),
 			...(git_identity === undefined ? {} : { git_identity }),
+			...(default_model_spend_limit_micro_usd === undefined
+				? {}
+				: { default_model_spend_limit_micro_usd }),
 		},
 		{ lineWidth: 0 },
 	)

@@ -162,6 +162,8 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 						session_id: childId,
 						workspace_id: workspaceId,
 						...sameAgentAs(meta),
+						// A subagent session is opened by its parent's turn and takes no default limit of its own.
+						agent_default_model_spend_limit_micro_usd: null,
 						title: clip(request.task.split("\n")[0] ?? "", 120),
 						metadata_json: "{}",
 						overrides_json: details.overrides_json,

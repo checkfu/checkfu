@@ -2154,8 +2154,14 @@ export const makeSessionRunner = Effect.gen(function* () {
 			return true
 		})
 
-	const openSession = (input: OpenSessionInput): Effect.Effect<SessionViewSnapshot> =>
+	const openSession = (given: OpenSessionInput): Effect.Effect<SessionViewSnapshot> =>
 		Effect.gen(function* () {
+			const inherited =
+				given.model_spend_limit_micro_usd ?? given.agent_default_model_spend_limit_micro_usd
+			const input: OpenSessionInput =
+				inherited === null || inherited === undefined
+					? given
+					: { ...given, model_spend_limit_micro_usd: inherited }
 			const stub = sessions.forSession(input.session_id)
 			const unattended =
 				input.unattended !== undefined
@@ -3846,6 +3852,8 @@ const executeForkSession = (
 				environment_id: sourceMeta.environmentId,
 				harness: sourceMeta.harness,
 				model: sourceMeta.model,
+				// A fork keeps the source's own limit, given below, and takes no default.
+				agent_default_model_spend_limit_micro_usd: null,
 				title: input.title === undefined ? sourceDetails.title : input.title,
 				metadata_json: input.metadata_json ?? sourceDetails.metadata_json,
 				overrides_json: sourceDetails.overrides_json,
