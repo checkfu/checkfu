@@ -142,6 +142,7 @@ describe("MCP tool projection", () => {
 			tools.filter((tool) => !tool.readOnly && !tool.destructive).map((tool) => tool.name),
 		).toEqual([
 			"agents_createAgent",
+			"agents_message",
 			"artifacts_createArtifact",
 			"artifacts_createArtifactVersion",
 			"automations_createAutomation",
