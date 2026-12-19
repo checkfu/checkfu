@@ -67527,10 +67527,16 @@
 							"metavar": "N"
 						}
 					},
-					"repeatArrayField": {
-						"field": "statuses",
-						"flag": "status"
-					}
+					"repeatArrayField": [
+						{
+							"field": "statuses",
+							"flag": "status"
+						},
+						{
+							"field": "metadata",
+							"flag": "metadata"
+						}
+					]
 				}
 			}
 		},

@@ -8940,8 +8940,9 @@ const sessionsListCommandSpec: GeneratedOperationDescriptor = {
 			flagName: "metadata",
 			wireName: "metadata",
 			location: "query",
-			kind: "string",
+			kind: "repeat-query",
 			required: false,
+			min: 0,
 		},
 		{
 			propName: "createdAtGt",
@@ -9053,7 +9054,7 @@ const sessionsListCommand = CommandMake(
 			FlagWithDescription(
 				"Only sessions whose metadata holds this pair, written key=value and split at the first =. Repeat to require more than one pair.",
 			),
-			FlagOptional,
+			FlagAtLeast(0),
 		),
 		createdAtGt: FlagString("created-at-gt").pipe(
 			FlagWithDescription("Only sessions created after this time."),

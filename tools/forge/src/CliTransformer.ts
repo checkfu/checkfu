@@ -1,4 +1,4 @@
-import type { Field, Forge, Group, Method, Type } from "@cloudflare/forge"
+import type { Field, Forge, Group, Json, Method, Type } from "@cloudflare/forge"
 import { file, module } from "@cloudflare/forge/ts"
 import {
 	cleanGeneratedHeader,
@@ -39,7 +39,7 @@ interface CliExtension {
 	readonly groupDescription?: string
 	readonly fileFields?: ReadonlyArray<string>
 	readonly textOrObjectFields?: ReadonlyArray<string>
-	readonly repeatArrayField?: RepeatArraySpec
+	readonly repeatArrayFields: ReadonlyArray<RepeatArraySpec>
 	readonly intQueryParams?: Readonly<Record<string, IntQuerySpec>>
 	readonly versionFlag?: "at-version" | "current-version"
 	readonly examples?: ReadonlyArray<ExampleSpec>
@@ -69,10 +69,26 @@ interface FlagSpec {
 	readonly max?: number
 }
 
+const repeatSpec = (repeatRaw: Json): ReadonlyArray<RepeatArraySpec> =>
+	isJsonRecord(repeatRaw) &&
+	typeof repeatRaw["field"] === "string" &&
+	typeof repeatRaw["flag"] === "string"
+		? [
+				{
+					field: repeatRaw["field"],
+					flag: repeatRaw["flag"],
+					...(typeof repeatRaw["max"] === "number" ? { max: repeatRaw["max"] } : {}),
+					...(typeof repeatRaw["description"] === "string"
+						? { description: repeatRaw["description"] }
+						: {}),
+				},
+			]
+		: []
+
 const readCliExtension = (method: Method): CliExtension => {
 	const raw = method.extension("x-checkfu-cli")
 	if (!isJsonRecord(raw)) {
-		return {}
+		return { repeatArrayFields: [] }
 	}
 	const stringList = (key: string): ReadonlyArray<string> | undefined => {
 		const val = raw[key]
@@ -81,20 +97,14 @@ const readCliExtension = (method: Method): CliExtension => {
 		}
 		return val.filter((item): item is string => typeof item === "string")
 	}
+	// One repeatable field, or a list of them.
 	const repeatRaw = raw["repeatArrayField"]
-	const repeatArrayField: RepeatArraySpec | undefined =
-		isJsonRecord(repeatRaw) &&
-		typeof repeatRaw["field"] === "string" &&
-		typeof repeatRaw["flag"] === "string"
-			? {
-					field: repeatRaw["field"],
-					flag: repeatRaw["flag"],
-					...(typeof repeatRaw["max"] === "number" ? { max: repeatRaw["max"] } : {}),
-					...(typeof repeatRaw["description"] === "string"
-						? { description: repeatRaw["description"] }
-						: {}),
-				}
-			: undefined
+	const repeatArrayFields =
+		repeatRaw === undefined
+			? []
+			: isJsonArray(repeatRaw)
+				? repeatRaw.flatMap(repeatSpec)
+				: repeatSpec(repeatRaw)
 
 	const intQueryRaw = raw["intQueryParams"]
 	let intQueryParams: Record<string, IntQuerySpec> | undefined
@@ -137,7 +147,7 @@ const readCliExtension = (method: Method): CliExtension => {
 			: {}),
 		...(fileFields !== undefined ? { fileFields } : {}),
 		...(textOrObjectFields !== undefined ? { textOrObjectFields } : {}),
-		...(repeatArrayField !== undefined ? { repeatArrayField } : {}),
+		repeatArrayFields,
 		...(intQueryParams !== undefined ? { intQueryParams } : {}),
 		...(versionFlag === "at-version" || versionFlag === "current-version" ? { versionFlag } : {}),
 		...(examples !== undefined ? { examples } : {}),
@@ -341,8 +351,8 @@ const collectMethodFlags = (
 		const intSpec = intQueryParams[field.wireName]
 		const literals = extractStringLiterals(field.type)
 		const flagName = resolveCliFlagName(field, "query", cliExt.versionFlag)
-		const repeat = cliExt.repeatArrayField
-		if (repeat?.field === field.wireName) {
+		const repeat = cliExt.repeatArrayFields.find((spec) => spec.field === field.wireName)
+		if (repeat !== undefined) {
 			const max = repeat.max ?? extractArrayMaxItems(field.type)
 			pushFlag({
 				propName: field.name.camel(),
@@ -407,8 +417,8 @@ const collectMethodFlags = (
 			stdinOnly.push(field.wireName)
 			continue
 		}
-		const repeat = cliExt.repeatArrayField
-		if (repeat !== undefined && repeat.field === field.wireName) {
+		const repeat = cliExt.repeatArrayFields.find((spec) => spec.field === field.wireName)
+		if (repeat !== undefined) {
 			const repeatMax = repeat.max ?? extractArrayMaxItems(field.type)
 			pushFlag({
 				propName: field.name.camel(),
