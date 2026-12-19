@@ -49,6 +49,8 @@ Open **Webhooks** → **Add webhook**, enter your public HTTPS URL and event typ
 
 Subscribe to specific event types or `["*"]` (wildcard also receives newly added types).
 
+The event stream's names for a Session's moments are accepted too: `session.status_idle` subscribes to `session.status_idled` and `session.status_running` to `session.status_run_started`. Deliveries and the saved webhook carry the names in the table. Automation platform triggers accept `session.status_idle` the same way.
+
 | Resource             | Event types                                                                                                                                                   |
 | :------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Session**          | `session.status_run_started`, `session.status_idled`, `session.status_terminated`, `session.outputs_recorded`                                                 |

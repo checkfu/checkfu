@@ -650,6 +650,36 @@ describe("Webhooks HTTP API", () => {
 		}
 	})
 
+	it("subscribes a webhook by the session event names the event stream uses", async () => {
+		const harness = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 5, 3),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const created = yield* sendRequest(apiFetch, {
+						method: "POST",
+						path: "/v1/webhooks",
+						headers: AUTH_HEADERS,
+						body: {
+							url: "https://hooks.example.com/stream-names",
+							event_types: ["session.status_idle", "session.status_running"],
+						},
+					})
+					expect(created.status).toBe(201)
+					const webhook = (yield* Effect.promise(() => created.json())) as WebhookJson
+					expect(webhook.event_types).toEqual([
+						"session.status_idled",
+						"session.status_run_started",
+					])
+				}).pipe(Effect.scoped, Effect.provide(harness.layer)),
+			)
+		} finally {
+			await harness.closeAll()
+		}
+	})
+
 	it("applies partial updates atomically and makes deletion cleanup retryable after tombstoning", async () => {
 		const harness = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 5, 3),
