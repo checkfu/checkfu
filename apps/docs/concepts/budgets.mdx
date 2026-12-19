@@ -68,7 +68,7 @@ Update a budget with `POST /v1/budgets/{id}`; pause/resume with `/pause` and `/r
 
 ## Read usage
 
-`GET /v1/usage` lists metered requests newest first with `totals`. Filter by `from`, `to`, `agent_id`, `session_id`, and `automation_id`, and pass `group_by` (`agent`, `model`, or `session`) for grouped subtotals.
+`GET /v1/usage` lists metered requests newest first with `totals`. Filter by `from`, `to`, `agent_id`, `session_id`, and `automation_id`, and pass `group_by` (`agent`, `model`, or `session`) for grouped subtotals. A session's request names its model with the provider in front, such as `openrouter/anthropic/claude-sonnet-5.5`, so one model reached through two providers gives two subtotals.
 
 <CodeGroup>
 
