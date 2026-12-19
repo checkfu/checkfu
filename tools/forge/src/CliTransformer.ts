@@ -437,10 +437,7 @@ const collectMethodFlags = (
 				location: "body",
 				kind: "file-text",
 				required: false,
-				description: formatCliFlagDescription(
-					field.description ?? "",
-					"file-text",
-				),
+				description: formatCliFlagDescription(field.description ?? "", "file-text"),
 			})
 		} else if (textOrObjectFields.has(field.wireName)) {
 			pushFlag({
@@ -450,10 +447,7 @@ const collectMethodFlags = (
 				location: "body",
 				kind: "text-or-object",
 				required: false,
-				description: formatCliFlagDescription(
-					field.description ?? "",
-					"text-or-object",
-				),
+				description: formatCliFlagDescription(field.description ?? "", "text-or-object"),
 			})
 		} else if (isIntegerScalar(field.type)) {
 			pushFlag({
@@ -494,10 +488,7 @@ const collectMethodFlags = (
 				location: "body",
 				kind: "structured",
 				required: false,
-				description: formatCliFlagDescription(
-					field.description ?? "",
-					"structured",
-				),
+				description: formatCliFlagDescription(field.description ?? "", "structured"),
 			})
 		} else {
 			pushFlag({
