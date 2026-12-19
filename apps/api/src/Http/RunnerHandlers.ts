@@ -295,7 +295,7 @@ export const RunnerLive = HttpApiBuilder.group(CheckfuApi, "runner", (handlers) 
 								...(body === null ? {} : { duplex: "half" }),
 							}),
 						)
-						.pipe(Effect.catchTag("HarnessCallFailed", unavailable))
+						.pipe(Effect.catchTag("WorkspaceRelayFailed", unavailable))
 					return HttpServerResponse.fromWeb(answer)
 				}).pipe(handled, guarded(params.environment_id)),
 			)

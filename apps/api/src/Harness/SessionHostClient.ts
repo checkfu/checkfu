@@ -14,7 +14,7 @@ import { CloudflareDecisionGateway } from "../Judgment/CloudflareDecisionGateway
 import { SkillReader } from "../Skills/SkillReader.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
 import { RunnerWork } from "../SelfHosted/RunnerWork.ts"
-import { WorkspaceRelay } from "../SelfHosted/WorkspaceRelay.ts"
+import { WorkspaceRelay, WorkspaceRelayFailed } from "../SelfHosted/WorkspaceRelay.ts"
 import { readTurnTelemetryReporter, traceRpcEffect } from "../Sqlite/TurnTelemetry.ts"
 import { SessionHostWorker } from "./SessionHost.ts"
 
@@ -276,7 +276,9 @@ export const WorkspaceRelayLive = Layer.effect(
 	WorkspaceRelay,
 	Effect.map(Workers.bindWorker(SessionHostWorker), (harness) => ({
 		relay: (sessionId: string, request: Request) =>
-			harnessCall(Effect.suspend(() => harness.relayWorkspaceEgress(sessionId, request))),
+			harnessCall(Effect.suspend(() => harness.relayWorkspaceEgress(sessionId, request))).pipe(
+				Effect.mapError((error) => new WorkspaceRelayFailed({ cause: error.cause })),
+			),
 	})),
 )
 

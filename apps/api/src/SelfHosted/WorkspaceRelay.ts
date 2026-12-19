@@ -1,6 +1,11 @@
 import * as Context from "effect/Context"
+import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
-import { HarnessCallFailed } from "../HarnessCall.ts"
+
+/** The session's workspace could not be reached to send the machine's request. */
+export class WorkspaceRelayFailed extends Data.TaggedError("WorkspaceRelayFailed")<{
+	readonly cause: unknown
+}> {}
 
 /**
  * Sends one request of a self-hosted session's machine out through that session's workspace, which
@@ -10,7 +15,7 @@ export interface WorkspaceRelayService {
 	readonly relay: (
 		sessionId: string,
 		request: Request,
-	) => Effect.Effect<Response, HarnessCallFailed>
+	) => Effect.Effect<Response, WorkspaceRelayFailed>
 }
 
 export const WorkspaceRelay = Context.Reference<WorkspaceRelayService>(
@@ -19,7 +24,7 @@ export const WorkspaceRelay = Context.Reference<WorkspaceRelayService>(
 		defaultValue: () => ({
 			relay: () =>
 				Effect.fail(
-					new HarnessCallFailed({ cause: "Machine relays are not wired in this runtime." }),
+					new WorkspaceRelayFailed({ cause: "Machine relays are not wired in this runtime." }),
 				),
 		}),
 	},
