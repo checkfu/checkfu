@@ -7689,8 +7689,9 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "List automation runs")
 			.annotate(
 				OpenApi.Description,
-				"List the runs of an automation, newest first by default. Filter by run state, outcome, or both.",
+				"Deprecated: use GET /v1/automation_runs?automation_id=..., which takes the same filters and more. List the runs of an automation, newest first by default.",
 			)
+			.annotate(OpenApi.Deprecated, true)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automations.runs",
 				"x-forge-method-name": "list",
@@ -7712,8 +7713,9 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "Retrieve an automation run")
 			.annotate(
 				OpenApi.Description,
-				"Get a run by number. Returns 404 if unknown or unissued, or retryable 503 if no result appears after a brief wait.",
+				"Deprecated: use GET /v1/automation_runs/{automation_run_id}. Get a run by number. Returns 404 if unknown or unissued, or retryable 503 if no result appears after a brief wait.",
 			)
+			.annotate(OpenApi.Deprecated, true)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automations.runs",
 				"x-forge-method-name": "retrieve",
@@ -8070,6 +8072,17 @@ const Automations = HttpApiGroup.make("automations")
 				trigger_type: Schema.optionalKey(
 					Schema.Literals(["manual", "schedule", "platform", "poll"]),
 				),
+				outcome: Schema.optionalKey(
+					AutomationRunOutcome.annotate({
+						description:
+							"Filter by the workflow result or the original Session task result. The completed outcome includes successful workflows and successful original Session tasks.",
+					}),
+				),
+				order: Schema.optionalKey(
+					Schema.Literals(["asc", "desc"]).annotate({
+						description: "Sort order: desc (newest first, the default) or asc",
+					}),
+				),
 			},
 			success: ListAutomationRunsResponse,
 			error: HandlerErrors,
@@ -8077,7 +8090,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "List automation runs across automations")
 			.annotate(
 				OpenApi.Description,
-				"List runs across automations, newest first. Filter by automation ID, run status, or the kind of active wait.",
+				"List runs across automations, newest first by default. Filter by automation ID, run status, outcome, trigger, error, creation time, or the kind of active wait.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automationRuns",

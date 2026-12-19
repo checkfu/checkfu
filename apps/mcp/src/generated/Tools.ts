@@ -213,7 +213,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "automationRuns_list",
 		title: "List automation runs across automations",
 		description:
-			"List runs across automations, newest first. Filter by automation ID, run status, or the kind of active wait.",
+			"List runs across automations, newest first by default. Filter by automation ID, run status, outcome, trigger, error, creation time, or the kind of active wait.",
 		method: "GET",
 		path: "/v1/automation_runs",
 		readOnly: true,
@@ -350,7 +350,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "automations_getRun",
 		title: "Retrieve an automation run",
 		description:
-			"Get a run by number. Returns 404 if unknown or unissued, or retryable 503 if no result appears after a brief wait.",
+			"Deprecated: use GET /v1/automation_runs/{automation_run_id}. Get a run by number. Returns 404 if unknown or unissued, or retryable 503 if no result appears after a brief wait.",
 		method: "GET",
 		path: "/v1/automations/{automation_id}/runs/{run}",
 		readOnly: true,
@@ -372,7 +372,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "automations_listRuns",
 		title: "List automation runs",
 		description:
-			"List the runs of an automation, newest first by default. Filter by run state, outcome, or both.",
+			"Deprecated: use GET /v1/automation_runs?automation_id=..., which takes the same filters and more. List the runs of an automation, newest first by default.",
 		method: "GET",
 		path: "/v1/automations/{automation_id}/runs",
 		readOnly: true,

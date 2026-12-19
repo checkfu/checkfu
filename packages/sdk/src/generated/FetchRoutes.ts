@@ -53,7 +53,7 @@ export const automationRunsDelivery =
 export const automationRunsLabelDecision =
 	"automationRuns.labelDecision POST /v1/automation_runs/{automation_run_id}/steps/{node}/feedback 24" as SdkFetchRoute<"automationRuns.labelDecision">
 export const automationRunsList =
-	"automationRuns.list GET /v1/automation_runs 0 status wait_kind automation_id page limit created_at[gt] created_at[gte] created_at[lt] created_at[lte] has_error trigger_type" as SdkFetchRoute<"automationRuns.list">
+	"automationRuns.list GET /v1/automation_runs 0 status wait_kind automation_id page limit created_at[gt] created_at[gte] created_at[lt] created_at[lte] has_error trigger_type outcome order" as SdkFetchRoute<"automationRuns.list">
 export const automationRunsRecover =
 	"automationRuns.recover POST /v1/automation_runs/{automation_run_id}/recover 2" as SdkFetchRoute<"automationRuns.recover">
 export const automationRunsRerun =

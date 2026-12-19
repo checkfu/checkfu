@@ -2766,8 +2766,14 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						}
 						afterEntry = position
 					}
-					const { automation_id, status, wait_kind, trigger_type, has_error } = query
-					const runStatus = status ?? (wait_kind === undefined ? undefined : "waiting")
+					const { automation_id, status, wait_kind, trigger_type, has_error, outcome } = query
+					const runStatus =
+						status ??
+						(wait_kind !== undefined
+							? "waiting"
+							: outcome === "queued" || outcome === "skipped" || outcome === "cancelled"
+								? outcome
+								: undefined)
 					const limit = query.limit ?? 20
 					const rows = yield* tenants.forTenant(workspaceId).pageListingRows(
 						{
@@ -2784,7 +2790,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 							...(trigger_type === undefined ? {} : { trigger_type }),
 							...(has_error === undefined ? {} : { has_error }),
 							...range,
-							order: "desc",
+							order: query.order ?? "desc",
 						},
 						afterEntry,
 						limit + 1,
@@ -2803,7 +2809,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 									(wait_kind === undefined ||
 										resource.wait?.kind === wait_kind ||
 										resource.branch_waits?.some(({ kind }) => kind === wait_kind) === true) &&
-									(has_error === undefined || (resource.error !== null) === has_error)
+									(has_error === undefined || (resource.error !== null) === has_error) &&
+									(outcome === undefined || automationRunOutcome(resource) === outcome)
 								return matches ? resource : null
 							}),
 						),
