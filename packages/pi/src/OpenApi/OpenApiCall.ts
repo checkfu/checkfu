@@ -203,6 +203,8 @@ export const outcomeOf = (operation: OpenApiOperation, answer: ApiAnswer): McpCa
 	}
 }
 
+export const OPENAPI_USER_AGENT = "Checkfu-Tools/1.0"
+
 export const requestOf = (
 	request: ApiRequest,
 	extra: ReadonlyArray<readonly [string, string]>,
@@ -210,7 +212,13 @@ export const requestOf = (
 ) =>
 	new Request(request.url, {
 		method: request.method,
-		headers: [...request.headers, ...extra].map(([name, value]) => [name, value]),
+		headers: [
+			...(request.headers.some(([name]) => name.toLowerCase() === "user-agent")
+				? []
+				: [["user-agent", OPENAPI_USER_AGENT] as const]),
+			...request.headers,
+			...extra,
+		].map(([name, value]) => [name, value]),
 		...(request.body === undefined ? {} : { body: request.body }),
 		redirect: "manual",
 		...(signal === undefined ? {} : { signal }),
