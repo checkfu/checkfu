@@ -12948,6 +12948,12 @@
 													"minimum": 0,
 													"maximum": 9007199254740991
 												},
+												"unpriced_requests": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 9007199254740991,
+													"description": "Requests with no known price, whose cost `cost_micro_usd` leaves out"
+												},
 												"input_tokens": {
 													"type": "integer",
 													"minimum": 0,
@@ -12966,7 +12972,8 @@
 												"cost_micro_usd": {
 													"type": "integer",
 													"minimum": 0,
-													"maximum": 9007199254740991
+													"maximum": 9007199254740991,
+													"description": "The known cost in micro-USD: the sum over priced requests"
 												}
 											},
 											"required": [
@@ -13075,6 +13082,12 @@
 														"minimum": 0,
 														"maximum": 9007199254740991
 													},
+													"unpriced_requests": {
+														"type": "integer",
+														"minimum": 0,
+														"maximum": 9007199254740991,
+														"description": "Requests with no known price, whose cost `cost_micro_usd` leaves out"
+													},
 													"input_tokens": {
 														"type": "integer",
 														"minimum": 0,
@@ -13093,7 +13106,8 @@
 													"cost_micro_usd": {
 														"type": "integer",
 														"minimum": 0,
-														"maximum": 9007199254740991
+														"maximum": 9007199254740991,
+														"description": "The known cost in micro-USD: the sum over priced requests"
 													}
 												},
 												"required": [
@@ -13197,7 +13211,12 @@
 													"cost_micro_usd": {
 														"type": "integer",
 														"minimum": 0,
-														"maximum": 9007199254740991
+														"maximum": 9007199254740991,
+														"description": "The request's known cost in micro-USD; 0 when its price is not known (`unpriced`)"
+													},
+													"unpriced": {
+														"type": "boolean",
+														"description": "No price was known for the request's model, such as on a custom provider, so its cost is not counted"
 													},
 													"occurred_at": {
 														"type": "string"
@@ -13746,6 +13765,12 @@
 													"minimum": 0,
 													"maximum": 9007199254740991
 												},
+												"unpriced_requests": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 9007199254740991,
+													"description": "Requests with no known price, whose cost `cost_micro_usd` leaves out"
+												},
 												"input_tokens": {
 													"type": "integer",
 													"minimum": 0,
@@ -13764,7 +13789,8 @@
 												"cost_micro_usd": {
 													"type": "integer",
 													"minimum": 0,
-													"maximum": 9007199254740991
+													"maximum": 9007199254740991,
+													"description": "The known cost in micro-USD: the sum over priced requests"
 												}
 											},
 											"required": [
@@ -13817,6 +13843,12 @@
 														"minimum": 0,
 														"maximum": 9007199254740991
 													},
+													"unpriced_requests": {
+														"type": "integer",
+														"minimum": 0,
+														"maximum": 9007199254740991,
+														"description": "Requests with no known price, whose cost `cost_micro_usd` leaves out"
+													},
 													"input_tokens": {
 														"type": "integer",
 														"minimum": 0,
@@ -13835,7 +13867,8 @@
 													"cost_micro_usd": {
 														"type": "integer",
 														"minimum": 0,
-														"maximum": 9007199254740991
+														"maximum": 9007199254740991,
+														"description": "The known cost in micro-USD: the sum over priced requests"
 													},
 													"machine": {
 														"type": "object",

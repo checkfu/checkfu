@@ -419,4 +419,12 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE INDEX IF NOT EXISTS storage_usage_by_day ON storage_usage (day_start_ms)",
 		],
 	},
+	{
+		version: 35,
+		name: "usage_unpriced_requests",
+		statements: [
+			"ALTER TABLE usage_ledger ADD COLUMN unpriced INTEGER NOT NULL DEFAULT 0",
+			"ALTER TABLE usage_day_totals ADD COLUMN unpriced_requests INTEGER NOT NULL DEFAULT 0",
+		],
+	},
 ]

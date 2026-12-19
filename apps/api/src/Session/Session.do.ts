@@ -1290,6 +1290,7 @@ export const makeSessionObjectController = (
 						output_tokens: payload.outputTokens,
 						total_tokens: payload.totalTokens,
 						cost_micro_usd: payload.costMicroUsd ?? 0,
+						unpriced: payload.costMicroUsd === null,
 						occurred_at_ms: payload.settledAt,
 					})
 					.pipe(Effect.provideService(TurnTelemetryCaller, "SessionDO:outbox")),

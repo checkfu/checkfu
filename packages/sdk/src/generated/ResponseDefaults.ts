@@ -234,19 +234,24 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 	"sessions.update": { object: { vault_ids: { default: [] }, metadata: { default: {} } } },
 	"usage.list": {
 		object: {
+			totals: { plan: { object: { unpriced_requests: { default: 0 } } } },
 			machine: { default: { duration_ms: 0 } },
 			agent: { default: { duration_ms: 0 } },
 			storage: { default: null },
+			groups: { plan: { array: { object: { unpriced_requests: { default: 0 } } } } },
+			data: { plan: { array: { object: { unpriced: { default: false } } } } },
 		},
 	},
 	"usage.series": {
 		object: {
+			totals: { plan: { object: { unpriced_requests: { default: 0 } } } },
 			machine: { default: { duration_ms: 0 } },
 			agent: { default: { duration_ms: 0 } },
 			buckets: {
 				plan: {
 					array: {
 						object: {
+							unpriced_requests: { default: 0 },
 							machine: { default: { duration_ms: 0 } },
 							agent: { default: { duration_ms: 0 } },
 							storage: { default: null },

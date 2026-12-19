@@ -63,6 +63,7 @@ const toUsageLedgerRow = (row: TenantUsageLedgerRow): UsageLedgerRow => ({
 	output_tokens: row.output_tokens,
 	total_tokens: row.total_tokens,
 	cost_micro_usd: row.cost_micro_usd,
+	unpriced: row.unpriced === true,
 	occurred_at_ms: row.occurred_at_ms,
 })
 

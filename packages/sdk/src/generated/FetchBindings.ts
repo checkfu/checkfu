@@ -7869,6 +7869,7 @@ export type JsonWriteWorkspaceFileBodyInput = {
 }
 export type JsonUsageTotals = {
 	readonly requests: number
+	readonly unpriced_requests: number
 	readonly input_tokens: number
 	readonly output_tokens: number
 	readonly total_tokens: number
@@ -7886,6 +7887,7 @@ export type JsonUsageStorage = {
 export type JsonUsageGroup = {
 	readonly key: string | null
 	readonly requests: number
+	readonly unpriced_requests: number
 	readonly input_tokens: number
 	readonly output_tokens: number
 	readonly total_tokens: number
@@ -13883,6 +13885,7 @@ export interface PromiseOperationTypes {
 				readonly output_tokens: number
 				readonly total_tokens: number
 				readonly cost_micro_usd: number
+				readonly unpriced: boolean
 				readonly occurred_at: string
 			}>
 			readonly next_page: string | null
@@ -13908,6 +13911,7 @@ export interface PromiseOperationTypes {
 			readonly buckets: ReadonlyArray<{
 				readonly bucket_start: string
 				readonly requests: number
+				readonly unpriced_requests: number
 				readonly input_tokens: number
 				readonly output_tokens: number
 				readonly total_tokens: number
