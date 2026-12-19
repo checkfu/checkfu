@@ -1,15 +1,9 @@
 import { Command, Component, Subscription, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { Effect, Schema, Stream } from "effect"
-import { preloadAllScreens, preloadScreens } from "./ScreenPreload.ts"
+import { preloadScreens } from "./ScreenPreload.ts"
 
 const PreloaderMessage = UiSchema.TaggedEnum({ Approached: { href: Schema.String } })
-
-// Once the shell is drawn, the chunks of the screens the sidebar opens are asked for while the browser
-// is idle.
-class Start extends Command.Service<Start>()("dashboard/ScreenPreloaderStart", {}) {
-	static readonly layer = this.toLayer(() => Effect.promise(() => preloadAllScreens()))
-}
 
 class Preload extends Command.Service<Preload>()("dashboard/ScreenPreloaderPreload", {
 	args: { href: Schema.String },
@@ -37,7 +31,7 @@ export const ScreenPreloader = Html.component({
 	restore: false,
 })
 	.make({
-		init: ($) => $.set(null).run(Start.make()),
+		init: () => null,
 		update: { Approached: ($, { href }) => $.run(Preload.make({ href })) },
 		subscriptions: () => [
 			Subscription.make(
@@ -51,4 +45,4 @@ export const ScreenPreloader = Html.component({
 		],
 		view: (h) => h.span.attrs({ hidden: "" }),
 	})
-	.pipe(Component.provide([Start.layer, Preload.layer]))
+	.pipe(Component.provide(Preload.layer))

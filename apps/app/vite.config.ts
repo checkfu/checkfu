@@ -39,7 +39,6 @@ export default defineConfig({
 	test: {
 		tags: journeyTags,
 		globalSetup: ["test/helpers/MachineImages.ts"],
-		setupFiles: ["test/helpers/NoIdleCallback.ts"],
 	},
 	environments: {
 		client: {
