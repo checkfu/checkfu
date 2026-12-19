@@ -711,22 +711,22 @@ it.skipIf(!required && !chrome)(
 								await fill("Run once at", elapsed)
 								await noUpcomingOnce()
 								await click("Save")
-								const exhausted = await until(async () => {
-									const read = await client.automations.retrieve(oneTime.id)
-									return read.schedule?.type === "once" &&
-										read.schedule.at === elapsed &&
-										read.revision > oneTime.revision
-										? read
-										: undefined
-								}, "the persisted elapsed one-time schedule")
-								expect(exhausted.upcoming_runs_at).toEqual([])
-								await click("Edit")
-								await noUpcomingOnce()
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.body.textContent.includes("is in the past. Pick a later UTC time.")`,
+										),
+									"the refused elapsed one-time schedule",
+								)
+								expect(await client.automations.retrieve(oneTime.id)).toMatchObject({
+									schedule: { type: "once", at: onceAt },
+									revision: oneTime.revision,
+								})
 								await click("On demand")
 								await click("Save")
 								await until(async () => {
 									const read = await client.automations.retrieve(oneTime.id)
-									return read.schedule === null && read.revision > exhausted.revision
+									return read.schedule === null && read.revision > oneTime.revision
 								}, "removing a one-time schedule")
 
 								const otherAgent = await client.agents.create({
