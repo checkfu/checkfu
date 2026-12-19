@@ -1142,6 +1142,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"provider_credentials", "update">,
 		EndpointJsonBody<"provider_credentials", "update">
 	>
+	readonly "runs.create": OperationShape<
+		EndpointParams<"sessions", "createStatelessRun">,
+		EndpointQuery<"sessions", "createStatelessRun">,
+		RequestBody<"sessions", "createStatelessRun">,
+		EndpointSuccess<"sessions", "createStatelessRun">,
+		EndpointJsonSuccess<"sessions", "createStatelessRun">,
+		EndpointJsonBody<"sessions", "createStatelessRun">
+	>
 	readonly "sessions.archive": OperationShape<
 		EndpointParams<"sessions", "archive">,
 		EndpointQuery<"sessions", "archive">,
@@ -8306,6 +8314,51 @@ export class EffectProviderCredentialsResource {
 	}
 }
 
+export class EffectRunsResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. An agent with replies_only set runs without a machine or file tools. */
+	create(
+		params: RequestBody<"sessions", "createStatelessRun">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "createStatelessRun">>, CheckfuSdkError>
+	create(
+		params: RequestBody<"sessions", "createStatelessRun">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "createStatelessRun">, CheckfuSdkError>
+	create(
+		params: RequestBody<"sessions", "createStatelessRun">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "createStatelessRun">
+		| WithResponse<EndpointSuccess<"sessions", "createStatelessRun">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("runs.create", options), () =>
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.runs.create",
+					"pre-commit-only",
+					options,
+					() =>
+						this.#runtime.raw.sessions.createStatelessRun({
+							payload: requestPayload("sessions", "createStatelessRun", params),
+							responseMode: "decoded-and-response",
+						}),
+					decodeResponse(CheckfuApi, { group: "sessions", endpoint: "createStatelessRun" }),
+				),
+			),
+			options,
+		)
+	}
+}
+
 export class EffectSessionsBrowserResource {
 	readonly #runtime: EffectSdkRuntime
 
@@ -11948,6 +12001,7 @@ export class EffectResources {
 	readonly models: EffectModelsResource
 	readonly oauthClients: EffectOauthClientsResource
 	readonly providerCredentials: EffectProviderCredentialsResource
+	readonly runs: EffectRunsResource
 	readonly sessions: EffectSessionsResource
 	readonly usage: EffectUsageResource
 	readonly vaults: EffectVaultsResource
@@ -11972,6 +12026,7 @@ export class EffectResources {
 		this.models = new EffectModelsResource(runtime)
 		this.oauthClients = new EffectOauthClientsResource(runtime)
 		this.providerCredentials = new EffectProviderCredentialsResource(runtime)
+		this.runs = new EffectRunsResource(runtime)
 		this.sessions = new EffectSessionsResource(runtime)
 		this.usage = new EffectUsageResource(runtime)
 		this.vaults = new EffectVaultsResource(runtime)

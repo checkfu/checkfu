@@ -2855,6 +2855,27 @@ export class ProviderCredentialsResource {
 	}
 }
 
+export class RunsResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. An agent with replies_only set runs without a machine or file tools. */
+	create(
+		params: PromiseOperationTypes["runs.create"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["runs.create"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{ id: "runs.create", method: "POST", path: "/v1/runs", safety: "pre-commit-only" },
+			{ body: params },
+			options,
+		)
+	}
+}
+
 export class SessionsBrowserResource {
 	readonly #runtime: PromiseSdkRuntime
 
@@ -4440,6 +4461,7 @@ export class PromiseResources {
 	readonly models: ModelsResource
 	readonly oauthClients: OauthClientsResource
 	readonly providerCredentials: ProviderCredentialsResource
+	readonly runs: RunsResource
 	readonly sessions: SessionsResource
 	readonly usage: UsageResource
 	readonly vaults: VaultsResource
@@ -4464,6 +4486,7 @@ export class PromiseResources {
 		this.models = new ModelsResource(runtime)
 		this.oauthClients = new OauthClientsResource(runtime)
 		this.providerCredentials = new ProviderCredentialsResource(runtime)
+		this.runs = new RunsResource(runtime)
 		this.sessions = new SessionsResource(runtime)
 		this.usage = new UsageResource(runtime)
 		this.vaults = new VaultsResource(runtime)
@@ -6976,6 +6999,38 @@ export type JsonListProviderCredentialsResponse = {
 	readonly data: ReadonlyArray<JsonProviderCredential>
 	readonly next_page: string | null
 }
+export type JsonAgentModelInput = { readonly id: string }
+export type JsonCreateStatelessRunBodyInput = {
+	readonly agent:
+		| string
+		| {
+				readonly type: "agent"
+				readonly id: string
+				readonly version?: number | undefined
+				readonly overrides?:
+					| {
+							readonly model?: string | JsonAgentModelInput | undefined
+							readonly effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined
+							readonly system?: string | null | undefined
+							readonly mcp_servers?:
+								| ReadonlyArray<{
+										readonly type: "url"
+										readonly name: string
+										readonly url: string
+										readonly send_caller_token?: boolean | undefined
+								  }>
+								| undefined
+							readonly tools?: ReadonlyArray<JsonAgentToolInputInput> | undefined
+					  }
+					| undefined
+		  }
+	readonly environment_id?: string | undefined
+	readonly model_spend_limit_micro_usd?: number | undefined
+	readonly prompt: string
+	readonly output_schema?: { readonly [key: string]: JsonValue } | undefined
+	readonly output_schema_retries?: number | undefined
+	readonly timeout_ms?: number | undefined
+}
 export type JsonSessionStatus = "idle" | "running" | "terminated"
 export type JsonAgentModel = { readonly id: string }
 export type JsonMcpServerCredential = {
@@ -6990,7 +7045,6 @@ export type JsonMachineCredential = {
 }
 export type JsonRepositoryAccess = "read_write" | "read_only"
 export type JsonMemoryAccess = "read_write" | "read_only"
-export type JsonAgentModelInput = { readonly id: string }
 export type JsonTextBlockInput = { readonly type: "text"; readonly text: string }
 export type JsonImageMediaTypeInput = "image/png" | "image/jpeg" | "image/gif" | "image/webp"
 export type JsonImageInputBlockInput = {
@@ -11000,6 +11054,34 @@ export interface PromiseOperationTypes {
 			readonly metadata?: JsonResourceMetadataPatchInput | null | undefined
 		}
 		readonly result: JsonProviderCredential
+	}
+	"runs.create": {
+		readonly path: never
+		readonly query: never
+		readonly body: JsonCreateStatelessRunBodyInput
+		readonly result: {
+			readonly type: "session_run"
+			readonly id: string
+			readonly session_id: string
+			readonly turn: number
+			readonly status: JsonSessionRunStatus
+			readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
+			readonly text: string | null
+			readonly usage: JsonModelUsage | null
+			readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
+			readonly tool_call_count: number
+			readonly error: { readonly type: string; readonly message: string } | null
+			readonly first_event_seq: number | null
+			readonly last_event_seq: number | null
+			readonly started_at: string | null
+			readonly completed_at: string | null
+			readonly output: JsonValue | null
+			readonly output_grade: {
+				readonly status: "valid" | "invalid"
+				readonly attempts: number
+				readonly errors: ReadonlyArray<string>
+			} | null
+		}
 	}
 	"sessions.archive": {
 		readonly path: { readonly session_id: string }

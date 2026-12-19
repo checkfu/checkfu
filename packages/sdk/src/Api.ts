@@ -1591,6 +1591,22 @@ export const CreateSessionRunBody = Schema.Struct({
 /** Decoded request body type for submitting a prompt run to a session. */
 export type CreateSessionRunBody = typeof CreateSessionRunBody.Type
 
+/** Request body schema for a run that needs no session kept after it. */
+export const CreateStatelessRunBody = Schema.Struct({
+	agent: CreateSessionBody.fields.agent,
+	environment_id: CreateSessionBody.fields.environment_id,
+	model_spend_limit_micro_usd: CreateSessionBody.fields.model_spend_limit_micro_usd,
+	prompt: CreateSessionRunBody.fields.prompt,
+	output_schema: CreateSessionRunBody.fields.output_schema,
+	output_schema_retries: CreateSessionRunBody.fields.output_schema_retries,
+	timeout_ms: CreateSessionRunBody.fields.timeout_ms.annotate({
+		description:
+			"How long to wait for the run to settle, in milliseconds (default 30000). A run still going then is stopped.",
+	}),
+})
+/** Decoded request body type for a run that needs no session kept after it. */
+export type CreateStatelessRunBody = typeof CreateStatelessRunBody.Type
+
 /** Schema for one tool call in a session run's summary. */
 export const SessionRunToolCall = Schema.Struct({
 	id: Schema.String.annotate({ description: "The ID of the tool call's event." }),
@@ -6806,6 +6822,26 @@ const Sessions = HttpApiGroup.make("sessions")
 				},
 			})
 			.annotate(SessionTokenAccess, ["events:write"])
+			.middleware(SessionBodyLimit),
+	)
+	.add(
+		HttpApiEndpoint.post("createStatelessRun", "/v1/runs", {
+			payload: CreateStatelessRunBody,
+			success: SessionRunResource,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Run a prompt without keeping a session")
+			.annotate(
+				OpenApi.Description,
+				"Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. An agent with replies_only set runs without a machine or file tools.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "runs",
+				"x-forge-method-name": "create",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "createStatelessRun" },
+				"x-checkfu-mcp": { name: "runs_create", destructive: false },
+				"x-checkfu-cli": { groupDescription: "Run a prompt without keeping a session" },
+			})
 			.middleware(SessionBodyLimit),
 	)
 	.add(
