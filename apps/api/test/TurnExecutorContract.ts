@@ -95,6 +95,17 @@ const holds = (condition: boolean, message: string): Effect.Effect<void, Contrac
 
 const show = (value: unknown) => JSON.stringify(value)
 
+// A turn's timing is reported by the run that measured it; recovering or rerunning it reports none again.
+const withoutTiming = (outcome: HarnessTurnOutcome | null) => {
+	if (outcome === null) {
+		return null
+	}
+	const { timing: _reported, ...rest } = outcome
+	return rest
+}
+const reportsNoTiming = (outcome: HarnessTurnOutcome | null) =>
+	outcome === null || outcome.timing === undefined
+
 const LOOKUP = {
 	type: "custom",
 	name: "lookup_order",
@@ -188,7 +199,8 @@ export const turnExecutorLifecycleContract: ReadonlyArray<TurnExecutorClause<Lif
 				const beforeFirstRecovery = modelCalls()
 				const recovered = yield* executor.recoverTurn(conversation, "turn:1", model.harness)
 				yield* holds(
-					isDeepStrictEqual(recovered, ran),
+					isDeepStrictEqual(withoutTiming(recovered), withoutTiming(ran)) &&
+						reportsNoTiming(recovered),
 					`recovering turn:1 returned ${show(recovered)}, not what it ran: ${show(ran)}`,
 				)
 				const other = `${conversation}-other`
@@ -205,12 +217,12 @@ export const turnExecutorLifecycleContract: ReadonlyArray<TurnExecutorClause<Lif
 				const beforeScopedRecovery = modelCalls()
 				yield* holds(
 					isDeepStrictEqual(
-						yield* executor.recoverTurn(conversation, "turn:1", model.harness),
-						ran,
+						withoutTiming(yield* executor.recoverTurn(conversation, "turn:1", model.harness)),
+						withoutTiming(ran),
 					) &&
 						isDeepStrictEqual(
-							yield* executor.recoverTurn(other, "turn:1", model.harness),
-							otherOutcome,
+							withoutTiming(yield* executor.recoverTurn(other, "turn:1", model.harness)),
+							withoutTiming(otherOutcome),
 						),
 					"equal operation IDs returned the wrong conversation's outcome",
 				)
@@ -232,7 +244,10 @@ export const turnExecutorLifecycleContract: ReadonlyArray<TurnExecutorClause<Lif
 				yield* replies(first, "you said hello")
 				const calls = modelCalls()
 				const again = yield* executor.runTurn(conversation, turnOf(model, 1, "hello"))
-				yield* holds(isDeepStrictEqual(again, first), `the rerun returned ${show(again)}`)
+				yield* holds(
+					isDeepStrictEqual(withoutTiming(again), withoutTiming(first)) && reportsNoTiming(again),
+					`the rerun returned ${show(again)}`,
+				)
 				yield* holds(
 					modelCalls() === calls,
 					`the rerun asked the model ${modelCalls() - calls} more time(s)`,

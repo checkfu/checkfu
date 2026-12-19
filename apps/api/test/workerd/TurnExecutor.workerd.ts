@@ -291,7 +291,9 @@ it(
 					const completed = yield* executor.runTurn(after, operation)
 					expect(completed).toMatchObject({ ok: true, reply: { text: "available reply" } })
 					yield* executor.abortTurn(after, operation.operationId, null)
-					expect(yield* executor.recoverTurn(after, operation.operationId, null)).toEqual(completed)
+					// The run that measured the turn reported its timing; the recovered receipt reports none again.
+					const { timing: _reported, ...receipt } = completed
+					expect(yield* executor.recoverTurn(after, operation.operationId, null)).toEqual(receipt)
 					expect(modelCalls()).toBe(1)
 				}),
 			),
