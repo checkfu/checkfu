@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { Checkfu, accumulateSessionEvent } from "@checkfu/sdk"
 import type { SessionMessagePreview } from "@checkfu/sdk"
 import { MAX_MCP_SERVER_URL_LENGTH } from "@checkfu/sdk/Schemas"
@@ -1054,6 +1055,43 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		expect(saved.files.map((file) => [file.origin.path, file.size])).toEqual(
 			names.map((name) => [`${name}.txt`, fileSize]),
 		)
+	}, 180_000)
+
+	it("saves an output larger than one read batch from storage, with its sha256", async () => {
+		const path = JSON.stringify("/mnt/session/outputs/large.txt")
+		const chunk = 256 * 1024
+		const appends = 8
+		const size = chunk * (appends + 1)
+		const append = `await tools.edit({ path: ${path}, edits: [{ oldText: "!", newText: "x".repeat(${chunk}) + "!" }] });`
+		const scripts = [
+			`await tools.write({ path: ${path}, content: "x".repeat(${chunk - 1}) + "!" });`,
+			...Array.from({ length: appends / 2 }, () => `${append} ${append}`),
+		]
+		fakeOpenAI.setHandler((request) => {
+			const code = scripts[request.toolOutputs.length]
+			return code === undefined
+				? { kind: "reply", text: "Done." }
+				: { kind: "tool_call", name: "codemode", arguments: { code } }
+		})
+		const session = await createSession()
+		await replyAfterTurn(session.id, "Write one large report.", 1)
+		const results = (await listAllEvents(session.id)).filter(
+			(event) => event.type === "agent.tool_result",
+		)
+		expect(
+			results.map((result) => result.is_error),
+			JSON.stringify(results).slice(0, 2000),
+		).toEqual(scripts.map(() => false))
+		const saved = await outputsAt(session.id, 1)
+		expect(saved.skipped).toEqual([])
+		expect(saved.status).toBe("saved")
+		expect(saved.files.map((file) => [file.origin.path, file.size])).toEqual([["large.txt", size]])
+		const expected = createHash("sha256")
+			.update(`${"x".repeat(size - 1)}!`)
+			.digest("hex")
+		expect(saved.files[0]?.sha256).toBe(expected)
+		const bytes = await fileBytes(saved.files[0]?.id ?? "")
+		expect(createHash("sha256").update(bytes).digest("hex")).toBe(expected)
 	}, 180_000)
 
 	it(
