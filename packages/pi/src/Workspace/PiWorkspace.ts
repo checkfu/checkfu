@@ -8,11 +8,23 @@ import type { WorkspaceTool, WorkspaceToolCall, WorkspaceToolResult } from "./To
 
 export const WORKSPACE_EXTENSION = "checkfu.workspace"
 
-export const REPLAY_SAFE_WORKSPACE_TOOLS: ReadonlySet<string> = new Set([
+/** Workspace tools that change nothing in the workspace. */
+export const READ_ONLY_WORKSPACE_TOOLS: ReadonlySet<string> = new Set([
 	"read",
 	"ls",
 	"find",
 	"grep",
+	"workspace_history",
+	"workspace_diff",
+])
+
+/**
+ * Read-only workspace tools that rerun after a crash cut them off. find and grep match a model's pattern, which can run
+ * until the isolate is reset, so a cut-off search ends interrupted instead of running again.
+ */
+const REPLAY_SAFE_WORKSPACE_TOOLS: ReadonlySet<string> = new Set([
+	"read",
+	"ls",
 	"workspace_history",
 	"workspace_diff",
 ])

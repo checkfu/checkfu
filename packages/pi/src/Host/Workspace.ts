@@ -1,6 +1,6 @@
 export type { ScriptOutputLocation } from "../Pi/Codemode.ts"
 export {
-	REPLAY_SAFE_WORKSPACE_TOOLS,
+	READ_ONLY_WORKSPACE_TOOLS,
 	WORKSPACE_EXTENSION,
 	piWorkspaceExtension,
 } from "../Workspace/PiWorkspace.ts"

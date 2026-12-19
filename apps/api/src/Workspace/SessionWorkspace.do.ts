@@ -1,4 +1,4 @@
-import { REPLAY_SAFE_WORKSPACE_TOOLS, toolResultFilePath } from "@checkfu/pi/workspace"
+import { READ_ONLY_WORKSPACE_TOOLS, toolResultFilePath } from "@checkfu/pi/workspace"
 import type { RunVerification, RunVerifyStep } from "@checkfu/pi/session-protocol"
 import { isToolResultFileName } from "./ToolResultFileName.ts"
 import { SCRIPT_OUTPUT, WORKING_DIRECTORY } from "./WorkspacePolicy.ts"
@@ -1477,7 +1477,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					if (outside !== undefined) {
 						return failed(outside)
 					}
-					if (!REPLAY_SAFE_WORKSPACE_TOOLS.has(call.name)) {
+					if (!READ_ONLY_WORKSPACE_TOOLS.has(call.name)) {
 						if (cachedLocalWrites !== true) {
 							storage.kv.put(LOCAL_WRITES, true)
 							cachedLocalWrites = true

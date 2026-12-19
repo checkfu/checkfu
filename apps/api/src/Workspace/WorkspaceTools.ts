@@ -1,6 +1,6 @@
 import {
 	piWorkspaceExtension,
-	REPLAY_SAFE_WORKSPACE_TOOLS,
+	READ_ONLY_WORKSPACE_TOOLS,
 	toolParameters,
 	WORKSPACE_TOOL_OPTIONS,
 	workspaceOutputLimits,
@@ -147,7 +147,7 @@ export const boundWorkspaceResult = (
 	}
 	const bytes = byteLength(text)
 	const lines = text.split("\n").length
-	if (!result.isError && !REPLAY_SAFE_WORKSPACE_TOOLS.has(tool)) {
+	if (!result.isError && !READ_ONLY_WORKSPACE_TOOLS.has(tool)) {
 		return result
 	}
 	return {
