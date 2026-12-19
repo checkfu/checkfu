@@ -7,6 +7,7 @@ import {
 	createIdleSession,
 	makeAssistantReply,
 	makePiDurableTestLayer,
+	readSseUntil,
 	sendRequest,
 } from "./helpers/ApiHarness.ts"
 
@@ -111,6 +112,82 @@ it(
 					)
 					expect(events.data.map((event) => event.id)).not.toContain(first)
 					expect((yield* send("room again")).status).toBe(200)
+				}).pipe(Effect.scoped, Effect.provide(world.layer)),
+			)
+		} finally {
+			resume.resolve()
+			await world.closeAll()
+		}
+	},
+)
+
+it(
+	"tells an open stream that a queued message was taken back, and the event list agrees",
+	{ timeout: 30_000 },
+	async () => {
+		const entered = Promise.withResolvers<void>()
+		const resume = Promise.withResolvers<void>()
+		const world = makePiDurableTestLayer(
+			async (model) => makeAssistantReply(model, null, "Done", 1, 1),
+			{
+				beforePrepare: () =>
+					Effect.promise(async () => {
+						entered.resolve()
+						await resume.promise
+					}),
+			},
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(fetch)
+					const send = (text: string) =>
+						sendRequest(fetch, {
+							method: "POST",
+							path: `/v1/sessions/${session.id}/events`,
+							headers: AUTH_HEADERS,
+							body: { events: [{ type: "user.message", content: [{ type: "text", text }] }] },
+						})
+					const json = <A>(response: Response) =>
+						Effect.promise(() => response.json() as Promise<A>)
+					expect((yield* send("start")).status).toBe(200)
+					yield* Effect.promise(() => entered.promise)
+					const stream = yield* sendRequest(fetch, {
+						method: "GET",
+						path: `/v1/sessions/${session.id}/events/stream`,
+						headers: AUTH_HEADERS,
+					})
+					const queued = yield* json<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
+						yield* send("take me back"),
+					)
+					const taken = queued.data[0]?.id ?? ""
+					const cancelled = yield* sendRequest(fetch, {
+						method: "DELETE",
+						path: `/v1/sessions/${session.id}/inputs/${taken}`,
+						headers: AUTH_HEADERS,
+					})
+					expect(cancelled.status).toBe(200)
+					const frames = yield* Effect.promise(() =>
+						readSseUntil(stream, (event) => event.type === "user.message_cancelled"),
+					)
+					expect(frames.map((frame) => frame.data.id)).toContain(taken)
+					const mark = frames.at(-1)?.data
+					expect(mark).toMatchObject({ type: "user.message_cancelled", cancelled_event_id: taken })
+
+					const listed = yield* json<{
+						readonly data: ReadonlyArray<{ readonly id: string; readonly type: string }>
+					}>(
+						yield* sendRequest(fetch, {
+							method: "GET",
+							path: `/v1/sessions/${session.id}/events?limit=100`,
+							headers: AUTH_HEADERS,
+						}),
+					)
+					expect(listed.data.map((event) => event.id)).not.toContain(taken)
+					expect(listed.data.filter((event) => event.type === "user.message_cancelled")).toEqual([
+						mark,
+					])
 				}).pipe(Effect.scoped, Effect.provide(world.layer)),
 			)
 		} finally {

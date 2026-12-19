@@ -638,6 +638,7 @@ export type DomainSessionEvent = {
 	readonly unconfirmed?: unknown
 	readonly machine?: unknown
 	readonly mcp_server_name?: unknown
+	readonly cancelled_event_id?: unknown
 	readonly name?: unknown
 	readonly tool_kind?: unknown
 	readonly input?: unknown
@@ -745,6 +746,13 @@ export const serializeSessionEvent = (
 		case "user.interrupt":
 		case "agent.thinking":
 			return { ...base, type }
+		case "user.message_cancelled":
+			return {
+				...base,
+				type,
+				cancelled_event_id:
+					typeof event.cancelled_event_id === "string" ? event.cancelled_event_id : "",
+			}
 		case "agent.message":
 			return {
 				...base,
@@ -917,6 +925,13 @@ const serializeStoredEventRow = (
 			}
 		case "user.interrupt":
 			return { ...base, type, processed_at: completedAt ?? null }
+		case "user.message_cancelled":
+			return {
+				...base,
+				type,
+				cancelled_event_id:
+					typeof parsed.cancelled_event_id === "string" ? parsed.cancelled_event_id : "",
+			}
 		case "user.tool_confirmation": {
 			const rawToolUseId = typeof parsed.tool_use_id === "string" ? parsed.tool_use_id : ""
 			const normalizedToolUseId = rawToolUseId.startsWith("sevt_")
@@ -3581,12 +3596,13 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const cancelled = yield* sessions
 						.forSession(params.session_id)
 						.cancelPendingInput(params.input_id)
-					if (!cancelled) {
+					if (cancelled === null) {
 						return yield* reject(
 							404,
 							`No message ${params.input_id} waits in session ${params.session_id}; it may have joined a turn.`,
 						)
 					}
+					yield* eventBus.publish(params.session_id, cancelled)
 					return { type: "session_input_cancelled" as const, id: params.input_id }
 				}).pipe(handled),
 			)

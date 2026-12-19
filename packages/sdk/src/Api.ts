@@ -3610,6 +3610,14 @@ export const UserInterruptSessionEvent = wireSessionEvent(
 	"user.interrupt",
 	SessionEventFields["user.interrupt"],
 ).annotate({ description: "An interrupt that stops the agent's current turn." })
+/** Wire schema for a `user.message_cancelled` session event. */
+export const UserMessageCancelledSessionEvent = wireSessionEvent(
+	"user.message_cancelled",
+	SessionEventFields["user.message_cancelled"],
+).annotate({
+	description:
+		"A queued user.message was taken back before it joined a turn. That message is no longer in the log; a client that already showed it drops it.",
+})
 /** Wire schema for a `user.tool_confirmation` session event. */
 export const UserToolConfirmationSessionEvent = wireSessionEvent("user.tool_confirmation", {
 	...SessionEventFields["user.tool_confirmation"],
@@ -3723,6 +3731,7 @@ export const SessionEvent = Schema.Union([
 	SystemMessageSessionEvent,
 	UserMessageSessionEvent,
 	UserInterruptSessionEvent,
+	UserMessageCancelledSessionEvent,
 	UserToolConfirmationSessionEvent,
 	UserCustomToolResultSessionEvent,
 	SessionStatusRunningEvent,
