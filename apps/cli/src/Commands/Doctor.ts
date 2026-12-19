@@ -25,7 +25,12 @@ interface HarnessProbeReport {
 	readonly stop_reason?: string
 	readonly error_type?: string
 	readonly error_message?: string
+	readonly workspace_commits?: number
 }
+
+const PROBE_FILE = "checkfu-doctor-probe.txt"
+const NOT_SAVED =
+	"The probe session's workspace recorded no commit, so saves are not reaching its history."
 
 interface HarnessDoctorReport {
 	readonly harness: AgentHarness
@@ -50,6 +55,12 @@ const doctorFlags = {
 		Flag.withDescription("Model ID to use with --probe --harness <harness>"),
 		Flag.optional,
 	),
+	workspace: Flag.Boolean("workspace").pipe(
+		Flag.withDefault(false),
+		Flag.withDescription(
+			"With --probe, have each probe session write a file and require its workspace to save a commit",
+		),
+	),
 	timeout: Flag.Int("timeout").pipe(
 		Flag.withDefault(90),
 		Flag.withMetavar("SECONDS"),
@@ -62,6 +73,7 @@ const probeHarness = (
 	harness: AgentHarness,
 	model: string,
 	timeoutSeconds: number,
+	workspace: boolean,
 ) =>
 	Effect.gen(function* () {
 		const startedAt = yield* Clock.currentTimeMillis
@@ -118,7 +130,14 @@ const probeHarness = (
 							initial_events: [
 								{
 									type: "user.message",
-									content: [{ type: "text", text: "Reply with OK." }],
+									content: [
+										{
+											type: "text",
+											text: workspace
+												? `Run \`echo ok > ${PROBE_FILE}\` in the workspace, then reply with OK.`
+												: "Reply with OK.",
+										},
+									],
 								},
 							],
 						},
@@ -170,10 +189,16 @@ const probeHarness = (
 					}
 				}
 
-				const ok =
+				const workspaceCommits = workspace
+					? (yield* client.api.sessions
+							.listWorkspaceCommits({ params: { session_id: session.id }, query: { limit: 1 } })
+							.pipe(Effect.mapError(formatClientError))).data.length
+					: undefined
+				const replied =
 					settled.value.status === "idle" &&
 					lastError === undefined &&
 					(lastStopReason === "end_turn" || sawReply)
+				const ok = replied && workspaceCommits !== 0
 
 				const outcome: HarnessProbeReport = {
 					status: ok ? "ok" : "failed",
@@ -181,8 +206,11 @@ const probeHarness = (
 					duration_ms,
 					...(lastStopReason === undefined ? {} : { stop_reason: lastStopReason }),
 					...(lastError === undefined
-						? {}
+						? replied && workspaceCommits === 0
+							? { error_message: NOT_SAVED }
+							: {}
 						: { error_type: lastError.type, error_message: lastError.message }),
+					...(workspaceCommits === undefined ? {} : { workspace_commits: workspaceCommits }),
 				}
 				return outcome
 			}).pipe(
@@ -211,6 +239,9 @@ export const doctorCommand = Command.make("doctor", doctorFlags, (input) =>
 		}
 		if (Option.isSome(input.model) && !input.probe) {
 			return yield* usageError("Pass --probe when specifying --model.")
+		}
+		if (input.workspace && !input.probe) {
+			return yield* usageError("Pass --probe when specifying --workspace.")
 		}
 		if (input.timeout <= 0) {
 			return yield* usageError("--timeout must be a positive number of seconds.")
@@ -270,7 +301,13 @@ export const doctorCommand = Command.make("doctor", doctorFlags, (input) =>
 						sample_models,
 					} satisfies HarnessDoctorReport
 				}
-				const probe = yield* probeHarness(client, harness, probeModel, input.timeout)
+				const probe = yield* probeHarness(
+					client,
+					harness,
+					probeModel,
+					input.timeout,
+					input.workspace,
+				)
 				return {
 					harness,
 					status: probe.status,
@@ -318,6 +355,10 @@ export const doctorCommand = Command.make("doctor", doctorFlags, (input) =>
 			command: `${COMMAND} doctor --probe`,
 			description:
 				"Run a live no-op turn on the configured Pi model and clean up temporary resources",
+		},
+		{
+			command: `${COMMAND} doctor --probe --workspace`,
+			description: "Also check that a hosted session's workspace saves a commit",
 		},
 	]),
 )

@@ -94,7 +94,7 @@ checkfu doctor
 checkfu doctor --probe --harness pi --model "$MODEL_ID" --timeout 120
 ```
 
-`--probe` executes a live single-word turn (creating and cleaning up a temporary Environment, Agent, and Session; default `--timeout 90`). Any failed or timed-out probe exits with code `1`.
+`--probe` executes a live single-word turn (creating and cleaning up a temporary Environment, Agent, and Session; default `--timeout 90`). Any failed or timed-out probe exits with code `1`. Add `--workspace` to have each probe session write a file and fail unless its workspace saved a commit, which a deployment whose saves never reach the workspace history fails.
 
 ## Projects, channels, deploy, and runners
 

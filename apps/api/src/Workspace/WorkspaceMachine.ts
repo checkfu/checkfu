@@ -278,6 +278,9 @@ const SAVE_STATE = "machine-save"
 const SLEEP_FAILURES = "machine-sleep-failures"
 /** The commit the workspace agent last saved: once there is one, the machine starts from it. */
 export const AGENT_COMMIT = "machine-agent-commit"
+const AGENT_COMMIT_FAILURES = "machine-agent-commit-failures"
+/** After this many agent commits fail in a row, saves are known to miss the workspace's history. */
+export const AGENT_COMMIT_FAILURE_LIMIT = 3
 const SLEEP_SAVE_ATTEMPTS = 4
 const SLEEP_RETRY_MS = 60_000
 
@@ -285,6 +288,11 @@ interface StoredSetup {
 	readonly incarnation: string
 	readonly outcome: SetupOutcome | null
 	readonly shown: boolean
+}
+
+interface StoredAgentCommitFailures {
+	readonly count: number
+	readonly told: boolean
 }
 
 interface StoredSaveState {
@@ -303,6 +311,7 @@ export interface WorkspaceMachineEvent {
 		| "workspace.save.succeeded"
 		| "workspace.save.failed"
 		| "workspace.save.abandoned"
+		| "workspace.save.history_failing"
 	readonly fields: Readonly<Record<string, string | number | boolean | null>>
 }
 
@@ -326,6 +335,9 @@ const UNSAVED_REPLACEMENT_NOTICE =
 	"The session's machine was replaced after its last save failed. The workspace and outputs were restored from an earlier save, or from before the first command, so recent changes, running processes and other files were lost. Check the files before continuing."
 const SAVE_FAILED_NOTICE =
 	"Note: the last automatic save of this workspace failed, so recent changes in /workspace and /mnt/session/outputs exist only on the running machine until a save succeeds. Check the files if the machine restarts."
+
+const HISTORY_FAILING_NOTICE = (count: number): string =>
+	`Note: the last ${count} saves of this workspace could not be committed to its history, so its files, restores and forks show an older save. Tell the user if their changes need to be kept.`
 
 const INTERRUPTED = "[Stopped: the turn was interrupted.]"
 const KILLED_EXIT_CODE = 137
@@ -550,13 +562,43 @@ export const makeWorkspaceMachine = (options: {
 		sandbox: Sandbox,
 		message: string,
 	): Promise<number> => {
-		const committed = await agent.client(sandbox).commit({
-			ref: agent.refName,
-			roots: savedDirectories,
-			message,
-		})
+		const committed = await agent
+			.client(sandbox)
+			.commit({ ref: agent.refName, roots: savedDirectories, message })
+			.catch((error: unknown) => {
+				agentCommitFailed(error)
+				throw error
+			})
 		options.store.put(AGENT_COMMIT, committed.commit_id)
+		options.store.delete(AGENT_COMMIT_FAILURES)
 		return committed.uploaded_blobs
+	}
+
+	const agentCommitFailures = (): StoredAgentCommitFailures =>
+		options.store.get<StoredAgentCommitFailures>(AGENT_COMMIT_FAILURES) ?? {
+			count: 0,
+			told: false,
+		}
+
+	// A save that falls back to an archive succeeds, so failed commits are counted apart from it.
+	const agentCommitFailed = (error: unknown): void => {
+		const previous = agentCommitFailures()
+		const count = previous.count + 1
+		options.store.put(AGENT_COMMIT_FAILURES, {
+			...previous,
+			count,
+		} satisfies StoredAgentCommitFailures)
+		if (count >= AGENT_COMMIT_FAILURE_LIMIT) {
+			emit({
+				level: "error",
+				event: "workspace.save.history_failing",
+				fields: {
+					session_id: options.key,
+					agent_commit_failures: count,
+					cause: errorMessage(error),
+				},
+			})
+		}
 	}
 
 	const saveSucceeded = (
@@ -580,6 +622,7 @@ export const makeWorkspaceMachine = (options: {
 				mode,
 				bytes,
 				duration_ms: Math.max(0, finishedAt - startedAt),
+				agent_commit_failures: agentCommitFailures().count,
 			},
 		})
 	}
@@ -893,6 +936,17 @@ export const makeWorkspaceMachine = (options: {
 		options.store.put(SETUP, { ...setup, shown: true } satisfies StoredSetup)
 		return [setupNotice(setup.outcome)]
 	}
+	const takeHistoryFailingNotice = (): ReadonlyArray<string> => {
+		const failures = agentCommitFailures()
+		if (failures.told || failures.count < AGENT_COMMIT_FAILURE_LIMIT) {
+			return []
+		}
+		options.store.put(AGENT_COMMIT_FAILURES, {
+			...failures,
+			told: true,
+		} satisfies StoredAgentCommitFailures)
+		return [HISTORY_FAILING_NOTICE(failures.count)]
+	}
 	const takeSaveFailedNotice = (): ReadonlyArray<string> => {
 		const save = storedSave()
 		if (save === undefined || !save.noticePending) {
@@ -1007,7 +1061,7 @@ export const makeWorkspaceMachine = (options: {
 			const notice =
 				settings.internal === true || interrupted()
 					? []
-					: [...takeSaveFailedNotice(), ...takeSetupNotice()]
+					: [...takeSaveFailedNotice(), ...takeHistoryFailingNotice(), ...takeSetupNotice()]
 			return {
 				content: [{ type: "text", text: [...notice, text || "(no output)"].join("\n") }],
 				isError: exitCode !== 0 || interrupted(),
