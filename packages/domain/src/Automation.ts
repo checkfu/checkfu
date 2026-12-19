@@ -117,6 +117,7 @@ export {
 } from "./Automation/Polling.ts"
 export {
 	UPCOMING_FIRINGS,
+	automationScheduleProblem,
 	firingsAhead,
 	isUsableAutomationSchedule,
 	publicSchedule,

@@ -2,7 +2,11 @@ import { describe, expect, it } from "@effect/vitest"
 import * as Cron from "effect/Cron"
 import * as DateTime from "effect/DateTime"
 import type { AutomationNode } from "@checkfu/sdk/Schemas"
-import { isUsableAutomationSchedule, upcomingOccurrences } from "../src/Automation/Schedule.ts"
+import {
+	automationScheduleProblem,
+	isUsableAutomationSchedule,
+	upcomingOccurrences,
+} from "../src/Automation/Schedule.ts"
 
 const chain = (next: (from: number) => number | undefined, from: string, count: number) => {
 	const found: Array<string> = []
@@ -111,5 +115,39 @@ describe("schedule firings", () => {
 				2,
 			),
 		).toEqual(firings.slice(0, 2))
+	})
+
+	it("names the part of a schedule that makes it unusable", () => {
+		const cron = (expression: string, timezone = "UTC") =>
+			automationScheduleProblem({ type: "cron", expression, timezone })
+		expect(cron("*/5 * * * *")).toBe(
+			"An Automation that starts with an Agent step fires at most once per clock hour. Start with another step to schedule it more often.",
+		)
+		expect(cron("0 9 * * 1-5", "Mars/Base")).toBe(
+			"Mars/Base is not an IANA time zone name such as America/New_York.",
+		)
+		expect(cron("0 9 * * 1-5", "+05:00")).toBe(
+			"+05:00 is not an IANA time zone name such as America/New_York.",
+		)
+		expect(cron("61 * * * *")).toBe(
+			'The cron expression "61 * * * *" is unusable at "61": expected a value between 0 and 59.',
+		)
+		expect(cron("0 9 * *")).toBe(
+			'A cron expression has 5 fields (minute hour day month weekday); "0 9 * *" has 4.',
+		)
+		expect(cron("@daily")).toBe(
+			'A cron expression has 5 fields (minute hour day month weekday); "@daily" has 1.',
+		)
+		expect(cron("0 0 30 2 *")).toBe(
+			'The cron expression "0 0 30 2 *" never fires: no date matches it.',
+		)
+		expect(cron("*/30 * * * * *")).toBe(
+			'The cron expression "*/30 * * * * *" fires more than once a minute. Leave out the seconds field.',
+		)
+		expect(automationScheduleProblem({ type: "once", at: 0 })).toBe(
+			"A one-time schedule must use a UTC timestamp on a date that exists.",
+		)
+		expect(cron("0 9 * * 1-5", "America/New_York")).toBeNull()
+		expect(automationScheduleProblem(null)).toBeNull()
 	})
 })

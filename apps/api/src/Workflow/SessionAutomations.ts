@@ -5,7 +5,7 @@ import {
 	decodeGraph,
 	encodeGraph,
 	graphProblems,
-	isUsableAutomationSchedule,
+	automationScheduleProblem,
 	publicSchedule,
 	scheduleFromPublic,
 	sessionAutomationGraphProblems,
@@ -376,8 +376,9 @@ export const makeSessionAutomations = Effect.gen(function* () {
 				if (graph === undefined || schedule === null) {
 					return yield* invalid()
 				}
-				if (!isUsableAutomationSchedule(schedule, graph)) {
-					return yield* refused("Use a valid cron or one-time schedule.")
+				const scheduleProblem = automationScheduleProblem(schedule, graph)
+				if (scheduleProblem !== null) {
+					return yield* refused(scheduleProblem)
 				}
 				for (const node of Object.values(workflow.nodes)) {
 					if (node.type !== "code") {

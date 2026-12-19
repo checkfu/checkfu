@@ -17,7 +17,7 @@ import {
 	encodePlatformAutomationConfig,
 	hasAutomationSessionInputs,
 	hasWorkflowTemplateReference,
-	isUsableAutomationSchedule,
+	automationScheduleProblem,
 	isWorkflowResource,
 	overrideAutomationSessionInputs,
 	questionExits,
@@ -170,8 +170,6 @@ const RUN_IDEM_KEY = "$internal:run_idem"
 
 const AUTOMATION_LIMIT_MESSAGE =
 	"The limit of automations is reached. Archive one to create another."
-const AUTOMATION_SCHEDULE_MESSAGE =
-	"Use a cron expression with at most one firing per minute, a date that exists and an IANA time zone name such as America/New_York. An Automation that starts with an Agent step fires at most once per clock hour. Start with another step to schedule it more often. A one-time schedule must use a UTC timestamp on a date that exists."
 
 const recoveryInProgress = () =>
 	reject(409, "Wait for the recovery run to finish before deleting its source delivery.")
@@ -181,8 +179,8 @@ const rejectUnavailableReference = (status: 404 | 409, description: string) =>
 		code: ERROR_CODES.automationReferenceUnavailable,
 	})
 
-const rejectUnusableSchedule = () =>
-	reject(400, AUTOMATION_SCHEDULE_MESSAGE, {
+const rejectUnusableSchedule = (problem: string) =>
+	reject(400, problem, {
 		code: ERROR_CODES.automationScheduleUnusable,
 	})
 
@@ -1452,8 +1450,12 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				agent_id: definition.agent_id || null,
 				environment_id: definition.environment_id || null,
 			})
-			if (!isUsableAutomationSchedule(definition.schedule, definition.graph || undefined)) {
-				return yield* rejectUnusableSchedule()
+			const draftProblem = automationScheduleProblem(
+				definition.schedule,
+				definition.graph || undefined,
+			)
+			if (draftProblem !== null) {
+				return yield* rejectUnusableSchedule(draftProblem)
 			}
 			yield* validateCatalogPoll(decodeAutomationPolling(definition.polling || undefined))
 			yield* requireJudgment(graph, workspace_id)
@@ -1609,15 +1611,15 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				}
 				const storedCmd = yield* autoStub.getPollingCursor(CREATE_CMD_KEY)
 				if (commandId === undefined || (storedCmd !== null && storedCmd !== commandId)) {
-					return yield* isUsableAutomationSchedule(schedule, storedGraphFields.graph)
-						? reusedKey
-						: rejectUnusableSchedule()
+					const problem = automationScheduleProblem(schedule, storedGraphFields.graph)
+					return yield* problem === null ? reusedKey : rejectUnusableSchedule(problem)
 				}
 				return yield* present(yield* loadAutomation(id, workspaceId))
 			}
 
-			if (!isUsableAutomationSchedule(schedule, storedGraphFields.graph)) {
-				return yield* rejectUnusableSchedule()
+			const createProblem = automationScheduleProblem(schedule, storedGraphFields.graph)
+			if (createProblem !== null) {
+				return yield* rejectUnusableSchedule(createProblem)
 			}
 			yield* validateCatalogPoll(payload.polling)
 			yield* checkWorkflowResources(graph, workspaceId)
@@ -1829,8 +1831,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				environment_id: nextEnvId,
 			})
 			const graphFields = yield* storedGraph(graph)
-			if (!isUsableAutomationSchedule(schedule, graphFields.graph)) {
-				return yield* rejectUnusableSchedule()
+			const updateProblem = automationScheduleProblem(schedule, graphFields.graph)
+			if (updateProblem !== null) {
+				return yield* rejectUnusableSchedule(updateProblem)
 			}
 			const metadata =
 				payload.metadata === undefined
