@@ -1137,6 +1137,13 @@ const runStatus = (
 	if (run.status === "paused") {
 		return "requires_action"
 	}
+	// A user interrupt is end_turn on the wire, but it stopped the run rather than completing it.
+	if (
+		run.settledBy !== null &&
+		parseJsonObj(run.settledBy.payloadJson).interrupted_by_user === true
+	) {
+		return "stopped"
+	}
 	switch (stopType) {
 		case "requires_action":
 			return "requires_action"
