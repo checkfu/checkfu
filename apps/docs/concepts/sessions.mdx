@@ -195,7 +195,7 @@ flowchart LR
 const fork = await client.sessions.fork(session.id, { at_seq: 42, title: "Try the refund" })
 ```
 
-The fork inherits events up to `at_seq`, `/workspace` at that commit, compacted conversation history through the last completed turn, `system.message` context, and the Session's Agent version, Environment, mounts, Vaults, model choice, and spend cap. In-flight or queued turns at `at_seq` appear as `stopped` in the fork, and a turn cut while it ran ends in the fork's events with a `session.status_idle` whose stop reason is `interrupted`. An `at_seq` past the Session's last event answers `400`. Pass `Idempotency-Key` for safe retries.
+The fork inherits events up to `at_seq`, `/workspace` at that commit, compacted conversation history through the last completed turn, `system.message` context, and the Session's Agent version, Environment, mounts, Vaults, model choice, and spend cap. In-flight or queued turns at `at_seq` appear as `stopped` in the fork. Pass `Idempotency-Key` for safe retries.
 
 ## Filesystem and workspace history
 
