@@ -547,7 +547,7 @@ describe("TenantDO SQLite store", () => {
 		}
 	})
 
-	it("sums machine time once per tool call under the usage filters, and drops it with the workspace", () => {
+	it("sums machine and agent time once per event under the usage filters, and drops it with the workspace", () => {
 		const { sql, close } = makeTestDoSql()
 		const at = Date.UTC(2026, 11, 11, 12, 0, 0)
 		const time = (id: string, workspace_id: string, session_id: string, duration_ms: number) => ({
@@ -555,16 +555,21 @@ describe("TenantDO SQLite store", () => {
 			workspace_id,
 			session_id,
 			agent_id: "agnt_1",
+			meter: "machine" as const,
 			duration_ms,
 			occurred_at_ms: at,
 		})
 		try {
 			const store = makeTenantStore(sql, () => at)
-			store.recordMachineUsage(time("evt_a", "ws_1", "sesn_1", 1004))
-			store.recordMachineUsage(time("evt_a", "ws_1", "sesn_1", 1004))
-			store.recordMachineUsage(time("evt_b", "ws_1", "sesn_2", 500))
-			store.recordMachineUsage(time("evt_c", "ws_2", "sesn_3", 7))
-			expect(store.listUsageLedgerRows({ workspace_id: "ws_1" }).machine_ms).toBe(1504)
+			store.recordTimeUsage(time("evt_a", "ws_1", "sesn_1", 1004))
+			store.recordTimeUsage(time("evt_a", "ws_1", "sesn_1", 1004))
+			store.recordTimeUsage(time("evt_b", "ws_1", "sesn_2", 500))
+			store.recordTimeUsage(time("evt_c", "ws_2", "sesn_3", 7))
+			store.recordTimeUsage({ ...time("evt_d", "ws_1", "sesn_1", 3000), meter: "agent" })
+			expect(store.listUsageLedgerRows({ workspace_id: "ws_1" })).toMatchObject({
+				machine_ms: 1504,
+				agent_ms: 3000,
+			})
 			expect(
 				store.listUsageLedgerRows({ workspace_id: "ws_1", session_id: "sesn_1" }).machine_ms,
 			).toBe(1004)
@@ -577,13 +582,14 @@ describe("TenantDO SQLite store", () => {
 		}
 	})
 
-	it("debits a machine-time budget once per tool call and blocks the agent's next request when it is reached", () => {
+	it("debits a machine-time budget once per tool call, an agent-time budget only by agent time, and blocks the agent's next request when one is reached", () => {
 		const { sql, close } = makeTestDoSql()
 		const at = Date.UTC(2026, 11, 11, 12, 0, 0)
 		const scope = { workspace_id: "ws_machine", agent_id: "agnt_1", session_id: "sess_1" }
 		const call = (id: string, duration_ms: number) => ({
 			id,
 			...scope,
+			meter: "machine" as const,
 			duration_ms,
 			occurred_at_ms: at,
 		})
@@ -612,7 +618,7 @@ describe("TenantDO SQLite store", () => {
 					metric: "total_tokens",
 				}).ok,
 			).toBe(true)
-			expect(store.recordMachineUsage(call("evt_1", 600)).alerts).toEqual([
+			expect(store.recordTimeUsage(call("evt_1", 600)).alerts).toEqual([
 				{
 					budget_id: "bdg_machine",
 					event_type: "budget.threshold_reached",
@@ -622,10 +628,18 @@ describe("TenantDO SQLite store", () => {
 				},
 			])
 			expect(store.workspaceBudgetAdmission(scope)).toBe("open")
+			expect(
+				store.createWorkspaceBudget({
+					...machine,
+					id: "bdg_agent",
+					name: "Agent",
+					metric: "agent_ms",
+				}).ok,
+			).toBe(true)
 			const spent = (id: string) => store.getWorkspaceBudget(id)?.spent_units
-			store.recordMachineUsage(call("evt_1", 600))
+			store.recordTimeUsage(call("evt_1", 600))
 			expect(spent("bdg_machine")).toBe(600)
-			expect(store.recordMachineUsage(call("evt_2", 400)).alerts).toEqual([
+			expect(store.recordTimeUsage(call("evt_2", 400)).alerts).toEqual([
 				{
 					budget_id: "bdg_machine",
 					event_type: "budget.exceeded",
@@ -634,7 +648,10 @@ describe("TenantDO SQLite store", () => {
 					occurred_at: at,
 				},
 			])
-			expect([spent("bdg_machine"), spent("bdg_tokens")]).toEqual([1000, 0])
+			store.recordTimeUsage({ ...call("evt_3", 250), meter: "agent" })
+			expect([spent("bdg_machine"), spent("bdg_tokens"), spent("bdg_agent")]).toEqual([
+				1000, 0, 250,
+			])
 			expect(store.workspaceBudgetAdmission(scope)).toBe("blocked")
 		} finally {
 			close()

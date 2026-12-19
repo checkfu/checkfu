@@ -48,6 +48,7 @@ export interface UsageGroup extends UsageTotals {
 export interface UsageListResult {
 	readonly totals: UsageTotals
 	readonly machine_ms: number
+	readonly agent_ms: number
 	readonly entries: ReadonlyArray<UsageLedgerRow>
 	readonly groups?: ReadonlyArray<UsageGroup>
 	readonly next_page: string | null
@@ -225,6 +226,7 @@ export const makeUsageStoreMemory = () => {
 				return {
 					totals,
 					machine_ms: 0,
+					agent_ms: 0,
 					entries,
 					...(options?.group_by === undefined
 						? {}

@@ -140,7 +140,11 @@ export type TenantAuditChainAppendResult =
 /** Resource granularity at which a workspace budget is scoped. */
 export type TenantWorkspaceBudgetScopeKind = "workspace" | "agent" | "session"
 /** Usage metric measured by a workspace budget. */
-export type TenantWorkspaceBudgetMetric = "total_spend_micro_usd" | "total_tokens" | "machine_ms"
+export type TenantWorkspaceBudgetMetric =
+	| "total_spend_micro_usd"
+	| "total_tokens"
+	| "machine_ms"
+	| "agent_ms"
 /** Reset cadence for a workspace budget accounting window. */
 export type TenantWorkspaceBudgetWindowKind = "daily" | "monthly" | "lifetime"
 /** Enforcement action taken when a workspace budget reaches its limit. */
@@ -158,6 +162,8 @@ export interface TenantSettleWorkspaceBudgetsInput {
 	readonly cost_micro_usd: number
 	/** Milliseconds a session's machine ran one tool call; left out for a model request. */
 	readonly machine_ms?: number
+	/** Milliseconds one turn spent running until it stopped; left out for a model request. */
+	readonly agent_ms?: number
 	readonly record_spend: boolean
 	readonly check_runaway: boolean
 	/** False when the request's price is unknown; left out by callers that only debit spend. */
@@ -398,10 +404,13 @@ const decodeBudgetAlert = (row: SqlRow): TenantBudgetAlert => ({
 const decodeWindowKind = (raw: string): TenantWorkspaceBudgetWindowKind =>
 	raw === "daily" || raw === "lifetime" ? raw : "monthly"
 
-/** What one settled request or tool call adds to a budget of each metric. */
+/** What one settled request, tool call or turn adds to a budget of each metric. */
 const budgetDelta = (
 	metric: TenantWorkspaceBudgetMetric,
-	input: Pick<TenantSettleWorkspaceBudgetsInput, "total_tokens" | "cost_micro_usd" | "machine_ms">,
+	input: Pick<
+		TenantSettleWorkspaceBudgetsInput,
+		"total_tokens" | "cost_micro_usd" | "machine_ms" | "agent_ms"
+	>,
 ): number => {
 	switch (metric) {
 		case "total_tokens":
@@ -410,6 +419,8 @@ const budgetDelta = (
 			return input.cost_micro_usd
 		case "machine_ms":
 			return input.machine_ms ?? 0
+		case "agent_ms":
+			return input.agent_ms ?? 0
 	}
 }
 
@@ -427,7 +438,7 @@ const decodeWorkspaceBudget = (row: SqlRow): TenantWorkspaceBudgetRecord => {
 		scope_kind: rawScope === "agent" || rawScope === "session" ? rawScope : "workspace",
 		scope_resource_id: rowString(row, "scope_resource_id"),
 		metric:
-			rawMetric === "total_tokens" || rawMetric === "machine_ms"
+			rawMetric === "total_tokens" || rawMetric === "machine_ms" || rawMetric === "agent_ms"
 				? rawMetric
 				: "total_spend_micro_usd",
 		window_kind: decodeWindowKind(rawWindow),

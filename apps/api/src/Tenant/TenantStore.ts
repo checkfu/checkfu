@@ -204,11 +204,21 @@ export interface TenantUsageLedgerRow {
 }
 
 /** Time a session's machine spent running one tool call, recorded once per call. */
-export interface TenantMachineUsageRow {
+/** What a time usage row measured: a session's machine running a tool call, or its agent running a turn. */
+export type TenantTimeMeter = "machine" | "agent"
+
+const TIME_USAGE_TABLE = {
+	machine: "machine_usage",
+	agent: "agent_usage",
+} as const satisfies Record<TenantTimeMeter, string>
+
+/** One tool call's machine time, or one running stretch of a turn, keyed by the event that ended it. */
+export interface TenantTimeUsageRow {
 	readonly id: string
 	readonly workspace_id: string
 	readonly session_id: string
 	readonly agent_id: string
+	readonly meter: TenantTimeMeter
 	readonly duration_ms: number
 	readonly occurred_at_ms: number
 }
@@ -373,6 +383,8 @@ export interface TenantUsageListResult {
 	readonly totals: TenantUsageTotals
 	/** Milliseconds the sessions' machines ran tool calls, under the same filter. */
 	readonly machine_ms: number
+	/** Milliseconds the sessions' turns spent running, under the same filter. */
+	readonly agent_ms: number
 	readonly entries: ReadonlyArray<TenantUsageLedgerRow>
 	readonly groups?: ReadonlyArray<TenantUsageGroup>
 	readonly next_page: string | null
@@ -1105,9 +1117,9 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 
 	const runIndex = makeTenantRunIndex(sql)
 
-	const recordMachineUsage = (entry: TenantMachineUsageRow): TenantSettleWorkspaceBudgetsResult => {
+	const recordTimeUsage = (entry: TenantTimeUsageRow): TenantSettleWorkspaceBudgetsResult => {
 		sql.exec(
-			`INSERT INTO machine_usage (id, workspace_id, session_id, agent_id, duration_ms, occurred_at_ms)
+			`INSERT INTO ${TIME_USAGE_TABLE[entry.meter]} (id, workspace_id, session_id, agent_id, duration_ms, occurred_at_ms)
 			VALUES (?, ?, ?, ?, ?, ?)
 			ON CONFLICT (id) DO NOTHING`,
 			entry.id,
@@ -1124,7 +1136,9 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 			request_id: entry.id,
 			total_tokens: 0,
 			cost_micro_usd: 0,
-			machine_ms: entry.duration_ms,
+			...(entry.meter === "machine"
+				? { machine_ms: entry.duration_ms }
+				: { agent_ms: entry.duration_ms }),
 			record_spend: true,
 			check_runaway: false,
 			max_count: MAX_SETTLEMENT_BUDGETS,
@@ -1137,9 +1151,12 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		options?: TenantUsageListOptions,
 	): TenantUsageListResult => {
 		const base = usageLedgerPredicates(filter)
-		const machineRow = sqlOne(
+		const where = base.clauses.join(" AND ")
+		const timeRow = sqlOne(
 			sql,
-			`SELECT COALESCE(SUM(duration_ms), 0) AS machine_ms FROM machine_usage WHERE ${base.clauses.join(" AND ")}`,
+			`SELECT (SELECT COALESCE(SUM(duration_ms), 0) FROM machine_usage WHERE ${where}) AS machine_ms,
+			        (SELECT COALESCE(SUM(duration_ms), 0) FROM agent_usage WHERE ${where}) AS agent_ms`,
+			...base.bindings,
 			...base.bindings,
 		)
 		const source = usageDailySource(filter, now())
@@ -1181,7 +1198,8 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		const last = entries.at(-1)
 		return {
 			totals,
-			machine_ms: machineRow === undefined ? 0 : rowNumber(machineRow, "machine_ms"),
+			machine_ms: timeRow === undefined ? 0 : rowNumber(timeRow, "machine_ms"),
+			agent_ms: timeRow === undefined ? 0 : rowNumber(timeRow, "agent_ms"),
 			entries,
 			...(groups === undefined ? {} : { groups }),
 			next_page: hasMore && last !== undefined ? formatUsageLedgerCursor(last) : null,
@@ -1517,12 +1535,14 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 			usageDay - USAGE_LEDGER_RETENTION_DAYS * DAY_MS,
 			limit,
 		).length
-		sql.exec(
-			`DELETE FROM machine_usage
-			 WHERE id IN (SELECT id FROM machine_usage WHERE occurred_at_ms < ? LIMIT ?)`,
-			usageDay - USAGE_LEDGER_RETENTION_DAYS * DAY_MS,
-			limit,
-		)
+		for (const table of Object.values(TIME_USAGE_TABLE)) {
+			sql.exec(
+				`DELETE FROM ${table}
+				 WHERE id IN (SELECT id FROM ${table} WHERE occurred_at_ms < ? LIMIT ?)`,
+				usageDay - USAGE_LEDGER_RETENTION_DAYS * DAY_MS,
+				limit,
+			)
+		}
 		runIndex.pruneRunIndex(nowMs, limit)
 		const usageDailyPruned = sqlAll(
 			sql,
@@ -1596,7 +1616,9 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		)
 		sql.exec("DELETE FROM usage_ledger WHERE workspace_id = ?", workspaceId)
 		sql.exec("DELETE FROM usage_day_totals WHERE workspace_id = ?", workspaceId)
-		sql.exec("DELETE FROM machine_usage WHERE workspace_id = ?", workspaceId)
+		for (const table of Object.values(TIME_USAGE_TABLE)) {
+			sql.exec(`DELETE FROM ${table} WHERE workspace_id = ?`, workspaceId)
+		}
 		runIndex.deleteWorkspaceRunIndex(workspaceId)
 		return countRow === undefined ? 0 : rowNumber(countRow, "n")
 	}
@@ -1818,7 +1840,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		deleteAuditChainRowsByWorkspace,
 		recordUsageSettlement,
 		listUsageLedgerRows,
-		recordMachineUsage,
+		recordTimeUsage,
 		recordRunIndex: runIndex.recordRunIndex,
 		listRunIndex: runIndex.listRunIndex,
 		groupRunIndex: runIndex.groupRunIndex,

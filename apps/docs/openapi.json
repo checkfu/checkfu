@@ -8670,7 +8670,7 @@
 										},
 										"metric": {
 											"type": "string",
-											"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms"]
+											"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms", "agent_ms"]
 										},
 										"window_kind": {
 											"type": "string",
@@ -9274,8 +9274,8 @@
 									},
 									"metric": {
 										"type": "string",
-										"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms"],
-										"description": "Tracked unit: \"total_spend_micro_usd\" (default), \"total_tokens\", or \"machine_ms\", the milliseconds sessions' machines spent running tool calls."
+										"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms", "agent_ms"],
+										"description": "Tracked unit: \"total_spend_micro_usd\" (default), \"total_tokens\", \"machine_ms\", the milliseconds sessions' machines spent running tool calls, or \"agent_ms\", the milliseconds their turns spent running."
 									},
 									"window_kind": {
 										"type": "string",
@@ -9419,7 +9419,12 @@
 													},
 													"metric": {
 														"type": "string",
-														"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms"]
+														"enum": [
+															"total_spend_micro_usd",
+															"total_tokens",
+															"machine_ms",
+															"agent_ms"
+														]
 													},
 													"window_kind": {
 														"type": "string",
@@ -9998,7 +10003,7 @@
 										},
 										"metric": {
 											"type": "string",
-											"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms"]
+											"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms", "agent_ms"]
 										},
 										"window_kind": {
 											"type": "string",
@@ -10551,7 +10556,7 @@
 										},
 										"metric": {
 											"type": "string",
-											"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms"]
+											"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms", "agent_ms"]
 										},
 										"window_kind": {
 											"type": "string",
@@ -11236,7 +11241,7 @@
 										},
 										"metric": {
 											"type": "string",
-											"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms"]
+											"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms", "agent_ms"]
 										},
 										"window_kind": {
 											"type": "string",
@@ -11790,7 +11795,7 @@
 										},
 										"metric": {
 											"type": "string",
-											"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms"]
+											"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms", "agent_ms"]
 										},
 										"window_kind": {
 											"type": "string",
@@ -12344,7 +12349,7 @@
 										},
 										"metric": {
 											"type": "string",
-											"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms"]
+											"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms", "agent_ms"]
 										},
 										"window_kind": {
 											"type": "string",
@@ -12986,6 +12991,20 @@
 											"required": ["duration_ms"],
 											"additionalProperties": false,
 											"description": "Time the sessions' machines ran under the same filters as totals. The machine's setup is not counted yet."
+										},
+										"agent": {
+											"type": "object",
+											"properties": {
+												"duration_ms": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 9007199254740991,
+													"description": "Milliseconds the sessions' turns spent running"
+												}
+											},
+											"required": ["duration_ms"],
+											"additionalProperties": false,
+											"description": "Time the sessions' turns ran under the same filters as totals, from when each started running to when it stopped. Time a turn waited for an answer or to be admitted is not counted."
 										},
 										"groups": {
 											"type": "array",

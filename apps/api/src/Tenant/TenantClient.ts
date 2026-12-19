@@ -250,8 +250,7 @@ const makeTenantClientLayer = <E, R>(
 						call("deleteAuditChainRowsByWorkspace", (s) => s.deleteAuditChainRowsByWorkspace(wsId)),
 					recordUsageSettlement: (entry) =>
 						call("recordUsageSettlement", (s) => s.recordUsageSettlement(entry)),
-					recordMachineUsage: (entry) =>
-						call("recordMachineUsage", (s) => s.recordMachineUsage(entry)),
+					recordTimeUsage: (entry) => call("recordTimeUsage", (s) => s.recordTimeUsage(entry)),
 					recordRunIndex: (row) => call("recordRunIndex", (s) => s.recordRunIndex(row)),
 					listRunIndex: (filter, after, limit) =>
 						call("listRunIndex", (s) => s.listRunIndex(filter, after, limit)),
@@ -600,7 +599,7 @@ export const makeTenantClientFromStores = (
 			deleteAuditChainRowsByWorkspace: (wsId) =>
 				Effect.sync(() => s().deleteAuditChainRowsByWorkspace(wsId)),
 			recordUsageSettlement: (entry) => Effect.sync(() => s().recordUsageSettlement(entry).alerts),
-			recordMachineUsage: (entry) => Effect.sync(() => s().recordMachineUsage(entry).alerts),
+			recordTimeUsage: (entry) => Effect.sync(() => s().recordTimeUsage(entry).alerts),
 			recordRunIndex: (row) => Effect.sync(() => s().recordRunIndex(row)),
 			listRunIndex: (filter, after, limit) =>
 				Effect.sync(() => s().listRunIndex(filter, after, limit)),
