@@ -945,9 +945,7 @@ function configuration(
 							: Button(h, { size: "sm", variant: "outline" })
 									.disabled(exportState === "exporting" || !supported)
 									.on("click", Message.Export())
-									.children(
-										exportState === "exporting" ? "Preparing download…" : "Download project",
-									),
+									.children(exportState === "exporting" ? "Exporting…" : "Export as code"),
 					),
 					exportError === null ? null : Callout(h, "error", [exportError]),
 					readOnly || exportState !== "ready"

@@ -101,7 +101,7 @@ it.skipIf(!required && !chrome)(
 										])
 										expect(await actionLabels('[aria-label="Code and export"] button')).toEqual([
 											"Code examples",
-											"Download project",
+											"Export as code",
 										])
 										await click("Code examples")
 										await until(
@@ -112,7 +112,7 @@ it.skipIf(!required && !chrome)(
 											"code examples for the exact saved revision",
 										)
 										expect(completedDownloads).toBe(0)
-										await click("Download project")
+										await click("Export as code")
 										await until(
 											() => completedDownloads === 1,
 											"the project ZIP to finish downloading",

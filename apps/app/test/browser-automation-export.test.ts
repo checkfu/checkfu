@@ -160,7 +160,7 @@ it.skipIf(!required && !chrome)(
 								5000,
 							)
 							await send("Page.navigate", { url: `${origin}/agents/${agent.id}` })
-							await downloadProject("Download project")
+							await downloadProject("Export as code")
 						} finally {
 							stopListening()
 						}
