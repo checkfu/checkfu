@@ -107,6 +107,8 @@ export const mayHaveParkedActions = (graph: TaskGraph): boolean => {
 
 /** Task memo key recording a tool call parked for user confirmation or custom tool result. */
 export const ACTION_MEMO = "checkfu.action"
+/** Set on a call that runs without waiting for anyone, so a look at a running turn can show it as running. */
+export const RUNS_MEMO = "checkfu.runs"
 
 /** Schema for the memo stored on a parked tool task awaiting confirmation or a result. */
 export const ActionMemo = Schema.Struct({
@@ -312,7 +314,11 @@ export const actionsExtension = (
 					const decision = gateDecision(call, toolOf, attendance)
 					if (decision.kind === "run") {
 						if (!waitsForAResult(call.name)) {
-							return markToolLimit === undefined || placed() ? undefined : exhausted()
+							if (markToolLimit !== undefined && !placed()) {
+								return exhausted()
+							}
+							await api.memo(RUNS_MEMO, true, context)
+							return undefined
 						}
 						if (attendance?.custom_tools === "refuse") {
 							return blockAtGate(api, NOBODY_ANSWERS, context)

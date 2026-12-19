@@ -1088,7 +1088,7 @@ describe("PiDurableEngine single-pass turnEntries scans", () => {
 		}
 	})
 
-	it("reads the tool calls that have ended while a slower one still runs, and the settled turn reports them again unchanged", async () => {
+	it("reads the tool calls that have ended, and the call of the slower one still running, and the settled turn reports them again unchanged", async () => {
 		const registry = createCheckfuRegistry()
 		let openGate: () => void = () => undefined
 		const gate = new Promise<void>((resolve) => {
@@ -1114,6 +1114,7 @@ describe("PiDurableEngine single-pass turnEntries scans", () => {
 				],
 			}),
 		)
+		registry.install(actionsExtension(() => undefined))
 		let step = 0
 		const models = makeScriptedPiModels(async (model) => {
 			step += 1
@@ -1144,18 +1145,21 @@ describe("PiDurableEngine single-pass turnEntries scans", () => {
 				settled = true
 			})
 			let ended: ReadonlyArray<ToolEvent> = []
-			for (let look = 0; look < 200 && ended.length === 0; look += 1) {
+			for (let look = 0; look < 200 && ended.length < 3; look += 1) {
 				await new Promise<void>((resolve) => {
 					setTimeout(resolve, 10)
 				})
 				ended = await Effect.runPromise(readPiDurableToolEvents(backend, "op:live"))
 			}
 			expect(settled).toBe(false)
-			expect(ended.map((event) => event.type)).toEqual(["tool_use", "tool_result"])
+			expect(ended.map((event) => event.type)).toEqual(["tool_use", "tool_result", "tool_use"])
 			expect(ended.map((event) => event.tool_use_id)).toEqual([
 				ended[0]?.tool_use_id,
 				ended[0]?.tool_use_id,
+				ended[2]?.tool_use_id,
 			])
+			expect(ended[2]).toMatchObject({ name: "echo", input: { text: "slow" } })
+			expect(ended[2]?.tool_use_id).not.toBe(ended[0]?.tool_use_id)
 
 			openGate()
 			const outcome = await running
@@ -1167,7 +1171,7 @@ describe("PiDurableEngine single-pass turnEntries scans", () => {
 					"tool_use",
 					"tool_result",
 				])
-				expect(outcome.tool_events?.slice(0, 2)).toEqual(ended)
+				expect(outcome.tool_events?.slice(0, 3)).toEqual(ended)
 			}
 		} finally {
 			openGate()
@@ -1554,6 +1558,11 @@ describe("settleOrPause event-driven observeTaskGraph", () => {
 			if (confirmCall === undefined) {
 				return
 			}
+			expect(
+				(await Effect.runPromise(readPiDurableToolEvents(backend, "op:parked-actions"))).map(
+					(event) => event.tool_use_id,
+				),
+			).not.toContain(confirmCall.tool_use_id)
 
 			const deliveredConfirm = await Effect.runPromise(
 				answerPiDurableCall(backend, confirmCall.tool_use_id, {
@@ -1579,6 +1588,11 @@ describe("settleOrPause event-driven observeTaskGraph", () => {
 			if (customCall === undefined) {
 				return
 			}
+			expect(
+				(await Effect.runPromise(readPiDurableToolEvents(backend, "op:parked-actions"))).map(
+					(event) => `${event.type}:${event.tool_use_id}`,
+				),
+			).not.toContain(`tool_use:${customCall.tool_use_id}`)
 
 			const deliveredCustom = await Effect.runPromise(
 				answerPiDurableCall(backend, customCall.tool_use_id, {
