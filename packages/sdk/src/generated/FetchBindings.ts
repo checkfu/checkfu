@@ -11081,6 +11081,12 @@ export interface PromiseOperationTypes {
 				readonly attempts: number
 				readonly errors: ReadonlyArray<string>
 			} | null
+			readonly verification: {
+				readonly status: "passed" | "failed" | "timed_out" | "error"
+				readonly exit_code: number | null
+				readonly duration_ms: number
+				readonly output_excerpt: string
+			} | null
 		}
 	}
 	"sessions.archive": {
