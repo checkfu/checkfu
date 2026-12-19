@@ -39,7 +39,10 @@ import {
 	credentialAccessInVault,
 	requireCredentialReconnect,
 } from "./Connection/CredentialCustody.ts"
-import { ProviderCredentialRegistry } from "./Connection/ProviderCredentialRegistry.ts"
+import {
+	ProviderCredentialRegistry,
+	reachRegistry,
+} from "./Connection/ProviderCredentialRegistry.ts"
 import { OAuthClientRegistry } from "./Connection/OAuthClientRegistry.ts"
 import { VaultCustodySettlerLive } from "./Connection/VaultCustodySettler.ts"
 import { InboundObjectsLive } from "./Incoming/InboundObjects.ts"
@@ -129,7 +132,7 @@ const FileStoreLive = FileStoreR2.pipe(
 
 const ProviderCredentialRegistryLive = Layer.effect(
 	ProviderCredentialRegistry,
-	Cloudflare.Workers.bindWorker(SessionHostWorker),
+	Effect.map(Cloudflare.Workers.bindWorker(SessionHostWorker), reachRegistry),
 )
 
 const CallerKeysLive = Layer.effect(

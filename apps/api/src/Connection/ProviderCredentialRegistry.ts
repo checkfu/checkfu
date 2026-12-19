@@ -14,6 +14,7 @@ import {
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
+import { runtimeCall } from "../HarnessCall.ts"
 
 export const PROVIDER_CREDENTIAL_REGISTRY = "model-provider-credentials"
 export const MODEL_PROVIDER_HEADER = "x-checkfu-model-provider"
@@ -115,6 +116,25 @@ export type StoredJudgmentScope = Pick<
 	Parameters<typeof Judgment.Service.askMany>[0],
 	"automation_id" | "run"
 >
+/** The registry as the API calls it: a call that does not reach the agent runtime answers 503. */
+export const reachRegistry = (
+	calls: ProviderCredentialAdminCalls,
+): ProviderCredentialAdminCalls => ({
+	listProviderCredentials: (...args) =>
+		runtimeCall("listProviderCredentials", calls.listProviderCredentials(...args)),
+	getProviderCredential: (...args) =>
+		runtimeCall("getProviderCredential", calls.getProviderCredential(...args)),
+	createProviderCredential: (...args) =>
+		runtimeCall("createProviderCredential", calls.createProviderCredential(...args)),
+	updateProviderCredential: (...args) =>
+		runtimeCall("updateProviderCredential", calls.updateProviderCredential(...args)),
+	listProviderModels: (...args) =>
+		runtimeCall("listProviderModels", calls.listProviderModels(...args)),
+	deleteProviderCredential: (...args) =>
+		runtimeCall("deleteProviderCredential", calls.deleteProviderCredential(...args)),
+	dispatchJudgment: (...args) => runtimeCall("dispatchJudgment", calls.dispatchJudgment(...args)),
+})
+
 export const ProviderCredentialRegistry = Context.Reference<ProviderCredentialAdminCalls | null>(
 	"@checkfu/api/ProviderCredentialRegistry",
 	{ defaultValue: () => null },
