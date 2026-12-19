@@ -29,6 +29,9 @@ import type {
 	ImportForkEventsOptions,
 	OutboxFlushResult,
 	PendingInputRow,
+	SessionPendingInputPayload,
+	ScheduleUserMessageResult,
+	ScheduledInputRow,
 	SessionDetailsRecord,
 	SessionEventPage,
 	SessionRunPage,
@@ -216,6 +219,15 @@ export interface RunnerSettleModelUsageResult {
 	readonly abortRunaway: boolean
 }
 
+/** A message to hold until its time, as the session's events endpoint received it. */
+export interface ScheduleUserMessageInput {
+	readonly input_id: string
+	readonly text: string
+	readonly blocks: ReadonlyArray<{ readonly type: "text"; readonly text: string }>
+	readonly images: SessionPendingInputPayload["images"]
+	readonly scheduled_for_ms: number
+}
+
 /** RPC surface exposed by a per-session `SessionDO` Durable Object. */
 export type SessionObjectShape = {
 	readonly init: (
@@ -231,8 +243,14 @@ export type SessionObjectShape = {
 	readonly applyAction: (action: SessionAction) => Effect.Effect<SessionTransitionResult>
 	readonly submitUserInput: (input: SubmitUserInputRequest) => Effect.Effect<SubmitUserInputResult>
 	readonly listPendingInputs: () => Effect.Effect<ReadonlyArray<PendingInputRow>>
-	/** Removes a message still waiting behind the running turn; false once it joined a turn. */
+	/** Removes a message still waiting behind the running turn or scheduled for later; false once it joined a turn. */
 	readonly cancelPendingInput: (inputId: string) => Effect.Effect<boolean>
+	/** Messages held for later, soonest first. */
+	readonly listScheduledInputs: () => Effect.Effect<ReadonlyArray<ScheduledInputRow>>
+	/** Holds a message until `scheduled_for`, then queues it as if it was sent then. */
+	readonly scheduleUserMessage: (
+		input: ScheduleUserMessageInput,
+	) => Effect.Effect<ScheduleUserMessageResult>
 	readonly countPendingInputs: () => Effect.Effect<number>
 	readonly drainPendingInputs: (input: {
 		readonly runId: string

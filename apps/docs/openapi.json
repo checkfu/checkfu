@@ -79551,6 +79551,17 @@
 															]
 														},
 														"minItems": 1
+													},
+													"scheduled_for": {
+														"anyOf": [
+															{
+																"type": "string"
+															},
+															{
+																"type": "null"
+															}
+														],
+														"description": "When a scheduled message is sent; null for one waiting behind the running turn."
 													}
 												},
 												"required": ["type", "id", "turn", "queued_at", "content"],
@@ -79960,7 +79971,7 @@
 						}
 					}
 				},
-				"description": "List the messages waiting behind the session's running turn, oldest first, with the turn each joins. At most 32 wait; one more is refused with 429 session_queue_full.",
+				"description": "List the messages waiting behind the session's running turn, oldest first, with the turn each joins, then the messages scheduled for later, soonest first, with their scheduled_for. At most 32 wait behind a turn; one more is refused with 429 session_queue_full. At most 32 are scheduled.",
 				"summary": "List queued messages",
 				"x-forge-group-name": "sessions.inputs",
 				"x-forge-method-name": "list",
@@ -80417,7 +80428,7 @@
 						}
 					}
 				},
-				"description": "Take back a message waiting behind the session's running turn: it never joins a turn and its user.message event is removed from the session's events. Answers 404 once the message joined a turn.",
+				"description": "Take back a message waiting behind the session's running turn, or one scheduled for later: it never joins a turn, and a waiting message's user.message event is removed from the session's events. Answers 404 once the message joined a turn.",
 				"summary": "Cancel a queued message",
 				"x-forge-group-name": "sessions.inputs",
 				"x-forge-method-name": "cancel",
@@ -90442,6 +90453,9 @@
 															"type": "string",
 															"enum": ["queue", "steer"],
 															"description": "What the message does when a turn is running. queue (default) holds it for the next turn. steer shows it to the running turn before its next model call. A message with images, or one the running turn can no longer read, queues."
+														},
+														"scheduled_for": {
+															"type": "string"
 														}
 													},
 													"required": ["type", "content"],
@@ -168892,6 +168906,17 @@
 									]
 								},
 								"minItems": 1
+							},
+							"scheduled_for": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								],
+								"description": "When a scheduled message is sent; null for one sent now."
 							}
 						},
 						"required": ["type", "id", "processed_at", "turn", "queued", "content"],

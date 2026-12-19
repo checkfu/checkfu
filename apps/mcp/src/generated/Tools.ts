@@ -991,7 +991,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "sessions_cancelInput",
 		title: "Cancel a queued message",
 		description:
-			"Take back a message waiting behind the session's running turn: it never joins a turn and its user.message event is removed from the session's events. Answers 404 once the message joined a turn.",
+			"Take back a message waiting behind the session's running turn, or one scheduled for later: it never joins a turn, and a waiting message's user.message event is removed from the session's events. Answers 404 once the message joined a turn.",
 		method: "DELETE",
 		path: "/v1/sessions/{session_id}/inputs/{input_id}",
 		readOnly: false,
@@ -1165,7 +1165,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "sessions_listInputs",
 		title: "List queued messages",
 		description:
-			"List the messages waiting behind the session's running turn, oldest first, with the turn each joins. At most 32 wait; one more is refused with 429 session_queue_full.",
+			"List the messages waiting behind the session's running turn, oldest first, with the turn each joins, then the messages scheduled for later, soonest first, with their scheduled_for. At most 32 wait behind a turn; one more is refused with 429 session_queue_full. At most 32 are scheduled.",
 		method: "GET",
 		path: "/v1/sessions/{session_id}/inputs",
 		readOnly: true,

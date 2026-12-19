@@ -2915,7 +2915,7 @@ export class SessionsInputsResource {
 		this.#runtime = runtime
 	}
 
-	/** Take back a message waiting behind the session's running turn: it never joins a turn and its user.message event is removed from the session's events. Answers 404 once the message joined a turn. */
+	/** Take back a message waiting behind the session's running turn, or one scheduled for later: it never joins a turn, and a waiting message's user.message event is removed from the session's events. Answers 404 once the message joined a turn. */
 	cancel(
 		sessionId: PromiseOperationTypes["sessions.inputs.cancel"]["path"]["session_id"],
 		inputId: PromiseOperationTypes["sessions.inputs.cancel"]["path"]["input_id"],
@@ -2934,7 +2934,7 @@ export class SessionsInputsResource {
 		)
 	}
 
-	/** List the messages waiting behind the session's running turn, oldest first, with the turn each joins. At most 32 wait; one more is refused with 429 session_queue_full. */
+	/** List the messages waiting behind the session's running turn, oldest first, with the turn each joins, then the messages scheduled for later, soonest first, with their scheduled_for. At most 32 wait behind a turn; one more is refused with 429 session_queue_full. At most 32 are scheduled. */
 	list(
 		sessionId: PromiseOperationTypes["sessions.inputs.list"]["path"]["session_id"],
 		options?: PromiseRequestOptions<never>,
@@ -7017,36 +7017,6 @@ export type JsonSessionErrorBody = {
 	readonly resource_id?: string
 }
 export type JsonToolConfirmationResultInput = "allow" | "deny"
-export type JsonSendSessionEventsBodyInput = {
-	readonly events: ReadonlyArray<
-		| {
-				readonly id?: string | undefined
-				readonly type: "user.message"
-				readonly content: ReadonlyArray<JsonInputBlockInput>
-				readonly while_running?: "queue" | "steer" | undefined
-		  }
-		| { readonly id?: string | undefined; readonly type: "user.interrupt" }
-		| {
-				readonly id?: string | undefined
-				readonly type: "system.message"
-				readonly content: ReadonlyArray<JsonTextBlockInput>
-		  }
-		| {
-				readonly id?: string | undefined
-				readonly type: "user.tool_confirmation"
-				readonly tool_use_id: string
-				readonly result: JsonToolConfirmationResultInput
-				readonly deny_message?: string | null | undefined
-		  }
-		| {
-				readonly id?: string | undefined
-				readonly type: "user.custom_tool_result"
-				readonly custom_tool_use_id: string
-				readonly content: ReadonlyArray<JsonInputBlockInput>
-				readonly is_error?: boolean | undefined
-		  }
-	>
-}
 export type JsonSessionQueuedInputCancelled = {
 	readonly type: "session_input_cancelled"
 	readonly id: string
@@ -11883,7 +11853,37 @@ export interface PromiseOperationTypes {
 	"sessions.events.send": {
 		readonly path: { readonly session_id: string }
 		readonly query: never
-		readonly body: JsonSendSessionEventsBodyInput
+		readonly body: {
+			readonly events: ReadonlyArray<
+				| {
+						readonly id?: string | undefined
+						readonly type: "user.message"
+						readonly content: ReadonlyArray<JsonInputBlockInput>
+						readonly while_running?: "queue" | "steer" | undefined
+						readonly scheduled_for?: string | undefined
+				  }
+				| { readonly id?: string | undefined; readonly type: "user.interrupt" }
+				| {
+						readonly id?: string | undefined
+						readonly type: "system.message"
+						readonly content: ReadonlyArray<JsonTextBlockInput>
+				  }
+				| {
+						readonly id?: string | undefined
+						readonly type: "user.tool_confirmation"
+						readonly tool_use_id: string
+						readonly result: JsonToolConfirmationResultInput
+						readonly deny_message?: string | null | undefined
+				  }
+				| {
+						readonly id?: string | undefined
+						readonly type: "user.custom_tool_result"
+						readonly custom_tool_use_id: string
+						readonly content: ReadonlyArray<JsonInputBlockInput>
+						readonly is_error?: boolean | undefined
+				  }
+			>
+		}
 		readonly result: {
 			readonly data: ReadonlyArray<
 				| {
@@ -11899,6 +11899,7 @@ export interface PromiseOperationTypes {
 						readonly turn: number
 						readonly queued: boolean
 						readonly content: ReadonlyArray<JsonContentBlock>
+						readonly scheduled_for: string | null
 				  }
 				| {
 						readonly type: "user.interrupt"
@@ -11950,6 +11951,7 @@ export interface PromiseOperationTypes {
 				readonly turn: number
 				readonly queued_at: string
 				readonly content: ReadonlyArray<JsonContentBlock>
+				readonly scheduled_for: string | null
 			}>
 			readonly next_page: string | null
 		}

@@ -28,6 +28,10 @@ export const MAX_SESSION_BODY_BYTES = 2 * 1024 * 1024
 export const MAX_SESSION_EVENTS_PER_BATCH = 8
 /** How many messages may wait behind a session's running turn. */
 export const MAX_PENDING_USER_MESSAGES = 32
+/** How many messages a session may hold scheduled for later. */
+export const MAX_SCHEDULED_USER_MESSAGES = 32
+/** How far ahead a message may be scheduled: 30 days. */
+export const MAX_MESSAGE_SCHEDULE_AHEAD_MS = 30 * 24 * 60 * 60 * 1000
 export const MAX_QUERY_INTEGER = 999_999_999_999_999
 export const MAX_OUTPUT_HISTORY_PAGE_SIZE = 10
 export const MAX_SESSION_RUN_PAGE_SIZE = 100

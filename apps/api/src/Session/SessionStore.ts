@@ -181,6 +181,22 @@ export interface PendingInputRow {
 	readonly createdAt: number
 }
 
+/** A message held in `SessionDO.scheduled_inputs` until its time comes. */
+export interface ScheduledInputRow {
+	readonly inputId: string
+	readonly scheduledFor: number
+	readonly payload: SessionPendingInputPayload
+	readonly createdAt: number
+}
+
+/** What scheduling a message did. */
+export type ScheduleUserMessageResult =
+	| { readonly status: "scheduled"; readonly turn: number }
+	| { readonly status: "duplicate"; readonly turn: number }
+	| { readonly status: "full"; readonly count: number }
+	| { readonly status: "not_found" }
+	| { readonly status: "archived" }
+
 /** Heartbeat metadata recorded for the currently active run in `SessionDO.runs`. */
 export interface ActiveRunHeartbeat {
 	readonly runId: string
@@ -1033,6 +1049,118 @@ export const makeSessionStore = (
 			createdAt: rowNumber(row, "created_at"),
 		}))
 
+	const listScheduledInputs = (): ReadonlyArray<ScheduledInputRow> =>
+		sqlAll(
+			sql,
+			"SELECT input_id, scheduled_for, payload_json, created_at FROM scheduled_inputs ORDER BY scheduled_for ASC, created_at ASC",
+		).map((row) => ({
+			inputId: rowString(row, "input_id"),
+			scheduledFor: rowNumber(row, "scheduled_for"),
+			payload: decodeSessionPendingInputPayload(rowString(row, "payload_json")),
+			createdAt: rowNumber(row, "created_at"),
+		}))
+
+	const scheduleUserMessage = (input: {
+		readonly inputId: string
+		readonly text: string
+		readonly images: SessionPendingInputPayload["images"]
+		readonly eventPayload: unknown
+		readonly scheduledFor: number
+		readonly maxScheduled: number
+		readonly atMs: number
+	}): ScheduleUserMessageResult =>
+		sql.transaction(() => {
+			const snapshot = getSnapshot()
+			if (snapshot === null || snapshot.details.deleted) {
+				return { status: "not_found" as const }
+			}
+			const { state, details } = snapshot
+			if (details.archived || state.status === "terminated") {
+				return { status: "archived" as const }
+			}
+			const turn = state.turn + 1
+			const known =
+				sqlOne(sql, "SELECT input_id FROM scheduled_inputs WHERE input_id = ?", input.inputId) ??
+				sqlOne(sql, "SELECT event_id FROM events WHERE event_id = ?", input.inputId)
+			if (known !== undefined) {
+				return { status: "duplicate" as const, turn }
+			}
+			const counted = sqlOne(sql, "SELECT count(*) AS n FROM scheduled_inputs")
+			const count = counted === undefined ? 0 : rowNumber(counted, "n")
+			if (count >= input.maxScheduled) {
+				return { status: "full" as const, count }
+			}
+			sql.exec(
+				"INSERT INTO scheduled_inputs (input_id, scheduled_for, payload_json, event_json, created_at) VALUES (?, ?, ?, ?, ?)",
+				input.inputId,
+				input.scheduledFor,
+				encodeSessionPendingInputPayload({
+					event_id: input.inputId,
+					text: input.text,
+					images: input.images,
+					turn,
+				}),
+				JSON.stringify(input.eventPayload),
+				input.atMs,
+			)
+			return { status: "scheduled" as const, turn }
+		})
+
+	/**
+	 * Moves a scheduled message whose time has come into the queue, with its user.message event, as
+	 * a message sent now while a turn runs would be; the caller drains it when the session is idle.
+	 */
+	const releaseScheduledInput = (inputId: string, atMs: number): SessionEventRow | null =>
+		sql.transaction(() => {
+			const row = sqlOne(
+				sql,
+				"DELETE FROM scheduled_inputs WHERE input_id = ? RETURNING payload_json, event_json",
+				inputId,
+			)
+			const snapshot = getSnapshot()
+			if (
+				row === undefined ||
+				snapshot === null ||
+				snapshot.details.deleted ||
+				snapshot.details.archived ||
+				snapshot.state.status === "terminated"
+			) {
+				return null
+			}
+			const turn = snapshot.state.turn + 1
+			const payload = decodeSessionPendingInputPayload(rowString(row, "payload_json"))
+			const eventJson = rowString(row, "event_json")
+			sql.exec(
+				"INSERT INTO pending_inputs (input_id, payload_json, created_at) VALUES (?, ?, ?)",
+				inputId,
+				encodeSessionPendingInputPayload({ ...payload, turn }),
+				atMs,
+			)
+			const bytes = textEncoder.encode(eventJson).byteLength
+			const inserted = sqlOne(
+				sql,
+				"INSERT INTO events (event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at) VALUES (?, ?, 'user.message', ?, NULL, ?, NULL, ?) RETURNING seq",
+				inputId,
+				turn,
+				eventJson,
+				bytes,
+				atMs,
+			)
+			return inserted === undefined
+				? null
+				: {
+						seq: rowNumber(inserted, "seq"),
+						eventId: inputId,
+						turn,
+						type: "user.message",
+						payloadJson: eventJson,
+						spilloverR2Key: null,
+						bytes,
+						commitId: null,
+						createdAt: atMs,
+					}
+		})
+
 	const countPendingInputs = (): number => {
 		const row = sqlOne(sql, "SELECT COUNT(*) AS count FROM pending_inputs")
 		return row === undefined ? 0 : rowNumber(row, "count")
@@ -1043,6 +1171,14 @@ export const makeSessionStore = (
 	}
 
 	const cancelPendingInput = async (inputId: string): Promise<boolean> => {
+		const scheduled = sqlOne(
+			sql,
+			"DELETE FROM scheduled_inputs WHERE input_id = ? RETURNING input_id",
+			inputId,
+		)
+		if (scheduled !== undefined) {
+			return true
+		}
 		const spilloverKey = sql.transaction(() => {
 			const queued = sqlOne(sql, "SELECT seq FROM pending_inputs WHERE input_id = ?", inputId)
 			if (queued === undefined) {
@@ -2254,6 +2390,7 @@ export const makeSessionStore = (
 		sql.exec("DELETE FROM run_records")
 		sql.exec("DELETE FROM steps")
 		sql.exec("DELETE FROM pending_inputs")
+		sql.exec("DELETE FROM scheduled_inputs")
 		sql.exec("DELETE FROM steered_inputs")
 		sql.exec("DELETE FROM tenant_outbox")
 		sql.exec("DELETE FROM session_meta")
@@ -2397,6 +2534,9 @@ export const makeSessionStore = (
 		submitUserInput,
 		listPendingInputs,
 		cancelPendingInput,
+		listScheduledInputs,
+		scheduleUserMessage,
+		releaseScheduledInput,
 		countPendingInputs,
 		clearPendingInputs,
 		drainPendingInputs,

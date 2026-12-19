@@ -94,4 +94,11 @@ export const SESSION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE TABLE IF NOT EXISTS session_tombstone (id INTEGER PRIMARY KEY CHECK (id = 1), deleted_at INTEGER NOT NULL)",
 		],
 	},
+	{
+		version: 13,
+		name: "session_scheduled_inputs",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS scheduled_inputs (input_id TEXT PRIMARY KEY, scheduled_for INTEGER NOT NULL, payload_json TEXT NOT NULL, event_json TEXT NOT NULL, created_at INTEGER NOT NULL)",
+		],
+	},
 ]

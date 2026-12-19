@@ -1,5 +1,7 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
+import { MAX_SCHEDULED_USER_MESSAGES } from "@checkfu/sdk/Limits"
 import { RuntimeContext } from "alchemy/RuntimeContext"
+import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -61,6 +63,9 @@ const makeSessionClientLayer = <E, R>(
 					listPendingInputs: () => call("listPendingInputs", (s) => s.listPendingInputs()),
 					cancelPendingInput: (inputId) =>
 						call("cancelPendingInput", (s) => s.cancelPendingInput(inputId)),
+					listScheduledInputs: () => call("listScheduledInputs", (s) => s.listScheduledInputs()),
+					scheduleUserMessage: (input) =>
+						call("scheduleUserMessage", (s) => s.scheduleUserMessage(input)),
 					countPendingInputs: () => call("countPendingInputs", (s) => s.countPendingInputs()),
 					drainPendingInputs: (input) =>
 						call("drainPendingInputs", (s) => s.drainPendingInputs(input)),
@@ -189,6 +194,24 @@ export const makeSessionClientFromStores = (
 			submitUserInput: (input) => Effect.promise(() => s().submitUserInput(input)),
 			listPendingInputs: () => Effect.sync(() => s().listPendingInputs()),
 			cancelPendingInput: (inputId) => Effect.promise(() => s().cancelPendingInput(inputId)),
+			listScheduledInputs: () => Effect.sync(() => s().listScheduledInputs()),
+			// Without the object's alarm a scheduled message here is held and listed, never sent.
+			scheduleUserMessage: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					s().scheduleUserMessage({
+						inputId: input.input_id,
+						text: input.text,
+						images: input.images,
+						eventPayload: {
+							type: "user.message",
+							content: input.blocks,
+							...(input.images.length === 0 ? {} : { images: input.images }),
+						},
+						scheduledFor: input.scheduled_for_ms,
+						maxScheduled: MAX_SCHEDULED_USER_MESSAGES,
+						atMs: nowMs,
+					}),
+				),
 			countPendingInputs: () => Effect.sync(() => s().countPendingInputs()),
 			drainPendingInputs: (input) => Effect.sync(() => s().drainPendingInputs(input)),
 			heartbeatRun: (runId) => Effect.sync(() => s().heartbeatRun(runId)),

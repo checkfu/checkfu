@@ -5987,7 +5987,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "01bd30dab8593df80b8883405da2782795a28e4f2458f85027923f6d3741f702"
+						"schemaHash": "475291b88a3af6d1b7cc2c25198a8422937a221fc52cda6a9618a8f6c78a2981"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13215,7 +13215,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["events"],
 					"requiredFields": ["events"],
-					"schemaHash": "63094faccc8b364981deb1489dc43453f6d746ce89df038adc306b1960155ca3"
+					"schemaHash": "8ea24fd05c2d2e1d4d919c5671ec8a71eccb5086f476f4899228a65e26273bfd"
 				},
 				"responses": {
 					"200": {
@@ -16420,6 +16420,7 @@
 					"processed_at",
 					"queued",
 					"result",
+					"scheduled_for",
 					"tool_use_id",
 					"turn",
 					"type"
@@ -16435,7 +16436,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "b823963a5b7044f1d7eebfc7e814f63bdaf04bef6c1e97f290aff739f80dcd4a"
+				"schemaHash": "2e7cf730a2bada0d220e6a6808f28eb0f3b54e6a90b347c0794661090884ff8c"
 			},
 			"SessionEvent": {
 				"fields": [
@@ -16944,9 +16945,9 @@
 				"schemaHash": "ca835664f7ffa6928370880de9795d1ef04430979ae623a7d0d56ddee7100a5f"
 			},
 			"user.message": {
-				"fields": ["content", "id", "type", "while_running"],
+				"fields": ["content", "id", "scheduled_for", "type", "while_running"],
 				"required": ["content", "type"],
-				"schemaHash": "b2c9d1c89e1acf3df0d64de488f5055a176eefd7bdd59007f9fdbf7b2eca9e75"
+				"schemaHash": "99fbb1c25631c548a580d37954f73e74d8ef33e400f8c330068c3b34f572d154"
 			},
 			"user.tool_confirmation": {
 				"fields": ["deny_message", "id", "result", "tool_use_id", "type"],
@@ -19464,6 +19465,7 @@
 					"MAX_INLINE_TOTAL_BYTES",
 					"MAX_MACHINE_CREDENTIALS",
 					"MAX_MESSAGE_IMAGES",
+					"MAX_MESSAGE_SCHEDULE_AHEAD_MS",
 					"MAX_MESSAGE_TEXT_LENGTH",
 					"MAX_MODEL_USAGE_PAGE_SIZE",
 					"MAX_MULTIPART_FILE_BYTES",
@@ -19472,6 +19474,7 @@
 					"MAX_OUTPUT_SCHEMA_RETRIES",
 					"MAX_PENDING_USER_MESSAGES",
 					"MAX_QUERY_INTEGER",
+					"MAX_SCHEDULED_USER_MESSAGES",
 					"MAX_SESSION_BODY_BYTES",
 					"MAX_SESSION_EVENTS_PER_BATCH",
 					"MAX_SESSION_INITIAL_MESSAGES_BYTES",

@@ -1,4 +1,4 @@
-import { MAX_PENDING_USER_MESSAGES } from "@checkfu/sdk/Limits"
+import { MAX_PENDING_USER_MESSAGES, MAX_SCHEDULED_USER_MESSAGES } from "@checkfu/sdk/Limits"
 import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
 import { makeApiHandler } from "../src/Http/Router.ts"
@@ -115,6 +115,110 @@ it(
 			)
 		} finally {
 			resume.resolve()
+			await world.closeAll()
+		}
+	},
+)
+
+it(
+	"holds a scheduled message without starting a turn, lists it with its time, cancels it, and refuses a time out of range or past the cap",
+	{ timeout: 30_000 },
+	async () => {
+		const world = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "Done", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(fetch)
+					const at = (ms: number) => new Date(Date.now() + ms).toISOString()
+					const schedule = (text: string, scheduled_for: string) =>
+						sendRequest(fetch, {
+							method: "POST",
+							path: `/v1/sessions/${session.id}/events`,
+							headers: AUTH_HEADERS,
+							body: {
+								events: [
+									{ type: "user.message", content: [{ type: "text", text }], scheduled_for },
+								],
+							},
+						})
+					const json = <A>(response: Response) =>
+						Effect.promise(() => response.json() as Promise<A>)
+
+					const later = at(120_000)
+					const sent = yield* schedule("Remind me to stretch.", later)
+					expect(sent.status).toBe(200)
+					const receipt = yield* json<{
+						readonly data: ReadonlyArray<{
+							readonly id: string
+							readonly queued: boolean
+							readonly scheduled_for: string | null
+						}>
+					}>(sent)
+					const [held] = receipt.data
+					expect(held).toMatchObject({ queued: true, scheduled_for: later })
+
+					const view = yield* json<{ readonly status: string }>(
+						yield* sendRequest(fetch, {
+							method: "GET",
+							path: `/v1/sessions/${session.id}`,
+							headers: AUTH_HEADERS,
+						}),
+					)
+					expect(view.status).toBe("idle")
+					const events = yield* json<{ readonly data: ReadonlyArray<{ readonly type: string }> }>(
+						yield* sendRequest(fetch, {
+							method: "GET",
+							path: `/v1/sessions/${session.id}/events`,
+							headers: AUTH_HEADERS,
+						}),
+					)
+					expect(events.data.filter((event) => event.type === "user.message")).toEqual([])
+
+					const listed = yield* json<{
+						readonly data: ReadonlyArray<{
+							readonly id: string
+							readonly scheduled_for: string | null
+						}>
+					}>(
+						yield* sendRequest(fetch, {
+							method: "GET",
+							path: `/v1/sessions/${session.id}/inputs`,
+							headers: AUTH_HEADERS,
+						}),
+					)
+					expect(listed.data).toEqual([
+						expect.objectContaining({ id: held?.id, scheduled_for: later }),
+					])
+
+					const cancelled = yield* sendRequest(fetch, {
+						method: "DELETE",
+						path: `/v1/sessions/${session.id}/inputs/${held?.id ?? ""}`,
+						headers: AUTH_HEADERS,
+					})
+					expect(cancelled.status).toBe(200)
+					const after = yield* json<{ readonly data: ReadonlyArray<unknown> }>(
+						yield* sendRequest(fetch, {
+							method: "GET",
+							path: `/v1/sessions/${session.id}/inputs`,
+							headers: AUTH_HEADERS,
+						}),
+					)
+					expect(after.data).toEqual([])
+
+					expect((yield* schedule("Too soon.", at(-1000))).status).toBe(400)
+					expect((yield* schedule("Too far.", at(31 * 24 * 60 * 60 * 1000))).status).toBe(400)
+					const filled = yield* Effect.forEach(
+						Array.from({ length: MAX_SCHEDULED_USER_MESSAGES }, (_, index) => index),
+						(index) => Effect.map(schedule(`later ${index}`, later), (response) => response.status),
+					)
+					expect(filled).toEqual(filled.map(() => 200))
+					expect((yield* schedule("one too many", later)).status).toBe(429)
+				}).pipe(Effect.scoped, Effect.provide(world.layer)),
+			)
+		} finally {
 			await world.closeAll()
 		}
 	},

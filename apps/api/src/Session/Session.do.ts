@@ -8,6 +8,7 @@ import {
 	toolConfirmationId,
 } from "@checkfu/domain/Session"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
+import { MAX_SCHEDULED_USER_MESSAGES } from "@checkfu/sdk/Limits"
 import { ModelPricingSnapshot } from "@checkfu/sdk/ModelUsageLedger"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { RuntimeContext } from "alchemy/RuntimeContext"
@@ -118,6 +119,10 @@ const ACTION_EXPIRY_JOB_ID = "session:action-expiry"
 const ACTION_EXPIRY_JOB_KIND = "session_action_expiry"
 const TOOL_URL_JOB_KIND = "session_tool_url"
 const toolUrlJobId = (id: string) => `session:tool-url:${id}`
+const SCHEDULED_INPUT_JOB_KIND = "session_scheduled_input"
+const scheduledInputJobId = (id: string) => `session:scheduled-input:${id}`
+const ScheduledInputJob = Schema.Struct({ input_id: Schema.String })
+const decodeScheduledInputJob = Schema.decodeUnknownOption(Schema.fromJsonString(ScheduledInputJob))
 const TOOL_URL_DEADLINE_MS = 120_000
 const TOOL_URL_CUT_OFF =
 	"The call to the tool's URL was cut off before it answered. It may have taken effect."
@@ -1352,6 +1357,17 @@ export const makeSessionObjectController = (
 			[ACTION_EXPIRY_JOB_KIND]: async () => {
 				await expireUnansweredActions(nowMs)
 			},
+			[SCHEDULED_INPUT_JOB_KIND]: async (job) => {
+				const payload = Option.getOrUndefined(decodeScheduledInputJob(job.payloadJson))
+				const released =
+					payload === undefined ? null : currentStore.releaseScheduledInput(payload.input_id, nowMs)
+				const snapshot = currentStore.getSnapshot()
+				if (released === null || snapshot === null) {
+					return
+				}
+				await runEffect(publishCommittedEventEffect(snapshot.meta.sessionId, released))
+				await syncNonRunningRecoveryAlarm(nowMs, snapshot.state)
+			},
 			[TOOL_URL_JOB_KIND]: async (job) => {
 				const payload = Option.getOrUndefined(decodeToolUrlJob(job.payloadJson))
 				if (
@@ -1539,7 +1555,40 @@ export const makeSessionObjectController = (
 				return result
 			}),
 		listPendingInputs: () => Effect.sync(() => store().listPendingInputs()),
-		cancelPendingInput: (inputId) => Effect.promise(() => store().cancelPendingInput(inputId)),
+		cancelPendingInput: (inputId) =>
+			Effect.promise(async () => {
+				await alarms().cancel(scheduledInputJobId(inputId))
+				return store().cancelPendingInput(inputId)
+			}),
+		listScheduledInputs: () => Effect.sync(() => store().listScheduledInputs()),
+		scheduleUserMessage: (input) =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.promise(async () => {
+					const result = store().scheduleUserMessage({
+						inputId: input.input_id,
+						text: input.text,
+						images: input.images,
+						eventPayload: {
+							type: "user.message",
+							content: input.blocks,
+							...(input.images.length === 0 ? {} : { images: input.images }),
+						},
+						scheduledFor: input.scheduled_for_ms,
+						maxScheduled: MAX_SCHEDULED_USER_MESSAGES,
+						atMs: nowMs,
+					})
+					if (result.status === "scheduled") {
+						await alarms().schedule({
+							jobId: scheduledInputJobId(input.input_id),
+							kind: SCHEDULED_INPUT_JOB_KIND,
+							dueAt: input.scheduled_for_ms,
+							payload: { input_id: input.input_id },
+							policy: "retry",
+						})
+					}
+					return result
+				}),
+			),
 		countPendingInputs: () => Effect.sync(() => store().countPendingInputs()),
 		drainPendingInputs: (input) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
@@ -2043,6 +2092,8 @@ export const SessionDOLive = SessionDO.make(
 					submitUserInput: controller.submitUserInput,
 					listPendingInputs: controller.listPendingInputs,
 					cancelPendingInput: controller.cancelPendingInput,
+					listScheduledInputs: controller.listScheduledInputs,
+					scheduleUserMessage: controller.scheduleUserMessage,
 					countPendingInputs: controller.countPendingInputs,
 					drainPendingInputs: controller.drainPendingInputs,
 					heartbeatRun: controller.heartbeatRun,
