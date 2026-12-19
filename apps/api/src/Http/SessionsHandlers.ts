@@ -943,7 +943,9 @@ const serializeStoredEventRow = (
 					extractTextBlocks(parsed.content),
 					extractMessageImages(parsed.images),
 				),
-				processed_at: completedAt ?? null,
+				...(parsed.imported === true
+					? { processed_at: at, imported: true as const }
+					: { processed_at: completedAt ?? null }),
 			}
 		case "user.interrupt":
 			return { ...base, type, processed_at: completedAt ?? null }
@@ -995,6 +997,7 @@ const serializeStoredEventRow = (
 				type,
 				content: extractTextBlocks(parsed.content),
 				...(parsed.truncated === true ? { truncated: true as const } : {}),
+				...(parsed.imported === true ? { imported: true as const } : {}),
 			}
 		case "session.status_running":
 			return {
@@ -3618,6 +3621,93 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}).pipe(handled),
 			)
 			.handle("listRunIndex", ({ query }) => listRunIndex(query).pipe(handled))
+			.handle("importHistory", ({ params, payload }) =>
+				Effect.gen(function* () {
+					yield* existing(params.session_id)
+					if (payload.append && payload.cursor === undefined) {
+						return yield* reject(400, "append true needs the cursor the previous call answered.")
+					}
+					if (!payload.append && payload.cursor !== undefined) {
+						return yield* reject(400, "A cursor goes with append true only.")
+					}
+					if (payload.append && payload.summary !== undefined) {
+						return yield* reject(400, "Send the summary with the first call, append false.")
+					}
+					const cursor = payload.cursor === undefined ? 0 : Number(payload.cursor)
+					if (
+						!Number.isSafeInteger(cursor) ||
+						cursor < 0 ||
+						String(cursor) !== (payload.cursor ?? "0")
+					) {
+						return yield* reject(400, "cursor is not one an import answered.")
+					}
+					const nowMs = yield* Clock.currentTimeMillis
+					const late = payload.messages.findIndex(
+						({ at }) => at !== undefined && DateTime.toEpochMillis(at) > nowMs,
+					)
+					if (late !== -1) {
+						return yield* reject(400, `messages[${late}].at is in the future.`)
+					}
+					const fingerprint = yield* sha256Json(digest, {
+						append: payload.append,
+						cursor,
+						summary: payload.summary ?? null,
+						messages: payload.messages.map(({ role, content, at }) => ({
+							role,
+							content,
+							at: at === undefined ? null : DateTime.toEpochMillis(at),
+						})),
+					})
+					const result = yield* sessions.forSession(params.session_id).importHistory({
+						append: payload.append,
+						cursor,
+						fingerprint,
+						summary: payload.summary ?? null,
+						messages: payload.messages.map(({ role, content, at }, index) => ({
+							eventId: submittedSessionEventId(params.session_id, `import_${cursor + index}`),
+							role,
+							text: content.map(({ text }) => text).join("\n"),
+							payloadJson: JSON.stringify({
+								type: role === "user" ? "user.message" : "agent.message",
+								content,
+								imported: true,
+							}),
+							atMs: at === undefined ? nowMs : DateTime.toEpochMillis(at),
+						})),
+					})
+					switch (result.status) {
+						case "not_found":
+							return yield* reject(404, `Session ${params.session_id} not found.`)
+						case "archived":
+							return yield* reject(409, `Session ${params.session_id} is terminated.`)
+						case "has_turns":
+							return yield* reject(
+								409,
+								`Session ${params.session_id} has already run a turn; history is imported before the first one.`,
+							)
+						case "contradicts":
+							return yield* reject(
+								409,
+								"This call differs from the import already taken at its cursor. Start the import in a new session.",
+							)
+						case "out_of_order":
+							return yield* reject(
+								409,
+								result.imported === 0
+									? "Start the import with append false."
+									: `The import has ${result.imported} messages; continue with cursor ${result.imported}.`,
+							)
+						case "imported":
+						case "repeated":
+							return {
+								type: "session_history_import" as const,
+								session_id: params.session_id,
+								imported: result.imported,
+								cursor: String(result.imported),
+							}
+					}
+				}).pipe(handled),
+			)
 			.handle("listRuns", ({ params, query }) =>
 				Effect.gen(function* () {
 					yield* existing(params.session_id)

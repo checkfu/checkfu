@@ -51,6 +51,7 @@ import {
 	MAX_SESSION_BODY_BYTES,
 	MAX_PENDING_USER_MESSAGES,
 	MAX_SCHEDULED_USER_MESSAGES,
+	MAX_IMPORTED_MESSAGES_PER_CALL,
 	MAX_SESSION_EVENTS_PER_BATCH,
 	MAX_SESSION_INITIAL_MESSAGES_BYTES,
 	MAX_QUERY_INTEGER,
@@ -1586,6 +1587,55 @@ export const Admission = Schema.Literals(["reject", "queue"]).annotate({
 })
 /** Decoded choice for a message that meets the workspace's running-session limit. */
 export type Admission = typeof Admission.Type
+
+/** One message of a conversation brought into a session from elsewhere. */
+export const ImportedMessage = Schema.Struct({
+	role: Schema.Literals(["user", "assistant"]),
+	content: TextBlocks,
+	at: Schema.optionalKey(
+		Schema.DateTimeUtc.annotate({
+			description: "When the message was written. Defaults to the time of the import.",
+		}),
+	),
+})
+
+/** Request body schema for importing an existing conversation into a session. */
+export const ImportSessionHistoryBody = Schema.Struct({
+	messages: Schema.Array(ImportedMessage)
+		.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_IMPORTED_MESSAGES_PER_CALL))
+		.annotate({
+			description: `The conversation, oldest first, up to ${MAX_IMPORTED_MESSAGES_PER_CALL} messages a call.`,
+		}),
+	append: Schema.Boolean.annotate({
+		description:
+			"false starts the import: the messages become the start of a session that has no turn yet. true adds them after the previous call's, and needs that call's cursor.",
+	}),
+	summary: Schema.optionalKey(
+		MessageText.annotate({
+			description:
+				"With append false: what the conversation was about, given to the agent before the newest imported messages it keeps in context.",
+		}),
+	),
+	cursor: Schema.optionalKey(
+		Schema.String.annotate({
+			description: "With append true: the cursor the previous call answered.",
+		}),
+	),
+})
+/** Decoded request body type for importing session history. */
+export type ImportSessionHistoryBody = typeof ImportSessionHistoryBody.Type
+
+/** Response schema for one call of a session history import. */
+export const SessionHistoryImportResource = Schema.Struct({
+	type: Schema.Literal("session_history_import"),
+	session_id: SessionId,
+	imported: NonNegativeInt.annotate({ description: "Messages imported so far, by every call." }),
+	cursor: Schema.String.annotate({
+		description: "Send it with append true to import the next messages.",
+	}),
+}).annotate({ identifier: "SessionHistoryImportResource" })
+/** Decoded response type for one call of a session history import. */
+export type SessionHistoryImportResource = typeof SessionHistoryImportResource.Type
 
 /** Request body schema for submitting a prompt run to a session. */
 export const CreateSessionRunBody = Schema.Struct({
@@ -7231,6 +7281,27 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-checkfu-mcp": { name: "runs_create", destructive: false },
 				"x-checkfu-cli": { groupDescription: "Run a prompt without keeping a session" },
 			})
+			.middleware(SessionBodyLimit),
+	)
+	.add(
+		HttpApiEndpoint.post("importHistory", "/v1/sessions/:session_id/import-history", {
+			params: sessionParams,
+			payload: ImportSessionHistoryBody,
+			success: SessionHistoryImportResource,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Import session history")
+			.annotate(
+				OpenApi.Description,
+				`Bring an existing conversation into a session that has no turn yet. The messages are written as user.message and agent.message events marked imported, at their original times, and the agent's next turn continues from them. A large conversation is imported ${MAX_IMPORTED_MESSAGES_PER_CALL} messages a call: the first with append false, each next with append true and the cursor the previous call answered. Repeating a call returns its first answer without importing twice; a call that contradicts what was imported, or comes after the session's first turn, is refused with 409.`,
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions",
+				"x-forge-method-name": "importHistory",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "importHistory" },
+				"x-checkfu-mcp": { name: "sessions_importHistory", destructive: false },
+			})
+			.annotate(SessionTokenAccess, ["events:write"])
 			.middleware(SessionBodyLimit),
 	)
 	.add(

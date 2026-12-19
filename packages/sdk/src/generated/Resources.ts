@@ -1214,6 +1214,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"sessions", "fork">,
 		EndpointJsonBody<"sessions", "fork">
 	>
+	readonly "sessions.importHistory": OperationShape<
+		EndpointParams<"sessions", "importHistory">,
+		EndpointQuery<"sessions", "importHistory">,
+		RequestBody<"sessions", "importHistory">,
+		EndpointSuccess<"sessions", "importHistory">,
+		EndpointJsonSuccess<"sessions", "importHistory">,
+		EndpointJsonBody<"sessions", "importHistory">
+	>
 	readonly "sessions.list": OperationShape<
 		EndpointParams<"sessions", "list">,
 		RelaxOptionalProps<EndpointQuery<"sessions", "list">>,
@@ -10284,6 +10292,51 @@ export class EffectSessionsResource {
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "fork" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Bring an existing conversation into a session that has no turn yet. The messages are written as user.message and agent.message events marked imported, at their original times, and the agent's next turn continues from them. A large conversation is imported 1000 messages a call: the first with append false, each next with append true and the cursor the previous call answered. Repeating a call returns its first answer without importing twice; a call that contradicts what was imported, or comes after the session's first turn, is refused with 409. */
+	importHistory(
+		sessionId: PathParam<"sessions", "importHistory", "session_id">,
+		params: RequestBody<"sessions", "importHistory">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "importHistory">>, CheckfuSdkError>
+	importHistory(
+		sessionId: PathParam<"sessions", "importHistory", "session_id">,
+		params: RequestBody<"sessions", "importHistory">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "importHistory">, CheckfuSdkError>
+	importHistory(
+		sessionId: PathParam<"sessions", "importHistory", "session_id">,
+		params: RequestBody<"sessions", "importHistory">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "importHistory">
+		| WithResponse<EndpointSuccess<"sessions", "importHistory">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "importHistory", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.importHistory", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.importHistory",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.sessions.importHistory({
+									params: pathParams,
+									payload: requestPayload("sessions", "importHistory", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "importHistory" }),
 						),
 					),
 			),

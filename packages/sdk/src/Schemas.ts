@@ -1648,6 +1648,11 @@ export const SessionEventFields = {
 	"system.message": { content: SystemMessageContent },
 	"user.message": {
 		content: Schema.Array(ContentBlock).check(Schema.isMinLength(1)),
+		imported: Schema.optionalKey(
+			Schema.Literal(true).annotate({
+				description: "The message came in through import-history; created_at is its original time.",
+			}),
+		),
 	},
 	"user.interrupt": {},
 	"user.message_cancelled": {
@@ -1760,6 +1765,11 @@ export const SessionEventFields = {
 	"agent.message": {
 		content: TextBlocks,
 		truncated: Schema.optionalKey(Schema.Literal(true)),
+		imported: Schema.optionalKey(
+			Schema.Literal(true).annotate({
+				description: "The message came in through import-history; created_at is its original time.",
+			}),
+		),
 	},
 	"span.model_request_end": {
 		model_request_start_id: NonEmptyString,

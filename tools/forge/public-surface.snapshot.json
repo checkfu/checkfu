@@ -14134,6 +14134,72 @@
 					}
 				}
 			},
+			"POST /v1/sessions/{session_id}/import-history": {
+				"operationId": "sessions.importHistory",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "session_id",
+						"required": true,
+						"schemaHash": "22ccdeb48f624bafdacfb712e743ec4657e45ec75873bfb84d42d95a29ada24c"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": ["append", "cursor", "messages", "summary"],
+					"requiredFields": ["append", "messages"],
+					"schemaHash": "91892320c89d843d8e6dc4084332b003c7134b7c9b42da1cb4099a2a074272b5"
+				},
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "fbbf5ddc3c6507e819eba06814dc273f42e7d33355ea6f80a53bfe80aeba54b3"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"POST /v1/sessions/{session_id}/reset-context": {
 				"operationId": "sessions.resetContext",
 				"parameters": [
@@ -17519,6 +17585,7 @@
 					"error",
 					"evaluated_permission",
 					"id",
+					"imported",
 					"input",
 					"is_error",
 					"machine",
@@ -17567,12 +17634,17 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "a728fe2d18f01de858e46c878d2fd438d03a5af8746affc60ff1eb59053768a5"
+				"schemaHash": "931e94a1b2e255431f9de8067e448afffedad53751e01e8d64957da41b9c55cb"
 			},
 			"SessionEventPreview": {
 				"fields": ["delta", "event", "event_id", "type"],
 				"required": ["delta", "event", "event_id", "type"],
 				"schemaHash": "6a6f59454eb01be13673657a8fbd1c096870b2a7a873c312b558b25a7f9def43"
+			},
+			"SessionHistoryImportResource": {
+				"fields": ["cursor", "imported", "session_id", "type"],
+				"required": ["cursor", "imported", "session_id", "type"],
+				"schemaHash": "0c497ccf8b2b23ed1f1afa36adb55c5033e08f4e7ae8a49a5296946b70ede8b3"
 			},
 			"SessionRunDiffResource": {
 				"fields": [
@@ -17811,9 +17883,18 @@
 				"schemaHash": "62506aeff391c1b23599a50d7fa5052c270e7b0111d4b835fcd94a94be3d5d99"
 			},
 			"agent.message": {
-				"fields": ["content", "created_at", "id", "processed_at", "seq", "truncated", "type"],
+				"fields": [
+					"content",
+					"created_at",
+					"id",
+					"imported",
+					"processed_at",
+					"seq",
+					"truncated",
+					"type"
+				],
 				"required": ["content", "created_at", "id", "processed_at", "seq", "type"],
-				"schemaHash": "d69db0b209047f77cac96c932d8683c906a133d6f69a78a461b13b3f0c3b43de"
+				"schemaHash": "f642ded616abe2fa3cc3b35473b3beff81e3f8cf35c76ffdf25ce3b4b7ccbf2e"
 			},
 			"agent.thinking": {
 				"fields": ["created_at", "id", "processed_at", "seq", "type"],
@@ -17972,9 +18053,9 @@
 				"schemaHash": "02f80908f3604e7bdb9031f526dc22490804b0983fab5720d905d0e11520a786"
 			},
 			"user.message": {
-				"fields": ["content", "created_at", "id", "processed_at", "seq", "type"],
+				"fields": ["content", "created_at", "id", "imported", "processed_at", "seq", "type"],
 				"required": ["content", "created_at", "id", "processed_at", "seq", "type"],
-				"schemaHash": "89eaef9fb78221f20046689a0359287aed74085178e12c59b61c7bd1f88337ef"
+				"schemaHash": "3fa5f1974a6a5c94a6842771bc00e092a56fb23b30d036eddeb3ac15b93132bc"
 			},
 			"user.message_cancelled": {
 				"fields": ["cancelled_event_id", "created_at", "id", "processed_at", "seq", "type"],
@@ -18367,6 +18448,7 @@
 					"SessionFoldEvent",
 					"SessionFoldRetention",
 					"SessionForkParams",
+					"SessionImportHistoryParams",
 					"SessionListParams",
 					"SessionMessagePreview",
 					"SessionOutputsHistoryParams",
@@ -18540,6 +18622,8 @@
 					"ForkSessionBody",
 					"GitHubRepositoryParams",
 					"HANDLER_ERROR_TYPES",
+					"ImportedMessage",
+					"ImportSessionHistoryBody",
 					"InboundBindingInput",
 					"InboundChannel",
 					"InboundChannelId",
@@ -18615,6 +18699,7 @@
 					"SessionEvent",
 					"SessionEventPreview",
 					"SessionEventTypes",
+					"SessionHistoryImportResource",
 					"SessionOutputCapture",
 					"SessionOutputsResource",
 					"SessionQueuedInput",
@@ -18759,6 +18844,7 @@
 					"HandlerError",
 					"HandlerErrorStatus",
 					"HandlerErrorType",
+					"ImportSessionHistoryBody",
 					"InboundBinding",
 					"InboundBindingCreated",
 					"InboundBindingDeleted",
@@ -18813,6 +18899,7 @@
 					"SessionDeleted",
 					"SessionEvent",
 					"SessionEventPreview",
+					"SessionHistoryImportResource",
 					"SessionOutputs",
 					"SessionPreviewType",
 					"SessionQueuedInput",
@@ -18965,6 +19052,8 @@
 					"ForkSessionBody",
 					"GitHubRepositoryParams",
 					"HANDLER_ERROR_TYPES",
+					"ImportedMessage",
+					"ImportSessionHistoryBody",
 					"InboundBindingInput",
 					"InboundChannel",
 					"InboundChannelId",
@@ -19040,6 +19129,7 @@
 					"SessionEvent",
 					"SessionEventPreview",
 					"SessionEventTypes",
+					"SessionHistoryImportResource",
 					"SessionOutputCapture",
 					"SessionOutputsResource",
 					"SessionQueuedInput",
@@ -19184,6 +19274,7 @@
 					"HandlerError",
 					"HandlerErrorStatus",
 					"HandlerErrorType",
+					"ImportSessionHistoryBody",
 					"InboundBinding",
 					"InboundBindingCreated",
 					"InboundBindingDeleted",
@@ -19238,6 +19329,7 @@
 					"SessionDeleted",
 					"SessionEvent",
 					"SessionEventPreview",
+					"SessionHistoryImportResource",
 					"SessionOutputs",
 					"SessionPreviewType",
 					"SessionQueuedInput",
@@ -20289,6 +20381,7 @@
 					"SessionEventType",
 					"SessionForkParams",
 					"SessionId",
+					"SessionImportHistoryParams",
 					"SessionListParams",
 					"SessionMessagePreview",
 					"SessionMount",
@@ -20597,6 +20690,7 @@
 					"sessionsEventsSend",
 					"sessionsEventsStream",
 					"sessionsFork",
+					"sessionsImportHistory",
 					"sessionsInputsCancel",
 					"sessionsInputsList",
 					"sessionsList",
@@ -20698,6 +20792,7 @@
 					"MAX_FILE_BYTES",
 					"MAX_FILE_LIFETIME_SECONDS",
 					"MAX_FILE_NAME_LENGTH",
+					"MAX_IMPORTED_MESSAGES_PER_CALL",
 					"MAX_INLINE_FILE_BYTES",
 					"MAX_INLINE_TOTAL_BYTES",
 					"MAX_MACHINE_CREDENTIALS",
@@ -22414,6 +22509,11 @@
 			"sessions.fork": {
 				"httpMethod": "POST",
 				"path": "/v1/sessions/{session_id}/fork",
+				"kind": "unary"
+			},
+			"sessions.importHistory": {
+				"httpMethod": "POST",
+				"path": "/v1/sessions/{session_id}/import-history",
 				"kind": "unary"
 			},
 			"sessions.inputs.cancel": {
@@ -27264,6 +27364,42 @@
 				}
 			]
 		},
+		"checkfu sessions import-history": {
+			"command": "checkfu sessions import-history",
+			"args": [],
+			"flags": [
+				{
+					"name": "append",
+					"aliases": [],
+					"required": false,
+					"type": "boolean"
+				},
+				{
+					"name": "cursor",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "messages",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "session-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "summary",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				}
+			]
+		},
 		"checkfu sessions list": {
 			"command": "checkfu sessions list",
 			"args": [],
@@ -30059,6 +30195,13 @@
 				"path": "/v1/sessions/{session_id}/workspace/files/content",
 				"readOnly": true,
 				"idempotent": true,
+				"destructive": false
+			},
+			"sessions_importHistory": {
+				"method": "POST",
+				"path": "/v1/sessions/{session_id}/import-history",
+				"readOnly": false,
+				"idempotent": false,
 				"destructive": false
 			},
 			"sessions_listEvents": {
