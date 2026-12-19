@@ -51,6 +51,9 @@ export const usageError = (message: string): CliFailure =>
 
 export const configError = usageError
 
+export const notFound = (message: string): CliFailure =>
+	new CliFailure({ message, exitCode: NOT_FOUND_EXIT_CODE })
+
 export const networkFailure = (message: string): CliFailure =>
 	new CliFailure({ message, exitCode: RETRY_EXIT_CODE })
 
@@ -63,7 +66,7 @@ export const interrupted = (message: string): CliFailure =>
 export const httpFailure = (status: number, message: string): CliFailure => {
 	switch (status) {
 		case 404:
-			return new CliFailure({ message, exitCode: NOT_FOUND_EXIT_CODE })
+			return notFound(message)
 		case 409:
 		case 412:
 			return new CliFailure({ message, exitCode: CONFLICT_EXIT_CODE })

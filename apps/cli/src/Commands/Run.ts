@@ -19,6 +19,7 @@ import {
 	actionRequired,
 	formatClientError,
 	networkFailure,
+	notFound,
 	usageError,
 } from "../Errors.ts"
 import { decodePayload } from "../Input.ts"
@@ -42,7 +43,7 @@ const runFlags = {
 	agent: Flag.String("agent").pipe(
 		Flag.withMetavar("ID|NAME"),
 		Flag.withDescription(
-			"Agent ID (agent_...) or agent name to run with (defaults to reusing or creating a default agent)",
+			"Agent ID (agent_...) or the name of an existing agent to run with (defaults to reusing or creating an agent named default)",
 		),
 		Flag.optional,
 	),
@@ -147,18 +148,15 @@ const resolveDefaultModel = (
 		return DEFAULT_MODEL_BY_HARNESS[harness]
 	})
 
-const findAgentByName = (client: CheckfuClient, name: string) =>
-	Effect.gen(function* () {
-		const target = name.toLowerCase()
-		let page: string | undefined
-		let caseInsensitiveMatch:
-			| {
-					readonly id: string
-					readonly harness: string
-					readonly modelId: string
-			  }
-			| undefined
+type NamedAgent = { readonly id: string; readonly harness: string; readonly modelId: string }
 
+/** The agents an exact name matches, or failing that the ones it matches ignoring case and edges. */
+const findAgentsByName = (client: CheckfuClient, name: string) =>
+	Effect.gen(function* () {
+		const target = name.trim().toLowerCase()
+		const exact: Array<NamedAgent> = []
+		const loose: Array<NamedAgent> = []
+		let page: string | undefined
 		for (let i = 0; i < MAX_AGENT_LIST_PAGES; i++) {
 			const response = yield* client.api.agents
 				.list({
@@ -169,45 +167,47 @@ const findAgentByName = (client: CheckfuClient, name: string) =>
 					},
 				})
 				.pipe(Effect.mapError(formatClientError))
-
 			for (const entry of response.data) {
+				const agent = { id: entry.id, harness: entry.harness, modelId: entry.model.id }
 				if (entry.name === name) {
-					return {
-						id: entry.id,
-						harness: entry.harness,
-						modelId: entry.model.id,
-					}
-				}
-				if (caseInsensitiveMatch === undefined && entry.name.trim().toLowerCase() === target) {
-					caseInsensitiveMatch = {
-						id: entry.id,
-						harness: entry.harness,
-						modelId: entry.model.id,
-					}
+					exact.push(agent)
+				} else if (entry.name.trim().toLowerCase() === target) {
+					loose.push(agent)
 				}
 			}
-
 			if (response.next_page === null) {
 				break
 			}
 			page = response.next_page
 		}
-
-		return caseInsensitiveMatch
+		return exact.length > 0 ? exact : loose
 	})
 
+/** A named agent must exist and be the only one of that name; only the default agent is created when missing. */
 const resolveOrCreateAgent = (
 	client: CheckfuClient,
 	options: {
-		readonly agentName: string
+		readonly agentName: string | undefined
 		readonly harness: AgentHarness | undefined
 		readonly model: string | undefined
 	},
 ) =>
 	Effect.gen(function* () {
-		const existing = yield* findAgentByName(client, options.agentName)
-		if (existing !== undefined) {
-			return { ...existing, created: false }
+		const name = options.agentName ?? DEFAULT_AGENT_NAME
+		const matches = yield* findAgentsByName(client, name)
+		const [only, ...others] = matches
+		if (only !== undefined && others.length === 0) {
+			return { ...only, created: false }
+		}
+		if (only !== undefined) {
+			return yield* usageError(
+				`${matches.length} agents are named ${name}: ${matches.map((agent) => agent.id).join(", ")}. Pass --agent with one of these ids.`,
+			)
+		}
+		if (options.agentName !== undefined) {
+			return yield* notFound(
+				`No agent is named ${name}. List agents with \`checkfu agents list\`, or create one with \`checkfu agents create --name ${JSON.stringify(name)}\`.`,
+			)
 		}
 		const targetHarness = options.harness ?? DEFAULT_AGENT_HARNESS
 		const targetModel = options.model ?? (yield* resolveDefaultModel(client, targetHarness))
@@ -216,7 +216,7 @@ const resolveOrCreateAgent = (
 			.create({
 				headers: { "idempotency-key": idempotencyKey },
 				payload: {
-					name: options.agentName,
+					name,
 					harness: targetHarness,
 					model: targetModel,
 				},
@@ -434,7 +434,7 @@ export const runCommand = Command.make("run", runFlags, (input) =>
 				}
 			} else {
 				const resolved = yield* resolveOrCreateAgent(client, {
-					agentName: agentRaw ?? DEFAULT_AGENT_NAME,
+					agentName: agentRaw,
 					harness,
 					model,
 				})
