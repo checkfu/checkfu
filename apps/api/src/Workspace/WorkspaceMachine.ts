@@ -21,7 +21,7 @@ import { inPieces } from "./RepoWorkspaceDisk.ts"
 import type { Archive, WorkspaceCheckpointStore } from "./RepoWorkspaceDisk.ts"
 import type { WorkspaceAgentClient } from "./WorkspaceAgentBridge.ts"
 import { DEFAULT_GIT_IDENTITY } from "./WorkspacePolicy.ts"
-import { COMMAND_OUTPUT_BYTES, COMMAND_OUTPUT_LINES } from "./WorkspaceTools.ts"
+import { COMMAND_HEAD_BYTES, COMMAND_OUTPUT_LINES, COMMAND_TAIL_BYTES } from "./WorkspaceTools.ts"
 import type { WorkspaceToolResult } from "./WorkspaceTools.ts"
 
 const run = <A, E>(effect: Effect.Effect<A, E>, signal?: AbortSignal): Promise<A> =>
@@ -341,8 +341,6 @@ const HISTORY_FAILING_NOTICE = (count: number): string =>
 
 const INTERRUPTED = "[Stopped: the turn was interrupted.]"
 const KILLED_EXIT_CODE = 137
-
-const byteLength = (text: string): number => new TextEncoder().encode(text).byteLength
 
 /** The error a call gets when its machine may not start because the workspace is paused. */
 const MACHINE_START_PAUSED =
@@ -1017,8 +1015,10 @@ export const makeWorkspaceMachine = (options: {
 							cwd: settings.cwd,
 							seconds: settings.seconds,
 							root: options.directory,
-							bytes: COMMAND_OUTPUT_BYTES,
+							headBytes: COMMAND_HEAD_BYTES,
+							tailBytes: COMMAND_TAIL_BYTES,
 							lines: COMMAND_OUTPUT_LINES,
+							markStderr: true,
 							env:
 								settings.internal === true
 									? { ...DEFAULT_GIT_IDENTITY, ...settings.env }
@@ -1042,13 +1042,11 @@ export const makeWorkspaceMachine = (options: {
 			if (settings.internal !== true && !interrupted() && ranIn !== undefined) {
 				await commitCommand(ranIn)
 			}
-			const cut = Number.parseInt(stderr, 10) - byteLength(stdout)
 			const deadline = /^\d+ ([01])$/mu.exec(stderr.trimEnd())?.[1]
 			const timedOut =
 				(exitCode === TIMED_OUT && deadline !== "0") ||
 				(exitCode === KILLED_EXIT_CODE && deadline === "1")
 			const text = [
-				...(cut > 0 ? [`[The first ${cut} bytes of the output are not shown.]`] : []),
 				...(stdout.trimEnd() === "" ? [] : [stdout.trimEnd()]),
 				...(interrupted()
 					? [INTERRUPTED]

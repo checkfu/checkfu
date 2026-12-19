@@ -12,6 +12,7 @@ import * as Effect from "effect/Effect"
 import * as Predicate from "effect/Predicate"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import type { Sandbox } from "../../src/Sandbox/Sandboxes.ts"
+import { runMachineCommand } from "../../src/Workspace/MachineCommand.ts"
 import { SETUP_DRIVER, runSetup } from "../../src/Workspace/MachineSetup.ts"
 import {
 	materializeSandboxMounts,
@@ -19,6 +20,11 @@ import {
 } from "../../src/Workspace/MountMaterializer.ts"
 import { cloneCommand } from "../../src/Workspace/Repositories.ts"
 import type { RepositoryMount } from "../../src/Workspace/WorkspaceShapes.ts"
+import {
+	COMMAND_HEAD_BYTES,
+	COMMAND_OUTPUT_LINES,
+	COMMAND_TAIL_BYTES,
+} from "../../src/Workspace/WorkspaceTools.ts"
 import { saveArtifact } from "../../src/Workspace/ArtifactTool.ts"
 import { makeSandboxMount, makeSandboxOutputFiles } from "../../src/Workspace/SandboxMount.ts"
 import { MAX_OUTPUT_FILE_BYTES, makeSessionOutputs } from "../../src/Workspace/SessionOutputs.ts"
@@ -174,6 +180,19 @@ describe("a session's machine, in a container of its image", () => {
 		const ran = await Effect.runPromise(sandbox.exec(["bash", "-c", script]))
 		return ran.stdout
 	}
+	const command = (script: string, lines = COMMAND_OUTPUT_LINES) =>
+		Effect.runPromise(
+			runMachineCommand(sandbox, ["bash", "-c", script], {
+				cwd: "/workspace",
+				seconds: 30,
+				root: "/workspace",
+				headBytes: COMMAND_HEAD_BYTES,
+				tailBytes: COMMAND_TAIL_BYTES,
+				lines,
+				env: {},
+				markStderr: true,
+			}),
+		)
 	const agentSh = async (script: string): Promise<string> => {
 		const ran = await Effect.runPromise(sandbox.exec(["bash", "-c", script], { user: "agent" }))
 		return ran.stdout
@@ -200,6 +219,28 @@ describe("a session's machine, in a container of its image", () => {
 		if (container !== "") {
 			await docker(["rm", "--force", container])
 		}
+	}, 60_000)
+
+	it("keeps the start and the end of a command's long output, and marks its stderr lines", async () => {
+		const long = await command(
+			String.raw`printf 'first line\n'; head -c 1048576 /dev/zero | tr '\0' x | fold -w 99; printf '\nlast line\n'`,
+		)
+		expect(long.exitCode).toBe(0)
+		expect(Number.parseInt(long.stderr, 10)).toBeGreaterThan(1_048_576)
+		expect(long.stdout.startsWith("first line\nxxx")).toBe(true)
+		expect(long.stdout.endsWith("xxx\nlast line\n")).toBe(true)
+		expect(long.stdout).toMatch(/\n\[\d+ bytes and about \d+ lines omitted\]\n/u)
+		expect(new TextEncoder().encode(long.stdout).byteLength).toBeLessThan(50 * 1024)
+
+		const short = await command("echo out; echo err >&2; sleep 0.2; echo done")
+		expect(short.stdout).toBe("out\nstderr: err\ndone\n")
+
+		const many = await command("seq 1 1000", 100)
+		const kept = many.stdout.trimEnd().split("\n")
+		expect(kept.slice(0, 3)).toEqual(["1", "2", "3"])
+		expect(kept[50]).toMatch(/^\[\d+ bytes and about 900 lines omitted\]$/u)
+		expect(kept.at(-1)).toBe("1000")
+		expect(kept).toHaveLength(101)
 	}, 60_000)
 
 	it("stops setup at the deadline and returns the last output from the Linux machine", async () => {

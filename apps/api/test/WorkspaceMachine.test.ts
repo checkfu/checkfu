@@ -1308,7 +1308,7 @@ describe("workspace machine", () => {
 		})
 	})
 
-	it("answers a command with the end of its output, what was cut, and how it ended", async () => {
+	it("answers a command with its output as the machine kept it, and how it ended", async () => {
 		const { machine, state } = makeMachine()
 		const run = (answer: ExecResult) => {
 			state.answer = () => Promise.resolve(answer)
@@ -1322,11 +1322,12 @@ describe("workspace machine", () => {
 			content: [{ type: "text", text: "(no output)" }],
 			isError: false,
 		})
-		expect(await run({ exitCode: 2, stdout: "tail\n", stderr: "1005 0" })).toEqual({
+		const kept = "head\n[995 bytes and about 10 lines omitted]\nstderr: tail\n"
+		expect(await run({ exitCode: 2, stdout: kept, stderr: "1005 0" })).toEqual({
 			content: [
 				{
 					type: "text",
-					text: "[The first 1000 bytes of the output are not shown.]\ntail\n[Exit code 2.]",
+					text: "head\n[995 bytes and about 10 lines omitted]\nstderr: tail\n[Exit code 2.]",
 				},
 			],
 			isError: true,
@@ -1376,7 +1377,7 @@ describe("workspace machine", () => {
 		expect(state.stopped).toEqual([])
 		stopping.abort()
 		await pause(10)
-		expect(state.stopped).toEqual([state.commands.at(-1)?.[8]])
+		expect(state.stopped).toEqual([state.commands.at(-1)?.[9]])
 		running.release()
 		expect(await call).toEqual({
 			content: [{ type: "text", text: "half\n[Stopped: the turn was interrupted.]" }],
