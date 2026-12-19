@@ -16,6 +16,7 @@ import type * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Mime from "effect/http/Mime"
 import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
@@ -41,18 +42,37 @@ const SUPERSEDED = "A later turn started before the outputs were read."
 const TIMED_OUT = "Saving the outputs took too long."
 const FAILED = "The outputs could not be saved."
 const CHANGED = "Changed while it was being read."
+const UNSTORED = "It could not be stored."
+const TAKEN = "Another file already holds its id."
 
 const skippedTurn = (reason: string) => ({ status: "skipped" as const, reason })
+
+type Changed = { readonly _tag: "Changed" }
+type Unstored = { readonly _tag: "Unstored" }
+
+const isFileStoreError = (error: unknown): error is FileStoreError =>
+	Predicate.isTagged(error, "FileStoreError")
+
+/** Why a stored output is skipped, or undefined when it was stored. */
+const skippedReason = (outcome: StoreFileOutcome | Changed | Unstored): string | undefined => {
+	switch (outcome._tag) {
+		case "Stored":
+			return undefined
+		case "Changed":
+		case "SizeMismatch":
+			return CHANGED
+		case "Taken":
+			return TAKEN
+		case "Busy":
+		case "Unstored":
+			return UNSTORED
+	}
+}
 
 class OutputsSuperseded extends Schema.TaggedError<
 	OutputsSuperseded,
 	{ readonly brand: unique symbol }
 >()("OutputsSuperseded", {}) {}
-
-class OutputsNotSaved extends Schema.TaggedError<
-	OutputsNotSaved,
-	{ readonly brand: unique symbol }
->()("OutputsNotSaved", { cause: Schema.Unknown }) {}
 
 class OutputChanged extends Schema.TaggedError<OutputChanged, { readonly brand: unique symbol }>()(
 	"OutputChanged",
@@ -133,6 +153,31 @@ export const makeOutputsSaver = Effect.gen(function* () {
 		sessionId: SessionId,
 		turn: number,
 	) {
+		const { attempts, baseDelay } = yield* HarnessLimits
+		const retryStore = {
+			times: attempts - 1,
+			schedule: Schedule.exponential(baseDelay).pipe(Schedule.jittered),
+		}
+		// One output's store is retried on its own; one that keeps failing is skipped by name and the rest are saved.
+		const retryingStore =
+			(path: string) =>
+			<E>(store: Effect.Effect<StoreFileOutcome | Changed, E | FileStoreError>) =>
+				store.pipe(
+					Effect.filterOrFail(
+						(outcome): outcome is Exclude<typeof outcome, { readonly _tag: "Busy" }> =>
+							outcome._tag !== "Busy",
+						() => new FileStoreError({ cause: "Another save of this file is running." }),
+					),
+					Effect.retry({
+						while: (error) => isFileStoreError(error),
+						...retryStore,
+					}),
+					Effect.catchIf(isFileStoreError, (error) =>
+						Effect.as(Effect.logError("Output not saved", path, error.cause), {
+							_tag: "Unstored" as const,
+						}),
+					),
+				)
 		const listing = yield* workspaces.listOutputs(sessionId, turn)
 		if (listing === null) {
 			return yield* new OutputsSuperseded()
@@ -235,16 +280,17 @@ export const makeOutputsSaver = Effect.gen(function* () {
 						verify: (stored) =>
 							stored.sha256 === file.sha256 ? Effect.void : Effect.fail(new OutputChanged()),
 					},
-				).pipe(Effect.catchTag("OutputChanged", () => Effect.succeed({ _tag: "Changed" as const })))
-				if (outcome._tag === "Changed") {
-					skipped.push({ path: file.path, reason: CHANGED })
+				).pipe(
+					Effect.catchTag("OutputChanged", () => Effect.succeed({ _tag: "Changed" as const })),
+					retryingStore(file.path),
+				)
+				const reason = skippedReason(outcome)
+				if (reason !== undefined) {
+					skipped.push({ path: file.path, reason })
 					if (skipped.length > MAX_OUTPUT_FILES) {
 						return skippedTurn(`${skipped.length} outputs could not be saved.`)
 					}
 					continue
-				}
-				if (outcome._tag !== "Stored") {
-					return yield* new OutputsNotSaved({ cause: `${file.path}: ${outcome._tag}` })
 				}
 				saved.push({
 					path: file.path,
@@ -322,16 +368,15 @@ export const makeOutputsSaver = Effect.gen(function* () {
 							return Effect.fail(error)
 						},
 					}),
+					retryingStore(file.path),
 				)
-				if (outcome._tag === "Changed" || outcome._tag === "SizeMismatch") {
-					skipped.push({ path: file.path, reason: CHANGED })
+				const reason = skippedReason(outcome)
+				if (reason !== undefined) {
+					skipped.push({ path: file.path, reason })
 					if (skipped.length > MAX_OUTPUT_FILES) {
 						return skippedTurn(`${skipped.length} outputs could not be saved.`)
 					}
 					continue
-				}
-				if (outcome._tag !== "Stored") {
-					return yield* new OutputsNotSaved({ cause: `${file.path}: ${outcome._tag}` })
 				}
 				saved.push({
 					path: file.path,
