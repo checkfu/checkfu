@@ -123,6 +123,63 @@ describe("Checkfu 3-tool Code Mode MCP server", () => {
 			}).pipe(Effect.scoped),
 	)
 
+	it.live("refuses every operation excluded from MCP before calling the API", () =>
+		Effect.gen(function* () {
+			const { fetchWeb, apiRequests } = yield* makeTestServer
+			yield* Effect.promise(async () => {
+				const client = await connectMcp(fetchWeb)
+				try {
+					const reads = [
+						{ method: "GET", path: "/v1/api_keys" },
+						{ method: "GET", path: "/v1/sessions/sess_x/events/stream" },
+					]
+					const writes = [
+						{ method: "POST", path: "/v1/api_keys", body: { name: "via-mcp" } },
+						{ method: "POST", path: "/v1/custody/rewrap", body: {} },
+						{
+							method: "POST",
+							path: "/v1/vaults/vlt_x/credentials",
+							body: { auth: { type: "static_secret", token: "secret" } },
+						},
+						{ method: "POST", path: "/v1/provider_credentials", body: {} },
+						{ method: "POST", path: "/v1/webhooks/whe_x/rotate_secret" },
+					]
+					const before = apiRequests.length
+					const refusals: Array<string> = []
+					for (const call of reads) {
+						const result = await client.callTool({
+							name: "execute_read",
+							arguments: { calls: [call] },
+						})
+						expect(result.isError, call.path).toBe(true)
+						refusals.push(JSON.stringify(result.content))
+					}
+					for (const call of writes) {
+						const result = await client.callTool({
+							name: "execute_write",
+							arguments: { endpoints: [{ method: call.method, path: call.path }], calls: [call] },
+						})
+						expect(result.isError, call.path).toBe(true)
+						refusals.push(JSON.stringify(result.content))
+					}
+					expect(apiRequests.length).toBe(before)
+					for (const refusal of refusals) {
+						expect(refusal).toContain("is not available over MCP")
+					}
+					expect(refusals[1]).toContain("GET /v1/sessions/{session_id}/events")
+
+					const allowed = await client.callTool({
+						name: "execute_read",
+						arguments: { calls: [{ method: "GET", path: "/v1/agents" }] },
+					})
+					expect(allowed.isError).not.toBe(true)
+				} finally {
+					await client.close()
+				}
+			})
+		}).pipe(Effect.scoped),
+	)
+
 	it.live(
 		"searches endpoints, executes reads and declared writes, and blocks undeclared writes",
 		() =>
