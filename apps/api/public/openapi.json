@@ -9899,7 +9899,9 @@
 					"group": "budgets",
 					"endpoint": "list"
 				},
-				"x-checkfu-mcp": false,
+				"x-checkfu-mcp": {
+					"name": "budgets_listBudgets"
+				},
 				"x-checkfu-cli": {
 					"intQueryParams": {
 						"limit": {
@@ -10461,7 +10463,9 @@
 					"group": "budgets",
 					"endpoint": "get"
 				},
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": {
+					"name": "budgets_getBudget"
+				}
 			},
 			"post": {
 				"tags": ["budgets"],
@@ -13550,7 +13554,9 @@
 					"group": "usage",
 					"endpoint": "list"
 				},
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": {
+					"name": "usage_listUsage"
+				}
 			}
 		},
 		"/v1/usage/series": {
@@ -14135,7 +14141,9 @@
 					"group": "usage",
 					"endpoint": "series"
 				},
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": {
+					"name": "usage_getUsageSeries"
+				}
 			}
 		},
 		"/v1/audit": {
@@ -14679,7 +14687,9 @@
 					"group": "audit",
 					"endpoint": "list"
 				},
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": {
+					"name": "audit_listAuditRecords"
+				}
 			}
 		},
 		"/v1/audit/verify": {
@@ -15162,7 +15172,9 @@
 					"group": "audit",
 					"endpoint": "verify"
 				},
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": {
+					"name": "audit_verifyAuditChain"
+				}
 			}
 		},
 		"/v1/audit/export": {
@@ -47270,7 +47282,9 @@
 					"group": "inbound_channels",
 					"endpoint": "list"
 				},
-				"x-checkfu-mcp": false,
+				"x-checkfu-mcp": {
+					"name": "inboundChannels_listInboundChannels"
+				},
 				"x-checkfu-cli": {
 					"intQueryParams": {
 						"limit": {
@@ -47920,7 +47934,9 @@
 					"group": "inbound_channels",
 					"endpoint": "get"
 				},
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": {
+					"name": "inboundChannels_getInboundChannel"
+				}
 			},
 			"post": {
 				"tags": ["inbound_channels"],
@@ -49741,7 +49757,9 @@
 					"group": "inbound_channels",
 					"endpoint": "list_conversations"
 				},
-				"x-checkfu-mcp": false,
+				"x-checkfu-mcp": {
+					"name": "inboundChannels_listConversations"
+				},
 				"x-checkfu-cli": {
 					"intQueryParams": {
 						"limit": {
@@ -50280,7 +50298,9 @@
 					"group": "inbound_channels",
 					"endpoint": "list_events"
 				},
-				"x-checkfu-mcp": false,
+				"x-checkfu-mcp": {
+					"name": "inboundChannels_listEvents"
+				},
 				"x-checkfu-cli": {
 					"intQueryParams": {
 						"limit": {
@@ -52540,7 +52560,9 @@
 					"group": "inbound_channels",
 					"endpoint": "list_identities"
 				},
-				"x-checkfu-mcp": false,
+				"x-checkfu-mcp": {
+					"name": "inboundChannels_listIdentities"
+				},
 				"x-checkfu-cli": {
 					"intQueryParams": {
 						"limit": {
@@ -53025,7 +53047,9 @@
 					"group": "inbound_channels",
 					"endpoint": "get_identity"
 				},
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": {
+					"name": "inboundChannels_getIdentity"
+				}
 			},
 			"delete": {
 				"tags": ["inbound_channels"],

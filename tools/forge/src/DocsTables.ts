@@ -23,6 +23,8 @@ const OpenApiPaths = Schema.fromJsonString(
 			Schema.Record(
 				Schema.String,
 				Schema.Struct({
+					summary: Schema.optionalKey(Schema.String),
+					"x-checkfu-mcp": Schema.optionalKey(Schema.Unknown),
 					parameters: Schema.optionalKey(
 						Schema.Array(
 							Schema.Struct({
@@ -104,6 +106,24 @@ export const generateDocsTables = (
 						),
 					)
 					.sort(([, left = ""], [, right = ""]) => left.localeCompare(right)),
+			),
+		},
+		{
+			path: "mcp-excluded-operations.mdx",
+			content: table(
+				["Method", "Endpoint", "Operation"],
+				Object.entries(openApi.paths)
+					.flatMap(([path, methods]) =>
+						Object.entries(methods).flatMap(([method, operation]) =>
+							operation["x-checkfu-mcp"] === false
+								? [[code([method.toUpperCase()]), code([path]), operation.summary ?? ""]]
+								: [],
+						),
+					)
+					.sort(
+						([leftMethod = "", left = ""], [rightMethod = "", right = ""]) =>
+							left.localeCompare(right) || leftMethod.localeCompare(rightMethod),
+					),
 			),
 		},
 	]

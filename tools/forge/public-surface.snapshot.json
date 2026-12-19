@@ -28975,6 +28975,20 @@
 				"idempotent": true,
 				"destructive": false
 			},
+			"audit_listAuditRecords": {
+				"method": "GET",
+				"path": "/v1/audit",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
+			"audit_verifyAuditChain": {
+				"method": "GET",
+				"path": "/v1/audit/verify",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
 			"automationRuns_cancel": {
 				"method": "POST",
 				"path": "/v1/automation_runs/{automation_run_id}/cancel",
@@ -29220,6 +29234,20 @@
 				"idempotent": true,
 				"destructive": true
 			},
+			"budgets_getBudget": {
+				"method": "GET",
+				"path": "/v1/budgets/{budget_id}",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
+			"budgets_listBudgets": {
+				"method": "GET",
+				"path": "/v1/budgets",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
 			"catalogEntries_getCatalogEntry": {
 				"method": "GET",
 				"path": "/v1/catalog_entries/{catalog_entry_id}",
@@ -29401,6 +29429,48 @@
 				"readOnly": false,
 				"idempotent": true,
 				"destructive": true
+			},
+			"inboundChannels_getIdentity": {
+				"method": "GET",
+				"path": "/v1/inbound_channels/{channel_id}/identities/{identity_id}",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
+			"inboundChannels_getInboundChannel": {
+				"method": "GET",
+				"path": "/v1/inbound_channels/{channel_id}",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
+			"inboundChannels_listConversations": {
+				"method": "GET",
+				"path": "/v1/inbound_channels/{channel_id}/conversations",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
+			"inboundChannels_listEvents": {
+				"method": "GET",
+				"path": "/v1/inbound_channels/{channel_id}/events",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
+			"inboundChannels_listIdentities": {
+				"method": "GET",
+				"path": "/v1/inbound_channels/{channel_id}/identities",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
+			"inboundChannels_listInboundChannels": {
+				"method": "GET",
+				"path": "/v1/inbound_channels",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
 			},
 			"memoryStores_archiveMemoryStore": {
 				"method": "POST",
@@ -29779,6 +29849,20 @@
 				"readOnly": false,
 				"idempotent": false,
 				"destructive": true
+			},
+			"usage_getUsageSeries": {
+				"method": "GET",
+				"path": "/v1/usage/series",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
+			"usage_listUsage": {
+				"method": "GET",
+				"path": "/v1/usage",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
 			},
 			"vaults_archiveCredential": {
 				"method": "POST",
