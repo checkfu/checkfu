@@ -392,14 +392,24 @@ describe("Session resources", () => {
 								),
 						)
 					expect(
-						yield* reason([repository({}), repository({ mount_path: "/workspace/second-copy" })]),
-					).toBe("Expected each repository mounted once")
+						yield* reason([
+							repository({}),
+							repository({
+								url: "https://github.com/ACME/api",
+								mount_path: "/workspace/second-copy",
+							}),
+						]),
+					).toBe(
+						"Expected each repository mounted once: https://github.com/ACME/api is mounted at /workspace/api and at /workspace/second-copy",
+					)
 					expect(
 						yield* reason([
 							repository({ mount_path: "/workspace/code" }),
 							repository({ url: "https://github.com/acme/web", mount_path: "/workspace/code/web" }),
 						]),
-					).toBe("Expected mount paths that are neither equal nor inside one another")
+					).toBe(
+						"Expected mount paths that are neither equal nor inside one another: the repository https://github.com/acme/api at /workspace/code and the repository https://github.com/acme/web at /workspace/code/web",
+					)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

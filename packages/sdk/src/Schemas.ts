@@ -1631,19 +1631,34 @@ export const filesOf = (resources: ReadonlyArray<SessionMount>): ReadonlyArray<F
 export const mountsOverlap = (a: string, b: string): boolean =>
 	a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`)
 
-const haveDisjointMounts = (resources: ReadonlyArray<SessionMount>): boolean =>
-	resources.every((resource, index) =>
-		resources
+const mountName = (resource: SessionMount): string =>
+	resource.type === "github_repository" ? `repository ${resource.url}` : `${resource.type} resource`
+
+const haveDisjointMounts = (resources: ReadonlyArray<SessionMount>): true | string => {
+	for (const [index, resource] of resources.entries()) {
+		const other = resources
 			.slice(index + 1)
-			.every((other) => !mountsOverlap(resource.mount_path, other.mount_path)),
-	)
+			.find((next) => mountsOverlap(resource.mount_path, next.mount_path))
+		if (other !== undefined) {
+			return `Expected mount paths that are neither equal nor inside one another: the ${mountName(resource)} at ${resource.mount_path} and the ${mountName(other)} at ${other.mount_path}`
+		}
+	}
+	return true
+}
 
 const haveDistinctIds = (resources: ReadonlyArray<SessionMount>): boolean =>
 	new Set(resources.map((resource) => resource.id)).size === resources.length
 
-const mountEachRepositoryOnce = (resources: ReadonlyArray<SessionMount>): boolean => {
-	const urls = repositoriesOf(resources).map((resource) => resource.url.toLowerCase())
-	return new Set(urls).size === urls.length
+const mountEachRepositoryOnce = (resources: ReadonlyArray<SessionMount>): true | string => {
+	const seen = new Map<string, string>()
+	for (const { url, mount_path } of repositoriesOf(resources)) {
+		const first = seen.get(url.toLowerCase())
+		if (first !== undefined) {
+			return `Expected each repository mounted once: ${url} is mounted at ${first} and at ${mount_path}`
+		}
+		seen.set(url.toLowerCase(), mount_path)
+	}
+	return true
 }
 
 const areWithinLimits = (resources: ReadonlyArray<SessionMount>): boolean =>
