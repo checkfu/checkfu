@@ -405,9 +405,10 @@ export const FileStoreR2 = Layer.effect(
 			)
 		return {
 			put: (fileId, reservation, body, size) =>
-				call(() =>
-					owners(fileId).put(fileId, reservation, Stream.toReadableStream(body), size),
-				).pipe(
+				Stream.toReadableStreamEffect(body).pipe(
+					Effect.flatMap((readable) =>
+						call(() => owners(fileId).put(fileId, reservation, readable, size)),
+					),
 					Effect.flatMap(
 						(
 							outcome,
@@ -423,7 +424,7 @@ export const FileStoreR2 = Layer.effect(
 										: Effect.succeed(outcome),
 					),
 				),
-			measure: (body) => measure(Stream.toReadableStream(body)),
+			measure: (body) => Effect.flatMap(Stream.toReadableStreamEffect(body), measure),
 			content: fileContent(scope, bucket, runtime),
 			read: fileRange(scope, bucket, runtime),
 			purge: (fileId) => call(() => owners(fileId).purge(fileId)),
@@ -439,7 +440,8 @@ export const FileStoreR2 = Layer.effect(
 				),
 			partUpload: (fileId) => call(() => owners(fileId).partUpload(fileId)),
 			putPart: (fileId, part, body) =>
-				call(() => owners(fileId).putPart(fileId, part, Stream.toReadableStream(body))).pipe(
+				Stream.toReadableStreamEffect(body).pipe(
+					Effect.flatMap((readable) => call(() => owners(fileId).putPart(fileId, part, readable))),
 					Effect.filterOrFail(
 						(outcome): outcome is PartUpload | null => outcome === null || !("expected" in outcome),
 						(outcome) =>
