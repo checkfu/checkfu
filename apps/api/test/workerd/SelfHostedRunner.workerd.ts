@@ -8,7 +8,8 @@ import { installCodingClients } from "./CodingClients.ts"
 import { buildImage } from "./DockerSandboxPlatform.ts"
 import type { FakeOpenAIAction, FakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { piSessionHelpers, startPiSessionStack } from "./PiSessionStack.ts"
-import { sleep, userMessage, waitForDocker } from "./WorkerdStack.ts"
+import { sleep, TEST_GITHUB_TOKEN, userMessage, waitForDocker } from "./WorkerdStack.ts"
+import type { FakeGitHubServer } from "./FakeGitHubServer.ts"
 
 const PREBUILT_SANDBOX_IMAGE = "checkfu-machines/sandbox:prebuilt"
 const RUNNER_ID = `workerd-self-hosted-${randomUUID()}`
@@ -42,6 +43,7 @@ const containers = () =>
 
 describe("a self_hosted environment runs its sessions' machines on `checkfu runner`", () => {
 	let fakeOpenAI: FakeOpenAIResponsesServer
+	let fakeGitHub: FakeGitHubServer
 	let baseUrl: string
 	let stop: (() => Promise<void>) | undefined
 	let agentId: string
@@ -112,6 +114,7 @@ describe("a self_hosted environment runs its sessions' machines on `checkfu runn
 		image = await resolveUnifiedSandboxImage()
 		const started = await startPiSessionStack()
 		fakeOpenAI = started.fakeOpenAI
+		fakeGitHub = started.fakeGitHub
 		baseUrl = started.worker.baseUrl
 		stop = async () => {
 			await started.worker.stop()
@@ -222,6 +225,50 @@ describe("a self_hosted environment runs its sessions' machines on `checkfu runn
 			expect(await exited(stopping)).toBe(0)
 			expect(containers()).toEqual([])
 			expect(runnerLogs.join("")).not.toContain(key)
+		},
+	)
+
+	it(
+		"clones a private repository on the runner through Checkfu's relay, its token never in the machine",
+		{
+			timeout: 600_000,
+			tags: ["acceptance"],
+		},
+		async () => {
+			const running = startRunner()
+			const before = fakeGitHub.requests.length
+			const session = await helpers.createResource<{ readonly id: string }>("/v1/sessions", {
+				agent: agentId,
+				environment_id: environmentId,
+				resources: [
+					{
+						type: "github_repository",
+						url: "https://github.com/acme/api",
+						authorization_token: TEST_GITHUB_TOKEN,
+					},
+				],
+			})
+			const outputs = await turn(session.id, 1, "Read the private readme.", [
+				{
+					kind: "tool_call",
+					name: "bash",
+					arguments: {
+						command:
+							"cat /workspace/api/README.md && (env; git -C /workspace/api config --list) | grep -c ghp_ || true",
+					},
+				},
+			])
+			expect(outputs).toEqual(["# Acme API\n0"])
+			const requests = fakeGitHub.requests.slice(before)
+			expect(
+				requests.some(
+					(request) => request.path.endsWith("/git-upload-pack") && request.status === 200,
+				),
+			).toBe(true)
+			running.kill("SIGINT")
+			running.kill("SIGINT")
+			expect(await exited(running)).toBe(0)
+			expect(runnerLogs.join("")).not.toContain(TEST_GITHUB_TOKEN)
 		},
 	)
 })

@@ -349,7 +349,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 		}
 	})
 
-	it("keeps a self_hosted environment's type fixed and refuses sessions that carry secrets", async () => {
+	it("keeps a self_hosted environment's type fixed, refuses machine credentials and takes a repository token", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 1, 1),
 		)
@@ -366,6 +366,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 									body: (await response.json()) as {
 										id: string
 										config: unknown
+										resources: unknown
 										error: { message: string }
 									},
 								})),
@@ -430,8 +431,11 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 							},
 						],
 					})
-					expect(repository.status).toBe(400)
-					expect(repository.body.error.message).toContain("authorization_token")
+					expect(repository.status).toBe(201)
+					expect(repository.body.resources).toMatchObject([
+						{ type: "github_repository", url: "https://github.com/acme/reports" },
+					])
+					expect(JSON.stringify(repository.body)).not.toContain("ghp_secret")
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {
