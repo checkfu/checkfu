@@ -1,5 +1,10 @@
+import { execFile, spawn } from "node:child_process"
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import {
+	PROCESS_DIRECTORY,
 	PROCESS_TOOL_DECLARATIONS,
 	PROCESS_TOOL_NAMES,
 	runProcessTool,
@@ -57,6 +62,58 @@ describe("background process tools", () => {
 			new AbortController().signal,
 		)
 		expect(textOf(result)).toContain("p0123456789ab exited 1 before printing a matching line")
+	})
+
+	it("says a stopped process was stopped, keeps nothing of it but that, and names a missing folder", async () => {
+		const folder = mkdtempSync(join(tmpdir(), "checkfu-processes-"))
+		// The scripts run in bash as in the machine, over a folder of their own.
+		const run: MachineScript = (script, args) =>
+			new Promise((resolve) => {
+				execFile(
+					"bash",
+					["-c", script.replaceAll(PROCESS_DIRECTORY, folder), "bash", ...args],
+					(error, stdout) => {
+						resolve({ ok: error === null, output: stdout })
+					},
+				)
+			})
+		const signal = new AbortController().signal
+		const id = "p0123456789ab"
+		const sleeper = spawn("sleep", ["30"], { detached: true, stdio: "ignore" })
+		try {
+			writeFileSync(join(folder, `${id}.pid`), `${sleeper.pid}\n`)
+			writeFileSync(join(folder, `${id}.cmd`), "sleep 30")
+			writeFileSync(join(folder, `${id}.log`), "tick\n")
+			const call = (name: Parameters<typeof runProcessTool>[0], args: unknown) =>
+				runProcessTool(name, args, run, options, signal)
+
+			expect(textOf(await call("process_read", { process_id: id }))).toContain(`${id}: running.`)
+			expect(textOf(await call("process_stop", { process_id: id }))).toBe(`Stopped ${id}.`)
+			expect(readdirSync(folder)).toEqual([`${id}.stopped`])
+			const stopped = `${id} was stopped with process_stop, and its output went with it.`
+			expect(await call("process_read", { process_id: id })).toEqual({
+				content: [{ type: "text", text: stopped }],
+				isError: true,
+			})
+			expect(textOf(await call("process_write", { process_id: id, input: "x" }))).toBe(stopped)
+			expect(textOf(await call("process_watch", { process_id: id, pattern: "x" }))).toBe(stopped)
+			expect(textOf(await call("process_stop", { process_id: id }))).toBe(`Stopped ${id}.`)
+			expect(textOf(await call("process_list", {}))).toBe(
+				"No background processes were started in this machine.",
+			)
+			expect(textOf(await call("process_read", { process_id: "p00000000000a" }))).toContain(
+				"No background process p00000000000a was started",
+			)
+
+			const missing = join(folder, "nope")
+			expect(textOf(await call("process_start", { command: "pwd", cwd: missing }))).toBe(
+				`The process did not start: ${missing} is not a directory`,
+			)
+			expect(existsSync(join(folder, `${options.newId()}.pid`))).toBe(false)
+		} finally {
+			sleeper.kill("SIGKILL")
+			rmSync(folder, { recursive: true, force: true })
+		}
 	})
 
 	it("refuses an ID it did not issue and arguments that do not fit", async () => {

@@ -2115,6 +2115,7 @@ describe("PiSession real Durable Object under workerd", () => {
 				{ kind: "tool_call", name: "process_list", arguments: {} },
 				{ kind: "tool_call", name: "process_stop", arguments: { process_id: id } },
 				{ kind: "tool_call", name: "process_list", arguments: {} },
+				{ kind: "tool_call", name: "process_read", arguments: { process_id: id } },
 			]
 			return steps[req.toolOutputs.length] ?? { kind: "reply", text: "Server checked." }
 		})
@@ -2135,6 +2136,7 @@ describe("PiSession real Durable Object under workerd", () => {
 		expect(outputs[3]).toContain(`${id} | running`)
 		expect(outputs[4]).toContain(`Stopped ${id}.`)
 		expect(outputs[5]).not.toContain(id)
+		expect(outputs[6]).toBe(`${id} was stopped with process_stop, and its output went with it.`)
 	}, 240_000)
 
 	it("runs a run's verify step in the machine the agent left and records a failing check on a completed run", async () => {
