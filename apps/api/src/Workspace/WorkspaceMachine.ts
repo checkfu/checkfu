@@ -346,7 +346,8 @@ const HISTORY_FAILING_NOTICE = (count: number): string =>
 const INTERRUPTED = "[Stopped: the turn was interrupted.]"
 const MACHINE_UNREACHABLE =
 	"The session's machine stopped answering during this call and could not be reached again. Try the call again; the workspace is restored from its last save if the machine was replaced."
-// How long a call whose machine went away waits before each new look for it, such as while its host restarts.
+// How long a call whose machine went away waits before each new look for it, such as while its host restarts. The
+// looks stop once the time spent looking reaches what these add up to, so a look that itself waits long is made once.
 const REOPEN_DELAYS_MS = [1000, 2000, 4000, 8000, 15_000]
 const KILLED_EXIT_CODE = 137
 
@@ -855,13 +856,20 @@ export const makeWorkspaceMachine = (options: {
 	// reached for a while answers with a plain line rather than the transport's error.
 	const reenter = async (enter: () => Promise<Sandbox>, signal?: AbortSignal): Promise<void> => {
 		let failure: unknown
-		for (const delay of [0, ...(options.reopenDelaysMs ?? REOPEN_DELAYS_MS)]) {
+		const delays = options.reopenDelaysMs ?? REOPEN_DELAYS_MS
+		const lookingBudget = delays.reduce((total, delay) => total + delay, 0)
+		let looking = 0
+		for (const delay of [0, ...delays]) {
+			if (looking >= lookingBudget) {
+				break
+			}
 			if (delay > 0) {
 				await new Promise<void>((resolve) => {
 					setTimeout(resolve, delay)
 				})
 			}
 			signal?.throwIfAborted()
+			const lookedAt = Date.now()
 			try {
 				await enter()
 				return
@@ -871,6 +879,7 @@ export const makeWorkspaceMachine = (options: {
 				}
 				failure = error
 			}
+			looking += Date.now() - lookedAt
 		}
 		emit({
 			level: "warning",

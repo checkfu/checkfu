@@ -39,6 +39,8 @@ const makePlatform = () => {
 		onWrite: (): void => {},
 		answer: (): Promise<ExecResult> => Promise.resolve({ exitCode: 0, stdout: "", stderr: "0" }),
 		failOpen: false,
+		openAttempts: 0,
+		openDelayMs: 0,
 		failRemove: false,
 		failUnpack: false,
 		failWrite: false,
@@ -124,7 +126,13 @@ const makePlatform = () => {
 		sandboxes: {
 			open: (key: string) =>
 				Effect.andThen(
-					Effect.promise(() => state.opening),
+					Effect.andThen(
+						Effect.promise(() => state.opening),
+						Effect.suspend(() => {
+							state.openAttempts += 1
+							return Effect.sleep(state.openDelayMs)
+						}),
+					),
 					Effect.suspend(() => {
 						if (state.failOpen) {
 							return Effect.die(new Error("no machine to be had"))
@@ -940,6 +948,17 @@ describe("workspace machine", () => {
 		await expect(answer).rejects.toThrow("stopped answering during this call")
 		await expect(answer).rejects.not.toThrow("no machine to be had")
 		expect(events).toContain("workspace.machine.unreachable")
+	})
+
+	it("stops looking for a machine once its looks have taken as long as the waits between them add up to", async () => {
+		const { machine, state, content, kill } = makeMachine(undefined, { reopenDelaysMs: [5, 5, 5] })
+		await content(machine)
+		kill()
+		state.failOpen = true
+		state.openDelayMs = 40
+		const attempts = state.openAttempts
+		await expect(content(machine)).rejects.toThrow("stopped answering during this call")
+		expect(state.openAttempts - attempts).toBe(1)
 	})
 
 	it("keeps the replacement notice after an internal read reattaches", async () => {
