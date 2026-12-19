@@ -265,7 +265,7 @@ describe("self-hosted runner egress and relay proxy", () => {
 			baseUrl: "https://api.checkfu.example",
 			environmentId: "env_self_1",
 			runnerKey: Redacted.make("ckr_secret"),
-			allowedHosts: () => ["allowed.example:443"],
+			allowedHosts: () => ["allowed.example", "pinned.example:443", "other.example:8443"],
 			connect: (_port, _host) => {
 				// Route the allowed logical host to our local loopback echo server.
 				return netConnect(echoAddress.port, "127.0.0.1")
@@ -274,10 +274,16 @@ describe("self-hosted runner egress and relay proxy", () => {
 		try {
 			const denied = await proxyConnect(proxy.port, "blocked.example:443")
 			expect(denied.status).toBe(403)
+			expect((await proxyConnect(proxy.port, "allowed.example:8443")).status).toBe(403)
+			expect((await proxyConnect(proxy.port, "other.example:443")).status).toBe(403)
 
 			const ok = await proxyConnect(proxy.port, "allowed.example:443", "ping-tunnel")
 			expect(ok.status).toBe(200)
 			expect(ok.data).toBe("ping-tunnel")
+			for (const authority of ["pinned.example:443", "other.example:8443"]) {
+				const tunnel = await proxyConnect(proxy.port, authority, "ping")
+				expect(tunnel.status, authority).toBe(200)
+			}
 		} finally {
 			await proxy.close()
 			await new Promise<void>((resolve) => {
