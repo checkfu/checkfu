@@ -181,6 +181,7 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 	"sessions.runs.retrieve": { object: { verification: { default: null } } },
 	"sessions.selectRuntime": { object: { vault_ids: { default: [] }, metadata: { default: {} } } },
 	"sessions.update": { object: { vault_ids: { default: [] }, metadata: { default: {} } } },
+	"usage.list": { object: { machine: { default: { duration_ms: 0 } } } },
 	"workspaces.archive": { object: { event_archive_after_turns: { default: null } } },
 	"workspaces.create": { object: { event_archive_after_turns: { default: null } } },
 	"workspaces.list": {
