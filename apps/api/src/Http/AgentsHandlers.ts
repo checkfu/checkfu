@@ -251,6 +251,15 @@ const agentResource = (record: TenantAgentRecord) => ({
 		? {}
 		: { default_model_spend_limit_micro_usd: record.default_model_spend_limit_micro_usd }),
 	...agentMemoryStoresField(record.memory_stores),
+	...(record.turn_timeout_seconds === null
+		? {}
+		: { turn_timeout_seconds: record.turn_timeout_seconds }),
+	...(record.stream_idle_timeout_seconds === null
+		? {}
+		: { stream_idle_timeout_seconds: record.stream_idle_timeout_seconds }),
+	...(record.max_identical_tool_calls === null
+		? {}
+		: { max_identical_tool_calls: record.max_identical_tool_calls }),
 	...resourceMetadataFields(StoredResourceMetadata.make(record.metadata_json)),
 	created_at: recordedAt(record.created_at),
 	updated_at: recordedAt(record.updated_at),
@@ -283,6 +292,15 @@ const agentVersionResource = (head: TenantAgentRecord, snapshot: TenantAgentVers
 		? {}
 		: { default_model_spend_limit_micro_usd: snapshot.default_model_spend_limit_micro_usd }),
 	...agentMemoryStoresField(snapshot.memory_stores),
+	...(snapshot.turn_timeout_seconds === null
+		? {}
+		: { turn_timeout_seconds: snapshot.turn_timeout_seconds }),
+	...(snapshot.stream_idle_timeout_seconds === null
+		? {}
+		: { stream_idle_timeout_seconds: snapshot.stream_idle_timeout_seconds }),
+	...(snapshot.max_identical_tool_calls === null
+		? {}
+		: { max_identical_tool_calls: snapshot.max_identical_tool_calls }),
 	...resourceMetadataFields(StoredResourceMetadata.make(snapshot.metadata_json)),
 	created_at: recordedAt(head.created_at),
 	updated_at: recordedAt(snapshot.created_at),
@@ -625,6 +643,9 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						git_identity: gitIdentity,
 						default_model_spend_limit_micro_usd: defaultSpendLimit,
 						memory_stores: memoryStores,
+						turn_timeout_seconds: turnTimeout,
+						stream_idle_timeout_seconds: streamIdleTimeout,
+						max_identical_tool_calls: maxIdenticalToolCalls,
 					} = normalizeAgentCreateBody(payload)
 					const mcpServers = yield* declaredMcpServers(mcp_servers ?? [])
 					const serverNames = mcpServers.servers.map((server) => server.name)
@@ -652,6 +673,13 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 								? {}
 								: { default_model_spend_limit_micro_usd: defaultSpendLimit }),
 							...(memoryStores === undefined ? {} : { memory_stores: memoryStores }),
+							...(turnTimeout === undefined ? {} : { turn_timeout_seconds: turnTimeout }),
+							...(streamIdleTimeout === undefined
+								? {}
+								: { stream_idle_timeout_seconds: streamIdleTimeout }),
+							...(maxIdenticalToolCalls === undefined
+								? {}
+								: { max_identical_tool_calls: maxIdenticalToolCalls }),
 							...(metadata === undefined ? {} : { metadata }),
 						},
 					})
@@ -727,6 +755,9 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						git_identity: encodeAgentGitIdentity(gitIdentity),
 						default_model_spend_limit_micro_usd: defaultSpendLimit ?? null,
 						memory_stores: memoryStoresText,
+						turn_timeout_seconds: turnTimeout ?? null,
+						stream_idle_timeout_seconds: streamIdleTimeout ?? null,
+						max_identical_tool_calls: maxIdenticalToolCalls ?? null,
 						metadata_json: metadataJson,
 						...(identity.options === undefined
 							? {}
@@ -981,6 +1012,18 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						memoryStoresInput === undefined
 							? head.memory_stores
 							: yield* declaredMemoryStores(memoryStoresInput, workspaceId)
+					const nextTurnTimeout =
+						named.turn_timeout_seconds === undefined
+							? head.turn_timeout_seconds
+							: named.turn_timeout_seconds
+					const nextStreamIdleTimeout =
+						named.stream_idle_timeout_seconds === undefined
+							? head.stream_idle_timeout_seconds
+							: named.stream_idle_timeout_seconds
+					const nextMaxIdenticalToolCalls =
+						named.max_identical_tool_calls === undefined
+							? head.max_identical_tool_calls
+							: named.max_identical_tool_calls
 					const nextMetadataJson =
 						metadataPatch === undefined
 							? head.metadata_json
@@ -1005,6 +1048,9 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						nextGitIdentity === head.git_identity &&
 						nextDefaultSpendLimit === head.default_model_spend_limit_micro_usd &&
 						nextMemoryStores === head.memory_stores &&
+						nextTurnTimeout === head.turn_timeout_seconds &&
+						nextStreamIdleTimeout === head.stream_idle_timeout_seconds &&
+						nextMaxIdenticalToolCalls === head.max_identical_tool_calls &&
 						nextMetadataJson === head.metadata_json
 					if (unchanged) {
 						return agentResource(head)
@@ -1038,6 +1084,9 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						git_identity: nextGitIdentity,
 						default_model_spend_limit_micro_usd: nextDefaultSpendLimit,
 						memory_stores: nextMemoryStores,
+						turn_timeout_seconds: nextTurnTimeout,
+						stream_idle_timeout_seconds: nextStreamIdleTimeout,
+						max_identical_tool_calls: nextMaxIdenticalToolCalls,
 						metadata_json: nextMetadataJson,
 					})
 					if (updated.status === "not_found") {

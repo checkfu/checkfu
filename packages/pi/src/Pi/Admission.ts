@@ -18,6 +18,8 @@ export const PiAdmittedExecution = Schema.Struct({
 	builtins: Schema.optionalKey(BuiltinTools),
 	subagents: Schema.optionalKey(Subagents),
 	networking: Schema.optionalKey(EnvironmentNetworking),
+	streamIdleTimeoutSeconds: Schema.optionalKey(PositiveInt),
+	maxIdenticalToolCalls: Schema.optionalKey(PositiveInt),
 })
 /** Decoded execution context for an admitted Pi turn. */
 export type PiAdmittedExecution = typeof PiAdmittedExecution.Type

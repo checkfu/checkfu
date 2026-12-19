@@ -350,4 +350,16 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"ALTER TABLE agent_versions_v2 ADD COLUMN memory_stores TEXT NOT NULL DEFAULT '[]'",
 		],
 	},
+	{
+		version: 31,
+		name: "agent_turn_limits",
+		statements: [
+			"ALTER TABLE agents_v2 ADD COLUMN turn_timeout_seconds INTEGER",
+			"ALTER TABLE agent_versions_v2 ADD COLUMN turn_timeout_seconds INTEGER",
+			"ALTER TABLE agents_v2 ADD COLUMN stream_idle_timeout_seconds INTEGER",
+			"ALTER TABLE agent_versions_v2 ADD COLUMN stream_idle_timeout_seconds INTEGER",
+			"ALTER TABLE agents_v2 ADD COLUMN max_identical_tool_calls INTEGER",
+			"ALTER TABLE agent_versions_v2 ADD COLUMN max_identical_tool_calls INTEGER",
+		],
+	},
 ]

@@ -6,11 +6,19 @@ import { contentText } from "@earendil-works/pi-ai/utils/text"
 import { GenerationTask, UserEntry, defineExtension, hook } from "@earendil-works/pi-durable"
 import type { EntryRecord, Extension } from "@earendil-works/pi-durable"
 import { withProviderFailure } from "../Providers/ProviderFailures.ts"
+import type { ProviderFailure, ProviderFailureType } from "../Providers/ProviderFailures.ts"
 import { isRefusalAssistantMessage } from "../Providers/Refusals.ts"
 
 /** Error message attached when a model stream is aborted for repeating output across cycles. */
 export const STREAM_LOOP_ABORT_MESSAGE =
 	"Model stream was aborted after repeating itself across multiple cycles."
+
+/** Error message attached when a model stream sends nothing for longer than the turn's idle timeout. */
+export const STREAM_IDLE_ABORT_MESSAGE =
+	"Model stream was aborted after sending nothing for longer than the agent's stream idle timeout."
+
+/** Error type recorded when a model stream sends nothing for longer than the turn's idle timeout. */
+export const MODEL_STREAM_IDLE = "model_stream_idle" satisfies ProviderFailureType
 
 /** Synthetic user continuation prompt emitted after an empty output-length stop. */
 export const LENGTH_CONTINUATION_PROMPT = "Continue from where you stopped and provide your answer."
@@ -261,9 +269,10 @@ export const createStreamLoopDetector = (
 	}
 }
 
-const loopAbortedMessage = (
+const abortedMessage = (
 	model: Model<Api>,
 	partial: AssistantMessage | undefined,
+	failure: Omit<ProviderFailure, "retryable">,
 ): AssistantMessage => {
 	const message: AssistantMessage = {
 		role: "assistant",
@@ -282,22 +291,46 @@ const loopAbortedMessage = (
 		stopReason: "error",
 		timestamp: partial?.timestamp ?? Date.now(),
 	}
-	withProviderFailure(message, {
-		error_type: "model_request_failed_error",
-		retryable: false,
-		message: STREAM_LOOP_ABORT_MESSAGE,
-	})
+	withProviderFailure(message, { ...failure, retryable: false })
 	return message
 }
+
+const loopAbortedMessage = (model: Model<Api>, partial: AssistantMessage | undefined) =>
+	abortedMessage(model, partial, {
+		error_type: "model_request_failed_error",
+		message: STREAM_LOOP_ABORT_MESSAGE,
+	})
 
 const guardStream = (
 	model: Model<Api>,
 	parentSignal: AbortSignal | undefined,
 	detectorOptions: StreamLoopDetectorOptions,
+	idleTimeoutMs: number | undefined,
 	start: (signal: AbortSignal) => AssistantMessageEventStream,
 ): AssistantMessageEventStream => {
 	const output = createAssistantMessageEventStream()
 	const controller = new AbortController()
+	let idleTimer: ReturnType<typeof setTimeout> | undefined
+	let idled = false
+	const armIdleTimer = () => {
+		if (idleTimeoutMs === undefined) {
+			return
+		}
+		clearTimeout(idleTimer)
+		idleTimer = setTimeout(() => {
+			idled = true
+			controller.abort()
+			output.push({
+				type: "error",
+				reason: "error",
+				error: abortedMessage(model, undefined, {
+					error_type: MODEL_STREAM_IDLE,
+					message: STREAM_IDLE_ABORT_MESSAGE,
+				}),
+			})
+			output.end()
+		}, idleTimeoutMs)
+	}
 	const onParentAbort = () => {
 		controller.abort(parentSignal?.reason)
 	}
@@ -311,8 +344,13 @@ const guardStream = (
 
 	void (async () => {
 		try {
+			armIdleTimer()
 			const source = start(controller.signal)
 			for await (const event of source) {
+				if (idled) {
+					return
+				}
+				armIdleTimer()
 				if (event.type === "text_delta") {
 					if (detector.push("text", event.delta).looped) {
 						controller.abort()
@@ -343,6 +381,9 @@ const guardStream = (
 			}
 			output.end()
 		} catch (error) {
+			if (idled) {
+				return
+			}
 			const failed: AssistantMessage = {
 				role: "assistant",
 				content: [],
@@ -368,6 +409,7 @@ const guardStream = (
 			})
 			output.end()
 		} finally {
+			clearTimeout(idleTimer)
 			parentSignal?.removeEventListener("abort", onParentAbort)
 		}
 	})()
@@ -387,15 +429,16 @@ const withStreamSignal = <Options extends StreamOptions | undefined>(
 export const withStreamLoopGuard = <M extends Models>(
 	models: M,
 	detectorOptions: StreamLoopDetectorOptions = LIVE_STREAM_LOOP_OPTIONS,
+	idleTimeoutMs: () => number | undefined = () => undefined,
 ): M => {
 	const guarded: M = {
 		...models,
 		stream: (model, context, options) =>
-			guardStream(model, options?.signal, detectorOptions, (signal) =>
+			guardStream(model, options?.signal, detectorOptions, idleTimeoutMs(), (signal) =>
 				models.stream(model, context, withStreamSignal(options, signal)),
 			),
 		streamSimple: (model, context, options) =>
-			guardStream(model, options?.signal, detectorOptions, (signal) =>
+			guardStream(model, options?.signal, detectorOptions, idleTimeoutMs(), (signal) =>
 				models.streamSimple(model, context, withStreamSignal(options, signal)),
 			),
 		complete: (model, context, options) => guarded.stream(model, context, options).result(),

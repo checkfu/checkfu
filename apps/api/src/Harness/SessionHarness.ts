@@ -1073,7 +1073,19 @@ export const SessionHarnessLive = boundedHarness(
 		return {
 			runTurn: (args) => {
 				const conversation = conversationName(args.session_id, args.runtime?.generation)
-				const settle = Effect.gen(function* () {
+				const readTurn = Effect.gen(function* () {
+					const sessionView = yield* readSessionSnapshot(args.session_id)
+					const workspaceId = sessionView?.workspace_id
+					const pinned = yield* Effect.result(
+						pinnedVersion(args.agent_id, args.agent_version, args.runtime?.harness, workspaceId),
+					)
+					return { sessionView, workspaceId, pinned }
+				})
+				const settle = Effect.fnUntraced(function* ({
+					sessionView,
+					workspaceId,
+					pinned,
+				}: Effect.Success<typeof readTurn>) {
 					const startedAt = yield* Clock.currentTimeMillis
 					const turnTimeoutMs = Duration.toMillis(
 						Duration.fromInputUnsafe(yield* HarnessTurnTimeout),
@@ -1085,11 +1097,6 @@ export const SessionHarnessLive = boundedHarness(
 						turnTimeoutMs > deadlineMarginMs ? turnTimeoutMs - deadlineMarginMs : null
 					const operationId = turnOperationId(args.turn)
 
-					const sessionView = yield* readSessionSnapshot(args.session_id)
-					const workspaceId = sessionView?.workspace_id
-					const pinned = yield* Effect.result(
-						pinnedVersion(args.agent_id, args.agent_version, args.runtime?.harness, workspaceId),
-					)
 					if (Result.isFailure(pinned) && pinned.failure.error_type === "unsupported_harness") {
 						return yield* Effect.fail(pinned.failure)
 					}
@@ -1431,6 +1438,12 @@ export const SessionHarnessLive = boundedHarness(
 						...(!repliesOnly ? { allowWebSearch, networking: environmentNetworking } : {}),
 						...(connectionRequests ? { connectionRequests: true as const } : {}),
 						...(args.output === undefined ? {} : { output: args.output }),
+						...(version.stream_idle_timeout_seconds === undefined
+							? {}
+							: { streamIdleTimeoutSeconds: version.stream_idle_timeout_seconds }),
+						...(version.max_identical_tool_calls === undefined
+							? {}
+							: { maxIdenticalToolCalls: version.max_identical_tool_calls }),
 						unpublishedOperationIds: unpublishedTurns(
 							args.last_context_turn ?? args.last_reply_turn,
 							args.turn,
@@ -1534,16 +1547,27 @@ export const SessionHarnessLive = boundedHarness(
 							: { model_usage: outcome.error.model_usage }),
 					})
 				})
-				return Effect.flatMap(settleTimeout, (duration) =>
-					Effect.timeoutOrElse(settle, {
-						duration,
-						orElse: () =>
-							Effect.andThen(
-								Effect.logError("Harness did not settle the turn in time", conversation),
-								Effect.fail<HarnessUnavailable>({ _tag: "HarnessUnavailable" }),
-							),
-					}),
-				)
+				const bounded = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+					Effect.flatMap(settleTimeout, (duration) =>
+						Effect.timeoutOrElse(effect, {
+							duration,
+							orElse: () =>
+								Effect.andThen(
+									Effect.logError("Harness did not settle the turn in time", conversation),
+									Effect.fail<HarnessUnavailable>({ _tag: "HarnessUnavailable" }),
+								),
+						}),
+					)
+				return Effect.flatMap(bounded(readTurn), (read) => {
+					// The pinned agent version's turn limit, when it sets one, replaces the deployment's.
+					const agentTurnSeconds = Result.isSuccess(read.pinned)
+						? read.pinned.success.version.turn_timeout_seconds
+						: undefined
+					const turn = bounded(settle(read))
+					return agentTurnSeconds === undefined
+						? turn
+						: Effect.provideService(turn, HarnessTurnTimeout, Duration.seconds(agentTurnSeconds))
+				})
 			},
 			interrupt: (args) =>
 				Effect.gen(function* () {

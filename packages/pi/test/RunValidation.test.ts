@@ -7,10 +7,15 @@ import { allProviders } from "../src/Host/Providers.ts"
 import { runPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
 import {
 	LENGTH_CONTINUATION_PROMPT,
+	LIVE_STREAM_LOOP_OPTIONS,
+	MODEL_STREAM_IDLE,
+	STREAM_IDLE_ABORT_MESSAGE,
 	STREAM_LOOP_ABORT_MESSAGE,
 	createStreamLoopDetector,
 	validateModelStop,
+	withStreamLoopGuard,
 } from "../src/Pi/RunValidation.ts"
+import { providerFailureOf } from "../src/Providers/ProviderFailures.ts"
 import { buildPiProvider, withDynamicModelLookup } from "../src/Providers/Runtime.ts"
 import { createInMemoryPiDurableBackend } from "../src/Testing/PiMemory.ts"
 import {
@@ -405,5 +410,47 @@ describe("runValidationExtension and withStreamLoopGuard live Pi wiring", () => 
 		} finally {
 			await toolArgBackend.close()
 		}
+	})
+
+	it("ends a stream that sends nothing for the idle timeout, and leaves one that keeps sending alone", async () => {
+		let stalledAborted = false
+		const stalling = makeStreamingTestModels((model, stream, signal) => {
+			signal?.addEventListener("abort", () => {
+				stalledAborted = true
+			})
+			stream.push({ type: "start", partial: makeAssistantReply(model, null, "", 10, 0) })
+		})
+		const idleAfter = (ms: number | undefined) => () => ms
+		const guarded = withStreamLoopGuard(stalling, LIVE_STREAM_LOOP_OPTIONS, idleAfter(40))
+		const model = guarded.getModel("openai", "gpt-4o-mini")
+		if (model === undefined) {
+			throw new Error("missing test model")
+		}
+		const stalled = await guarded.stream(model, { messages: [] }).result()
+		expect(stalled.stopReason).toBe("error")
+		expect(providerFailureOf(stalled)).toMatchObject({
+			error_type: MODEL_STREAM_IDLE,
+			retryable: false,
+			message: STREAM_IDLE_ABORT_MESSAGE,
+		})
+		expect(stalledAborted).toBe(true)
+
+		const steady = makeStreamingTestModels((streamModel, stream) => {
+			void (async () => {
+				const reply = makeAssistantReply(streamModel, null, "slow but steady", 10, 3)
+				stream.push({ type: "start", partial: reply })
+				for (const word of ["slow ", "but ", "steady"]) {
+					await new Promise<void>((resolve) => {
+						setTimeout(resolve, 25)
+					})
+					stream.push({ type: "text_delta", contentIndex: 0, delta: word, partial: reply })
+				}
+				stream.push({ type: "done", reason: "stop", message: reply })
+				stream.end()
+			})()
+		})
+		const steadyGuarded = withStreamLoopGuard(steady, LIVE_STREAM_LOOP_OPTIONS, idleAfter(40))
+		const finished = await steadyGuarded.stream(model, { messages: [] }).result()
+		expect(finished.stopReason).toBe("stop")
 	})
 })

@@ -177,6 +177,9 @@ import {
 	AgentGitIdentity,
 	AgentDefaultModelSpendLimit,
 	AgentMemoryStores,
+	AgentMaxIdenticalToolCalls,
+	AgentStreamIdleTimeoutSeconds,
+	AgentTurnTimeoutSeconds,
 	MAX_AGENT_MEMORY_STORES,
 	MIN_REQUIRES_ACTION_TIMEOUT_SECONDS,
 	MAX_REQUIRES_ACTION_TIMEOUT_SECONDS,
@@ -1061,6 +1064,9 @@ export const CreateAgentBody = Schema.Struct({
 			description: `Memory stores mounted into every session of this agent, up to ${MAX_AGENT_MEMORY_STORES}. {"type":"default"} is the agent's own store, made the first time a session needs it. A session's own mount of the same store replaces the agent's.`,
 		}),
 	),
+	turn_timeout_seconds: Schema.optionalKey(AgentTurnTimeoutSeconds),
+	stream_idle_timeout_seconds: Schema.optionalKey(AgentStreamIdleTimeoutSeconds),
+	max_identical_tool_calls: Schema.optionalKey(AgentMaxIdenticalToolCalls),
 })
 /** Decoded request body type for creating a new agent. */
 export type CreateAgentBody = typeof CreateAgentBody.Type
@@ -1132,6 +1138,22 @@ export const UpdateAgentBody = Schema.Struct({
 	memory_stores: Schema.optionalKey(
 		AgentMemoryStores.annotate({
 			description: "Replacement list of the agent's memory stores. [] removes them.",
+		}),
+	),
+	turn_timeout_seconds: Schema.optionalKey(
+		Schema.NullOr(AgentTurnTimeoutSeconds).annotate({
+			description:
+				"Replacement turn time limit in seconds. null gives turns the deployment's limit again.",
+		}),
+	),
+	stream_idle_timeout_seconds: Schema.optionalKey(
+		Schema.NullOr(AgentStreamIdleTimeoutSeconds).annotate({
+			description: "Replacement stream idle timeout in seconds. null turns it off.",
+		}),
+	),
+	max_identical_tool_calls: Schema.optionalKey(
+		Schema.NullOr(AgentMaxIdenticalToolCalls).annotate({
+			description: "Replacement limit of identical tool calls in a row. null turns it off.",
 		}),
 	),
 })

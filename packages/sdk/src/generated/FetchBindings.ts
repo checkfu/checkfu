@@ -5093,6 +5093,9 @@ export type JsonCreateAgentBodyInput = {
 	readonly git_identity?: { readonly name: string; readonly email: string } | undefined
 	readonly default_model_spend_limit_micro_usd?: number | undefined
 	readonly memory_stores?: ReadonlyArray<JsonAgentMemoryStoreInput> | undefined
+	readonly turn_timeout_seconds?: number | undefined
+	readonly stream_idle_timeout_seconds?: number | undefined
+	readonly max_identical_tool_calls?: number | undefined
 }
 export type JsonResourceMetadataPatchInput = { readonly [key: string]: string | null }
 export type JsonAgentGitIdentityInput = { readonly name: string; readonly email: string }
@@ -5127,6 +5130,9 @@ export type JsonUpdateAgentBodyInput = {
 	readonly git_identity?: JsonAgentGitIdentityInput | null | undefined
 	readonly default_model_spend_limit_micro_usd?: number | null | undefined
 	readonly memory_stores?: ReadonlyArray<JsonAgentMemoryStoreInput> | undefined
+	readonly turn_timeout_seconds?: number | null | undefined
+	readonly stream_idle_timeout_seconds?: number | null | undefined
+	readonly max_identical_tool_calls?: number | null | undefined
 }
 export type JsonApiKeyStatus = "active" | "archived"
 export type JsonCreateApiKeyBodyInput = {
@@ -7967,6 +7973,9 @@ export interface PromiseOperationTypes {
 			readonly git_identity?: { readonly name: string; readonly email: string }
 			readonly default_model_spend_limit_micro_usd?: number
 			readonly memory_stores?: ReadonlyArray<JsonAgentMemoryStore>
+			readonly turn_timeout_seconds?: number
+			readonly stream_idle_timeout_seconds?: number
+			readonly max_identical_tool_calls?: number
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -7995,6 +8004,9 @@ export interface PromiseOperationTypes {
 			readonly git_identity?: { readonly name: string; readonly email: string }
 			readonly default_model_spend_limit_micro_usd?: number
 			readonly memory_stores?: ReadonlyArray<JsonAgentMemoryStore>
+			readonly turn_timeout_seconds?: number
+			readonly stream_idle_timeout_seconds?: number
+			readonly max_identical_tool_calls?: number
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -8030,6 +8042,9 @@ export interface PromiseOperationTypes {
 				readonly git_identity?: { readonly name: string; readonly email: string }
 				readonly default_model_spend_limit_micro_usd?: number
 				readonly memory_stores?: ReadonlyArray<JsonAgentMemoryStore>
+				readonly turn_timeout_seconds?: number
+				readonly stream_idle_timeout_seconds?: number
+				readonly max_identical_tool_calls?: number
 				readonly metadata: JsonResourceMetadata
 				readonly created_at: string
 				readonly updated_at: string
@@ -8060,6 +8075,9 @@ export interface PromiseOperationTypes {
 			readonly git_identity?: { readonly name: string; readonly email: string }
 			readonly default_model_spend_limit_micro_usd?: number
 			readonly memory_stores?: ReadonlyArray<JsonAgentMemoryStore>
+			readonly turn_timeout_seconds?: number
+			readonly stream_idle_timeout_seconds?: number
+			readonly max_identical_tool_calls?: number
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -8088,6 +8106,9 @@ export interface PromiseOperationTypes {
 			readonly git_identity?: { readonly name: string; readonly email: string }
 			readonly default_model_spend_limit_micro_usd?: number
 			readonly memory_stores?: ReadonlyArray<JsonAgentMemoryStore>
+			readonly turn_timeout_seconds?: number
+			readonly stream_idle_timeout_seconds?: number
+			readonly max_identical_tool_calls?: number
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -8117,6 +8138,9 @@ export interface PromiseOperationTypes {
 				readonly git_identity?: { readonly name: string; readonly email: string }
 				readonly default_model_spend_limit_micro_usd?: number
 				readonly memory_stores?: ReadonlyArray<JsonAgentMemoryStore>
+				readonly turn_timeout_seconds?: number
+				readonly stream_idle_timeout_seconds?: number
+				readonly max_identical_tool_calls?: number
 				readonly metadata: JsonResourceMetadata
 				readonly created_at: string
 				readonly updated_at: string

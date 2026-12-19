@@ -401,4 +401,82 @@ describe("scripted recovery and spend invariants under workerd", () => {
 		expect(collector.snapshot().rpcByEdge["SessionDO->SessionHostWorker.runTurn"]).toBe(1)
 		expect(fakeOpenAI.requests.filter((req) => req.lastUserText === prompt)).toHaveLength(1)
 	}, 180_000)
+
+	it("ends a model stream that sends nothing for the agent's stream idle timeout", async () => {
+		const { apiJson, createResource, listAllEvents, waitForSession } = helpers()
+		const prompt = "stalled-stream"
+		fakeOpenAI.setHandler(async (request: RecordedOpenAIRequest): Promise<FakeOpenAIAction> =>
+			request.lastUserText === prompt ? { kind: "hold" } : scripted(request),
+		)
+		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
+			name: "Stream idle agent",
+			harness: "pi",
+			model: "gpt-4o-mini",
+			stream_idle_timeout_seconds: 5,
+		})
+		const session = await createResource<{ readonly id: string }>("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environmentId,
+		})
+		const startedAt = Date.now()
+		const sent = await apiJson(`/v1/sessions/${session.id}/events`, {
+			method: "POST",
+			body: { events: [userMessage(prompt)] },
+		})
+		expect(sent.status).toBe(200)
+		const held = await fakeOpenAI.waitForRequest((req) => req.lastUserText === prompt, 30_000)
+		await waitForSession(
+			session.id,
+			(current) => current.status === "idle" && current.turn === 1,
+			60_000,
+		)
+		expect(Date.now() - startedAt).toBeGreaterThanOrEqual(5000)
+		expect(held.aborted()).toBe(true)
+		const events = await listAllEvents(session.id)
+		expect(events.find((event) => event.type === "session.error")).toMatchObject({
+			error: { type: "model_stream_idle" },
+		})
+		expect(
+			events.findLast((event) => event.type === "session.status_idle" && event.turn === 1),
+		).toMatchObject({ stop_reason: { type: "retries_exhausted" } })
+	}, 180_000)
+
+	it("ends a turn with a refusal once the model repeats the same call and result the agent's limit of times", async () => {
+		const { apiJson, createResource, listAllEvents, waitForSession } = helpers()
+		const prompt = "repeat-forever"
+		fakeOpenAI.setHandler(async (request: RecordedOpenAIRequest): Promise<FakeOpenAIAction> =>
+			request.lastUserText === prompt
+				? { kind: "tool_call", name: "bash", arguments: { command: "echo same" } }
+				: scripted(request),
+		)
+		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
+			name: "Repeating agent",
+			harness: "pi",
+			model: "gpt-4o-mini",
+			max_identical_tool_calls: 3,
+		})
+		const session = await createResource<{ readonly id: string }>("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environmentId,
+		})
+		const sent = await apiJson(`/v1/sessions/${session.id}/events`, {
+			method: "POST",
+			body: { events: [userMessage(prompt)] },
+		})
+		expect(sent.status).toBe(200)
+		await waitForSession(
+			session.id,
+			(current) => current.status === "idle" && current.turn === 1,
+			120_000,
+		)
+		const events = await listAllEvents(session.id)
+		expect(
+			events.findLast((event) => event.type === "session.status_idle" && event.turn === 1),
+		).toMatchObject({ stop_reason: { type: "refusal" } })
+		expect(events.filter((event) => event.type === "agent.tool_use")).toHaveLength(3)
+		expect(
+			events.findLast((event) => event.type === "agent.message")?.content?.[0]?.text,
+		).toContain("same tool call with the same arguments")
+		expect(fakeOpenAI.requests.filter((req) => req.lastUserText === prompt)).toHaveLength(3)
+	}, 240_000)
 })

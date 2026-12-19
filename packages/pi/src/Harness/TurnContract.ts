@@ -109,6 +109,10 @@ export const HarnessTurnRequest = Schema.Struct({
 	connectionRequests: Schema.optionalKey(Schema.Literal(true)),
 	/** The JSON Schema the turn's final reply must match. */
 	output: Schema.optionalKey(TurnOutputContract),
+	/** A model stream that sends nothing for this long ends the turn's model request. */
+	streamIdleTimeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+	/** The turn ends with a refusal after this many identical tool calls with the same result in a row. */
+	maxIdenticalToolCalls: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(1))),
 })
 export type HarnessTurnRequest = typeof HarnessTurnRequest.Type
 

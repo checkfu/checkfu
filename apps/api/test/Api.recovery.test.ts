@@ -324,4 +324,86 @@ describe("one Pi conversation per session", () => {
 			)
 		},
 	)
+
+	it.live("gives a turn the pinned agent version's time limit in place of the deployment's", () => {
+		const { layer } = makePiDurableTestLayer(
+			async (model, context) => {
+				await Effect.runPromise(Effect.sleep("1500 millis"))
+				return makeAssistantReply(model, null, `Echo: ${extractLastUserText(context)}`, 1, 1)
+			},
+			{ abortGrace: "30 millis" },
+		)
+		return Effect.gen(function* () {
+			const { fetch: apiFetch } = yield* makeApiHandler
+			const call = (method: string, path: string, body?: unknown) =>
+				Effect.flatMap(
+					sendRequest(apiFetch, {
+						method,
+						path,
+						headers: AUTH_HEADERS,
+						...(body === undefined ? {} : { body }),
+					}),
+					(response) =>
+						Effect.promise(async () => ({
+							status: response.status,
+							body: (await response.json()) as {
+								readonly id: string
+								readonly version?: number
+								readonly turn_timeout_seconds?: number
+								readonly data?: ReadonlyArray<{
+									readonly type: string
+									readonly stop_reason?: { readonly type: string }
+								}>
+							},
+						})),
+				)
+			const environment = yield* call("POST", "/v1/environments", { name: "Env" })
+			const stopReasonOf = (agentId: string, version?: number) =>
+				Effect.gen(function* () {
+					const session = yield* call("POST", "/v1/sessions", {
+						agent: version === undefined ? agentId : { type: "agent", id: agentId, version },
+						environment_id: environment.body.id,
+					})
+					yield* sendRequest(apiFetch, {
+						method: "POST",
+						path: `/v1/sessions/${session.body.id}/events`,
+						headers: AUTH_HEADERS,
+						body: { events: [{ type: "user.message", content: [{ type: "text", text: "slow" }] }] },
+					})
+					yield* waitForSession(
+						apiFetch,
+						session.body.id,
+						(current) => current.status === "idle" && current.turn === 1,
+						"the slow turn did not settle",
+					)
+					const events = yield* call("GET", `/v1/sessions/${session.body.id}/events`)
+					return events.body.data?.findLast((event) => event.type === "session.status_idle")
+						?.stop_reason?.type
+				})
+
+			const patient = yield* call("POST", "/v1/agents", {
+				name: "Patient",
+				model: "gpt-4o-mini",
+				turn_timeout_seconds: 30,
+			})
+			expect(patient.status).toBe(201)
+			expect(patient.body.turn_timeout_seconds).toBe(30)
+			expect(yield* stopReasonOf(patient.body.id)).toBe("end_turn")
+
+			// Without its own limit, the same slow turn meets the deployment's limit.
+			const cleared = yield* call("POST", `/v1/agents/${patient.body.id}`, {
+				turn_timeout_seconds: null,
+			})
+			expect(cleared.body.version).toBe(2)
+			expect(cleared.body.turn_timeout_seconds).toBeUndefined()
+			expect(yield* stopReasonOf(patient.body.id)).toBe("retries_exhausted")
+			// A session pinned to version 1 keeps that version's limit.
+			expect(yield* stopReasonOf(patient.body.id, 1)).toBe("end_turn")
+		}).pipe(
+			Effect.scoped,
+			Effect.provide(
+				Layer.succeed(HarnessTurnTimeout, "300 millis").pipe(Layer.provideMerge(layer)),
+			),
+		)
+	})
 })
