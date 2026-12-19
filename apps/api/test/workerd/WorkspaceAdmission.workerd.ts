@@ -174,7 +174,7 @@ it(
 			}
 
 			// Archiving the scoped workspace hides it from default list, keeps include_archived working,
-			// still returns 403 on cross-workspace/create requests, and permits restoring itself.
+			// still returns 403 on cross-workspace/create requests, and leaves restoring to the root key.
 			const archivedOwn = await apiJson(`/v1/workspaces/${paused.workspace}/archive`, {
 				method: "POST",
 			})
@@ -198,9 +198,13 @@ it(
 				headers: scoped,
 			})
 			expect(deleteOtherWhileArchived.status).toBe(403)
-			const restoredOwn = await apiJson(`/v1/workspaces/${paused.workspace}/restore`, {
+			const restoreByScoped = await apiJson(`/v1/workspaces/${paused.workspace}/restore`, {
 				method: "POST",
 				headers: scoped,
+			})
+			expect(restoreByScoped.status).toBe(403)
+			const restoredOwn = await apiJson(`/v1/workspaces/${paused.workspace}/restore`, {
+				method: "POST",
 			})
 			expect(restoredOwn.status).toBe(200)
 
