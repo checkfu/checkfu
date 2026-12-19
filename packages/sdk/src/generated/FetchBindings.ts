@@ -5277,7 +5277,7 @@ export type JsonAutomationRunQueued = {
 	readonly run: number
 	readonly status: "queued"
 	readonly trigger: { readonly type: "manual" }
-	readonly session_id: string
+	readonly session_id: string | null
 }
 export type JsonAutomationCronSchedule = {
 	readonly type: "cron"

@@ -120453,10 +120453,17 @@
 											"additionalProperties": false
 										},
 										"session_id": {
-											"type": "string",
-											"minLength": 1,
-											"maxLength": 256,
-											"description": "Session ID reserved on queueing. Use the run ID to follow the workflow and its agent steps to find the sessions it opened."
+											"anyOf": [
+												{
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "The session the run opens, for an automation without a graph; null for a workflow, whose agent steps open their own sessions. Use the run ID to follow the workflow and its agent steps."
 										}
 									},
 									"required": [
@@ -120967,10 +120974,17 @@
 											"additionalProperties": false
 										},
 										"session_id": {
-											"type": "string",
-											"minLength": 1,
-											"maxLength": 256,
-											"description": "Session ID reserved on queueing. Use the run ID to follow the workflow and its agent steps to find the sessions it opened."
+											"anyOf": [
+												{
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "The session the run opens, for an automation without a graph; null for a workflow, whose agent steps open their own sessions. Use the run ID to follow the workflow and its agent steps."
 										}
 									},
 									"required": [
@@ -125744,10 +125758,17 @@
 											"additionalProperties": false
 										},
 										"session_id": {
-											"type": "string",
-											"minLength": 1,
-											"maxLength": 256,
-											"description": "Session ID reserved on queueing. Use the run ID to follow the workflow and its agent steps to find the sessions it opened."
+											"anyOf": [
+												{
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "The session the run opens, for an automation without a graph; null for a workflow, whose agent steps open their own sessions. Use the run ID to follow the workflow and its agent steps."
 										}
 									},
 									"required": [
@@ -126249,10 +126270,17 @@
 											"additionalProperties": false
 										},
 										"session_id": {
-											"type": "string",
-											"minLength": 1,
-											"maxLength": 256,
-											"description": "Session ID reserved on queueing. Use the run ID to follow the workflow and its agent steps to find the sessions it opened."
+											"anyOf": [
+												{
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "The session the run opens, for an automation without a graph; null for a workflow, whose agent steps open their own sessions. Use the run ID to follow the workflow and its agent steps."
 										}
 									},
 									"required": [

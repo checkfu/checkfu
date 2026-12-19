@@ -3079,9 +3079,9 @@ export const AutomationRunQueued = Schema.Struct({
 	run: PositiveInt,
 	status: Schema.Literal("queued"),
 	trigger: Schema.Struct({ type: Schema.Literal("manual") }),
-	session_id: SessionId.annotate({
+	session_id: Schema.NullOr(SessionId).annotate({
 		description:
-			"Session ID reserved on queueing. Use the run ID to follow the workflow and its agent steps to find the sessions it opened.",
+			"The session the run opens, for an automation without a graph; null for a workflow, whose agent steps open their own sessions. Use the run ID to follow the workflow and its agent steps.",
 	}),
 }).pipe(HttpApiSchema.status(201))
 /** Decoded response type for a newly queued manual automation run. */

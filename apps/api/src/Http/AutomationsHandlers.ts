@@ -257,6 +257,18 @@ const parseRunIdempotencyMap = (
 	return Option.getOrElse(decodeRunIdempotencyMapJson(raw), () => ({}))
 }
 
+/** A run opens its own session only when it reaches an agent node with no exits. */
+const receipt = (id: AutomationId, graphJson: string, run: number) =>
+	queuedRun(
+		id,
+		run,
+		Object.values(graphOfSnapshot(graphJson === "" ? undefined : graphJson).nodes).some(
+			(node) => node.type === "agent" && node.then === undefined,
+		)
+			? sessionIdOfNextRun(id, run - 1)
+			: null,
+	)
+
 const decodeRunIdempotencyRecordJson = Schema.decodeUnknownOption(
 	Schema.fromJsonString(RunIdempotencyRecordSchema),
 )
@@ -2122,6 +2134,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			readonly idempotencyKey: string | undefined
 			readonly scopePrefix: string
 			readonly fingerprint: string
+			readonly graphJson: string
 			/** Starts the run; a keyed start passes its command as the run's slot, so it starts once. */
 			readonly start: (slot: string | null) => ReturnType<typeof executor.startRun>
 		}) {
@@ -2139,7 +2152,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					if (prev.fingerprint !== params.fingerprint) {
 						return yield* reusedKey
 					}
-					return queuedRun(params.id, prev.run, prev.session_id)
+					return receipt(params.id, params.graphJson, prev.run)
 				}
 			}
 			const result = yield* params.start(commandId ?? null)
@@ -2164,7 +2177,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			if (result.status === "duplicate") {
 				const pos = automationRunPosition(result.run_id)
 				const runNum = pos?.run ?? 1
-				return queuedRun(params.id, runNum, sessionIdOfNextRun(params.id, runNum - 1))
+				return receipt(params.id, params.graphJson, runNum)
 			}
 			const sessionId = sessionIdOfNextRun(params.id, result.run_number - 1)
 			if (commandId !== undefined) {
@@ -2177,18 +2190,19 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					} satisfies RunIdempotencyRecord),
 				)
 			}
-			return queuedRun(params.id, result.run_number, sessionId)
+			return receipt(params.id, params.graphJson, result.run_number)
 		})
 
 		const run = Effect.fnUntraced(function* (id: AutomationId, key: string | undefined) {
 			const workspaceId = yield* CurrentWorkspace
-			yield* loadAutomation(id, workspaceId)
+			const { config } = yield* loadAutomation(id, workspaceId)
 			return yield* queueRunWithIdempotency({
 				id,
 				workspaceId,
 				idempotencyKey: key,
 				scopePrefix: "run-automation",
 				fingerprint: "manual",
+				graphJson: config.graphJson,
 				start: (slot) =>
 					executor.startRun({
 						slot_id: slot,
@@ -2205,7 +2219,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			input: Schema.Json,
 		) {
 			const workspaceId = yield* CurrentWorkspace
-			yield* loadAutomation(id, workspaceId)
+			const { config } = yield* loadAutomation(id, workspaceId)
 			const body = canonicalJson(input)
 			if (new TextEncoder().encode(body).byteLength > MAX_AUTOMATION_DELIVERY_BODY_LENGTH) {
 				return yield* reject(400, "The automation input exceeds 64 KiB.")
@@ -2217,6 +2231,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				idempotencyKey: key,
 				scopePrefix: "run-automation-with-input",
 				fingerprint: body,
+				graphJson: config.graphJson,
 				start: (slot) =>
 					executor.startRun({
 						slot_id: slot,
@@ -2257,7 +2272,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					) {
 						return yield* reusedKey
 					}
-					return queuedRun(position.id, prev.run, prev.session_id)
+					return receipt(position.id, current.config.graphJson, prev.run)
 				}
 			}
 			if (start === undefined || !Object.hasOwn(graph.nodes, start)) {
@@ -2272,6 +2287,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				idempotencyKey: key,
 				scopePrefix: "rerun-automation",
 				fingerprint: JSON.stringify([original, requested ?? start]),
+				graphJson: current.config.graphJson,
 				start: (slot) =>
 					executor.startRun({
 						slot_id: slot,
@@ -2288,6 +2304,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		const recoverFailedRun = Effect.fnUntraced(function* (source: string, key: string | undefined) {
 			const workspaceId = yield* CurrentWorkspace
 			const { position, details } = yield* loadRunRecord(source, workspaceId)
+			const current = yield* loadAutomation(position.id, workspaceId)
 			if (key !== undefined) {
 				const commandId = yield* idempotentCommandId(digest, "recover-automation-run", [
 					position.id,
@@ -2298,7 +2315,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					if (prev.fingerprint !== source) {
 						return yield* reusedKey
 					}
-					return queuedRun(position.id, prev.run, prev.session_id)
+					return receipt(position.id, current.config.graphJson, prev.run)
 				}
 			}
 			if (details.delivery_erased || details.delivery_sealed) {
@@ -2322,6 +2339,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				idempotencyKey: key,
 				scopePrefix: "recover-automation-run",
 				fingerprint: source,
+				graphJson: current.config.graphJson,
 				start: () =>
 					executor.recoverRun({
 						automation_id: position.id,

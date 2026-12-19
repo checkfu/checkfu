@@ -2417,8 +2417,8 @@ it(
 				expect(queued.status).toBe(201)
 				const runPath = `/v1/automation_runs/${queued.body.id}`
 				const complete = yield* readSettledRun(call<RunBody>(apiFetch, "GET", runPath))
-				const first = `${queued.body.session_id}_review`
-				const second = `${queued.body.session_id}_verify`
+				const first = `sess_${queued.body.automation_id}_${queued.body.run}_review`
+				const second = `sess_${queued.body.automation_id}_${queued.body.run}_verify`
 				expect(complete.status).toBe(200)
 				expect(complete.body).toMatchObject({
 					status: "succeeded",
@@ -3186,6 +3186,28 @@ it("stores platform trigger config and runs platform deliveries with typed metad
 		}),
 	))
 
+it("queues a workflow run whose receipt names no session, as the run does", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				name: "Receipt",
+				start: "done",
+				nodes: { done: { type: "end", result: "finished" } },
+			})
+			expect(saved.status).toBe(201)
+			const queued = yield* call<RunBody>(
+				apiFetch,
+				"POST",
+				`/v1/automations/${saved.body.id}/run_with_input`,
+				{ input: { title: "receipt" } },
+			)
+			expect(queued.status).toBe(201)
+			expect(queued.body.session_id).toBeNull()
+			const read = yield* call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${queued.body.id}`)
+			expect(read.body.session_id).toBe(queued.body.session_id)
+		}),
+	))
+
 it("recovers a keyed run after a hundred newer keyed runs", { timeout: 120_000 }, () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {
@@ -3666,7 +3688,7 @@ it(
 						`/v1/automations/${created.body.id}/run`,
 					)
 					yield* Effect.promise(() => entered.promise)
-					const sessionId = `${queued.body.session_id}_runner`
+					const sessionId = `sess_${queued.body.automation_id}_${queued.body.run}_runner`
 					expect(
 						(yield* call(apiFetch, "POST", `/v1/sessions/${sessionId}/events`, {
 							events: message("Independent follow-up."),
@@ -4160,7 +4182,7 @@ it(
 							{
 								node: "draft",
 								exit: "done",
-								session_id: `${queued.body.session_id}_draft`,
+								session_id: `sess_${queued.body.automation_id}_${queued.body.run}_draft`,
 								criteria: [
 									{
 										attempt: 1,
