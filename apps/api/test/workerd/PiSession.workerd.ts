@@ -285,6 +285,7 @@ describe("PiSession real Durable Object under workerd", () => {
 			JSON.stringify(table),
 		)
 		expect(stored.status).toBe(200)
+		fakeOpenAI.setHandler((request) => ({ kind: "reply", text: `Echo: ${request.lastUserText}` }))
 		try {
 			const session = await createSession()
 			const prompt = "Answer at the refreshed price."
