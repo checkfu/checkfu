@@ -1013,7 +1013,10 @@ describe("OpenAPI toolsets on agents", () => {
 				const refusal = (tool: unknown) =>
 					Effect.map(
 						call("POST", "/v1/agents", { name: "Tools", model: "gpt-4o-mini", tools: [tool] }),
-						(response) => [response.status, response.body.error.message],
+						(response): readonly [number, string] => [
+							response.status,
+							String(response.body.error.message),
+						],
 					)
 				expect(
 					yield* refusal({
