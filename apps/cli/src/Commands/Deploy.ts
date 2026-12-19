@@ -1114,7 +1114,22 @@ const deploy = (input: DeployInput) =>
 				)
 			}
 		}
-		if (checkout.managed && target.image === undefined) {
+		const recordedImage = target.image
+		if (checkout.managed && recordedImage !== undefined && !checkout.verifyOnly) {
+			// An apply resumed with a recorded image still needs that image in the account's registry.
+			yield* writeStderrLine("Checking the agent sandbox in your Cloudflare account…")
+			const digest = /@(sha256:[a-f0-9]{64})$/u.exec(recordedImage)?.[1]
+			const image =
+				digest === undefined
+					? ({ status: "error", message: "it names no image digest" } as const)
+					: yield* ask(target, ImageAnswer, ["image", digest])
+			if (image.status === "error" || image.image !== recordedImage) {
+				return yield* configError(
+					`The sandbox image ${recordedImage} isn't in your Cloudflare account's registry and could not be copied there${image.status === "error" ? `: ${image.message.replace(/\.+$/, "")}` : ""}. Nothing was deployed, so the stage keeps the image it runs now.`,
+				)
+			}
+		}
+		if (checkout.managed && recordedImage === undefined) {
 			yield* writeStderrLine("Preparing the agent sandbox in your Cloudflare account…")
 			const release = checkout.release
 			const image = yield* ask(

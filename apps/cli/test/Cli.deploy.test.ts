@@ -298,23 +298,37 @@ describe("checkfu deploy", () => {
 		}),
 	)
 
-	it.live("skips image preparation for a managed apply with a recorded image", () =>
+	it.live("copies a managed apply's recorded image into the registry before it deploys", () =>
 		Effect.gen(function* () {
 			const cli = yield* makeTestServer()
-			const calls: Array<ReadonlyArray<string>> = []
-			const result = yield* cli.run(["deploy", "--yes"], {
-				checkout: {
-					managed: true,
-					sandboxImage: `registry.cloudflare.com/${ACCOUNT}/checkfu-sandbox@sha256:${"a".repeat(64)}`,
-				},
-				env: deployEnv,
-				readyWithin: "5 seconds",
-				files: virtualFiles(checkout),
-				spawn: fakeAlchemy(calls, { imageError: "registry unavailable" }),
-			})
-			expect(result.exitCode, result.errorMessage).toBe(0)
-			expect(calls.some((args) => args[0] === "deploy")).toBe(true)
-			expect(calls.some((args) => args[0] === "query" && args[1] === "image")).toBe(false)
+			const recorded = `registry.cloudflare.com/${ACCOUNT}/checkfu-sandbox@sha256:${"a".repeat(64)}`
+			const apply = (options: { readonly imageError?: string }) => {
+				const calls: Array<ReadonlyArray<string>> = []
+				return cli
+					.run(["deploy", "--yes"], {
+						checkout: { managed: true, sandboxImage: recorded },
+						env: deployEnv,
+						readyWithin: "5 seconds",
+						files: virtualFiles(checkout),
+						spawn: fakeAlchemy(calls, options),
+					})
+					.pipe(Effect.map((result) => ({ result, calls })))
+			}
+
+			const present = yield* apply({})
+			expect(present.result.exitCode, present.result.errorMessage).toBe(0)
+			expect(present.calls.find((args) => args[1] === "image")).toEqual([
+				...ASK_IMAGE,
+				`sha256:${"a".repeat(64)}`,
+			])
+			expect(present.calls.some((args) => args[0] === "deploy")).toBe(true)
+
+			const missing = yield* apply({ imageError: "registry unavailable" })
+			expect(missing.result.exitCode).not.toBe(0)
+			expect(missing.result.errorMessage).toBe(
+				`The sandbox image ${recorded} isn't in your Cloudflare account's registry and could not be copied there: registry unavailable. Nothing was deployed, so the stage keeps the image it runs now.`,
+			)
+			expect(missing.calls.some((args) => args[0] === "deploy")).toBe(false)
 		}),
 	)
 
