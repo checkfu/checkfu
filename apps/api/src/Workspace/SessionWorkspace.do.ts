@@ -1428,7 +1428,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					checkpoint: (token: TurnToken) =>
 						Effect.promise(async () => {
 							if (storage.kv.get(DISCARDED) !== true) {
-								await fence.run(token, async (signal) => {
+								await fence.save(token, async (signal) => {
 									await machine.settledSetup()
 									if (!signal.aborted) {
 										const bounded = new AbortController()

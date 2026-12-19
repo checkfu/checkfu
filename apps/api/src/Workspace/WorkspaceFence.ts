@@ -86,6 +86,15 @@ export const makeTurnFence = <TaskResult = never>(store: FenceStore) => {
 	const drain = async (): Promise<void> => {
 		await Promise.allSettled(running)
 	}
+	const track = async <A>(work: (signal: AbortSignal) => Promise<A>): Promise<A> => {
+		const done = work(scope.signal)
+		running.add(done)
+		try {
+			return await done
+		} finally {
+			running.delete(done)
+		}
+	}
 	const run = async <A>(
 		token: TurnToken,
 		work: (signal: AbortSignal) => Promise<A>,
@@ -94,13 +103,11 @@ export const makeTurnFence = <TaskResult = never>(store: FenceStore) => {
 			return undefined
 		}
 		advance(token)
-		const done = work(scope.signal)
-		running.add(done)
-		try {
-			return await done
-		} finally {
-			running.delete(done)
-		}
+		return track(work)
+	}
+	const isInterrupted = (token: TurnToken): boolean => {
+		const newest = store.get()
+		return newest?.interrupted === true && newest.turn === token.turn
 	}
 	return {
 		enter: async (token: TurnToken): Promise<boolean> => {
@@ -115,9 +122,24 @@ export const makeTurnFence = <TaskResult = never>(store: FenceStore) => {
 			if (isNewer(token) || store.get()?.turn === token.turn) {
 				store.put({ turn: token.turn, interrupted: true })
 				scope.abort()
+				scope = new AbortController()
 			}
 		},
 		run,
+		/**
+		 * Runs the work that saves a turn's end. An interrupted turn still saves what its calls wrote,
+		 * once they have stopped; a newer turn or `stop` aborts the save.
+		 */
+		save: async <A>(
+			token: TurnToken,
+			work: (signal: AbortSignal) => Promise<A>,
+		): Promise<A | undefined> => {
+			if (!isInterrupted(token)) {
+				return run(token, work)
+			}
+			await drain()
+			return isInterrupted(token) ? track(work) : undefined
+		},
 		runTask: (
 			token: TurnToken,
 			taskId: WorkspaceTaskId,

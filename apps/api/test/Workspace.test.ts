@@ -127,6 +127,29 @@ describe("session workspace", () => {
 		expect(await restarted.run(turn(2), () => Promise.resolve("written"))).toBe("written")
 	})
 
+	it("saves an interrupted turn's end once its calls have stopped, and not after a newer turn", async () => {
+		const kept = store()
+		const fence = makeTurnFence(kept)
+		await fence.enter(turn(1))
+		const order: Array<string> = []
+		const running = fence.run(turn(1), async (signal) => {
+			order.push(await untilAborted(signal))
+		})
+		fence.interrupt(turn(1))
+		const saved = fence.save(turn(1), async (signal) => {
+			order.push(signal.aborted ? "save aborted" : "saved")
+			return "saved"
+		})
+		await running
+		expect(await saved).toBe("saved")
+		expect(order).toEqual(["stopped", "saved"])
+		expect(await fence.run(turn(1), () => Promise.resolve("written"))).toBeUndefined()
+		expect(await makeTurnFence(kept).save(turn(1), () => Promise.resolve("saved"))).toBe("saved")
+		expect(await fence.enter(turn(2))).toBe(true)
+		expect(await fence.save(turn(1), () => Promise.resolve("saved"))).toBeUndefined()
+		expect(await fence.save(turn(2), () => Promise.resolve("saved"))).toBe("saved")
+	})
+
 	it("refuses a turn interrupted before it entered", async () => {
 		const fence = makeTurnFence(store())
 		await fence.enter(turn(1))
