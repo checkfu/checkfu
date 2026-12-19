@@ -9,6 +9,7 @@ import {
 } from "@checkfu/domain/Workspace"
 import { DEFAULT_VERIFY_SECONDS, verifyOutputExcerpt } from "@checkfu/pi/session-protocol"
 import type { RunVerification, RunVerifyStep } from "@checkfu/pi/session-protocol"
+import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
@@ -333,10 +334,33 @@ const errorMessage = (error: unknown): string =>
 	error instanceof Error ? error.message : String(error)
 
 const decodeMachine = Schema.decodeUnknownSync(MachineLifecycle)
-const REPLACEMENT_NOTICE =
-	"The session's machine was replaced. The workspace and outputs were restored from the last save, or from before the first command. Later changes, running processes and other files are gone. Check the files before continuing."
-const UNSAVED_REPLACEMENT_NOTICE =
-	"The session's machine was replaced after its last save failed. The workspace and outputs were restored from an earlier save, or from before the first command, so recent changes, running processes and other files were lost. Check the files before continuing."
+/** Whether the machine's last save before it was replaced had failed. */
+type Restored = "from_last_save" | "from_earlier_save"
+/** What became of the call that learns the machine was replaced: found before it ran, or while it ran. */
+type ReplacedCall = "not_run" | "stopped"
+
+const RESTORED: Record<Restored, string> = {
+	from_last_save:
+		"The session's machine was replaced. The workspace and outputs were restored from the last save, or from before the first command. Later changes, running processes and other files are gone.",
+	from_earlier_save:
+		"The session's machine was replaced after its last save failed. The workspace and outputs were restored from an earlier save, or from before the first command, so recent changes, running processes and other files were lost.",
+}
+const REPLACED_CALL: Record<ReplacedCall, string> = {
+	not_run: "This call was not run.",
+	stopped: "This call may not have finished: the machine went away while it ran.",
+}
+
+/** What a call is told when it finds the machine replaced: whether it ran, and what the workspace holds now. */
+class MachineReplaced extends Data.TaggedError("MachineReplaced")<{
+	readonly restored: Restored
+	readonly call: ReplacedCall
+}> {
+	override get message(): string {
+		return `${REPLACED_CALL[this.call]} ${RESTORED[this.restored]} Check the files, then run the call again if it is still needed.`
+	}
+}
+const isMachineReplaced = (error: unknown): error is MachineReplaced =>
+	Predicate.isTagged(error, "MachineReplaced")
 const SAVE_FAILED_NOTICE =
 	"Note: the last automatic save of this workspace failed, so recent changes in /workspace and /mnt/session/outputs exist only on the running machine until a save succeeds. Check the files if the machine restarts."
 
@@ -354,12 +378,6 @@ const KILLED_EXIT_CODE = 137
 /** The error a call gets when its machine may not start because the workspace is paused. */
 const MACHINE_START_PAUSED =
 	"workspace_paused: the workspace is paused and is not starting new work."
-// What finding the machine again can answer that says how it stands, rather than that it could not be reached.
-const MACHINE_ANSWERS: ReadonlySet<string> = new Set([
-	REPLACEMENT_NOTICE,
-	UNSAVED_REPLACEMENT_NOTICE,
-	MACHINE_START_PAUSED,
-])
 
 export interface MachineStore {
 	readonly get: <A>(key: string) => A | undefined
@@ -845,9 +863,9 @@ export const makeWorkspaceMachine = (options: {
 					noticePending: false,
 					lastFailure: null,
 				} satisfies StoredSaveState)
-				throw new Error(UNSAVED_REPLACEMENT_NOTICE)
+				throw new MachineReplaced({ restored: "from_earlier_save", call: "not_run" })
 			}
-			throw new Error(REPLACEMENT_NOTICE)
+			throw new MachineReplaced({ restored: "from_last_save", call: "not_run" })
 		}
 		return sandbox
 	}
@@ -874,7 +892,10 @@ export const makeWorkspaceMachine = (options: {
 				await enter()
 				return
 			} catch (error) {
-				if (error instanceof Error && MACHINE_ANSWERS.has(error.message)) {
+				if (isMachineReplaced(error)) {
+					throw new MachineReplaced({ restored: error.restored, call: "stopped" })
+				}
+				if (error instanceof Error && error.message === MACHINE_START_PAUSED) {
 					throw error
 				}
 				failure = error
