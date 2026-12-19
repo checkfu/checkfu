@@ -1100,7 +1100,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "sessions_getRunDiff",
 		title: "Retrieve a session run's diff",
 		description:
-			"Retrieve what one run changed in the session's workspace: the files it added, changed or deleted, and a unified diff of the text files. The workspace is saved when a run stops, and only once the session's machine has started, so a running run and a run that never used the machine report no changes. Dependency directories the machine keeps outside its saved files, such as node_modules, are not compared.",
+			"Retrieve what one run changed in the session's workspace: the files it added, changed or deleted, and a unified diff of the text files. The workspace is saved when a run stops, with the files its tools wrote whether or not the session's machine started, so a running run reports no changes. Dependency directories the machine keeps outside its saved files, such as node_modules, are not compared.",
 		method: "GET",
 		path: "/v1/sessions/{session_id}/runs/{run_id}/diff",
 		readOnly: true,
@@ -1132,7 +1132,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "sessions_getWorkspaceFile",
 		title: "Read a session's workspace file",
 		description:
-			"Read one file of the session's saved workspace, up to 1048576 bytes; a larger file answers 400. Text comes as utf8 and anything else as base64. A symbolic link reads as its target path. The workspace is saved after each command the session's machine runs and when a run stops, so this reads the latest save, not files a running command is still writing. A session whose machine never started has saved nothing. Dependency directories the machine keeps outside its saved files, such as node_modules, are not included.",
+			"Read one file of the session's saved workspace, up to 1048576 bytes; a larger file answers 400. Text comes as utf8 and anything else as base64. A symbolic link reads as its target path. The workspace is saved after each command the session's machine runs and when a run stops, so this reads the latest save, not files a running command is still writing. Files written before the machine starts are saved when the run stops. Dependency directories the machine keeps outside its saved files, such as node_modules, are not included.",
 		method: "GET",
 		path: "/v1/sessions/{session_id}/workspace/files/content",
 		readOnly: true,
@@ -1220,7 +1220,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "sessions_listWorkspaceFiles",
 		title: "List a session's workspace files",
 		description:
-			"List the files and directories directly inside one directory of the session's saved workspace, by name. Continue with next_page until it is null. A path that is not a saved directory answers 404. The workspace is saved after each command the session's machine runs and when a run stops, so this reads the latest save, not files a running command is still writing. A session whose machine never started has saved nothing. Dependency directories the machine keeps outside its saved files, such as node_modules, are not included.",
+			"List the files and directories directly inside one directory of the session's saved workspace, by name. Continue with next_page until it is null. A path that is not a saved directory answers 404. The workspace is saved after each command the session's machine runs and when a run stops, so this reads the latest save, not files a running command is still writing. Files written before the machine starts are saved when the run stops. Dependency directories the machine keeps outside its saved files, such as node_modules, are not included.",
 		method: "GET",
 		path: "/v1/sessions/{session_id}/workspace/files",
 		readOnly: true,
@@ -1242,7 +1242,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "sessions_searchWorkspace",
 		title: "Search a session's workspace",
 		description:
-			"Find the lines of the session's saved text files that contain the query. One search reads a bounded number of bytes; truncated says when it stopped early, and a narrower path searches the rest. The workspace is saved after each command the session's machine runs and when a run stops, so this reads the latest save, not files a running command is still writing. A session whose machine never started has saved nothing. Dependency directories the machine keeps outside its saved files, such as node_modules, are not included.",
+			"Find the lines of the session's saved text files that contain the query. One search reads a bounded number of bytes; truncated says when it stopped early, and a narrower path searches the rest. The workspace is saved after each command the session's machine runs and when a run stops, so this reads the latest save, not files a running command is still writing. Files written before the machine starts are saved when the run stops. Dependency directories the machine keeps outside its saved files, such as node_modules, are not included.",
 		method: "GET",
 		path: "/v1/sessions/{session_id}/workspace/search",
 		readOnly: true,

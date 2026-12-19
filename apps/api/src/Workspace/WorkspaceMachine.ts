@@ -369,6 +369,8 @@ export const makeWorkspaceMachine = (options: {
 	readonly disk: WorkspaceCheckpointStore
 	/** When it answers a config, the workspace saves through the machine's workspace agent. */
 	readonly workspaceAgent?: () => WorkspaceAgentSyncConfig | undefined
+	/** Whether `stored` holds files newer than the agent's last commit, so a machine starts from them. */
+	readonly localAhead?: () => boolean
 	readonly directory: string
 	readonly extraDirectories?: ReadonlyArray<string>
 	readonly stored: StoredFiles
@@ -462,7 +464,9 @@ export const makeWorkspaceMachine = (options: {
 				const agent = options.workspaceAgent?.()
 				// A workspace saved before the agent saved it starts from that save; the agent saves it next.
 				const fromAgent =
-					agent !== undefined && options.store.get<string>(AGENT_COMMIT) !== undefined
+					agent !== undefined &&
+					options.store.get<string>(AGENT_COMMIT) !== undefined &&
+					options.localAhead?.() !== true
 				if (agent !== undefined && fromAgent) {
 					const client = agent.client(sandbox)
 					const hydrated = await client.hydrate({ ref: agent.refName, roots: savedDirectories })

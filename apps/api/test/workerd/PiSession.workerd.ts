@@ -1808,6 +1808,59 @@ describe("PiSession real Durable Object under workerd", () => {
 		])
 	}, 60_000)
 
+	it("saves a file a tool wrote before any machine started as that run's change", async () => {
+		fakeOpenAI.setHandler((req) => {
+			if (req.toolOutputs.length > 0) {
+				return { kind: "reply", text: "Done." }
+			}
+			return req.lastUserText === "Write a."
+				? {
+						kind: "tool_call",
+						name: "write",
+						arguments: { path: "/workspace/a.txt", content: "hello\nworld\n" },
+					}
+				: { kind: "tool_call", name: "bash", arguments: { command: "cat /workspace/a.txt" } }
+		})
+		const session = await createSession()
+		const send = (text: string) =>
+			apiJson(`/v1/sessions/${session.id}/events`, {
+				method: "POST",
+				body: { events: [{ type: "user.message", content: [{ type: "text", text }] }] },
+			})
+		type Run = { readonly id: string; readonly turn: number }
+		type Diff = {
+			readonly file_count: number
+			readonly files: ReadonlyArray<{ readonly path: string; readonly status: string }>
+		}
+		const diffOfTurn = async (turn: number) => {
+			const runs = await apiJson<{ readonly data: ReadonlyArray<Run> }>(
+				`/v1/sessions/${session.id}/runs`,
+			)
+			const run = runs.body.data.find((each) => each.turn === turn)
+			expect(run).toBeDefined()
+			return (await apiJson<Diff>(`/v1/sessions/${session.id}/runs/${run?.id}/diff`)).body
+		}
+
+		expect((await send("Write a.")).status).toBe(200)
+		await waitForSession(session.id, (s) => s.status === "idle" && s.turn === 1)
+		const written = await diffOfTurn(1)
+		expect(written.files.map(({ path, status }) => ({ path, status }))).toEqual([
+			{ path: "/workspace/a.txt", status: "added" },
+		])
+		const listed = await apiJson<{ readonly data: ReadonlyArray<{ readonly path: string }> }>(
+			`/v1/sessions/${session.id}/workspace/files?path=/workspace`,
+		)
+		expect(listed.status).toBe(200)
+		expect(listed.body.data.map(({ path }) => path)).toEqual(["/workspace/a.txt"])
+
+		expect((await send("Show a.")).status).toBe(200)
+		await waitForSession(session.id, (s) => s.status === "idle" && s.turn === 2)
+		const events = await listAllEvents(session.id)
+		const shown = events.filter((e) => e.type === "agent.tool_result").at(-1)
+		expect(shown?.content?.map((block) => block.text).join("")).toContain("hello\nworld")
+		expect((await diffOfTurn(2)).file_count).toBe(0)
+	}, 120_000)
+
 	it("finds and greps the workspace with globs", async () => {
 		const steps = new Map<string, ReadonlyArray<FakeOpenAIAction>>(
 			Object.entries({
