@@ -1055,7 +1055,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 				/\/mnt\/session\/outputs\b[^.]*saved for the user[^.]*completed turn/u,
 			)
 			expect(systemText).toContain("A file over 100 MiB is not saved")
-			expect(systemText).toContain("With more than 500 files")
+			expect(systemText).toContain("Only the first 500 files in path order are saved")
 		},
 	)
 
