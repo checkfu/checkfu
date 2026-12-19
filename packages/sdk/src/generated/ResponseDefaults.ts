@@ -136,6 +136,7 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 		},
 	},
 	"inboundChannels.test": { object: { verification: { default: null } } },
+	"runs.create": { object: { verification: { default: null } } },
 	"sessions.archive": { object: { vault_ids: { default: [] }, metadata: { default: {} } } },
 	"sessions.create": { object: { vault_ids: { default: [] }, metadata: { default: {} } } },
 	"sessions.events.list": {

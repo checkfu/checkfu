@@ -595,6 +595,18 @@ const singleRun = await run([
 	"Quick CLI run",
 ])
 assert.equal(singleRun.type, "session_run")
+const statelessRun = await run([
+	"runs",
+	"create",
+	"--agent",
+	agent.id,
+	"--environment-id",
+	environment.id,
+	"--prompt",
+	"One CLI run that keeps no session",
+])
+assert.equal(statelessRun.status, "completed")
+await fails(["sessions", "retrieve", "--session-id", statelessRun.session_id], 4, /404/)
 assert.equal(
 	(
 		await run([
