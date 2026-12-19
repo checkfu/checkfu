@@ -1,21 +1,26 @@
 import { SCRIPT_OUTPUT } from "../src/Workspace/WorkspacePolicy.ts"
+import type { AgentToolInput } from "@checkfu/sdk/Api"
 import { MAX_TOOL_INPUT_JSON_LENGTH } from "@checkfu/domain/Session"
 import type { AssistantMessage, Api, Model, TranscriptContext } from "@earendil-works/pi-ai"
 import { CodemodeSandbox } from "@earendil-works/pi-codemode"
 import type { Extension } from "@earendil-works/pi-durable"
-import { describe, expect, it } from "@effect/vitest"
+import { afterEach, describe, expect, it, vi } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import type * as Schema from "effect/Schema"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	SCRIPT_LIMITS,
 	STORAGE_ROW_BYTES,
+	actionsExtension,
 	createPiTestRegistry,
+	loadWebTools,
+	webExtension,
 	loadToolSurface,
 	scriptOutputEnv,
 	storedWrites,
 } from "@checkfu/pi/testing/pi"
 import { withScriptBounds } from "@checkfu/pi/pi"
+import type { PiWebBindings } from "@checkfu/pi/pi"
 import type { ScriptDeadline, ScriptLimits } from "@checkfu/pi/testing/pi"
 import {
 	AUTH_HEADERS,
@@ -126,6 +131,7 @@ const toolResults = (context: TranscriptContext) =>
 const runTurn = async (
 	handler: (model: Model<Api>, context: TranscriptContext) => AssistantMessage,
 	surface: ReturnType<typeof withSandbox>,
+	agentFields?: { readonly tools?: ReadonlyArray<AgentToolInput> },
 ): Promise<ReadonlyArray<Schema.JsonObject>> => {
 	const { layer, closeAll } = makePiDurableTestLayer(
 		(model, context) => Promise.resolve(handler(model, context)),
@@ -135,7 +141,7 @@ const runTurn = async (
 		return await Effect.runPromise(
 			Effect.gen(function* () {
 				const { fetch: apiFetch } = yield* makeApiHandler
-				const session = yield* createIdleSession(apiFetch)
+				const session = yield* createIdleSession(apiFetch, undefined, agentFields)
 				yield* sendAndSettle(apiFetch, session.id, ["go"], 1)
 				const events: Array<Schema.JsonObject> = []
 				let token: string | null = null
@@ -170,7 +176,99 @@ const resultText = (event: Schema.JsonObject | undefined): string =>
 		.map((block) => block.text)
 		.join("")
 
+const RATES = {
+	rows: [
+		{ code: "EUR", rate: 0.9 },
+		{ code: "JPY", rate: 150 },
+	],
+}
+
+const webSurface = async () => {
+	const saved = new Map<string, string>()
+	const fetched: Array<string> = []
+	vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+		const url = typeof input === "string" ? input : "href" in input ? input.href : input.url
+		fetched.push(url)
+		return Promise.resolve(
+			new Response(JSON.stringify(RATES), { headers: { "content-type": "application/json" } }),
+		)
+	})
+	const ai = {
+		toMarkdown: () => Promise.reject(new Error("not for JSON")),
+	} as unknown as PiWebBindings["ai"]
+	const web = await loadWebTools({ ai }, () => ({
+		type: "limited",
+		allow_mcp_servers: false,
+		allow_package_managers: false,
+		allowed_hosts: ["data.example.com"],
+	}))
+	const files: Extension = {
+		name: "files",
+		tools: [
+			{
+				name: "write",
+				description: "Write a workspace file.",
+				parameters: {
+					type: "object",
+					properties: { path: { type: "string" }, content: { type: "string" } },
+				},
+				execute: (args) => {
+					const { path, content } = args as { readonly path: string; readonly content: string }
+					saved.set(path, content)
+					return Promise.resolve({ output: [{ type: "text", text: "saved" }] })
+				},
+			},
+			{
+				name: "deploy",
+				description: "Deploy the site.",
+				parameters: { type: "object", properties: {} },
+				execute: () => Promise.resolve({ output: [{ type: "text", text: "deployed" }] }),
+			},
+		],
+	}
+	const gate = actionsExtension((name) =>
+		name === "deploy" ? { server: "ops", tool: "deploy", permission: "ask" } : undefined,
+	)
+	return { saved, fetched, extensions: [webExtension(web, []), files, gate] }
+}
+
 describe("Code mode and tool search", () => {
+	afterEach(() => {
+		vi.unstubAllGlobals()
+	})
+
+	it("downloads JSON, saves a changed copy, and stays inside the environment's hosts and approvals, in one script", async () => {
+		const { saved, fetched, extensions } = await webSurface()
+		let modelCalls = 0
+		const events = await runTurn(
+			(model, context) => {
+				modelCalls += 1
+				return toolResults(context).length === 0
+					? call(model, "codemode", {
+							code: [
+								'const page = await tools.web_fetch({ url: "https://data.example.com/rates.json", format: "raw" });',
+								'const body = page.content.slice(page.content.indexOf("{"), page.content.lastIndexOf("}") + 1);',
+								"const rows = JSON.parse(body).rows.map((row) => `${row.code},${row.rate}`);",
+								String.raw`await tools.write({ path: "/workspace/rates.csv", content: rows.join("\n") });`,
+								'const blocked = await tools.web_fetch({ url: "https://other.example.org/x.json" }).then(() => "reached", (error) => String(error.message ?? error));',
+								'const deploy = await tools.deploy({}).then(() => "ran", (error) => String(error.message ?? error));',
+								"return { blocked, deploy };",
+							].join("\n"),
+						})
+					: makeAssistantReply(model, null, "done", 3, 2)
+			},
+			withSandbox(extensions),
+			{ tools: [{ type: "agent_toolset", configs: [{ name: "web_fetch", enabled: true }] }] },
+		)
+		expect(modelCalls).toBe(2)
+		expect(fetched).toEqual(["https://data.example.com/rates.json"])
+		expect(saved.get("/workspace/rates.csv")).toBe("EUR,0.9\nJPY,150")
+		const result = resultText(events.find((event) => event["type"] === "agent.tool_result"))
+		expect(result).toContain("does not let web_fetch reach other.example.org")
+		expect(result).toContain("needs a person's approval, which a script cannot wait for")
+		expect(result).not.toContain("ran")
+	})
+
 	it("runs a script that calls the session's tools and logs it as one call", async () => {
 		const code = [
 			'const a = await tools.lookup({ key: "alpha" });',

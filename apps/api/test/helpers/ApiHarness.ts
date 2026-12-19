@@ -62,7 +62,7 @@ import { WebhookEvents, WebhookEventsNoop } from "@checkfu/domain/Webhook"
 import type { WebhookEventPublication } from "@checkfu/domain/Webhook"
 import { ListingStore } from "@checkfu/domain/Listing"
 import type { ListingChange } from "@checkfu/domain/Listing"
-import type { CheckfuHttpApiClient } from "@checkfu/sdk/Api"
+import type { AgentToolInput, CheckfuHttpApiClient } from "@checkfu/sdk/Api"
 import { makeCheckfuClientWith } from "../../src/Http/Api.ts"
 import { checkCatalogProviderCredentials } from "../../src/Pi/PiCatalog.ts"
 import { CustomToolFaults, OpenApiImporter } from "../../src/Http/ToolSchemas.ts"
@@ -1571,13 +1571,19 @@ export const createIdleSession = (
 		HttpServerRequest.HttpServerRequest | RuntimeContext
 	>,
 	system?: string,
+	agentFields: { readonly tools?: ReadonlyArray<AgentToolInput> } = {},
 ) =>
 	Effect.gen(function* () {
 		const agentRes = yield* sendRequest(apiFetch, {
 			method: "POST",
 			path: "/v1/agents",
 			headers: AUTH_HEADERS,
-			body: { name: "Agent", model: "gpt-4o-mini", ...(system === undefined ? {} : { system }) },
+			body: {
+				name: "Agent",
+				model: "gpt-4o-mini",
+				...(system === undefined ? {} : { system }),
+				...agentFields,
+			},
 		})
 		const agent = (yield* Effect.promise(() => agentRes.json())) as { id: string }
 		const envRes = yield* sendRequest(apiFetch, {
