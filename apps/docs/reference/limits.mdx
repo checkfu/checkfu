@@ -15,7 +15,6 @@ Limits are identical across deployments. Exceeding a limit fails with `400`, `40
 | `POST /v1/sessions/{session_id}/events`                             | 802,816 (784 KiB)              |
 | `POST /v1/artifacts`, `POST /v1/artifacts/{artifact_id}/versions`   | 16,183,296                     |
 | `POST /v1/files` (raw / multipart)                                  | 104,857,600 (100 MiB) / 16 MiB |
-| `POST /v1/files/uploads` (in parts of 8 MiB, completed within 24 h) | 524,288,000 (500 MiB)          |
 | `PUT /v1/environments/{environment_id}/work/{item_id}/output`       | 16,777,216 (16 MiB)            |
 | `POST /v1/incoming/{binding_id}`, `POST /v1/incoming/channels/{id}` | 65,536 (64 KiB)                |
 | Memory create and update                                            | 616,384                        |
