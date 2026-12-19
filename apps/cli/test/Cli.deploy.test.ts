@@ -950,7 +950,7 @@ describe("checkfu deploy", () => {
 				const requests: Array<CheckoutRequest> = []
 				const spawned: Array<{
 					readonly args: ReadonlyArray<string>
-					readonly env: Readonly<Record<string, string | undefined>>
+					readonly env: Readonly<Record<string, unknown>>
 				}> = []
 				const calls: Array<ReadonlyArray<string>> = []
 				const alchemy = fakeAlchemy(calls)
