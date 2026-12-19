@@ -1,5 +1,6 @@
 import * as ByteSize from "effect/ByteSize"
 import { CallerKeys } from "../Connection/CallerSigning.ts"
+import { browserEnabled } from "../Pi/PiBrowserBindings.ts"
 import { isObjectUpdating } from "../Placement.ts"
 import { isRuntimeUnreachable } from "../RuntimeCall.ts"
 import * as Cause from "effect/Cause"
@@ -93,7 +94,11 @@ const OBJECT_UPDATING_RETRY_AFTER_SECONDS = 10
 
 const HealthLive = HttpApiBuilder.group(CheckfuApi, "health", (handlers) =>
 	handlers.handle("health", () =>
-		Effect.succeed({ status: "ok" as const, version: RELEASE_VERSION }),
+		Effect.map(browserEnabled, (enabled) => ({
+			status: "ok" as const,
+			version: RELEASE_VERSION,
+			browser: enabled ? ("enabled" as const) : ("disabled" as const),
+		})),
 	),
 )
 

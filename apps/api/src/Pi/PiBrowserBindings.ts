@@ -9,18 +9,28 @@ export const BROWSER_ENABLED_ENV = "CHECKFU_BROWSER_ENABLED"
 const BROWSER_BINDING = "BROWSER" as const
 const LOADER_BINDING = "BROWSER_LOADER" as const
 
-/** Attaches the Browser Run and Worker Loader bindings when the deployment turns the browser on. */
-export const piBrowserBindingProps = Effect.gen(function* () {
+/** Whether this deployment gives sessions a browser, from CHECKFU_BROWSER_ENABLED. */
+export const browserEnabled = Effect.gen(function* () {
 	const enabled = yield* Config.option(Config.String(BROWSER_ENABLED_ENV))
 	return Option.getOrUndefined(enabled) === "true"
+}).pipe(Effect.orDie)
+
+/** The API Worker's copy of CHECKFU_BROWSER_ENABLED, so it can tell callers whether sessions get a browser. */
+export const apiWorkerBrowserEnv = Effect.map(browserEnabled, (enabled) =>
+	enabled ? { [BROWSER_ENABLED_ENV]: "true" } : {},
+)
+
+/** Attaches the Browser Run and Worker Loader bindings when the deployment turns the browser on. */
+export const piBrowserBindingProps = Effect.map(browserEnabled, (enabled) =>
+	enabled
 		? {
 				env: {
 					[BROWSER_BINDING]: Cloudflare.Workers.Browser(BROWSER_BINDING),
 					[LOADER_BINDING]: Cloudflare.Workers.WorkerLoader(LOADER_BINDING),
 				},
 			}
-		: {}
-}).pipe(Effect.orDie)
+		: {},
+)
 
 /** The session's browser bindings from the raw Worker environment, when both are present. */
 const isBrowserBinding = (value: unknown): value is PiBrowserBindings["browser"] =>
