@@ -158601,6 +158601,7 @@
 				"type": "string",
 				"enum": [
 					"session_awaiting_action",
+					"session_queue_full",
 					"idempotency_key_reused",
 					"agent_model_unavailable",
 					"automation_reference_unavailable",
