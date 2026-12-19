@@ -9,7 +9,8 @@ import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { errorMessage, signedIn } from "../api.ts"
+import { errorMessage } from "../api.ts"
+import { signedIn } from "../session-early.ts"
 import { returnTo, signInSearch } from "../return-to.ts"
 import {
 	CoreArtifactOutlet,
@@ -150,8 +151,8 @@ const dashboardTitle = (route: DashboardRoute) => {
 
 const styles = stylex.create({
 	logo: { height: 22, width: "auto", display: "block" },
-	// The workspace switcher's trigger is a small button, 28 high: its place until its chunk is in.
-	workspaceSlot: { height: 28 },
+	// The workspace switcher's trigger is a small button, 28 high: its place until it is drawn.
+	workspaceSlot: { minHeight: 28 },
 })
 
 export const Dashboard = Html.component({
@@ -299,6 +300,7 @@ export const Dashboard = Html.component({
 			},
 		) => {
 			// A page's code is on the way: the shape of a page, not a word (see `.page-skeleton` in styles.css).
+			const skeleton = () => h.div.attrs({ role: "status", class: "page-skeleton" })
 			const fallback = (result: AsyncResult.AsyncResult<unknown, unknown>) =>
 				AsyncResult.isFailure(result)
 					? Callout(h, "error", [
@@ -307,7 +309,7 @@ export const Dashboard = Html.component({
 								.on("click", DashboardMessage.ClickedReload())
 								.children("Reload page"),
 						])
-					: h.div.attrs({ role: "status", class: "page-skeleton" })
+					: skeleton()
 			if (route._tag === "SignIn") {
 				const redirect = returnTo(route.search.redirect)
 				return SignIn(h, {
@@ -323,7 +325,7 @@ export const Dashboard = Html.component({
 			const sessionStatus = () => {
 				const error = Option.getOrUndefined(AsyncResult.error(session))
 				return error === undefined
-					? h.p.attr("role", "status").children("Checking session…")
+					? skeleton().children(h.span.attrs({ class: "sr-only" }).children("Checking session…"))
 					: Callout(h, "error", [
 							error,
 							" ",
@@ -332,13 +334,11 @@ export const Dashboard = Html.component({
 								.children("Try again"),
 						])
 			}
-			if (
-				sessionEnded ||
-				(!keepContent && (access === false || (!authorized && !ready))) ||
-				route._tag === "Home"
-			) {
+			if (sessionEnded) {
 				return h.main.attrs(sx(shellStyles.main)).children(sessionStatus())
 			}
+			// Until the session is known the shell is drawn anyway, with the shape of a page in its place.
+			const waiting = route._tag === "Home" || (!ready && !keepContent)
 			const active = DashboardRoute.printPath(route)
 			const currentSection = coreSectionFor(active)?.href
 			const ChangedOperation = (operation: {
@@ -353,7 +353,9 @@ export const Dashboard = Html.component({
 							h.p.attrs(sx(ui.hint)).children("Check the address or open Sessions."),
 							h.a.attrs({ href: "/sessions", ...sx(ui.underlined) }).children("Sessions"),
 						)
-					: renderCoreRoute(h, route, fallback, !ready, access === false, ChangedOperation)
+					: route._tag === "Home"
+						? null
+						: renderCoreRoute(h, route, fallback, !ready, access === false, ChangedOperation)
 			return h.div.attrs(sx(shellStyles.root)).children(
 				h.a
 					.attrs({ href: "#dashboard-main", ...sx(shellStyles.skip) })
@@ -389,13 +391,17 @@ export const Dashboard = Html.component({
 								.children("Menu"),
 						),
 						h.div
-							.attrs(sx(shellStyles.workspace, navigationOpen && shellStyles.workspaceOpen))
+							.attrs(
+								sx(
+									shellStyles.workspace,
+									navigationOpen && shellStyles.workspaceOpen,
+									styles.workspaceSlot,
+								),
+							)
 							.children(
-								WorkspaceSwitcher(h, {
-									key: "workspace-switcher",
-									props: {},
-									fallback: () => h.div.attrs(sx(styles.workspaceSlot)),
-								}),
+								authorized || ready
+									? WorkspaceSwitcher(h, { key: "workspace-switcher", props: {} })
+									: null,
 							),
 						h.nav
 							.attrs({
@@ -454,14 +460,16 @@ export const Dashboard = Html.component({
 						signOutError === null ? null : Callout(h, "error", [signOutError]),
 						// Warms the chunks of the screens the sidebar opens.
 						authorized ? ScreenPreloader(h, { props: {} }) : null,
-						(!ready && !keepContent) || AsyncResult.isFailure(session) ? sessionStatus() : null,
-						ready || keepContent ? content() : null,
+						waiting || AsyncResult.isFailure(session) ? sessionStatus() : null,
+						!waiting && (ready || keepContent) ? content() : null,
 						visitedArtifact
 							? CoreArtifactOutlet(h, {
 									key: "artifact-outlet",
 									props: {
 										location:
-											ready && route._tag !== "NotFound" ? coreArtifactLocation(route) : null,
+											ready && route._tag !== "NotFound" && route._tag !== "Home"
+												? coreArtifactLocation(route)
+												: null,
 									},
 									...(route._tag === "ArtifactDetail" ? { fallback } : {}),
 								})
