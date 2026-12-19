@@ -383,4 +383,12 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE INDEX IF NOT EXISTS runs_index_by_time ON runs_index (finished_at)",
 		],
 	},
+	{
+		version: 34,
+		name: "agent_handoff_tools",
+		statements: [
+			"ALTER TABLE agents_v2 ADD COLUMN handoff_tools TEXT NOT NULL DEFAULT '[]'",
+			"ALTER TABLE agent_versions_v2 ADD COLUMN handoff_tools TEXT NOT NULL DEFAULT '[]'",
+		],
+	},
 ]

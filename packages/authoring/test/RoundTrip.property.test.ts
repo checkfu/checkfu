@@ -86,6 +86,7 @@ const printed = (agent: CreateAgentBody) => ({
 	tools: agent.tools?.length ? agent.tools : undefined,
 	skills: agent.skills?.length ? agent.skills : undefined,
 	memory_stores: agent.memory_stores?.length ? agent.memory_stores : undefined,
+	handoff_tools: agent.handoff_tools?.length ? agent.handoff_tools : undefined,
 	subagents: agent.subagents ?? undefined,
 	model:
 		typeof agent.model !== "string" &&

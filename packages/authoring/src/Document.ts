@@ -100,6 +100,7 @@ export const agentDefinitionYaml = ({
 	turn_timeout_seconds,
 	stream_idle_timeout_seconds,
 	max_identical_tool_calls,
+	handoff_tools,
 }: CreateAgentBody): string =>
 	YAML.stringify(
 		{
@@ -128,6 +129,7 @@ export const agentDefinitionYaml = ({
 			...(turn_timeout_seconds === undefined ? {} : { turn_timeout_seconds }),
 			...(stream_idle_timeout_seconds === undefined ? {} : { stream_idle_timeout_seconds }),
 			...(max_identical_tool_calls === undefined ? {} : { max_identical_tool_calls }),
+			...(handoff_tools?.length ? { handoff_tools } : {}),
 		},
 		{ lineWidth: 0 },
 	)

@@ -230,8 +230,10 @@ const channelRun = {
 	output_grade: null,
 	verification: null,
 }
+// The fixture answers as a server from before handed_off; the clients read it as false.
+const readChannelRun = { ...channelRun, handed_off: false }
 const decodedRun = {
-	...channelRun,
+	...readChannelRun,
 	started_at: DateTime.makeUnsafe(at),
 	completed_at: DateTime.makeUnsafe(at),
 }
@@ -409,7 +411,7 @@ try {
 	assert.deepEqual(await channels.retrieve(channelId), channelReceipt)
 	assert.deepEqual(await channels.update(channelId, channelUpdate), channelUpdated)
 	assert.deepEqual(await channels.revoke(channelId), channelDeleted)
-	assert.deepEqual(await channels.test(channelId, channelTest), channelRun)
+	assert.deepEqual(await channels.test(channelId, channelTest), readChannelRun)
 	const listedConversations = await channels.listConversations(channelId)
 	assert.deepEqual(
 		{ data: listedConversations.data, next_page: listedConversations.next_page },
@@ -753,7 +755,7 @@ try {
 	)
 	assert.deepEqual(
 		JSON.parse(await run(["test", "--channel-id", channelId], channelTest, "inbound-channels")),
-		channelRun,
+		readChannelRun,
 	)
 	assert.deepEqual(
 		JSON.parse(

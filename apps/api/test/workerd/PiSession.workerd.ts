@@ -467,6 +467,77 @@ describe("PiSession real Durable Object under workerd", () => {
 	)
 
 	it(
+		"marks the run that ended on a handoff tool answered by the person as handed off, and lists it apart",
+		{ timeout: 120_000, tags: ["acceptance"] },
+		async () => {
+			const prompt = "Refund order 42."
+			const agent = await createResource<{ readonly id: string }>("/v1/agents", {
+				name: "Refund desk",
+				model: "gpt-4o-mini",
+				tools: [
+					{
+						type: "custom",
+						name: "escalate",
+						description: "Hand the request to a person.",
+						input_schema: { type: "object", properties: { reason: { type: "string" } } },
+					},
+				],
+				handoff_tools: ["escalate"],
+			})
+			fakeOpenAI.setHandler((request) =>
+				request.lastUserText === prompt && request.toolOutputs.length === 0
+					? { kind: "tool_call", name: "escalate", arguments: { reason: "refund" } }
+					: { kind: "reply", text: `Echo: ${request.lastUserText}` },
+			)
+			const session = await createResource<SessionResource>("/v1/sessions", {
+				agent: agent.id,
+				environment_id: environmentId,
+				initial_events: [userMessage(prompt)],
+			})
+			try {
+				let waiting: string | undefined
+				await expect
+					.poll(
+						async () => {
+							waiting = (await listAllEvents(session.id)).findLast(
+								(event) => event.type === "agent.custom_tool_use",
+							)?.tool_use_id
+							return waiting
+						},
+						{ timeout: 30_000 },
+					)
+					.toBeDefined()
+				if (waiting === undefined) {
+					throw new Error("Missing the parked handoff call.")
+				}
+				expect((await answer(session.id, waiting, "A person has the refund.")).status).toBe(200)
+				await waitForSession(session.id, (state) => state.status === "idle" && state.turn === 1)
+				expect(await replyAfterTurn(session.id, "Thanks.", 2)).toBe("Echo: Thanks.")
+				const runs = async (query: string) =>
+					(
+						await apiJson<{
+							readonly data: ReadonlyArray<{ readonly turn: number; readonly handed_off: boolean }>
+						}>(`/v1/sessions/${session.id}/runs${query}`)
+					).body.data.map(({ turn, handed_off }) => ({ turn, handed_off }))
+				expect(await runs("")).toEqual([
+					{ turn: 1, handed_off: true },
+					{ turn: 2, handed_off: false },
+				])
+				expect(await runs("?handed_off=true")).toEqual([{ turn: 1, handed_off: true }])
+				expect(await runs("?handed_off=false")).toEqual([{ turn: 2, handed_off: false }])
+			} finally {
+				fakeOpenAI.setHandler((request) => ({
+					kind: "reply",
+					text: `Echo: ${request.lastUserText}`,
+					inputTokens: 17,
+					outputTokens: 9,
+				}))
+				await apiJson(`/v1/sessions/${session.id}/archive`, { method: "POST" })
+			}
+		},
+	)
+
+	it(
 		"records each provider request across a paused tool loop with its original pricing",
 		{ timeout: 60_000, tags: ["acceptance"] },
 		async () => {

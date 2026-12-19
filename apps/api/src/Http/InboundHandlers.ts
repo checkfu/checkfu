@@ -762,7 +762,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 								"The channel's agent, environment or session inputs are not available.",
 							)
 						}
-						return yield* runSessionPrompt(runner, sessions, {
+						return yield* runSessionPrompt(runner, sessions, tenants, {
 							sessionId: session,
 							workspaceId: workspace,
 							prompt: payload.text,

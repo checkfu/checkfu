@@ -1366,7 +1366,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "0dfd55b4355c48e87c93867adb6200c456e6d47dd0cfcc544ec983440c45617e"
+						"schemaHash": "bed554ba3660deb4bce3c28bf8e53101800b12d5cf86b62b0f6923f7cfb4bba5"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -1427,6 +1427,7 @@
 							"default_model_spend_limit_micro_usd",
 							"description",
 							"git_identity",
+							"handoff_tools",
 							"harness",
 							"id",
 							"max_identical_tool_calls",
@@ -1463,7 +1464,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "25dff7f21b219116b86709be77326212ba57366f891f828df9ea687973a04d2e"
+						"schemaHash": "edf786efe551b2852298406342efcc6918f6cc8baa2b6e7184cd4cc2bb7dc989"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -1526,7 +1527,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "32dc10c1f712198cd80f263b2b9705071c8487041a7b72a48a735851f1ab18b5"
+						"schemaHash": "7419e2999132a18df48df15f8a9ac3974909e47f2446fb01cb2580d6205d7b3b"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -6538,6 +6539,12 @@
 					},
 					{
 						"in": "query",
+						"name": "handed_off",
+						"required": false,
+						"schemaHash": "0f7f8954a95005c4bfbc53d1c9d649bd453eae9160976187f4ea881dd479f13a"
+					},
+					{
+						"in": "query",
 						"name": "limit",
 						"required": false,
 						"schemaHash": "3986917f9f24defc9a71f36eba30c8f4b6372366c7d09893c89738ad6068099f"
@@ -8153,6 +8160,7 @@
 						"default_model_spend_limit_micro_usd",
 						"description",
 						"git_identity",
+						"handoff_tools",
 						"harness",
 						"max_identical_tool_calls",
 						"mcp_servers",
@@ -8170,7 +8178,7 @@
 						"turn_timeout_seconds"
 					],
 					"requiredFields": ["model", "name"],
-					"schemaHash": "77b3f05bbbe80d5565ba0d83ef7d51a95c757ec4d730aea49f6ab144299e9892"
+					"schemaHash": "3293c78fd33b939c0dd05df482eb0ef44be5868bc163acba66e5ce09f1b829c6"
 				},
 				"responses": {
 					"201": {
@@ -8181,6 +8189,7 @@
 							"default_model_spend_limit_micro_usd",
 							"description",
 							"git_identity",
+							"handoff_tools",
 							"harness",
 							"id",
 							"max_identical_tool_calls",
@@ -8217,7 +8226,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "25dff7f21b219116b86709be77326212ba57366f891f828df9ea687973a04d2e"
+						"schemaHash": "edf786efe551b2852298406342efcc6918f6cc8baa2b6e7184cd4cc2bb7dc989"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -8278,6 +8287,7 @@
 						"default_model_spend_limit_micro_usd",
 						"description",
 						"git_identity",
+						"handoff_tools",
 						"harness",
 						"max_identical_tool_calls",
 						"mcp_servers",
@@ -8296,7 +8306,7 @@
 						"version"
 					],
 					"requiredFields": [],
-					"schemaHash": "32dade5ebee7227b3ac5775c2578fedc77b41511ffae293ae481db2a929f23be"
+					"schemaHash": "935d1d6e2377fcaf4fb7b16a9ff7cc977b36176c383f5db6f0a2b61802c868f2"
 				},
 				"responses": {
 					"200": {
@@ -8307,6 +8317,7 @@
 							"default_model_spend_limit_micro_usd",
 							"description",
 							"git_identity",
+							"handoff_tools",
 							"harness",
 							"id",
 							"max_identical_tool_calls",
@@ -8343,7 +8354,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "25dff7f21b219116b86709be77326212ba57366f891f828df9ea687973a04d2e"
+						"schemaHash": "edf786efe551b2852298406342efcc6918f6cc8baa2b6e7184cd4cc2bb7dc989"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -8412,6 +8423,7 @@
 							"default_model_spend_limit_micro_usd",
 							"description",
 							"git_identity",
+							"handoff_tools",
 							"harness",
 							"id",
 							"max_identical_tool_calls",
@@ -8448,7 +8460,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "25dff7f21b219116b86709be77326212ba57366f891f828df9ea687973a04d2e"
+						"schemaHash": "edf786efe551b2852298406342efcc6918f6cc8baa2b6e7184cd4cc2bb7dc989"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -17676,6 +17688,7 @@
 					"completed_at",
 					"error",
 					"first_event_seq",
+					"handed_off",
 					"id",
 					"last_event_seq",
 					"output",
@@ -17711,7 +17724,7 @@
 					"type",
 					"usage"
 				],
-				"schemaHash": "8b4be0c6314ceb43614cce7d5c59064d4686cffbfa1164c16ce1b80f0cf76d25"
+				"schemaHash": "12587a408e5278275392891206137f912e4fb5223a8aa856eeca923f22967b68"
 			},
 			"SessionWorkspaceCommit": {
 				"fields": ["created_at", "id", "message", "type"],
@@ -19658,6 +19671,7 @@
 					"GitHubRepositoryResource",
 					"GitHubWebhookEvents",
 					"GoPackage",
+					"HandoffTools",
 					"HOST_CREDENTIAL_PROVIDER",
 					"IdleStopReason",
 					"IMAGE_MEDIA_TYPES",
@@ -19790,6 +19804,7 @@
 					"MAX_FILE_NAME_LENGTH",
 					"MAX_GIT_IDENTITY_EMAIL_LENGTH",
 					"MAX_GIT_IDENTITY_NAME_LENGTH",
+					"MAX_HANDOFF_TOOLS",
 					"MAX_IDENTIFIER_LENGTH",
 					"MAX_IMAGE_INPUT_BYTES",
 					"MAX_INLINE_FILE_BYTES",
@@ -21126,6 +21141,7 @@
 					"GitHubRepositoryResource",
 					"GitHubWebhookEvents",
 					"GoPackage",
+					"HandoffTools",
 					"HOST_CREDENTIAL_PROVIDER",
 					"IdleStopReason",
 					"IMAGE_MEDIA_TYPES",
@@ -21245,6 +21261,7 @@
 					"MAX_FILE_NAME_LENGTH",
 					"MAX_GIT_IDENTITY_EMAIL_LENGTH",
 					"MAX_GIT_IDENTITY_NAME_LENGTH",
+					"MAX_HANDOFF_TOOLS",
 					"MAX_IDENTIFIER_LENGTH",
 					"MAX_IMAGE_INPUT_BYTES",
 					"MAX_INLINE_FILE_BYTES",
@@ -22916,6 +22933,12 @@
 					"type": "JSON|YAML|@FILE"
 				},
 				{
+					"name": "handoff-tools",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
 					"name": "harness",
 					"aliases": [],
 					"required": false,
@@ -23097,6 +23120,12 @@
 				},
 				{
 					"name": "git-identity",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "handoff-tools",
 					"aliases": [],
 					"required": false,
 					"type": "JSON|YAML|@FILE"
@@ -28041,6 +28070,12 @@
 			"args": [],
 			"flags": [
 				{
+					"name": "handed-off",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
+				},
+				{
 					"name": "limit",
 					"aliases": [],
 					"required": false,
@@ -29197,6 +29232,7 @@
 				"default_model_spend_limit_micro_usd",
 				"description",
 				"git_identity",
+				"handoff_tools",
 				"harness",
 				"max_identical_tool_calls",
 				"mcp_servers",
@@ -29216,7 +29252,7 @@
 			],
 			"required": ["model", "name"],
 			"defs": ["AgentGitIdentity"],
-			"schemaHash": "021da8a7f027c767291eb01e69d3a3976b9f9fe7f70f1fbb4065cabc94f40a67"
+			"schemaHash": "b009d1a1f269eb71acc48035c4fc78fbbadf9d3710f5cc509b2315786b654e9e"
 		},
 		"automation": {
 			"fields": [

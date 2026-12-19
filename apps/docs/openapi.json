@@ -16885,6 +16885,15 @@
 											"maximum": 100,
 											"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
 										},
+										"handoff_tools": {
+											"type": "array",
+											"items": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 128
+											},
+											"maxItems": 32
+										},
 										"metadata": {
 											"type": "object",
 											"additionalProperties": {
@@ -18850,6 +18859,16 @@
 										"minimum": 2,
 										"maximum": 100,
 										"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
+									},
+									"handoff_tools": {
+										"type": "array",
+										"items": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 128
+										},
+										"maxItems": 32,
+										"description": "Tool names, custom tools included, that hand the work to a person. A run whose last successful tool call is one of them is marked handed_off. Up to 32. Defaults to none."
 									}
 								},
 								"required": ["name", "model"],
@@ -20105,6 +20124,15 @@
 														"minimum": 2,
 														"maximum": 100,
 														"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
+													},
+													"handoff_tools": {
+														"type": "array",
+														"items": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 128
+														},
+														"maxItems": 32
 													},
 													"metadata": {
 														"type": "object",
@@ -21747,6 +21775,15 @@
 											"maximum": 100,
 											"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
 										},
+										"handoff_tools": {
+											"type": "array",
+											"items": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 128
+											},
+											"maxItems": 32
+										},
 										"metadata": {
 											"type": "object",
 											"additionalProperties": {
@@ -23358,6 +23395,15 @@
 											"minimum": 2,
 											"maximum": 100,
 											"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
+										},
+										"handoff_tools": {
+											"type": "array",
+											"items": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 128
+											},
+											"maxItems": 32
 										},
 										"metadata": {
 											"type": "object",
@@ -25391,6 +25437,16 @@
 											}
 										],
 										"description": "Replacement limit of identical tool calls in a row. null turns it off."
+									},
+									"handoff_tools": {
+										"type": "array",
+										"items": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 128
+										},
+										"maxItems": 32,
+										"description": "Replacement list. Tool names, custom tools included, that hand the work to a person. A run whose last successful tool call is one of them is marked handed_off. Up to 32. Defaults to none."
 									}
 								},
 								"additionalProperties": false
@@ -26615,6 +26671,15 @@
 														"minimum": 2,
 														"maximum": 100,
 														"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
+													},
+													"handoff_tools": {
+														"type": "array",
+														"items": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 128
+														},
+														"maxItems": 32
 													},
 													"metadata": {
 														"type": "object",
@@ -28259,6 +28324,15 @@
 											"minimum": 2,
 											"maximum": 100,
 											"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
+										},
+										"handoff_tools": {
+											"type": "array",
+											"items": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 128
+											},
+											"maxItems": 32
 										},
 										"metadata": {
 											"type": "object",
@@ -82663,6 +82737,16 @@
 						"schema": {
 							"type": "string",
 							"enum": ["asc", "desc"]
+						},
+						"required": false
+					},
+					{
+						"name": "handed_off",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"enum": ["true", "false"],
+							"description": "true lists only the runs handed to a person through one of the agent's handoff_tools; false only the others."
 						},
 						"required": false
 					}
@@ -182697,6 +182781,9 @@
 						"type": "integer",
 						"minimum": 0,
 						"maximum": 9007199254740991
+					},
+					"handed_off": {
+						"type": "boolean"
 					},
 					"error": {
 						"anyOf": [

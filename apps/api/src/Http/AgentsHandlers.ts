@@ -72,7 +72,11 @@ import {
 	resolveCatalogModel,
 } from "../Pi/PiCatalog.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
-import { agentMemoryStoresField } from "../Tenant/TenantResourceHelpers.ts"
+import {
+	agentMemoryStoresField,
+	encodeHandoffTools,
+	handoffToolsField,
+} from "../Tenant/TenantResourceHelpers.ts"
 import type {
 	TenantAgentRecord,
 	TenantAgentVersionRecord,
@@ -260,6 +264,7 @@ const agentResource = (record: TenantAgentRecord) => ({
 	...(record.max_identical_tool_calls === null
 		? {}
 		: { max_identical_tool_calls: record.max_identical_tool_calls }),
+	...handoffToolsField(record.handoff_tools),
 	...resourceMetadataFields(StoredResourceMetadata.make(record.metadata_json)),
 	created_at: recordedAt(record.created_at),
 	updated_at: recordedAt(record.updated_at),
@@ -301,6 +306,7 @@ const agentVersionResource = (head: TenantAgentRecord, snapshot: TenantAgentVers
 	...(snapshot.max_identical_tool_calls === null
 		? {}
 		: { max_identical_tool_calls: snapshot.max_identical_tool_calls }),
+	...handoffToolsField(snapshot.handoff_tools),
 	...resourceMetadataFields(StoredResourceMetadata.make(snapshot.metadata_json)),
 	created_at: recordedAt(head.created_at),
 	updated_at: recordedAt(snapshot.created_at),
@@ -646,6 +652,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						turn_timeout_seconds: turnTimeout,
 						stream_idle_timeout_seconds: streamIdleTimeout,
 						max_identical_tool_calls: maxIdenticalToolCalls,
+						handoff_tools: handoffTools,
 					} = normalizeAgentCreateBody(payload)
 					const mcpServers = yield* declaredMcpServers(mcp_servers ?? [])
 					const serverNames = mcpServers.servers.map((server) => server.name)
@@ -680,6 +687,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 							...(maxIdenticalToolCalls === undefined
 								? {}
 								: { max_identical_tool_calls: maxIdenticalToolCalls }),
+							...(handoffTools === undefined ? {} : { handoff_tools: handoffTools }),
 							...(metadata === undefined ? {} : { metadata }),
 						},
 					})
@@ -758,6 +766,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						turn_timeout_seconds: turnTimeout ?? null,
 						stream_idle_timeout_seconds: streamIdleTimeout ?? null,
 						max_identical_tool_calls: maxIdenticalToolCalls ?? null,
+						handoff_tools: encodeHandoffTools(handoffTools ?? []),
 						metadata_json: metadataJson,
 						...(identity.options === undefined
 							? {}
@@ -1024,6 +1033,10 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						named.max_identical_tool_calls === undefined
 							? head.max_identical_tool_calls
 							: named.max_identical_tool_calls
+					const nextHandoffTools =
+						named.handoff_tools === undefined
+							? head.handoff_tools
+							: encodeHandoffTools(named.handoff_tools)
 					const nextMetadataJson =
 						metadataPatch === undefined
 							? head.metadata_json
@@ -1051,6 +1064,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						nextTurnTimeout === head.turn_timeout_seconds &&
 						nextStreamIdleTimeout === head.stream_idle_timeout_seconds &&
 						nextMaxIdenticalToolCalls === head.max_identical_tool_calls &&
+						nextHandoffTools === head.handoff_tools &&
 						nextMetadataJson === head.metadata_json
 					if (unchanged) {
 						return agentResource(head)
@@ -1087,6 +1101,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						turn_timeout_seconds: nextTurnTimeout,
 						stream_idle_timeout_seconds: nextStreamIdleTimeout,
 						max_identical_tool_calls: nextMaxIdenticalToolCalls,
+						handoff_tools: nextHandoffTools,
 						metadata_json: nextMetadataJson,
 					})
 					if (updated.status === "not_found") {

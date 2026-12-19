@@ -909,6 +909,11 @@ export const AgentDefaultModelSpendLimit = MicroUsd.annotate({
 	description:
 		"The model spend limit in millionths of a US dollar that each new session of this agent starts with, unless the session is created with its own model_spend_limit_micro_usd. Pinned into each agent version; a session keeps the limit it started with.",
 })
+export const MAX_HANDOFF_TOOLS = 32
+
+export const HandoffTools = Schema.Array(
+	Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)),
+).check(Schema.isMaxLength(MAX_HANDOFF_TOOLS))
 
 export const AgentSnapshot = Schema.Struct({
 	id: AgentId,
@@ -932,6 +937,7 @@ export const AgentSnapshot = Schema.Struct({
 	turn_timeout_seconds: Schema.optionalKey(AgentTurnTimeoutSeconds),
 	stream_idle_timeout_seconds: Schema.optionalKey(AgentStreamIdleTimeoutSeconds),
 	max_identical_tool_calls: Schema.optionalKey(AgentMaxIdenticalToolCalls),
+	handoff_tools: Schema.optionalKey(HandoffTools),
 	metadata: ResourceMetadata,
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,
