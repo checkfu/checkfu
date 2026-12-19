@@ -75,6 +75,10 @@ A `503` carrying `x-should-retry: true` means a write committed but the read-bac
 | `workspace_paused`                 | `409`        | Operator [paused new work](/self-hosting/configuration#pause-or-stop-a-workspace) in this workspace.                                         |
 | `workspace_rate_limited`           | `429`        | Workspace exceeded its per-minute [request limit](/self-hosting/configuration#workspace-rate-and-concurrency-limits). Wait `Retry-After`.    |
 | `workspace_concurrency_limited`    | `429`        | Workspace reached `max_running_sessions`. Retry once a running Session goes idle.                                                            |
+| `route_not_found`                  | `404`        | No API route matches the method and path: the server may be older than the client.                                                           |
+| `resource_not_found`               | `404`        | A resource the request names does not exist; `error.resource_id` names it when the request did.                                              |
+| `resource_archived`                | `409`        | A resource the request changes or uses is archived; `error.resource_id` names it.                                                            |
+| `workspace_path_not_saved`         | `404`        | A Session's workspace has no saved file or directory at that path yet.                                                                       |
 
 ## SDK error classes
 
