@@ -335,7 +335,11 @@ export type RepositoryCloneDepth = number | "full" | null
 export const CLONE = `set -e
 url=$1 dir=$2 kind=$3 ref=$4 depth=$5
 if [ -e "$dir" ] || [ -L "$dir" ]; then
-	exit 0
+	if [ -e "$dir/.git" ] && [ ! -L "$dir" ]; then
+		exit 0
+	fi
+	echo "The repository's mount path $dir already exists and is not a clone, so $url was not cloned there." >&2
+	exit 3
 fi
 parent=$(dirname -- "$dir")
 if [ ! -e "$parent" ] && [ ! -L "$parent" ]; then
