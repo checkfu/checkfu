@@ -16,6 +16,7 @@ import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import * as Schema from "effect/Schema"
 import { clientCredentialServices } from "../generated/ClientCredentialServices.ts"
 import { CREDENTIAL_HEADER } from "../Workspace/MachineCredentials.ts"
+import { hostSettingProblem } from "./HostSettings.ts"
 import { makeCredentialedFetch } from "./MachineFetch.ts"
 import { tokenAddress } from "./TokenAddress.ts"
 
@@ -173,6 +174,10 @@ export async function checkCatalogCredential(
 		!/^[!-~]+$/u.test(token)
 	) {
 		return failure("Enter a valid credential token.")
+	}
+	const hostProblem = hostSettingProblem(apiSetup(service)?.settings ?? [], settings ?? {})
+	if (hostProblem !== undefined) {
+		return failure(hostProblem)
 	}
 	let auth: CredentialAuth
 	let request: Request

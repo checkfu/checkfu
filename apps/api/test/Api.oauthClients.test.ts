@@ -217,6 +217,15 @@ describe("OAuth clients", () => {
 						{ service: "github", client_id: "c", client_secret: SECRET, settings: { host: "x" } },
 						"no setting host",
 					],
+					[
+						{
+							service: "gitlab",
+							client_id: "c",
+							client_secret: SECRET,
+							settings: { host: "https://gitlab.example.com/" },
+						},
+						"as a host name only",
+					],
 				]
 				for (const [body, message] of refusals) {
 					const response = yield* call("POST", "/v1/oauth_clients", body)

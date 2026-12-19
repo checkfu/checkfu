@@ -43,11 +43,11 @@ const registry = Effect.gen(function* () {
 })
 
 const loadSignIn = Effect.promise(async () => {
-	const [{ apiSignIn }, { connectService }] = await Promise.all([
+	const [{ apiSignIn }, { connectService, connectSettingProblem }] = await Promise.all([
 		import("../Connection/ApiOAuthSignIn.ts"),
 		import("../Connection/Catalog.ts"),
 	])
-	return { apiSignIn, connectService }
+	return { apiSignIn, connectService, connectSettingProblem }
 })
 
 /** The authorization endpoint of each sign-in the workspace's OAuth clients can run, by service. */
@@ -97,7 +97,7 @@ const signInFor = (
 	clientSecret: string | null | undefined,
 ) =>
 	Effect.gen(function* () {
-		const { apiSignIn, connectService } = yield* loadSignIn
+		const { apiSignIn, connectService, connectSettingProblem } = yield* loadSignIn
 		const entry = connectService(service)
 		if (entry === null) {
 			return yield* reject(
@@ -110,6 +110,10 @@ const signInFor = (
 		)
 		if (unknown !== undefined) {
 			return yield* reject(400, `${entry.name} has no setting ${unknown}.`)
+		}
+		const hostProblem = connectSettingProblem(service, settings)
+		if (hostProblem !== undefined) {
+			return yield* reject(400, hostProblem)
 		}
 		const signIn = apiSignIn(service, settings)
 		if (signIn === null) {
