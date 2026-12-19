@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Schedule from "effect/Schedule"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { Metrics, makeMetrics } from "../src/Metrics.ts"
 import {
 	AUTH_HEADERS,
 	createIdleSession,
@@ -638,6 +639,54 @@ describe("Session runs", () => {
 					expect(prompts).toHaveLength(3)
 					expect(prompts[2]).toBe("And now in words?")
 				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+})
+
+describe("Turn timing metrics", () => {
+	it("writes the first token and the first tool call once for a turn with a tool call, and only the first token for a turn without one", async () => {
+		const points: Array<ReadonlyArray<string>> = []
+		const metrics = makeMetrics((point) =>
+			Effect.sync(() => void points.push((point.blobs ?? []).map(String))),
+		)
+		const { layer, closeAll } = makePiDurableTestLayer(
+			(model, context) =>
+				new Promise<void>((resolve) => {
+					setTimeout(resolve, 5)
+				}).then(() =>
+					extractLastUserText(context).startsWith("Look") && toolResultCount(context) === 0
+						? callLookup(model)
+						: makeAssistantReply(model, null, "Done.", 8, 4),
+				),
+			{ registry: registryWithLookup },
+		)
+		const named = (name: string) => points.filter((blobs) => blobs[0] === name)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(apiFetch)
+					yield* createRun(apiFetch, session.id, {
+						prompt: "Look a up",
+						wait: true,
+						timeout_ms: 10_000,
+					})
+					expect(named("turn_finished")).toHaveLength(1)
+					expect(named("turn_first_token")).toEqual([["turn_first_token", "pi", "completed"]])
+					expect(named("turn_first_tool")).toEqual([["turn_first_tool", "pi", "completed"]])
+
+					yield* createRun(apiFetch, session.id, {
+						prompt: "Hello",
+						wait: true,
+						timeout_ms: 10_000,
+					})
+					expect(named("turn_finished")).toHaveLength(2)
+					expect(named("turn_first_token")).toHaveLength(2)
+					expect(named("turn_first_tool")).toHaveLength(1)
+				}).pipe(Effect.scoped, Effect.provide(layer), Effect.provideService(Metrics, metrics)),
 			)
 		} finally {
 			await closeAll()

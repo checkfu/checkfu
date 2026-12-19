@@ -76,6 +76,7 @@ import {
 } from "./PiDurableEngine.ts"
 import type { PiDurableBackend } from "./PiDurableEngine.ts"
 import { previewModelRequests } from "./PiEventPreviews.ts"
+import { firstToolExtension, notingFirstDelta, turnTimingLog } from "../Harness/TurnTiming.ts"
 import type { McpResultWorkspace } from "./PiMcp.ts"
 import { dropRejectedImages } from "./PiImageQuarantine.ts"
 import { retryTransientModelFailures } from "./PiModelRetry.ts"
@@ -435,6 +436,7 @@ export const makePiSession = (
 		const currentOperationId = (): string | null => admittedExecution()?.operationId ?? null
 		const toolLimit = toolLimitLog(rawCtx.storage.kv)
 		const repeatedCalls = toolLimitLog(rawCtx.storage.kv, REPEATED_CALLS_KEY)
+		const turnTiming = turnTimingLog(rawCtx.storage.kv)
 		const currentToolLimitReached = () => {
 			const operation = currentOperationId()
 			return operation !== null && toolLimit.reached(operation)
@@ -646,6 +648,7 @@ export const makePiSession = (
 			])) {
 				registry.install(extension)
 			}
+			registry.install(firstToolExtension(turnTiming.tool))
 			registry.install(
 				repeatedCallsExtension({
 					limit: () => admittedExecution()?.maxIdenticalToolCalls,
@@ -742,35 +745,40 @@ export const makePiSession = (
 				registry = createCheckfuRegistry()
 				await installTools()
 				const models = withCompactionShortCircuit(
-					previewModelRequests(
-						retryTransientModelFailures(
-							dropRejectedImages(
-								recordModelRequests(
-									withStreamLoopGuard(
-										capOutputTokens(harnessModels),
-										LIVE_STREAM_LOOP_OPTIONS,
-										() => {
-											const seconds = admittedExecution()?.streamIdleTimeoutSeconds
-											return seconds === undefined ? undefined : seconds * 1000
-										},
+					notingFirstDelta(
+						previewModelRequests(
+							retryTransientModelFailures(
+								dropRejectedImages(
+									recordModelRequests(
+										withStreamLoopGuard(
+											capOutputTokens(harnessModels),
+											LIVE_STREAM_LOOP_OPTIONS,
+											() => {
+												const seconds = admittedExecution()?.streamIdleTimeoutSeconds
+												return seconds === undefined ? undefined : seconds * 1000
+											},
+										),
+										sessionId,
+										admittedTurn,
+										(model) =>
+											sessionProviders.pricingFor(model, {
+												currentOperationId,
+												storedProviders: storedProviders(),
+											}),
+										meteredUsage,
+										currentToolLimitReached,
 									),
-									sessionId,
-									admittedTurn,
-									(model) =>
-										sessionProviders.pricingFor(model, {
-											currentOperationId,
-											storedProviders: storedProviders(),
-										}),
-									meteredUsage,
-									currentToolLimitReached,
 								),
 							),
+							sessionId,
+							admittedExecution,
+							(packet) => {
+								PubSub.publishUnsafe(previews, packet)
+							},
+							(providerSessionId) =>
+								providerSessionId !== undefined && subagentRequests.has(providerSessionId),
 						),
-						sessionId,
-						admittedExecution,
-						(packet) => {
-							PubSub.publishUnsafe(previews, packet)
-						},
+						turnTiming.token,
 						(providerSessionId) =>
 							providerSessionId !== undefined && subagentRequests.has(providerSessionId),
 					),
@@ -840,6 +848,7 @@ export const makePiSession = (
 			turnCalls,
 			toolLimitReached: toolLimit.reached,
 			repeatedCallsReached: repeatedCalls.reached,
+			turnTiming,
 			publishMcp: async (request) => {
 				const execution = admittedExecution()
 				if (

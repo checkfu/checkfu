@@ -1,3 +1,4 @@
+import type * as Schema from "effect/Schema"
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context"
 import type { Models } from "@earendil-works/pi-ai/models"
 import {
@@ -15,6 +16,7 @@ import type { PiDurableBackend } from "../Pi/PiDurableEngine.ts"
 import { createCheckfuRegistry } from "../Pi/PiRefusals.ts"
 import { interruptPiRequestsOnOpen } from "../Pi/PiRequestRecovery.ts"
 import { withStreamLoopGuard } from "../Pi/RunValidation.ts"
+import { firstToolExtension, notingFirstDelta, turnTimingLog } from "../Harness/TurnTiming.ts"
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env"
 
 export interface InMemoryPiDurableBackend extends PiDurableBackend {
@@ -180,11 +182,21 @@ export const createInMemoryPiDurableBackend = async (
 	const withLock: PiDurableBackend["withLock"] = (effect) =>
 		lock.withPermit(Effect.uninterruptible(effect))
 
+	const timingValues = new Map<string, Schema.Json>()
+	const turnTiming = turnTimingLog({
+		get: (key) => timingValues.get(key),
+		put: (key, value) => void timingValues.set(key, value),
+	})
+	registry.install(firstToolExtension(turnTiming.tool))
 	const pi = await PiHarnessRuntime.open(
 		storage,
 		{
 			models: withCompactionShortCircuit(
-				withStreamLoopGuard(capOutputTokens(models)),
+				notingFirstDelta(
+					withStreamLoopGuard(capOutputTokens(models)),
+					turnTiming.token,
+					() => false,
+				),
 				compactionShortCircuitFor(registry),
 			),
 			registry,
@@ -204,6 +216,7 @@ export const createInMemoryPiDurableBackend = async (
 		withLock,
 		hasApiKey,
 		reset: object.reset ?? Effect.die(new Error("The Pi session object was reset")),
+		turnTiming,
 		...(object.turnCalls === undefined ? {} : { turnCalls: object.turnCalls }),
 		...(object.publishMcp === undefined ? {} : { publishMcp: object.publishMcp }),
 		...(object.mcpToolOf === undefined ? {} : { mcpToolOf: object.mcpToolOf }),

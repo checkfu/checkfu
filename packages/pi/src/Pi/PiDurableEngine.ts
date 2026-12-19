@@ -1,4 +1,5 @@
 import { boundToolEvents, turnCalls } from "../Protocol/ToolEventBounds.ts"
+import type { TurnTimingLog } from "../Harness/TurnTiming.ts"
 import type { McpToolOf, TurnCalls } from "../Protocol/ToolEventBounds.ts"
 import type { ModelUsage, ToolEvent } from "../Protocol/SessionFields.ts"
 import type { CredentialReference } from "../Providers/Credentials.ts"
@@ -145,6 +146,7 @@ export interface PiDurableBackend {
 	readonly turnCalls?: (turn: number) => TurnCalls
 	readonly toolLimitReached?: (operationId: string) => boolean
 	readonly repeatedCallsReached?: (operationId: string) => boolean
+	readonly turnTiming?: TurnTimingLog
 	readonly publishMcp?: (request: HarnessTurnRequest) => Promise<boolean>
 	readonly discoverMcp?: (request: HarnessTurnRequest, signal: AbortSignal) => Promise<void>
 	readonly untilCancelled?: <A>(
@@ -1478,6 +1480,7 @@ const admitPiTurnUnderWay = (
 		const restoredLimit = yield* RestoredHistoryLimit
 		let finalizedPrevious: string | undefined
 		let discovered = false
+		backend.turnTiming?.start(operationId)
 		while (true) {
 			const admitted = yield* backend.withLock(
 				Effect.promise(async () => {
@@ -1702,9 +1705,11 @@ const observeAdmittedPiTurn = Effect.fn("PiDurableEngine.observeAdmittedTurn")(f
 					),
 				}
 			})
+			const timing = backend.turnTiming?.report(operationId)
 			const reports = {
 				...(tool_events.length === 0 ? {} : { tool_events }),
 				...(mcp_errors.length === 0 ? {} : { mcp_errors }),
+				...(timing === undefined ? {} : { timing }),
 			}
 			if (settled.status === "paused") {
 				return { ok: "paused" as const, calls: settled.calls, ...reports }

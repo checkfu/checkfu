@@ -31,6 +31,18 @@ export interface MetricsService {
 		readonly outcome: TurnOutcomeKind
 		readonly durationMs: number
 	}) => Effect.Effect<void>
+	/** Milliseconds from a turn's start to the first text, thinking or tool-argument delta of its model. */
+	readonly turnFirstToken: (turn: {
+		readonly harness: AgentHarness
+		readonly outcome: TurnOutcomeKind
+		readonly ms: number
+	}) => Effect.Effect<void>
+	/** Milliseconds from a turn's start to the start of its first tool call. */
+	readonly turnFirstTool: (turn: {
+		readonly harness: AgentHarness
+		readonly outcome: TurnOutcomeKind
+		readonly ms: number
+	}) => Effect.Effect<void>
 	readonly toolCallFailed: (failure: {
 		readonly tool: ToolMetricName
 		readonly reason: ToolFailureReason
@@ -57,6 +69,9 @@ export const makeMetrics = <E>(write: (point: DataPoint) => Effect.Effect<void, 
 	return {
 		turnFinished: ({ harness, outcome, durationMs }) =>
 			record("turn_finished", [harness, outcome], durationMs),
+		turnFirstToken: ({ harness, outcome, ms }) =>
+			record("turn_first_token", [harness, outcome], ms),
+		turnFirstTool: ({ harness, outcome, ms }) => record("turn_first_tool", [harness, outcome], ms),
 		toolCallFailed: ({ tool, reason }) => record("tool_call_failed", [tool, reason], 1),
 		commandRejected: ({ aggregate, rejection }) =>
 			record("command_rejected", [aggregate, rejection], 1),
