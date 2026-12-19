@@ -3379,6 +3379,21 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					)
 				}).pipe(handled),
 			)
+			.handle("cancelInput", ({ params }) =>
+				Effect.gen(function* () {
+					yield* existing(params.session_id)
+					const cancelled = yield* sessions
+						.forSession(params.session_id)
+						.cancelPendingInput(params.input_id)
+					if (!cancelled) {
+						return yield* reject(
+							404,
+							`No message ${params.input_id} waits in session ${params.session_id}; it may have joined a turn.`,
+						)
+					}
+					return { type: "session_input_cancelled" as const, id: params.input_id }
+				}).pipe(handled),
+			)
 			.handle("getRun", ({ params }) =>
 				Effect.gen(function* () {
 					yield* existing(params.session_id)

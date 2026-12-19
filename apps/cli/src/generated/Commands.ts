@@ -9206,6 +9206,50 @@ const sessionsEventsStreamCommand = CommandMake(
 	]),
 )
 
+const sessionsInputsCancelCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:inputs cancel",
+	apiGroup: "sessions",
+	apiEndpoint: "cancelInput",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "inputId",
+			flagName: "input-id",
+			wireName: "input_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const sessionsInputsCancelCommand = CommandMake(
+	"cancel",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+		inputId: FlagString("input-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("The ID of the queued message's user.message event"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsInputsCancelCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Take back a message waiting behind the session's running turn: it never joins a turn and its user.message event is removed from the session's events. Answers 404 once the message joined a turn.",
+	),
+)
+
 const sessionsInputsListCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "sessions:inputs list",
 	apiGroup: "sessions",
@@ -12600,6 +12644,7 @@ export const buildGeneratedResourceCommands = <
 		CommandMake("sessions:inputs").pipe(
 			CommandWithDescription("List the messages waiting behind a session's turn"),
 			CommandWithSubcommands([
+				sessionsInputsCancelCommand,
 				sessionsInputsListCommand,
 				...(extras?.["sessions:inputs"] ?? ([] as const)),
 			]),

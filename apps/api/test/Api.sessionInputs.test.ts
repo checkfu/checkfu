@@ -11,7 +11,7 @@ import {
 } from "./helpers/ApiHarness.ts"
 
 it(
-	"lists the messages waiting behind a running turn, and holds up to the cap before 429",
+	"lists and cancels the messages waiting behind a running turn, and holds up to the cap before 429",
 	{ timeout: 30_000 },
 	async () => {
 		const entered = Promise.withResolvers<void>()
@@ -81,6 +81,36 @@ it(
 					expect(listed.data.at(-1)?.content).toEqual([
 						{ type: "text", text: `wait ${MAX_PENDING_USER_MESSAGES}` },
 					])
+
+					const first = listed.data[0]?.id ?? ""
+					const cancel = () =>
+						sendRequest(fetch, {
+							method: "DELETE",
+							path: `/v1/sessions/${session.id}/inputs/${first}`,
+							headers: AUTH_HEADERS,
+						})
+					const cancelled = yield* cancel()
+					expect(cancelled.status).toBe(200)
+					expect(yield* json(cancelled)).toEqual({ type: "session_input_cancelled", id: first })
+					expect((yield* cancel()).status).toBe(404)
+					const after = yield* json<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
+						yield* sendRequest(fetch, {
+							method: "GET",
+							path: `/v1/sessions/${session.id}/inputs`,
+							headers: AUTH_HEADERS,
+						}),
+					)
+					expect(after.data.map((input) => input.id)).not.toContain(first)
+					expect(after.data).toHaveLength(MAX_PENDING_USER_MESSAGES - 1)
+					const events = yield* json<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
+						yield* sendRequest(fetch, {
+							method: "GET",
+							path: `/v1/sessions/${session.id}/events?limit=100`,
+							headers: AUTH_HEADERS,
+						}),
+					)
+					expect(events.data.map((event) => event.id)).not.toContain(first)
+					expect((yield* send("room again")).status).toBe(200)
 				}).pipe(Effect.scoped, Effect.provide(world.layer)),
 			)
 		} finally {

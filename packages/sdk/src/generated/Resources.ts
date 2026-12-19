@@ -1220,6 +1220,14 @@ export interface CheckfuOperations {
 		never,
 		EndpointSseEvent<"sessions", "streamEvents">
 	>
+	readonly "sessions.inputs.cancel": OperationShape<
+		EndpointParams<"sessions", "cancelInput">,
+		EndpointQuery<"sessions", "cancelInput">,
+		RequestBody<"sessions", "cancelInput">,
+		EndpointSuccess<"sessions", "cancelInput">,
+		EndpointJsonSuccess<"sessions", "cancelInput">,
+		EndpointJsonBody<"sessions", "cancelInput">
+	>
 	readonly "sessions.inputs.list": OperationShape<
 		EndpointParams<"sessions", "listInputs">,
 		EndpointQuery<"sessions", "listInputs">,
@@ -8393,6 +8401,52 @@ export class EffectSessionsInputsResource {
 
 	constructor(runtime: EffectSdkRuntime) {
 		this.#runtime = runtime
+	}
+
+	/** Take back a message waiting behind the session's running turn: it never joins a turn and its user.message event is removed from the session's events. Answers 404 once the message joined a turn. */
+	cancel(
+		sessionId: PathParam<"sessions", "cancelInput", "session_id">,
+		inputId: PathParam<"sessions", "cancelInput", "input_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "cancelInput">>, CheckfuSdkError>
+	cancel(
+		sessionId: PathParam<"sessions", "cancelInput", "session_id">,
+		inputId: PathParam<"sessions", "cancelInput", "input_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "cancelInput">, CheckfuSdkError>
+	cancel(
+		sessionId: PathParam<"sessions", "cancelInput", "session_id">,
+		inputId: PathParam<"sessions", "cancelInput", "input_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "cancelInput">
+		| WithResponse<EndpointSuccess<"sessions", "cancelInput">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "cancelInput", {
+					session_id: sessionId,
+					input_id: inputId,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.inputs.cancel", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.inputs.cancel",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.cancelInput({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
 	}
 
 	/** List the messages waiting behind the session's running turn, oldest first, with the turn each joins. At most 32 wait; one more is refused with 429 session_queue_full. */

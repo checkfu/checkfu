@@ -59,6 +59,8 @@ const makeSessionClientLayer = <E, R>(
 					applyAction: (action) => call("applyAction", (s) => s.applyAction(action)),
 					submitUserInput: (input) => call("submitUserInput", (s) => s.submitUserInput(input)),
 					listPendingInputs: () => call("listPendingInputs", (s) => s.listPendingInputs()),
+					cancelPendingInput: (inputId) =>
+						call("cancelPendingInput", (s) => s.cancelPendingInput(inputId)),
 					countPendingInputs: () => call("countPendingInputs", (s) => s.countPendingInputs()),
 					drainPendingInputs: (input) =>
 						call("drainPendingInputs", (s) => s.drainPendingInputs(input)),

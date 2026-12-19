@@ -289,6 +289,8 @@ export const sessionsEventsSend =
 	"sessions.events.send POST /v1/sessions/{session_id}/events 26" as SdkFetchRoute<"sessions.events.send">
 export const sessionsEventsStream =
 	"sessions.events.stream GET /v1/sessions/{session_id}/events/stream 1 event_deltas[] after" as SdkFetchRoute<"sessions.events.stream">
+export const sessionsInputsCancel =
+	"sessions.inputs.cancel DELETE /v1/sessions/{session_id}/inputs/{input_id} 0" as SdkFetchRoute<"sessions.inputs.cancel">
 export const sessionsInputsList =
 	"sessions.inputs.list GET /v1/sessions/{session_id}/inputs 0" as SdkFetchRoute<"sessions.inputs.list">
 export const sessionsOutputsHistory =
