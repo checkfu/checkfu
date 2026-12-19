@@ -7501,6 +7501,13 @@ export type JsonUsageTotals = {
 }
 export type JsonUsageMachine = { readonly duration_ms: number }
 export type JsonUsageAgent = { readonly duration_ms: number }
+export type JsonUsageStorage = {
+	readonly counted_on: string
+	readonly bytes: number
+	readonly files_bytes: number
+	readonly artifacts_bytes: number
+	readonly memories_bytes: number
+}
 export type JsonUsageGroup = {
 	readonly key: string | null
 	readonly requests: number
@@ -13148,6 +13155,7 @@ export interface PromiseOperationTypes {
 			readonly totals: JsonUsageTotals
 			readonly machine: JsonUsageMachine
 			readonly agent: JsonUsageAgent
+			readonly storage: JsonUsageStorage | null
 			readonly groups?: ReadonlyArray<JsonUsageGroup>
 			readonly data: ReadonlyArray<{
 				readonly id: string
@@ -13193,6 +13201,7 @@ export interface PromiseOperationTypes {
 				readonly cost_micro_usd: number
 				readonly machine: JsonUsageMachine
 				readonly agent: JsonUsageAgent
+				readonly storage: JsonUsageStorage | null
 			}>
 		}
 	}

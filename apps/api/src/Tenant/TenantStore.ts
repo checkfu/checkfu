@@ -54,6 +54,12 @@ export const TENANT_RETENTION_INTERVAL_MS = 24 * 60 * 60 * 1000
 export const TENANT_RETENTION_CONTINUATION_DELAY_MS = 5000
 /** Alarm job kind used by `TenantDO` to expire rotated previous webhook secrets. */
 export const TENANT_WEBHOOK_EXPIRE_SECRET_JOB_KIND = "webhook_expire_secret"
+/** Workspaces whose storage one pass of the daily storage count measures. */
+export const TENANT_STORAGE_COUNT_BATCH = 20
+/** Alarm job kind used by `TenantDO` for the daily count of each workspace's stored bytes. */
+export const TENANT_STORAGE_COUNT_JOB_KIND = "tenant_storage_count"
+/** Singleton `alarm_jobs` identifier for the daily storage count. */
+export const TENANT_STORAGE_COUNT_JOB_ID = "tenant:storage-count"
 /** Alarm job kind used by `TenantDO` for recurring retention pruning. */
 export const TENANT_RETENTION_PRUNE_JOB_KIND = "tenant_retention_prune"
 /** Singleton `alarm_jobs` identifier for recurring `TenantDO` retention maintenance. */
@@ -354,6 +360,25 @@ export interface TenantUsageSeriesBucket {
 	readonly cost_micro_usd: number
 	readonly machine_ms: number
 	readonly agent_ms: number
+	/** The workspace's stored bytes as counted on the day this bucket holds the start of, if it was counted. */
+	readonly storage: TenantStorageCount | null
+}
+
+/** A workspace's stored bytes by kind, as counted once on one UTC day. */
+export interface TenantStorageCount {
+	readonly day_start_ms: number
+	readonly files_bytes: number
+	readonly artifacts_bytes: number
+	readonly memories_bytes: number
+}
+
+/** What one pass of `TenantStore.countStorage` did. */
+export interface TenantStorageCountReport {
+	readonly counted: number
+	/** Workspaces are left to count today: the pass stopped at its limit. */
+	readonly has_more: boolean
+	/** Some workspace stores bytes, so tomorrow's count is worth taking. */
+	readonly has_storage: boolean
 }
 
 /** Aggregated time-series buckets and overall totals returned by `TenantDO`. */
@@ -386,6 +411,8 @@ export interface TenantUsageListResult {
 	readonly machine_ms: number
 	/** Milliseconds the sessions' turns spent running, under the same filter. */
 	readonly agent_ms: number
+	/** The workspace's latest storage count at or before the filter's end; null for a filter narrower than the workspace. */
+	readonly storage: TenantStorageCount | null
 	readonly entries: ReadonlyArray<TenantUsageLedgerRow>
 	readonly groups?: ReadonlyArray<TenantUsageGroup>
 	readonly next_page: string | null
@@ -447,6 +474,32 @@ const DAY_MS = 86_400_000
 const HOUR_MS = 3_600_000
 
 const floorDay = (ms: number): number => Math.floor(ms / DAY_MS) * DAY_MS
+
+const STORAGE_COLUMNS = "day_start_ms, files_bytes, artifacts_bytes, memories_bytes"
+
+const decodeStorageCount = (row: SqlRow): TenantStorageCount => ({
+	day_start_ms: rowNumber(row, "day_start_ms"),
+	files_bytes: rowNumber(row, "files_bytes"),
+	artifacts_bytes: rowNumber(row, "artifacts_bytes"),
+	memories_bytes: rowNumber(row, "memories_bytes"),
+})
+
+/** The stored bytes of one workspace by kind: ready files, each artifact's current version, present memories. */
+const STORAGE_SUMS = {
+	files_bytes:
+		"SELECT COALESCE(SUM(size), 0) AS bytes FROM files_v2 WHERE workspace_id = ? AND status = 'ready'",
+	artifacts_bytes:
+		"SELECT COALESCE(SUM(total_bytes), 0) AS bytes FROM artifacts_v2 WHERE workspace_id = ? AND status = 'active'",
+	memories_bytes: `SELECT COALESCE(SUM(m.content_size_bytes), 0) AS bytes
+		FROM memory_stores_v2 s JOIN memories_v2 m ON m.memory_store_id = s.id AND m.status = 'present'
+		WHERE s.workspace_id = ? AND s.status = 'active'`,
+} as const satisfies Record<Exclude<keyof TenantStorageCount, "day_start_ms">, string>
+
+/** A usage filter narrower than the workspace has no storage of its own. */
+const isWholeWorkspace = (filter: TenantUsageLedgerFilter): boolean =>
+	filter.agent_id === undefined &&
+	filter.session_id === undefined &&
+	filter.automation_id === undefined
 
 const bucketStartSql = (sizeMs: number): string =>
 	`CASE
@@ -1195,10 +1248,21 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		const hasMore = fetched.length > limit
 		const entries = fetched.slice(0, limit).map(decodeUsageLedgerRow)
 		const last = entries.at(-1)
+		const storageRow = isWholeWorkspace(filter)
+			? sqlOne(
+					sql,
+					`SELECT ${STORAGE_COLUMNS} FROM storage_usage
+					WHERE workspace_id = ? AND day_start_ms <= ?
+					ORDER BY day_start_ms DESC LIMIT 1`,
+					filter.workspace_id,
+					filter.to_ms ?? now(),
+				)
+			: undefined
 		return {
 			totals,
 			machine_ms: timeRow === undefined ? 0 : rowNumber(timeRow, "machine_ms"),
 			agent_ms: timeRow === undefined ? 0 : rowNumber(timeRow, "agent_ms"),
+			storage: storageRow === undefined ? null : decodeStorageCount(storageRow),
 			entries,
 			...(groups === undefined ? {} : { groups }),
 			next_page: hasMore && last !== undefined ? formatUsageLedgerCursor(last) : null,
@@ -1241,23 +1305,31 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 				{ machine_ms: rowNumber(row, "machine_ms"), agent_ms: rowNumber(row, "agent_ms") },
 			]),
 		)
-		const modelBuckets = rows.map((row) => {
-			const start = rowNumber(row, "bucket_start_ms")
-			return {
-				bucket_start_ms: start,
-				...decodeUsageTotals(row),
-				...(times.get(start) ?? { machine_ms: 0, agent_ms: 0 }),
-			}
-		})
-		const seen = new Set(modelBuckets.map((bucket) => bucket.bucket_start_ms))
+		const storage = new Map(
+			isWholeWorkspace(filter)
+				? sqlAll(
+						sql,
+						`SELECT ${STORAGE_COLUMNS} FROM storage_usage
+						WHERE workspace_id = ? AND day_start_ms >= ? AND day_start_ms <= ?`,
+						filter.workspace_id,
+						Math.floor((filter.from_ms ?? 0) / bucketMs) * bucketMs,
+						filter.to_ms ?? now(),
+					).map((row) => [rowNumber(row, "day_start_ms"), decodeStorageCount(row)])
+				: [],
+		)
+		const models = new Map(
+			rows.map((row) => [rowNumber(row, "bucket_start_ms"), decodeUsageTotals(row)]),
+		)
 		const buckets: ReadonlyArray<TenantUsageSeriesBucket> = [
-			...modelBuckets,
-			...[...times].flatMap(([start, time]) =>
-				seen.has(start)
-					? []
-					: [{ bucket_start_ms: start, ...decodeUsageTotals(undefined), ...time }],
-			),
-		].toSorted((a, b) => a.bucket_start_ms - b.bucket_start_ms)
+			...new Set([...models.keys(), ...times.keys(), ...storage.keys()]),
+		]
+			.toSorted((a, b) => a - b)
+			.map((start) => ({
+				bucket_start_ms: start,
+				...(models.get(start) ?? decodeUsageTotals(undefined)),
+				...(times.get(start) ?? { machine_ms: 0, agent_ms: 0 }),
+				storage: storage.get(start) ?? null,
+			}))
 		const sum = (pick: (bucket: TenantUsageSeriesBucket) => number): number =>
 			buckets.reduce((total, bucket) => total + pick(bucket), 0)
 		return {
@@ -1271,6 +1343,52 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 			machine_ms: sum((bucket) => bucket.machine_ms),
 			agent_ms: sum((bucket) => bucket.agent_ms),
 			buckets,
+		}
+	}
+
+	const countStorage = (
+		nowMs: number = now(),
+		limit: number = TENANT_STORAGE_COUNT_BATCH,
+	): TenantStorageCountReport => {
+		const day = floorDay(nowMs)
+		const pending = sqlAll(
+			sql,
+			`SELECT id FROM workspaces w
+			WHERE status IN ('active', 'archived')
+			  AND NOT EXISTS (SELECT 1 FROM storage_usage u WHERE u.workspace_id = w.id AND u.day_start_ms = ?)
+			ORDER BY id LIMIT ?`,
+			day,
+			limit + 1,
+		).map((row) => rowString(row, "id"))
+		for (const workspaceId of pending.slice(0, limit)) {
+			const bytes = (query: string) =>
+				rowNumber(sqlOne(sql, query, workspaceId) ?? { bytes: 0 }, "bytes")
+			sql.exec(
+				`INSERT INTO storage_usage (workspace_id, ${STORAGE_COLUMNS}) VALUES (?, ?, ?, ?, ?)
+				ON CONFLICT DO NOTHING`,
+				workspaceId,
+				day,
+				bytes(STORAGE_SUMS.files_bytes),
+				bytes(STORAGE_SUMS.artifacts_bytes),
+				bytes(STORAGE_SUMS.memories_bytes),
+			)
+		}
+		sql.exec(
+			`DELETE FROM storage_usage
+			WHERE rowid IN (SELECT rowid FROM storage_usage WHERE day_start_ms < ? LIMIT ?)`,
+			day - USAGE_DAILY_RETENTION_DAYS * DAY_MS,
+			TENANT_RETENTION_PRUNE_BATCH,
+		)
+		return {
+			counted: Math.min(pending.length, limit),
+			has_more: pending.length > limit,
+			has_storage:
+				sqlOne(
+					sql,
+					`SELECT 1 AS present FROM storage_usage
+					WHERE day_start_ms = ? AND files_bytes + artifacts_bytes + memories_bytes > 0 LIMIT 1`,
+					day,
+				) !== undefined,
 		}
 	}
 
@@ -1646,6 +1764,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		for (const table of Object.values(TIME_USAGE_TABLE)) {
 			sql.exec(`DELETE FROM ${table} WHERE workspace_id = ?`, workspaceId)
 		}
+		sql.exec("DELETE FROM storage_usage WHERE workspace_id = ?", workspaceId)
 		return countRow === undefined ? 0 : rowNumber(countRow, "n")
 	}
 
@@ -1867,6 +1986,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		recordTimeUsage,
 		aggregateUsageLedgerSeries,
 		pruneExpiredRetentionData,
+		countStorage,
 		deleteUsageLedgerRowsByWorkspace,
 	}
 }
@@ -1920,17 +2040,51 @@ export const armTenantRetentionAlarm = async (
 	return true
 }
 
-/** Executes due `TenantDO` alarm jobs (`webhook_expire_secret` and recurring `tenant_retention_prune`). */
+const scheduleStorageCount = (alarms: ReturnType<typeof makeAlarmJobs>, dueAt: number) =>
+	alarms.schedule({
+		jobId: TENANT_STORAGE_COUNT_JOB_ID,
+		kind: TENANT_STORAGE_COUNT_JOB_KIND,
+		dueAt,
+		policy: "retry",
+		payload: null,
+	})
+
+/** Arms the daily storage count for the next UTC midnight if it is not already scheduled. */
+export const armTenantStorageCount = async (
+	sql: DoSql,
+	alarms: ReturnType<typeof makeAlarmJobs>,
+	nowMs: number,
+): Promise<boolean> => {
+	if (
+		sqlOne(sql, "SELECT due_at FROM alarm_jobs WHERE job_id = ?", TENANT_STORAGE_COUNT_JOB_ID) !==
+		undefined
+	) {
+		return false
+	}
+	await scheduleStorageCount(alarms, floorDay(nowMs) + DAY_MS)
+	return true
+}
+
+/** Executes due `TenantDO` alarm jobs (`webhook_expire_secret`, recurring `tenant_retention_prune` and `tenant_storage_count`). */
 export const runTenantAlarmJobs = async (
 	store: TenantStore,
 	alarms: ReturnType<typeof makeAlarmJobs>,
 	nowMs: number,
 	options?: {
 		readonly retentionBatchLimit?: number
+		readonly storageBatchLimit?: number
 		readonly onRetentionArmedChange?: (armed: boolean) => void
 	},
 ) =>
 	alarms.runDue(nowMs, {
+		[TENANT_STORAGE_COUNT_JOB_KIND]: async () => {
+			const report = store.countStorage(nowMs, options?.storageBatchLimit)
+			if (report.has_more) {
+				await scheduleStorageCount(alarms, nowMs + TENANT_RETENTION_CONTINUATION_DELAY_MS)
+			} else if (report.has_storage) {
+				await scheduleStorageCount(alarms, floorDay(nowMs) + DAY_MS)
+			}
+		},
 		[TENANT_WEBHOOK_EXPIRE_SECRET_JOB_KIND]: (job) => {
 			const parsed = parseWebhookExpirePayload(job.payloadJson)
 			if (parsed !== undefined) {

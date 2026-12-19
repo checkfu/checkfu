@@ -12985,6 +12985,55 @@
 											"additionalProperties": false,
 											"description": "Time the sessions' turns ran under the same filters as totals, from when each started running to when it stopped. Time a turn waited for an answer or to be admitted is not counted."
 										},
+										"storage": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"counted_on": {
+															"type": "string"
+														},
+														"bytes": {
+															"type": "integer",
+															"minimum": 0,
+															"maximum": 9007199254740991,
+															"description": "Bytes stored in all, the sum of the kinds below"
+														},
+														"files_bytes": {
+															"type": "integer",
+															"minimum": 0,
+															"maximum": 9007199254740991,
+															"description": "Bytes of the workspace's files"
+														},
+														"artifacts_bytes": {
+															"type": "integer",
+															"minimum": 0,
+															"maximum": 9007199254740991,
+															"description": "Bytes of the current version of each of the workspace's artifacts"
+														},
+														"memories_bytes": {
+															"type": "integer",
+															"minimum": 0,
+															"maximum": 9007199254740991,
+															"description": "Bytes of the memories in the workspace's memory stores"
+														}
+													},
+													"required": [
+														"counted_on",
+														"bytes",
+														"files_bytes",
+														"artifacts_bytes",
+														"memories_bytes"
+													],
+													"additionalProperties": false,
+													"description": "The workspace's stored bytes, counted once a day. Session workspace snapshots are not counted yet."
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "The workspace's latest storage count at or before `to`. Null before the first count, and for a read filtered by agent, session or automation, since storage belongs to the workspace."
+										},
 										"groups": {
 											"type": "array",
 											"items": {
@@ -13789,6 +13838,55 @@
 														"required": ["duration_ms"],
 														"additionalProperties": false,
 														"description": "Time the sessions' turns ran under the same filters as totals, from when each started running to when it stopped. Time a turn waited for an answer or to be admitted is not counted."
+													},
+													"storage": {
+														"anyOf": [
+															{
+																"type": "object",
+																"properties": {
+																	"counted_on": {
+																		"type": "string"
+																	},
+																	"bytes": {
+																		"type": "integer",
+																		"minimum": 0,
+																		"maximum": 9007199254740991,
+																		"description": "Bytes stored in all, the sum of the kinds below"
+																	},
+																	"files_bytes": {
+																		"type": "integer",
+																		"minimum": 0,
+																		"maximum": 9007199254740991,
+																		"description": "Bytes of the workspace's files"
+																	},
+																	"artifacts_bytes": {
+																		"type": "integer",
+																		"minimum": 0,
+																		"maximum": 9007199254740991,
+																		"description": "Bytes of the current version of each of the workspace's artifacts"
+																	},
+																	"memories_bytes": {
+																		"type": "integer",
+																		"minimum": 0,
+																		"maximum": 9007199254740991,
+																		"description": "Bytes of the memories in the workspace's memory stores"
+																	}
+																},
+																"required": [
+																	"counted_on",
+																	"bytes",
+																	"files_bytes",
+																	"artifacts_bytes",
+																	"memories_bytes"
+																],
+																"additionalProperties": false,
+																"description": "The workspace's stored bytes, counted once a day. Session workspace snapshots are not counted yet."
+															},
+															{
+																"type": "null"
+															}
+														],
+														"description": "The storage count taken on the day that starts in this bucket. Null when none was, and for a read filtered by agent, session or automation."
 													}
 												},
 												"required": [

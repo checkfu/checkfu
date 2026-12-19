@@ -3931,11 +3931,37 @@ export const UsageAgent = Schema.Struct({
 })
 export type UsageAgent = typeof UsageAgent.Type
 
+export const UsageStorage = Schema.Struct({
+	counted_on: Schema.DateTimeUtc.annotate({
+		description: "Start of the UTC day the count was taken on",
+	}),
+	bytes: NonNegativeInt.annotate({
+		description: "Bytes stored in all, the sum of the kinds below",
+	}),
+	files_bytes: NonNegativeInt.annotate({ description: "Bytes of the workspace's files" }),
+	artifacts_bytes: NonNegativeInt.annotate({
+		description: "Bytes of the current version of each of the workspace's artifacts",
+	}),
+	memories_bytes: NonNegativeInt.annotate({
+		description: "Bytes of the memories in the workspace's memory stores",
+	}),
+}).annotate({
+	description:
+		"The workspace's stored bytes, counted once a day. Session workspace snapshots are not counted yet.",
+})
+export type UsageStorage = typeof UsageStorage.Type
+
 export const ListUsageResponse = Schema.Struct({
 	workspace_id: WorkspaceId,
 	totals: UsageTotals,
 	machine: UsageMachine.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ duration_ms: 0 }))),
 	agent: UsageAgent.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ duration_ms: 0 }))),
+	storage: Schema.NullOr(UsageStorage)
+		.annotate({
+			description:
+				"The workspace's latest storage count at or before `to`. Null before the first count, and for a read filtered by agent, session or automation, since storage belongs to the workspace.",
+		})
+		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 	groups: Schema.optionalKey(
 		Schema.Array(UsageGroup).annotate({
 			description:
@@ -3959,6 +3985,12 @@ export const UsageSeriesPoint = Schema.Struct({
 	cost_micro_usd: NonNegativeInt,
 	machine: UsageMachine.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ duration_ms: 0 }))),
 	agent: UsageAgent.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ duration_ms: 0 }))),
+	storage: Schema.NullOr(UsageStorage)
+		.annotate({
+			description:
+				"The storage count taken on the day that starts in this bucket. Null when none was, and for a read filtered by agent, session or automation.",
+		})
+		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 })
 export type UsageSeriesPoint = typeof UsageSeriesPoint.Type
 
