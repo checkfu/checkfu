@@ -910,6 +910,38 @@ describe("workspace machine", () => {
 		expect(state.opened.length).toBe(3)
 	})
 
+	it("tells a call whose host went away mid-call that its machine was replaced once the host answers again", async () => {
+		const { machine, state, content, kill } = makeMachine(undefined, { reopenDelaysMs: [5, 5, 5] })
+		await content(machine)
+		state.disk!.content = "saved"
+		await machine.sleep()
+		await content(machine)
+		kill()
+		state.failOpen = true
+		const opened = state.opened.length
+		const answer = content(machine)
+		await pause(8)
+		state.failOpen = false
+		await expect(answer).rejects.toThrow("workspace and outputs were restored from the last save")
+		expect(state.opened.length - opened).toBe(1)
+		expect(await content(machine)).toBe("saved")
+	})
+
+	it("answers a plain line, not the transport's error, when the host stays away", async () => {
+		const events: Array<string> = []
+		const { machine, state, content, kill } = makeMachine(undefined, {
+			reopenDelaysMs: [1, 1],
+			onEvent: (event) => events.push(event.event),
+		})
+		await content(machine)
+		kill()
+		state.failOpen = true
+		const answer = content(machine)
+		await expect(answer).rejects.toThrow("stopped answering during this call")
+		await expect(answer).rejects.not.toThrow("no machine to be had")
+		expect(events).toContain("workspace.machine.unreachable")
+	})
+
 	it("keeps the replacement notice after an internal read reattaches", async () => {
 		const { machine, state, content, kill } = makeMachine()
 		await content(machine)

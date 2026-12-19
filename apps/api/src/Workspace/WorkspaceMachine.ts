@@ -315,6 +315,7 @@ export interface WorkspaceMachineEvent {
 		| "workspace.save.failed"
 		| "workspace.save.abandoned"
 		| "workspace.save.history_failing"
+		| "workspace.machine.unreachable"
 	readonly fields: Readonly<Record<string, string | number | boolean | null>>
 }
 
@@ -343,11 +344,21 @@ const HISTORY_FAILING_NOTICE = (count: number): string =>
 	`Note: the last ${count} saves of this workspace could not be committed to its history, so its files, restores and forks show an older save. Tell the user if their changes need to be kept.`
 
 const INTERRUPTED = "[Stopped: the turn was interrupted.]"
+const MACHINE_UNREACHABLE =
+	"The session's machine stopped answering during this call and could not be reached again. Try the call again; the workspace is restored from its last save if the machine was replaced."
+// How long a call whose machine went away waits before each new look for it, such as while its host restarts.
+const REOPEN_DELAYS_MS = [1000, 2000, 4000, 8000, 15_000]
 const KILLED_EXIT_CODE = 137
 
 /** The error a call gets when its machine may not start because the workspace is paused. */
 const MACHINE_START_PAUSED =
 	"workspace_paused: the workspace is paused and is not starting new work."
+// What finding the machine again can answer that says how it stands, rather than that it could not be reached.
+const MACHINE_ANSWERS: ReadonlySet<string> = new Set([
+	REPLACEMENT_NOTICE,
+	UNSAVED_REPLACEMENT_NOTICE,
+	MACHINE_START_PAUSED,
+])
 
 export interface MachineStore {
 	readonly get: <A>(key: string) => A | undefined
@@ -395,6 +406,7 @@ export const makeWorkspaceMachine = (options: {
 	/** The identity the agent's own commits carry; without one they carry Checkfu's. */
 	readonly gitIdentity?: () => AgentGitIdentity | undefined
 	readonly onEvent?: (event: WorkspaceMachineEvent) => void
+	readonly reopenDelaysMs?: ReadonlyArray<number>
 }) => {
 	const extraDirectories = options.extraDirectories ?? []
 	// The workspace agent saves the workspace and the extra directories, such as the session's
@@ -839,6 +851,35 @@ export const makeWorkspaceMachine = (options: {
 		return sandbox
 	}
 
+	// Finds the machine again after a call failed: a replaced one answers with its notice, and one that cannot be
+	// reached for a while answers with a plain line rather than the transport's error.
+	const reenter = async (enter: () => Promise<Sandbox>, signal?: AbortSignal): Promise<void> => {
+		let failure: unknown
+		for (const delay of [0, ...(options.reopenDelaysMs ?? REOPEN_DELAYS_MS)]) {
+			if (delay > 0) {
+				await new Promise<void>((resolve) => {
+					setTimeout(resolve, delay)
+				})
+			}
+			signal?.throwIfAborted()
+			try {
+				await enter()
+				return
+			} catch (error) {
+				if (error instanceof Error && MACHINE_ANSWERS.has(error.message)) {
+					throw error
+				}
+				failure = error
+			}
+		}
+		emit({
+			level: "warning",
+			event: "workspace.machine.unreachable",
+			fields: { session_id: options.key, cause: errorMessage(failure) },
+		})
+		throw new Error(MACHINE_UNREACHABLE)
+	}
+
 	const inMachine = async <A, E>(
 		call: (sandbox: Sandbox) => Effect.Effect<A, E>,
 		signal?: AbortSignal,
@@ -862,7 +903,7 @@ export const makeWorkspaceMachine = (options: {
 				calls.delete(running)
 				if (signal?.aborted !== true) {
 					attached = undefined
-					await enter()
+					await reenter(enter, signal)
 				}
 				throw error
 			} finally {
