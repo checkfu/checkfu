@@ -4555,6 +4555,7 @@ it("admits a catalog polling recipe with a scoped Vault credential", () =>
 it("validates one-time schedules and records scheduled runs", () => {
 	const now = Date.parse(NOW)
 	const at = new Date(now + 60_000).toISOString()
+	const past = new Date(now - 60_000).toISOString()
 	return run(
 		(apiFetch) =>
 			Effect.gen(function* () {
@@ -4572,6 +4573,22 @@ it("validates one-time schedules and records scheduled runs", () => {
 					schedule: { type: "once", at: "2026-02-31T12:00:00Z" },
 				})
 				expect(invalid.status).toBe(400)
+				const zoneless = yield* call<ErrorBody>(apiFetch, "POST", "/v1/automations", {
+					...automation,
+					schedule: { type: "once", at: "2027-01-05T14:00:00" },
+				})
+				expect(zoneless.status).toBe(400)
+				expect(zoneless.body.error.message).toBe(
+					"A one-time schedule's at must be a UTC time on a date that exists, such as 2027-01-05T14:00:00Z.",
+				)
+				const passed = yield* call<ErrorBody>(apiFetch, "POST", "/v1/automations", {
+					...automation,
+					schedule: { type: "once", at: past },
+				})
+				expect(passed.status).toBe(400)
+				expect(passed.body.error.message).toBe(
+					`A one-time schedule's at, ${past}, is in the past. Pick a later UTC time.`,
+				)
 				const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
 					...automation,
 					schedule: { type: "once", at },
@@ -4614,6 +4631,13 @@ it("validates one-time schedules and records scheduled runs", () => {
 				expect(
 					(yield* call(apiFetch, "GET", `/v1/automations/${created.body.id}`)).body,
 				).toMatchObject({ run_count: 1 })
+				const path = `/v1/automations/${created.body.id}`
+				const movedBack = yield* call<ErrorBody>(apiFetch, "POST", path, {
+					schedule: { type: "once", at: past },
+				})
+				expect(movedBack.status).toBe(400)
+				expect(movedBack.body.error.message).toContain("is in the past")
+				expect((yield* call(apiFetch, "POST", path, { name: "Once, renamed" })).status).toBe(200)
 			}),
 		() => now,
 	)

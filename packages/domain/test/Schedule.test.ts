@@ -145,8 +145,14 @@ describe("schedule firings", () => {
 			'The cron expression "*/30 * * * * *" fires more than once a minute. Leave out the seconds field.',
 		)
 		expect(automationScheduleProblem({ type: "once", at: 0 })).toBe(
-			"A one-time schedule must use a UTC timestamp on a date that exists.",
+			"A one-time schedule's at must be a UTC time on a date that exists, such as 2027-01-05T14:00:00Z.",
 		)
+		const at = Date.parse("2027-01-05T14:00:00Z")
+		expect(automationScheduleProblem({ type: "once", at }, undefined, at)).toBe(
+			"A one-time schedule's at, 2027-01-05T14:00:00.000Z, is in the past. Pick a later UTC time.",
+		)
+		expect(automationScheduleProblem({ type: "once", at }, undefined, at - 1)).toBeNull()
+		expect(automationScheduleProblem({ type: "once", at })).toBeNull()
 		expect(cron("0 9 * * 1-5", "America/New_York")).toBeNull()
 		expect(automationScheduleProblem(null)).toBeNull()
 	})

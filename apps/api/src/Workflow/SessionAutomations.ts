@@ -376,7 +376,11 @@ export const makeSessionAutomations = Effect.gen(function* () {
 				if (graph === undefined || schedule === null) {
 					return yield* invalid()
 				}
-				const scheduleProblem = automationScheduleProblem(schedule, graph)
+				const scheduleProblem = automationScheduleProblem(
+					schedule,
+					graph,
+					yield* Clock.currentTimeMillis,
+				)
 				if (scheduleProblem !== null) {
 					return yield* refused(scheduleProblem)
 				}

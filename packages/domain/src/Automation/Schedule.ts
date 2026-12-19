@@ -181,18 +181,24 @@ const cronProblem = (expression: string, timezone: string, graph?: string): stri
 export const isUsableSchedule = (expression: string, timezone: string, graph?: string): boolean =>
 	cronProblem(expression, timezone, graph) === null
 
-/** Why a schedule cannot be used, naming the part to fix, or null when it can. */
+/**
+ * Why a schedule cannot be used, naming the part to fix, or null when it can. Given `nowMs`, the
+ * moment a schedule is set, a one-time schedule at or before it is refused, since it would never fire.
+ */
 export const automationScheduleProblem = (
 	schedule: AutomationSchedule | null,
 	graph?: string,
+	nowMs?: number,
 ): string | null => {
 	if (schedule === null) {
 		return null
 	}
 	if (schedule.type === "once") {
-		return schedule.at > 0
-			? null
-			: "A one-time schedule must use a UTC timestamp on a date that exists."
+		return schedule.at <= 0
+			? "A one-time schedule's at must be a UTC time on a date that exists, such as 2027-01-05T14:00:00Z."
+			: nowMs !== undefined && schedule.at <= nowMs
+				? `A one-time schedule's at, ${new Date(schedule.at).toISOString()}, is in the past. Pick a later UTC time.`
+				: null
 	}
 	return cronProblem(schedule.expression, schedule.timezone, graph)
 }

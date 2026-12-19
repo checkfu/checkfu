@@ -1630,7 +1630,11 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				return yield* present(yield* loadAutomation(id, workspaceId))
 			}
 
-			const createProblem = automationScheduleProblem(schedule, storedGraphFields.graph)
+			const createProblem = automationScheduleProblem(
+				schedule,
+				storedGraphFields.graph,
+				yield* Clock.currentTimeMillis,
+			)
 			if (createProblem !== null) {
 				return yield* rejectUnusableSchedule(createProblem)
 			}
@@ -1844,7 +1848,11 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				environment_id: nextEnvId,
 			})
 			const graphFields = yield* storedGraph(graph)
-			const updateProblem = automationScheduleProblem(schedule, graphFields.graph)
+			const updateProblem = automationScheduleProblem(
+				schedule,
+				graphFields.graph,
+				requestedSchedule === undefined ? undefined : yield* Clock.currentTimeMillis,
+			)
 			if (updateProblem !== null) {
 				return yield* rejectUnusableSchedule(updateProblem)
 			}
