@@ -100,7 +100,7 @@ Custom tools cannot reuse reserved names (`read`, `ls`, `find`, `grep`, `write`,
 | Machine idle timeout (`idle_timeout_seconds`)    | 60 to 3,600 seconds (default 600)                           |
 | `/mnt/session/outputs` files / scanned entries   | 500 files / 4,000 entries (100 MiB/file, 512-char dir path) |
 
-Files over 512 MiB are skipped from incremental commits and captured in the sleep archive instead. Container memory/disk follow [`instance_type`](/concepts/environments#machine-size) (`4 GiB / 8 GB` to `12 GiB / 20 GB`).
+Files over 512 MiB are skipped from incremental commits and captured in the sleep archive instead. Container memory/disk follow [`instance_type`](/concepts/environments#machine-size-and-idle-timeout) (`4 GiB / 8 GB` to `12 GiB / 20 GB`).
 
 ## Memory Stores, Files, and Artifacts
 
