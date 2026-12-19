@@ -154,6 +154,7 @@ class RefreshPreview extends Command.Service<RefreshPreview>()(
 }
 
 const ReviewedFile = { ...FileKey, filename: Schema.String }
+const placeOf = ({ name, path }: { readonly name: string; readonly path?: string }) => path ?? name
 const DownloadState = Schema.Struct({ ...FileKey, pending: Schema.Boolean, issue: DownloadResult })
 const DeleteIssue = Schema.Struct({ ...CollectionError.fields, uncertain: Schema.Boolean })
 const Deletion = Schema.Struct({
@@ -493,8 +494,8 @@ export const FileLibrary = Html.component({
 						])
 			const rows = files?.items.filter(({ id }) => id !== deleted?.id) ?? []
 			const nameCounts = new Map<string, number>()
-			for (const { name } of rows) {
-				nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1)
+			for (const row of rows) {
+				nameCounts.set(placeOf(row), (nameCounts.get(placeOf(row)) ?? 0) + 1)
 			}
 			const savedAt = (iso: string) =>
 				h.time.attr("datetime", iso).children(
@@ -527,7 +528,9 @@ export const FileLibrary = Html.component({
 									heading: "Name",
 									cell: (row) => {
 										const idLabel =
-											(nameCounts.get(row.name) ?? 0) > 1 ? `saved-file-${row.id}` : undefined
+											(nameCounts.get(placeOf(row)) ?? 0) > 1 ? `saved-file-${row.id}` : undefined
+										const folder =
+											row.path === undefined || row.path === row.name ? undefined : row.path
 										return h.div.attrs(sx(styles.fileName)).children(
 											link(libraryHref(h.props, row.id), row.name)
 												.ref(FileRowLink.at(row.id))
@@ -536,6 +539,7 @@ export const FileLibrary = Html.component({
 													"aria-describedby": idLabel,
 													...sx(styles.name, row.id === id && styles.selected),
 												}),
+											folder === undefined ? null : h.span.attrs(sx(ui.codeMuted)).children(folder),
 											idLabel === undefined
 												? null
 												: h.span
