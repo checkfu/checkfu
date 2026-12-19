@@ -10,6 +10,7 @@ import type { CredentialResolver } from "./CredentialResolver.ts"
 import { makeCredentialedFetch } from "./MachineFetch.ts"
 import type { SecretCustody } from "./SecretCustody.ts"
 import { catalogChannel } from "../Incoming/CatalogChannels.ts"
+import { imageMediaTypeOf } from "../Http/ImageSignature.ts"
 
 export const MAX_CHANNEL_IMAGE_BYTES = 256 * 1024
 
@@ -46,17 +47,6 @@ const retry = { status: "retry" } as const
 export const channelImageMediaType = (value: string | null): ImageMediaType | undefined => {
 	const mediaType = value?.split(";", 1)[0]?.trim().toLowerCase()
 	return IMAGE_MEDIA_TYPES.find((candidate) => candidate === mediaType)
-}
-
-const matches = (bytes: Uint8Array, expected: ReadonlyArray<number>, offset = 0) =>
-	expected.every((byte, index) => bytes[offset + index] === byte)
-
-const signatures: Readonly<Record<ImageMediaType, (bytes: Uint8Array) => boolean>> = {
-	"image/png": (bytes) => matches(bytes, [137, 80, 78, 71, 13, 10, 26, 10]),
-	"image/jpeg": (bytes) => matches(bytes, [255, 216, 255]),
-	"image/gif": (bytes) =>
-		matches(bytes, [71, 73, 70, 56, 55, 97]) || matches(bytes, [71, 73, 70, 56, 57, 97]),
-	"image/webp": (bytes) => matches(bytes, [82, 73, 70, 70]) && matches(bytes, [87, 69, 66, 80], 8),
 }
 
 const allowedFile = (source: ChannelImageSource, url: string): URL | null => {
@@ -170,7 +160,10 @@ export const makeVaultChannelFile = (
 				return refused
 			}
 			const bytes = await readBytes(stream, file.size)
-			if (bytes === null || (file.kind !== "document" && !signatures[file.mediaType](bytes))) {
+			if (
+				bytes === null ||
+				(file.kind !== "document" && imageMediaTypeOf(bytes) !== file.mediaType)
+			) {
 				return refused
 			}
 			return { status: "downloaded", bytes }
