@@ -204,6 +204,8 @@ export type ProviderCredentialUpdateParams =
 	PromiseOperationTypes["providerCredentials.update"]["body"]
 /** Parameters for `runs.create`. */
 export type RunCreateParams = PromiseOperationTypes["runs.create"]["body"]
+/** Parameters for `runs.list`. */
+export type RunListParams = PromiseOperationTypes["runs.list"]["query"]
 /** Parameters for `sessions.compact`. */
 export type SessionCompactParams = PromiseOperationTypes["sessions.compact"]["body"]
 /** Parameters for `sessions.create`. */
@@ -411,6 +413,7 @@ export interface ParamsByOperation {
 	readonly "providerCredentials.list": ProviderCredentialListParams
 	readonly "providerCredentials.update": ProviderCredentialUpdateParams
 	readonly "runs.create": RunCreateParams
+	readonly "runs.list": RunListParams
 	readonly "sessions.compact": SessionCompactParams
 	readonly "sessions.create": SessionCreateParams
 	readonly "sessions.createToken": SessionCreateTokenParams

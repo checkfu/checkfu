@@ -4,6 +4,13 @@ import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
+import type {
+	TenantRunIndexFilter,
+	TenantRunIndexGroup,
+	TenantRunIndexGroupBy,
+	TenantRunIndexPage,
+	TenantRunIndexRow,
+} from "./TenantRunIndex.ts"
 import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import { instrumentDurableObjectSql, readTurnTelemetryReporter } from "../Sqlite/TurnTelemetry.ts"
 import {
@@ -201,6 +208,19 @@ export type TenantObjectShape = {
 		entry: TenantUsageLedgerRow,
 	) => Effect.Effect<ReadonlyArray<TenantBudgetAlert>>
 	readonly recordMachineUsage: (entry: TenantMachineUsageRow) => Effect.Effect<void>
+	/** Keeps a settled run in the workspace's run index, replacing an older copy of it. */
+	readonly recordRunIndex: (row: TenantRunIndexRow) => Effect.Effect<void>
+	/** The runs that pass the filter, newest first. */
+	readonly listRunIndex: (
+		filter: TenantRunIndexFilter,
+		after: { readonly finished_at: number; readonly id: string } | null,
+		limit: number,
+	) => Effect.Effect<TenantRunIndexPage>
+	/** The runs that pass the filter, grouped. */
+	readonly groupRunIndex: (
+		filter: TenantRunIndexFilter,
+		groupBy: TenantRunIndexGroupBy,
+	) => Effect.Effect<ReadonlyArray<TenantRunIndexGroup>>
 	readonly listUsageLedgerRows: (
 		filter: TenantUsageLedgerFilter,
 		options?: TenantUsageListOptions,
@@ -1048,6 +1068,15 @@ export const TenantDOLive = TenantDO.make(
 						store().recordMachineUsage(entry)
 						await ensureRetentionAlarmArmed(entry.occurred_at_ms)
 					}),
+				recordRunIndex: (row) =>
+					Effect.promise(async () => {
+						store().recordRunIndex(row)
+						await ensureRetentionAlarmArmed(row.finished_at)
+					}),
+				listRunIndex: (filter, after, limit) =>
+					Effect.sync(() => store().listRunIndex(filter, after, limit)),
+				groupRunIndex: (filter, groupBy) =>
+					Effect.sync(() => store().groupRunIndex(filter, groupBy)),
 				listUsageLedgerRows: (filter, options) =>
 					Effect.sync(() => store().listUsageLedgerRows(filter, options)),
 				aggregateUsageLedgerSeries: (filter, granularity) =>

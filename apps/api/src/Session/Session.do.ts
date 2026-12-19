@@ -86,6 +86,7 @@ import type { SessionCoreState } from "./SessionState.ts"
 import {
 	decodeSessionStatusSyncOutboxPayload,
 	decodeSessionMachineUsageOutboxPayload,
+	decodeSessionRunSummaryOutboxPayload,
 	decodeSessionUsageSettlementOutboxPayload,
 	makeSessionStore,
 } from "./SessionStore.ts"
@@ -1231,6 +1232,35 @@ export const makeSessionObjectController = (
 						agent_id: payload.agentId,
 						duration_ms: payload.durationMs,
 						occurred_at_ms: payload.occurredAt,
+					})
+					.pipe(Effect.provideService(TurnTelemetryCaller, "SessionDO:outbox")),
+			)
+			return
+		}
+		if (item.kind === "run_summary") {
+			const run = decodeSessionRunSummaryOutboxPayload(item.payloadJson)
+			await runEffect(
+				tenantClient
+					.forTenant(run.workspaceId)
+					.recordRunIndex({
+						id: run.runId,
+						workspace_id: run.workspaceId,
+						session_id: run.sessionId,
+						agent_id: run.agentId,
+						agent_version: run.agentVersion,
+						turn: run.turn,
+						status: run.status,
+						stop_reason: run.stopReason,
+						error_type: run.errorType,
+						actor: null,
+						cost_micro_usd: run.costMicroUsd,
+						input_tokens: run.inputTokens,
+						output_tokens: run.outputTokens,
+						tool_calls: run.toolCalls,
+						started_at: run.startedAt,
+						finished_at: run.finishedAt,
+						first_token_ms: run.firstTokenMs,
+						first_tool_ms: run.firstToolMs,
 					})
 					.pipe(Effect.provideService(TurnTelemetryCaller, "SessionDO:outbox")),
 			)

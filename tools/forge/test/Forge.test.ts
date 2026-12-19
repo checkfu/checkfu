@@ -769,6 +769,12 @@ describe("Cloudflare Forge pipeline", () => {
 				path: "/v1/runs",
 			},
 			{
+				group: "runs",
+				name: "list",
+				httpMethod: "GET",
+				path: "/v1/runs",
+			},
+			{
 				group: "sessions",
 				name: "archive",
 				httpMethod: "POST",

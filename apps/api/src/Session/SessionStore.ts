@@ -1,7 +1,10 @@
 import { MAX_SESSION_RUN_PAGE_SIZE, MAX_SESSION_RUN_TOOL_CALLS } from "@checkfu/sdk/Limits"
+import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { RunVerification, TurnOutput } from "@checkfu/pi/session-protocol"
-import { sessionEventId } from "@checkfu/domain/Session"
+import type { HarnessTurnTiming } from "@checkfu/domain/Session"
+import { sessionRunStatus } from "./SessionRunStatus.ts"
+import { sessionEventId, sessionRunId } from "@checkfu/domain/Session"
 import { applyMigrations } from "../Sqlite/Migrations.ts"
 import { drainSqlOutbox } from "../Sqlite/Outbox.ts"
 import type { SqlOutboxDrainResult } from "../Sqlite/Outbox.ts"
@@ -163,12 +166,45 @@ export const decodeSessionMachineUsageOutboxPayload = Schema.decodeUnknownSync(
 	Schema.fromJsonString(SessionMachineUsageOutboxPayload),
 )
 
+/** Outbox payload of a settled run: one row of the workspace's run index. */
+export const SessionRunSummaryOutboxPayload = Schema.Struct({
+	runId: Schema.String,
+	workspaceId: Schema.String,
+	sessionId: Schema.String,
+	agentId: Schema.String,
+	agentVersion: Schema.Int,
+	turn: Schema.Int,
+	status: Schema.String,
+	stopReason: Schema.NullOr(Schema.String),
+	errorType: Schema.NullOr(Schema.String),
+	costMicroUsd: Schema.Int,
+	inputTokens: Schema.Int,
+	outputTokens: Schema.Int,
+	toolCalls: Schema.Int,
+	startedAt: Schema.NullOr(Schema.Int),
+	finishedAt: Schema.Int,
+	firstTokenMs: Schema.NullOr(Schema.Int),
+	firstToolMs: Schema.NullOr(Schema.Int),
+})
+/** Decoded outbox payload of a settled run. */
+export type SessionRunSummaryOutboxPayload = typeof SessionRunSummaryOutboxPayload.Type
+
+/** Decodes a stored settled-run outbox payload. */
+export const decodeSessionRunSummaryOutboxPayload = Schema.decodeUnknownSync(
+	Schema.fromJsonString(SessionRunSummaryOutboxPayload),
+)
+
+const ErrorTypeOf = Schema.fromJsonString(
+	Schema.Struct({ error: Schema.Struct({ type: Schema.String }) }),
+)
+const decodeErrorType = Schema.decodeUnknownOption(ErrorTypeOf)
+
 const EventMachineTime = Schema.Struct({
 	machine: Schema.Struct({ duration_ms: Schema.Int.check(Schema.isGreaterThan(0)) }),
 })
 const decodeEventMachineTime = Schema.decodeUnknownOption(EventMachineTime)
 
-const OUTBOX_KINDS = ["status_sync", "usage_settlement", "machine_usage"] as const
+const OUTBOX_KINDS = ["status_sync", "usage_settlement", "machine_usage", "run_summary"] as const
 const outboxKindOf = (raw: string): SessionOutboxItem["kind"] =>
 	OUTBOX_KINDS.find((kind) => kind === raw) ?? "newer_release"
 
@@ -404,6 +440,14 @@ const decodeStopReason = Schema.decodeUnknownOption(
 	Schema.fromJsonString(Schema.Struct({ stop_reason: Schema.Struct({ type: Schema.String }) })),
 )
 
+const decodeTurnUsage = Schema.decodeUnknownOption(
+	Schema.fromJsonString(
+		Schema.Struct({
+			usage: Schema.Struct({ input_tokens: Schema.Finite, output_tokens: Schema.Finite }),
+		}),
+	),
+)
+
 const decodeStopReasonType = (payloadJson: string): string | null => {
 	const decoded = decodeStopReason(payloadJson)
 	return decoded._tag === "Some" ? decoded.value.stop_reason.type : null
@@ -461,7 +505,12 @@ export interface SessionEventPage {
 export interface SessionOutboxItem {
 	readonly seq: number
 	/** newer_release: a kind this release does not know, written by a newer one; it is kept for that release. */
-	readonly kind: "status_sync" | "usage_settlement" | "machine_usage" | "newer_release"
+	readonly kind:
+		| "status_sync"
+		| "usage_settlement"
+		| "machine_usage"
+		| "run_summary"
+		| "newer_release"
 	readonly payloadJson: string
 	readonly queuedAt: number
 	readonly attempts: number
@@ -1190,6 +1239,7 @@ export const makeSessionStore = (
 		readonly commitId?: string | null
 		readonly runOutput?: TurnOutput
 		readonly runVerification?: RunVerification
+		readonly runTiming?: HarnessTurnTiming
 	}): Promise<SessionEventRow> => {
 		const rawJson = JSON.stringify(input.payload)
 		const rawBytes = textEncoder.encode(rawJson)
@@ -1233,7 +1283,7 @@ export const makeSessionStore = (
 		)
 		if (inserted !== undefined) {
 			if (input.type === "session.status_idle" || input.type === "session.status_terminated") {
-				storeSettledRun(input.turn, input.runOutput, input.runVerification)
+				storeSettledRun(input.turn, input.runOutput, input.runVerification, input.runTiming)
 			}
 			const machine = decodeEventMachineTime(input.payload)
 			if (machine._tag === "Some") {
@@ -1503,13 +1553,63 @@ export const makeSessionStore = (
 	}
 
 	// Written once when the settle event lands, so a settled run is read as one row.
+	const enqueueRunSummary = (
+		run: SessionRunRecord,
+		timing: HarnessTurnTiming | undefined,
+	): void => {
+		const meta = sqlOne(
+			sql,
+			"SELECT session_id, tenant_id, agent_id, agent_version FROM session_meta WHERE id = 1",
+		)
+		const settledBy = run.settledBy
+		if (meta === undefined || settledBy === null) {
+			return
+		}
+		const stopReason = decodeStopReasonType(settledBy.payloadJson)
+		const spent = sqlOne(
+			sql,
+			"SELECT COALESCE(SUM(cost_micro_usd), 0) AS cost FROM session_model_requests WHERE turn = ?",
+			run.turn,
+		)
+		const usage = Option.getOrUndefined(decodeTurnUsage(settledBy.payloadJson))?.usage
+		const sessionId = rowString(meta, "session_id")
+		enqueueOutbox(
+			"run_summary",
+			{
+				runId: sessionRunId(sessionId, run.turn),
+				workspaceId: rowString(meta, "tenant_id"),
+				sessionId,
+				agentId: rowString(meta, "agent_id"),
+				agentVersion: rowNumber(meta, "agent_version"),
+				turn: run.turn,
+				status: sessionRunStatus(run, stopReason ?? undefined),
+				stopReason,
+				errorType:
+					run.error === null
+						? null
+						: (Option.getOrUndefined(decodeErrorType(run.error.payloadJson))?.error.type ?? null),
+				costMicroUsd: spent === undefined ? 0 : rowNumber(spent, "cost"),
+				inputTokens: usage?.input_tokens ?? 0,
+				outputTokens: usage?.output_tokens ?? 0,
+				toolCalls: run.toolCallCount,
+				startedAt: run.startedAt,
+				finishedAt: settledBy.createdAt,
+				firstTokenMs: timing?.first_token_ms ?? null,
+				firstToolMs: timing?.first_tool_ms ?? null,
+			} satisfies SessionRunSummaryOutboxPayload,
+			settledBy.createdAt,
+		)
+	}
+
 	const storeSettledRun = (
 		turn: number,
 		output?: TurnOutput,
 		verification?: RunVerification,
+		timing?: HarnessTurnTiming,
 	): void => {
 		const run = summarizeTurn(turn)
 		if (run.status === "settled") {
+			enqueueRunSummary(run, timing)
 			sql.exec(
 				"INSERT INTO run_records (turn, record_json) VALUES (?, ?) ON CONFLICT(turn) DO UPDATE SET record_json = excluded.record_json",
 				turn,

@@ -1,0 +1,5 @@
+# One list of runs across sessions
+
+`GET /v1/runs` lists the workspace's settled runs, newest first: each with its session, agent and version, outcome, stop reason, error type, cost, tokens, tool calls, start and finish times, and milliseconds to the first token and first tool call. It filters by `session_id`, `agent_id`, `agent_version`, `status`, `stop_reason`, `error_type`, `actor` (null until sessions record one), and `from` and `to` on the finish time. With `group_by` set to `agent`, `version`, `status`, `error_type` or `day`, it also returns runs, completed, failed, cost, p50 and p90 duration and p90 time to first token per group. A run is listed within seconds of its turn's end and kept for 90 days. The CLI has `checkfu runs list` and the MCP server `runs_list`.
+
+Config changes: none. Tenant storage gains a `runs_index` table (migration 33). A session sends each settled run to the workspace through its outbox, so a workspace object of an older release leaves the item queued and takes it once updated.

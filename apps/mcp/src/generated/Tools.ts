@@ -1126,6 +1126,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: false,
 	},
 	{
+		name: "runs_list",
+		title: "List runs across sessions",
+		description:
+			"List the workspace's settled runs, newest first, filtered by session, agent, version, status, stop reason, error type, actor and time. A run is listed within seconds of its turn's end and kept for 90 days. With group_by, also return counts, cost and latency per group.",
+		method: "GET",
+		path: "/v1/runs",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+	},
+	{
 		name: "sessions_addResource",
 		title: "Add a file to a session",
 		description:

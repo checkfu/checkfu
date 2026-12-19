@@ -5652,6 +5652,123 @@
 					}
 				}
 			},
+			"GET /v1/runs": {
+				"operationId": "sessions.listRunIndex",
+				"parameters": [
+					{
+						"in": "query",
+						"name": "actor",
+						"required": false,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					},
+					{
+						"in": "query",
+						"name": "agent_id",
+						"required": false,
+						"schemaHash": "9ac136edb99a2063b3091602181c8d2022fdccb5b514991319d58544c2e57e95"
+					},
+					{
+						"in": "query",
+						"name": "agent_version",
+						"required": false,
+						"schemaHash": "947f2a474477cc377662637af2ff56fc364e8337dc21e867ea124f59c5778e44"
+					},
+					{
+						"in": "query",
+						"name": "error_type",
+						"required": false,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					},
+					{
+						"in": "query",
+						"name": "from",
+						"required": false,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					},
+					{
+						"in": "query",
+						"name": "group_by",
+						"required": false,
+						"schemaHash": "537fbf3f6fd8de03faff10a2405411acafc2b3e764120c56cbd4bab2ca85cc5b"
+					},
+					{
+						"in": "query",
+						"name": "limit",
+						"required": false,
+						"schemaHash": "3986917f9f24defc9a71f36eba30c8f4b6372366c7d09893c89738ad6068099f"
+					},
+					{
+						"in": "query",
+						"name": "page",
+						"required": false,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					},
+					{
+						"in": "query",
+						"name": "session_id",
+						"required": false,
+						"schemaHash": "22ccdeb48f624bafdacfb712e743ec4657e45ec75873bfb84d42d95a29ada24c"
+					},
+					{
+						"in": "query",
+						"name": "status",
+						"required": false,
+						"schemaHash": "223263aef26e3b9921361e789773f616d2fa1b05bec7048124625c08a2a2323a"
+					},
+					{
+						"in": "query",
+						"name": "stop_reason",
+						"required": false,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					},
+					{
+						"in": "query",
+						"name": "to",
+						"required": false,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["data", "groups", "next_page"],
+						"requiredFields": ["data", "next_page"],
+						"schemaHash": "09fbcaf6ed9523c95065b56f8ad25ab4b75436f94ffbf619d6a09b01860c7830"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"GET /v1/sessions": {
 				"operationId": "sessions.list",
 				"parameters": [
@@ -17296,6 +17413,72 @@
 				],
 				"schemaHash": "4f07f70a0348aae48280545dd4229271ee2e92a9349dd112d7f5b652f21d5d3f"
 			},
+			"RunIndexGroup": {
+				"fields": [
+					"completed",
+					"cost_micro_usd",
+					"failed",
+					"key",
+					"p50_duration_ms",
+					"p90_duration_ms",
+					"p90_first_token_ms",
+					"runs"
+				],
+				"required": [
+					"completed",
+					"cost_micro_usd",
+					"failed",
+					"key",
+					"p50_duration_ms",
+					"p90_duration_ms",
+					"p90_first_token_ms",
+					"runs"
+				],
+				"schemaHash": "676f02be8a753a33ab230c746bff15c09f7eea02b3dd005e6cc83e2c69561ade"
+			},
+			"RunIndexItem": {
+				"fields": [
+					"actor",
+					"agent_id",
+					"agent_version",
+					"cost_micro_usd",
+					"error_type",
+					"finished_at",
+					"first_token_ms",
+					"first_tool_ms",
+					"id",
+					"input_tokens",
+					"output_tokens",
+					"session_id",
+					"started_at",
+					"status",
+					"stop_reason",
+					"tool_calls",
+					"turn",
+					"type"
+				],
+				"required": [
+					"actor",
+					"agent_id",
+					"agent_version",
+					"cost_micro_usd",
+					"error_type",
+					"finished_at",
+					"first_token_ms",
+					"first_tool_ms",
+					"id",
+					"input_tokens",
+					"output_tokens",
+					"session_id",
+					"started_at",
+					"status",
+					"stop_reason",
+					"tool_calls",
+					"turn",
+					"type"
+				],
+				"schemaHash": "180500164f200806990b544231e37bb0f7d187c0c749f36ddbcf0b305f3cf41b"
+			},
 			"SendSessionEventReceipt": {
 				"fields": [
 					"content",
@@ -18164,6 +18347,7 @@
 					"ResumeToolCallsOptions",
 					"ResumeToolCallsResult",
 					"RunCreateParams",
+					"RunListParams",
 					"RunWithLocalToolsResult",
 					"SdkOperationBinding",
 					"SdkOperationKind",
@@ -18376,6 +18560,7 @@
 					"ListMemoryStoresResponse",
 					"ListOAuthClientsResponse",
 					"ListProviderCredentialsResponse",
+					"ListRunIndexResponse",
 					"ListSessionEventsResponse",
 					"ListSessionsResponse",
 					"ListVaultsResponse",
@@ -18409,6 +18594,9 @@
 					"RestoreAutomationDraftBody",
 					"RestoreSessionWorkspaceBody",
 					"RewrapCustodyBody",
+					"RunIndexGroup",
+					"RunIndexGroupBy",
+					"RunIndexItem",
 					"RunnerAuthentication",
 					"RunnerCredential",
 					"RunnerKeyCreated",
@@ -18591,6 +18779,7 @@
 					"ListInboundChannelsResponse",
 					"ListOAuthClientsResponse",
 					"ListProviderCredentialsResponse",
+					"ListRunIndexResponse",
 					"ListSessionEventsResponse",
 					"ListSessionsResponse",
 					"ListVaultsResponse",
@@ -18607,6 +18796,9 @@
 					"RestoreAutomationDraftBody",
 					"RestoreSessionWorkspaceBody",
 					"RewrapCustodyBody",
+					"RunIndexGroup",
+					"RunIndexGroupBy",
+					"RunIndexItem",
 					"RunnerKeyCreated",
 					"SaveAutomationDraftBody",
 					"ScopedVaultCredential",
@@ -18793,6 +18985,7 @@
 					"ListMemoryStoresResponse",
 					"ListOAuthClientsResponse",
 					"ListProviderCredentialsResponse",
+					"ListRunIndexResponse",
 					"ListSessionEventsResponse",
 					"ListSessionsResponse",
 					"ListVaultsResponse",
@@ -18826,6 +19019,9 @@
 					"RestoreAutomationDraftBody",
 					"RestoreSessionWorkspaceBody",
 					"RewrapCustodyBody",
+					"RunIndexGroup",
+					"RunIndexGroupBy",
+					"RunIndexItem",
 					"RunnerAuthentication",
 					"RunnerCredential",
 					"RunnerKeyCreated",
@@ -19008,6 +19204,7 @@
 					"ListInboundChannelsResponse",
 					"ListOAuthClientsResponse",
 					"ListProviderCredentialsResponse",
+					"ListRunIndexResponse",
 					"ListSessionEventsResponse",
 					"ListSessionsResponse",
 					"ListVaultsResponse",
@@ -19024,6 +19221,9 @@
 					"RestoreAutomationDraftBody",
 					"RestoreSessionWorkspaceBody",
 					"RewrapCustodyBody",
+					"RunIndexGroup",
+					"RunIndexGroupBy",
+					"RunIndexItem",
 					"RunnerKeyCreated",
 					"SaveAutomationDraftBody",
 					"ScopedVaultCredential",
@@ -20069,6 +20269,7 @@
 					"ResultOf",
 					"RetryStatus",
 					"RunCreateParams",
+					"RunListParams",
 					"RunnerWorkItem",
 					"RunnerWorkResult",
 					"SdkOperationBinding",
@@ -20384,6 +20585,7 @@
 					"providerCredentialsRetrieve",
 					"providerCredentialsUpdate",
 					"runsCreate",
+					"runsList",
 					"sessionsArchive",
 					"sessionsBrowserCreateLiveView",
 					"sessionsCompact",
@@ -22155,6 +22357,11 @@
 				"httpMethod": "POST",
 				"path": "/v1/runs",
 				"kind": "unary"
+			},
+			"runs.list": {
+				"httpMethod": "GET",
+				"path": "/v1/runs",
+				"kind": "paginated"
 			},
 			"sessions.archive": {
 				"httpMethod": "POST",
@@ -26773,6 +26980,84 @@
 				}
 			]
 		},
+		"checkfu runs list": {
+			"command": "checkfu runs list",
+			"args": [],
+			"flags": [
+				{
+					"name": "actor",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "agent-id",
+					"aliases": [],
+					"required": false,
+					"type": "ID"
+				},
+				{
+					"name": "agent-version",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "error-type",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "from",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "group-by",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
+				},
+				{
+					"name": "limit",
+					"aliases": [],
+					"required": false,
+					"type": "N"
+				},
+				{
+					"name": "page",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "session-id",
+					"aliases": [],
+					"required": false,
+					"type": "ID"
+				},
+				{
+					"name": "status",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
+				},
+				{
+					"name": "stop-reason",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "to",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				}
+			]
+		},
 		"checkfu sessions": {
 			"command": "checkfu sessions",
 			"args": [],
@@ -29638,6 +29923,13 @@
 				"path": "/v1/runs",
 				"readOnly": false,
 				"idempotent": false,
+				"destructive": false
+			},
+			"runs_list": {
+				"method": "GET",
+				"path": "/v1/runs",
+				"readOnly": true,
+				"idempotent": true,
 				"destructive": false
 			},
 			"sessions_addResource": {

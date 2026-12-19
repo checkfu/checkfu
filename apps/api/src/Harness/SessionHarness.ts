@@ -1015,8 +1015,11 @@ export const SessionHarnessLive = boundedHarness(
 										)
 					yield* checkpointAtEnd(outcome)
 					yield* record(args, outcome)
-					const reply =
-						verification === undefined ? outcome.reply : { ...outcome.reply, verification }
+					const reply = {
+						...outcome.reply,
+						...(verification === undefined ? {} : { verification }),
+						...(outcome.timing === undefined ? {} : { timing: outcome.timing }),
+					}
 					return args.repliesOnly ? { ...reply, replies_only: true as const } : reply
 				}
 				if (outcome.ok === false) {
