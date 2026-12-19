@@ -139,7 +139,7 @@ Receipts preserve exact text-block boundaries; the model reads blocks joined wit
 
 - **Retries:** Pass an event `id` (up to `128` chars) or `Idempotency-Key`; resending within 24 hours returns the original receipts.
 - **Partial batch errors:** If a later event in a batch fails, the error body adds `accepted` (earlier receipts) and `failed_index`. If delivery was uncertain, it adds `unconfirmed_index`—resend with the same IDs.
-- **Common `409`s:** `session_awaiting_action` (sending `system.message` while paused; a `user.message` ends the waiting turn and starts the next), `idempotency_key_reused` (key reused with a different batch), or sending `user.interrupt` when idle / writing to a terminated or archived Session.
+- **Common `409`s:** `session_awaiting_action` (sending `user.message`/`system.message` while paused), `idempotency_key_reused` (key reused with a different batch), or sending `user.interrupt` when idle / writing to a terminated or archived Session.
 
 ## List and stream events
 

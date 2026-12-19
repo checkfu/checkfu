@@ -49,13 +49,12 @@ stateDiagram-v2
   running --> idle: end_turn | interrupted | refusal | budget_reached | budget_unavailable | retries_exhausted
   running --> requires_action: tool confirmation or custom tool
   requires_action --> running: user.tool_confirmation / user.custom_tool_result / callback / timeout
-  requires_action --> running: user.message (ends the waiting turn, starts the next)
   running --> terminated: terminal error
   idle --> archived: POST /archive
   terminated --> archived: POST /archive
 ```
 
-Sending a `user.message` starts a turn. Every turn finishes with either `session.status_idle` (always inspect `stop_reason.type` — it can be `end_turn`, `requires_action`, `interrupted`, `refusal`, `budget_reached`, `budget_unavailable`, or `retries_exhausted`) or `session.status_terminated` on an unrecoverable error. Send `user.interrupt` to cancel a running turn. A `user.message` sent while a turn waits on `requires_action` ends that turn as `user.interrupt` does (its waiting calls never run and a late answer to them is refused), then starts the next turn with the message. If a model provider rejects an uploaded image, Checkfu automatically retries once with a text placeholder and omits that image on later turns.
+Sending a `user.message` starts a turn. Every turn finishes with either `session.status_idle` (always inspect `stop_reason.type` — it can be `end_turn`, `requires_action`, `interrupted`, `refusal`, `budget_reached`, `budget_unavailable`, or `retries_exhausted`) or `session.status_terminated` on an unrecoverable error. Send `user.interrupt` to cancel a running turn. If a model provider rejects an uploaded image, Checkfu automatically retries once with a text placeholder and omits that image on later turns.
 
 Every event carries a monotonic `seq` for [resuming streams](/guides/resume-a-stream). See [Events](/reference/events) for the full event catalog.
 

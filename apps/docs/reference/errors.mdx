@@ -55,26 +55,26 @@ A `503` carrying `x-should-retry: true` means a write committed but the read-bac
 
 ## Error codes
 
-| `code`                             | Status       | When                                                                                                                                                                    |
-| :--------------------------------- | :----------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `idempotency_key_reused`           | `409`        | The `Idempotency-Key` was previously used with a different request body (or retried after a File was deleted).                                                          |
-| `session_awaiting_action`          | `409`        | A `system.message` was sent while the turn is paused on `requires_action`; answer the waiting calls or interrupt first. A `user.message` ends the waiting turn instead. |
-| `agent_model_unavailable`          | `400`        | Agent creation references a model ID unsupported by this deployment.                                                                                                    |
-| `automation_reference_unavailable` | `404`, `409` | Automation references a missing or archived Agent, Agent version, or Environment.                                                                                       |
-| `automation_memory_store_archived` | `409`        | Automation references an archived Memory Store.                                                                                                                         |
-| `automation_schedule_unusable`     | `400`        | Invalid IANA timezone or schedule exceeds cadence limit (1/min normally, 1/clock-hour if starting with an `agent` node).                                                |
-| `automation_graph_unusable`        | `400`        | Workflow graph or template expression is invalid (response names affected nodes).                                                                                       |
-| `decision_model_unavailable`       | `400`        | `decide` or `criteria` step lacks a usable decision provider (TypeSafe/OpenRouter credential, `TYPESAFE_API_KEY`, or Cloudflare AI Gateway).                            |
-| `automation_capacity_reached`      | `429`        | Workspace already has 100 live Automations. Archive one before creating another.                                                                                        |
-| `automation_dependency_in_use`     | `409`        | An active Automation guards this Agent or Environment against archival (`error.automation_id` identifies it).                                                           |
-| `credential_url_taken`             | `409`        | Vault already contains an active Credential for this MCP server URL.                                                                                                    |
-| `mcp_server_blocked`               | `400`        | Environment networking policy blocks the Agent's MCP server host.                                                                                                       |
-| `mcp_server_credential_invalid`    | `400`        | Selected Credential cannot authenticate the target MCP server.                                                                                                          |
-| `mcp_server_credentials_ambiguous` | `400`        | Multiple Vault Credentials match the same server; disambiguate via `mcp_server_credentials`.                                                                            |
-| `machine_credential_invalid`       | `400`        | Selected machine Credential is invalid or conflicts with another machine Credential on the same host.                                                                   |
-| `workspace_paused`                 | `409`        | Operator [paused new work](/self-hosting/configuration#pause-or-stop-a-workspace) in this workspace.                                                                    |
-| `workspace_rate_limited`           | `429`        | Workspace exceeded its per-minute [request limit](/self-hosting/configuration#workspace-rate-and-concurrency-limits). Wait `Retry-After`.                               |
-| `workspace_concurrency_limited`    | `429`        | Workspace reached `max_running_sessions`. Retry once a running Session goes idle.                                                                                       |
+| `code`                             | Status       | When                                                                                                                                         |
+| :--------------------------------- | :----------- | :------------------------------------------------------------------------------------------------------------------------------------------- |
+| `idempotency_key_reused`           | `409`        | The `Idempotency-Key` was previously used with a different request body (or retried after a File was deleted).                               |
+| `session_awaiting_action`          | `409`        | Turn is paused on `requires_action`; answer waiting tool calls before sending new messages.                                                  |
+| `agent_model_unavailable`          | `400`        | Agent creation references a model ID unsupported by this deployment.                                                                         |
+| `automation_reference_unavailable` | `404`, `409` | Automation references a missing or archived Agent, Agent version, or Environment.                                                            |
+| `automation_memory_store_archived` | `409`        | Automation references an archived Memory Store.                                                                                              |
+| `automation_schedule_unusable`     | `400`        | Invalid IANA timezone or schedule exceeds cadence limit (1/min normally, 1/clock-hour if starting with an `agent` node).                     |
+| `automation_graph_unusable`        | `400`        | Workflow graph or template expression is invalid (response names affected nodes).                                                            |
+| `decision_model_unavailable`       | `400`        | `decide` or `criteria` step lacks a usable decision provider (TypeSafe/OpenRouter credential, `TYPESAFE_API_KEY`, or Cloudflare AI Gateway). |
+| `automation_capacity_reached`      | `429`        | Workspace already has 100 live Automations. Archive one before creating another.                                                             |
+| `automation_dependency_in_use`     | `409`        | An active Automation guards this Agent or Environment against archival (`error.automation_id` identifies it).                                |
+| `credential_url_taken`             | `409`        | Vault already contains an active Credential for this MCP server URL.                                                                         |
+| `mcp_server_blocked`               | `400`        | Environment networking policy blocks the Agent's MCP server host.                                                                            |
+| `mcp_server_credential_invalid`    | `400`        | Selected Credential cannot authenticate the target MCP server.                                                                               |
+| `mcp_server_credentials_ambiguous` | `400`        | Multiple Vault Credentials match the same server; disambiguate via `mcp_server_credentials`.                                                 |
+| `machine_credential_invalid`       | `400`        | Selected machine Credential is invalid or conflicts with another machine Credential on the same host.                                        |
+| `workspace_paused`                 | `409`        | Operator [paused new work](/self-hosting/configuration#pause-or-stop-a-workspace) in this workspace.                                         |
+| `workspace_rate_limited`           | `429`        | Workspace exceeded its per-minute [request limit](/self-hosting/configuration#workspace-rate-and-concurrency-limits). Wait `Retry-After`.    |
+| `workspace_concurrency_limited`    | `429`        | Workspace reached `max_running_sessions`. Retry once a running Session goes idle.                                                            |
 
 ## SDK error classes
 
