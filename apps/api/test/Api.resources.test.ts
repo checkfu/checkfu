@@ -408,7 +408,7 @@ describe("Session resources", () => {
 							repository({ url: "https://github.com/acme/web", mount_path: "/workspace/code/web" }),
 						]),
 					).toBe(
-						"Expected mount paths that are neither equal nor inside one another: the repository https://github.com/acme/api at /workspace/code and the repository https://github.com/acme/web at /workspace/code/web",
+						"Expected mount paths that are neither equal nor inside one another: resources[0], the repository https://github.com/acme/api at /workspace/code, and resources[1], the repository https://github.com/acme/web at /workspace/code/web. Set a different mount_path on one of them.",
 					)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)

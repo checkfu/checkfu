@@ -115,6 +115,7 @@ import {
 	MAX_MOUNT_PATH_LENGTH,
 	SINGLE_PATH_SEGMENT_MESSAGE,
 	isRelativeFileMountPath,
+	mountSegment,
 } from "./PathSegment.ts"
 import {
 	MAX_BRANCH_NAME_LENGTH as branchNameLimit,
@@ -1543,14 +1544,6 @@ export const MemoryMountPath = MountPath.check(
 	}),
 )
 
-const mountSegment = (name: string, fallback: string): string => {
-	const slug = name
-		.toLowerCase()
-		.replaceAll(/[^\p{L}\p{N}]+/gu, "-")
-		.replaceAll(/^-+|-+$/gu, "")
-	return slug.length === 0 ? fallback : slug
-}
-
 export const memoryMountPath = (name: string, memoryStoreId: string): string =>
 	`${MEMORY_MOUNT_ROOT}/${mountSegment(name, memoryStoreId)}`
 
@@ -1696,11 +1689,12 @@ const mountName = (resource: SessionMount): string =>
 
 const haveDisjointMounts = (resources: ReadonlyArray<SessionMount>): true | string => {
 	for (const [index, resource] of resources.entries()) {
-		const other = resources
+		const offset = resources
 			.slice(index + 1)
-			.find((next) => mountsOverlap(resource.mount_path, next.mount_path))
+			.findIndex((next) => mountsOverlap(resource.mount_path, next.mount_path))
+		const other = offset === -1 ? undefined : resources[index + 1 + offset]
 		if (other !== undefined) {
-			return `Expected mount paths that are neither equal nor inside one another: the ${mountName(resource)} at ${resource.mount_path} and the ${mountName(other)} at ${other.mount_path}`
+			return `Expected mount paths that are neither equal nor inside one another: resources[${index}], the ${mountName(resource)} at ${resource.mount_path}, and resources[${index + 1 + offset}], the ${mountName(other)} at ${other.mount_path}. Set a different mount_path on one of them.`
 		}
 	}
 	return true
