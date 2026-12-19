@@ -789,7 +789,10 @@ export const Integrations = Html.component({
 										" · ",
 										routeLink(h, automationHref(binding), navigate(automationHref(binding)))
 											.attrs(sx(ui.underlined))
-											.children("Automation"),
+											.children(
+												destinations.find(({ id }) => id === binding.automation_id)?.name ??
+													binding.automation_id,
+											),
 									),
 									Button(h, { variant: "outline", size: "sm" })
 										.disabled(revoking)

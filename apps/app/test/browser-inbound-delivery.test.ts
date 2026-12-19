@@ -234,7 +234,7 @@ it.skipIf(!required && !chrome)(
 							signal,
 						)
 						expect(provider.requests.map((request) => request.lastUserText)).toEqual([prompt])
-						await click("Automation", 'section[aria-label="Incoming endpoints"] a')
+						await click(automationName, 'section[aria-label="Incoming endpoints"] a')
 						await contains(automationName)
 						const recorded = await api.apiJson<{
 							readonly run: number
