@@ -1152,6 +1152,11 @@ export const makeSessionObjectController = (
 		tenantClient: TenantClientService,
 		item: SessionOutboxItem,
 	): Promise<void> => {
+		if (item.kind === "newer_release") {
+			throw new Error(
+				`Outbox item ${item.seq} was written by a newer release; it waits for that release to deliver it.`,
+			)
+		}
 		if (item.kind === "usage_settlement") {
 			const payload = decodeSessionUsageSettlementOutboxPayload(item.payloadJson)
 			const alerts = await runEffect(

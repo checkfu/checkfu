@@ -60,6 +60,12 @@ export interface AlarmRunReport {
 const DEFAULT_MAX_ATTEMPTS = 5
 const DEFAULT_BACKOFF_MS = 5000
 const MAX_BACKOFF_MS = 60 * 60 * 1000
+/**
+ * How long a job of a kind this release has no handler for waits before it is tried again. Such a
+ * job was scheduled by a newer release that has not reached this object yet, so it is kept and
+ * spends none of its attempts.
+ */
+export const UNHANDLED_KIND_RETRY_MS = 60 * 1000
 const DEFAULT_DUE_BATCH = 50
 
 const decodeJob = (row: SqlRow): AlarmJobRecord => {
@@ -180,10 +186,19 @@ export const makeAlarmJobs = (sql: DoSql, platform: AlarmPlatformPort) => {
 
 		for (const job of due) {
 			const handler = handlers[job.kind]
+			if (handler === undefined) {
+				const message = `No alarm handler for job kind "${job.kind}": a newer release scheduled it.`
+				sql.exec(
+					"UPDATE alarm_jobs SET due_at = ?, last_error = ? WHERE job_id = ?",
+					Math.floor(nowMs + UNHANDLED_KIND_RETRY_MS),
+					message,
+					job.jobId,
+				)
+				retried += 1
+				options?.onFailure?.(job, new Error(message), false)
+				continue
+			}
 			try {
-				if (handler === undefined) {
-					throw new Error(`No alarm handler registered for job kind "${job.kind}"`)
-				}
 				await handler(job)
 				// Delete only if the handler didn't re-schedule this job with a later due_at.
 				sql.exec(

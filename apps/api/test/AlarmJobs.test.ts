@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest"
-import { ALARM_JOBS_STATEMENTS, makeAlarmJobs } from "../src/Sqlite/AlarmJobs.ts"
+import {
+	ALARM_JOBS_STATEMENTS,
+	UNHANDLED_KIND_RETRY_MS,
+	makeAlarmJobs,
+} from "../src/Sqlite/AlarmJobs.ts"
 import type { AlarmJobPolicy, AlarmJobRecord } from "../src/Sqlite/AlarmJobs.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
@@ -156,6 +160,46 @@ describe("AlarmJobs retry policies", () => {
 			])
 			expect(jobs.list()).toEqual([])
 			expect(armedAt.at(-1)).toBeNull()
+		} finally {
+			close()
+		}
+	})
+
+	it("keeps a job of a kind this release has no handler for, spending none of its attempts, until a release that handles it runs", async () => {
+		const { jobs, close } = initAlarmJobs()
+		try {
+			await jobs.schedule({
+				jobId: "next-1",
+				kind: "from_the_next_release",
+				dueAt: 5000,
+				policy: "best_effort",
+				maxAttempts: 2,
+				backoffMs: 500,
+			})
+			const reported: Array<boolean> = []
+			let nowMs = 5000
+			for (let run = 0; run < 5; run += 1) {
+				const report = await jobs.runDue(
+					nowMs,
+					{},
+					{ onFailure: (_job, _error, deadLettered) => reported.push(deadLettered) },
+				)
+				expect(report.deadLettered).toBe(0)
+				expect(report.nextDueAt).toBe(nowMs + UNHANDLED_KIND_RETRY_MS)
+				nowMs = report.nextDueAt ?? nowMs
+			}
+			expect(reported).toEqual([false, false, false, false, false])
+			expect(jobs.list()[0]).toMatchObject({ jobId: "next-1", attempts: 0 })
+
+			let handled = 0
+			const report = await jobs.runDue(nowMs, {
+				from_the_next_release: () => {
+					handled += 1
+				},
+			})
+			expect(report.succeeded).toBe(1)
+			expect(handled).toBe(1)
+			expect(jobs.list()).toEqual([])
 		} finally {
 			close()
 		}
