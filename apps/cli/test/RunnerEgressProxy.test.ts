@@ -143,6 +143,7 @@ describe("self-hosted runner egress and relay proxy", () => {
 			// Disallowed external host is blocked with 403.
 			const blocked = await proxyHttp(proxy.port, "http://blocked.example/data")
 			expect(blocked.status).toBe(403)
+			expect(blocked.body).toContain("this runner's --allowed-hosts")
 
 			// Allowed external host succeeds and NEVER receives CHECKFU_RUNNER_KEY.
 			const allowedRes = await proxyHttp(proxy.port, "http://api.github.com/status", {

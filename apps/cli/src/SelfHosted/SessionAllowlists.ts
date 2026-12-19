@@ -3,6 +3,26 @@ import { isAllowedHost } from "@checkfu/authoring/environment-setup"
 /** Hosts a machine may reach, or null for any public host. */
 export type Allowlist = ReadonlyArray<string> | null
 
+/**
+ * The operator's own list from `--allowed-hosts`: none given lets each environment's networking
+ * decide, a comma-separated list narrows every session to it, and an empty one blocks all egress.
+ */
+export const operatorAllowlist = (flag: string | undefined): Allowlist =>
+	flag === undefined
+		? null
+		: flag
+				.split(",")
+				.map((host) => host.trim())
+				.filter((host) => host !== "")
+
+/** What the runner's start line says it lets machines reach. */
+export const describeEgress = (operator: Allowlist): string =>
+	operator === null
+		? "egress: public hosts, narrowed by each environment's networking"
+		: operator.length === 0
+			? "egress: none (--allowed-hosts is empty)"
+			: `egress: only ${operator.join(", ")}, narrowed by each environment's networking`
+
 /** The hosts both lists allow; null allows any public host. */
 export const stricterAllowlist = (operator: Allowlist, environment: Allowlist): Allowlist =>
 	environment === null
