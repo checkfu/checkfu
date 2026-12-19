@@ -7,7 +7,13 @@ import * as Redacted from "effect/Redacted"
 import * as Sink from "effect/Sink"
 import * as Stream from "effect/Stream"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
-import { dockerMachines } from "../src/SelfHosted/Docker.ts"
+import { readFileSync } from "node:fs"
+import {
+	describePlatform,
+	dockerMachines,
+	machinePlatform,
+	SANDBOX_IMAGE_PLATFORM,
+} from "../src/SelfHosted/Docker.ts"
 import type { ContainerLimits, Machines } from "../src/SelfHosted/Docker.ts"
 import { startRunnerEgressProxy } from "../src/SelfHosted/EgressProxy.ts"
 import { serve } from "../src/SelfHosted/Serve.ts"
@@ -226,6 +232,60 @@ describe("dockerMachines bounded output and per-session proxy tokens", () => {
 				)
 			}),
 	)
+
+	it.effect(
+		"runs the image for the platform it was built for, and the host's when none is named",
+		() =>
+			Effect.gen(function* () {
+				const runCalls: Array<ReadonlyArray<string>> = []
+				const fakeSpawner = ChildProcessSpawner.make((command) => {
+					if (command._tag !== "StandardCommand") {
+						return Effect.die(new Error("Expected StandardCommand"))
+					}
+					const args = command.args.map((arg) =>
+						typeof arg === "string" ? arg : Redacted.value(arg),
+					)
+					if (args[0] === "run") {
+						runCalls.push(args)
+					}
+					return Effect.succeed(makeFakeHandle({ exitCode: args[0] === "inspect" ? 1 : 0 }))
+				})
+				const start = (platform?: string) =>
+					dockerMachines({
+						image: "ghcr.io/checkfu/sandbox:test",
+						environmentId: "env_1",
+						runnerId: "runner_1",
+						...(platform === undefined ? {} : { platform }),
+					}).pipe(
+						Effect.flatMap((machines) => machines.start("ses_A")),
+						Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, fakeSpawner),
+					)
+				yield* start("linux/amd64")
+				yield* start()
+				const [pinned, host] = runCalls
+				const at = pinned?.indexOf("--platform") ?? -1
+				expect(at).toBeGreaterThan(0)
+				expect(pinned?.[at + 1]).toBe("linux/amd64")
+				expect(at).toBeLessThan(pinned?.indexOf("ghcr.io/checkfu/sandbox:test") ?? 0)
+				expect(host).not.toContain("--platform")
+			}),
+	)
+
+	it("asks for the sandbox image's own platform, which its workflow builds, and names emulation", () => {
+		const workflow = readFileSync(
+			new URL("../../../.github/workflows/sandbox-image.yml", import.meta.url),
+			"utf8",
+		)
+		expect(workflow).toContain(`docker build --platform ${SANDBOX_IMAGE_PLATFORM}`)
+		expect(machinePlatform({ image: undefined, platform: undefined })).toBe("linux/amd64")
+		expect(machinePlatform({ image: "my/image:1", platform: undefined })).toBeUndefined()
+		expect(machinePlatform({ image: undefined, platform: "linux/arm64" })).toBe("linux/arm64")
+		expect(describePlatform("linux/amd64", "arm64")).toBe(
+			"linux/amd64, emulated on this arm64 host",
+		)
+		expect(describePlatform("linux/amd64", "x64")).toBe("linux/amd64")
+		expect(describePlatform(undefined, "arm64")).toBe("the host's platform")
+	})
 
 	it.live("serve reports an error instead of uploading truncated stdout", () =>
 		Effect.gen(function* () {

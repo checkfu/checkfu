@@ -222,8 +222,34 @@ export const containerSecurityArgs = (limits: ContainerLimits): ReadonlyArray<st
 	...(limits.readOnlyRoot ? ["--read-only", "--tmpfs=/tmp", "--tmpfs=/run"] : []),
 ]
 
+/** The only platform Checkfu's sandbox image is built for; another host runs it under emulation. */
+export const SANDBOX_IMAGE_PLATFORM = "linux/amd64"
+
+/**
+ * The platform a runner asks Docker for: the one named, else the sandbox image's own when the
+ * runner uses it, else the host's (undefined).
+ */
+export const machinePlatform = (flags: {
+	readonly image: string | undefined
+	readonly platform: string | undefined
+}): string | undefined =>
+	flags.platform ?? (flags.image === undefined ? SANDBOX_IMAGE_PLATFORM : undefined)
+
+/** What the runner's start line says about the platform, naming emulation on another host. */
+export const describePlatform = (platform: string | undefined, hostArch: string): string => {
+	if (platform === undefined) {
+		return "the host's platform"
+	}
+	const native = { x64: "linux/amd64", arm64: "linux/arm64" }[hostArch]
+	return native === undefined || native === platform
+		? platform
+		: `${platform}, emulated on this ${hostArch} host`
+}
+
 export const dockerMachines = (options: {
 	readonly image: string
+	/** The image's platform, such as linux/amd64, which Docker emulates on another host; the host's own when left out. */
+	readonly platform?: string
 	readonly environmentId: string
 	readonly runnerId: string
 	readonly limits?: ContainerLimits
@@ -343,6 +369,7 @@ export const dockerMachines = (options: {
 					`checkfu.session=${session}`,
 					...containerSecurityArgs(options.limits ?? DEFAULT_CONTAINER_LIMITS),
 					...proxyArgs,
+					...(options.platform === undefined ? [] : ["--platform", options.platform]),
 					options.image,
 					"sleep",
 					"infinity",
