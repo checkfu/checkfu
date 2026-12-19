@@ -292,12 +292,15 @@ export const makeSessionOutputs = (
 			if (entries === null) {
 				return refused(`${SESSION_OUTPUTS_PATH} is a file, not a directory.`)
 			}
-			if (entries.length > MAX_OUTPUT_ENTRIES) {
-				return refused(`More than ${MAX_OUTPUT_ENTRIES} files and directories.`)
-			}
 			const skipped: Array<OutputSkipped> = []
+			if (entries.length > MAX_OUTPUT_ENTRIES) {
+				skipped.push({
+					path: SESSION_OUTPUTS_PATH,
+					reason: `More than ${MAX_OUTPUT_ENTRIES} files and directories; only the first ${MAX_OUTPUT_ENTRIES} were looked at.`,
+				})
+			}
 			const paths: Array<string> = []
-			for (const entry of entries) {
+			for (const entry of entries.slice(0, MAX_OUTPUT_ENTRIES)) {
 				if (entry.type === "dir") {
 					continue
 				}
@@ -314,12 +317,22 @@ export const makeSessionOutputs = (
 					skipped.push({ path: entry.path, reason: "Not a regular file." })
 				}
 			}
-			if (paths.length > MAX_OUTPUT_FILES) {
-				return refused(`${paths.length} files; the limit is ${MAX_OUTPUT_FILES}.`)
+			const ordered = paths.toSorted()
+			const past = ordered.slice(MAX_OUTPUT_FILES)
+			// Each file past the cap is named while the record has room for it, else one line counts them.
+			if (skipped.length + past.length <= MAX_OUTPUT_FILES) {
+				for (const path of past) {
+					skipped.push({ path, reason: `Past the first ${MAX_OUTPUT_FILES} files, in path order.` })
+				}
+			} else if (past.length > 0) {
+				skipped.push({
+					path: SESSION_OUTPUTS_PATH,
+					reason: `${past.length} files past the first ${MAX_OUTPUT_FILES}, in path order, were not saved.`,
+				})
 			}
 
 			const listed: Array<OutputFile> = []
-			for (const path of paths.toSorted()) {
+			for (const path of ordered.slice(0, MAX_OUTPUT_FILES)) {
 				if (files.hash !== undefined) {
 					const hashed = await files.hash(path, maxFileBytes).catch((error: unknown) => {
 						if (changedDuringCapture(error)) {
