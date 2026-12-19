@@ -7342,6 +7342,7 @@ export type JsonWorkspaceLimits = {
 	readonly requests_per_minute: 3000 | 15_000 | 60_000
 	readonly max_running_sessions: number
 }
+export type JsonWorkspaceEventArchiveAfterTurns = number | null
 export type JsonCreateWorkspaceBodyInput = {
 	readonly name: string
 	readonly description?: string | null | undefined
@@ -7366,6 +7367,7 @@ export type JsonUpdateWorkspaceBodyInput = {
 				readonly max_running_sessions?: number | undefined
 		  }
 		| undefined
+	readonly event_archive_after_turns?: number | null | undefined
 }
 export type JsonSystemMessageSessionEvent = {
 	readonly id: string
@@ -13989,6 +13991,7 @@ export interface PromiseOperationTypes {
 				} | null
 			}
 			readonly limits: JsonWorkspaceLimits
+			readonly event_archive_after_turns: JsonWorkspaceEventArchiveAfterTurns
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -14017,6 +14020,7 @@ export interface PromiseOperationTypes {
 				} | null
 			}
 			readonly limits: JsonWorkspaceLimits
+			readonly event_archive_after_turns: JsonWorkspaceEventArchiveAfterTurns
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -14058,6 +14062,7 @@ export interface PromiseOperationTypes {
 					} | null
 				}
 				readonly limits: JsonWorkspaceLimits
+				readonly event_archive_after_turns: JsonWorkspaceEventArchiveAfterTurns
 				readonly metadata: JsonResourceMetadata
 				readonly created_at: string
 				readonly updated_at: string
@@ -14088,6 +14093,7 @@ export interface PromiseOperationTypes {
 				} | null
 			}
 			readonly limits: JsonWorkspaceLimits
+			readonly event_archive_after_turns: JsonWorkspaceEventArchiveAfterTurns
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -14116,6 +14122,7 @@ export interface PromiseOperationTypes {
 				} | null
 			}
 			readonly limits: JsonWorkspaceLimits
+			readonly event_archive_after_turns: JsonWorkspaceEventArchiveAfterTurns
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -14144,6 +14151,7 @@ export interface PromiseOperationTypes {
 				} | null
 			}
 			readonly limits: JsonWorkspaceLimits
+			readonly event_archive_after_turns: JsonWorkspaceEventArchiveAfterTurns
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string

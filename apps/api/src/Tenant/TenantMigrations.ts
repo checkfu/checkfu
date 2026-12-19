@@ -313,4 +313,9 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"ALTER TABLE workspace_budgets ADD COLUMN unpriced_period_key TEXT NOT NULL DEFAULT ''",
 		],
 	},
+	{
+		version: 26,
+		name: "workspace_event_archive",
+		statements: ["ALTER TABLE workspaces ADD COLUMN event_archive_after_turns INTEGER"],
+	},
 ]

@@ -287,6 +287,8 @@ export interface TenantTurnContextResult {
 	readonly running_claim_seq: number | null
 	/** True when this turn takes the workspace's last running-session slot. */
 	readonly running_at_limit: boolean
+	/** The workspace's archive setting when this read loaded the workspace, else null. */
+	readonly event_archive_after_turns: number | null
 }
 
 /** Cursor-paginated page of workspace audit hash chain rows. */
@@ -1608,6 +1610,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 				concurrency_limited: null,
 				running_claim_seq: null,
 				running_at_limit: false,
+				event_archive_after_turns: null,
 			}
 		}
 		let runningClaimSeq: number | null = null
@@ -1632,6 +1635,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 					concurrency_limited: limit,
 					running_claim_seq: null,
 					running_at_limit: true,
+					event_archive_after_turns: null,
 				}
 			}
 			runningClaimSeq = claimed.seq
@@ -1656,6 +1660,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 			concurrency_limited: null,
 			running_claim_seq: runningClaimSeq,
 			running_at_limit: runningAtLimit,
+			event_archive_after_turns: localWorkspace?.event_archive_after_turns ?? null,
 		}
 	}
 

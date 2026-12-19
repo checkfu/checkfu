@@ -528,6 +528,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 	const activeOutputSaves = new Map<string, Fiber.Fiber<void, never>>()
 	const activeInterruptRetries = new Map<string, Fiber.Fiber<void, never>>()
 	const activeTurnInputs = new Map<string, ReadonlyArray<QueuedTurnMessage>>()
+	const eventArchiveAfterTurns = new Map<string, number | null>()
 	const sessionLocks = new Map<string, Semaphore.Semaphore>()
 
 	const lockFor = (sessionId: string): Semaphore.Semaphore => {
@@ -613,12 +614,14 @@ export const makeSessionRunner = Effect.gen(function* () {
 		Effect.gen(function* () {
 			const isDefaultWorkspace = workspaceId === DEFAULT_WORKSPACE_ID
 			let limit: number | null = null
+			let archiveAfterTurns: number | null = null
 			if (!isDefaultWorkspace) {
 				const admission = yield* tenants.workspaceAdmission(workspaceId)
 				if (admission.paused) {
 					return { paused: true as const }
 				}
 				limit = admission.max_running_sessions
+				archiveAfterTurns = admission.event_archive_after_turns
 			}
 			const webhookLimit =
 				includeWebhooks && Option.isSome(webhookEventsOpt) ? WEBHOOK_FANOUT_PAGE_SIZE : null
@@ -646,6 +649,10 @@ export const makeSessionRunner = Effect.gen(function* () {
 			if (ctx.running_at_limit) {
 				yield* sessions.forSession(claimSessionId).expediteTurnEndSync()
 			}
+			eventArchiveAfterTurns.set(
+				claimSessionId,
+				isDefaultWorkspace ? ctx.event_archive_after_turns : archiveAfterTurns,
+			)
 			return {
 				paused: false as const,
 				limited: null,
@@ -1949,12 +1956,29 @@ export const makeSessionRunner = Effect.gen(function* () {
 			)
 		})
 
+	// After a turn ends, older settled turns move to the archive when the workspace keeps only some.
+	const archiveOldTurns = (sessionId: SessionId) => {
+		const keepTurns = eventArchiveAfterTurns.get(sessionId)
+		return keepTurns === undefined || keepTurns === null
+			? Effect.void
+			: sessions
+					.forSession(sessionId)
+					.archiveTurns(keepTurns)
+					.pipe(
+						Effect.catchCause((cause) =>
+							Effect.logWarning("Old turns were not archived", { sessionId, cause }),
+						),
+						Effect.asVoid,
+					)
+	}
+
 	const maybeDrainPendingQueue = (
 		sessionId: SessionId,
 		workspaceId: string,
 		stopReason: StopReason,
 	): Effect.Effect<void> =>
 		Effect.gen(function* () {
+			yield* archiveOldTurns(sessionId)
 			if (!shouldDrainQueue(stopReason)) {
 				// Keep queued messages intact in SQLite so the next user message merges with them.
 				return

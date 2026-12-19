@@ -59,6 +59,7 @@ const workspaceResource = (ws: TenantWorkspaceRecord): WorkspaceResource => ({
 		requests_per_minute: ws.requests_per_minute,
 		max_running_sessions: ws.max_running_sessions,
 	},
+	event_archive_after_turns: ws.event_archive_after_turns,
 	...resourceMetadataFields(ws.metadata_json),
 	created_at: DateTime.makeUnsafe(ws.created_at),
 	updated_at: DateTime.makeUnsafe(ws.updated_at),
@@ -358,6 +359,9 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 											},
 										}),
 								...(payload.limits === undefined ? {} : { limits: payload.limits }),
+								...(payload.event_archive_after_turns === undefined
+									? {}
+									: { event_archive_after_turns: payload.event_archive_after_turns }),
 							})
 							if (!updated.ok) {
 								return yield* rejectWorkspaceMutation(params.workspace_id, updated.error)

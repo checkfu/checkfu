@@ -230,6 +230,7 @@ export type TenantObjectShape = {
 			readonly requests_per_minute?: WorkspaceRequestsPerMinute
 			readonly max_running_sessions?: number
 		}
+		readonly event_archive_after_turns?: number | null
 	}) => Effect.Effect<TenantWorkspaceMutationResult>
 	readonly archiveWorkspace: (id: string) => Effect.Effect<TenantWorkspaceMutationResult>
 	readonly restoreWorkspace: (id: string) => Effect.Effect<TenantWorkspaceMutationResult>
