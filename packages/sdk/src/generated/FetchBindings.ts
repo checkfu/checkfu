@@ -151,6 +151,25 @@ export class AgentsResource {
 		)
 	}
 
+	/** Save the agent's draft as its next version for future sessions, and clear the draft. Answers 409 when there is no draft or the agent is no longer at the given version. */
+	publish(
+		agentId: PromiseOperationTypes["agents.publish"]["path"]["agent_id"],
+		params: PromiseOperationTypes["agents.publish"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["agents.publish"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "agents.publish",
+				method: "POST",
+				path: "/v1/agents/{agent_id}/publish",
+				safety: "pre-commit-only",
+			},
+			{ path: { agent_id: agentId }, body: params },
+			options,
+		)
+	}
+
 	/** Retrieve an agent by ID */
 	retrieve(
 		agentId: PromiseOperationTypes["agents.retrieve"]["path"]["agent_id"],
@@ -5219,6 +5238,194 @@ export type JsonAgentMemoryStore =
 	| { readonly type: "default"; readonly access?: "read_write" | "read_only" }
 export type JsonResourceMetadata = { readonly [key: string]: string }
 export type JsonResourceWarning = { readonly type: "browser_disabled"; readonly message: string }
+export type JsonResourceMetadataPatch = { readonly [key: string]: string | null }
+export type JsonAgentToolInput =
+	| {
+			readonly type: "mcp_toolset"
+			readonly mcp_server_name: string
+			readonly default_config?: {
+				readonly enabled?: boolean
+				readonly permission_policy?: { readonly type: JsonConnectorPermissionPolicy }
+				readonly idempotent?: boolean
+			}
+			readonly configs?: ReadonlyArray<{
+				readonly name: string
+				readonly enabled?: boolean
+				readonly permission_policy?: { readonly type: JsonConnectorPermissionPolicy }
+				readonly idempotent?: boolean
+			}>
+	  }
+	| {
+			readonly type: "custom"
+			readonly name: string
+			readonly description: string
+			readonly input_schema: { readonly [key: string]: JsonValue }
+			readonly url?: string
+	  }
+	| {
+			readonly operations: ReadonlyArray<{
+				readonly name: string
+				readonly description: string
+				readonly method: JsonOpenApiMethod
+				readonly path: string
+				readonly parameters: ReadonlyArray<JsonOpenApiParameter>
+				readonly body?: { readonly content_type: string; readonly required: boolean }
+				readonly input_schema?: { readonly [key: string]: JsonValue }
+				readonly output_schema?: { readonly [key: string]: JsonValue }
+				readonly effect?: "read" | "write" | "destructive"
+			}>
+			readonly type: "openapi_toolset"
+			readonly name: string
+			readonly base_url: string
+			readonly source?:
+				| {
+						readonly document_url: string
+						readonly include?: {
+							readonly path_item?: { readonly path: string; readonly openapi: string }
+							readonly omit_query_parameters?: ReadonlyArray<string>
+							readonly response_schemas?: boolean
+							readonly operations?: ReadonlyArray<string>
+							readonly tags?: ReadonlyArray<string>
+						}
+						readonly base_url?: string
+				  }
+				| {
+						readonly document_sha256: string
+						readonly include?: {
+							readonly path_item?: { readonly path: string; readonly openapi: string }
+							readonly omit_query_parameters?: ReadonlyArray<string>
+							readonly response_schemas?: boolean
+							readonly operations?: ReadonlyArray<string>
+							readonly tags?: ReadonlyArray<string>
+						}
+						readonly base_url?: string
+				  }
+			readonly sign_in?: {
+				readonly base_url: string
+				readonly credentials: ReadonlyArray<JsonOpenApiSignInCredential>
+			}
+			readonly send_caller_token?: boolean
+			readonly default_config?: {
+				readonly enabled?: boolean
+				readonly permission_policy?: { readonly type: JsonConnectorPermissionPolicy }
+				readonly idempotent?: boolean
+			}
+			readonly configs?: ReadonlyArray<{
+				readonly name: string
+				readonly enabled?: boolean
+				readonly permission_policy?: { readonly type: JsonConnectorPermissionPolicy }
+				readonly idempotent?: boolean
+			}>
+	  }
+	| {
+			readonly document: { readonly [key: string]: JsonValue }
+			readonly type: "openapi_toolset"
+			readonly name: string
+			readonly base_url?: string
+			readonly include?: {
+				readonly path_item?: { readonly path: string; readonly openapi: string }
+				readonly omit_query_parameters?: ReadonlyArray<string>
+				readonly response_schemas?: boolean
+				readonly operations?: ReadonlyArray<string>
+				readonly tags?: ReadonlyArray<string>
+			}
+			readonly default_config?: {
+				readonly enabled?: boolean
+				readonly permission_policy?: { readonly type: JsonConnectorPermissionPolicy }
+				readonly idempotent?: boolean
+			}
+			readonly configs?: ReadonlyArray<{
+				readonly name: string
+				readonly enabled?: boolean
+				readonly permission_policy?: { readonly type: JsonConnectorPermissionPolicy }
+				readonly idempotent?: boolean
+			}>
+	  }
+	| {
+			readonly document_url: string
+			readonly type: "openapi_toolset"
+			readonly name: string
+			readonly base_url?: string
+			readonly include?: {
+				readonly path_item?: { readonly path: string; readonly openapi: string }
+				readonly omit_query_parameters?: ReadonlyArray<string>
+				readonly response_schemas?: boolean
+				readonly operations?: ReadonlyArray<string>
+				readonly tags?: ReadonlyArray<string>
+			}
+			readonly default_config?: {
+				readonly enabled?: boolean
+				readonly permission_policy?: { readonly type: JsonConnectorPermissionPolicy }
+				readonly idempotent?: boolean
+			}
+			readonly configs?: ReadonlyArray<{
+				readonly name: string
+				readonly enabled?: boolean
+				readonly permission_policy?: { readonly type: JsonConnectorPermissionPolicy }
+				readonly idempotent?: boolean
+			}>
+	  }
+	| {
+			readonly type: "agent_toolset"
+			readonly default_config?: {
+				readonly enabled?: boolean
+				readonly permission_policy?: { readonly type: JsonPermissionPolicy }
+			}
+			readonly configs?: ReadonlyArray<{
+				readonly name: JsonBuiltinToolName
+				readonly enabled?: boolean
+				readonly permission_policy?: { readonly type: JsonPermissionPolicy }
+			}>
+	  }
+	| {
+			readonly type: "browser_toolset"
+			readonly default_config?: {
+				readonly enabled?: boolean
+				readonly permission_policy?: { readonly type: JsonPermissionPolicy }
+			}
+			readonly configs?: ReadonlyArray<{
+				readonly name: JsonBrowserToolName
+				readonly enabled?: boolean
+				readonly permission_policy?: { readonly type: JsonPermissionPolicy }
+			}>
+	  }
+export type JsonAgentGitIdentity = { readonly name: string; readonly email: string }
+export type JsonAgentDraft = {
+	readonly base_version: number
+	readonly updated_at: string
+	readonly changes: {
+		readonly name?: string
+		readonly replies_only?: boolean
+		readonly harness?: "pi"
+		readonly model?:
+			| string
+			| {
+					readonly id: string
+					readonly effort?: "low" | "medium" | "high" | "xhigh" | "max" | null
+					readonly provider_credential_id?: string | null
+			  }
+		readonly system?: string | null
+		readonly description?: string | null
+		readonly metadata?: JsonResourceMetadataPatch | null
+		readonly mcp_servers?: ReadonlyArray<{
+			readonly type: "url"
+			readonly name: string
+			readonly url: string
+			readonly send_caller_token?: boolean
+		}>
+		readonly tools?: ReadonlyArray<JsonAgentToolInput>
+		readonly skills?: ReadonlyArray<JsonSkillMountParams>
+		readonly subagents?: JsonAgentSubagents | null
+		readonly requires_action_timeout_seconds?: number | null
+		readonly git_identity?: JsonAgentGitIdentity | null
+		readonly default_model_spend_limit_micro_usd?: number | null
+		readonly memory_stores?: ReadonlyArray<JsonAgentMemoryStore>
+		readonly turn_timeout_seconds?: number | null
+		readonly stream_idle_timeout_seconds?: number | null
+		readonly max_identical_tool_calls?: number | null
+		readonly handoff_tools?: ReadonlyArray<string>
+	}
+}
 export type JsonConnectorPermissionPolicyInput = "always_allow" | "always_ask" | "allow_read_only"
 export type JsonOpenApiMethodInput =
 	| "get"
@@ -5565,6 +5772,7 @@ export type JsonAgentMessageResource = {
 	readonly status: "queued" | "running" | "requires_action" | "completed" | "stopped" | "failed"
 	readonly text: string | null
 }
+export type JsonPublishAgentBodyInput = { readonly version?: number | undefined }
 export type JsonEvalCase = {
 	readonly id: string
 	readonly input: string
@@ -5662,6 +5870,7 @@ export type JsonResourceMetadataPatchInput = { readonly [key: string]: string | 
 export type JsonAgentGitIdentityInput = { readonly name: string; readonly email: string }
 export type JsonUpdateAgentBodyInput = {
 	readonly version?: number | undefined
+	readonly target?: "published" | "draft" | undefined
 	readonly name?: string | undefined
 	readonly replies_only?: boolean | undefined
 	readonly harness?: "pi" | undefined
@@ -8897,6 +9106,7 @@ export interface PromiseOperationTypes {
 			readonly updated_at: string
 			readonly archived_at: string | null
 			readonly warnings?: ReadonlyArray<JsonResourceWarning>
+			readonly draft: JsonAgentDraft | null
 		}
 	}
 	"agents.create": {
@@ -8930,6 +9140,7 @@ export interface PromiseOperationTypes {
 			readonly updated_at: string
 			readonly archived_at: string | null
 			readonly warnings?: ReadonlyArray<JsonResourceWarning>
+			readonly draft: JsonAgentDraft | null
 		}
 	}
 	"agents.list": {
@@ -8970,6 +9181,7 @@ export interface PromiseOperationTypes {
 				readonly updated_at: string
 				readonly archived_at: string | null
 				readonly warnings?: ReadonlyArray<JsonResourceWarning>
+				readonly draft: JsonAgentDraft | null
 			}>
 			readonly next_page: string | null
 		}
@@ -8979,6 +9191,40 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: JsonMessageAgentBodyInput
 		readonly result: JsonAgentMessageResource
+	}
+	"agents.publish": {
+		readonly path: { readonly agent_id: string }
+		readonly query: never
+		readonly body: JsonPublishAgentBodyInput
+		readonly result: {
+			readonly id: string
+			readonly type: "agent"
+			readonly version: number
+			readonly name: string
+			readonly harness: string
+			readonly replies_only?: boolean
+			readonly model: JsonAgentModelWithCredential
+			readonly system: string | null
+			readonly description: string | null
+			readonly mcp_servers: ReadonlyArray<JsonMcpServer>
+			readonly tools: ReadonlyArray<JsonAgentTool>
+			readonly skills: ReadonlyArray<JsonSkillMountParams>
+			readonly subagents: JsonAgentSubagents | null
+			readonly requires_action_timeout_seconds?: number
+			readonly git_identity?: { readonly name: string; readonly email: string }
+			readonly default_model_spend_limit_micro_usd?: number
+			readonly memory_stores?: ReadonlyArray<JsonAgentMemoryStore>
+			readonly turn_timeout_seconds?: number
+			readonly stream_idle_timeout_seconds?: number
+			readonly max_identical_tool_calls?: number
+			readonly handoff_tools?: ReadonlyArray<string>
+			readonly metadata: JsonResourceMetadata
+			readonly created_at: string
+			readonly updated_at: string
+			readonly archived_at: string | null
+			readonly warnings?: ReadonlyArray<JsonResourceWarning>
+			readonly draft: JsonAgentDraft | null
+		}
 	}
 	"agents.retrieve": {
 		readonly path: { readonly agent_id: string }
@@ -9011,6 +9257,7 @@ export interface PromiseOperationTypes {
 			readonly updated_at: string
 			readonly archived_at: string | null
 			readonly warnings?: ReadonlyArray<JsonResourceWarning>
+			readonly draft: JsonAgentDraft | null
 		}
 	}
 	"agents.suggestEvalCases": {
@@ -9069,6 +9316,7 @@ export interface PromiseOperationTypes {
 			readonly updated_at: string
 			readonly archived_at: string | null
 			readonly warnings?: ReadonlyArray<JsonResourceWarning>
+			readonly draft: JsonAgentDraft | null
 		}
 	}
 	"agents.versions.list": {
@@ -9103,6 +9351,7 @@ export interface PromiseOperationTypes {
 				readonly updated_at: string
 				readonly archived_at: string | null
 				readonly warnings?: ReadonlyArray<JsonResourceWarning>
+				readonly draft: JsonAgentDraft | null
 			}>
 			readonly next_page: string | null
 		}

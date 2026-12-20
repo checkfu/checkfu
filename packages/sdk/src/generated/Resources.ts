@@ -94,6 +94,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"sessions", "messageAgent">,
 		EndpointJsonBody<"sessions", "messageAgent">
 	>
+	readonly "agents.publish": OperationShape<
+		EndpointParams<"agents", "publish">,
+		EndpointQuery<"agents", "publish">,
+		RequestBody<"agents", "publish">,
+		EndpointSuccess<"agents", "publish">,
+		EndpointJsonSuccess<"agents", "publish">,
+		EndpointJsonBody<"agents", "publish">
+	>
 	readonly "agents.retrieve": OperationShape<
 		EndpointParams<"agents", "get">,
 		RelaxOptionalProps<EndpointQuery<"agents", "get">>,
@@ -2167,6 +2175,50 @@ export class EffectAgentsResource {
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "messageAgent" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Save the agent's draft as its next version for future sessions, and clear the draft. Answers 409 when there is no draft or the agent is no longer at the given version. */
+	publish(
+		agentId: PathParam<"agents", "publish", "agent_id">,
+		params: RequestBody<"agents", "publish">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"agents", "publish">>, CheckfuSdkError>
+	publish(
+		agentId: PathParam<"agents", "publish", "agent_id">,
+		params: RequestBody<"agents", "publish">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"agents", "publish">, CheckfuSdkError>
+	publish(
+		agentId: PathParam<"agents", "publish", "agent_id">,
+		params: RequestBody<"agents", "publish">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"agents", "publish"> | WithResponse<EndpointSuccess<"agents", "publish">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("agents", "publish", { agent_id: agentId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("agents.publish", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.agents.publish",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.agents.publish({
+									params: pathParams,
+									payload: requestPayload("agents", "publish", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "agents", endpoint: "publish" }),
 						),
 					),
 			),

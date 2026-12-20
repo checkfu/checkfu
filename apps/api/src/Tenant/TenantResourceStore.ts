@@ -167,6 +167,8 @@ export interface TenantAgentRecord {
 	readonly max_identical_tool_calls: number | null
 	/** JSON array of the tool names whose last successful call marks a run as handed to a person. */
 	readonly handoff_tools: string
+	/** The saved, unpublished change to the agent as the API's draft JSON, or "" when there is none. */
+	readonly draft_json: string
 	readonly metadata_json: string
 	readonly created_at: number
 	readonly updated_at: number
@@ -426,7 +428,6 @@ export interface TenantMemoryStorePage {
 	readonly next_cursor: string | null
 }
 
-/** Path-cursor paginated page of memory entries within a memory store. */
 /** What a memory listing shows of one memory: no content. */
 export interface TenantMemoryIndexEntry {
 	readonly id: string
@@ -525,6 +526,7 @@ const decodeAgentRow = (row: SqlRow): TenantAgentRecord => ({
 	stream_idle_timeout_seconds: rowNullableNumber(row, "stream_idle_timeout_seconds"),
 	max_identical_tool_calls: rowNullableNumber(row, "max_identical_tool_calls"),
 	handoff_tools: rowString(row, "handoff_tools"),
+	draft_json: rowString(row, "draft_json"),
 	metadata_json: rowString(row, "metadata_json"),
 	created_at: rowNumber(row, "created_at"),
 	updated_at: rowNumber(row, "updated_at"),
@@ -1412,6 +1414,8 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		readonly stream_idle_timeout_seconds?: number | null
 		readonly max_identical_tool_calls?: number | null
 		readonly handoff_tools?: string
+		/** Drop the agent's draft in the same step: the version being saved is the draft published. */
+		readonly clear_draft?: boolean
 		readonly metadata_json: string
 		readonly now_ms?: number
 	}): TenantAgentMutationResult =>
@@ -1491,11 +1495,39 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				input.metadata_json,
 				ts,
 			)
+			if (input.clear_draft === true) {
+				sql.exec("UPDATE agents_v2 SET draft_json = '' WHERE id = ?", input.id)
+			}
 			const updated = getAgentV2(input.id)
 			if (updated === null) {
 				throw new Error(`Failed to read updated agent ${input.id}`)
 			}
 			return { status: "ok" as const, agent: updated }
+		})
+
+	/** Keeps the agent's draft ("" removes it). It is not a version: the agent's version and sessions stay as they are. */
+	const setAgentDraftV2 = (input: {
+		readonly id: string
+		readonly expected_version: number
+		readonly draft_json: string
+	}): TenantAgentMutationResult =>
+		sql.transaction(() => {
+			const existing = getAgentV2(input.id)
+			if (existing === null) {
+				return { status: "not_found" as const }
+			}
+			if (existing.status === "archived") {
+				return { status: "archived" as const }
+			}
+			if (existing.version !== input.expected_version) {
+				return { status: "version_conflict" as const }
+			}
+			sql.exec("UPDATE agents_v2 SET draft_json = ? WHERE id = ?", input.draft_json, input.id)
+			const saved = getAgentV2(input.id)
+			if (saved === null) {
+				throw new Error(`Failed to read agent ${input.id}`)
+			}
+			return { status: "ok" as const, agent: saved }
 		})
 
 	const archiveAgentV2 = (input: {
@@ -2613,6 +2645,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		getAgentVersionV2,
 		createAgentV2,
 		updateAgentV2,
+		setAgentDraftV2,
 		archiveAgentV2,
 		listAgentsV2,
 		listAgentVersionsV2,

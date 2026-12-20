@@ -880,7 +880,13 @@ export type TenantObjectShape = {
 		readonly stream_idle_timeout_seconds?: number | null
 		readonly max_identical_tool_calls?: number | null
 		readonly handoff_tools?: string
+		readonly clear_draft?: boolean
 		readonly metadata_json: string
+	}) => Effect.Effect<TenantAgentMutationResult>
+	readonly setAgentDraftV2: (input: {
+		readonly id: string
+		readonly expected_version: number
+		readonly draft_json: string
 	}) => Effect.Effect<TenantAgentMutationResult>
 	readonly archiveAgentV2: (input: {
 		readonly id: string
@@ -1623,6 +1629,7 @@ export const TenantDOLive = TenantDO.make(
 					Effect.map(Clock.currentTimeMillis, (nowMs) =>
 						store().updateAgentV2({ ...input, now_ms: nowMs }),
 					),
+				setAgentDraftV2: (input) => Effect.sync(() => store().setAgentDraftV2(input)),
 				archiveAgentV2: (input) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) =>
 						store().archiveAgentV2({ ...input, now_ms: nowMs }),

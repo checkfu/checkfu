@@ -69,6 +69,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: false,
 	},
 	{
+		name: "agents_publishAgent",
+		title: "Publish an agent's draft",
+		description:
+			"Save the agent's draft as its next version for future sessions, and clear the draft. Answers 409 when there is no draft or the agent is no longer at the given version.",
+		method: "POST",
+		path: "/v1/agents/{agent_id}/publish",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
+	},
+	{
 		name: "agents_suggestEvalCases",
 		title: "Suggest eval cases from an agent's runs",
 		description:

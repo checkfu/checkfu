@@ -17875,6 +17875,21 @@
 												"additionalProperties": false
 											},
 											"description": "What this deployment cannot give the definition's sessions, left out when nothing. The definition is saved as sent, so it still works on a deployment that can."
+										},
+										"draft": {
+											"anyOf": [
+												{
+													"$ref": "#/components/schemas/AgentDraft"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"allOf": [
+												{
+													"description": "The saved but unpublished change to this agent, or null. Sessions never use it."
+												}
+											]
 										}
 									},
 									"required": [
@@ -21137,6 +21152,21 @@
 															"additionalProperties": false
 														},
 														"description": "What this deployment cannot give the definition's sessions, left out when nothing. The definition is saved as sent, so it still works on a deployment that can."
+													},
+													"draft": {
+														"anyOf": [
+															{
+																"$ref": "#/components/schemas/AgentDraft"
+															},
+															{
+																"type": "null"
+															}
+														],
+														"allOf": [
+															{
+																"description": "The saved but unpublished change to this agent, or null. Sessions never use it."
+															}
+														]
 													}
 												},
 												"required": [
@@ -22809,6 +22839,21 @@
 												"additionalProperties": false
 											},
 											"description": "What this deployment cannot give the definition's sessions, left out when nothing. The definition is saved as sent, so it still works on a deployment that can."
+										},
+										"draft": {
+											"anyOf": [
+												{
+													"$ref": "#/components/schemas/AgentDraft"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"allOf": [
+												{
+													"description": "The saved but unpublished change to this agent, or null. Sessions never use it."
+												}
+											]
 										}
 									},
 									"required": [
@@ -24452,6 +24497,21 @@
 												"additionalProperties": false
 											},
 											"description": "What this deployment cannot give the definition's sessions, left out when nothing. The definition is saved as sent, so it still works on a deployment that can."
+										},
+										"draft": {
+											"anyOf": [
+												{
+													"$ref": "#/components/schemas/AgentDraft"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"allOf": [
+												{
+													"description": "The saved but unpublished change to this agent, or null. Sessions never use it."
+												}
+											]
 										}
 									},
 									"required": [
@@ -24977,6 +25037,11 @@
 										"minimum": 1,
 										"maximum": 9007199254740991,
 										"description": "Apply the update only if the agent is still at this version"
+									},
+									"target": {
+										"type": "string",
+										"enum": ["published", "draft"],
+										"description": "\"published\" (the default) saves the change as a new version that new sessions use. \"draft\" keeps it on the agent without a new version, until a publish call turns the draft into one; drafts never reach a session."
 									},
 									"name": {
 										"type": "string",
@@ -27750,6 +27815,21 @@
 															"additionalProperties": false
 														},
 														"description": "What this deployment cannot give the definition's sessions, left out when nothing. The definition is saved as sent, so it still works on a deployment that can."
+													},
+													"draft": {
+														"anyOf": [
+															{
+																"$ref": "#/components/schemas/AgentDraft"
+															},
+															{
+																"type": "null"
+															}
+														],
+														"allOf": [
+															{
+																"description": "The saved but unpublished change to this agent, or null. Sessions never use it."
+															}
+														]
 													}
 												},
 												"required": [
@@ -28204,6 +28284,1773 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
+			}
+		},
+		"/v1/agents/{agent_id}/publish": {
+			"post": {
+				"tags": ["agents"],
+				"operationId": "agents.publish",
+				"parameters": [
+					{
+						"name": "agent_id",
+						"in": "path",
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"description": "Agent ID"
+						},
+						"required": true
+					}
+				],
+				"security": [
+					{
+						"bearer": []
+					},
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"type": {
+											"type": "string",
+											"enum": ["agent"]
+										},
+										"version": {
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 9007199254740991
+										},
+										"name": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 256
+										},
+										"harness": {
+											"type": "string",
+											"minLength": 1
+										},
+										"replies_only": {
+											"type": "boolean"
+										},
+										"model": {
+											"type": "object",
+											"properties": {
+												"id": {
+													"type": "string",
+													"minLength": 1
+												},
+												"effort": {
+													"anyOf": [
+														{
+															"type": "string",
+															"enum": ["low", "medium", "high", "xhigh", "max"]
+														},
+														{
+															"type": "null"
+														}
+													],
+													"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+												},
+												"provider_credential_id": {
+													"anyOf": [
+														{
+															"type": "string"
+														},
+														{
+															"type": "null"
+														}
+													],
+													"description": "An inference credential for this agent's model. Null uses deployment credentials."
+												}
+											},
+											"required": ["id"],
+											"additionalProperties": false
+										},
+										"system": {
+											"anyOf": [
+												{
+													"type": "string",
+													"maxLength": 100000
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
+										"description": {
+											"anyOf": [
+												{
+													"type": "string",
+													"maxLength": 2048
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
+										"mcp_servers": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"type": {
+														"type": "string",
+														"enum": ["url"]
+													},
+													"name": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 32,
+														"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+													},
+													"url": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 2048
+													},
+													"send_caller_token": {
+														"type": "boolean",
+														"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with this server's URL as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
+													}
+												},
+												"required": ["type", "name", "url"],
+												"additionalProperties": false
+											},
+											"maxItems": 20
+										},
+										"tools": {
+											"type": "array",
+											"items": {
+												"anyOf": [
+													{
+														"type": "object",
+														"properties": {
+															"type": {
+																"type": "string",
+																"enum": ["mcp_toolset"]
+															},
+															"mcp_server_name": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 32,
+																"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+															},
+															"default_config": {
+																"type": "object",
+																"properties": {
+																	"enabled": {
+																		"type": "boolean",
+																		"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																	},
+																	"permission_policy": {
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["always_allow", "always_ask", "allow_read_only"],
+																				"description": "always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest."
+																			}
+																		},
+																		"required": ["type"],
+																		"additionalProperties": false
+																	},
+																	"idempotent": {
+																		"type": "boolean",
+																		"description": "Set true when running the tool twice with the same input has the same effect as running it once. A call to an idempotent tool that was cut off before its result was recorded runs again instead of being reported as unconfirmed."
+																	}
+																},
+																"additionalProperties": false,
+																"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled by default. With no permission_policy, a tool that a curated catalog MCP server annotates as read-only runs without asking, and every other tool requires confirmation. Annotations from any other server are not trusted."
+															},
+															"configs": {
+																"type": "array",
+																"items": {
+																	"type": "object",
+																	"properties": {
+																		"name": {
+																			"type": "string",
+																			"minLength": 1,
+																			"maxLength": 128
+																		},
+																		"enabled": {
+																			"type": "boolean",
+																			"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																		},
+																		"permission_policy": {
+																			"type": "object",
+																			"properties": {
+																				"type": {
+																					"type": "string",
+																					"enum": ["always_allow", "always_ask", "allow_read_only"],
+																					"description": "always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest."
+																				}
+																			},
+																			"required": ["type"],
+																			"additionalProperties": false
+																		},
+																		"idempotent": {
+																			"type": "boolean",
+																			"description": "Set true when running the tool twice with the same input has the same effect as running it once. A call to an idempotent tool that was cut off before its result was recorded runs again instead of being reported as unconfirmed."
+																		}
+																	},
+																	"required": ["name"],
+																	"additionalProperties": false
+																},
+																"maxItems": 128
+															}
+														},
+														"required": ["type", "mcp_server_name"],
+														"additionalProperties": false
+													},
+													{
+														"type": "object",
+														"properties": {
+															"type": {
+																"type": "string",
+																"enum": ["custom"]
+															},
+															"name": {
+																"type": "string",
+																"pattern": "^[A-Za-z0-9_-]{1,64}$"
+															},
+															"description": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 4096
+															},
+															"input_schema": {
+																"type": "object"
+															},
+															"url": {
+																"type": "string",
+																"maxLength": 2048
+															}
+														},
+														"required": ["type", "name", "description", "input_schema"],
+														"additionalProperties": false
+													},
+													{
+														"type": "object",
+														"properties": {
+															"type": {
+																"type": "string",
+																"enum": ["openapi_toolset"]
+															},
+															"name": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 32,
+																"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+															},
+															"base_url": {
+																"type": "string",
+																"maxLength": 2048
+															},
+															"source": {
+																"anyOf": [
+																	{
+																		"type": "object",
+																		"properties": {
+																			"document_url": {
+																				"type": "string",
+																				"maxLength": 2048
+																			},
+																			"include": {
+																				"type": "object",
+																				"properties": {
+																					"path_item": {
+																						"type": "object",
+																						"properties": {
+																							"path": {
+																								"type": "string",
+																								"maxLength": 2048,
+																								"pattern": "^\\/[^?#]*$"
+																							},
+																							"openapi": {
+																								"type": "string",
+																								"pattern": "^3\\.[01]\\.\\d+$"
+																							}
+																						},
+																						"required": ["path", "openapi"],
+																						"additionalProperties": false,
+																						"description": "The root path and OpenAPI version when the source is a standalone Path Item."
+																					},
+																					"omit_query_parameters": {
+																						"type": "array",
+																						"items": {
+																							"type": "string",
+																							"minLength": 1,
+																							"maxLength": 256
+																						},
+																						"maxItems": 64,
+																						"description": "Optional query parameters to omit from the selected request schema."
+																					},
+																					"response_schemas": {
+																						"type": "boolean",
+																						"description": "Set to false to omit response schema annotations while keeping request validation."
+																					},
+																					"operations": {
+																						"type": "array",
+																						"items": {
+																							"type": "string",
+																							"maxLength": 64,
+																							"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																						},
+																						"maxItems": 256
+																					},
+																					"tags": {
+																						"type": "array",
+																						"items": {
+																							"type": "string",
+																							"minLength": 1,
+																							"maxLength": 128
+																						},
+																						"maxItems": 64
+																					}
+																				},
+																				"additionalProperties": false,
+																				"description": "Keeps only the operations with one of these names (operationId, or method and path when it has none) or tags."
+																			},
+																			"base_url": {
+																				"type": "string",
+																				"maxLength": 2048
+																			}
+																		},
+																		"required": ["document_url"],
+																		"additionalProperties": false
+																	},
+																	{
+																		"type": "object",
+																		"properties": {
+																			"document_sha256": {
+																				"type": "string",
+																				"pattern": "^[0-9a-f]{64}$"
+																			},
+																			"include": {
+																				"type": "object",
+																				"properties": {
+																					"path_item": {
+																						"type": "object",
+																						"properties": {
+																							"path": {
+																								"type": "string",
+																								"maxLength": 2048,
+																								"pattern": "^\\/[^?#]*$"
+																							},
+																							"openapi": {
+																								"type": "string",
+																								"pattern": "^3\\.[01]\\.\\d+$"
+																							}
+																						},
+																						"required": ["path", "openapi"],
+																						"additionalProperties": false,
+																						"description": "The root path and OpenAPI version when the source is a standalone Path Item."
+																					},
+																					"omit_query_parameters": {
+																						"type": "array",
+																						"items": {
+																							"type": "string",
+																							"minLength": 1,
+																							"maxLength": 256
+																						},
+																						"maxItems": 64,
+																						"description": "Optional query parameters to omit from the selected request schema."
+																					},
+																					"response_schemas": {
+																						"type": "boolean",
+																						"description": "Set to false to omit response schema annotations while keeping request validation."
+																					},
+																					"operations": {
+																						"type": "array",
+																						"items": {
+																							"type": "string",
+																							"maxLength": 64,
+																							"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																						},
+																						"maxItems": 256
+																					},
+																					"tags": {
+																						"type": "array",
+																						"items": {
+																							"type": "string",
+																							"minLength": 1,
+																							"maxLength": 128
+																						},
+																						"maxItems": 64
+																					}
+																				},
+																				"additionalProperties": false,
+																				"description": "Keeps only the operations with one of these names (operationId, or method and path when it has none) or tags."
+																			},
+																			"base_url": {
+																				"type": "string",
+																				"maxLength": 2048
+																			}
+																		},
+																		"required": ["document_sha256"],
+																		"additionalProperties": false
+																	}
+																],
+																"description": "What the operations were read from: the document_url, or the SHA-256 of the inline document's canonical JSON (keys sorted), with the include and base_url the request gave."
+															},
+															"sign_in": {
+																"type": "object",
+																"properties": {
+																	"base_url": {
+																		"type": "string",
+																		"maxLength": 2048
+																	},
+																	"credentials": {
+																		"type": "array",
+																		"items": {
+																			"type": "object",
+																			"properties": {
+																				"id": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 128,
+																					"description": "The security scheme's name in the document, as a credential ID"
+																				},
+																				"label": {
+																					"type": "string",
+																					"maxLength": 128
+																				},
+																				"credential": {
+																					"type": "object",
+																					"properties": {
+																						"type": {
+																							"type": "string",
+																							"enum": ["static_secret"]
+																						},
+																						"scope": {
+																							"type": "object",
+																							"properties": {
+																								"match": {
+																									"type": "string",
+																									"enum": ["prefix"]
+																								},
+																								"targets": {
+																									"type": "array",
+																									"items": {
+																										"type": "string",
+																										"minLength": 1,
+																										"maxLength": 2048
+																									},
+																									"minItems": 1,
+																									"maxItems": 8,
+																									"description": "The HTTPS URL prefixes the token may be sent to. A request matches when it has the same host and its path is the prefix or continues it after a slash."
+																								}
+																							},
+																							"required": ["match", "targets"],
+																							"additionalProperties": false
+																						},
+																						"send": {
+																							"anyOf": [
+																								{
+																									"type": "object",
+																									"properties": {
+																										"type": {
+																											"type": "string",
+																											"enum": ["header"]
+																										},
+																										"name": {
+																											"type": "string",
+																											"minLength": 1,
+																											"maxLength": 128,
+																											"pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$",
+																											"description": "The request header the credential is sent in"
+																										},
+																										"value": {
+																											"type": "string",
+																											"maxLength": 512,
+																											"pattern": "^[ -~]*$",
+																											"description": "The header's value. {token} is replaced with the credential's token."
+																										}
+																									},
+																									"required": ["type", "name", "value"],
+																									"additionalProperties": false
+																								},
+																								{
+																									"type": "object",
+																									"properties": {
+																										"type": {
+																											"type": "string",
+																											"enum": ["basic"]
+																										},
+																										"username": {
+																											"type": "string",
+																											"maxLength": 512,
+																											"pattern": "^[ -~]*$",
+																											"allOf": [
+																												{
+																													"pattern": "^[^:]*$",
+																													"description": "The Basic auth username. Either the username or the password holds {token}; the other is not secret: it is stored, returned and recorded as written."
+																												}
+																											]
+																										},
+																										"password": {
+																											"type": "string",
+																											"maxLength": 512,
+																											"pattern": "^[ -~]*$",
+																											"description": "The Basic auth password. Either the username or the password holds {token}; the other is not secret: it is stored, returned and recorded as written."
+																										}
+																									},
+																									"required": ["type", "username", "password"],
+																									"additionalProperties": false
+																								},
+																								{
+																									"type": "object",
+																									"properties": {
+																										"type": {
+																											"type": "string",
+																											"enum": ["path_prefix"]
+																										},
+																										"prefix": {
+																											"type": "string",
+																											"maxLength": 512,
+																											"pattern": "^[ -~]*$",
+																											"allOf": [
+																												{
+																													"pattern": "^\\/[A-Za-z0-9_-]{0,64}\\{token\\}$",
+																													"description": "One path segment prepended after the request matches the credential scope."
+																												}
+																											]
+																										}
+																									},
+																									"required": ["type", "prefix"],
+																									"additionalProperties": false
+																								},
+																								{
+																									"type": "object",
+																									"properties": {
+																										"type": {
+																											"type": "string",
+																											"enum": ["query"]
+																										},
+																										"name": {
+																											"type": "string",
+																											"pattern": "^[A-Za-z0-9_.~-]{1,64}$",
+																											"description": "The query parameter that carries the token. It is set after the request matches the credential scope and replaces a value the caller sent under the same name."
+																										}
+																									},
+																									"required": ["type", "name"],
+																									"additionalProperties": false
+																								},
+																								{
+																									"type": "object",
+																									"properties": {
+																										"type": {
+																											"type": "string",
+																											"enum": ["jwt_bearer"]
+																										},
+																										"token_url": {
+																											"type": "string",
+																											"maxLength": 2048
+																										},
+																										"scopes": {
+																											"type": "array",
+																											"items": {
+																												"type": "string",
+																												"pattern": "^[!#-[\\]-~]{1,256}$"
+																											},
+																											"maxItems": 32,
+																											"description": "Up to 32 OAuth scopes the access token is requested with. Only with token_url."
+																										}
+																									},
+																									"required": ["type"],
+																									"additionalProperties": false,
+																									"description": "The token is a service account key file, base64 encoded. It is never sent. Without token_url, each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address. With token_url, each request to the scope carries an access token the key earned at that address."
+																								},
+																								{
+																									"type": "object",
+																									"properties": {
+																										"type": {
+																											"type": "string",
+																											"enum": ["client_credentials"]
+																										},
+																										"token_url": {
+																											"type": "string",
+																											"maxLength": 2048
+																										},
+																										"scopes": {
+																											"type": "array",
+																											"items": {
+																												"type": "string",
+																												"pattern": "^[!#-[\\]-~]{1,256}$"
+																											},
+																											"maxItems": 32,
+																											"description": "Up to 32 OAuth scopes the access token is requested with."
+																										},
+																										"audience": {
+																											"type": "string",
+																											"pattern": "^[!-~]{1,512}$",
+																											"description": "The audience the access token is requested for."
+																										},
+																										"client_auth": {
+																											"type": "string",
+																											"enum": ["basic", "body"],
+																											"description": "How the client reaches the token address: HTTP Basic auth (basic, the default) or form fields (body)."
+																										}
+																									},
+																									"required": ["type", "token_url"],
+																									"additionalProperties": false,
+																									"description": "The token is client_id:client_secret. It is sent only to token_url, and each request to the scope carries the access token it earned there."
+																								}
+																							],
+																							"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key (jwt_bearer), or an OAuth client ID and secret (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																						}
+																					},
+																					"required": ["type", "scope", "send"],
+																					"additionalProperties": false,
+																					"description": "The auth of the vault credential to create for this sign-in: add token and send it as written. For HTTP Basic the username is empty; set it to the account's user name."
+																				},
+																				"supported": {
+																					"type": "boolean",
+																					"description": "Whether a vault credential can send this sign-in. When true, credential is present."
+																				},
+																				"reason": {
+																					"type": "string",
+																					"maxLength": 256,
+																					"description": "What the document asks for that a vault credential cannot send"
+																				}
+																			},
+																			"required": ["id", "label", "supported"],
+																			"additionalProperties": false
+																		},
+																		"maxItems": 32
+																	}
+																},
+																"required": ["base_url", "credentials"],
+																"additionalProperties": false,
+																"description": "The sign-in the document's security schemes describe, read when the agent version was created. Each supported entry carries the static_secret credential to create for it."
+															},
+															"send_caller_token": {
+																"type": "boolean",
+																"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with the API's base_url as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
+															},
+															"operations": {
+																"type": "array",
+																"items": {
+																	"type": "object",
+																	"properties": {
+																		"name": {
+																			"type": "string",
+																			"maxLength": 64,
+																			"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																		},
+																		"description": {
+																			"type": "string",
+																			"maxLength": 1024
+																		},
+																		"method": {
+																			"type": "string",
+																			"enum": [
+																				"get",
+																				"put",
+																				"post",
+																				"delete",
+																				"options",
+																				"head",
+																				"patch"
+																			]
+																		},
+																		"path": {
+																			"type": "string",
+																			"maxLength": 2048,
+																			"pattern": "^\\/[^?#]*$"
+																		},
+																		"parameters": {
+																			"type": "array",
+																			"items": {
+																				"type": "object",
+																				"properties": {
+																					"name": {
+																						"type": "string",
+																						"minLength": 1,
+																						"maxLength": 256
+																					},
+																					"in": {
+																						"type": "string",
+																						"enum": ["path", "query", "header"]
+																					},
+																					"required": {
+																						"type": "boolean"
+																					},
+																					"style": {
+																						"type": "string",
+																						"enum": [
+																							"simple",
+																							"form",
+																							"spaceDelimited",
+																							"pipeDelimited",
+																							"deepObject",
+																							"json"
+																						]
+																					},
+																					"explode": {
+																						"type": "boolean"
+																					}
+																				},
+																				"required": ["name", "in", "required", "style", "explode"],
+																				"additionalProperties": false
+																			},
+																			"maxItems": 64
+																		},
+																		"body": {
+																			"type": "object",
+																			"properties": {
+																				"content_type": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 256
+																				},
+																				"required": {
+																					"type": "boolean"
+																				}
+																			},
+																			"required": ["content_type", "required"],
+																			"additionalProperties": false
+																		},
+																		"input_schema": {
+																			"type": "object"
+																		},
+																		"output_schema": {
+																			"type": "object"
+																		},
+																		"effect": {
+																			"type": "string",
+																			"enum": ["read", "write", "destructive"],
+																			"description": "What a call does: read state, add or change it, or possibly remove or overwrite it. The HTTP method decides, and the document can only make it stricter. With no permission_policy a read runs without asking."
+																		}
+																	},
+																	"required": [
+																		"name",
+																		"description",
+																		"method",
+																		"path",
+																		"parameters",
+																		"input_schema"
+																	],
+																	"additionalProperties": false,
+																	"description": "One operation of the API, read from its document when the agent version was created. The agent calls it as mcp__<name>__<operation>."
+																},
+																"minItems": 1,
+																"maxItems": 256
+															},
+															"default_config": {
+																"type": "object",
+																"properties": {
+																	"enabled": {
+																		"type": "boolean",
+																		"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																	},
+																	"permission_policy": {
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["always_allow", "always_ask", "allow_read_only"],
+																				"description": "always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest."
+																			}
+																		},
+																		"required": ["type"],
+																		"additionalProperties": false
+																	},
+																	"idempotent": {
+																		"type": "boolean",
+																		"description": "Set true when running the tool twice with the same input has the same effect as running it once. A call to an idempotent tool that was cut off before its result was recorded runs again instead of being reported as unconfirmed."
+																	}
+																},
+																"additionalProperties": false,
+																"description": "Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled by default. With no permission_policy, an operation whose effect is read runs without asking and every other operation requires confirmation."
+															},
+															"configs": {
+																"type": "array",
+																"items": {
+																	"type": "object",
+																	"properties": {
+																		"name": {
+																			"type": "string",
+																			"minLength": 1,
+																			"maxLength": 128
+																		},
+																		"enabled": {
+																			"type": "boolean",
+																			"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																		},
+																		"permission_policy": {
+																			"type": "object",
+																			"properties": {
+																				"type": {
+																					"type": "string",
+																					"enum": ["always_allow", "always_ask", "allow_read_only"],
+																					"description": "always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest."
+																				}
+																			},
+																			"required": ["type"],
+																			"additionalProperties": false
+																		},
+																		"idempotent": {
+																			"type": "boolean",
+																			"description": "Set true when running the tool twice with the same input has the same effect as running it once. A call to an idempotent tool that was cut off before its result was recorded runs again instead of being reported as unconfirmed."
+																		}
+																	},
+																	"required": ["name"],
+																	"additionalProperties": false
+																},
+																"maxItems": 128
+															}
+														},
+														"required": ["type", "name", "base_url", "operations"],
+														"additionalProperties": false
+													},
+													{
+														"type": "object",
+														"properties": {
+															"type": {
+																"type": "string",
+																"enum": ["agent_toolset"]
+															},
+															"default_config": {
+																"type": "object",
+																"properties": {
+																	"enabled": {
+																		"type": "boolean",
+																		"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																	},
+																	"permission_policy": {
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["always_allow", "always_ask"]
+																			}
+																		},
+																		"required": ["type"],
+																		"additionalProperties": false
+																	}
+																},
+																"additionalProperties": false,
+																"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_search and ask_user, which this default never turns on."
+															},
+															"configs": {
+																"type": "array",
+																"items": {
+																	"type": "object",
+																	"properties": {
+																		"name": {
+																			"type": "string",
+																			"enum": [
+																				"read",
+																				"ls",
+																				"find",
+																				"grep",
+																				"write",
+																				"edit",
+																				"delete",
+																				"bash",
+																				"process_start",
+																				"process_read",
+																				"process_write",
+																				"process_stop",
+																				"process_list",
+																				"process_watch",
+																				"copy_file",
+																				"save_artifact",
+																				"workspace_history",
+																				"workspace_diff",
+																				"workspace_restore",
+																				"send_channel_message",
+																				"codemode",
+																				"web_fetch",
+																				"web_extract",
+																				"web_search",
+																				"search_history",
+																				"read_history",
+																				"ask_user"
+																			]
+																		},
+																		"enabled": {
+																			"type": "boolean",
+																			"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																		},
+																		"permission_policy": {
+																			"type": "object",
+																			"properties": {
+																				"type": {
+																					"type": "string",
+																					"enum": ["always_allow", "always_ask"]
+																				}
+																			},
+																			"required": ["type"],
+																			"additionalProperties": false
+																		}
+																	},
+																	"required": ["name"],
+																	"additionalProperties": false
+																},
+																"maxItems": 27,
+																"description": "Per-tool overrides. web_fetch, web_extract and web_search are off unless a config names them with enabled: true. web_fetch and web_extract reach only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
+															}
+														},
+														"required": ["type"],
+														"additionalProperties": false
+													},
+													{
+														"type": "object",
+														"properties": {
+															"type": {
+																"type": "string",
+																"enum": ["browser_toolset"]
+															},
+															"default_config": {
+																"type": "object",
+																"properties": {
+																	"enabled": {
+																		"type": "boolean",
+																		"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																	},
+																	"permission_policy": {
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["always_allow", "always_ask"]
+																			}
+																		},
+																		"required": ["type"],
+																		"additionalProperties": false
+																	}
+																},
+																"additionalProperties": false,
+																"description": "Defaults for the browser tools. Named configs can override enabled and permission_policy independently. The browser tool is enabled and runs without confirmation by default. request_browser_handoff always waits for the person, whatever its permission_policy."
+															},
+															"configs": {
+																"type": "array",
+																"items": {
+																	"type": "object",
+																	"properties": {
+																		"name": {
+																			"type": "string",
+																			"enum": ["browser", "request_browser_handoff"]
+																		},
+																		"enabled": {
+																			"type": "boolean",
+																			"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																		},
+																		"permission_policy": {
+																			"type": "object",
+																			"properties": {
+																				"type": {
+																					"type": "string",
+																					"enum": ["always_allow", "always_ask"]
+																				}
+																			},
+																			"required": ["type"],
+																			"additionalProperties": false
+																		}
+																	},
+																	"required": ["name"],
+																	"additionalProperties": false
+																},
+																"maxItems": 2
+															}
+														},
+														"required": ["type"],
+														"additionalProperties": false
+													}
+												]
+											},
+											"maxItems": 105
+										},
+										"skills": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"type": {
+														"type": "string",
+														"enum": ["skill"]
+													},
+													"artifact_id": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256,
+														"description": "Artifact that holds the skill: a SKILL.md at its root, and the files it refers to"
+													},
+													"version": {
+														"type": "integer",
+														"minimum": 1,
+														"maximum": 9007199254740991,
+														"description": "Version to use (default: the current version)"
+													}
+												},
+												"required": ["type", "artifact_id"],
+												"additionalProperties": false
+											},
+											"maxItems": 16
+										},
+										"subagents": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"max_concurrent": {
+															"type": "integer",
+															"minimum": 1,
+															"maximum": 8,
+															"description": "How many subagents may run at once"
+														},
+														"agents": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"agent_id": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 256
+																	},
+																	"version": {
+																		"type": "integer",
+																		"minimum": 1,
+																		"maximum": 9007199254740991,
+																		"description": "Version to use (default: the current version)"
+																	}
+																},
+																"required": ["agent_id"],
+																"additionalProperties": false
+															},
+															"maxItems": 8
+														}
+													},
+													"required": ["max_concurrent"],
+													"additionalProperties": false
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
+										"requires_action_timeout_seconds": {
+											"type": "integer",
+											"minimum": 60,
+											"maximum": 2592000
+										},
+										"git_identity": {
+											"$ref": "#/components/schemas/AgentGitIdentity"
+										},
+										"default_model_spend_limit_micro_usd": {
+											"type": "integer",
+											"minimum": 0,
+											"maximum": 999999999999999,
+											"description": "The model spend limit in millionths of a US dollar that each new session of this agent starts with, unless the session is created with its own model_spend_limit_micro_usd. Pinned into each agent version; a session keeps the limit it started with."
+										},
+										"memory_stores": {
+											"type": "array",
+											"items": {
+												"anyOf": [
+													{
+														"type": "object",
+														"properties": {
+															"type": {
+																"type": "string",
+																"enum": ["memory_store"]
+															},
+															"memory_store_id": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 256,
+																"description": "Memory store to mount"
+															},
+															"access": {
+																"type": "string",
+																"enum": ["read_write", "read_only"],
+																"description": "read_write (default) saves the session's changes; read_only does not"
+															},
+															"instructions": {
+																"anyOf": [
+																	{
+																		"type": "string",
+																		"maxLength": 4096
+																	},
+																	{
+																		"type": "null"
+																	}
+																],
+																"description": "How the agent should use the store. Shown to the agent."
+															}
+														},
+														"required": ["type", "memory_store_id"],
+														"additionalProperties": false,
+														"title": "AgentMemoryStoreMount"
+													},
+													{
+														"type": "object",
+														"properties": {
+															"type": {
+																"type": "string",
+																"enum": ["default"]
+															},
+															"access": {
+																"type": "string",
+																"enum": ["read_write", "read_only"],
+																"description": "read_write (default) saves the session's changes; read_only does not"
+															}
+														},
+														"required": ["type"],
+														"additionalProperties": false,
+														"title": "AgentDefaultMemoryStore",
+														"description": "The agent's own store, made the first time a session needs it. The agent is told to keep its notes in notes.md at the store's root."
+													}
+												]
+											},
+											"maxItems": 8
+										},
+										"turn_timeout_seconds": {
+											"type": "integer",
+											"minimum": 30,
+											"maximum": 3600,
+											"description": "How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version."
+										},
+										"stream_idle_timeout_seconds": {
+											"type": "integer",
+											"minimum": 5,
+											"maximum": 600,
+											"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version."
+										},
+										"max_identical_tool_calls": {
+											"type": "integer",
+											"minimum": 2,
+											"maximum": 100,
+											"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
+										},
+										"handoff_tools": {
+											"type": "array",
+											"items": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 128
+											},
+											"maxItems": 32
+										},
+										"metadata": {
+											"type": "object",
+											"additionalProperties": {
+												"type": "string",
+												"maxLength": 512
+											},
+											"propertyNames": {
+												"minLength": 1,
+												"maxLength": 64
+											},
+											"maxProperties": 16
+										},
+										"created_at": {
+											"type": "string"
+										},
+										"updated_at": {
+											"type": "string"
+										},
+										"archived_at": {
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
+										"warnings": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"type": {
+														"type": "string",
+														"enum": ["browser_disabled"],
+														"description": "browser_disabled: the definition asks for a browser, and this deployment gives sessions none (GET /health answers browser: disabled)."
+													},
+													"message": {
+														"type": "string"
+													}
+												},
+												"required": ["type", "message"],
+												"additionalProperties": false
+											},
+											"description": "What this deployment cannot give the definition's sessions, left out when nothing. The definition is saved as sent, so it still works on a deployment that can."
+										},
+										"draft": {
+											"anyOf": [
+												{
+													"$ref": "#/components/schemas/AgentDraft"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"allOf": [
+												{
+													"description": "The saved but unpublished change to this agent, or null. Sessions never use it."
+												}
+											]
+										}
+									},
+									"required": [
+										"id",
+										"type",
+										"version",
+										"name",
+										"harness",
+										"model",
+										"system",
+										"description",
+										"mcp_servers",
+										"tools",
+										"metadata",
+										"created_at",
+										"updated_at",
+										"archived_at"
+									],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["invalid_request_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["authentication_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["permission_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["not_found_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["conflict_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["payload_too_large"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["unsupported_media_type"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["rate_limit_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["internal_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["service_unavailable"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					}
+				},
+				"description": "Save the agent's draft as its next version for future sessions, and clear the draft. Answers 409 when there is no draft or the agent is no longer at the given version.",
+				"summary": "Publish an agent's draft",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"version": {
+										"type": "integer",
+										"minimum": 1,
+										"maximum": 9007199254740991,
+										"description": "Publish only if the agent is still at this version"
+									}
+								},
+								"additionalProperties": false
+							}
+						}
+					},
+					"required": true
+				},
+				"x-forge-group-name": "agents",
+				"x-forge-method-name": "publish",
+				"x-checkfu-endpoint": {
+					"group": "agents",
+					"endpoint": "publish"
+				},
+				"x-checkfu-mcp": {
+					"name": "agents_publishAgent"
 				},
 				"x-checkfu-access": {
 					"principals": ["root_key", "named_key"]
@@ -29425,6 +31272,21 @@
 												"additionalProperties": false
 											},
 											"description": "What this deployment cannot give the definition's sessions, left out when nothing. The definition is saved as sent, so it still works on a deployment that can."
+										},
+										"draft": {
+											"anyOf": [
+												{
+													"$ref": "#/components/schemas/AgentDraft"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"allOf": [
+												{
+													"description": "The saved but unpublished change to this agent, or null. Sessions never use it."
+												}
+											]
 										}
 									},
 									"required": [
@@ -200264,6 +202126,1511 @@
 					}
 				},
 				"required": ["id", "type", "name", "domain", "kinds", "tier", "categories"],
+				"additionalProperties": false
+			},
+			"AgentDraft": {
+				"type": "object",
+				"properties": {
+					"base_version": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 9007199254740991,
+						"description": "The agent version the draft was last saved against"
+					},
+					"updated_at": {
+						"type": "string"
+					},
+					"changes": {
+						"type": "object",
+						"properties": {
+							"name": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256,
+								"description": "Updated agent name"
+							},
+							"replies_only": {
+								"type": "boolean",
+								"description": "Run turns without advertising or executing Checkfu Session tools. Defaults to false."
+							},
+							"harness": {
+								"type": "string",
+								"enum": ["pi"],
+								"description": "Agent harness for the new version"
+							},
+							"model": {
+								"anyOf": [
+									{
+										"type": "string",
+										"minLength": 1
+									},
+									{
+										"type": "object",
+										"properties": {
+											"id": {
+												"type": "string",
+												"minLength": 1
+											},
+											"effort": {
+												"anyOf": [
+													{
+														"type": "string",
+														"enum": ["low", "medium", "high", "xhigh", "max"]
+													},
+													{
+														"type": "null"
+													}
+												],
+												"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+											},
+											"provider_credential_id": {
+												"anyOf": [
+													{
+														"type": "string",
+														"pattern": "^pcrd_[0-9a-f]{32}$"
+													},
+													{
+														"type": "null"
+													}
+												]
+											}
+										},
+										"required": ["id"],
+										"additionalProperties": false
+									}
+								],
+								"description": "Updated model ID string or an object with an ID and optional provider credential"
+							},
+							"system": {
+								"anyOf": [
+									{
+										"type": "string",
+										"maxLength": 100000
+									},
+									{
+										"type": "null"
+									}
+								],
+								"description": "Updated system prompt text"
+							},
+							"description": {
+								"anyOf": [
+									{
+										"type": "string",
+										"maxLength": 2048
+									},
+									{
+										"type": "null"
+									}
+								],
+								"description": "Updated agent description"
+							},
+							"metadata": {
+								"anyOf": [
+									{
+										"type": "object",
+										"additionalProperties": {
+											"anyOf": [
+												{
+													"type": "string",
+													"maxLength": 512
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
+										"propertyNames": {
+											"minLength": 1,
+											"maxLength": 64
+										},
+										"maxProperties": 32
+									},
+									{
+										"type": "null"
+									}
+								],
+								"description": "Set or update keys. A null value removes a key and a null map clears all keys. The resulting map may contain up to 16 pairs."
+							},
+							"mcp_servers": {
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["url"]
+										},
+										"name": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 32,
+											"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+										},
+										"url": {
+											"type": "string",
+											"maxLength": 2048,
+											"pattern": "^(?:https:\\/\\/[^\\s/?#@]+|http:\\/\\/(?:localhost|127\\.0\\.0\\.1|\\[::1\\])(?::\\d{1,5})?)(?:[/?#]\\S*)?$"
+										},
+										"send_caller_token": {
+											"type": "boolean",
+											"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with this server's URL as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
+										}
+									},
+									"required": ["type", "name", "url"],
+									"additionalProperties": false
+								},
+								"maxItems": 20,
+								"description": "Replacement list of the agent's MCP servers"
+							},
+							"tools": {
+								"type": "array",
+								"items": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["mcp_toolset"]
+												},
+												"mcp_server_name": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 32,
+													"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+												},
+												"default_config": {
+													"type": "object",
+													"properties": {
+														"enabled": {
+															"type": "boolean",
+															"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+														},
+														"permission_policy": {
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"enum": ["always_allow", "always_ask", "allow_read_only"],
+																	"description": "always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest."
+																}
+															},
+															"required": ["type"],
+															"additionalProperties": false
+														},
+														"idempotent": {
+															"type": "boolean",
+															"description": "Set true when running the tool twice with the same input has the same effect as running it once. A call to an idempotent tool that was cut off before its result was recorded runs again instead of being reported as unconfirmed."
+														}
+													},
+													"additionalProperties": false,
+													"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled by default. With no permission_policy, a tool that a curated catalog MCP server annotates as read-only runs without asking, and every other tool requires confirmation. Annotations from any other server are not trusted."
+												},
+												"configs": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"name": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 128
+															},
+															"enabled": {
+																"type": "boolean",
+																"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+															},
+															"permission_policy": {
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["always_allow", "always_ask", "allow_read_only"],
+																		"description": "always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest."
+																	}
+																},
+																"required": ["type"],
+																"additionalProperties": false
+															},
+															"idempotent": {
+																"type": "boolean",
+																"description": "Set true when running the tool twice with the same input has the same effect as running it once. A call to an idempotent tool that was cut off before its result was recorded runs again instead of being reported as unconfirmed."
+															}
+														},
+														"required": ["name"],
+														"additionalProperties": false
+													},
+													"maxItems": 128
+												}
+											},
+											"required": ["type", "mcp_server_name"],
+											"additionalProperties": false
+										},
+										{
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["custom"]
+												},
+												"name": {
+													"type": "string",
+													"pattern": "^[A-Za-z0-9_-]{1,64}$"
+												},
+												"description": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 4096
+												},
+												"input_schema": {
+													"type": "object"
+												},
+												"url": {
+													"type": "string",
+													"maxLength": 2048
+												}
+											},
+											"required": ["type", "name", "description", "input_schema"],
+											"additionalProperties": false
+										},
+										{
+											"type": "object",
+											"properties": {
+												"operations": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"name": {
+																"type": "string",
+																"maxLength": 64,
+																"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+															},
+															"description": {
+																"type": "string",
+																"maxLength": 1024
+															},
+															"method": {
+																"type": "string",
+																"enum": ["get", "put", "post", "delete", "options", "head", "patch"]
+															},
+															"path": {
+																"type": "string",
+																"maxLength": 2048,
+																"pattern": "^\\/[^?#]*$"
+															},
+															"parameters": {
+																"type": "array",
+																"items": {
+																	"type": "object",
+																	"properties": {
+																		"name": {
+																			"type": "string",
+																			"minLength": 1,
+																			"maxLength": 256
+																		},
+																		"in": {
+																			"type": "string",
+																			"enum": ["path", "query", "header"]
+																		},
+																		"required": {
+																			"type": "boolean"
+																		},
+																		"style": {
+																			"type": "string",
+																			"enum": [
+																				"simple",
+																				"form",
+																				"spaceDelimited",
+																				"pipeDelimited",
+																				"deepObject",
+																				"json"
+																			]
+																		},
+																		"explode": {
+																			"type": "boolean"
+																		}
+																	},
+																	"required": ["name", "in", "required", "style", "explode"],
+																	"additionalProperties": false
+																},
+																"maxItems": 64
+															},
+															"body": {
+																"type": "object",
+																"properties": {
+																	"content_type": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 256
+																	},
+																	"required": {
+																		"type": "boolean"
+																	}
+																},
+																"required": ["content_type", "required"],
+																"additionalProperties": false
+															},
+															"input_schema": {
+																"type": "object",
+																"description": "Types for the parameters and body. The stored input_schema is rebuilt from parameters and body, taking member types from here."
+															},
+															"output_schema": {
+																"type": "object"
+															},
+															"effect": {
+																"type": "string",
+																"enum": ["read", "write", "destructive"],
+																"description": "What a call does: read state, add or change it, or possibly remove or overwrite it. The HTTP method decides, and the document can only make it stricter. With no permission_policy a read runs without asking."
+															}
+														},
+														"required": ["name", "description", "method", "path", "parameters"],
+														"additionalProperties": false
+													},
+													"minItems": 1,
+													"maxItems": 256
+												},
+												"type": {
+													"type": "string",
+													"enum": ["openapi_toolset"]
+												},
+												"name": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 32,
+													"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+												},
+												"base_url": {
+													"type": "string",
+													"maxLength": 2048
+												},
+												"source": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"document_url": {
+																	"type": "string",
+																	"maxLength": 2048
+																},
+																"include": {
+																	"type": "object",
+																	"properties": {
+																		"path_item": {
+																			"type": "object",
+																			"properties": {
+																				"path": {
+																					"type": "string",
+																					"maxLength": 2048,
+																					"pattern": "^\\/[^?#]*$"
+																				},
+																				"openapi": {
+																					"type": "string",
+																					"pattern": "^3\\.[01]\\.\\d+$"
+																				}
+																			},
+																			"required": ["path", "openapi"],
+																			"additionalProperties": false,
+																			"description": "The root path and OpenAPI version when the source is a standalone Path Item."
+																		},
+																		"omit_query_parameters": {
+																			"type": "array",
+																			"items": {
+																				"type": "string",
+																				"minLength": 1,
+																				"maxLength": 256
+																			},
+																			"maxItems": 64,
+																			"description": "Optional query parameters to omit from the selected request schema."
+																		},
+																		"response_schemas": {
+																			"type": "boolean",
+																			"description": "Set to false to omit response schema annotations while keeping request validation."
+																		},
+																		"operations": {
+																			"type": "array",
+																			"items": {
+																				"type": "string",
+																				"maxLength": 64,
+																				"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																			},
+																			"maxItems": 256
+																		},
+																		"tags": {
+																			"type": "array",
+																			"items": {
+																				"type": "string",
+																				"minLength": 1,
+																				"maxLength": 128
+																			},
+																			"maxItems": 64
+																		}
+																	},
+																	"additionalProperties": false,
+																	"description": "Keeps only the operations with one of these names (operationId, or method and path when it has none) or tags."
+																},
+																"base_url": {
+																	"type": "string",
+																	"maxLength": 2048
+																}
+															},
+															"required": ["document_url"],
+															"additionalProperties": false
+														},
+														{
+															"type": "object",
+															"properties": {
+																"document_sha256": {
+																	"type": "string",
+																	"pattern": "^[0-9a-f]{64}$"
+																},
+																"include": {
+																	"type": "object",
+																	"properties": {
+																		"path_item": {
+																			"type": "object",
+																			"properties": {
+																				"path": {
+																					"type": "string",
+																					"maxLength": 2048,
+																					"pattern": "^\\/[^?#]*$"
+																				},
+																				"openapi": {
+																					"type": "string",
+																					"pattern": "^3\\.[01]\\.\\d+$"
+																				}
+																			},
+																			"required": ["path", "openapi"],
+																			"additionalProperties": false,
+																			"description": "The root path and OpenAPI version when the source is a standalone Path Item."
+																		},
+																		"omit_query_parameters": {
+																			"type": "array",
+																			"items": {
+																				"type": "string",
+																				"minLength": 1,
+																				"maxLength": 256
+																			},
+																			"maxItems": 64,
+																			"description": "Optional query parameters to omit from the selected request schema."
+																		},
+																		"response_schemas": {
+																			"type": "boolean",
+																			"description": "Set to false to omit response schema annotations while keeping request validation."
+																		},
+																		"operations": {
+																			"type": "array",
+																			"items": {
+																				"type": "string",
+																				"maxLength": 64,
+																				"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																			},
+																			"maxItems": 256
+																		},
+																		"tags": {
+																			"type": "array",
+																			"items": {
+																				"type": "string",
+																				"minLength": 1,
+																				"maxLength": 128
+																			},
+																			"maxItems": 64
+																		}
+																	},
+																	"additionalProperties": false,
+																	"description": "Keeps only the operations with one of these names (operationId, or method and path when it has none) or tags."
+																},
+																"base_url": {
+																	"type": "string",
+																	"maxLength": 2048
+																}
+															},
+															"required": ["document_sha256"],
+															"additionalProperties": false
+														}
+													],
+													"description": "What the operations were read from: the document_url, or the SHA-256 of the inline document's canonical JSON (keys sorted), with the include and base_url the request gave."
+												},
+												"sign_in": {
+													"type": "object",
+													"properties": {
+														"base_url": {
+															"type": "string",
+															"maxLength": 2048
+														},
+														"credentials": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 128,
+																		"description": "The security scheme's name in the document, as a credential ID"
+																	},
+																	"label": {
+																		"type": "string",
+																		"maxLength": 128
+																	},
+																	"credential": {
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["static_secret"]
+																			},
+																			"scope": {
+																				"type": "object",
+																				"properties": {
+																					"match": {
+																						"type": "string",
+																						"enum": ["prefix"]
+																					},
+																					"targets": {
+																						"type": "array",
+																						"items": {
+																							"type": "string",
+																							"minLength": 1,
+																							"maxLength": 2048
+																						},
+																						"minItems": 1,
+																						"maxItems": 8,
+																						"description": "The HTTPS URL prefixes the token may be sent to. A request matches when it has the same host and its path is the prefix or continues it after a slash."
+																					}
+																				},
+																				"required": ["match", "targets"],
+																				"additionalProperties": false
+																			},
+																			"send": {
+																				"anyOf": [
+																					{
+																						"type": "object",
+																						"properties": {
+																							"type": {
+																								"type": "string",
+																								"enum": ["header"]
+																							},
+																							"name": {
+																								"type": "string",
+																								"minLength": 1,
+																								"maxLength": 128,
+																								"pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$",
+																								"description": "The request header the credential is sent in"
+																							},
+																							"value": {
+																								"type": "string",
+																								"maxLength": 512,
+																								"pattern": "^[ -~]*$",
+																								"description": "The header's value. {token} is replaced with the credential's token."
+																							}
+																						},
+																						"required": ["type", "name", "value"],
+																						"additionalProperties": false
+																					},
+																					{
+																						"type": "object",
+																						"properties": {
+																							"type": {
+																								"type": "string",
+																								"enum": ["basic"]
+																							},
+																							"username": {
+																								"type": "string",
+																								"maxLength": 512,
+																								"pattern": "^[ -~]*$",
+																								"allOf": [
+																									{
+																										"pattern": "^[^:]*$",
+																										"description": "The Basic auth username. Either the username or the password holds {token}; the other is not secret: it is stored, returned and recorded as written."
+																									}
+																								]
+																							},
+																							"password": {
+																								"type": "string",
+																								"maxLength": 512,
+																								"pattern": "^[ -~]*$",
+																								"description": "The Basic auth password. Either the username or the password holds {token}; the other is not secret: it is stored, returned and recorded as written."
+																							}
+																						},
+																						"required": ["type", "username", "password"],
+																						"additionalProperties": false
+																					},
+																					{
+																						"type": "object",
+																						"properties": {
+																							"type": {
+																								"type": "string",
+																								"enum": ["path_prefix"]
+																							},
+																							"prefix": {
+																								"type": "string",
+																								"maxLength": 512,
+																								"pattern": "^[ -~]*$",
+																								"allOf": [
+																									{
+																										"pattern": "^\\/[A-Za-z0-9_-]{0,64}\\{token\\}$",
+																										"description": "One path segment prepended after the request matches the credential scope."
+																									}
+																								]
+																							}
+																						},
+																						"required": ["type", "prefix"],
+																						"additionalProperties": false
+																					},
+																					{
+																						"type": "object",
+																						"properties": {
+																							"type": {
+																								"type": "string",
+																								"enum": ["query"]
+																							},
+																							"name": {
+																								"type": "string",
+																								"pattern": "^[A-Za-z0-9_.~-]{1,64}$",
+																								"description": "The query parameter that carries the token. It is set after the request matches the credential scope and replaces a value the caller sent under the same name."
+																							}
+																						},
+																						"required": ["type", "name"],
+																						"additionalProperties": false
+																					},
+																					{
+																						"type": "object",
+																						"properties": {
+																							"type": {
+																								"type": "string",
+																								"enum": ["jwt_bearer"]
+																							},
+																							"token_url": {
+																								"type": "string",
+																								"maxLength": 2048
+																							},
+																							"scopes": {
+																								"type": "array",
+																								"items": {
+																									"type": "string",
+																									"pattern": "^[!#-[\\]-~]{1,256}$"
+																								},
+																								"maxItems": 32,
+																								"description": "Up to 32 OAuth scopes the access token is requested with. Only with token_url."
+																							}
+																						},
+																						"required": ["type"],
+																						"additionalProperties": false,
+																						"description": "The token is a service account key file, base64 encoded. It is never sent. Without token_url, each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address. With token_url, each request to the scope carries an access token the key earned at that address."
+																					},
+																					{
+																						"type": "object",
+																						"properties": {
+																							"type": {
+																								"type": "string",
+																								"enum": ["client_credentials"]
+																							},
+																							"token_url": {
+																								"type": "string",
+																								"maxLength": 2048
+																							},
+																							"scopes": {
+																								"type": "array",
+																								"items": {
+																									"type": "string",
+																									"pattern": "^[!#-[\\]-~]{1,256}$"
+																								},
+																								"maxItems": 32,
+																								"description": "Up to 32 OAuth scopes the access token is requested with."
+																							},
+																							"audience": {
+																								"type": "string",
+																								"pattern": "^[!-~]{1,512}$",
+																								"description": "The audience the access token is requested for."
+																							},
+																							"client_auth": {
+																								"type": "string",
+																								"enum": ["basic", "body"],
+																								"description": "How the client reaches the token address: HTTP Basic auth (basic, the default) or form fields (body)."
+																							}
+																						},
+																						"required": ["type", "token_url"],
+																						"additionalProperties": false,
+																						"description": "The token is client_id:client_secret. It is sent only to token_url, and each request to the scope carries the access token it earned there."
+																					}
+																				],
+																				"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key (jwt_bearer), or an OAuth client ID and secret (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																			}
+																		},
+																		"required": ["type", "scope", "send"],
+																		"additionalProperties": false,
+																		"description": "The auth of the vault credential to create for this sign-in: add token and send it as written. For HTTP Basic the username is empty; set it to the account's user name."
+																	},
+																	"supported": {
+																		"type": "boolean",
+																		"description": "Whether a vault credential can send this sign-in. When true, credential is present."
+																	},
+																	"reason": {
+																		"type": "string",
+																		"maxLength": 256,
+																		"description": "What the document asks for that a vault credential cannot send"
+																	}
+																},
+																"required": ["id", "label", "supported"],
+																"additionalProperties": false
+															},
+															"maxItems": 32
+														}
+													},
+													"required": ["base_url", "credentials"],
+													"additionalProperties": false,
+													"description": "The sign-in the document's security schemes describe, read when the agent version was created. Each supported entry carries the static_secret credential to create for it."
+												},
+												"send_caller_token": {
+													"type": "boolean",
+													"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with the API's base_url as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
+												},
+												"default_config": {
+													"type": "object",
+													"properties": {
+														"enabled": {
+															"type": "boolean",
+															"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+														},
+														"permission_policy": {
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"enum": ["always_allow", "always_ask", "allow_read_only"],
+																	"description": "always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest."
+																}
+															},
+															"required": ["type"],
+															"additionalProperties": false
+														},
+														"idempotent": {
+															"type": "boolean",
+															"description": "Set true when running the tool twice with the same input has the same effect as running it once. A call to an idempotent tool that was cut off before its result was recorded runs again instead of being reported as unconfirmed."
+														}
+													},
+													"additionalProperties": false,
+													"description": "Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled by default. With no permission_policy, an operation whose effect is read runs without asking and every other operation requires confirmation."
+												},
+												"configs": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"name": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 128
+															},
+															"enabled": {
+																"type": "boolean",
+																"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+															},
+															"permission_policy": {
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["always_allow", "always_ask", "allow_read_only"],
+																		"description": "always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest."
+																	}
+																},
+																"required": ["type"],
+																"additionalProperties": false
+															},
+															"idempotent": {
+																"type": "boolean",
+																"description": "Set true when running the tool twice with the same input has the same effect as running it once. A call to an idempotent tool that was cut off before its result was recorded runs again instead of being reported as unconfirmed."
+															}
+														},
+														"required": ["name"],
+														"additionalProperties": false
+													},
+													"maxItems": 128
+												}
+											},
+											"required": ["operations", "type", "name", "base_url"],
+											"additionalProperties": false
+										},
+										{
+											"type": "object",
+											"properties": {
+												"document": {
+													"type": "object",
+													"description": "The API's Swagger 2.0, OpenAPI 3.0, or OpenAPI 3.1 document, read once when the version is created."
+												},
+												"type": {
+													"type": "string",
+													"enum": ["openapi_toolset"]
+												},
+												"name": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 32,
+													"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+												},
+												"base_url": {
+													"type": "string",
+													"maxLength": 2048
+												},
+												"include": {
+													"type": "object",
+													"properties": {
+														"path_item": {
+															"type": "object",
+															"properties": {
+																"path": {
+																	"type": "string",
+																	"maxLength": 2048,
+																	"pattern": "^\\/[^?#]*$"
+																},
+																"openapi": {
+																	"type": "string",
+																	"pattern": "^3\\.[01]\\.\\d+$"
+																}
+															},
+															"required": ["path", "openapi"],
+															"additionalProperties": false,
+															"description": "The root path and OpenAPI version when the source is a standalone Path Item."
+														},
+														"omit_query_parameters": {
+															"type": "array",
+															"items": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 256
+															},
+															"maxItems": 64,
+															"description": "Optional query parameters to omit from the selected request schema."
+														},
+														"response_schemas": {
+															"type": "boolean",
+															"description": "Set to false to omit response schema annotations while keeping request validation."
+														},
+														"operations": {
+															"type": "array",
+															"items": {
+																"type": "string",
+																"maxLength": 64,
+																"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+															},
+															"maxItems": 256
+														},
+														"tags": {
+															"type": "array",
+															"items": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 128
+															},
+															"maxItems": 64
+														}
+													},
+													"additionalProperties": false,
+													"description": "Keeps only the operations with one of these names (operationId, or method and path when it has none) or tags."
+												},
+												"default_config": {
+													"type": "object",
+													"properties": {
+														"enabled": {
+															"type": "boolean",
+															"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+														},
+														"permission_policy": {
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"enum": ["always_allow", "always_ask", "allow_read_only"],
+																	"description": "always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest."
+																}
+															},
+															"required": ["type"],
+															"additionalProperties": false
+														},
+														"idempotent": {
+															"type": "boolean",
+															"description": "Set true when running the tool twice with the same input has the same effect as running it once. A call to an idempotent tool that was cut off before its result was recorded runs again instead of being reported as unconfirmed."
+														}
+													},
+													"additionalProperties": false,
+													"description": "Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled by default. With no permission_policy, an operation whose effect is read runs without asking and every other operation requires confirmation."
+												},
+												"configs": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"name": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 128
+															},
+															"enabled": {
+																"type": "boolean",
+																"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+															},
+															"permission_policy": {
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["always_allow", "always_ask", "allow_read_only"],
+																		"description": "always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest."
+																	}
+																},
+																"required": ["type"],
+																"additionalProperties": false
+															},
+															"idempotent": {
+																"type": "boolean",
+																"description": "Set true when running the tool twice with the same input has the same effect as running it once. A call to an idempotent tool that was cut off before its result was recorded runs again instead of being reported as unconfirmed."
+															}
+														},
+														"required": ["name"],
+														"additionalProperties": false
+													},
+													"maxItems": 128
+												}
+											},
+											"required": ["document", "type", "name"],
+											"additionalProperties": false
+										},
+										{
+											"type": "object",
+											"properties": {
+												"document_url": {
+													"type": "string",
+													"maxLength": 2048
+												},
+												"type": {
+													"type": "string",
+													"enum": ["openapi_toolset"]
+												},
+												"name": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 32,
+													"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+												},
+												"base_url": {
+													"type": "string",
+													"maxLength": 2048
+												},
+												"include": {
+													"type": "object",
+													"properties": {
+														"path_item": {
+															"type": "object",
+															"properties": {
+																"path": {
+																	"type": "string",
+																	"maxLength": 2048,
+																	"pattern": "^\\/[^?#]*$"
+																},
+																"openapi": {
+																	"type": "string",
+																	"pattern": "^3\\.[01]\\.\\d+$"
+																}
+															},
+															"required": ["path", "openapi"],
+															"additionalProperties": false,
+															"description": "The root path and OpenAPI version when the source is a standalone Path Item."
+														},
+														"omit_query_parameters": {
+															"type": "array",
+															"items": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 256
+															},
+															"maxItems": 64,
+															"description": "Optional query parameters to omit from the selected request schema."
+														},
+														"response_schemas": {
+															"type": "boolean",
+															"description": "Set to false to omit response schema annotations while keeping request validation."
+														},
+														"operations": {
+															"type": "array",
+															"items": {
+																"type": "string",
+																"maxLength": 64,
+																"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+															},
+															"maxItems": 256
+														},
+														"tags": {
+															"type": "array",
+															"items": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 128
+															},
+															"maxItems": 64
+														}
+													},
+													"additionalProperties": false,
+													"description": "Keeps only the operations with one of these names (operationId, or method and path when it has none) or tags."
+												},
+												"default_config": {
+													"type": "object",
+													"properties": {
+														"enabled": {
+															"type": "boolean",
+															"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+														},
+														"permission_policy": {
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"enum": ["always_allow", "always_ask", "allow_read_only"],
+																	"description": "always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest."
+																}
+															},
+															"required": ["type"],
+															"additionalProperties": false
+														},
+														"idempotent": {
+															"type": "boolean",
+															"description": "Set true when running the tool twice with the same input has the same effect as running it once. A call to an idempotent tool that was cut off before its result was recorded runs again instead of being reported as unconfirmed."
+														}
+													},
+													"additionalProperties": false,
+													"description": "Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled by default. With no permission_policy, an operation whose effect is read runs without asking and every other operation requires confirmation."
+												},
+												"configs": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"name": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 128
+															},
+															"enabled": {
+																"type": "boolean",
+																"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+															},
+															"permission_policy": {
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["always_allow", "always_ask", "allow_read_only"],
+																		"description": "always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest."
+																	}
+																},
+																"required": ["type"],
+																"additionalProperties": false
+															},
+															"idempotent": {
+																"type": "boolean",
+																"description": "Set true when running the tool twice with the same input has the same effect as running it once. A call to an idempotent tool that was cut off before its result was recorded runs again instead of being reported as unconfirmed."
+															}
+														},
+														"required": ["name"],
+														"additionalProperties": false
+													},
+													"maxItems": 128
+												}
+											},
+											"required": ["document_url", "type", "name"],
+											"additionalProperties": false
+										},
+										{
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["agent_toolset"]
+												},
+												"default_config": {
+													"type": "object",
+													"properties": {
+														"enabled": {
+															"type": "boolean",
+															"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+														},
+														"permission_policy": {
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"enum": ["always_allow", "always_ask"]
+																}
+															},
+															"required": ["type"],
+															"additionalProperties": false
+														}
+													},
+													"additionalProperties": false,
+													"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_search and ask_user, which this default never turns on."
+												},
+												"configs": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"name": {
+																"type": "string",
+																"enum": [
+																	"read",
+																	"ls",
+																	"find",
+																	"grep",
+																	"write",
+																	"edit",
+																	"delete",
+																	"bash",
+																	"process_start",
+																	"process_read",
+																	"process_write",
+																	"process_stop",
+																	"process_list",
+																	"process_watch",
+																	"copy_file",
+																	"save_artifact",
+																	"workspace_history",
+																	"workspace_diff",
+																	"workspace_restore",
+																	"send_channel_message",
+																	"codemode",
+																	"web_fetch",
+																	"web_extract",
+																	"web_search",
+																	"search_history",
+																	"read_history",
+																	"ask_user"
+																]
+															},
+															"enabled": {
+																"type": "boolean",
+																"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+															},
+															"permission_policy": {
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["always_allow", "always_ask"]
+																	}
+																},
+																"required": ["type"],
+																"additionalProperties": false
+															}
+														},
+														"required": ["name"],
+														"additionalProperties": false
+													},
+													"maxItems": 27,
+													"description": "Per-tool overrides. web_fetch, web_extract and web_search are off unless a config names them with enabled: true. web_fetch and web_extract reach only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
+												}
+											},
+											"required": ["type"],
+											"additionalProperties": false
+										},
+										{
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["browser_toolset"]
+												},
+												"default_config": {
+													"type": "object",
+													"properties": {
+														"enabled": {
+															"type": "boolean",
+															"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+														},
+														"permission_policy": {
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"enum": ["always_allow", "always_ask"]
+																}
+															},
+															"required": ["type"],
+															"additionalProperties": false
+														}
+													},
+													"additionalProperties": false,
+													"description": "Defaults for the browser tools. Named configs can override enabled and permission_policy independently. The browser tool is enabled and runs without confirmation by default. request_browser_handoff always waits for the person, whatever its permission_policy."
+												},
+												"configs": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"name": {
+																"type": "string",
+																"enum": ["browser", "request_browser_handoff"]
+															},
+															"enabled": {
+																"type": "boolean",
+																"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+															},
+															"permission_policy": {
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["always_allow", "always_ask"]
+																	}
+																},
+																"required": ["type"],
+																"additionalProperties": false
+															}
+														},
+														"required": ["name"],
+														"additionalProperties": false
+													},
+													"maxItems": 2
+												}
+											},
+											"required": ["type"],
+											"additionalProperties": false
+										}
+									]
+								},
+								"maxItems": 106,
+								"description": "Replacement list of the agent's tool declarations"
+							},
+							"skills": {
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["skill"]
+										},
+										"artifact_id": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 256,
+											"description": "Artifact that holds the skill: a SKILL.md at its root, and the files it refers to"
+										},
+										"version": {
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 9007199254740991,
+											"description": "Version to use (default: the current version)"
+										}
+									},
+									"required": ["type", "artifact_id"],
+									"additionalProperties": false
+								},
+								"maxItems": 16,
+								"description": "Replacement list of the agent's skills"
+							},
+							"subagents": {
+								"anyOf": [
+									{
+										"type": "object",
+										"properties": {
+											"max_concurrent": {
+												"type": "integer",
+												"minimum": 1,
+												"maximum": 8,
+												"description": "How many subagents may run at once"
+											},
+											"agents": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"properties": {
+														"agent_id": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 256
+														},
+														"version": {
+															"type": "integer",
+															"minimum": 1,
+															"maximum": 9007199254740991,
+															"description": "Version to use (default: the current version)"
+														}
+													},
+													"required": ["agent_id"],
+													"additionalProperties": false
+												},
+												"maxItems": 8
+											}
+										},
+										"required": ["max_concurrent"],
+										"additionalProperties": false
+									},
+									{
+										"type": "null"
+									}
+								],
+								"description": "Replacement subagent settings. null turns subagents off."
+							},
+							"requires_action_timeout_seconds": {
+								"anyOf": [
+									{
+										"type": "integer",
+										"minimum": 60,
+										"maximum": 2592000
+									},
+									{
+										"type": "null"
+									}
+								],
+								"description": "How long a call may wait for a tool confirmation or a custom tool result, in seconds (60 to 2592000). When it passes, the call does not run (a custom tool returns an error), the model is told nobody answered, and the turn goes on. A later answer is refused. Defaults to no limit. null removes the limit."
+							},
+							"git_identity": {
+								"anyOf": [
+									{
+										"$ref": "#/components/schemas/AgentGitIdentity"
+									},
+									{
+										"type": "null"
+									}
+								],
+								"description": "Replacement git identity. null commits as Checkfu again."
+							},
+							"default_model_spend_limit_micro_usd": {
+								"anyOf": [
+									{
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 999999999999999,
+										"description": "The model spend limit in millionths of a US dollar that each new session of this agent starts with, unless the session is created with its own model_spend_limit_micro_usd. Pinned into each agent version; a session keeps the limit it started with."
+									},
+									{
+										"type": "null"
+									}
+								],
+								"description": "Replacement default model spend limit for new sessions, in millionths of a US dollar. null removes it."
+							},
+							"memory_stores": {
+								"type": "array",
+								"items": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["memory_store"]
+												},
+												"memory_store_id": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256,
+													"description": "Memory store to mount"
+												},
+												"access": {
+													"type": "string",
+													"enum": ["read_write", "read_only"],
+													"description": "read_write (default) saves the session's changes; read_only does not"
+												},
+												"instructions": {
+													"anyOf": [
+														{
+															"type": "string",
+															"maxLength": 4096
+														},
+														{
+															"type": "null"
+														}
+													],
+													"description": "How the agent should use the store. Shown to the agent."
+												}
+											},
+											"required": ["type", "memory_store_id"],
+											"additionalProperties": false,
+											"title": "AgentMemoryStoreMount"
+										},
+										{
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["default"]
+												},
+												"access": {
+													"type": "string",
+													"enum": ["read_write", "read_only"],
+													"description": "read_write (default) saves the session's changes; read_only does not"
+												}
+											},
+											"required": ["type"],
+											"additionalProperties": false,
+											"title": "AgentDefaultMemoryStore",
+											"description": "The agent's own store, made the first time a session needs it. The agent is told to keep its notes in notes.md at the store's root."
+										}
+									]
+								},
+								"maxItems": 8,
+								"description": "Replacement list of the agent's memory stores. [] removes them."
+							},
+							"turn_timeout_seconds": {
+								"anyOf": [
+									{
+										"type": "integer",
+										"minimum": 30,
+										"maximum": 3600,
+										"description": "How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version."
+									},
+									{
+										"type": "null"
+									}
+								],
+								"description": "Replacement turn time limit in seconds. null gives turns the deployment's limit again."
+							},
+							"stream_idle_timeout_seconds": {
+								"anyOf": [
+									{
+										"type": "integer",
+										"minimum": 5,
+										"maximum": 600,
+										"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version."
+									},
+									{
+										"type": "null"
+									}
+								],
+								"description": "Replacement stream idle timeout in seconds. null turns it off."
+							},
+							"max_identical_tool_calls": {
+								"anyOf": [
+									{
+										"type": "integer",
+										"minimum": 2,
+										"maximum": 100,
+										"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
+									},
+									{
+										"type": "null"
+									}
+								],
+								"description": "Replacement limit of identical tool calls in a row. null turns it off."
+							},
+							"handoff_tools": {
+								"type": "array",
+								"items": {
+									"type": "string",
+									"minLength": 1,
+									"maxLength": 128
+								},
+								"maxItems": 32,
+								"description": "Replacement list. Tool names, custom tools included, that hand the work to a person. A run whose last successful tool call is one of them is marked handed_off. A name that is no platform, browser or custom tool of the agent is refused, unless the agent has MCP servers or OpenAPI toolsets, whose tool names are not known ahead. Up to 32. Defaults to none."
+							}
+						},
+						"additionalProperties": false,
+						"description": "The fields the draft changes, as an update sends them"
+					}
+				},
+				"required": ["base_version", "updated_at", "changes"],
 				"additionalProperties": false
 			},
 			"AgentGitIdentity": {

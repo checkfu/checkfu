@@ -542,6 +542,48 @@ const agentsMessageCommand = CommandMake(
 	),
 )
 
+const agentsPublishCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "agents publish",
+	apiGroup: "agents",
+	apiEndpoint: "publish",
+	hasBody: true,
+	flags: [
+		{
+			propName: "agentId",
+			flagName: "agent-id",
+			wireName: "agent_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "version",
+			flagName: "current-version",
+			wireName: "version",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+	],
+}
+
+const agentsPublishCommand = CommandMake(
+	"publish",
+	{
+		agentId: FlagString("agent-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Agent ID")),
+		version: FlagInt("current-version").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Publish only if the agent is still at this version"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(agentsPublishCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Save the agent's draft as its next version for future sessions, and clear the draft. Answers 409 when there is no draft or the agent is no longer at the given version. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const agentsRetrieveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "agents retrieve",
 	apiGroup: "agents",
@@ -732,6 +774,14 @@ const agentsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "target",
+			flagName: "target",
+			wireName: "target",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
 			propName: "name",
 			flagName: "name",
 			wireName: "name",
@@ -893,6 +943,12 @@ const agentsUpdateCommand = CommandMake(
 		version: FlagInt("current-version").pipe(
 			FlagWithMetavar("INT"),
 			FlagWithDescription("Apply the update only if the agent is still at this version"),
+			FlagOptional,
+		),
+		target: FlagLiterals("target", ["published", "draft"]).pipe(
+			FlagWithDescription(
+				'"published" (the default) saves the change as a new version that new sessions use. "draft" keeps it on the agent without a new version, until a publish call turns the draft into one; drafts never reach a session.',
+			),
 			FlagOptional,
 		),
 		name: FlagString("name").pipe(FlagWithDescription("Updated agent name"), FlagOptional),
@@ -14607,6 +14663,7 @@ export const buildGeneratedResourceCommands = <
 				agentsCreateCommand,
 				agentsListCommand,
 				agentsMessageCommand,
+				agentsPublishCommand,
 				agentsRetrieveCommand,
 				agentsSuggestEvalCasesCommand,
 				agentsSuggestInstructionsCommand,

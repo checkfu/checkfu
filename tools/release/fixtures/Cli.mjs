@@ -266,6 +266,25 @@ assert.deepEqual(
 	[2, 1],
 )
 await listed(["agents", "list", "--limit", "100"], agent.id)
+const drafting = await run(["agents", "create", "--name", "CLI draft", "--model", "gpt-4o-mini"])
+const draftingId = ["--agent-id", drafting.id]
+await fails(["agents", "publish", ...draftingId], 5, /409/)
+const drafted = await run([
+	"agents",
+	"update",
+	...draftingId,
+	"--target",
+	"draft",
+	"--name",
+	"Drafted",
+])
+assert.equal(drafted.version, 1)
+assert.equal(drafted.draft.changes.name, "Drafted")
+const publishedDraft = await run(["agents", "publish", ...draftingId, "--current-version", "1"])
+assert.equal(publishedDraft.version, 2)
+assert.equal(publishedDraft.name, "Drafted")
+assert.equal(publishedDraft.draft, null)
+await run(["agents", "archive", ...draftingId])
 
 const environment = await run(["environments", "create", "--name", "CLI environment"])
 const environmentId = ["--environment-id", environment.id]
