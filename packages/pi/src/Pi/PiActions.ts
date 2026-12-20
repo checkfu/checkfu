@@ -40,6 +40,7 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { ToolAuthorization } from "../Protocol/ToolAuthorization.ts"
 import { BUILTIN_TOOL_SERVER } from "../Protocol/BuiltinTools.ts"
+import { ASK_USER_TOOL, AskUserInput, askUserQuestionFault } from "../Protocol/AskUser.ts"
 import { MCP_UNCONFIRMED_KEY, mcpFailureText } from "./PiMcpTypes.ts"
 import { blockAtGate } from "./PiRejection.ts"
 import {
@@ -286,6 +287,17 @@ const NOBODY_ANSWERS = UNATTENDED_RESULT_REFUSAL
 const TURN_FULL = `This turn has recorded ${MAX_TOOL_CALLS_PER_TURN} tool calls, its limit, so a call that waits for an answer cannot start in it. Finish the turn; the call can be made in the next one.`
 
 /** Pi Durable extension enforcing tool permissions, call limits, approval sleeps, and interruption notes. */
+const decodeQuestion = Schema.decodeUnknownOption(AskUserInput)
+
+/** Why an `ask_user` call cannot wait for an answer; `undefined` for any other tool. */
+const questionFault = (name: string, args: unknown): string | undefined => {
+	if (name !== ASK_USER_TOOL) {
+		return undefined
+	}
+	const question = decodeQuestion(args)
+	return Option.isNone(question) ? undefined : askUserQuestionFault(question.value)
+}
+
 export const actionsExtension = (
 	baseToolOf: Parameters<typeof gateDecision>[1],
 	calls: Pick<TurnCalls, "admit"> = turnCalls(),
@@ -313,6 +325,10 @@ export const actionsExtension = (
 					const attendance = unattended()
 					const decision = gateDecision(call, toolOf, attendance)
 					if (decision.kind === "run") {
+						const unaskable = questionFault(call.name, call.arguments)
+						if (unaskable !== undefined) {
+							return blockAtGate(api, unaskable, context)
+						}
 						if (!waitsForAResult(call.name)) {
 							if (markToolLimit !== undefined && !placed()) {
 								return exhausted()
