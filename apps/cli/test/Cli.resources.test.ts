@@ -172,6 +172,30 @@ describe("CLI help, errors, and resource commands", () => {
 		)
 	})
 
+	it("names the base URL when it answers 200 with something that is not a Checkfu answer", async () => {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeTestServer()
+					const result = yield* cli.run(["agents", "list"], {
+						interceptFetch: () =>
+							Promise.resolve(
+								new Response("ok", { status: 200, headers: { "content-type": "text/plain" } }),
+							),
+					})
+					expect(result.exitCode, result.stderr).toBe(FAILURE_EXIT_CODE)
+					expect(result.stdout).toBe("")
+					expect(result.stderr).toContain(
+						"http://localhost:1337 did not answer like a Checkfu API (",
+					)
+					expect(result.stderr).toContain(
+						"Check the URL, including its path, and that this CLI is as new as the deployment.",
+					)
+				}),
+			),
+		)
+	})
+
 	it("rejects a YAML stream passed to a resource command", async () => {
 		await Effect.runPromise(
 			Effect.scoped(
