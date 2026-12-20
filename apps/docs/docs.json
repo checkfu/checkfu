@@ -85,6 +85,13 @@
 							"guides/add-a-channel",
 							"guides/incoming-integrations",
 							"guides/automation-workflow-recipes",
+							"guides/wake-agent-on-ci-change",
+							"guides/sync-changelog-without-ai",
+							"guides/screen-incoming-issues",
+							"guides/draft-against-a-rubric",
+							"guides/write-nightly-lessons",
+							"guides/follow-up-on-an-idle-session",
+							"guides/publish-an-artifact",
 							"guides/gate-incoming-automation",
 							"guides/work-on-a-github-repo",
 							"guides/resume-a-stream",
@@ -329,10 +336,6 @@
 			"destination": "/concepts/workspaces"
 		},
 		{
-			"source": "/guides/draft-against-a-rubric",
-			"destination": "/guides/automation-workflow-recipes"
-		},
-		{
 			"source": "/guides/draft-until-it-meets-a-rubric",
 			"destination": "/guides/automation-workflow-recipes"
 		},
@@ -343,10 +346,6 @@
 		{
 			"source": "/guides/export-your-workspace-data",
 			"destination": "/reference/http-api"
-		},
-		{
-			"source": "/guides/follow-up-on-an-idle-session",
-			"destination": "/guides/automation-workflow-recipes"
 		},
 		{
 			"source": "/guides/handle-an-approval",
@@ -361,24 +360,12 @@
 			"destination": "/concepts/memory-stores"
 		},
 		{
-			"source": "/guides/publish-an-artifact",
-			"destination": "/concepts/artifacts"
-		},
-		{
 			"source": "/guides/review-dreaming-proposals",
 			"destination": "/concepts/memory-stores"
 		},
 		{
-			"source": "/guides/screen-incoming-issues",
-			"destination": "/guides/gate-incoming-automation"
-		},
-		{
 			"source": "/guides/serve-tools-from-your-app",
 			"destination": "/guides/add-an-agent-to-your-app"
-		},
-		{
-			"source": "/guides/sync-changelog-without-ai",
-			"destination": "/guides/automation-workflow-recipes"
 		},
 		{
 			"source": "/guides/triage-worthwhile-issues",
@@ -387,14 +374,6 @@
 		{
 			"source": "/guides/trigger-agents-from-providers",
 			"destination": "/guides/incoming-integrations"
-		},
-		{
-			"source": "/guides/wake-agent-on-ci-change",
-			"destination": "/guides/automation-workflow-recipes"
-		},
-		{
-			"source": "/guides/write-nightly-lessons",
-			"destination": "/guides/automation-workflow-recipes"
 		},
 		{
 			"source": "/reference/access",
