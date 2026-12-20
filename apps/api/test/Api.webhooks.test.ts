@@ -24,7 +24,10 @@ interface WebhookJson {
 	readonly url: string
 	readonly description: string
 	readonly event_types: ReadonlyArray<string>
-	readonly filters: { readonly agent_ids?: ReadonlyArray<string> }
+	readonly filters: {
+		readonly agent_ids?: ReadonlyArray<string>
+		readonly session_ids?: ReadonlyArray<string>
+	}
 	readonly definition_revision: number
 	readonly secret_revision: number
 	readonly previous_secret_expires_at: string | null
@@ -639,6 +642,47 @@ describe("Webhooks HTTP API", () => {
 						body: { filters: {} },
 					}).pipe(Effect.flatMap((res) => json<WebhookJson>(res)))
 					expect(cleared.filters).toEqual({})
+
+					const refused = (path: string, filters: unknown) =>
+						sendRequest(apiFetch, {
+							method: "POST",
+							path,
+							headers: AUTH_HEADERS,
+							body:
+								path === "/v1/webhooks"
+									? { url: "https://hooks.example.com/x", event_types: ["*"], filters }
+									: { filters },
+						}).pipe(
+							Effect.flatMap((res) =>
+								Effect.map(
+									json<{ readonly error?: { readonly message?: string } }>(res),
+									(body) => [res.status, body.error?.message] as const,
+								),
+							),
+						)
+					expect(yield* refused("/v1/webhooks", { agent_ids: [agentA.id, "agent_nope"] })).toEqual([
+						400,
+						"filters.agent_ids names agent_nope, which is not an agent of this workspace.",
+					])
+					expect(
+						yield* refused(`/v1/webhooks/${scoped.id}`, { session_ids: ["bogus id"] }),
+					).toEqual([
+						400,
+						"filters.session_ids names bogus id, which is not a session of this workspace.",
+					])
+					expect(
+						yield* refused(`/v1/webhooks/${scoped.id}`, { automation_ids: ["auto_nope"] }),
+					).toEqual([
+						400,
+						"filters.automation_ids names auto_nope, which is not an automation of this workspace.",
+					])
+					const kept = yield* sendRequest(apiFetch, {
+						method: "POST",
+						path: `/v1/webhooks/${scoped.id}`,
+						headers: AUTH_HEADERS,
+						body: { filters: { agent_ids: [agentB.id], session_ids: [sessionB.id] } },
+					}).pipe(Effect.flatMap((res) => json<WebhookJson>(res)))
+					expect(kept.filters).toEqual({ agent_ids: [agentB.id], session_ids: [sessionB.id] })
 				}).pipe(Effect.scoped, Effect.provide(harness.layer)),
 			)
 		} finally {
