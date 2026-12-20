@@ -1,3 +1,4 @@
+import { decodeAgentSkills } from "@checkfu/domain/Agent"
 import { ArtifactId, decodeMadeFrom, encodeMadeFrom } from "@checkfu/domain/Artifact"
 import type { MadeFrom } from "@checkfu/domain/Artifact"
 import type { FileId } from "@checkfu/domain/File"
@@ -28,6 +29,7 @@ import { ArtifactStore, ArtifactStoreError } from "../Artifacts/ArtifactStore.ts
 import { retainInWorkerContext } from "../CloudflareWaitUntil.ts"
 import { FileStore } from "../Files/FileStore.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
+import type { TenantObjectShape } from "../Tenant/Tenant.do.ts"
 import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
 import type {
 	TenantArtifactRecord,
@@ -135,6 +137,31 @@ const versionPage = (id: ArtifactId, version: number): string =>
 	`page_${encodeURIComponent(id)}:${version}`
 
 const interrupted = reject(503, "The create took too long; retry the request.")
+
+/** The active agents whose current version names the artifact as a skill. */
+const activeAgentsUsingSkill = (
+	tenant: Pick<TenantObjectShape, "listAgentsV2">,
+	workspaceId: string,
+	artifactId: string,
+) =>
+	Effect.gen(function* () {
+		const users: Array<{ readonly id: string; readonly name: string }> = []
+		let cursor: string | null | undefined
+		while (cursor !== null) {
+			const page = yield* tenant.listAgentsV2({
+				workspace_id: workspaceId,
+				limit: 100,
+				...(cursor === undefined ? {} : { cursor }),
+			})
+			for (const agent of page.data) {
+				if (decodeAgentSkills(agent.skills).some((skill) => skill.artifact_id === artifactId)) {
+					users.push({ id: agent.id, name: agent.name })
+				}
+			}
+			cursor = page.next_cursor
+		}
+		return users
+	})
 
 export const artifactListingRow = (
 	record: TenantArtifactRecord,
@@ -780,6 +807,16 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 					const state = yield* tenant.getArtifactV2(id)
 					if (state === null || state.status === "" || state.workspace_id !== workspaceId) {
 						return yield* reject(404, `Artifact ${id} not found.`, { resource_id: id })
+					}
+					if (state.status !== "deleted") {
+						const users = yield* activeAgentsUsingSkill(tenant, workspaceId, id)
+						if (users.length > 0) {
+							return yield* reject(
+								409,
+								`Artifact ${id} is a skill of ${users.map(({ name, id: agentId }) => `${name} (${agentId})`).join(", ")}. Remove it from their skills first: their sessions cannot start without it.`,
+								{ resource_id: id },
+							)
+						}
 					}
 					let deleteAttempted = state.status === "deleted"
 					let purged = false

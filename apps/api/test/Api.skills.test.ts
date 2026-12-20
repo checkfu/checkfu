@@ -427,4 +427,28 @@ describe("Skills on an agent", () => {
 				expect(kept.resources).toMatchObject([{ artifact_id: pdf.id, version: 1 }])
 			}),
 		))
+
+	it("refuses to delete an artifact an active agent uses as a skill, and deletes it once none does", () =>
+		withSessions((apiFetch, { createArtifact }) =>
+			Effect.gen(function* () {
+				const pdf = yield* createArtifact("Pdf", [{ path: "SKILL.md", content: PDF_SKILL }])
+				const agent = yield* json<{ id: string }>(
+					yield* request(apiFetch, "POST", "/v1/agents", {
+						name: "Filler",
+						model: "gpt-4o-mini",
+						skills: [{ type: "skill", artifact_id: pdf.id }],
+					}),
+				)
+				const refused = yield* request(apiFetch, "DELETE", `/v1/artifacts/${pdf.id}`)
+				const refusal = yield* json<{ error: { message: string } }>(refused)
+				expect([refused.status, refusal.error.message]).toEqual([
+					409,
+					`Artifact ${pdf.id} is a skill of Filler (${agent.id}). Remove it from their skills first: their sessions cannot start without it.`,
+				])
+				expect((yield* request(apiFetch, "GET", `/v1/artifacts/${pdf.id}`)).status).toBe(200)
+
+				yield* request(apiFetch, "POST", `/v1/agents/${agent.id}/archive`)
+				expect((yield* request(apiFetch, "DELETE", `/v1/artifacts/${pdf.id}`)).status).toBe(200)
+			}),
+		))
 })
