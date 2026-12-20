@@ -816,3 +816,17 @@ it("preserves the setup draft until its revised network can reach every required
 		await page.unmount()
 	}
 })
+
+it("shows what this deployment cannot give the environment's sessions", async () => {
+	const message =
+		"This deployment gives sessions no browser, so the browser this definition asks for is not available."
+	stubApi(() => ({
+		body: { ...environment, warnings: [{ type: "browser_disabled", message }] },
+	}))
+	const page = await showEnvironment()
+	try {
+		expect(await page.findByText(message)).toBeTruthy()
+	} finally {
+		await page.unmount()
+	}
+})

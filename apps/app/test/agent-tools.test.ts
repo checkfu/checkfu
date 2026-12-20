@@ -705,6 +705,16 @@ describe("agent revision navigation", () => {
 		expect(view.queryByText("Read-only revision")).toBeNull()
 	})
 
+	it("shows what this deployment cannot give the agent's sessions", async () => {
+		const message =
+			"This deployment gives sessions no browser, so the browser tools this definition asks for are not available."
+		const view = await openRoute(agentPath, {
+			...head,
+			warnings: [{ type: "browser_disabled", message }],
+		})
+		expect(await view.findByText(message, undefined, routeRenderWait)).toBeDefined()
+	})
+
 	it("opens the version list on demand and fetches individual revisions when selected", async () => {
 		const latest = { ...head, version: 3, system: "Latest instructions" }
 		const view = await openRoute(agentPath, latest, [head, revision])

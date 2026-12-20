@@ -119,6 +119,9 @@ const isDraft = (value: unknown): value is NonNullable<JsonAgent["draft"]> =>
 const ApiAgentDraft = Schema.declare(isDraft)
 export const ReasoningEffort = Schema.Literals(["low", "medium", "high", "xhigh", "max"])
 export const ResourceMetadata = Schema.Record(Schema.String, Schema.String)
+export const ResourceWarnings = Schema.Array(
+	Schema.Struct({ type: Schema.Literal("browser_disabled"), message: Schema.String }),
+)
 export const Agent = Schema.Struct({
 	id: Schema.String,
 	type: Schema.Literal("agent"),
@@ -159,6 +162,8 @@ export const Agent = Schema.Struct({
 	created_at: Schema.String,
 	updated_at: Schema.String,
 	archived_at: Schema.NullOr(Schema.String),
+	/** What this deployment cannot give the agent's sessions, such as the browser its tools ask for. */
+	warnings: Schema.optionalKey(ResourceWarnings),
 })
 export const AgentKey = Schema.Struct({
 	id: Schema.String,
