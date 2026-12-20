@@ -54,6 +54,7 @@ import { Unattended } from "../Protocol/SessionFields.ts"
 import type { ProviderCredentialCheck } from "../Providers/Catalog.ts"
 import { piWorkspaceExtension } from "../Workspace/PiWorkspace.ts"
 import { MCP_TURN_KEY, PiAdmittedExecution } from "./Admission.ts"
+import { SCRIPT_DEADLINE, deadlineBeforeTurnEnds } from "../Workspace/CodeModeLimits.ts"
 import { loadToolSurface, scriptOutputEnv, withScriptBounds } from "./Codemode.ts"
 import type { ScriptOutputLocation } from "./Codemode.ts"
 import type { ModelUsageRecorder, SettleUsageInput } from "./ModelUsageCalls.ts"
@@ -631,24 +632,35 @@ export const makePiSession = (
 					browserExtension(enabledBrowserTools(browserToolset), handle?.tool, unavailableReason),
 				]
 			}
-			for (const extension of withToolSurface(sandbox, [
-				workspaceTools,
-				...(mcp?.extensions({
-					admittedTurn,
-					acceptsImages: (provider, modelId) =>
-						sessionModels().getModel(provider, modelId)?.input.includes("image") === true,
-					saveFiles: (files, turn, taskId, signal) =>
-						workspace.saveToolResultFiles(turn, files, taskId, signal),
-					nobodyAnswers: () => readUnattended()?.custom_tools === "refuse",
-				}) ?? []),
-				customToolsExtension(withAskUser(customTools())),
-				webExtension(
-					sessionWebTools,
-					customTools().map(({ name }) => name),
-				),
-				...(sessionHistory === undefined ? [] : [historyExtension(sessionHistory)]),
-				...browserExtensions,
-			])) {
+			for (const extension of withToolSurface(
+				sandbox,
+				[
+					workspaceTools,
+					...(mcp?.extensions({
+						admittedTurn,
+						acceptsImages: (provider, modelId) =>
+							sessionModels().getModel(provider, modelId)?.input.includes("image") === true,
+						saveFiles: (files, turn, taskId, signal) =>
+							workspace.saveToolResultFiles(turn, files, taskId, signal),
+						nobodyAnswers: () => readUnattended()?.custom_tools === "refuse",
+					}) ?? []),
+					customToolsExtension(withAskUser(customTools())),
+					webExtension(
+						sessionWebTools,
+						customTools().map(({ name }) => name),
+					),
+					...(sessionHistory === undefined ? [] : [historyExtension(sessionHistory)]),
+					...browserExtensions,
+				],
+				{
+					deadline: () =>
+						deadlineBeforeTurnEnds(
+							SCRIPT_DEADLINE,
+							admittedExecution()?.scriptsEndAtMs,
+							Date.now(),
+						),
+				},
+			)) {
 				registry.install(extension)
 			}
 			registry.install(firstToolExtension(turnTiming.tool))
@@ -862,6 +874,7 @@ export const makePiSession = (
 						request.subagents !== undefined ||
 						request.streamIdleTimeoutSeconds !== undefined ||
 						request.maxIdenticalToolCalls !== undefined ||
+						request.scriptsEndAtMs !== undefined ||
 						(request.networking !== undefined && request.networking !== null))
 				) {
 					writeAdmittedExecution({
@@ -879,6 +892,9 @@ export const makePiSession = (
 						...(request.maxIdenticalToolCalls === undefined
 							? {}
 							: { maxIdenticalToolCalls: request.maxIdenticalToolCalls }),
+						...(request.scriptsEndAtMs === undefined
+							? {}
+							: { scriptsEndAtMs: request.scriptsEndAtMs }),
 						...(request.networking === undefined || request.networking === null
 							? {}
 							: { networking: request.networking }),

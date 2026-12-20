@@ -114,6 +114,8 @@ export const HarnessTurnRequest = Schema.Struct({
 	output: Schema.optionalKey(TurnOutputContract),
 	/** A model stream that sends nothing for this long ends the turn's model request. */
 	streamIdleTimeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+	/** When the turn's time runs out, in milliseconds since the epoch: a script ends before it. */
+	scriptsEndAtMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
 	/** The turn ends with a refusal after this many identical tool calls with the same result in a row. */
 	maxIdenticalToolCalls: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(1))),
 	/** Replays a recorded turn: every tool call is answered from these recorded calls, and no tool runs. */

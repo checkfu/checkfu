@@ -22,7 +22,11 @@ export {
 export { blockAtGate } from "../Pi/PiRejection.ts"
 export { STORAGE_ROW_BYTES } from "../Pi/PiResultBounds.ts"
 export { builtinToolOf } from "../Protocol/BuiltinTools.ts"
-export { SCRIPT_LIMITS } from "../Workspace/CodeModeLimits.ts"
+export {
+	SCRIPT_DEADLINE,
+	SCRIPT_LIMITS,
+	deadlineBeforeTurnEnds,
+} from "../Workspace/CodeModeLimits.ts"
 export type { ScriptDeadline, ScriptLimits } from "../Workspace/CodeModeLimits.ts"
 export { createInMemoryPiDurableBackend, storedWrites } from "./PiMemory.ts"
 export type { InMemoryPiDurableBackend, InMemoryStorage, StoredWrite } from "./PiMemory.ts"

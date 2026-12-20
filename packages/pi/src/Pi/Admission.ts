@@ -20,6 +20,7 @@ export const PiAdmittedExecution = Schema.Struct({
 	networking: Schema.optionalKey(EnvironmentNetworking),
 	streamIdleTimeoutSeconds: Schema.optionalKey(PositiveInt),
 	maxIdenticalToolCalls: Schema.optionalKey(PositiveInt),
+	scriptsEndAtMs: Schema.optionalKey(PositiveInt),
 })
 /** Decoded execution context for an admitted Pi turn. */
 export type PiAdmittedExecution = typeof PiAdmittedExecution.Type
