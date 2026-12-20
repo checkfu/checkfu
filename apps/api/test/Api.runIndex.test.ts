@@ -141,10 +141,11 @@ it.live(
 
 			const pageOne = yield* call<RunList>("GET", "/v1/runs?limit=3")
 			expect(pageOne.body.data).toHaveLength(3)
-			expect(pageOne.body.next_page).not.toBeNull()
+			// a token is URL-safe, so it is sent as it came, like every other list's
+			expect(pageOne.body.next_page).toMatch(/^[A-Za-z0-9._~:-]+$/u)
 			const pageTwo = yield* call<RunList>(
 				"GET",
-				`/v1/runs?limit=3&page=${encodeURIComponent(pageOne.body.next_page ?? "")}`,
+				`/v1/runs?limit=3&page=${pageOne.body.next_page ?? ""}`,
 			)
 			expect(pageTwo.body.data.map((run) => run.id)).toEqual([`srun_${first}_1`])
 			expect(pageTwo.body.next_page).toBeNull()

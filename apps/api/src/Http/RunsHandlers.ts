@@ -18,11 +18,18 @@ import type { TenantRunIndexFilter, TenantRunIndexRow } from "../Tenant/TenantRu
 import { reject } from "./HttpHelpers.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
-const RunCursor = Schema.fromJsonString(
-	Schema.Struct({ finished_at: Schema.Int, id: Schema.String }),
-)
-const decodeCursor = Schema.decodeUnknownOption(RunCursor)
-const encodeCursor = Schema.encodeSync(RunCursor)
+// A page token is the last row's time and ID, such as 1797757301974:srun_sess_1_2: URL-safe as it is.
+const PageCursor = Schema.TemplateLiteralParser([
+	Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+	":",
+	Schema.NonEmptyString,
+])
+const decodePageCursor = Schema.decodeUnknownOption(PageCursor)
+const encodePageCursor = Schema.encodeSync(PageCursor)
+const pageToken = (at: number, id: string) => encodePageCursor([at, ":", id])
+
+const decodeCursor = (page: string) =>
+	Option.map(decodePageCursor(page), ([finished_at, , id]) => ({ finished_at, id }))
 const isRunStatus = Schema.is(SessionRunStatus)
 
 const runItem = (row: TenantRunIndexRow) => ({
@@ -114,7 +121,7 @@ export const makeListRunIndex = Effect.map(
 					groupBy === undefined ? undefined : yield* tenant.groupRunIndex(filter, groupBy)
 				return {
 					data: page.data.map(runItem),
-					next_page: page.next === null ? null : encodeCursor(page.next),
+					next_page: page.next === null ? null : pageToken(page.next.finished_at, page.next.id),
 					...(groups === undefined || groupBy === undefined
 						? {}
 						: { groups: groups.map((group) => ({ ...group, key: groupKey(groupBy, group.key) })) }),
@@ -122,11 +129,8 @@ export const makeListRunIndex = Effect.map(
 			}),
 )
 
-const IssueCursor = Schema.fromJsonString(
-	Schema.Struct({ last_seen_at: Schema.Int, id: Schema.String }),
-)
-const decodeIssueCursor = Schema.decodeUnknownOption(IssueCursor)
-const encodeIssueCursor = Schema.encodeSync(IssueCursor)
+const decodeIssueCursor = (page: string) =>
+	Option.map(decodePageCursor(page), ([last_seen_at, , id]) => ({ last_seen_at, id }))
 
 const issueResource = (issue: TenantFailureIssue): IssueResource => ({
 	type: "issue",
@@ -181,7 +185,7 @@ export const makeIssueHandlers = Effect.map(TenantClient, (tenants) => ({
 			)
 			return {
 				data: page.data.map(issueResource),
-				next_page: page.next === null ? null : encodeIssueCursor(page.next),
+				next_page: page.next === null ? null : pageToken(page.next.last_seen_at, page.next.id),
 			} satisfies ListIssuesResponse
 		}),
 	retrieve: (id: string) =>
