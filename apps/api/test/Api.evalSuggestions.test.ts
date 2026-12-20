@@ -127,6 +127,40 @@ it.live(
 			)
 			expect(created.status).toBe(201)
 
+			// Running the suggested cases feeds none of the eval's own case sessions back as suggestions.
+			const tried = yield* call<{ readonly id: string }>("POST", "/v1/eval_sets", {
+				...suggested.body.set,
+				name: "Tried cases",
+				graders: [{ type: "exact_match" }],
+			})
+			expect(tried.status).toBe(201)
+			const run = yield* call<{ readonly id: string }>("POST", "/v1/eval_runs", {
+				eval_set_id: tried.body.id,
+				agent_id: agent.body.id,
+			})
+			expect(run.status).toBe(201)
+			let settled: ReadonlyArray<{ readonly session_id: string | null }> = []
+			for (let attempt = 0; attempt < 400 && settled.length === 0; attempt++) {
+				const read = yield* call<{
+					readonly status: string
+					readonly results: ReadonlyArray<{ readonly session_id: string | null }>
+				}>("GET", `/v1/eval_runs/${run.body.id}`)
+				if (read.body.status === "completed") {
+					settled = read.body.results
+				} else {
+					yield* Effect.sleep("25 millis")
+				}
+			}
+			expect(settled).toHaveLength(3)
+			for (const { session_id } of settled) {
+				if (session_id !== null) {
+					yield* (yield* SessionClient).forSession(session_id).flushTenantOutbox()
+				}
+			}
+			const again = yield* call<Suggestions>("GET", `/v1/agents/${agent.body.id}/eval_suggestions`)
+			expect(again.body.set?.cases).toEqual(suggested.body.set?.cases)
+			expect(again.body.sources).toEqual(suggested.body.sources)
+
 			const missing = yield* call<{ readonly error: { readonly message: string } }>(
 				"GET",
 				"/v1/agents/agent_missing/eval_suggestions",

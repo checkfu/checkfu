@@ -54,6 +54,8 @@ export interface TenantRunIndexFilter {
 	readonly handed_off?: boolean
 	readonly finished_after_ms?: number
 	readonly finished_before_ms?: number
+	/** Leaves out the runs of the sessions an eval run started for its cases. */
+	readonly without_eval_cases?: boolean
 }
 
 /** What runs are grouped by. */
@@ -139,6 +141,11 @@ const whereOf = (filter: TenantRunIndexFilter) => {
 	if (filter.finished_before_ms !== undefined) {
 		clauses.push("finished_at < ?")
 		bindings.push(filter.finished_before_ms)
+	}
+	if (filter.without_eval_cases === true) {
+		clauses.push(
+			"session_id NOT IN (SELECT json_extract(launch.value, '$.session_id') FROM eval_runs, json_each(eval_runs.cases_json) AS launch WHERE eval_runs.workspace_id = runs_index.workspace_id AND json_extract(launch.value, '$.session_id') IS NOT NULL)",
+		)
 	}
 	return { clauses, bindings }
 }

@@ -4454,6 +4454,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									agent_id: params.agent_id,
 									status,
 									finished_after_ms: since,
+									without_eval_cases: true,
 								},
 								null,
 								SUGGESTION_RUNS_READ,
