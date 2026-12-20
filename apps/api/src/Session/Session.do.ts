@@ -1304,6 +1304,7 @@ export const makeSessionObjectController = (
 				tenantClient
 					.forTenant(payload.workspaceId)
 					.recordUsageSettlement({
+						actor: payload.actor ?? null,
 						id: payload.requestId,
 						workspace_id: payload.workspaceId,
 						session_id: payload.sessionId,

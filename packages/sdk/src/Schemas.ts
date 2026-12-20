@@ -1719,6 +1719,7 @@ export const SessionEventFields = {
 		}),
 	},
 	"user.tool_confirmation": {
+		actor: Schema.optionalKey(Actor),
 		tool_use_id: ResourceId,
 		result: ToolConfirmationResult,
 		deny_message: Schema.optionalKey(DenyMessage),
@@ -4214,7 +4215,7 @@ export const UsageTotals = Schema.Struct({
 })
 export type UsageTotals = typeof UsageTotals.Type
 
-export const UsageGroupBy = Schema.Literals(["agent", "model", "session"])
+export const UsageGroupBy = Schema.Literals(["agent", "model", "session", "actor"])
 export type UsageGroupBy = typeof UsageGroupBy.Type
 
 export const UsageGroup = Schema.Struct({

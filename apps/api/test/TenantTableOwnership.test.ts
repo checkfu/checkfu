@@ -80,6 +80,7 @@ const LIVE_TENANT_TABLE_OWNERS = {
 	budget_alerts: "budget_alert",
 	usage_ledger: "usage_ledger",
 	usage_day_totals: "usage_day_totals",
+	usage_actor_day_totals: "usage_actor_day_totals",
 	machine_usage: "machine_usage",
 	runs_index: "run_index",
 	failure_issues: "failure_issue",

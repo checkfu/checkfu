@@ -159,6 +159,7 @@ export interface RunnerAnswerToolConfirmationInput {
 	readonly session_id: SessionId
 	readonly workspace_id: WorkspaceId
 	readonly tool_use_id: string
+	readonly actor?: string
 	readonly allow: boolean
 	readonly deny_message?: string | null
 	readonly event_id?: string

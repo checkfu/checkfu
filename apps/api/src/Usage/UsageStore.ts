@@ -18,6 +18,7 @@ import { computeBudgetPeriodKey } from "../Tenant/TenantStore.ts"
 import type { WorkspaceBudgetAdmission } from "../Tenant/TenantStore.ts"
 
 export interface UsageLedgerRow {
+	readonly actor?: string | null
 	readonly id: string
 	readonly workspace_id: WorkspaceId
 	readonly session_id: SessionId | null
@@ -171,7 +172,8 @@ const buildSeries = (
 }
 
 const groupKey = (row: UsageLedgerRow, groupBy: UsageGroupBy): string =>
-	(groupBy === "agent" ? row.agent_id : groupBy === "session" ? row.session_id : row.model) ?? ""
+	({ agent: row.agent_id, session: row.session_id, model: row.model, actor: row.actor })[groupBy] ??
+	""
 
 const buildGroups = (
 	rows: ReadonlyArray<UsageLedgerRow>,

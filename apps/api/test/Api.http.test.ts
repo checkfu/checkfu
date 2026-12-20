@@ -1131,7 +1131,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 			"system.message": ["content"],
 			"user.message": ["content", "actor", "traceparent", "imported"],
 			"user.interrupt": [],
-			"user.tool_confirmation": ["tool_use_id", "result", "deny_message"],
+			"user.tool_confirmation": ["actor", "tool_use_id", "result", "deny_message"],
 			"user.custom_tool_result": ["custom_tool_use_id", "content", "is_error"],
 			"agent.tool_use": ["tool_use_id", "name", "tool_kind", "input", "truncated", "subagent_id"],
 			"agent.tool_result": [

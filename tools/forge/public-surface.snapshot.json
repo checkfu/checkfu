@@ -8119,7 +8119,7 @@
 						"in": "query",
 						"name": "group_by",
 						"required": false,
-						"schemaHash": "fbea054fc997a37d48af4dde9cae0f99c607a5ccca3b91dd234c02a82400c127"
+						"schemaHash": "64f1d52374605425e43c0908282ee09bd604025108bacc523b40c4a36f1db3dc"
 					},
 					{
 						"in": "query",
@@ -19473,6 +19473,7 @@
 			},
 			"SendSessionEventReceipt": {
 				"fields": [
+					"actor",
 					"content",
 					"custom_tool_use_id",
 					"deny_message",
@@ -19497,7 +19498,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "7de270b3fff2e3992b0f833e2a19206251add9b32214ed0557a4f2b672eb49f2"
+				"schemaHash": "184931680c38aef8738cbb36231f81b601d1779c45fe178b5b9f10b67e951e8c"
 			},
 			"SessionEvent": {
 				"fields": [
@@ -19563,7 +19564,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "0d0a5d572b0c476569523c2239fdd630e0d572e6fac269f33a7c7be3861c8d62"
+				"schemaHash": "65da1f8c34707f22c21fec5680f2a1ce728eabffbf243ac5141fff81f48c815a"
 			},
 			"SessionEventPreview": {
 				"fields": ["delta", "event", "event_id", "type"],
@@ -20006,6 +20007,7 @@
 			},
 			"user.tool_confirmation": {
 				"fields": [
+					"actor",
 					"created_at",
 					"deny_message",
 					"id",
@@ -20016,7 +20018,7 @@
 					"type"
 				],
 				"required": ["created_at", "id", "processed_at", "result", "seq", "tool_use_id", "type"],
-				"schemaHash": "0c6e5f706e42ffac9d0b3caef8da9f8b3d55c58dfbea8e89d6d7d06c5b5758b7"
+				"schemaHash": "e5ab6dc0845cf68ee29b5c8d82a01cdf499d69e01b5cb47fd58162cd4a6e1e4f"
 			}
 		},
 		"sessionEventPreviews": {

@@ -4606,6 +4606,7 @@ export type UserInterruptEventReceipt = typeof UserInterruptEventReceipt.Type
 
 /** Receipt schema returned when a `user.tool_confirmation` event is accepted by a session. */
 export const UserToolConfirmationEventReceipt = Schema.Struct({
+	actor: Schema.optionalKey(Actor),
 	type: Schema.Literal("user.tool_confirmation"),
 	id: Schema.String,
 	processed_at: Schema.NullOr(Schema.DateTimeUtc),
@@ -12498,7 +12499,8 @@ const Usage = HttpApiGroup.make("usage")
 				page: Schema.optionalKey(NextPage),
 				group_by: Schema.optionalKey(
 					UsageGroupBy.annotate({
-						description: 'Also return totals per "agent", "model" or "session".',
+						description:
+							'Also return totals per "agent", "model", "session" or "actor". Actor is the person named by the opening message of the turn. Requests without a recorded actor share the null group.',
 					}),
 				),
 			},

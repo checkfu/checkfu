@@ -13090,8 +13090,10 @@ const usageListCommand = CommandMake(
 			FlagWithDescription("The next_page value of the previous page, to read the page after it."),
 			FlagOptional,
 		),
-		groupBy: FlagLiterals("group-by", ["agent", "model", "session"]).pipe(
-			FlagWithDescription('Also return totals per "agent", "model" or "session".'),
+		groupBy: FlagLiterals("group-by", ["agent", "model", "session", "actor"]).pipe(
+			FlagWithDescription(
+				'Also return totals per "agent", "model", "session" or "actor". Actor is the person named by the opening message of the turn. Requests without a recorded actor share the null group.',
+			),
 			FlagOptional,
 		),
 	},

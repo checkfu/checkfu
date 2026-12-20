@@ -131,6 +131,12 @@ describe("SessionDO SQLite hot-path statement efficiency", () => {
 		try {
 			const store = makeSessionStore(sql, { now: () => (clock += 1) })
 			store.initSession(initInput("sess_model"))
+			await store.appendEvent({
+				eventId: "evt_actor",
+				turn: 1,
+				type: "user.message",
+				payload: { type: "user.message", actor: "alice", content: [] },
+			})
 			const req = {
 				request_id: "req_1",
 				turn: 1,
@@ -170,7 +176,7 @@ describe("SessionDO SQLite hot-path statement efficiency", () => {
 				}
 			}, clock + 10)
 			expect(outbox).toMatchObject([
-				{ requestId: "req_1", costMicroUsd: 300, totalTokens: 165 },
+				{ requestId: "req_1", actor: "alice", costMicroUsd: 300, totalTokens: 165 },
 				{ requestId: "req_unpriced", costMicroUsd: null, totalTokens: 165 },
 			])
 			expect(store.getUsageSummary()).toMatchObject({

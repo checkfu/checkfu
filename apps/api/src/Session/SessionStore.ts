@@ -134,6 +134,7 @@ const usageModelId = (provider: string, model: string): string =>
 
 /** Strict zero-default payload schema for `usage_settlement` rows in `SessionDO.tenant_outbox`. */
 export const SessionUsageSettlementOutboxPayload = Schema.Struct({
+	actor: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	requestId: Schema.String,
 	workspaceId: Schema.String,
 	sessionId: Schema.String,
@@ -2005,12 +2006,10 @@ export const makeSessionStore = (
 	}
 
 	// The actor of the turn's first message, without reading the rest of the turn.
+	const TURN_ACTOR_SQL =
+		"SELECT json_extract(payload_json, '$.actor') AS actor FROM events WHERE turn = ? AND type = 'user.message' ORDER BY seq ASC LIMIT 1"
 	const getTurnActor = (turn: number): string | null => {
-		const opening = sqlOne(
-			sql,
-			"SELECT json_extract(payload_json, '$.actor') AS actor FROM events WHERE turn = ? AND type = 'user.message' ORDER BY seq ASC LIMIT 1",
-			turn,
-		)
+		const opening = sqlOne(sql, TURN_ACTOR_SQL, turn)
 		return opening === undefined ? null : rowNullableString(opening, "actor")
 	}
 
@@ -2668,7 +2667,8 @@ export const makeSessionStore = (
 		initialIdempotencyPruneAt: migrationReport.previousVersion === 0 ? initTs : null,
 		onModelRequestSettled: (settled, ts) => {
 			sql.exec(
-				"INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) SELECT 'usage_settlement', json_object('requestId', ?, 'workspaceId', tenant_id, 'sessionId', session_id, 'agentId', agent_id, 'model', ?, 'inputTokens', ?, 'outputTokens', ?, 'totalTokens', ?, 'costMicroUsd', ?, 'settledAt', ?), ?, 0, ?, NULL FROM session_meta WHERE id = 1",
+				`INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) SELECT 'usage_settlement', json_object('actor', (${TURN_ACTOR_SQL}), 'requestId', ?, 'workspaceId', tenant_id, 'sessionId', session_id, 'agentId', agent_id, 'model', ?, 'inputTokens', ?, 'outputTokens', ?, 'totalTokens', ?, 'costMicroUsd', ?, 'settledAt', ?), ?, 0, ?, NULL FROM session_meta WHERE id = 1`,
+				settled.turn,
 				settled.request_id,
 				usageModelId(settled.provider, settled.model),
 				settled.input_tokens,

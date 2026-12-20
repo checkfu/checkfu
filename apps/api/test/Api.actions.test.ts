@@ -882,7 +882,9 @@ describe("tool calls that wait on an answer", () => {
 				const paused = yield* until(call, id, waiting(1), "no pause")
 				const use = find(paused, "agent.mcp_tool_use")
 				expect(
-					(yield* send(call, id, [confirm(use.tool_use_id, "deny", "not on a Friday")])).status,
+					(yield* send(call, id, [
+						{ ...confirm(use.tool_use_id, "deny", "not on a Friday"), actor: "alice" },
+					])).status,
 				).toBe(200)
 				const all = yield* until(call, id, ended, "turn did not end")
 				expect(ran).toEqual([])
@@ -892,6 +894,7 @@ describe("tool calls that wait on an answer", () => {
 				expect(all.find((e) => e.type === "user.tool_confirmation")).toMatchObject({
 					result: "deny",
 					deny_message: "not on a Friday",
+					actor: "alice",
 				})
 				expect(all.find((e) => e.type === "agent.mcp_tool_result")).toMatchObject({
 					tool_use_id: use.tool_use_id,
