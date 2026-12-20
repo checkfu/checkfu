@@ -14,7 +14,6 @@ import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Base64 from "effect/encoding/Base64"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
-import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Option from "effect/Option"
 import * as Schedule from "effect/Schedule"
 import * as Stream from "effect/Stream"
@@ -47,6 +46,7 @@ import {
 	retryAfterCommit,
 	reusedKey,
 } from "./HttpHelpers.ts"
+import { serveBytes } from "./ServedBytes.ts"
 import { hydratePage, listPage } from "./Listing.ts"
 import { keyedWorkspaceCreationId, randomCreationId } from "./ResourceCreation.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
@@ -942,7 +942,7 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 					return versionResource(params.artifact_id, found, manifest)
 				}).pipe(handled),
 			)
-			.handleRaw("getFileContent", ({ params, query }) =>
+			.handleRaw("getFileContent", ({ params, query, request }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.artifact_id
@@ -954,17 +954,18 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 							`Artifact ${id} version ${params.version} has no file "${query.file}".`,
 						)
 					}
-					const body =
-						(yield* stored(store.blobStream(id, file.sha256))) ??
-						(yield* missingBytes(id, { sha256: file.sha256 }))
-					return HttpServerResponse.stream(body, {
+					return yield* serveBytes(request, {
+						etag: `"${file.sha256}"`,
+						size: file.size,
 						contentType: file.content_type,
-						contentLength: file.size,
-						headers: {
-							"content-disposition": "attachment",
-							"content-security-policy": "sandbox",
-							"x-content-type-options": "nosniff",
-						},
+						filename: file.path.slice(file.path.lastIndexOf("/") + 1),
+						read: (range) =>
+							Effect.gen(function* () {
+								return (
+									(yield* stored(store.blobStream(id, file.sha256, range))) ??
+									(yield* missingBytes(id, { sha256: file.sha256 }))
+								)
+							}),
 					})
 				}).pipe(handled),
 			)

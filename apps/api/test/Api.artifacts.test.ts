@@ -1,3 +1,4 @@
+import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { describe, expect, it } from "vitest"
 import * as Deferred from "effect/Deferred"
@@ -2474,6 +2475,60 @@ describe("Artifact bytes", () => {
 					`/v1/artifacts/${artifact.id}/versions/1/content?file=large.bin`,
 				)
 				expect((yield* Effect.promise(() => raw.arrayBuffer())).byteLength).toBe(large.byteLength)
+			}),
+		))
+
+	it("answers an artifact file by range and by its sha256 as the ETag, as a file download does", () =>
+		withApi(({ call, uploadFile }) =>
+			Effect.gen(function* () {
+				const data = bytesOf(1000)
+				const uploaded = yield* json<{ id: string }>(yield* uploadFile("data.bin", data))
+				const artifact = yield* json<ArtifactBody>(
+					yield* call("POST", "/v1/artifacts", {
+						name: "Ranges",
+						files: [{ path: "out/data.bin", file_id: uploaded.id }],
+					}),
+				)
+				const path = `/v1/artifacts/${artifact.id}/versions/1/content?file=out/data.bin`
+				const bytes = (response: Response) =>
+					Effect.promise(async () => new Uint8Array(await response.arrayBuffer()))
+				const whole = yield* call("GET", path)
+				const etag = whole.headers.get("etag")
+				expect([whole.status, whole.headers.get("accept-ranges"), etag]).toEqual([
+					200,
+					"bytes",
+					expect.stringMatching(/^"[0-9a-f]{64}"$/u),
+				])
+				expect(whole.headers.get("content-disposition")).toBe(
+					"attachment; filename*=UTF-8''data.bin",
+				)
+				expect(yield* bytes(whole)).toEqual(data)
+				assert(etag !== null)
+
+				const part = yield* call("GET", path, undefined, { range: "bytes=10-19" })
+				expect([part.status, part.headers.get("content-range")]).toEqual([206, "bytes 10-19/1000"])
+				expect(yield* bytes(part)).toEqual(data.subarray(10, 20))
+
+				const cached = yield* call("GET", path, undefined, { "if-none-match": etag })
+				expect([cached.status, cached.headers.get("etag")]).toEqual([304, etag])
+
+				const stale = yield* call("GET", path, undefined, {
+					range: "bytes=10-19",
+					"if-range": `"${"0".repeat(64)}"`,
+				})
+				expect(stale.status).toBe(200)
+				expect((yield* bytes(stale)).byteLength).toBe(1000)
+				const fresh = yield* call("GET", path, undefined, {
+					range: "bytes=-5",
+					"if-range": etag,
+				})
+				expect([fresh.status, fresh.headers.get("content-range")]).toEqual([
+					206,
+					"bytes 995-999/1000",
+				])
+
+				const beyond = yield* call("GET", path, undefined, { range: "bytes=1000-" })
+				expect([beyond.status, beyond.headers.get("content-range")]).toEqual([416, "bytes */1000"])
 			}),
 		))
 })

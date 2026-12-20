@@ -2067,6 +2067,18 @@
 						"requiredFields": [],
 						"schemaHash": "a9fa713380b875ac82c3c87748da28faab35c138d8182c54e949f2f6f3833abb"
 					},
+					"206": {
+						"contentTypes": ["application/octet-stream"],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "a9fa713380b875ac82c3c87748da28faab35c138d8182c54e949f2f6f3833abb"
+					},
+					"304": {
+						"contentTypes": [],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+					},
 					"400": {
 						"contentTypes": ["application/json"],
 						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
@@ -2086,6 +2098,10 @@
 					"409": {
 						"contentTypes": ["application/json"],
 						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"416": {
+						"contentTypes": [],
+						"schemaHash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
 					},
 					"429": {
 						"contentTypes": ["application/json"],
