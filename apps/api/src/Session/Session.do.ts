@@ -26,6 +26,7 @@ import * as Scope from "effect/Scope"
 import * as Semaphore from "effect/Semaphore"
 import * as Stream from "effect/Stream"
 import { ArtifactBucket } from "../Artifacts/ArtifactBucket.ts"
+import { EvalSettlement } from "../Evals/EvalSettlement.ts"
 import { BackgroundWaitUntil } from "../CloudflareWaitUntil.ts"
 import { ConnectionExecutor } from "../Connection/CredentialCustody.ts"
 import type { ConnectionExecutorService } from "../Connection/CredentialCustody.ts"
@@ -230,6 +231,7 @@ const decodeDeletionRequestPayload = Schema.decodeUnknownOption(
 
 /** Configuration accepted by `makeSessionObjectController` for live `SessionDO` instances and tests. */
 export interface SessionObjectControllerOptions {
+	readonly evalSettlement?: EvalSettlement["Service"]
 	readonly sql: DoSql
 	readonly alarmPlatform: AlarmPlatformPort
 	readonly now?: () => number
@@ -1301,6 +1303,16 @@ export const makeSessionObjectController = (
 					})
 					.pipe(Effect.provideService(TurnTelemetryCaller, "SessionDO:outbox")),
 			)
+			if (run.evalRunId !== undefined && options.evalSettlement !== undefined) {
+				await runEffect(
+					options.evalSettlement.deliver({
+						workspaceId: run.workspaceId,
+						evalRunId: run.evalRunId,
+						sessionId: run.sessionId,
+						getRunForEvent: store().getRunForEvent,
+					}),
+				)
+			}
 			return
 		}
 		if (item.kind === "usage_settlement") {
@@ -2197,6 +2209,7 @@ export const SessionDOLive = SessionDO.make(
 			const digest = Option.getOrUndefined(yield* Effect.serviceOption(Digest.Digest))
 			const random = Option.getOrUndefined(yield* Effect.serviceOption(SecureRandom.SecureRandom))
 			const eventBus = Option.getOrUndefined(yield* Effect.serviceOption(SessionEventBus))
+			const evalSettlement = Option.getOrUndefined(yield* Effect.serviceOption(EvalSettlement))
 			const recoveryTickMs = yield* SessionRecoveryTickMs
 			return {
 				state,
@@ -2214,6 +2227,7 @@ export const SessionDOLive = SessionDO.make(
 				digest,
 				random,
 				eventBus,
+				evalSettlement,
 				recoveryTickMs,
 			}
 		}),
@@ -2233,6 +2247,7 @@ export const SessionDOLive = SessionDO.make(
 			digest,
 			random,
 			eventBus,
+			evalSettlement,
 			recoveryTickMs,
 		}) =>
 			Effect.gen(function* () {
@@ -2317,6 +2332,7 @@ export const SessionDOLive = SessionDO.make(
 					...(digest === undefined ? {} : { digest }),
 					...(random === undefined ? {} : { random }),
 					...(eventBus === undefined ? {} : { eventBus }),
+					...(evalSettlement === undefined ? {} : { evalSettlement }),
 					recoveryTickMs,
 					waitUntil: (p) => state.raw.waitUntil(p),
 					runEffect: runWith,

@@ -1,10 +1,12 @@
 import { describe, expect, it } from "@effect/vitest"
+import * as DateTime from "effect/DateTime"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
 import { WorkflowCode } from "@checkfu/domain/Automation"
 import { AgentId, DEFAULT_WORKSPACE_ID, SessionId } from "@checkfu/sdk/Schemas"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	AUTH_HEADERS,
@@ -75,6 +77,73 @@ const addingModel = (system: string, prompt: string): string => {
 }
 
 describe("Evals", () => {
+	it("completes on the last case's idle before anyone reads the eval", async () => {
+		const gate = Promise.withResolvers<void>()
+		const { layer, closeAll, sessionClient } = makePiDurableTestLayer(async (model, context) => {
+			if (extractLastUserText(context).includes("slow")) {
+				await gate.promise
+			}
+			return makeAssistantReply(model, null, "yes", 10, 1)
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const tenant = (yield* TenantClient).forTenant(DEFAULT_WORKSPACE_ID)
+					const agent = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/agents", {
+						name: "Answer",
+						model: "gpt-4o-mini",
+						replies_only: true,
+					})
+					const set = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/eval_sets", {
+						name: "Waiting",
+						cases: ["fast", "slow"].map((id) => ({ id, input: id, expected: "yes" })),
+						graders: [{ type: "exact_match" }],
+					})
+					const run = yield* call<EvalRun>(apiFetch, "POST", "/v1/eval_runs", {
+						eval_set_id: set.body.id,
+						agent_id: agent.body.id,
+					})
+					expect(run.body.status).toBe("running")
+					gate.resolve()
+					const read = tenant.getEvalRun(DEFAULT_WORKSPACE_ID, run.body.id)
+					let row = yield* read
+					for (let i = 0; i < 100 && row?.completed_at === null; i++) {
+						yield* Effect.sleep("20 millis")
+						for (const result of run.body.results) {
+							if (result.session_id !== null) {
+								yield* sessionClient.controllerFor(result.session_id).flushTenantOutbox()
+							}
+						}
+						row = yield* read
+					}
+					const listed = yield* call<{ readonly data: ReadonlyArray<EvalRun> }>(
+						apiFetch,
+						"GET",
+						`/v1/eval_sets/${set.body.id}/runs?limit=1`,
+					)
+					expect(listed.body.data).toMatchObject([
+						{ id: run.body.id, status: "completed", summary: { passed: 2 } },
+					])
+					const times = yield* Effect.forEach(run.body.results, (result) =>
+						Effect.gen(function* () {
+							const runs = yield* call<{
+								readonly data: ReadonlyArray<{ readonly completed_at: string }>
+							}>(apiFetch, "GET", `/v1/sessions/${result.session_id}/runs`)
+							return Date.parse(runs.body.data[0]?.completed_at ?? "")
+						}),
+					)
+					expect(row?.completed_at).toBe(Math.max(...times))
+					expect(listed.body.data[0]).toMatchObject({
+						completed_at: DateTime.formatIso(DateTime.makeUnsafe(Math.max(...times))),
+					})
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			gate.resolve()
+			await closeAll()
+		}
+	})
 	it("runs twenty cases against two agent versions and says which did better and what each cost", async () => {
 		const { layer, closeAll, usageStore } = makePiDurableTestLayer((model, context) =>
 			Promise.resolve(
@@ -517,7 +586,14 @@ describe("Evals", () => {
 						eval_set_id: set.body.id,
 						agent_id: agent.body.id,
 					})
-					const settled = yield* settledRun(apiFetch, run.body.id)
+					const [settled, list] = yield* Effect.all(
+						[
+							settledRun(apiFetch, run.body.id),
+							call(apiFetch, "GET", `/v1/eval_sets/${set.body.id}/runs`),
+						],
+						{ concurrency: 2 },
+					)
+					expect(list.status).toBe(200)
 					expect(
 						settled.results.map((result) => [result.case_id, result.passed, result.grades]),
 					).toEqual([

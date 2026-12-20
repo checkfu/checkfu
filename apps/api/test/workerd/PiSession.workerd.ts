@@ -691,6 +691,14 @@ describe("PiSession real Durable Object under workerd", () => {
 						agent_id: agent.id,
 						environment_id: environmentId,
 					})
+					const listed = await pollResourceReady<{
+						readonly data: ReadonlyArray<{ readonly id: string; readonly status: string }>
+					}>(
+						`/v1/eval_sets/${set.id}/runs?limit=1`,
+						(page) => page.data[0]?.id === run.id && page.data[0].status === "completed",
+						60_000,
+					)
+					expect(listed.data[0]).toMatchObject({ summary: { cases: 4 } })
 					return pollResourceReady<EvalRunState>(
 						`/v1/eval_runs/${run.id}`,
 						(state) => state.status === "completed",

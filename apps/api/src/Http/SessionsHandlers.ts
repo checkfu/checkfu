@@ -68,6 +68,7 @@ import {
 	ProviderCredentialId,
 	TextBlock as TextBlockSchema,
 	ToolRejection,
+	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
 import type {
 	AgentHarness,
@@ -75,7 +76,6 @@ import type {
 	ContentBlock,
 	SessionEventType,
 	TextBlock,
-	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
 import { AgentId } from "@checkfu/domain/Agent"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
@@ -158,6 +158,8 @@ import {
 	settled as settledRun,
 	summarize,
 } from "../Evals/EvalGrading.ts"
+import { EvalSettlement } from "../Evals/EvalSettlement.ts"
+import type { SettledCase } from "../Evals/EvalSettlement.ts"
 import { makeEvalJudges } from "../Evals/EvalJudges.ts"
 import { recordedTurn } from "../Session/TurnReplay.ts"
 import {
@@ -1706,6 +1708,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		const mountFile = yield* makeMountSessionFile
 		const repos = yield* RepoClient
 		const runner = yield* SessionRunner
+
 		const eventBus = yield* SessionEventBus
 		const resolveSessionTokenSecret = yield* makeSessionTokenSigningSecretResolver
 		const customProviders = yield* configuredApiCustomProviders
@@ -2776,6 +2779,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				const agentVersion = payload.agent_version ?? agent.version
 				yield* resolvePinnedAgent(payload.agent_id, agentVersion, workspaceId)
 				const runId = yield* randomId(random, "evrun")
+				const createdAt = yield* Clock.currentTimeMillis
 				const launches = yield* Effect.forEach(
 					body.cases,
 					(evalCase) =>
@@ -2792,6 +2796,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				yield* tenant.createEvalRun({
 					workspace_id: workspaceId,
 					id: runId,
+					created_at: createdAt,
 					eval_set_id: set.id,
 					eval_set_version: set.version,
 					agent_id: payload.agent_id,
@@ -2880,10 +2885,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			})
 
 		// Grades each case whose run has stopped; once every one has, the results are kept and not read again.
-		const readEvalRun = (workspaceId: WorkspaceId, id: string) =>
+		const readEvalRun = (workspaceId: WorkspaceId, id: string, local?: SettledCase) =>
 			Effect.gen(function* () {
 				const tenant = tenants.forTenant(workspaceId)
-				const row: EvalRunRow | null = yield* tenant.getEvalRun(workspaceId, id)
+				const row: EvalRunRow | null = yield* tenant.getEvalRun(workspaceId, id, local?.sessionId)
 				if (row === null) {
 					return yield* reject(404, `Eval run ${id} not found.`, { resource_id: id })
 				}
@@ -2905,8 +2910,36 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					row.results_json === null
 						? yield* decodeEvalCaseLaunches(row.cases_json).pipe(Effect.catch(unreadable))
 						: []
+				// A list, a detail read and the last session can race. Only one may ask a paid judge.
+				const now = yield* Clock.currentTimeMillis
+				const needsClaim =
+					body.graders.some((g) => g.type === "code" || g.type === "rubric") &&
+					launches.some((l) => l._tag === "Started" && l.grades === undefined)
+				const claimed = needsClaim
+					? encodeEvalCaseLaunches(
+							launches.map((l) =>
+								l._tag === "Started" && l.grades === undefined
+									? { ...l, grading_until: now + 120_000 }
+									: l,
+							),
+						)
+					: row.cases_json
+				const mayGrade =
+					!needsClaim ||
+					(!launches.some((l) => l._tag === "Started" && (l.grading_until ?? 0) > now) &&
+						(yield* tenant.keepEvalCaseGrades({
+							workspace_id: workspaceId,
+							id,
+							before: row.cases_json,
+							after: claimed,
+						})))
+				if (local !== undefined && !mayGrade) {
+					// A reader may have claimed before this case settled. Redeliver after it saves.
+					return yield* Effect.die(new Error("Eval grading is in progress."))
+				}
 				const read: ReadonlyArray<{
 					readonly launch: EvalCaseLaunch
+					readonly settledAt: number | null
 					readonly result: EvalCaseResult
 				}> = yield* Effect.forEach(
 					launches,
@@ -2921,6 +2954,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							if (launch._tag === "Refused") {
 								return {
 									launch,
+									settledAt: null,
 									result: caseResult({
 										evalCase,
 										sessionId,
@@ -2929,24 +2963,18 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									}),
 								}
 							}
-							const stored = yield* sessions
-								.forSession(SessionId.make(launch.session_id))
-								.getRunForEvent(launch.event_id)
+							const stored =
+								local?.sessionId === launch.session_id
+									? local.getRunForEvent(launch.event_id)
+									: yield* sessions
+											.forSession(SessionId.make(launch.session_id))
+											.getRunForEvent(launch.event_id)
 							const run =
 								stored === null
 									? null
-									: serializeSessionRun(
-											SessionId.make(launch.session_id),
-											stored,
-											yield* sessionHandoffTools(
-												sessions,
-												tenants,
-												SessionId.make(launch.session_id),
-												workspaceId,
-											),
-										)
+									: serializeSessionRun(SessionId.make(launch.session_id), stored, [])
 							const judged =
-								launch.grades !== undefined || run === null || !settledRun(run)
+								!mayGrade || launch.grades !== undefined || run === null || !settledRun(run)
 									? undefined
 									: yield* gradeRun(
 											body.graders,
@@ -2956,6 +2984,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 										)
 							const grades = launch.grades ?? (judged?._tag === "Graded" ? judged.grades : null)
 							return {
+								settledAt: run?.completed_at?.epochMilliseconds ?? null,
 								launch: judged?._tag === "Graded" ? { ...launch, grades: judged.grades } : launch,
 								result: caseResult({
 									evalCase,
@@ -2967,12 +2996,23 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						}),
 					{ concurrency: 8 },
 				)
-				if (read.some(({ launch }, index) => launch !== launches[index])) {
+				if (
+					mayGrade &&
+					(needsClaim || read.some(({ launch }, index) => launch !== launches[index]))
+				) {
 					yield* tenant.keepEvalCaseGrades({
 						workspace_id: workspaceId,
 						id,
-						before: row.cases_json,
-						after: encodeEvalCaseLaunches(read.map(({ launch }) => launch)),
+						before: claimed,
+						after: encodeEvalCaseLaunches(
+							read.map(({ launch }) => {
+								if (launch._tag === "Refused") {
+									return launch
+								}
+								const { grading_until: _, ...rest } = launch
+								return rest
+							}),
+						),
 					})
 				}
 				const graded: ReadonlyArray<EvalCaseResult> =
@@ -2980,18 +3020,24 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						? read.map(({ result }) => result)
 						: yield* decodeEvalCaseResults(row.results_json).pipe(Effect.catch(unreadable))
 				const complete = graded.every((result) => result.passed !== null)
-				if (row.results_json === null && complete) {
+				const completedAt =
+					row.completed_at ??
+					(complete
+						? Math.max(row.created_at, ...read.map(({ settledAt }) => settledAt ?? row.created_at))
+						: null)
+				if (row.results_json === null && completedAt !== null) {
 					yield* tenant.completeEvalRun({
 						workspace_id: workspaceId,
 						id,
 						results_json: encodeEvalCaseResults(graded),
+						completed_at: completedAt,
 					})
 				}
 				const results = graded.map((result) => ({
 					...result,
 					...spendOf(result.session_id),
 				}))
-				const completedAt = row.completed_at ?? (complete ? yield* Clock.currentTimeMillis : null)
+
 				return {
 					type: "eval_run",
 					id: row.id,
@@ -3007,6 +3053,17 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					completed_at: completedAt === null ? null : DateTime.makeUnsafe(completedAt),
 				} satisfies EvalRunResource
 			}).pipe(Effect.provide(SystemOneJudgmentLive))
+
+		const settlement = yield* Effect.serviceOption(EvalSettlement)
+		if (Option.isSome(settlement)) {
+			const context = yield* Effect.context<Effect.Services<ReturnType<typeof readEvalRun>>>()
+			settlement.value.bind((local) =>
+				readEvalRun(WorkspaceId.make(local.workspaceId), local.evalRunId, local).pipe(
+					Effect.provideContext(context),
+					Effect.ignore,
+				),
+			)
+		}
 
 		return handlers
 			.handle("create", ({ payload, headers }) =>
@@ -4762,14 +4819,15 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const spendOf = (sessionId: string | null) => caseSpend(usage?.groups, sessionId)
 					const items = yield* Effect.forEach(page, (row) =>
 						Effect.gen(function* () {
-							const results =
-								row.results_json === null
-									? null
-									: yield* decodeEvalCaseResults(row.results_json).pipe(
-											Effect.catch(() =>
-												reject(503, `Eval run ${row.id} could not be read. Try again.`),
-											),
-										)
+							// Recover runs started on older workers or still running when the request ended.
+							if (row.results_json === null) {
+								const run = yield* readEvalRun(workspaceId, row.id)
+								const { results: _, ...item } = run
+								return { ...item, summary: run.status === "completed" ? run.summary : null }
+							}
+							const results = yield* decodeEvalCaseResults(row.results_json).pipe(
+								Effect.catch(() => reject(503, `Eval run ${row.id} could not be read. Try again.`)),
+							)
 							return {
 								type: "eval_run" as const,
 								id: row.id,
@@ -4778,16 +4836,13 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								agent_id: AgentId.make(row.agent_id),
 								agent_version: row.agent_version,
 								system: row.system_override,
-								status: results === null ? ("running" as const) : ("completed" as const),
-								summary:
-									results === null
-										? null
-										: summarize(
-												results.map((result) => ({
-													...result,
-													...spendOf(result.session_id),
-												})),
-											),
+								status: "completed" as const,
+								summary: summarize(
+									results.map((result) => ({
+										...result,
+										...spendOf(result.session_id),
+									})),
+								),
 								created_at: DateTime.makeUnsafe(row.created_at),
 								completed_at:
 									row.completed_at === null ? null : DateTime.makeUnsafe(row.completed_at),

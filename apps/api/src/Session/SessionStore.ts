@@ -176,6 +176,7 @@ export const decodeSessionTimeUsageOutboxPayload = Schema.decodeUnknownSync(
 /** Outbox payload of a settled run: one row of the workspace's run index. */
 export const SessionRunSummaryOutboxPayload = Schema.Struct({
 	runId: Schema.String,
+	evalRunId: Schema.optionalKey(Schema.String),
 	workspaceId: Schema.String,
 	sessionId: Schema.String,
 	agentId: Schema.String,
@@ -1902,7 +1903,7 @@ export const makeSessionStore = (
 	): void => {
 		const meta = sqlOne(
 			sql,
-			"SELECT session_id, tenant_id, agent_id, agent_version FROM session_meta WHERE id = 1",
+			"SELECT session_id, tenant_id, agent_id, agent_version, (SELECT json_extract(metadata_json, '$.eval_run_id') FROM session_details WHERE id = 1 AND json_valid(metadata_json)) AS eval_run_id FROM session_meta WHERE id = 1",
 		)
 		const settledBy = run.settledBy
 		if (meta === undefined || settledBy === null) {
@@ -1920,10 +1921,12 @@ export const makeSessionStore = (
 		const usage = Option.getOrUndefined(decodeTurnUsage(settledBy.payloadJson))?.usage
 		const sessionId = rowString(meta, "session_id")
 		const candidate = runHandoffCandidate(run)
+		const evalRunId = meta["eval_run_id"]
 		enqueueOutbox(
 			"run_summary",
 			{
 				runId: sessionRunId(sessionId, run.turn),
+				...(typeof evalRunId === "string" ? { evalRunId } : {}),
 				workspaceId: rowString(meta, "tenant_id"),
 				sessionId,
 				agentId: rowString(meta, "agent_id"),
