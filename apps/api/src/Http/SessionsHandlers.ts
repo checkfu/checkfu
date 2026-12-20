@@ -236,6 +236,7 @@ import {
 	authorizeSessionTokenEvents,
 	authorizeSessionTokenRun,
 	makeSessionTokenSigningSecretResolver,
+	SessionTokenGrant,
 } from "./SessionTokenAuth.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
 import { makeMountSessionFile } from "./SessionFileMount.ts"
@@ -4733,6 +4734,15 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									Effect.catch(() => reject(400, "Cursor must be a non-negative integer.")),
 								)
 					const from = after ?? 0
+					// A stream opened with a session token ends when the token expires, as its requests do.
+					const grant = yield* SessionTokenGrant
+					const connectionLimit =
+						grant === null
+							? sseMaxConnectionDuration
+							: Duration.min(
+									Duration.fromInputUnsafe(sseMaxConnectionDuration),
+									Duration.millis(Math.max(0, grant.exp * 1000 - (yield* Clock.currentTimeMillis))),
+								)
 					return yield* Effect.uninterruptibleMask((restore) =>
 						Effect.gen(function* () {
 							const liveSub = yield* restore(
@@ -4880,7 +4890,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 												return { type: "committed" as const, row, payload, snap }
 											}),
 										),
-										Stream.interruptWhen(Effect.sleep(sseMaxConnectionDuration)),
+										Stream.interruptWhen(Effect.sleep(connectionLimit)),
 									)
 									const ordered = (
 										deltaTypes.length === 0
