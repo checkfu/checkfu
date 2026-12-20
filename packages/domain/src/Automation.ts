@@ -13,6 +13,7 @@ export {
 	AutomationRunDeadline,
 	DEFAULT_AUTOMATION_RUN_DEADLINE_SECONDS,
 	automationWaitDeadline,
+	workflowRunDeadlineSeconds,
 } from "./Automation/AutomationRunDeadline.ts"
 export { runIsPending } from "./Automation/AutomationRunLedger.ts"
 export { addRunUsage } from "./Automation/AutomationWorkflowUsage.ts"

@@ -133,7 +133,7 @@ Files over 512 MiB are skipped from incremental commits and captured in the slee
 | Workflow template / result / outputs      | 4,096 chars / 65,536 chars / 8 MiB stored outputs per run (2 KiB inline trace/step)                 |
 | Named workflow connections                | 16 public HTTPS URLs per Automation                                                                 |
 | `agent` node timeout / criteria           | 1 hour default, 24 hours max / 16 checks, 5 attempts (16,384-char output)                           |
-| Workflow run deadline / wait timeout      | 24 hours normally (up to 31 days with waits) / 30 days max per wait or approval                     |
+| Workflow run deadline / wait timeout      | 24 hours plus the longest wait (up to 31 days total) / 30 days max per wait or approval             |
 | `http` / `tool` / resource step output    | 256 KiB (tool args 64 KiB; `sessions` step: 50 sessions, 128 events, 4 KiB text, 128 cursors)       |
 | `code` source / input / output            | 16,384 chars / 1 MiB / 256 KiB                                                                      |
 | `code` timeout / declared tools           | 5s default (30s without tools, 300s with tools) / 16 tools, 8 calls default (16 max; 400 in `each`) |

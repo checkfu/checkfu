@@ -67,6 +67,8 @@ export const MAX_AUTOMATION_DELIVERY_BODY_LENGTH = 65_536
 
 export const DEFAULT_GRAPH = DEFAULT_AUTOMATION_GRAPH
 
+export const DEFAULT_WORKFLOW_WAIT_SECONDS = 24 * 60 * 60
+
 export const AutomationGraphText = Schema.String.check(
 	Schema.isMaxLength(MAX_AUTOMATION_GRAPH_TEXT_LENGTH),
 )
@@ -2041,7 +2043,11 @@ const startChildAction = <R>(
 	return utf8.encode(body).byteLength <= MAX_AUTOMATION_DELIVERY_BODY_LENGTH
 		? effects?.child(
 				activity,
-				{ automation_id: node.automation_id, body, timeout: node.timeout ?? 86_400 },
+				{
+					automation_id: node.automation_id,
+					body,
+					timeout: node.timeout ?? DEFAULT_WORKFLOW_WAIT_SECONDS,
+				},
 				position,
 				mode,
 				context,
@@ -2266,7 +2272,7 @@ const runParallelBranches = <R>(
 					childRequest: {
 						automation_id: spec.automation_id,
 						body,
-						timeout: spec.timeout ?? 86_400,
+						timeout: spec.timeout ?? DEFAULT_WORKFLOW_WAIT_SECONDS,
 					},
 				}
 			})
@@ -2455,7 +2461,7 @@ const guardAction = <R>(
 			id,
 			{
 				kind: "approval",
-				seconds: 86_400,
+				seconds: DEFAULT_WORKFLOW_WAIT_SECONDS,
 				message: `Approve the action in step ${id}?`,
 			},
 			visit,
@@ -2647,6 +2653,16 @@ export const walkGraph = <R>(
 					return { kind: "cancelled", steps } satisfies GraphOutcome
 				}
 				if (started.stop === "timed_out") {
+					const resumedAt = effects.resumeStepStartedAt?.(id, visit)
+					if (resumedAt !== undefined) {
+						startedAt = resumedAt
+						yield* append({
+							node: id,
+							type: node.type,
+							exit: "error",
+							error: { type: WORKFLOW_DEADLINE.error_type, message: WORKFLOW_DEADLINE.message },
+						})
+					}
 					return { kind: "failed", steps, ...WORKFLOW_DEADLINE } satisfies GraphOutcome
 				}
 				if (started.stop === "budget_exceeded") {
@@ -2909,7 +2925,7 @@ export const walkGraph = <R>(
 							: { kind: "signal" as const, seconds: node.until.timeout, message: node.until.signal }
 						: {
 								kind: "approval" as const,
-								seconds: node.timeout ?? 86_400,
+								seconds: node.timeout ?? DEFAULT_WORKFLOW_WAIT_SECONDS,
 								message: renderTemplate(node.message, context(), inputs),
 							}
 				if (request.message !== null && !fitsResult(request.message)) {
