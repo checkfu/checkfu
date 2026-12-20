@@ -13,18 +13,20 @@ import {
 	scopedDashboardClient,
 } from "./dashboard-write-scope.ts"
 import type { Agent, Draft } from "./effect-ui/AgentData.ts"
-import type { AgentCreateDraft, AgentWriteResult } from "./pages/AgentForm.ts"
+import type { AgentCreateDraft, AgentSaveAction, AgentWriteResult } from "./pages/AgentForm.ts"
 import { agentWritesFor } from "./resource-writes-api.ts"
 
 export async function writeAgent(
 	{
 		base,
+		action,
 		draft,
 		text,
 		previous,
 		retain,
 		scope: originalScope,
 	}: {
+		readonly action: AgentSaveAction
 		readonly base: typeof Agent.Type | null
 		readonly draft: typeof Draft.Type
 		readonly text: string | null
@@ -54,12 +56,23 @@ export async function writeAgent(
 			}
 			return { _tag: "Saved", id: agent.id, version: agent.version, committed: agent }
 		}
+		if (action === "publish") {
+			const agent = await agentWrites.publish(base.id, base.version)
+			return { _tag: "Saved", id: agent.id, version: agent.version, committed: agent }
+		}
 		const changes =
 			source === undefined ? changesFrom(base, draft) : changesFromSource(base, source)
 		if (Object.keys(changes).length === 0) {
+			if (action === "draft") {
+				throw new Error("Change a field before saving a draft.")
+			}
 			return { _tag: "Saved", id: base.id, version: base.version }
 		}
-		const agent = await agentWrites.update(base.id, { version: base.version, ...changes })
+		const agent = await agentWrites.update(base.id, {
+			version: base.version,
+			...changes,
+			...(action === "draft" ? { target: "draft" } : {}),
+		})
 		return { _tag: "Saved", id: agent.id, version: agent.version, committed: agent }
 	} catch (error) {
 		const scopeChanged = dashboardScopeChanged(error)

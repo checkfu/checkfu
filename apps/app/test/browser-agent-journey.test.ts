@@ -1727,10 +1727,37 @@ it.skipIf(!required && !chrome)(
 								"the current version's Replies only setting",
 							)
 							await evaluate(`${repliesOnly}.click()`)
+							await click("Save draft")
+							await until(
+								() =>
+									evaluate<boolean>(
+										`${repliesOnly} === null && document.body.innerText.includes("Unpublished draft")`,
+									),
+								"the draft on the published agent",
+							)
+							await click("Edit")
+							await until(
+								() => evaluate<boolean>(`${repliesOnly}?.checked === true`),
+								"the published version while the draft waits",
+							)
+							await click("Publish")
+							await until(
+								() =>
+									evaluate<boolean>(
+										`${repliesOnly} === null && !document.body.innerText.includes("Unpublished draft")`,
+									),
+								"the published draft",
+							)
+							await click("Edit")
+							await until(
+								() => evaluate<boolean>(`${repliesOnly}?.checked === false`),
+								"the published setting",
+							)
+							await fill("agent-system", "New instructions")
 							await click("Save new version")
 							await until(
 								() => evaluate<boolean>(`${repliesOnly} === null`),
-								"the saved second version",
+								"the saved third version",
 							)
 						}),
 					)
@@ -1749,9 +1776,9 @@ it.skipIf(!required && !chrome)(
 								id: committed,
 								name: title,
 								model: { id: selectedModel },
-								system,
+								system: "New instructions",
 								metadata,
-								version: 2,
+								version: 3,
 							},
 						])
 						assert.ok(committed)
@@ -1760,9 +1787,14 @@ it.skipIf(!required && !chrome)(
 							harness: selectedHarness,
 							replies_only: true,
 						})
+						expect(await owner.agents.retrieve(committed, { version: 2 })).toMatchObject({
+							system,
+							replies_only: false,
+						})
 						expect(await owner.agents.retrieve(committed)).toMatchObject({
 							harness: selectedHarness,
 							replies_only: false,
+							draft: null,
 						})
 					} finally {
 						await owner.close()

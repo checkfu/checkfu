@@ -1,6 +1,7 @@
 import {
 	agentsArchive,
 	agentsCreate,
+	agentsPublish,
 	agentsUpdate,
 	automationsArchive,
 	automationsRetrieve,
@@ -44,6 +45,8 @@ export const agentWritesFor = (client: FetchClient) => ({
 		client(agentsCreate, { body, idempotencyKey }),
 	update: (agent_id: string, body: UpdateAgentBody & { readonly version: number }) =>
 		client(agentsUpdate, { path: { agent_id }, body }),
+	publish: (agent_id: string, version: number) =>
+		client(agentsPublish, { path: { agent_id }, body: { version } }),
 	archive: async (agent_id: string, version: number) =>
 		client(agentsArchive, {
 			path: { agent_id },
