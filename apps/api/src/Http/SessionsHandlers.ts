@@ -407,8 +407,7 @@ const checkAnswerActors = Effect.fnUntraced(function* (
 		}
 		const stub = sessions.forSession(sessionId)
 		const pending = yield* stub.getToolConfirmation(toolConfirmationId(sessionId, toolUseId.value))
-		const run = pending === null ? null : yield* stub.getRun(pending.turn)
-		const owner = run?.actor ?? null
+		const owner = pending === null ? null : yield* stub.getTurnActor(pending.turn)
 		if (owner !== null && owner !== actor) {
 			return yield* reject(
 				403,
