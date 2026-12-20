@@ -485,6 +485,58 @@ const headOf = (checkout: string) =>
 		})
 	})
 
+/** Whether `revision` is in the checkout's history at HEAD; undefined when the checkout has never heard of it. */
+const holds = (checkout: string, revision: string) =>
+	new Promise<boolean | undefined>((resolve, reject) => {
+		execFile("git", ["-C", checkout, "cat-file", "-e", `${revision}^{commit}`], (missing) => {
+			if (missing !== null) {
+				resolve(undefined)
+				return
+			}
+			execFile(
+				"git",
+				["-C", checkout, "merge-base", "--is-ancestor", revision, "HEAD"],
+				(error) => {
+					if (error === null) {
+						resolve(true)
+					} else if (error.code === 1) {
+						resolve(false)
+					} else {
+						reject(
+							new Error(`git could not compare ${revision} with ${checkout}: ${error.message}`),
+						)
+					}
+				},
+			)
+		})
+	})
+
+/**
+ * A checkout goes over what its stage runs only when it holds that revision: every other upgrade is
+ * one nobody verified, as a release refuses one it does not list.
+ */
+const checkCheckoutUpgrade = async (
+	checkout: string,
+	revision: string,
+	running: string | undefined,
+	stage: string,
+) => {
+	if (running === undefined || running === revision) {
+		return
+	}
+	const held = await holds(checkout, running)
+	if (held === undefined) {
+		throw new Error(
+			`${running.slice(0, 12)}, the revision stage ${stage} runs, is not in the checkout ${checkout}. Fetch it there, then deploy again.`,
+		)
+	}
+	if (!held) {
+		throw new Error(
+			`The checkout at ${revision.slice(0, 12)} does not hold ${running.slice(0, 12)}, the revision stage ${stage} runs, so its upgrade from it is not verified. Deploy a checkout that holds it, or a release that lists it.`,
+		)
+	}
+}
+
 /** A checkout deployed into a managed stage: journaled like a release, and marked as patched. */
 const prepareCheckout = async (
 	{ base, stage, dataRoot, recorded }: Awaited<ReturnType<typeof resolveManagedStage>>,
@@ -497,6 +549,7 @@ const prepareCheckout = async (
 		throw new Error(`Finish the previous destroy with \`checkfu destroy --stage ${stage}\` first.`)
 	}
 	const revision = checkDeploymentRevision(recorded, await headOf(checkout), stage)
+	await checkCheckoutUpgrade(checkout, revision, recorded.applied?.revision, stage)
 	const manifest = await readManifest(join(checkout, "checkfu.deployment.json"))
 	if ((await statIfPresent(join(checkout, "node_modules", "alchemy", "bin", "cli.js"))) === null) {
 		throw new Error(`Run \`bun install\` in ${checkout} before deploying it.`)

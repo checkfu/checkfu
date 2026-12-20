@@ -37,7 +37,7 @@ checkfu deploy --stage <name>
 
 - Reuses the stage's saved Cloudflare account and API key, and stops with `Update refused` if the plan would delete or replace stateful resources.
 - Pin a specific release with `--release v1.2.3`, or test `origin/main` on a separate stage with `checkfu deploy --edge --stage staging`.
-- Deploy a patched checkout into a stage with `checkfu deploy --stage NAME --from-checkout DIR` (run `bun install` in it first). The stage's journal records the checkout's revision and marks it patched, so the next release upgrade checks that it may upgrade from it.
+- Deploy a patched checkout into a stage with `checkfu deploy --stage NAME --from-checkout DIR` (run `bun install` in it first). The checkout must hold the revision the stage runs now, or the deploy refuses: an upgrade from anything else was never verified. The stage's journal records the checkout's revision and marks it patched, so the next release upgrade checks that it may upgrade from it.
 - Roll back to a previously verified release declared rollback-compatible with `checkfu deploy --stage <name> --release <previous-tag> --rollback` (uses current stored data).
 - If a newly deployed release fails readiness checks, the CLI automatically rolls back to the last verified release on that stage and exits non-zero. Pass `--no-auto-rollback` to leave the failed release in place for inspection.
 
