@@ -1404,9 +1404,11 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				const restoreTo = (
 					commitId: string,
 					record: () => Promise<void>,
+					turnWorkEnded: () => Promise<void>,
 				): Promise<WorkspaceRestore> =>
 					restoreWorkspace({
 						saves: async () => storage.kv.get(DISCARDED) !== true && (await bindStorage()),
+						turnWorkEnded,
 						busy: machine.busy,
 						sleep: () => sleepNow(),
 						restore: async () => {
@@ -1490,7 +1492,11 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					if (call.name === RESTORE_TOOL.name) {
 						const { workspaceRestore } = await import("./WorkspaceHistoryTools.ts")
 						return workspaceRestore(call.arguments, (commitId) =>
-							restoreTo(commitId, () => Promise.resolve()),
+							restoreTo(
+								commitId,
+								() => Promise.resolve(),
+								() => Promise.resolve(),
+							),
 						).catch((error: unknown) => failed(messageOf(error)))
 					}
 					if (call.name === CHANNEL_MESSAGE_TOOL.name) {
@@ -1765,7 +1771,9 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						)
 					},
 					restore: (commitId: string, turn: number): Effect.Effect<WorkspaceRestore> =>
-						Effect.promise((signal) => restoreTo(commitId, () => recordCommit(turn, signal))),
+						Effect.promise((signal) =>
+							restoreTo(commitId, () => recordCommit(turn, signal), fence.drain),
+						),
 					runTool: (call: WorkspaceToolCall, token: TurnToken, taskId: number) =>
 						Effect.promise(async (interrupted) => {
 							if (storage.kv.get(DISCARDED) === true) {

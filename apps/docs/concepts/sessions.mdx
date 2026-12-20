@@ -249,7 +249,7 @@ Both file tools and `bash` read every mount directly. The file tools work only i
 
 Write one file into `/workspace` with `POST /v1/sessions/{session_id}/workspace/files {path, content, encoding?, expected_commit?}`. It takes up to 1 MiB, as `utf8` or `base64`, and saves the file as a commit, so the agent's next command sees it and the commit log lists it. A write made while a run is going waits up to 30 seconds for the run to stop. A path outside `/workspace` answers `400`, and an `expected_commit` the workspace has moved on from answers `409`.
 
-Restore an idle Session to any saved commit with `POST /v1/sessions/{session_id}/workspace/restore` (creates a new commit so restores are reversible; returns `409` while running). Inside a turn, the agent has matching `workspace_history`, `workspace_diff`, and `workspace_restore` tools.
+Restore an idle Session to any saved commit with `POST /v1/sessions/{session_id}/workspace/restore` (creates a new commit so restores are reversible; returns `409` while running). Called right after a run ends, it waits for that turn's saves, such as its outputs, before it restores. Inside a turn, the agent has matching `workspace_history`, `workspace_diff`, and `workspace_restore` tools.
 
 ```sh
 COMMIT_ID=$(checkfu sessions:workspace list-commits --session-id "$SESSION_ID" --transform data.1.id -r)

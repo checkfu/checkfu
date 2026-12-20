@@ -2633,6 +2633,36 @@ describe("PiSession real Durable Object under workerd", () => {
 		expect((await diffOfTurn(2)).file_count).toBe(0)
 	}, 120_000)
 
+	it("restores an idle session's workspace right after its run settles, not refusing for the turn's own save", async () => {
+		fakeOpenAI.setHandler((req) =>
+			req.toolOutputs.length > 0
+				? { kind: "reply", text: "Done." }
+				: {
+						kind: "tool_call",
+						name: "bash",
+						arguments: { command: `echo ${req.lastUserText} > /workspace/a.txt` },
+					},
+		)
+		const session = await createSession()
+		const run = (text: string) =>
+			apiJson<{ readonly status: string }>(`/v1/sessions/${session.id}/runs`, {
+				method: "POST",
+				body: { prompt: text, wait: true, timeout_ms: 60_000 },
+			})
+		expect((await run("one")).body.status).toBe("completed")
+		const commits = await apiJson<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
+			`/v1/sessions/${session.id}/workspace/commits`,
+		)
+		const first = commits.body.data[0]?.id
+		expect(first).toBeDefined()
+		expect((await run("two")).body.status).toBe("completed")
+		const restored = await apiJson<{ readonly message?: string }>(
+			`/v1/sessions/${session.id}/workspace/restore`,
+			{ method: "POST", body: { commit_id: first } },
+		)
+		expect(restored.status).toBe(200)
+	}, 180_000)
+
 	it("stops the run of a turn the person interrupted during a tool call, rather than completing it", async () => {
 		fakeOpenAI.setHandler((req) =>
 			req.toolOutputs.length === 0

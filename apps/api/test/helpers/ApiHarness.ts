@@ -1074,6 +1074,7 @@ export const makePiDurableTestLayer = (
 					const meta = session.getMeta()
 					return restoreWorkspace({
 						saves: async () => true,
+						turnWorkEnded: async () => {},
 						busy: () => busyWorkspaces.has(sessionId),
 						sleep: async () => {
 							workspaceCalls.push(`sleep ${sessionId}`)
