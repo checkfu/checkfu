@@ -3,6 +3,7 @@ import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import type { AutomationGraph, AutomationQuestion, AutomationRunStep } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
+import type * as Schema from "effect/Schema"
 import { MAX_AUTOMATION_DECISION_INPUT_BYTES } from "@checkfu/sdk/Schemas"
 import type { AutomationEffects } from "../src/Automation/Graph.ts"
 import {
@@ -439,8 +440,24 @@ it.effect("maps and filters a list in order while preserving the JSON types of m
 		expect(invalid).toMatchObject({
 			kind: "failed",
 			error_type: "workflow_transform_items_invalid",
+			message: "{{trigger.body}} resolved to false, not a list.",
 			steps: [{ node: "select", exit: "error" }],
 		})
+		const itemsMessage = (body: Schema.Json) =>
+			Effect.map(
+				walkGraph(
+					graph,
+					() => ({ ...issue, body }),
+					() => Effect.die(new Error("The transform called a model.")),
+				),
+				(outcome) => (outcome.kind === "failed" ? outcome.message : outcome.kind),
+			)
+		expect(yield* itemsMessage(null)).toBe(
+			"{{trigger.body}} resolved to nothing: run with input that holds it, or point items at a list.",
+		)
+		expect(yield* itemsMessage(Array.from({ length: 73 }, (_, id) => ({ id })))).toBe(
+			"{{trigger.body}} resolved to a list of 73 items; a node takes at most 50.",
+		)
 		const oversized = yield* walkGraph(
 			graph,
 			() => ({ ...issue, body: [{ id: 7, ready: true, tags: ["x".repeat(16_384)] }] }),
