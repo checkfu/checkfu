@@ -59,6 +59,10 @@ const decodeRequest = Schema.decodeUnknownOption(Schema.fromJsonString(SubagentR
 const isSessionId = Schema.is(SessionId)
 
 const TURN_ENDED = "The turn is no longer running."
+const COPIED_WORKSPACE = "It works on its own copy of the workspace as this session last saved it."
+const NOTHING_SAVED = "It starts with an empty workspace: this session has saved none yet."
+const NO_COPY =
+	"It starts with an empty workspace: a copy of this session's workspace could not be made."
 
 const failed = (text: string): SubagentReply => ({ text, is_error: true })
 const answered = (text: string): SubagentReply => ({ text, is_error: false })
@@ -147,16 +151,22 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 				}
 				yield* parent.recordSubagentSession(childId, turn)
 				const existing = yield* runner.getSession(childId, workspaceId)
+				let startedWith = COPIED_WORKSPACE
 				if (existing === null) {
 					const { meta, details } = parentSnapshot
 					const ext = decodeSessionExtendedContext(details.system_context_json)
 					const refName = `refs/heads/subagent/${childId}`
 					const repos = Option.getOrUndefined(yield* Effect.serviceOption(RepoClient))
-					const head = parentSnapshot.state.headCommitId
-					if (repos !== undefined && head !== null) {
+					// What the parent last saved, read as a fork of its whole log reads it.
+					const { commitIdAtSeq: saved } = yield* parent.exportForkSnapshot(undefined, { limit: 1 })
+					if (saved === null) {
+						startedWith = NOTHING_SAVED
+					} else if (repos === undefined) {
+						startedWith = NO_COPY
+					} else {
 						yield* repos
 							.forLineage(meta.lineageId)
-							.forkRef({ sourceCommitId: head, newRefName: refName })
+							.forkRef({ sourceCommitId: saved, newRefName: refName })
 					}
 					yield* runner.openSession({
 						session_id: childId,
@@ -186,7 +196,7 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 					}
 				}
 				return answered(
-					`Started subagent ${childId}. It works on its own copy of the workspace as saved at the last turn. Read it with subagent_read, wait for it with subagent_wait.`,
+					`Started subagent ${childId}. ${startedWith} Read it with subagent_read, wait for it with subagent_wait.`,
 				)
 			}
 			case "list": {
