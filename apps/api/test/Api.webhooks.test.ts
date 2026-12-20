@@ -680,6 +680,88 @@ describe("Webhooks HTTP API", () => {
 		}
 	})
 
+	it("records a webhook's creation, real changes, secret rotation and deletion in the audit log, never its secret", async () => {
+		const harness = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 5, 3),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const call = (method: string, path: string, body?: unknown, key?: string) =>
+						Effect.flatMap(
+							sendRequest(apiFetch, {
+								method,
+								path,
+								headers:
+									key === undefined ? AUTH_HEADERS : { ...AUTH_HEADERS, "idempotency-key": key },
+								...(body === undefined ? {} : { body }),
+							}),
+							(response) =>
+								Effect.promise(async () => ({
+									status: response.status,
+									body: (await response.json()) as WebhookJson,
+								})),
+						)
+					const create = { url: "https://hooks.example.com/all", event_types: ["*"] }
+					const created = yield* call("POST", "/v1/webhooks", create, "audit-webhook")
+					expect(created.status).toBe(201)
+					expect((yield* call("POST", "/v1/webhooks", create, "audit-webhook")).status).toBe(201)
+					const path = `/v1/webhooks/${created.body.id}`
+					expect(
+						(yield* call("POST", path, { url: "https://hooks.example.com/other" })).status,
+					).toBe(200)
+					expect(
+						(yield* call("POST", path, { url: "https://hooks.example.com/other" })).status,
+					).toBe(200)
+					const rotated = yield* call("POST", `${path}/rotate_secret`)
+					expect(rotated.status).toBe(200)
+					expect((yield* call("DELETE", path)).status).toBe(200)
+					expect((yield* call("DELETE", path)).status).toBe(200)
+
+					const audit = yield* sendRequest(apiFetch, {
+						method: "GET",
+						path: "/v1/audit?limit=100",
+						headers: AUTH_HEADERS,
+					})
+					const text = yield* Effect.promise(() => audit.text())
+					const records = (
+						JSON.parse(text) as {
+							readonly data: ReadonlyArray<{
+								readonly action: string
+								readonly resource_id: string
+								readonly detail: unknown
+							}>
+						}
+					).data.filter((record) => record.resource_id === created.body.id)
+					expect(records.map(({ action, detail }) => ({ action, detail })).toReversed()).toEqual([
+						{
+							action: "webhook.created",
+							detail: { url: create.url, event_types: ["*"], status: "active" },
+						},
+						{
+							action: "webhook.updated",
+							detail: {
+								from: { url: create.url, event_types: ["*"], status: "active" },
+								to: {
+									url: "https://hooks.example.com/other",
+									event_types: ["*"],
+									status: "active",
+								},
+							},
+						},
+						{ action: "webhook.secret_rotated", detail: { secret_revision: 2 } },
+						{ action: "webhook.deleted", detail: { url: "https://hooks.example.com/other" } },
+					])
+					expect(text).not.toContain(created.body.signing_secret ?? "no secret")
+					expect(text).not.toContain(rotated.body.signing_secret ?? "no secret")
+				}).pipe(Effect.scoped, Effect.provide(harness.layer)),
+			)
+		} finally {
+			await harness.closeAll()
+		}
+	})
+
 	it("applies partial updates atomically and makes deletion cleanup retryable after tombstoning", async () => {
 		const harness = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 5, 3),

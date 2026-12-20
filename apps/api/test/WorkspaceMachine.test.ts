@@ -889,7 +889,9 @@ describe("workspace machine", () => {
 		active.content = "after the checkpoint"
 		kill()
 		const restarted = again()
-		await expect(content(restarted)).rejects.toThrow("restored from the last save")
+		await expect(content(restarted)).rejects.toThrow(
+			/^This call was not run\. The session's machine was replaced\. .*restored from the last save.* Check the files, then run the call again if it is still needed\.$/u,
+		)
 		expect(await content(restarted)).toBe("ready for approval")
 	})
 
@@ -912,7 +914,7 @@ describe("workspace machine", () => {
 		state.disk!.content = "not saved"
 		kill()
 		await expect(content(machine)).rejects.toThrow(
-			"workspace and outputs were restored from the last save",
+			/^This call may not have finished: the machine went away while it ran\. .*workspace and outputs were restored from the last save/u,
 		)
 		expect(await content(machine)).toBe("saved")
 		expect(state.opened.length).toBe(3)

@@ -322,13 +322,28 @@ export const withRepositoryCredentials =
 		} else {
 			headers.set("authorization", `Basic ${btoa(`x-access-token:${token}`)}`)
 		}
-		return options.fetch(
+		const forwarded = options.fetch(
 			new Request(
 				gitHubAddress(options.baseUrl, request.url, options.apiBaseUrl ?? null),
 				new Request(request, { headers }),
 			),
 		)
+		return token === undefined || isGitHubApiRequest(request.url)
+			? forwarded
+			: forwarded.then((response) =>
+					response.status === 401 ? refusedTokenResponse(repository.url) : response,
+				)
 	}
+
+/**
+ * Git answers a 401 by asking for a username it has no terminal to read, so a refused token
+ * reaches it as a 403 whose text git prints, naming the token and how to replace it.
+ */
+const refusedTokenResponse = (url: string) =>
+	new Response(
+		`GitHub refused the repository token for ${repositoryOf(url) ?? url} (401). Replace it with sessions.resources.update and run the turn again.\n`,
+		{ status: 403, headers: { "content-type": "text/plain; charset=utf-8" } },
+	)
 
 export type RepositoryCloneDepth = number | "full" | null
 

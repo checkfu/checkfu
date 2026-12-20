@@ -13,6 +13,8 @@ import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
+import { canonicalJson } from "@checkfu/sdk/Security"
+import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantWebhookEndpointRecord } from "../Tenant/TenantStore.ts"
 import {
@@ -85,6 +87,13 @@ const storedDelivery = <A, E extends { readonly _tag: string }, R>(
 			),
 		),
 	)
+
+/** What a webhook sends and where: what an audit record names, never its secret. */
+const webhookTarget = (state: TenantWebhookEndpointRecord) => ({
+	url: state.url,
+	event_types: [...decodeWebhookEventTypes(state.event_types)],
+	status: state.status,
+})
 
 const webhookResource = (state: TenantWebhookEndpointRecord) => ({
 	id: WebhookId.make(state.id),
@@ -224,6 +233,12 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 						}
 						if (created.created) {
 							yield* tenants.directory.registerWebhookDirectory(webhookId, workspaceId)
+							yield* appendWorkspaceAudit({
+								workspace_id: workspaceId,
+								action: "webhook.created",
+								resource_id: webhookId,
+								detail: webhookTarget(created.webhook),
+							})
 						}
 						const state = created.webhook
 						if (state.status === "deleted") {
@@ -265,7 +280,7 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 				handled(
 					Effect.gen(function* () {
 						const workspaceId = yield* CurrentWorkspace
-						yield* requireLive(params.webhook_id)
+						const before = yield* requireLive(params.webhook_id)
 						let nextUrl: string | null = null
 						if (payload.url !== undefined) {
 							nextUrl = yield* publicWebhookUrl(payload.url)
@@ -292,6 +307,16 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 							}
 							return yield* reject(404, `Webhook ${params.webhook_id} not found.`, {
 								resource_id: params.webhook_id,
+							})
+						}
+						const from = webhookTarget(before)
+						const to = webhookTarget(updated.webhook)
+						if (canonicalJson(from) !== canonicalJson(to)) {
+							yield* appendWorkspaceAudit({
+								workspace_id: workspaceId,
+								action: "webhook.updated",
+								resource_id: params.webhook_id,
+								detail: { from, to },
 							})
 						}
 						return webhookResource(updated.webhook)
@@ -334,7 +359,7 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 				handled(
 					Effect.gen(function* () {
 						const workspaceId = yield* CurrentWorkspace
-						yield* requireLive(params.webhook_id)
+						const before = yield* requireLive(params.webhook_id)
 						const nowMillis = yield* Clock.currentTimeMillis
 						const nextSalt = yield* newWebhookSecretSalt(random)
 						const idempotencyKey = headers["idempotency-key"]
@@ -383,6 +408,14 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 								409,
 								"This webhook's signing secret has already been rotated again since this request.",
 							)
+						}
+						if (before.secret_revision < rotated.rotated_revision) {
+							yield* appendWorkspaceAudit({
+								workspace_id: workspaceId,
+								action: "webhook.secret_rotated",
+								resource_id: params.webhook_id,
+								detail: { secret_revision: rotated.rotated_revision },
+							})
 						}
 						const masterKey = yield* masterKeyService.key
 						const signingSecret = yield* deriveWebhookSigningSecret(mac, masterKey, {
@@ -449,6 +482,12 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 							yield* tenants
 								.forTenant(workspaceId)
 								.deleteWebhookEndpoint(params.webhook_id, workspaceId)
+							yield* appendWorkspaceAudit({
+								workspace_id: workspaceId,
+								action: "webhook.deleted",
+								resource_id: params.webhook_id,
+								detail: { url: state.url },
+							})
 						}
 						yield* storedDelivery(deliveries.purge(params.webhook_id))
 						return { id: params.webhook_id, type: "webhook_deleted" as const }

@@ -55,6 +55,9 @@ const told = (text: string, isError: boolean): WorkspaceToolResult => ({
 
 const refused = (text: string) => told(text, true)
 
+/** A repository's git data is never part of what it publishes, so a save leaves it out. */
+const isGitData = (path: string) => path.split("/").includes(".git")
+
 const missingPath = (error: unknown) =>
 	Predicate.hasProperty(error, "code") && (error.code === "ENOENT" || error.code === "ENOTDIR")
 
@@ -114,7 +117,12 @@ export const saveArtifact = async (
 		`The files total more than ${MAX_TOOL_ARTIFACT_TOTAL_BYTES / MEBIBYTE} MiB.`,
 	)
 	let expected = 0
+	let leftOutGit = false
 	for (const { path, type, size } of found) {
+		if (isGitData(path)) {
+			leftOutGit = true
+			continue
+		}
 		if (!isArtifactPath(path)) {
 			return refused(`${JSON.stringify(path)} is not a path an artifact can hold. Rename it.`)
 		}
@@ -137,7 +145,9 @@ export const saveArtifact = async (
 		paths.push(path)
 	}
 	if (paths.length === 0 && madeFrom === "") {
-		return refused(`${directory} holds no files.`)
+		return refused(
+			`${directory} holds no files${leftOutGit ? " besides .git, which is left out" : ""}.`,
+		)
 	}
 	if (paths.length > MAX_TOOL_ARTIFACT_FILES) {
 		return refused(
@@ -201,7 +211,7 @@ export const saveArtifact = async (
 	if (!artifact.ok) {
 		return refused(artifact.message)
 	}
-	const files = `${artifact.file_count} ${artifact.file_count === 1 ? "file" : "files"}`
+	const files = `${artifact.file_count} ${artifact.file_count === 1 ? "file" : "files"}${leftOutGit ? "; .git was left out" : ""}`
 	return told(
 		artifact.changed
 			? `Saved ${JSON.stringify(name)} as artifact ${artifact.artifact_id}, version ${artifact.version}, with ${files}.`

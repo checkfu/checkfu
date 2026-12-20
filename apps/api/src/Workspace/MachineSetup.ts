@@ -355,4 +355,4 @@ export const setupNotice = (outcome: SetupOutcome): string =>
 		? `[The machine's setup finished in ${outcome.seconds} seconds.]`
 		: outcome.step === "start"
 			? `[The machine's setup could not start. Its last output:]\n${outcome.tail}`
-			: `[The machine's setup failed at ${outcome.step === "script" ? "the setup script" : `the ${outcome.step} packages`}. Later steps did not run. Its last output:]\n${outcome.tail}`
+			: `[The machine's setup failed at ${outcome.step === "script" ? "the setup script" : `the ${outcome.step} packages`}. Later setup steps did not run. Its last output:]\n${outcome.tail}`

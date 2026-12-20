@@ -453,7 +453,7 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 					for (let i = 0; i < multiPageCount; i += 1) {
 						yield* appendWorkspaceAudit({
 							workspace_id: wsB,
-							action: i % 2 === 0 ? "export.even" : "export.odd",
+							action: i % 2 === 0 ? "custody.rewrapped" : "workspace.stop_requested",
 							resource_id: `res_${i}`,
 							detail: { index: i },
 						})
@@ -469,14 +469,14 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 
 					const filteredExport = yield* call(
 						"GET",
-						"/v1/audit/export?action=export.even",
+						"/v1/audit/export?action=custody.rewrapped",
 						undefined,
 						wsBHeaders,
 					)
 					expect(filteredExport.status).toBe(200)
 					const decodedFiltered = yield* decodeAuditExport(filteredExport.body)
 					expect(decodedFiltered.records).toHaveLength(Math.ceil(multiPageCount / 2))
-					expect(decodedFiltered.records.every((r) => r.action === "export.even")).toBe(true)
+					expect(decodedFiltered.records.every((r) => r.action === "custody.rewrapped")).toBe(true)
 
 					const verifyMulti = yield* call("GET", "/v1/audit/verify", undefined, wsBHeaders)
 					expect(verifyMulti.status).toBe(200)
