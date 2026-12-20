@@ -71,10 +71,17 @@ describe("Checkfu 3-tool Code Mode MCP server", () => {
 						expect(payloadBytes).toBeLessThan(6 * 1024)
 
 						const byName = new Map(tools.map((tool) => [tool.name, tool]))
-						expect(byName.get("search")?.annotations?.readOnlyHint).toBe(true)
-						expect(byName.get("execute_read")?.annotations?.readOnlyHint).toBe(true)
-						expect(byName.get("execute_write")?.annotations?.readOnlyHint).toBe(false)
-						expect(byName.get("message")?.annotations?.readOnlyHint).toBe(false)
+						const hints = (name: string) => {
+							const annotations = byName.get(name)?.annotations
+							return {
+								readOnly: annotations?.readOnlyHint,
+								destructive: annotations?.destructiveHint,
+							}
+						}
+						expect(hints("search")).toMatchObject({ readOnly: true })
+						expect(hints("execute_read")).toMatchObject({ readOnly: true })
+						expect(hints("execute_write")).toEqual({ readOnly: false, destructive: true })
+						expect(hints("message")).toEqual({ readOnly: false, destructive: false })
 					} finally {
 						await client.close()
 					}

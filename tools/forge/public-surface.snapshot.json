@@ -30394,7 +30394,7 @@
 			"execute_write": {
 				"readOnly": false,
 				"idempotent": false,
-				"destructive": false,
+				"destructive": true,
 				"schemaHash": "176859d8b5215132e712d8a9d831bcdf4a6c57eb465c6bc7e3f80c9364a80f36"
 			},
 			"message": {
