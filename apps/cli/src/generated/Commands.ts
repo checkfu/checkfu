@@ -5876,6 +5876,65 @@ const evalSetsUpdateCommand = CommandMake(
 	),
 )
 
+const evalSetsRunsListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "eval-sets:runs list",
+	apiGroup: "sessions",
+	apiEndpoint: "listEvalRuns",
+	hasBody: false,
+	flags: [
+		{
+			propName: "evalSetId",
+			flagName: "eval-set-id",
+			wireName: "eval_set_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "int",
+			required: false,
+			min: 1,
+			max: 100,
+		},
+	],
+}
+
+const evalSetsRunsListCommand = CommandMake(
+	"list",
+	{
+		evalSetId: FlagString("eval-set-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Eval set ID"),
+		),
+		page: FlagString("page").pipe(
+			FlagWithDescription("Opaque page token from the previous response's next_page."),
+			FlagOptional,
+		),
+		limit: FlagInt("limit").pipe(
+			FlagWithMetavar("N"),
+			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(evalSetsRunsListCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List the runs of one eval set, newest first, each with its totals once completed. Continue with next_page until it is null.",
+	),
+)
+
 const filesCompleteUploadCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "files complete-upload",
 	apiGroup: "files",
@@ -14256,6 +14315,7 @@ export const buildGeneratedResourceCommands = <
 	const EnvironmentsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const EvalRunsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const EvalSetsExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const EvalSetsRunsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const FilesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const InboundBindingsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const InboundChannelsExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -14303,6 +14363,7 @@ export const buildGeneratedResourceCommands = <
 	readonly environments?: EnvironmentsExtras
 	readonly "eval-runs"?: EvalRunsExtras
 	readonly "eval-sets"?: EvalSetsExtras
+	readonly "eval-sets:runs"?: EvalSetsRunsExtras
 	readonly files?: FilesExtras
 	readonly "inbound-bindings"?: InboundBindingsExtras
 	readonly "inbound-channels"?: InboundChannelsExtras
@@ -14518,6 +14579,13 @@ export const buildGeneratedResourceCommands = <
 				evalSetsRetrieveCommand,
 				evalSetsUpdateCommand,
 				...(extras?.["eval-sets"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("eval-sets:runs").pipe(
+			CommandWithDescription("List the runs of one eval set"),
+			CommandWithSubcommands([
+				evalSetsRunsListCommand,
+				...(extras?.["eval-sets:runs"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("files").pipe(

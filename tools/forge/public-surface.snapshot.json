@@ -4249,6 +4249,69 @@
 					}
 				}
 			},
+			"GET /v1/eval_sets/{eval_set_id}/runs": {
+				"operationId": "sessions.listEvalRuns",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "eval_set_id",
+						"required": true,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					},
+					{
+						"in": "query",
+						"name": "limit",
+						"required": false,
+						"schemaHash": "3986917f9f24defc9a71f36eba30c8f4b6372366c7d09893c89738ad6068099f"
+					},
+					{
+						"in": "query",
+						"name": "page",
+						"required": false,
+						"schemaHash": "74eb13ad85dbf8d53fe579187c2182378542b1a7b4263439a16a072037785837"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["data", "next_page"],
+						"requiredFields": ["data", "next_page"],
+						"schemaHash": "d8df64db3e7dcd127b5658f5252d7bc2222fbbd28efc73f78cdaf13046038ecd"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"GET /v1/files": {
 				"operationId": "files.list",
 				"parameters": [
@@ -19400,6 +19463,7 @@
 					"EvalSetCreateParams",
 					"EvalSetListParams",
 					"EvalSetRetrieveParams",
+					"EvalSetRunsListParams",
 					"EvalSetUpdateParams",
 					"EventPagePromise",
 					"EventsPage",
@@ -19683,6 +19747,7 @@
 					"EvalGrader",
 					"EvalRunComparison",
 					"EvalRunId",
+					"EvalRunListItem",
 					"EvalRunResource",
 					"EvalRunSummary",
 					"EvalSetId",
@@ -19933,6 +19998,7 @@
 					"EvalGrade",
 					"EvalGrader",
 					"EvalRunComparison",
+					"EvalRunListItem",
 					"EvalRunResource",
 					"EvalRunSummary",
 					"EvalSetResource",
@@ -20162,6 +20228,7 @@
 					"EvalGrader",
 					"EvalRunComparison",
 					"EvalRunId",
+					"EvalRunListItem",
 					"EvalRunResource",
 					"EvalRunSummary",
 					"EvalSetId",
@@ -20412,6 +20479,7 @@
 					"EvalGrade",
 					"EvalGrader",
 					"EvalRunComparison",
+					"EvalRunListItem",
 					"EvalRunResource",
 					"EvalRunSummary",
 					"EvalSetResource",
@@ -21423,6 +21491,7 @@
 					"EvalSetCreateParams",
 					"EvalSetListParams",
 					"EvalSetRetrieveParams",
+					"EvalSetRunsListParams",
 					"EvalSetUpdateParams",
 					"EvaluatedPermission",
 					"FetchRequestOptions",
@@ -21811,6 +21880,7 @@
 					"evalSetsCreate",
 					"evalSetsList",
 					"evalSetsRetrieve",
+					"evalSetsRunsList",
 					"evalSetsUpdate",
 					"filesCompleteUpload",
 					"filesCreateUpload",
@@ -23419,6 +23489,11 @@
 				"httpMethod": "GET",
 				"path": "/v1/eval_sets/{eval_set_id}",
 				"kind": "unary"
+			},
+			"evalSets.runs.list": {
+				"httpMethod": "GET",
+				"path": "/v1/eval_sets/{eval_set_id}/runs",
+				"kind": "paginated"
 			},
 			"evalSets.update": {
 				"httpMethod": "POST",
@@ -26944,6 +27019,35 @@
 				},
 				{
 					"name": "name",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				}
+			]
+		},
+		"checkfu eval-sets:runs": {
+			"command": "checkfu eval-sets:runs",
+			"args": [],
+			"flags": []
+		},
+		"checkfu eval-sets:runs list": {
+			"command": "checkfu eval-sets:runs list",
+			"args": [],
+			"flags": [
+				{
+					"name": "eval-set-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "limit",
+					"aliases": [],
+					"required": false,
+					"type": "N"
+				},
+				{
+					"name": "page",
 					"aliases": [],
 					"required": false,
 					"type": "string"
@@ -31501,6 +31605,13 @@
 			"evalSets_list": {
 				"method": "GET",
 				"path": "/v1/eval_sets",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
+			"evalSets_listRuns": {
+				"method": "GET",
+				"path": "/v1/eval_sets/{eval_set_id}/runs",
 				"readOnly": true,
 				"idempotent": true,
 				"destructive": false

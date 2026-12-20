@@ -896,6 +896,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/eval_runs/{eval_run_id}/compare",
 						"/v1/eval_sets",
 						"/v1/eval_sets/{eval_set_id}",
+						"/v1/eval_sets/{eval_set_id}/runs",
 						"/v1/files",
 						"/v1/files/uploads",
 						"/v1/files/{file_id}",

@@ -670,6 +670,10 @@ assert.equal(
 		.eval_set_id,
 	evalSet.id,
 )
+assert.equal(
+	(await run(["eval-sets:runs", "list", "--eval-set-id", evalSet.id])).data[0]?.id,
+	evalRun.id,
+)
 // This backend serves sessions without the agent runtime that holds a context, so both reach the API and answer 503.
 await fails(["sessions", "compact", "--session-id", forkedSession.id], 7, /503/)
 await fails(

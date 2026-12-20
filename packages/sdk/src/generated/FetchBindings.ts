@@ -1778,11 +1778,44 @@ export class EvalRunsResource {
 	}
 }
 
-export class EvalSetsResource {
+export class EvalSetsRunsResource {
 	readonly #runtime: PromiseSdkRuntime
 
 	constructor(runtime: PromiseSdkRuntime) {
 		this.#runtime = runtime
+	}
+
+	/** List the runs of one eval set, newest first, each with its totals once completed. Continue with next_page until it is null. */
+	list(
+		evalSetId: PromiseOperationTypes["evalSets.runs.list"]["path"]["eval_set_id"],
+		params?: PromiseOperationTypes["evalSets.runs.list"]["query"],
+		options?: PromiseRequestOptions<never>,
+	): PagePromise<
+		CursorPage<ItemOf<PromiseOperationTypes["evalSets.runs.list"]["result"]>>,
+		ItemOf<PromiseOperationTypes["evalSets.runs.list"]["result"]>
+	> {
+		return listOperation(
+			this.#runtime,
+			{
+				id: "evalSets.runs.list",
+				method: "GET",
+				path: "/v1/eval_sets/{eval_set_id}/runs",
+				safety: "idempotent",
+				query: ["page", "limit"],
+			},
+			{ path: { eval_set_id: evalSetId }, query: params },
+			options,
+		)
+	}
+}
+
+export class EvalSetsResource {
+	readonly #runtime: PromiseSdkRuntime
+	readonly runs: EvalSetsRunsResource
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+		this.runs = new EvalSetsRunsResource(runtime)
 	}
 
 	/** Create a set of cases to run against an agent version, with the graders each reply is checked by. The set starts at version 1. */
@@ -10934,6 +10967,26 @@ export interface PromiseOperationTypes {
 			readonly graders: ReadonlyArray<JsonEvalGrader>
 			readonly created_at: string
 			readonly updated_at: string
+		}
+	}
+	"evalSets.runs.list": {
+		readonly path: { readonly eval_set_id: string }
+		readonly query: { readonly page?: string | undefined; readonly limit?: number | undefined }
+		readonly body: never
+		readonly result: {
+			readonly data: ReadonlyArray<{
+				readonly type: "eval_run"
+				readonly id: string
+				readonly eval_set_id: string
+				readonly eval_set_version: number
+				readonly agent_id: string
+				readonly agent_version: number
+				readonly status: "running" | "completed"
+				readonly summary: JsonEvalRunSummary | null
+				readonly created_at: string
+				readonly completed_at: string | null
+			}>
+			readonly next_page: string | null
 		}
 	}
 	"files.completeUpload": {
