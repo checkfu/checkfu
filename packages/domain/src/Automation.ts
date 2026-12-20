@@ -77,6 +77,7 @@ export {
 	isWorkflowResource,
 	questionExits,
 	renderStartingMessage,
+	startingMessage,
 	renderTemplate,
 	resolveWorkflowToolUrl,
 	triggerContext,
@@ -87,6 +88,7 @@ export {
 	workflowRecoveryPoint,
 } from "./Automation/Graph.ts"
 export type {
+	AutomationBatchResult,
 	AutomationGraph,
 	AutomationGuardSnapshot,
 	WorkflowParked,

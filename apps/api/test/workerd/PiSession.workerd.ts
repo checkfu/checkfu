@@ -3569,4 +3569,113 @@ describe("PiSession real Durable Object under workerd", () => {
 		)
 		expect(await storedMemories(store.id)).toEqual({ "/notes": "Now the directory is a file." })
 	}, 120_000)
+
+	it("spreads a batch over Sessions a few at a time, and across a Worker restart sends each item's message once", async () => {
+		let running = 0
+		let most = 0
+		fakeOpenAI.setHandler(async ({ lastUserText }) => {
+			if (!lastUserText.startsWith("File ticket")) {
+				return { kind: "reply", text: `Echo: ${lastUserText}` }
+			}
+			running += 1
+			most = Math.max(most, running)
+			await sleep(4000)
+			running -= 1
+			return lastUserText.includes("broken")
+				? { kind: "http_error", status: 400, message: "The ticket is malformed." }
+				: { kind: "reply", text: `Filed. ${lastUserText}` }
+		})
+		try {
+			const automation = await createResource<{ readonly id: string }>("/v1/automations", {
+				name: "File tickets",
+				agent: agentId,
+				environment_id: environmentId,
+				start: "file",
+				nodes: {
+					file: {
+						type: "batch",
+						items: "{{trigger.body.tickets}}",
+						prompt: "File ticket {{trigger.item}} as number {{trigger.index}}.",
+						concurrency: 3,
+						item_spend_limit_micro_usd: 25_000,
+						then: { out: "done", error: null },
+					},
+					done: {
+						type: "end",
+						result: "{{nodes.file.output.done}} of {{nodes.file.output.items}}",
+					},
+				},
+			})
+			const tickets = Array.from({ length: 12 }, (_, index) =>
+				index === 4 || index === 9 ? `broken ${index}` : `${index}`,
+			)
+			const queued = await apiJson<{
+				readonly id: string
+				readonly automation_id: string
+				readonly run: number
+			}>(`/v1/automations/${automation.id}/run_with_input`, {
+				method: "POST",
+				body: { input: { tickets } },
+			})
+			expect(queued.status).toBe(201)
+			const prefix = `sess_${queued.body.automation_id}_${queued.body.run}_file`
+			await pollResourceReady(`/v1/sessions/${prefix}_4`, undefined, 120_000)
+			expect((await apiJson(`/v1/sessions/${prefix}_11`)).status).toBe(404)
+			await haltWorker?.()
+			const worker = await startAlchemyDev(fakeOpenAI.baseUrl, fakeGitHub.baseUrl, stage, {
+				startupTimeoutMs: PI_WORKER_STARTUP_TIMEOUT_MS,
+			})
+			baseUrl = worker.baseUrl
+			stopWorker = worker.stop
+			haltWorker = worker.halt
+			workerLogs = worker.logs
+			const run = await pollResourceReady<{
+				readonly status: string
+				readonly steps?: ReadonlyArray<unknown>
+			}>(
+				`/v1/automation_runs/${queued.body.id}`,
+				({ status }) => status !== "queued" && status !== "running",
+				300_000,
+			)
+			// A turn the restart cut short ends interrupted; its item fails, and its message is not sent again.
+			const stops: Array<unknown> = []
+			for (const [index, ticket] of tickets.entries()) {
+				const events = await listAllEvents(`${prefix}_${index}`)
+				expect(events.filter(({ type }) => type === "user.message")).toMatchObject([
+					{ content: [{ type: "text", text: `File ticket ${ticket} as number ${index}.` }] },
+				])
+				stops.push(events.findLast(({ type }) => type === "session.status_idle")?.stop_reason?.type)
+			}
+			const done = stops.filter((stop) => stop === "end_turn").length
+			expect(stops[4]).toBe("retries_exhausted")
+			expect(stops[9]).toBe("retries_exhausted")
+			expect(
+				stops.every((stop) =>
+					["end_turn", "retries_exhausted", "interrupted"].includes(String(stop)),
+				),
+			).toBe(true)
+			expect(stops[11]).toBe("end_turn")
+			expect(run).toMatchObject({
+				status: "succeeded",
+				result: `${done} of 12`,
+				steps: [
+					{
+						node: "file",
+						type: "batch",
+						exit: "out",
+						output: { items: 12, done, failed: 12 - done },
+					},
+					{ node: "done", type: "end" },
+				],
+			})
+			expect(most).toBeGreaterThan(1)
+			expect(most).toBeLessThanOrEqual(3)
+			expect((await apiJson(`/v1/sessions/${prefix}_12`)).status).toBe(404)
+			expect(await apiJson(`/v1/sessions/${prefix}_0`)).toMatchObject({
+				body: { model_spend_limit_micro_usd: 25_000 },
+			})
+		} finally {
+			fakeOpenAI.setHandler((request) => ({ kind: "reply", text: `Echo: ${request.lastUserText}` }))
+		}
+	}, 600_000)
 })

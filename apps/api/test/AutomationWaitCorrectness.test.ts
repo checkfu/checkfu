@@ -1611,6 +1611,223 @@ describe("Automation runs driven in pieces by their run object's alarm", () => {
 		}
 	})
 
+	it.each([
+		{ cut: "after it kept an item of the third wave", keptBefore: 6 },
+		{ cut: "after it sent an item's turn and before it kept it", keptBefore: 5 },
+	])(
+		"spreads a batch over sessions in waves, and a piece cut $cut goes on at that wave with one turn per item",
+		async ({ keptBefore }) => {
+			let clockMs = 1_700_010_000_000
+			const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
+			const automationId = AutomationId.make("auto_batch_waves")
+			registerAutomation(cluster.getAutomationStore(automationId), automationId, "Batch", {
+				start: "file",
+				nodes: {
+					file: {
+						type: "batch",
+						items: "{{trigger.body.tickets}}",
+						agent: { type: "agent", id: "agnt_pieces", version: 1 },
+						environment_id: "env_pieces",
+						prompt: "File {{trigger.item}}.",
+						concurrency: 3,
+						then: { out: "done", error: null },
+					},
+					done: {
+						type: "end",
+						result: "{{nodes.file.output.done}} of {{nodes.file.output.items}}",
+					},
+				},
+			})
+			const turns = new Map<string, number>()
+			let running = 0
+			let most = 0
+			const harness: Harness["Service"] = {
+				...noopHarness,
+				runTurn: (args) =>
+					Effect.gen(function* () {
+						turns.set(args.session_id, (turns.get(args.session_id) ?? 0) + 1)
+						running += 1
+						most = Math.max(most, running)
+						yield* Effect.sleep("5 millis")
+						running -= 1
+						return {
+							thinking: null,
+							text: "Filed.",
+							stop_reason: { type: "end_turn" as const },
+							input_tokens: 1,
+							output_tokens: 1,
+						}
+					}),
+			}
+			const cut = silencingClient(
+				cluster.client,
+				(method, args) =>
+					method === "putBatchItem" &&
+					JSON.stringify(args[2] ?? null).includes(`"index":${keptBefore},`),
+			)
+			cluster.setRunWrapper(cut.hold)
+
+			try {
+				await Effect.runPromise(
+					withVirtualClock(
+						Effect.gen(function* () {
+							const iso = yield* makeIsolatedExecutor(cluster.layer, () => clockMs, harness)
+							seedAgent(iso.tenantMem, clockMs, "agnt_pieces", "env_pieces")
+							cluster.setDriver(iso.executor)
+							try {
+								const started = yield* iso.executor.startRun({
+									automation_id: automationId,
+									workspace_id: WORKSPACE_ID,
+									trigger_type: "manual",
+									delivery: {
+										source: "manual",
+										body: JSON.stringify({
+											tickets: Array.from({ length: 9 }, (_, index) => `ticket ${index}`),
+										}),
+									},
+								})
+								if (started.status !== "started") {
+									throw new Error("Expected run to start")
+								}
+								const runEntry = cluster.getRunEntry(started.run_id)
+								const status = () => runEntry.controller.store.getRun()?.status
+								const ring = () =>
+									Effect.promise(() => {
+										clockMs += 2000
+										return runEntry.controller.fireAlarm(clockMs)
+									})
+								// pieces return one after another until one is cut and never returns
+								for (let piece = 0; piece < 60 && !cut.silenced(); piece += 1) {
+									let returned = false
+									void runEntry.controller.fireAlarm((clockMs += 2000)).then(() => {
+										returned = true
+									})
+									yield* waitUntil(
+										() => returned || cut.silenced(),
+										"the piece to return or be cut",
+									)
+									yield* Effect.sleep("10 millis")
+								}
+								expect(cut.silenced()).toBe(true)
+								cut.speak()
+								for (let piece = 0; piece < 60 && status() === "running"; piece += 1) {
+									yield* ring()
+									yield* Effect.sleep("20 millis")
+								}
+								expect(status()).toBe("completed")
+								expect(
+									parseRunOutcome(runEntry.controller.store.getRun()?.outputsJson ?? ""),
+								).toMatchObject({ public_status: "succeeded", result: "9 of 9" })
+								expect(turns.size).toBe(9)
+								expect([...turns.values()].every((count) => count === 1)).toBe(true)
+								expect(most).toBeLessThanOrEqual(3)
+								expect(
+									runEntry.controller.store
+										.listBatchItems({ node: "file", visit: 1, limit: 20 })
+										.map(({ index, state }) => [index, state.type]),
+								).toEqual(Array.from({ length: 9 }, (_, index) => [index, "done"]))
+							} finally {
+								cluster.setDriver(undefined)
+								yield* iso.close()
+							}
+						}),
+						() => clockMs,
+					),
+				)
+			} finally {
+				cluster.close()
+			}
+		},
+	)
+
+	it("runs a thousand items to an outcome each, never more than its concurrency at once", async () => {
+		let clockMs = 1_700_011_000_000
+		const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
+		const automationId = AutomationId.make("auto_batch_large")
+		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Large batch", {
+			start: "file",
+			nodes: {
+				file: {
+					type: "batch",
+					items: "{{trigger.body.tickets}}",
+					agent: { type: "agent", id: "agnt_pieces", version: 1 },
+					environment_id: "env_pieces",
+					prompt: "File {{trigger.item}}.",
+					concurrency: 50,
+					then: { out: "done", error: null },
+				},
+				done: { type: "end", result: "{{nodes.file.output.done}} of {{nodes.file.output.items}}" },
+			},
+		})
+		let turns = 0
+		let running = 0
+		let most = 0
+		const harness: Harness["Service"] = {
+			...noopHarness,
+			runTurn: () =>
+				Effect.gen(function* () {
+					turns += 1
+					running += 1
+					most = Math.max(most, running)
+					yield* Effect.yieldNow
+					running -= 1
+					return {
+						thinking: null,
+						text: "Filed.",
+						stop_reason: { type: "end_turn" as const },
+						input_tokens: 1,
+						output_tokens: 1,
+					}
+				}),
+		}
+		try {
+			await Effect.runPromise(
+				withVirtualClock(
+					Effect.gen(function* () {
+						const iso = yield* makeIsolatedExecutor(cluster.layer, () => clockMs, harness)
+						seedAgent(iso.tenantMem, clockMs, "agnt_pieces", "env_pieces")
+						cluster.setDriver(iso.executor)
+						try {
+							const started = yield* iso.executor.startRun({
+								automation_id: automationId,
+								workspace_id: WORKSPACE_ID,
+								trigger_type: "manual",
+								delivery: {
+									source: "manual",
+									body: JSON.stringify({
+										tickets: Array.from({ length: 1000 }, (_, index) => index),
+									}),
+								},
+							})
+							if (started.status !== "started") {
+								throw new Error("Expected run to start")
+							}
+							const runEntry = cluster.getRunEntry(started.run_id)
+							const status = () => runEntry.controller.store.getRun()?.status
+							for (let piece = 0; piece < 200 && status() === "running"; piece += 1) {
+								// past the turn's ring, and past the tick that frees the workspace's running slots
+								clockMs += 15_000
+								yield* Effect.promise(() => runEntry.controller.fireAlarm(clockMs))
+							}
+							expect(status()).toBe("completed")
+							expect(
+								parseRunOutcome(runEntry.controller.store.getRun()?.outputsJson ?? ""),
+							).toMatchObject({ public_status: "succeeded", result: "1000 of 1000" })
+							expect(turns).toBe(1000)
+							expect(most).toBeLessThanOrEqual(50)
+						} finally {
+							cluster.setDriver(undefined)
+							yield* iso.close()
+						}
+					}),
+					() => clockMs,
+				),
+			)
+		} finally {
+			cluster.close()
+		}
+	}, 120_000)
+
 	it("rings less often as an agent's turn runs on, setting the alarm at most once a piece", async () => {
 		let clockMs = 1_700_008_000_000
 		const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })

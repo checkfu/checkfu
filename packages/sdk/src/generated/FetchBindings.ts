@@ -6096,6 +6096,7 @@ export type JsonAutomationRunStep = {
 		| "message"
 		| "model"
 		| "consolidate"
+		| "batch"
 	readonly exit: string | null
 	readonly started_at?: number
 	readonly finished_at?: number
@@ -6314,6 +6315,18 @@ export type JsonAutomationToolNode = {
 		readonly error: JsonAutomationTarget
 		readonly refused?: string | null
 	}
+}
+export type JsonAutomationBatchNode = {
+	readonly type: "batch"
+	readonly items: string
+	readonly max_items?: number
+	readonly agent?: { readonly type: "agent"; readonly id: string; readonly version: number }
+	readonly environment_id?: string
+	readonly prompt: string
+	readonly concurrency?: number
+	readonly timeout?: number
+	readonly item_spend_limit_micro_usd?: number
+	readonly then: { readonly out: JsonAutomationTarget; readonly error: JsonAutomationTarget }
 }
 export type JsonAutomationComparison = {
 	readonly value: string
@@ -6536,6 +6549,7 @@ export type JsonAutomationNode =
 				  }
 			readonly then: { readonly out: JsonAutomationTarget; readonly error: JsonAutomationTarget }
 	  }
+	| JsonAutomationBatchNode
 	| JsonAutomationTransformNode
 	| {
 			readonly type: "memory"
@@ -6934,6 +6948,23 @@ export type JsonAutomationToolNodeInput = {
 		readonly refused?: string | null | undefined
 	}
 }
+export type JsonAutomationBatchNodeInput = {
+	readonly type: "batch"
+	readonly items: string
+	readonly max_items?: number | undefined
+	readonly agent?:
+		| { readonly type: "agent"; readonly id: string; readonly version: number }
+		| undefined
+	readonly environment_id?: string | undefined
+	readonly prompt: string
+	readonly concurrency?: number | undefined
+	readonly timeout?: number | undefined
+	readonly item_spend_limit_micro_usd?: number | undefined
+	readonly then: {
+		readonly out: JsonAutomationTargetInput
+		readonly error: JsonAutomationTargetInput
+	}
+}
 export type JsonAutomationComparisonInput = {
 	readonly value: string
 	readonly op: "equals" | "not_equals" | "contains" | "exists" | "gt" | "gte" | "lt" | "lte"
@@ -7180,6 +7211,7 @@ export type JsonAutomationNodeInput =
 				readonly error: JsonAutomationTargetInput
 			}
 	  }
+	| JsonAutomationBatchNodeInput
 	| JsonAutomationTransformNodeInput
 	| {
 			readonly type: "memory"

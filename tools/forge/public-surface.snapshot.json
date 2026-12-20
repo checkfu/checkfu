@@ -18514,6 +18514,22 @@
 				"required": ["backoff_seconds", "max_attempts"],
 				"schemaHash": "84d5c0d3dc46056c493c3db762a0a9d32f6666a6b4013d27e13585bdf95fd02f"
 			},
+			"AutomationBatchNode": {
+				"fields": [
+					"agent",
+					"concurrency",
+					"environment_id",
+					"item_spend_limit_micro_usd",
+					"items",
+					"max_items",
+					"prompt",
+					"then",
+					"timeout",
+					"type"
+				],
+				"required": ["items", "prompt", "then", "type"],
+				"schemaHash": "fbebe74bbb9872c71274bb78f38ddf85a071fc7ad15aabfe4842091967203615"
+			},
 			"AutomationCondition": {
 				"fields": ["all", "any"],
 				"required": ["all", "any"],
@@ -18732,7 +18748,7 @@
 					"type",
 					"until"
 				],
-				"schemaHash": "247372486a4085661825bef38bcf189aa5d843977d07f48d2017ffdd83c6cda0"
+				"schemaHash": "6894131c2c18cee67b7950e61faa0c966092465d59eb849b91b5f9602dad499d"
 			},
 			"AutomationNode_1": {
 				"fields": [
@@ -18813,7 +18829,7 @@
 					"type",
 					"until"
 				],
-				"schemaHash": "44ca9ce05b67274fe11408a1cd781a11f86ac4b17ff9ea1ef4cc2388ab31f026"
+				"schemaHash": "92c9e78328db3dc16c38b50be1e0d1149371ac5b3538f9ffc3f3c7d3b36ff683"
 			},
 			"AutomationParallelNode": {
 				"fields": ["branches", "then", "type"],
@@ -18869,7 +18885,7 @@
 					"visit"
 				],
 				"required": ["exit", "node", "type"],
-				"schemaHash": "52ac3e71847dcd6dd62c67fb3c8f63aa952ea3e6e43bc4cd8c4e254806539d44"
+				"schemaHash": "904f256324c2630ee876b1d801bee20a102595f2da8535bf6f054b5035ecf5c7"
 			},
 			"AutomationRunStep_1": {
 				"fields": [
@@ -18900,7 +18916,7 @@
 					"visit"
 				],
 				"required": ["exit", "node", "type"],
-				"schemaHash": "52ac3e71847dcd6dd62c67fb3c8f63aa952ea3e6e43bc4cd8c4e254806539d44"
+				"schemaHash": "904f256324c2630ee876b1d801bee20a102595f2da8535bf6f054b5035ecf5c7"
 			},
 			"AutomationSamplePin": {
 				"fields": ["automation_id", "revision", "sample"],
@@ -21452,6 +21468,7 @@
 					"AutomationAgentNode",
 					"AutomationApprovals",
 					"AutomationArgumentType",
+					"AutomationBatchNode",
 					"AutomationCatalogPolling",
 					"AutomationChildBranch",
 					"AutomationComparison",
@@ -21555,6 +21572,7 @@
 					"DecisionsResponse",
 					"decodeApiErrorEnvelope",
 					"DEFAULT_API_URL",
+					"DEFAULT_AUTOMATION_BATCH_CONCURRENCY",
 					"DEFAULT_AUTOMATION_GRAPH",
 					"DEFAULT_AUTOMATION_SCRIPT_CALLS",
 					"DEFAULT_MAX_RETRIES",
@@ -21672,6 +21690,8 @@
 					"MAX_ARTIFACT_NAME_LENGTH",
 					"MAX_ARTIFACT_PATH_LENGTH",
 					"MAX_ARTIFACT_TOTAL_BYTES",
+					"MAX_AUTOMATION_BATCH_CONCURRENCY",
+					"MAX_AUTOMATION_BATCH_ITEMS",
 					"MAX_AUTOMATION_CHILD_DEPTH",
 					"MAX_AUTOMATION_CHOICES",
 					"MAX_AUTOMATION_CODE_LENGTH",
@@ -23009,6 +23029,7 @@
 					"AutomationAgentNode",
 					"AutomationApprovals",
 					"AutomationArgumentType",
+					"AutomationBatchNode",
 					"AutomationCatalogPolling",
 					"AutomationChildBranch",
 					"AutomationComparison",
@@ -23099,6 +23120,7 @@
 					"CustomToolUrl",
 					"DecisionAnswer",
 					"DecisionsResponse",
+					"DEFAULT_AUTOMATION_BATCH_CONCURRENCY",
 					"DEFAULT_AUTOMATION_GRAPH",
 					"DEFAULT_AUTOMATION_SCRIPT_CALLS",
 					"DEFAULT_WORKSPACE_ID",
@@ -23192,6 +23214,8 @@
 					"MAX_ARTIFACT_NAME_LENGTH",
 					"MAX_ARTIFACT_PATH_LENGTH",
 					"MAX_ARTIFACT_TOTAL_BYTES",
+					"MAX_AUTOMATION_BATCH_CONCURRENCY",
+					"MAX_AUTOMATION_BATCH_ITEMS",
 					"MAX_AUTOMATION_CHILD_DEPTH",
 					"MAX_AUTOMATION_CHOICES",
 					"MAX_AUTOMATION_CODE_LENGTH",
@@ -32023,6 +32047,7 @@
 			"required": ["name"],
 			"defs": [
 				"AutomationActionRetry",
+				"AutomationBatchNode",
 				"AutomationCondition",
 				"AutomationConnections",
 				"AutomationConsolidateNode",
@@ -32037,7 +32062,7 @@
 				"AutomationToolTarget",
 				"AutomationTransformNode"
 			],
-			"schemaHash": "d0e1829bd840e6aef7c4df7c0da7496bc54c347534718573f6cf3997039485a7"
+			"schemaHash": "0f9d2f3cbee66b48d2d064b81b915bcaac12b591323d55e7c3087c8f3d9961fe"
 		},
 		"channel": {
 			"fields": [

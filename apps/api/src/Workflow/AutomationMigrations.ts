@@ -105,4 +105,12 @@ export const AUTOMATION_RUN_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE TABLE IF NOT EXISTS run_spend_stop (id INTEGER PRIMARY KEY CHECK (id = 1))",
 		],
 	},
+	{
+		version: 7,
+		name: "run_batch_items",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS run_batch_items (node_id TEXT NOT NULL, visit INTEGER NOT NULL, idx INTEGER NOT NULL, status TEXT NOT NULL, session_id TEXT, turn INTEGER, since INTEGER, output TEXT, error_type TEXT, error_message TEXT, updated_at INTEGER NOT NULL, PRIMARY KEY (node_id, visit, idx)) WITHOUT ROWID",
+			"CREATE INDEX IF NOT EXISTS run_batch_items_status_idx ON run_batch_items (node_id, visit, status, idx)",
+		],
+	},
 ]

@@ -130,6 +130,11 @@ export const AutomationClientLive = Layer.effect(
 					call("settleForkBranch", (s) => s.settleForkBranch(branchId, status, outputJson)),
 				listForkBranches: (forkNodeId) =>
 					call("listForkBranches", (s) => s.listForkBranches(forkNodeId)),
+				putBatchItem: (node, visit, item) =>
+					call("putBatchItem", (s) => s.putBatchItem(node, visit, item)),
+				listBatchItems: (input) => call("listBatchItems", (s) => s.listBatchItems(input)),
+				countBatchItems: (node, visit) =>
+					call("countBatchItems", (s) => s.countBatchItems(node, visit)),
 				claimDispatch: (marker) => call("claimDispatch", (s) => s.claimDispatch(marker)),
 				isDispatchClaimed: (marker) =>
 					call("isDispatchClaimed", (s) => s.isDispatchClaimed(marker)),
@@ -214,6 +219,9 @@ export const makeAutomationClientFromStores = (
 			settleForkBranch: (branchId, status, outputJson) =>
 				runSync(() => s().settleForkBranch(branchId, status, outputJson)),
 			listForkBranches: (forkNodeId) => runSync(() => s().listForkBranches(forkNodeId)),
+			putBatchItem: (node, visit, item) => runSync(() => s().putBatchItem(node, visit, item)),
+			listBatchItems: (input) => runSync(() => s().listBatchItems(input)),
+			countBatchItems: (node, visit) => runSync(() => s().countBatchItems(node, visit)),
 			claimDispatch: (marker) => runSync(() => s().claimDispatch(marker)),
 			isDispatchClaimed: (marker) => runSync(() => s().isDispatchClaimed(marker)),
 			recordModelUsage: (usage, priced) => runSync(() => s().recordModelRequest(usage, priced)),

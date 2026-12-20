@@ -157,6 +157,7 @@ const nodeLabel: Record<AutomationRunStep["type"], string> = {
 	tool: "Tool call",
 	code: "Script",
 	each: "For each",
+	batch: "Batch of Sessions",
 	transform: "Transform items",
 	run: "Run automation",
 	parallel: "Run in parallel",
@@ -179,6 +180,9 @@ export const workflowModelUse = (node: typeof AutomationNode.Encoded): string =>
 	}
 	if (node.type === "consolidate") {
 		return "One model call per chunk of Session transcripts"
+	}
+	if (node.type === "batch") {
+		return "One Agent model turn per item"
 	}
 	if (node.type === "decide") {
 		return "Model judgment"

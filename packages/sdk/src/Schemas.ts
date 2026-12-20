@@ -2311,6 +2311,12 @@ export const MAX_AUTOMATION_TOOL_OUTPUT_BYTES = 2048
 export const MAX_AUTOMATION_EACH_ITEMS = 50
 export const MAX_AUTOMATION_TRANSFORM_FIELDS = 16
 export const MAX_AUTOMATION_EACH_CONCURRENCY = 8
+/** The most items one batch step spreads over sessions. */
+export const MAX_AUTOMATION_BATCH_ITEMS = 5000
+/** The most sessions one batch step keeps running at once. */
+export const MAX_AUTOMATION_BATCH_CONCURRENCY = 50
+/** How many sessions a batch step keeps running at once when it does not say. */
+export const DEFAULT_AUTOMATION_BATCH_CONCURRENCY = 10
 export const MAX_AUTOMATION_PARALLEL_BRANCHES = 8
 export const MAX_AUTOMATION_EACH_OUTPUT_BYTES = 1024 * 1024
 export const LEGACY_AUTOMATION_EACH_OUTPUT_BYTES = 16_384
@@ -3674,6 +3680,39 @@ const AutomationEachNode = Schema.Struct({
 	then: Schema.Struct({ out: AutomationTarget, error: AutomationTarget }),
 }).annotate({ identifier: "AutomationEachNode" })
 
+export const AutomationBatchNode = Schema.Struct({
+	type: Schema.Literal("batch"),
+	items: AutomationTemplate.annotate({
+		description: "A template that renders a JSON list. Each item gets a Session of its own.",
+	}),
+	max_items: Schema.optionalKey(
+		PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_BATCH_ITEMS)),
+	),
+	agent: AutomationAgentNode.fields.agent,
+	environment_id: AutomationAgentNode.fields.environment_id,
+	prompt: AutomationTemplate.annotate({
+		description:
+			"The message each item's Session starts with. {{trigger.item}} and {{trigger.index}} name the item, as in an each step.",
+	}),
+	concurrency: Schema.optionalKey(
+		PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_BATCH_CONCURRENCY)).annotate({
+			description: `How many items' Sessions run at once; ${DEFAULT_AUTOMATION_BATCH_CONCURRENCY} when absent. The next item starts as one finishes.`,
+		}),
+	),
+	timeout: AutomationAgentNode.fields.timeout,
+	item_spend_limit_micro_usd: Schema.optionalKey(
+		SessionModelSpendLimit.annotate({
+			description:
+				"The model_spend_limit_micro_usd each item's Session starts with, in place of the Agent's default. Each item is held to it as a Session is to its own limit, so the batch's spend is bounded by about this times its items.",
+		}),
+	),
+	then: Schema.Struct({ out: AutomationTarget, error: AutomationTarget }),
+}).annotate({
+	identifier: "AutomationBatchNode",
+	description:
+		"Spreads a list of up to 5,000 items over Sessions, a few at a time, and keeps each item's outcome. A run stopped partway goes on from the items not yet finished. The out exit is taken once every item has an outcome, failed ones included.",
+})
+
 const WAIT_SHAPE =
 	"A wait step takes for (seconds) with then: { out }, or until: { signal, timeout } with then: { out, timed_out }"
 
@@ -3715,6 +3754,7 @@ const automationNodeMembers = [
 	AutomationToolNode,
 	AutomationCodeNode,
 	AutomationEachNode,
+	AutomationBatchNode,
 	AutomationTransformNode,
 	...AutomationResourceNode.members,
 	AutomationChildNode,
