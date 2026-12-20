@@ -15,12 +15,14 @@ import type { CliRunResult } from "./helpers/CliHarness.ts"
 
 interface RunOutput {
 	readonly type: string
+	readonly id: string
 	readonly session_id: string
+	readonly turn: number
 	readonly status: string
 	readonly text: string | null
-	readonly stop_reason: string | null
-	readonly event_id: string
-	readonly error?: { readonly type: string; readonly message: string } | null
+	readonly stop_reason: { readonly type: string } | null
+	readonly usage: { readonly input_tokens: number } | null
+	readonly error: { readonly type: string; readonly message: string } | null
 }
 
 const listedAgents = (
@@ -57,10 +59,13 @@ describe("checkfu run", () => {
 				const output = JSON.parse(first.stdout) as RunOutput
 				expect(output.type).toBe("session_run")
 				expect(output.session_id).toMatch(/^sess_/)
-				expect(output.status).toBe("idle")
+				expect(output.id).toMatch(/^srun_/)
+				expect(output.turn).toBe(1)
+				expect(output.status).toBe("completed")
 				expect(output.text).toBe("Echo: hello")
-				expect(output.stop_reason).toBe("end_turn")
-				expect(output.event_id).toBeTruthy()
+				expect(output.stop_reason).toEqual({ type: "end_turn" })
+				expect(output.usage).not.toBeNull()
+				expect(output.error).toBeNull()
 
 				// Wait for listing projection before checking default agent reuse.
 				const agentsAfterFirst = yield* waitUntilAgentListed(
@@ -121,7 +126,7 @@ describe("checkfu run", () => {
 				expect(followUp.stderr).toBe("")
 				const secondOutput = JSON.parse(followUp.stdout) as RunOutput
 				expect(secondOutput.session_id).toBe(firstOutput.session_id)
-				expect(secondOutput.status).toBe("idle")
+				expect(secondOutput.status).toBe("completed")
 				expect(secondOutput.text).toBe("Turn 2: follow-up")
 				expect(turns).toEqual([
 					{ session_id: firstOutput.session_id, turn: 1, input: ["first message"] },
@@ -187,14 +192,21 @@ describe("checkfu run", () => {
 				const cli = yield* makeTestServer()
 				const env = { CHECKFU_API_KEY: TEST_API_KEY }
 				const initial = JSON.parse((yield* cli.run(["run", "first"], { env })).stdout) as RunOutput
-				const sessionPath = `/v1/sessions/${initial.session_id}`
+				const runsPath = `/v1/sessions/${initial.session_id}/runs`
+				// The run is answered as still running, so the command follows it by its ID.
 				const answering = (status: number) => {
 					let reads = 0
-					return (next: (request: Request) => Promise<Response>, request: Request) => {
-						if (request.method === "GET" && new URL(request.url).pathname === sessionPath) {
+					return async (next: (request: Request) => Promise<Response>, request: Request) => {
+						const path = new URL(request.url).pathname
+						if (request.method === "POST" && path === runsPath) {
+							const created = await next(request)
+							const body = (await created.json()) as RunOutput
+							return Response.json({ ...body, status: "running" }, { status: created.status })
+						}
+						if (request.method === "GET" && path.startsWith(`${runsPath}/`)) {
 							reads += 1
 							if (reads === 1) {
-								return Promise.resolve(new Response("upstream went away", { status }))
+								return new Response("upstream went away", { status })
 							}
 						}
 						return next(request)
@@ -323,7 +335,7 @@ describe("checkfu run", () => {
 				expect(result.exitCode, result.stderr).toBe(0)
 				expect(result.stderr).toBe("")
 				const output = JSON.parse(result.stdout) as RunOutput
-				expect(output.status).toBe("idle")
+				expect(output.status).toBe("completed")
 				expect(output.text).toBe(`Reply from ${agentId}: hello`)
 				expect(seenAgents).toEqual([agentId])
 
@@ -427,7 +439,7 @@ describe("checkfu run", () => {
 	)
 
 	it.live(
-		"reads the settled turn from the session's events and supports --format / --transform",
+		"runs the prompt as a session run, prints the API's session_run, and supports --format / --transform",
 		() =>
 			Effect.scoped(
 				Effect.gen(function* () {
@@ -444,12 +456,11 @@ describe("checkfu run", () => {
 					})
 					expect(polled.exitCode, polled.stderr).toBe(0)
 					const polledOutput = JSON.parse(polled.stdout) as RunOutput
-					expect(polledOutput.status).toBe("idle")
+					expect(polledOutput.status).toBe("completed")
 					expect(polledOutput.text).toBe("Echo: hello via poll")
-					expect(polledOutput.stop_reason).toBe("end_turn")
-					expect(requests).toContain(`POST /v1/sessions/${polledOutput.session_id}/events`)
-					expect(requests).toContain(`GET /v1/sessions/${polledOutput.session_id}/events`)
-					expect(requests.some((entry) => entry.endsWith("/runs"))).toBe(false)
+					expect(polledOutput.stop_reason).toEqual({ type: "end_turn" })
+					expect(requests).toContain(`POST /v1/sessions/${polledOutput.session_id}/runs`)
+					expect(requests).not.toContain(`POST /v1/sessions/${polledOutput.session_id}/events`)
 
 					// Verify --format json in a terminal, --format raw, and --transform text -r.
 					const jsonInTty = yield* cli.run(
@@ -501,7 +512,7 @@ describe("checkfu run", () => {
 				const json = yield* cli.run(["run", "Reply PONG."], { env })
 				expect(json.exitCode, json.stderr).toBe(AUTH_EXIT_CODE)
 				const output = JSON.parse(json.stdout) as RunOutput
-				expect(output.stop_reason).toBe("retries_exhausted")
+				expect(output.status).toBe("failed")
 				expect(output.error).toEqual({
 					type: "model_authentication_error",
 					message: "The provider returned 401: API key expired.",
@@ -548,8 +559,8 @@ describe("checkfu run", () => {
 				const paused = yield* cli.run(["run", "deploy it"], { env })
 				expect(paused.exitCode, paused.stderr).toBe(ACTION_REQUIRED_EXIT_CODE)
 				const output = JSON.parse(paused.stdout) as RunOutput
-				expect(output.status).toBe("paused")
-				expect(output.stop_reason).toBe("requires_action")
+				expect(output.status).toBe("requires_action")
+				expect(output.stop_reason?.type).toBe("requires_action")
 				expect(paused.errorMessage).toContain(
 					`Session ${output.session_id} is waiting for a tool call to be answered.`,
 				)
