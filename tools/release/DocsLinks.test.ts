@@ -1,3 +1,4 @@
+import * as Schema from "effect/Schema"
 import { execFileSync } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
@@ -66,6 +67,57 @@ const docsPage = (path: string) =>
 	[`apps/docs${path}.mdx`, `apps/docs${path}/index.mdx`].find((candidate) =>
 		existsSync(join(root, candidate)),
 	)
+
+const Group = Schema.Struct({ pages: Schema.optionalKey(Schema.Array(Schema.String)) })
+const Tab = Schema.Struct({ groups: Schema.Array(Group) })
+const site = Schema.decodeSync(
+	Schema.fromJsonString(
+		Schema.Struct({
+			navigation: Schema.Struct({ tabs: Schema.Array(Tab) }),
+			redirects: Schema.Array(Schema.Struct({ source: Schema.String })),
+		}),
+	),
+)(readFileSync(join(root, "apps/docs/docs.json"), "utf8"))
+const redirects = new Set(site.redirects.map(({ source }) => source))
+
+it("lists each docs page in navigation or redirects it, never both", () => {
+	const pages = new Set(
+		site.navigation.tabs.flatMap(({ groups }) => groups.flatMap(({ pages }) => pages ?? [])),
+	)
+	const unlisted = tracked
+		.filter(
+			(file) =>
+				file.startsWith("apps/docs/") &&
+				file.endsWith(".mdx") &&
+				!file.startsWith("apps/docs/snippets/"),
+		)
+		.filter((file) => {
+			const slug = file.slice("apps/docs/".length, -4)
+			return !pages.has(slug) && !redirects.has("/" + slug)
+		})
+	expect(unlisted).toEqual([])
+	expect([...pages].filter((page) => redirects.has("/" + page) || !docsPage("/" + page))).toEqual(
+		[],
+	)
+})
+
+it("links directly to docs pages instead of redirects", () => {
+	const targets = /(?:\]\(|href=")([^)\s"]+)[)"]/gu
+	const indirect = tracked.flatMap((file) => {
+		const base = file.startsWith("apps/docs/")
+			? new URL(file.slice("apps/docs/".length), "https://docs.checkfu.com/")
+			: undefined
+		return [...readFileSync(join(root, file), "utf8").matchAll(targets)].flatMap((match) => {
+			const url = URL.parse(match[1] ?? "", base)
+			if (url?.hostname !== "docs.checkfu.com") {
+				return []
+			}
+			const page = url.pathname.replace(/(?:\.mdx?|\/)$/u, "")
+			return redirects.has(page) ? [`${file}: ${page}`] : []
+		})
+	})
+	expect(indirect).toEqual([])
+})
 
 it("points every docs link with a section anchor at a heading that exists on its page", () => {
 	const anchored = /(?:\]\(|href=")((?:\/[^)\s"#]*)?#[^)\s"]+)[)"]/gu
