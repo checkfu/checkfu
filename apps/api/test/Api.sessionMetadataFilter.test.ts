@@ -80,6 +80,24 @@ it(
 						})).status,
 					).toBe(200)
 					expect(yield* ids("metadata=tier%3Dfree")).toEqual([acme.id, acmeFree.id].toSorted())
+
+					const wanted = [yield* create({ batch: "b" }), yield* create({ batch: "b" })]
+					for (let index = 0; index < 10; index++) {
+						yield* create({ batch: "other" })
+					}
+					const first = yield* json<{
+						readonly data: ReadonlyArray<Session>
+						readonly next_page: string | null
+					}>(yield* list("metadata=batch%3Db&limit=2"))
+					expect(first.data.map(({ id }) => id).toSorted()).toEqual(
+						wanted.map(({ id }) => id).toSorted(),
+					)
+					if (first.next_page !== null) {
+						const rest = yield* json<{ readonly data: ReadonlyArray<Session> }>(
+							yield* list(`metadata=batch%3Db&limit=2&page=${first.next_page}`),
+						)
+						expect(rest.data).toEqual([])
+					}
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

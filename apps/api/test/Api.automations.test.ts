@@ -5086,6 +5086,15 @@ it("lists one automation's runs from the runs list in either order and by outcom
 			expect((yield* list("outcome=completed&order=asc")).body.data.map(({ run }) => run)).toEqual([
 				1, 2, 3,
 			])
+			expect((yield* list("outcome=succeeded&order=asc")).body.data.map(({ run }) => run)).toEqual([
+				1, 2, 3,
+			])
+			const ofAutomation = yield* call<{ data: ReadonlyArray<RunBody> }>(
+				apiFetch,
+				"GET",
+				`/v1/automations/${saved.body.id}/runs?outcome=succeeded&order=asc`,
+			)
+			expect(ofAutomation.body.data.map(({ run }) => run)).toEqual([1, 2, 3])
 			const failed = yield* call<{ data: ReadonlyArray<RunBody> }>(
 				apiFetch,
 				"GET",

@@ -408,6 +408,11 @@ const sessionPageToken = (
 	return `${cursor.slice(0, separator)}:~${order}-${direction}~${cursor.slice(separator + 1)}`
 }
 
+/** The page a session list holds when the caller names no limit. */
+const DEFAULT_SESSION_PAGE = 50
+/** How many sessions a metadata-filtered page reads past before it answers with what it found. */
+const METADATA_SCAN_BUDGET = LIST_PAGE_MAX * 4
+
 const sessionPagePosition = (
 	session: { readonly id: string; readonly created_at: DateTime.Utc } | undefined,
 ) =>
@@ -2443,7 +2448,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								workspaceId,
 							),
 					})
-					const readPage = (pageOrder: ListingOrder, page?: string, limit?: number) =>
+					const readBatch = (pageOrder: ListingOrder, page?: string, limit?: number) =>
 						list.scan(
 							"session",
 							{
@@ -2462,6 +2467,43 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									query.requires_action === resource.requires_action) &&
 								wanted.every(([key, value]) => resource.metadata[key] === value),
 						)
+					// Listing rows do not hold metadata, so a metadata filter reads past rows that do not match, up to a
+					// budget, to fill the page.
+					const readPage = (pageOrder: ListingOrder, page?: string, limit?: number) =>
+						wanted.length === 0
+							? readBatch(pageOrder, page, limit)
+							: Effect.gen(function* () {
+									const want = limit ?? DEFAULT_SESSION_PAGE
+									const data: Array<ReturnType<typeof serializeSession>> = []
+									let after = page
+									let scanned = 0
+									let lastScanned: string | undefined
+									while (true) {
+										const take = Math.max(want - data.length, LIST_PAGE_MAX)
+										const { page: batch, lastScanned: last } = yield* readBatch(
+											pageOrder,
+											after,
+											take,
+										)
+										scanned += take
+										lastScanned = last ?? lastScanned
+										const room = want - data.length
+										if (batch.data.length > room) {
+											data.push(...batch.data.slice(0, room))
+											const position = sessionPagePosition(data.at(-1)) ?? undefined
+											return { page: listPage(data, position ?? null), lastScanned: position }
+										}
+										data.push(...batch.data)
+										if (
+											batch.next_page === null ||
+											data.length === want ||
+											scanned >= METADATA_SCAN_BUDGET
+										) {
+											return { page: listPage(data, batch.next_page), lastScanned }
+										}
+										after = batch.next_page
+									}
+								})
 					const { page, lastScanned } = yield* readPage(
 						previous ? reverseOrder : order,
 						cursor,
