@@ -131,10 +131,11 @@ const REPORT = [
 const COMPACT = `if [ -f "$dir/output" ]; then tail -c ${TAIL_BYTES} "$dir/output" > "$dir/tail" && mv -f "$dir/tail" "$dir/output"; fi`
 
 const DRIVER = [
-	'dir=$1; shift; mkdir -p "$dir"',
+	'dir=$1; plan=$2; shift 2; mkdir -p "$dir"',
 	`report() { ${REPORT}\n}`,
 	`compact() { ${COMPACT}; }`,
-	'if [ -f "$dir/status" ]; then report; exit "$(cat "$dir/status")"; fi',
+	'if [ -f "$dir/status" ] && [ "$(cat "$dir/plan" 2>/dev/null)" = "$plan" ]; then report; exit "$(cat "$dir/status")"; fi',
+	'rm -f -- "$dir/status"; printf \'%s\' "$plan" > "$dir/plan"',
 	': > "$dir/output"',
 	': > "$dir/step"',
 	'exec 3>&1 >>"$dir/output" 2>&1',
@@ -177,6 +178,22 @@ const DRIVER = [
 
 export const SETUP_DRIVER = DRIVER
 
+/** A digest of what setup installs and runs and the variables it runs with, so a machine can tell when an environment update changed it. */
+export const setupPlanDigest = async (
+	setup: MachineSetupPlan | null | undefined,
+): Promise<string> => {
+	if (!hasSetup(setup)) {
+		return ""
+	}
+	const canonical = JSON.stringify([
+		SETUP_PACKAGE_MANAGERS.map((manager) => setup.packages?.[manager] ?? []),
+		setup.script ?? null,
+		Object.entries(setup.env ?? {}).toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+	])
+	const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical))
+	return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")
+}
+
 export const hasSetup = (setup: MachineSetupPlan | null | undefined): setup is MachineSetupPlan =>
 	setup !== null &&
 	setup !== undefined &&
@@ -185,6 +202,7 @@ export const hasSetup = (setup: MachineSetupPlan | null | undefined): setup is M
 export const setupCommand = (
 	plan: MachineSetupPlan,
 	scriptPath: string,
+	planDigest: string,
 	stateDirectory: string = SETUP_STATE,
 	lock: string = SETUP_LOCK,
 ): ReadonlyArray<string> => {
@@ -203,6 +221,7 @@ export const setupCommand = (
 		DRIVER,
 		"bash",
 		stateDirectory,
+		planDigest,
 		...packages("apt"),
 		...packages("npm"),
 		...packages("pip"),
@@ -291,6 +310,7 @@ export const runSetup = (
 		const limit = options.seconds ?? SETUP_TIMEOUT_SECONDS
 		const random = yield* SecureRandom.SecureRandom
 		const scriptPath = `/tmp/checkfu-setup-${yield* random.uuidV4()}.sh`
+		const planDigest = yield* Effect.promise(() => setupPlanDigest(setup))
 		const attempt = Effect.gen(function* () {
 			if (setup.script !== undefined) {
 				const written = yield* Effect.result(sandbox.writeFile(scriptPath, setup.script))
@@ -301,7 +321,7 @@ export const runSetup = (
 			const ran = yield* Effect.result(
 				runMachineCommand(
 					sandbox,
-					setupCommand(setup, scriptPath),
+					setupCommand(setup, scriptPath, planDigest),
 					{
 						cwd: "/",
 						root: "/workspace",

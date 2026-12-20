@@ -18,7 +18,7 @@ import { AGENT_UNIX_USER, TIMED_OUT } from "../Sandbox/Sandboxes.ts"
 import type { Sandbox, Sandboxes } from "../Sandbox/Sandboxes.ts"
 import { currentTurnSignal, unmetered } from "./CallSignal.ts"
 import { COMMAND_MARK, commandReport, runMachineCommand } from "./MachineCommand.ts"
-import { hasSetup, runSetup, setupNotice } from "./MachineSetup.ts"
+import { hasSetup, runSetup, setupNotice, setupPlanDigest } from "./MachineSetup.ts"
 import type { MachineSetupPlan, SetupOutcome } from "./MachineSetup.ts"
 import type { InSandbox, SandboxCallOptions } from "./SandboxMount.ts"
 import { inPieces } from "./RepoWorkspaceDisk.ts"
@@ -292,6 +292,8 @@ interface StoredSetup {
 	readonly incarnation: string
 	readonly outcome: SetupOutcome | null
 	readonly shown: boolean
+	/** The digest of the setup plan that ran; a record kept before it existed matches any plan. */
+	readonly plan?: string
 }
 
 interface StoredAgentCommitFailures {
@@ -972,10 +974,15 @@ export const makeWorkspaceMachine = (options: {
 				inMachine(
 					(sandbox) =>
 						Effect.gen(function* () {
-							if (storedSetup()?.incarnation === sandbox.incarnation) {
+							const setup = read()
+							const plan = yield* Effect.promise(() => setupPlanDigest(setup))
+							const stored = storedSetup()
+							if (
+								stored?.incarnation === sandbox.incarnation &&
+								(stored.plan === undefined || stored.plan === plan)
+							) {
 								return
 							}
-							const setup = read()
 							const env = options.environment?.() ?? {}
 							const provision = options.provision
 							const outcome = !hasSetup(setup)
@@ -999,6 +1006,7 @@ export const makeWorkspaceMachine = (options: {
 								incarnation: sandbox.incarnation,
 								outcome,
 								shown: outcome === null,
+								plan,
 							} satisfies StoredSetup)
 						}),
 					lifetime,

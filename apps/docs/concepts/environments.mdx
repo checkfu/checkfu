@@ -164,7 +164,7 @@ Each work item carries its environment's `limited` allowlist (`allowed_hosts`, p
 
 ## Updates
 
-Updates apply to the latest version and propagate to existing Sessions on their next turn. Pass `version` for optimistic locking (`409` on conflict). Omitted fields inside `config` keep their saved values.
+Updates apply to the latest version and propagate to existing Sessions on their next turn. A running machine whose packages, files, setup or variables changed runs setup again before its next command; a new `instance_type` waits for the next container start. Pass `version` for optimistic locking (`409` on conflict). Omitted fields inside `config` keep their saved values.
 
 ```ts
 await client.environments.update(environment.id, {
