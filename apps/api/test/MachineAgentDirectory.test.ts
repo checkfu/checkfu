@@ -122,7 +122,8 @@ describe("the machine's agent directory", () => {
 				detached: true,
 			})
 			try {
-				for (let waited = 0; waited < 5000 && !existsSync(seen); waited += 50) {
+				const written = () => existsSync(seen) && readFileSync(seen, "utf8").includes("\n")
+				for (let waited = 0; waited < 5000 && !written(); waited += 50) {
 					await new Promise<void>((done) => {
 						setTimeout(() => done(), 50)
 					})
