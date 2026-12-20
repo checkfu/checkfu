@@ -112,7 +112,7 @@ export const workflowCredentialValidation = (hasCredential: WorkspaceCredentialC
 						}),
 			)
 		for (const [id, node] of Object.entries(graph.nodes)) {
-			if (node.type === "model") {
+			if (node.type === "model" || node.type === "consolidate") {
 				const registry = yield* ProviderCredentialRegistry
 				const credential =
 					registry === null

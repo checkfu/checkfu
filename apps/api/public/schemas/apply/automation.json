@@ -775,6 +775,112 @@
 			"required": ["type", "model", "provider_credential_id", "prompt", "then"],
 			"additionalProperties": false
 		},
+		"AutomationConsolidateNode": {
+			"type": "object",
+			"properties": {
+				"type": {
+					"type": "string",
+					"enum": ["consolidate"]
+				},
+				"agent_id": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 256,
+					"description": "The Agent whose Sessions are read. Each Session is read only past what an earlier run already folded in."
+				},
+				"memory_store_id": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 256
+				},
+				"path": {
+					"type": "string",
+					"maxLength": 256,
+					"pattern": "^(?:\\/(?:[^/\\\\.\\u0000-\\u001f\\u007f-\\u009f][^/\\\\\\u0000-\\u001f\\u007f-\\u009f]*|\\.[^/\\\\.\\u0000-\\u001f\\u007f-\\u009f][^/\\\\\\u0000-\\u001f\\u007f-\\u009f]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f]+))+$",
+					"description": "The notes file the model rewrites, such as /notes.md."
+				},
+				"model": {
+					"type": "string",
+					"maxLength": 128
+				},
+				"provider_credential_id": {
+					"type": "string",
+					"pattern": "^pcrd_[0-9a-f]{32}$"
+				},
+				"max_cost_micro_usd": {
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 9007199254740991,
+					"description": "The step stops after the chunk that brings its model spend to this many micro-USD. Absent, it reads until no Session has anything new."
+				},
+				"then": {
+					"type": "object",
+					"properties": {
+						"out": {
+							"anyOf": [
+								{
+									"type": "string",
+									"pattern": "^[a-z][a-z0-9_]*$",
+									"maxLength": 40
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"none": {
+							"anyOf": [
+								{
+									"type": "string",
+									"pattern": "^[a-z][a-z0-9_]*$",
+									"maxLength": 40
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"conflict": {
+							"anyOf": [
+								{
+									"type": "string",
+									"pattern": "^[a-z][a-z0-9_]*$",
+									"maxLength": 40
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"error": {
+							"anyOf": [
+								{
+									"type": "string",
+									"pattern": "^[a-z][a-z0-9_]*$",
+									"maxLength": 40
+								},
+								{
+									"type": "null"
+								}
+							]
+						}
+					},
+					"required": ["out", "none", "conflict", "error"],
+					"additionalProperties": false
+				}
+			},
+			"required": [
+				"type",
+				"agent_id",
+				"memory_store_id",
+				"path",
+				"model",
+				"provider_credential_id",
+				"then"
+			],
+			"additionalProperties": false,
+			"description": "Folds what an Agent's Sessions said since the last run into a notes file, a chunk at a time. A change made to the file meanwhile is merged; one that cannot be merged goes to the model once more, then to the conflict exit."
+		},
 		"AutomationActionRetry": {
 			"type": "object",
 			"properties": {
@@ -2546,6 +2652,9 @@
 				},
 				{
 					"$ref": "#/$defs/AutomationModelNode"
+				},
+				{
+					"$ref": "#/$defs/AutomationConsolidateNode"
 				},
 				{
 					"$ref": "#/$defs/AutomationHttpNode"
