@@ -4906,6 +4906,70 @@ const custodyRewrapCommand = CommandMake(
 	),
 )
 
+const decisionsCreateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "decisions create",
+	apiGroup: "decisions",
+	apiEndpoint: "create",
+	hasBody: true,
+	flags: [
+		{
+			propName: "decisions",
+			flagName: "decisions",
+			wireName: "decisions",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "model",
+			flagName: "model",
+			wireName: "model",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "providerCredentialId",
+			flagName: "provider-credential-id",
+			wireName: "provider_credential_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const decisionsCreateCommand = CommandMake(
+	"create",
+	{
+		decisions: FlagString("decisions").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"The questions to answer, 1 to 20, each on its own input. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		model: FlagString("model").pipe(
+			FlagWithDescription(
+				"Decision model ID, as a decide node takes it. Omit for the default model.",
+			),
+			FlagOptional,
+		),
+		providerCredentialId: FlagString("provider-credential-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription(
+				"A saved decision model credential to ask with. Omit to use the deployment's key.",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(decisionsCreateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Answer yes/no, multiple-choice or score questions with the decision model a decide node uses, without a session or an automation. Each question is counted as a model request in the workspace's usage and held to its budgets. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const environmentsArchiveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "environments archive",
 	apiGroup: "environments",
@@ -14155,6 +14219,7 @@ export const buildGeneratedResourceCommands = <
 	const CatalogEntriesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const CatalogEntriesOpenapiDocumentExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const CustodyExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const DecisionsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const EnvironmentsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const EvalRunsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const EvalSetsExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -14201,6 +14266,7 @@ export const buildGeneratedResourceCommands = <
 	readonly "catalog-entries"?: CatalogEntriesExtras
 	readonly "catalog-entries:openapi-document"?: CatalogEntriesOpenapiDocumentExtras
 	readonly custody?: CustodyExtras
+	readonly decisions?: DecisionsExtras
 	readonly environments?: EnvironmentsExtras
 	readonly "eval-runs"?: EvalRunsExtras
 	readonly "eval-sets"?: EvalSetsExtras
@@ -14380,6 +14446,10 @@ export const buildGeneratedResourceCommands = <
 		CommandMake("custody").pipe(
 			CommandWithDescription("Rewrap the stored secrets under the current custody key"),
 			CommandWithSubcommands([custodyRewrapCommand, ...(extras?.["custody"] ?? ([] as const))]),
+		),
+		CommandMake("decisions").pipe(
+			CommandWithDescription("Ask the decision model yes/no, choice or score questions"),
+			CommandWithSubcommands([decisionsCreateCommand, ...(extras?.["decisions"] ?? ([] as const))]),
 		),
 		CommandMake("environments").pipe(
 			CommandWithDescription(

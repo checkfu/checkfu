@@ -459,6 +459,19 @@ export const stepProbabilities = (
 	return Object.fromEntries(names.map((name, index) => [name, probabilities[index] ?? 0]))
 }
 
+/** A question's answer from the decision model's probabilities, as a decide node records it. */
+export const answerDecision = (
+	question: AutomationQuestion,
+	probabilities: ReadonlyArray<number>,
+) => {
+	const answer = decideExit(question, probabilities)
+	return {
+		answer,
+		probability: decisionProbability(question, probabilities, answer),
+		probabilities: stepProbabilities(question, probabilities),
+	}
+}
+
 const targetsOf = (
 	node: typeof AutomationNode.Encoded,
 	includeRepeat = true,
@@ -3280,15 +3293,16 @@ export const walkGraph = <R>(
 			}
 			const answer = judged.success
 			const { probabilities, input_tokens } = answer
-			const exit = decideExit(node.question, probabilities)
+			const decided = answerDecision(node.question, probabilities)
+			const exit = decided.answer
 			const route = followRepeat(repeats, id, exit, node.then[exit] ?? null, node.repeat)
 			yield* append({
 				node: id,
 				type: "decide",
 				exit,
 				...(route.repeat === undefined ? {} : { repeat: route.repeat }),
-				probabilities: stepProbabilities(node.question, probabilities),
-				probability: decisionProbability(node.question, probabilities, exit),
+				probabilities: decided.probabilities,
+				probability: decided.probability,
 				...(input_tokens === undefined ? {} : { input_tokens }),
 			})
 			at = route.target

@@ -1520,6 +1520,27 @@ export class CustodyResource {
 	}
 }
 
+export class DecisionsResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Answer yes/no, multiple-choice or score questions with the decision model a decide node uses, without a session or an automation. Each question is counted as a model request in the workspace's usage and held to its budgets. */
+	create(
+		params: PromiseOperationTypes["decisions.create"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["decisions.create"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{ id: "decisions.create", method: "POST", path: "/v1/decisions", safety: "pre-commit-only" },
+			{ body: params },
+			options,
+		)
+	}
+}
+
 export class EnvironmentsResource {
 	readonly #runtime: PromiseSdkRuntime
 
@@ -4823,6 +4844,7 @@ export class PromiseResources {
 	readonly budgets: BudgetsResource
 	readonly catalogEntries: CatalogEntriesResource
 	readonly custody: CustodyResource
+	readonly decisions: DecisionsResource
 	readonly environments: EnvironmentsResource
 	readonly evalRuns: EvalRunsResource
 	readonly evalSets: EvalSetsResource
@@ -4851,6 +4873,7 @@ export class PromiseResources {
 		this.budgets = new BudgetsResource(runtime)
 		this.catalogEntries = new CatalogEntriesResource(runtime)
 		this.custody = new CustodyResource(runtime)
+		this.decisions = new DecisionsResource(runtime)
 		this.environments = new EnvironmentsResource(runtime)
 		this.evalRuns = new EvalRunsResource(runtime)
 		this.evalSets = new EvalSetsResource(runtime)
@@ -7085,6 +7108,45 @@ export type JsonCustodyRewrap = {
 	readonly skipped: number
 	readonly locked: number
 	readonly next_cursor: string | null
+}
+export type JsonCreateDecisionsBodyInput = {
+	readonly decisions: ReadonlyArray<{
+		readonly input: string
+		readonly question:
+			| {
+					readonly type: "yes_no"
+					readonly ask: string
+					readonly yes?: string | undefined
+					readonly no?: string | undefined
+					readonly sure_at?: number | undefined
+			  }
+			| {
+					readonly type: "choose"
+					readonly ask: string
+					readonly options: { readonly [key: string]: string }
+					readonly sure_at?: number | undefined
+			  }
+			| {
+					readonly type: "score"
+					readonly ask: string
+					readonly levels: ReadonlyArray<string>
+					readonly pass_at: number
+					readonly sure_at?: number | undefined
+			  }
+	}>
+	readonly model?: string | undefined
+	readonly provider_credential_id?: string | undefined
+}
+export type JsonDecisionAnswer = {
+	readonly answer: string
+	readonly probability: number
+	readonly probabilities: { readonly [key: string]: number }
+	readonly input_tokens: number | null
+}
+export type JsonDecisionsResponse = {
+	readonly type: "decision_list"
+	readonly model: string
+	readonly decisions: ReadonlyArray<JsonDecisionAnswer>
 }
 export type JsonEnvironmentType = "cloud" | "self_hosted"
 export type JsonEnvironmentNetworking =
@@ -10585,6 +10647,12 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: JsonRewrapCustodyBodyInput
 		readonly result: JsonCustodyRewrap
+	}
+	"decisions.create": {
+		readonly path: never
+		readonly query: never
+		readonly body: JsonCreateDecisionsBodyInput
+		readonly result: JsonDecisionsResponse
 	}
 	"environments.archive": {
 		readonly path: { readonly environment_id: string }

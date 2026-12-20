@@ -213,6 +213,15 @@ await listed(["budgets", "list"], budget.id)
 assert.equal((await run(["budgets", "pause", ...budgetId])).status, "paused")
 assert.equal((await run(["budgets", "resume", ...budgetId])).status, "active")
 assert.equal((await run(["budgets", "archive", ...budgetId])).status, "archived")
+const decided = await run([
+	"decisions",
+	"create",
+	"--decisions",
+	JSON.stringify([{ input: "Refund my order.", question: { type: "yes_no", ask: "A refund?" } }]),
+])
+assert.equal(decided.type, "decision_list")
+assert.equal(decided.decisions.length, 1)
+assert.ok(["yes", "no", "unsure"].includes(decided.decisions[0].answer))
 
 const usageList = await run(["usage", "list"])
 assert.ok(Array.isArray(usageList.data))

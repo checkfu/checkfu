@@ -310,6 +310,10 @@ import {
 	WorkspaceMaxRunningSessions,
 	WorkspaceNewWork,
 	WorkspaceRequestsPerMinute,
+	AutomationQuestion,
+	DecisionsResponse,
+	MAX_DECISIONS_PER_REQUEST,
+	MAX_AUTOMATION_MODEL_LENGTH,
 } from "./Schemas.ts"
 import type { SessionEventType } from "./Schemas.ts"
 
@@ -11685,6 +11689,66 @@ const Usage = HttpApiGroup.make("usage")
 	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
+/** Request body for asking the decision model one or more questions, outside any automation. */
+export const CreateDecisionsBody = Schema.Struct({
+	decisions: Schema.Array(
+		Schema.Struct({
+			input: Schema.String.annotate({
+				description: `The text the question is about, at most ${MAX_AUTOMATION_DECISION_INPUT_BYTES} bytes.`,
+			}),
+			question: AutomationQuestion.annotate({
+				description: "The question, as a decide node asks it: yes_no, choose or score.",
+			}),
+		}),
+	)
+		.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_DECISIONS_PER_REQUEST))
+		.annotate({
+			description: `The questions to answer, 1 to ${MAX_DECISIONS_PER_REQUEST}, each on its own input.`,
+		}),
+	model: Schema.optionalKey(
+		Schema.String.check(
+			Schema.isMinLength(1),
+			Schema.isMaxLength(MAX_AUTOMATION_MODEL_LENGTH),
+		).annotate({
+			description: "Decision model ID, as a decide node takes it. Omit for the default model.",
+		}),
+	),
+	provider_credential_id: Schema.optionalKey(
+		ProviderCredentialId.annotate({
+			description:
+				"A saved decision model credential to ask with. Omit to use the deployment's key.",
+		}),
+	),
+})
+/** Request body for asking the decision model one or more questions. */
+export type CreateDecisionsBody = typeof CreateDecisionsBody.Type
+
+const Decisions = HttpApiGroup.make("decisions")
+	.add(
+		HttpApiEndpoint.post("create", "/v1/decisions", {
+			payload: CreateDecisionsBody,
+			success: DecisionsResponse,
+			error: [...HandlerErrors, ERRORS[403]],
+		})
+			.annotate(OpenApi.Summary, "Ask the decision model")
+			.annotate(
+				OpenApi.Description,
+				"Answer yes/no, multiple-choice or score questions with the decision model a decide node uses, without a session or an automation. Each question is counted as a model request in the workspace's usage and held to its budgets.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "decisions",
+				"x-forge-method-name": "create",
+				"x-checkfu-cli": {
+					groupDescription: "Ask the decision model yes/no, choice or score questions",
+				},
+				"x-checkfu-endpoint": { group: "decisions", endpoint: "create" },
+				"x-checkfu-mcp": { name: "decisions_createDecisions" },
+			}),
+	)
+	.annotate(OpenApi.Description, "Ask the decision model questions outside an automation.")
+	.middleware(WorkspaceScope)
+	.middleware(Authentication)
+
 const Audit = HttpApiGroup.make("audit")
 	.add(
 		HttpApiEndpoint.get("list", "/v1/audit", {
@@ -11764,6 +11828,7 @@ type CheckfuApiGroup =
 	| typeof Custody
 	| typeof Budgets
 	| typeof Usage
+	| typeof Decisions
 	| typeof Audit
 	| typeof Agents
 	| typeof Models
@@ -11799,6 +11864,7 @@ export const CheckfuApi: HttpApi.HttpApi<
 		Custody,
 		Budgets,
 		Usage,
+		Decisions,
 		Audit,
 		Agents,
 		Models,

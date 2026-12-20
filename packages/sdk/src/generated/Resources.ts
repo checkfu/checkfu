@@ -630,6 +630,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"custody", "rewrap">,
 		EndpointJsonBody<"custody", "rewrap">
 	>
+	readonly "decisions.create": OperationShape<
+		EndpointParams<"decisions", "create">,
+		EndpointQuery<"decisions", "create">,
+		RequestBody<"decisions", "create">,
+		EndpointSuccess<"decisions", "create">,
+		EndpointJsonSuccess<"decisions", "create">,
+		EndpointJsonBody<"decisions", "create">
+	>
 	readonly "environments.archive": OperationShape<
 		EndpointParams<"environments", "archive">,
 		RelaxOptionalProps<EndpointQuery<"environments", "archive">>,
@@ -5261,6 +5269,50 @@ export class EffectCustodyResource {
 							responseMode: "decoded-and-response",
 						}),
 					decodeResponse(CheckfuApi, { group: "custody", endpoint: "rewrap" }),
+				),
+			),
+			options,
+		)
+	}
+}
+
+export class EffectDecisionsResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Answer yes/no, multiple-choice or score questions with the decision model a decide node uses, without a session or an automation. Each question is counted as a model request in the workspace's usage and held to its budgets. */
+	create(
+		params: RequestBody<"decisions", "create">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"decisions", "create">>, CheckfuSdkError>
+	create(
+		params: RequestBody<"decisions", "create">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"decisions", "create">, CheckfuSdkError>
+	create(
+		params: RequestBody<"decisions", "create">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"decisions", "create"> | WithResponse<EndpointSuccess<"decisions", "create">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("decisions.create", options), () =>
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.decisions.create",
+					"pre-commit-only",
+					options,
+					() =>
+						this.#runtime.raw.decisions.create({
+							payload: requestPayload("decisions", "create", params),
+							responseMode: "decoded-and-response",
+						}),
+					decodeResponse(CheckfuApi, { group: "decisions", endpoint: "create" }),
 				),
 			),
 			options,
@@ -13018,6 +13070,7 @@ export class EffectResources {
 	readonly budgets: EffectBudgetsResource
 	readonly catalogEntries: EffectCatalogEntriesResource
 	readonly custody: EffectCustodyResource
+	readonly decisions: EffectDecisionsResource
 	readonly environments: EffectEnvironmentsResource
 	readonly evalRuns: EffectEvalRunsResource
 	readonly evalSets: EffectEvalSetsResource
@@ -13046,6 +13099,7 @@ export class EffectResources {
 		this.budgets = new EffectBudgetsResource(runtime)
 		this.catalogEntries = new EffectCatalogEntriesResource(runtime)
 		this.custody = new EffectCustodyResource(runtime)
+		this.decisions = new EffectDecisionsResource(runtime)
 		this.environments = new EffectEnvironmentsResource(runtime)
 		this.evalRuns = new EffectEvalRunsResource(runtime)
 		this.evalSets = new EffectEvalSetsResource(runtime)

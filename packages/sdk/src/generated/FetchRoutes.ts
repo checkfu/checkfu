@@ -141,6 +141,8 @@ export const catalogEntriesOpenapiDocumentRetrieve =
 	"catalogEntries.openapiDocument.retrieve GET /v1/catalog_entries/{catalog_entry_id}/openapi_document 0 action settings" as SdkFetchRoute<"catalogEntries.openapiDocument.retrieve">
 export const custodyRewrap =
 	"custody.rewrap POST /v1/custody/rewrap 24" as SdkFetchRoute<"custody.rewrap">
+export const decisionsCreate =
+	"decisions.create POST /v1/decisions 24" as SdkFetchRoute<"decisions.create">
 export const environmentsArchive =
 	"environments.archive POST /v1/environments/{environment_id}/archive 0 version" as SdkFetchRoute<"environments.archive">
 export const environmentsCreate =
