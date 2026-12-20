@@ -664,6 +664,39 @@ it("lists the agent's own channels with their status and last message", async ()
 	)
 })
 
+it("lists two channels of one type, each linking to its own page", async () => {
+	const second = "inc_" + "c".repeat(24)
+	stubApi((request) => {
+		const path = pathOf(request)
+		if (path === "/v1/inbound_channels") {
+			return {
+				body: {
+					data: [
+						{ ...created("slack"), registration: { status: "manual" } },
+						{ ...created("slack"), id: second, registration: { status: "manual" } },
+					],
+					next_page: null,
+				},
+			}
+		}
+		if (path.endsWith("/conversations")) {
+			return { body: { data: [], next_page: null } }
+		}
+		return { body: entryOf(path.slice("/v1/catalog_entries/".length)) }
+	})
+	const view = await mountView(`/agents/${agent}?view=channels`, (container) =>
+		BrowserHost.mountEffect(AgentChannels, Effect.succeed({ agent }), container),
+	)
+	await waitFor(() => expect(view.getAllByRole("link", { name: "Slack" })).toHaveLength(2), wait)
+	expect(
+		view.getAllByRole("link", { name: "Slack" }).map((link) => link.getAttribute("href")),
+	).toEqual([
+		`/agents/${agent}?view=channels&channel=${channelId}`,
+		`/agents/${agent}?view=channels&channel=${second}`,
+	])
+	expect(view.queryByText(/Could not load this section/u)).toBeNull()
+})
+
 it("adds a Telegram channel from the agent's page and waits for its first message", async () => {
 	const token = "123456:telegram-route-token"
 	const saved: JsonAgent = {
