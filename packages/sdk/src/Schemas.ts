@@ -3907,6 +3907,14 @@ export const ApiKeyName = Schema.String.check(
 export const ApiKeyStatus = Schema.Literals(["active", "archived"])
 export type ApiKeyStatus = typeof ApiKeyStatus.Type
 
+/** What a named key may do: <group>:read for an operation that reads (GET), <group>:write for one that changes something. */
+export const ApiKeyScope = Schema.String.check(
+	Schema.isPattern(/^[a-z_]+:(?:read|write)$/u, {
+		expected: "a scope such as sessions:read or agents:write",
+	}),
+)
+export type ApiKeyScope = typeof ApiKeyScope.Type
+
 export const ApiKey = Schema.Struct({
 	id: ApiKeyId,
 	type: Schema.Literal("api_key"),
@@ -3932,6 +3940,12 @@ export const ApiKey = Schema.Struct({
 		.annotate({
 			description:
 				"When the key stops working: a request with it is refused with `api_key_expired`. Null when it does not expire",
+		})
+		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+	scopes: Schema.NullOr(Schema.Array(ApiKeyScope))
+		.annotate({
+			description:
+				"The scopes the key may use; a request outside them is refused with 403. Null when the key may use every scope",
 		})
 		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 	secret: Schema.optionalKey(

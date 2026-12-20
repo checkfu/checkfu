@@ -8,6 +8,7 @@ import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import type * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint"
+import type * as HttpApiGroup from "effect/http-api/HttpApiGroup"
 import type * as HttpRouter from "effect/http/HttpRouter"
 import * as OpenApi from "effect/http-api/OpenApi"
 import * as Layer from "effect/Layer"
@@ -18,7 +19,7 @@ import { optionalSecret } from "../Secrets.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { parseTenantApiKey } from "../Tenant/TenantStore.ts"
 import { SESSION_TOKEN_PREFIX } from "../Session/SessionToken.ts"
-import { ApiCaller, Authentication, endpointAccess } from "./Api.ts"
+import { ApiCaller, Authentication, endpointAccess, operationScope } from "./Api.ts"
 import type { ERRORS } from "./Api.ts"
 import { reject } from "./HttpHelpers.ts"
 import { makeSessionTokenVerifier, SessionTokenGrant } from "./SessionTokenAuth.ts"
@@ -57,6 +58,8 @@ type NamedAuthResult =
 			readonly caller: "named"
 			readonly workspaceId: WorkspaceId | null
 			readonly keyId: string
+			/** null for a key that may use every scope */
+			readonly scopes: ReadonlyArray<string> | null
 	  }
 	| { readonly caller: "expired"; readonly keyId: string; readonly expiresAt: number }
 	| { readonly caller: "none" }
@@ -100,6 +103,7 @@ const loadNamedCaller = Effect.gen(function* () {
 						caller: "named",
 						workspaceId: WorkspaceId.make(routed.tenantId),
 						keyId: verified.id,
+						scopes: null,
 					}
 				}
 				return NO_CALLER
@@ -125,6 +129,7 @@ const loadNamedCaller = Effect.gen(function* () {
 				workspaceId: isWorkspaceId(state.workspace_id)
 					? WorkspaceId.make(state.workspace_id)
 					: null,
+				scopes: state.scopes,
 			}
 		})
 })
@@ -145,11 +150,19 @@ const presentedCredential = (own: string) =>
 		return ""
 	})
 
-/** Refuses an API key the endpoint does not name, before its handler runs. */
-const admit = (endpoint: HttpApiEndpoint.Top, key: "root_key" | "named_key") => {
+/** Refuses an API key the endpoint does not name, or a named key without the operation's scope, before its handler runs. */
+const admit = (
+	endpoint: HttpApiEndpoint.Top,
+	group: HttpApiGroup.Top,
+	key: "root_key" | "named_key",
+	scopes: ReadonlyArray<string> | null = null,
+) => {
 	const accepted = endpointAccess(endpoint) ?? []
 	if (accepted.includes(key)) {
-		return Effect.void
+		const scope = operationScope(group, endpoint)
+		return scopes === null || scopes.includes(scope)
+			? Effect.void
+			: reject(403, `This API key does not have the ${scope} scope.`)
 	}
 	const summary = Context.getOption(endpoint.annotations, OpenApi.Summary).pipe(
 		Option.map((text) => `${text.charAt(0).toLowerCase()}${text.slice(1)}`),
@@ -185,6 +198,7 @@ const authenticationLayer = <R>(
 				handler: Effect.Effect<A, E, R>,
 				credential: Redacted.Redacted<string>,
 				endpoint: HttpApiEndpoint.Top,
+				group: HttpApiGroup.Top,
 			): Effect.Effect<
 				A,
 				E | (typeof ERRORS)[401 | 403 | 503]["Type"],
@@ -211,7 +225,7 @@ const authenticationLayer = <R>(
 						.verify(root.key, root.tag, utf8.encode(presented))
 						.pipe(Effect.orDie)
 					if (isRoot) {
-						yield* admit(endpoint, "root_key")
+						yield* admit(endpoint, group, "root_key")
 						return yield* handler.pipe(
 							Effect.provideService(ApiCaller, "root"),
 							Effect.provideService(AuthenticatedApiKeyWorkspace, null),
@@ -229,7 +243,7 @@ const authenticationLayer = <R>(
 							{ code: ERROR_CODES.apiKeyExpired },
 						)
 					}
-					yield* admit(endpoint, "named_key")
+					yield* admit(endpoint, group, "named_key", named.scopes)
 					return yield* handler.pipe(
 						Effect.provideService(ApiCaller, named.caller),
 						Effect.provideService(AuthenticatedApiKeyWorkspace, named.workspaceId),
@@ -244,8 +258,10 @@ const authenticationLayer = <R>(
 					)
 				})
 			return {
-				bearer: (handler, { credential, endpoint }) => guard(handler, credential, endpoint),
-				apiKey: (handler, { credential, endpoint }) => guard(handler, credential, endpoint),
+				bearer: (handler, { credential, endpoint, group }) =>
+					guard(handler, credential, endpoint, group),
+				apiKey: (handler, { credential, endpoint, group }) =>
+					guard(handler, credential, endpoint, group),
 			}
 		}),
 	)

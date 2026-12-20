@@ -22,19 +22,41 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 			},
 		},
 	},
-	"apiKeys.archive": { object: { last_used_at: { default: null }, expires_at: { default: null } } },
-	"apiKeys.create": { object: { last_used_at: { default: null }, expires_at: { default: null } } },
+	"apiKeys.archive": {
+		object: {
+			last_used_at: { default: null },
+			expires_at: { default: null },
+			scopes: { default: null },
+		},
+	},
+	"apiKeys.create": {
+		object: {
+			last_used_at: { default: null },
+			expires_at: { default: null },
+			scopes: { default: null },
+		},
+	},
 	"apiKeys.list": {
 		object: {
 			data: {
 				plan: {
-					array: { object: { last_used_at: { default: null }, expires_at: { default: null } } },
+					array: {
+						object: {
+							last_used_at: { default: null },
+							expires_at: { default: null },
+							scopes: { default: null },
+						},
+					},
 				},
 			},
 		},
 	},
 	"apiKeys.retrieve": {
-		object: { last_used_at: { default: null }, expires_at: { default: null } },
+		object: {
+			last_used_at: { default: null },
+			expires_at: { default: null },
+			scopes: { default: null },
+		},
 	},
 	"automationRuns.list": {
 		object: { data: { plan: { array: { object: { steps: { default: [] } } } } } },

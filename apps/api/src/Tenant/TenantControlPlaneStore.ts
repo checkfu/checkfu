@@ -4,7 +4,16 @@ import {
 	WORKSPACE_REQUESTS_PER_MINUTE,
 } from "@checkfu/sdk/Limits"
 import type { WorkspaceRequestsPerMinute } from "@checkfu/sdk/Limits"
-import { rowNullableNumber, rowNumber, rowString, sqlAll, sqlOne } from "../Sqlite/SqlStorage.ts"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+import {
+	rowNullableNumber,
+	rowNullableString,
+	rowNumber,
+	rowString,
+	sqlAll,
+	sqlOne,
+} from "../Sqlite/SqlStorage.ts"
 import type { DoSql, SqlBinding, SqlRow } from "../Sqlite/SqlStorage.ts"
 
 /** Default workspace identifier used as the directory `TenantDO` key. */
@@ -98,6 +107,8 @@ export type TenantNamedApiKeyRecord = {
 	/** Written at most once an hour, so it trails the latest use by up to that long. */
 	readonly last_used_at: number | null
 	readonly expires_at: number | null
+	/** The scopes the key may use, such as sessions:read; null for a key that may use every one. */
+	readonly scopes: ReadonlyArray<string> | null
 }
 
 /** Cursor-paginated page of named workspace API keys. */
@@ -404,6 +415,12 @@ const decodeWorkspace = (row: SqlRow): TenantWorkspaceRecord => {
 	}
 }
 
+const decodeScopes = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)))
+
+// a stored list that does not read as one grants nothing rather than everything
+const storedScopes = (text: string | null): ReadonlyArray<string> | null =>
+	text === null ? null : Option.getOrElse(decodeScopes(text), () => [])
+
 const decodeNamedApiKey = (row: SqlRow): TenantNamedApiKeyRecord => ({
 	id: rowString(row, "id"),
 	status: rowString(row, "status") === "archived" ? "archived" : "active",
@@ -415,6 +432,7 @@ const decodeNamedApiKey = (row: SqlRow): TenantNamedApiKeyRecord => ({
 	archived_at: rowNumber(row, "archived_at"),
 	last_used_at: rowNullableNumber(row, "last_used_at"),
 	expires_at: rowNullableNumber(row, "expires_at"),
+	scopes: storedScopes(rowNullableString(row, "scopes")),
 })
 
 const decodeBudgetAlert = (row: SqlRow): TenantBudgetAlert => ({
@@ -1003,12 +1021,13 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		readonly secret_hash: string
 		readonly workspace_id: string
 		readonly expires_at?: number | null
+		readonly scopes?: ReadonlyArray<string> | null
 		readonly now_ms?: number
 	}): TenantNamedApiKeyRecord => {
 		const ts = input.now_ms ?? now()
 		sql.exec(
-			`INSERT INTO named_api_keys (id, status, name, hint, secret_hash, workspace_id, created_at, archived_at, expires_at)
-			 VALUES (?, 'active', ?, ?, ?, ?, ?, 0, ?)
+			`INSERT INTO named_api_keys (id, status, name, hint, secret_hash, workspace_id, created_at, archived_at, expires_at, scopes)
+			 VALUES (?, 'active', ?, ?, ?, ?, ?, 0, ?, ?)
 			 ON CONFLICT(id) DO NOTHING`,
 			input.id,
 			input.name,
@@ -1017,6 +1036,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			input.workspace_id,
 			ts,
 			input.expires_at ?? null,
+			input.scopes === undefined || input.scopes === null ? null : JSON.stringify(input.scopes),
 		)
 		const created = getNamedApiKey(input.id)
 		if (created === null) {
@@ -1028,7 +1048,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 	const getNamedApiKey = (id: string): TenantNamedApiKeyRecord | null => {
 		const row = sqlOne(
 			sql,
-			"SELECT id, status, name, hint, secret_hash, workspace_id, created_at, archived_at, last_used_at, expires_at FROM named_api_keys WHERE id = ?",
+			"SELECT id, status, name, hint, secret_hash, workspace_id, created_at, archived_at, last_used_at, expires_at, scopes FROM named_api_keys WHERE id = ?",
 			id,
 		)
 		return row === undefined ? null : decodeNamedApiKey(row)
@@ -1037,7 +1057,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 	const getNamedApiKeyByHash = (secretHash: string): TenantNamedApiKeyRecord | null => {
 		const row = sqlOne(
 			sql,
-			"SELECT id, status, name, hint, secret_hash, workspace_id, created_at, archived_at, last_used_at, expires_at FROM named_api_keys WHERE secret_hash = ?",
+			"SELECT id, status, name, hint, secret_hash, workspace_id, created_at, archived_at, last_used_at, expires_at, scopes FROM named_api_keys WHERE secret_hash = ?",
 			secretHash,
 		)
 		return row === undefined ? null : decodeNamedApiKey(row)
@@ -1094,7 +1114,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		bindings.push(limit + 1)
 		const rows = sqlAll(
 			sql,
-			`SELECT id, status, name, hint, secret_hash, workspace_id, created_at, archived_at, last_used_at, expires_at
+			`SELECT id, status, name, hint, secret_hash, workspace_id, created_at, archived_at, last_used_at, expires_at, scopes
 			 FROM named_api_keys ${where}
 			 ORDER BY created_at ${sqlOrder}, id ${sqlOrder} LIMIT ?`,
 			...bindings,

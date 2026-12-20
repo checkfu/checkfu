@@ -31,6 +31,7 @@ const ApiKeyJson = Schema.Struct({
 	archived_at: Schema.NullOr(Schema.String),
 	last_used_at: Schema.NullOr(Schema.String),
 	expires_at: Schema.NullOr(Schema.String),
+	scopes: Schema.NullOr(Schema.Array(Schema.String)),
 	secret: Schema.optionalKey(Schema.String),
 })
 
@@ -312,6 +313,60 @@ describe("Named API keys", () => {
 				const after = decodeKey((yield* call("GET", `/v1/api_keys/${pinned.id}`)).body)
 				expect(after.status).toBe("archived")
 				expect((yield* call("GET", "/v1/auth/verify", undefined, bearer(secret))).status).toBe(401)
+			}),
+		)
+	})
+
+	it("limits a key to its scopes, keeps a key without scopes as it was, and refuses a scope nobody has (KIR-880)", async () => {
+		await run((call) =>
+			Effect.gen(function* () {
+				const reader = decodeKey(
+					(yield* call("POST", "/v1/api_keys", { name: "dashboard", scopes: ["sessions:read"] }))
+						.body,
+				)
+				expect(reader.scopes).toEqual(["sessions:read"])
+				const asReader = bearer(reader.secret ?? "")
+				expect((yield* call("GET", "/v1/sessions", undefined, asReader)).status).toBe(200)
+				const agent = yield* call("POST", "/v1/agents", { name: "A", model: "gpt-4o-mini" })
+				expect(agent.status).toBe(201)
+				const environment = yield* call("POST", "/v1/environments", { name: "E" })
+				const session = (yield* call("POST", "/v1/sessions", {
+					agent: (agent.body as { readonly id: string }).id,
+					environment_id: (environment.body as { readonly id: string }).id,
+				})).body as { readonly id: string }
+				const sent = yield* call(
+					"POST",
+					`/v1/sessions/${session.id}/events`,
+					{ events: [{ type: "user.message", content: [{ type: "text", text: "hi" }] }] },
+					asReader,
+				)
+				expect(sent.status).toBe(403)
+				expect(decodeError(sent.body).error).toMatchObject({
+					type: "permission_error",
+					message: "This API key does not have the sessions:write scope.",
+				})
+				expect((yield* call("GET", "/v1/agents", undefined, asReader)).status).toBe(403)
+
+				const everything = decodeKey((yield* call("POST", "/v1/api_keys", { name: "ci" })).body)
+				expect(everything.scopes).toBeNull()
+				expect(
+					(yield* call("GET", "/v1/agents", undefined, bearer(everything.secret ?? ""))).status,
+				).toBe(200)
+
+				const listed = decodeList((yield* call("GET", "/v1/api_keys")).body).data
+				expect(listed.find(({ id }) => id === reader.id)?.scopes).toEqual(["sessions:read"])
+				expect(decodeKey((yield* call("GET", `/v1/api_keys/${reader.id}`)).body).scopes).toEqual([
+					"sessions:read",
+				])
+
+				const unknown = yield* call("POST", "/v1/api_keys", {
+					name: "typo",
+					scopes: ["session:read", "api_keys:write"],
+				})
+				expect(unknown.status).toBe(400)
+				expect(decodeError(unknown.body).error.message).toContain(
+					"session:read, api_keys:write are not scopes",
+				)
 			}),
 		)
 	})
