@@ -1,3 +1,4 @@
+import { ASK_USER_TOOL, AskUserInput } from "@checkfu/pi/session-protocol"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import { SessionId } from "@checkfu/sdk/Schemas"
 import {
@@ -586,6 +587,23 @@ export const describeWaitingCall = (
 			`  ${answerHint(sessionId, toolUseId, undefined)}`,
 		]
 	}
+	const question =
+		call.awaits === "result" && call.name === ASK_USER_TOOL
+			? Option.getOrUndefined(decodeQuestion(call.input))
+			: undefined
+	if (question !== undefined) {
+		const options = question.options ?? []
+		return [
+			`[waits] question (${toolUseId})`,
+			`  question: ${shownText(JSON.stringify(question.question))}`,
+			...(options.length === 0
+				? []
+				: [
+						`  options: ${shownText(options.map(({ label, value }) => `${JSON.stringify(value)} (${label})`).join(", "))}`,
+					]),
+			`  answer: ${questionHint(sessionId, toolUseId, options[0]?.value)}`,
+		]
+	}
 	const what =
 		call.awaits === "confirmation"
 			? `${call.server ?? "MCP server"}: ${call.name}`
@@ -596,6 +614,17 @@ export const describeWaitingCall = (
 		`  ${call.awaits === "confirmation" ? "allow" : "answer"}: ${answerHint(sessionId, toolUseId, call.awaits)}`,
 	]
 }
+
+const decodeQuestion = Schema.decodeUnknownOption(AskUserInput)
+
+const questionHint = (sessionId: string, toolUseId: string, value: string | undefined): string =>
+	`checkfu sessions:events send --session-id ${shellQuote(sessionId)} --event ${shellQuote(
+		JSON.stringify({
+			type: "user.answer",
+			question_id: toolUseId,
+			...(value === undefined ? { selection: [], text: "<answer>" } : { selection: [value] }),
+		}),
+	)}`
 
 export const answerHint = (
 	sessionId: string,
@@ -613,7 +642,7 @@ export const answerHint = (
 					}
 				: undefined
 	return event === undefined
-		? `${toolUseId} waits: answer it with a user.tool_confirmation or a user.custom_tool_result event`
+		? `${toolUseId} waits: answer it with a user.tool_confirmation, a user.custom_tool_result or, for a question, a user.answer event`
 		: `checkfu sessions:events send --session-id ${shellQuote(sessionId)} --event ${shellQuote(JSON.stringify(event))}`
 }
 
