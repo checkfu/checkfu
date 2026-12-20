@@ -90112,6 +90112,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "agents_suggestInstructions"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -90969,6 +90972,9 @@
 				"x-checkfu-mcp": {
 					"name": "agents_testInstructionSuggestions",
 					"destructive": false
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},

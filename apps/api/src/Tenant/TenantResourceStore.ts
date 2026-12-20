@@ -443,6 +443,7 @@ export interface TenantMemoryIndexPage {
 	readonly has_more: boolean
 }
 
+/** A page of a store's memories with their content, and the path the next page starts after. */
 export interface TenantMemoryPage {
 	readonly data: ReadonlyArray<TenantMemoryRecord>
 	readonly next_after_path: string | null
