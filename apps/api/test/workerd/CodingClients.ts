@@ -695,7 +695,7 @@ export const codingMcpClient = async (
 	}
 	const createAutomation = async (body: typeof CreateAutomationBody.Encoded, key: string) => {
 		await listCodeModeTools()
-		const discovered = await searchCatalog("automations")
+		const discovered = await searchCatalog("create update run automation")
 		expect(discovered.map(({ name }) => name)).toEqual(
 			expect.arrayContaining([
 				"automations_createAutomation",

@@ -60,7 +60,7 @@ describe("a self_hosted environment runs its sessions' machines on `checkfu runn
 		environmentId: () => environmentId,
 	})
 
-	const startRunner = (machineImage = image) => {
+	const startRunner = (machineImage = image, flags: ReadonlyArray<string> = []) => {
 		const child = installed.startCli(
 			[
 				"--base-url",
@@ -72,6 +72,7 @@ describe("a self_hosted environment runs its sessions' machines on `checkfu runn
 				machineImage,
 				"--runner-id",
 				RUNNER_ID,
+				...flags,
 			],
 			{ CHECKFU_RUNNER_KEY: key },
 		)
@@ -290,7 +291,8 @@ describe("a self_hosted environment runs its sessions' machines on `checkfu runn
 		},
 		async () => {
 			const missing = "checkfu-machines/missing:none"
-			const running = startRunner(missing)
+			// The egress forwarder runs the machine image too, so a runner left to make its own network would not start at all.
+			const running = startRunner(missing, ["--network", "bridge"])
 			const session = await helpers.createResource<{ readonly id: string }>("/v1/sessions", {
 				agent: agentId,
 				environment_id: environmentId,
