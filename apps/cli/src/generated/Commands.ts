@@ -1995,9 +1995,10 @@ const automationRunsListCommand = CommandMake(
 			"cancelled",
 			"interrupted",
 			"terminated",
+			"succeeded",
 		]).pipe(
 			FlagWithDescription(
-				"Filter by the workflow result or the original Session task result. The completed outcome includes successful workflows and successful original Session tasks.",
+				"Filter by the workflow result or the original Session task result. The completed outcome includes successful workflows and successful original Session tasks; succeeded, the status such a run reports, means the same.",
 			),
 			FlagOptional,
 		),
@@ -4162,9 +4163,10 @@ const automationsRunsListCommand = CommandMake(
 			"cancelled",
 			"interrupted",
 			"terminated",
+			"succeeded",
 		]).pipe(
 			FlagWithDescription(
-				"Filter by the workflow result or the original Session task result. The completed outcome includes successful workflows and successful original Session tasks.",
+				"Filter by the workflow result or the original Session task result. The completed outcome includes successful workflows and successful original Session tasks; succeeded, the status such a run reports, means the same.",
 			),
 			FlagOptional,
 		),

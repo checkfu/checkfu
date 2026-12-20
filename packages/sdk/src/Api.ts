@@ -3091,6 +3091,20 @@ const AutomationRunWait = Schema.Struct({
 	expires_at: Schema.DateTimeUtc,
 })
 
+// `succeeded` is the status a successful run reports, so a runs list reads it as the `completed` outcome.
+const AutomationRunOutcomeQuery = Schema.Union([
+	AutomationRunOutcome,
+	Schema.Literal("succeeded").pipe(
+		Schema.decodeTo(Schema.Literal("completed"), {
+			decode: SchemaGetter.transform(() => "completed" as const),
+			encode: SchemaGetter.transform(() => "succeeded" as const),
+		}),
+	),
+]).annotate({
+	description:
+		"Filter by the workflow result or the original Session task result. The completed outcome includes successful workflows and successful original Session tasks; succeeded, the status such a run reports, means the same.",
+})
+
 /** Response schema for an automation run including steps, waits, trigger, and outcome. */
 export const AutomationRunResource = Schema.Struct({
 	id: ResourceId,
@@ -8558,12 +8572,7 @@ const Automations = HttpApiGroup.make("automations")
 			params: automationParams,
 			query: {
 				status: Schema.optionalKey(AutomationRunStatus),
-				outcome: Schema.optionalKey(
-					AutomationRunOutcome.annotate({
-						description:
-							"Filter by the workflow result or the original Session task result. The completed outcome includes successful workflows and successful original Session tasks.",
-					}),
-				),
+				outcome: Schema.optionalKey(AutomationRunOutcomeQuery),
 				page: Schema.optionalKey(EventListPage),
 				limit: Schema.optionalKey(EventListLimitFromString),
 				order: Schema.optionalKey(
@@ -8963,12 +8972,7 @@ const Automations = HttpApiGroup.make("automations")
 				trigger_type: Schema.optionalKey(
 					Schema.Literals(["manual", "schedule", "platform", "poll"]),
 				),
-				outcome: Schema.optionalKey(
-					AutomationRunOutcome.annotate({
-						description:
-							"Filter by the workflow result or the original Session task result. The completed outcome includes successful workflows and successful original Session tasks.",
-					}),
-				),
+				outcome: Schema.optionalKey(AutomationRunOutcomeQuery),
 				order: Schema.optionalKey(
 					Schema.Literals(["asc", "desc"]).annotate({
 						description: "Sort order: desc (newest first, the default) or asc",

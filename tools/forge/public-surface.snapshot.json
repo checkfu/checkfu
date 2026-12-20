@@ -2443,7 +2443,7 @@
 						"in": "query",
 						"name": "outcome",
 						"required": false,
-						"schemaHash": "755fce8d3226771f480759f3ec6207cd6f6fb2617b16dcec0953ddabb0fc2a43"
+						"schemaHash": "fc5bc36bf1035eeae1c31ac4d41a4dd4797827756fa62be56e46a83bf1e7a912"
 					},
 					{
 						"in": "query",
@@ -3101,7 +3101,7 @@
 						"in": "query",
 						"name": "outcome",
 						"required": false,
-						"schemaHash": "755fce8d3226771f480759f3ec6207cd6f6fb2617b16dcec0953ddabb0fc2a43"
+						"schemaHash": "fc5bc36bf1035eeae1c31ac4d41a4dd4797827756fa62be56e46a83bf1e7a912"
 					},
 					{
 						"in": "query",

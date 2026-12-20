@@ -125712,9 +125712,10 @@
 								"skipped",
 								"cancelled",
 								"interrupted",
-								"terminated"
+								"terminated",
+								"succeeded"
 							],
-							"description": "Filter by the workflow result or the original Session task result. The completed outcome includes successful workflows and successful original Session tasks."
+							"description": "Filter by the workflow result or the original Session task result. The completed outcome includes successful workflows and successful original Session tasks; succeeded, the status such a run reports, means the same."
 						},
 						"required": false
 					},
@@ -134598,9 +134599,10 @@
 								"skipped",
 								"cancelled",
 								"interrupted",
-								"terminated"
+								"terminated",
+								"succeeded"
 							],
-							"description": "Filter by the workflow result or the original Session task result. The completed outcome includes successful workflows and successful original Session tasks."
+							"description": "Filter by the workflow result or the original Session task result. The completed outcome includes successful workflows and successful original Session tasks; succeeded, the status such a run reports, means the same."
 						},
 						"required": false
 					},
