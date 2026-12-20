@@ -412,7 +412,7 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 		],
 	},
 	{
-		version: 36,
+		version: 37,
 		name: "storage_usage",
 		statements: [
 			"CREATE TABLE IF NOT EXISTS storage_usage (workspace_id TEXT NOT NULL, day_start_ms INTEGER NOT NULL, files_bytes INTEGER NOT NULL, artifacts_bytes INTEGER NOT NULL, memories_bytes INTEGER NOT NULL, PRIMARY KEY (workspace_id, day_start_ms))",
@@ -420,7 +420,7 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 		],
 	},
 	{
-		version: 35,
+		version: 38,
 		name: "usage_unpriced_requests",
 		statements: [
 			"ALTER TABLE usage_ledger ADD COLUMN unpriced INTEGER NOT NULL DEFAULT 0",
