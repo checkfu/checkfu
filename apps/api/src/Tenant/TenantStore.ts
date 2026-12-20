@@ -1012,6 +1012,17 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 			: { id: rowString(row, "id"), created_at: rowNumber(row, "created_at") }
 	}
 
+	// A session's agent as the listing holds it, whether or not the session is archived.
+	const getListingAgentId = (id: string, workspaceId: string): string | null => {
+		const row = sqlOne(
+			sql,
+			"SELECT agent_id FROM listing WHERE kind = 'session' AND id = ? AND workspace_id = ? LIMIT 1",
+			id,
+			workspaceId,
+		)
+		return row === undefined ? null : rowNullableString(row, "agent_id")
+	}
+
 	const insertAuditChainRow = (row: TenantAuditChainRow): void => {
 		sql.exec(
 			`INSERT INTO audit_records (
@@ -2015,6 +2026,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		recordListingRows,
 		pageListingRows,
 		getListingRow,
+		getListingAgentId,
 		insertAuditChainRow,
 		listAuditChainRows,
 		listAuditChainRowsChronological,

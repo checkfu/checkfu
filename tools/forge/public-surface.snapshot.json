@@ -8204,7 +8204,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "40fd69c0c844741c5b5370f97721194193470dd9497decd7eafe5b928406ac43"
+						"schemaHash": "552917d4cc53bc55a8e6aaa1dfab013a6edd09b4e5a6c76d4639f150f9866027"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -8259,6 +8259,7 @@
 							"definition_revision",
 							"description",
 							"event_types",
+							"filters",
 							"id",
 							"last_failure_at",
 							"previous_secret_expires_at",
@@ -8283,7 +8284,7 @@
 							"updated_at",
 							"url"
 						],
-						"schemaHash": "7932be823533d8f7de8dc3d45177b540b7f3b885fc692bdac81f270751fe0a6e"
+						"schemaHash": "d6eec83f6faa45b2376dde8815fd1fca6f1d85b0c5350eb875af9886a085d82b"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -16643,9 +16644,9 @@
 				"requestBody": {
 					"required": true,
 					"contentTypes": ["application/json"],
-					"fields": ["description", "event_types", "url"],
+					"fields": ["description", "event_types", "filters", "url"],
 					"requiredFields": ["event_types", "url"],
-					"schemaHash": "fcf655eb7c1a18cd86e281eae5a6d91a6490076030f6985a092fa204cd549812"
+					"schemaHash": "b47fed472030f31f7aca65f17e242b2bbbcb69f4d3043764af2350e90a064ee1"
 				},
 				"responses": {
 					"201": {
@@ -16656,6 +16657,7 @@
 							"definition_revision",
 							"description",
 							"event_types",
+							"filters",
 							"id",
 							"last_failure_at",
 							"previous_secret_expires_at",
@@ -16682,7 +16684,7 @@
 							"updated_at",
 							"url"
 						],
-						"schemaHash": "d57cf9fc40469fbc26b8ea81d6ae63c61410b095db6cc9827cde5801307943f0"
+						"schemaHash": "ca30b680d97e0508308253983e426a4e0c133e68a3ef818e38bb59009bf1a187"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -16739,9 +16741,9 @@
 				"requestBody": {
 					"required": true,
 					"contentTypes": ["application/json"],
-					"fields": ["description", "event_types", "reactivate", "url"],
+					"fields": ["description", "event_types", "filters", "reactivate", "url"],
 					"requiredFields": [],
-					"schemaHash": "8977a2795f12e3b3e2bbdaa5864e3cab192f26d2200b46f73227f134252f428a"
+					"schemaHash": "bf0c6ecec694681f9195164479f817fade7d6b0719ee95223749190060a44e76"
 				},
 				"responses": {
 					"200": {
@@ -16752,6 +16754,7 @@
 							"definition_revision",
 							"description",
 							"event_types",
+							"filters",
 							"id",
 							"last_failure_at",
 							"previous_secret_expires_at",
@@ -16776,7 +16779,7 @@
 							"updated_at",
 							"url"
 						],
-						"schemaHash": "7932be823533d8f7de8dc3d45177b540b7f3b885fc692bdac81f270751fe0a6e"
+						"schemaHash": "d6eec83f6faa45b2376dde8815fd1fca6f1d85b0c5350eb875af9886a085d82b"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -16930,6 +16933,7 @@
 							"definition_revision",
 							"description",
 							"event_types",
+							"filters",
 							"id",
 							"last_failure_at",
 							"previous_secret_expires_at",
@@ -16954,7 +16958,7 @@
 							"updated_at",
 							"url"
 						],
-						"schemaHash": "7932be823533d8f7de8dc3d45177b540b7f3b885fc692bdac81f270751fe0a6e"
+						"schemaHash": "d6eec83f6faa45b2376dde8815fd1fca6f1d85b0c5350eb875af9886a085d82b"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -17009,6 +17013,7 @@
 							"definition_revision",
 							"description",
 							"event_types",
+							"filters",
 							"id",
 							"last_failure_at",
 							"previous_secret_expires_at",
@@ -17033,7 +17038,7 @@
 							"updated_at",
 							"url"
 						],
-						"schemaHash": "7932be823533d8f7de8dc3d45177b540b7f3b885fc692bdac81f270751fe0a6e"
+						"schemaHash": "d6eec83f6faa45b2376dde8815fd1fca6f1d85b0c5350eb875af9886a085d82b"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -17094,6 +17099,7 @@
 							"definition_revision",
 							"description",
 							"event_types",
+							"filters",
 							"id",
 							"last_failure_at",
 							"previous_secret_expires_at",
@@ -17120,7 +17126,7 @@
 							"updated_at",
 							"url"
 						],
-						"schemaHash": "d57cf9fc40469fbc26b8ea81d6ae63c61410b095db6cc9827cde5801307943f0"
+						"schemaHash": "ca30b680d97e0508308253983e426a4e0c133e68a3ef818e38bb59009bf1a187"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -21232,6 +21238,7 @@
 					"MAX_WEBHOOK_DESCRIPTION_LENGTH",
 					"MAX_WEBHOOK_EVENT_ID_LENGTH",
 					"MAX_WEBHOOK_EVENT_TYPES",
+					"MAX_WEBHOOK_FILTER_IDS",
 					"MAX_WEBHOOK_ID_LENGTH",
 					"MAX_WEBHOOK_URL_LENGTH",
 					"MAX_WORKFLOW_AGENT_OUTPUT_LENGTH",
@@ -21439,6 +21446,7 @@
 					"WebhookEventId",
 					"WebhookEventSubscription",
 					"WebhookEventType",
+					"WebhookFilters",
 					"WebhookId",
 					"WebhookUrl",
 					"WebhookVerificationError",
@@ -21872,6 +21880,7 @@
 					"WebhookEventId",
 					"WebhookEventSubscription",
 					"WebhookEventType",
+					"WebhookFilters",
 					"WebhookHeaderBag",
 					"WebhookId",
 					"WebhookListParams",
@@ -22736,6 +22745,7 @@
 					"MAX_WEBHOOK_DESCRIPTION_LENGTH",
 					"MAX_WEBHOOK_EVENT_ID_LENGTH",
 					"MAX_WEBHOOK_EVENT_TYPES",
+					"MAX_WEBHOOK_FILTER_IDS",
 					"MAX_WEBHOOK_ID_LENGTH",
 					"MAX_WEBHOOK_URL_LENGTH",
 					"MAX_WORKFLOW_AGENT_OUTPUT_LENGTH",
@@ -22905,6 +22915,7 @@
 					"WebhookEventId",
 					"WebhookEventSubscription",
 					"WebhookEventType",
+					"WebhookFilters",
 					"WebhookId",
 					"WebhookUrl",
 					"WorkflowSessionLink",
@@ -23121,6 +23132,7 @@
 					"WebhookEventId",
 					"WebhookEventSubscription",
 					"WebhookEventType",
+					"WebhookFilters",
 					"WebhookId",
 					"WorkflowSessionLink",
 					"Workspace",
@@ -30768,6 +30780,12 @@
 					"type": "JSON|YAML|@FILE"
 				},
 				{
+					"name": "filters",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
 					"name": "idempotency-key",
 					"aliases": [],
 					"required": false,
@@ -30901,6 +30919,12 @@
 				},
 				{
 					"name": "event-types",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "filters",
 					"aliases": [],
 					"required": false,
 					"type": "JSON|YAML|@FILE"

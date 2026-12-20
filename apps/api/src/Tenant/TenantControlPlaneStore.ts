@@ -265,6 +265,8 @@ export type TenantWebhookEndpointRecord = {
 	readonly url: string
 	readonly description: string
 	readonly event_types: string
+	/** The agents, sessions and automations the endpoint is limited to, as JSON; empty for none. */
+	readonly filters: string
 	readonly definition_revision: number
 	readonly secret_revision: number
 	readonly secret_salt: string
@@ -286,6 +288,7 @@ export type TenantWebhookSubscriptionEntry = {
 	readonly occurred_at: number
 	readonly active: boolean
 	readonly event_types: string
+	readonly filters: string
 }
 
 /** Cursor-paginated page of webhook endpoint records. */
@@ -502,6 +505,7 @@ const decodeWebhookEndpoint = (row: SqlRow): TenantWebhookEndpointRecord => ({
 	url: rowString(row, "url"),
 	description: rowString(row, "description"),
 	event_types: rowString(row, "event_types"),
+	filters: rowString(row, "filters"),
 	definition_revision: rowNumber(row, "definition_revision"),
 	secret_revision: rowNumber(row, "secret_revision"),
 	secret_salt: rowString(row, "secret_salt"),
@@ -522,6 +526,7 @@ const decodeWebhookSubscriptionEntry = (row: SqlRow): TenantWebhookSubscriptionE
 	occurred_at: rowNumber(row, "occurred_at"),
 	active: rowNumber(row, "active") !== 0,
 	event_types: rowString(row, "event_types"),
+	filters: rowString(row, "filters"),
 })
 
 const parseSavedRotation = (
@@ -1767,21 +1772,23 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		occurredAt: number,
 		active: boolean,
 		eventTypes: string,
+		filters: string,
 	) => {
 		sql.exec(
-			"INSERT INTO webhook_subscription_history (webhook_id, definition_revision, occurred_at, active, event_types) VALUES (?, ?, ?, ?, ?)",
+			"INSERT INTO webhook_subscription_history (webhook_id, definition_revision, occurred_at, active, event_types, filters) VALUES (?, ?, ?, ?, ?, ?)",
 			webhookId,
 			definitionRevision,
 			occurredAt,
 			active ? 1 : 0,
 			eventTypes,
+			filters,
 		)
 	}
 
 	const getWebhookEndpointRaw = (id: string): TenantWebhookEndpointRecord | null => {
 		const row = sqlOne(
 			sql,
-			`SELECT id, workspace_id, status, url, description, event_types, definition_revision, secret_revision,
+			`SELECT id, workspace_id, status, url, description, event_types, filters, definition_revision, secret_revision,
 			        secret_salt, previous_secret_revision, previous_secret_salt, previous_secret_expires_at,
 			        failure_window_started_at, last_failure_at, consecutive_failures, created_at, updated_at
 			 FROM webhook_endpoints WHERE id = ?`,
@@ -1849,6 +1856,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		readonly url: string
 		readonly description: string
 		readonly event_types: string
+		readonly filters?: string
 		readonly secret_salt: string
 		readonly idempotency_key_hash?: string
 		readonly fingerprint?: string
@@ -1881,20 +1889,21 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			}
 			sql.exec(
 				`INSERT INTO webhook_endpoints (
-					id, workspace_id, status, url, description, event_types, definition_revision, secret_revision,
+					id, workspace_id, status, url, description, event_types, filters, definition_revision, secret_revision,
 					secret_salt, previous_secret_revision, previous_secret_salt, previous_secret_expires_at,
 					failure_window_started_at, last_failure_at, consecutive_failures, created_at, updated_at
-				) VALUES (?, ?, 'active', ?, ?, ?, 1, 1, ?, 0, '', 0, 0, 0, 0, ?, ?)`,
+				) VALUES (?, ?, 'active', ?, ?, ?, ?, 1, 1, ?, 0, '', 0, 0, 0, 0, ?, ?)`,
 				input.id,
 				input.workspace_id,
 				input.url,
 				input.description,
 				input.event_types,
+				input.filters ?? "",
 				input.secret_salt,
 				ts,
 				ts,
 			)
-			recordSubscriptionHistory(input.id, 1, ts, true, input.event_types)
+			recordSubscriptionHistory(input.id, 1, ts, true, input.event_types, input.filters ?? "")
 			if (input.idempotency_key_hash !== undefined && input.fingerprint !== undefined) {
 				sql.exec(
 					"INSERT INTO idempotency_keys (scope, key_hash, fingerprint, resource_id, result_json, created_at) VALUES ('webhook.create', ?, ?, ?, '{}', ?)",
@@ -1914,6 +1923,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 					url: input.url,
 					description: input.description,
 					event_types: input.event_types,
+					filters: input.filters ?? "",
 					definition_revision: 1,
 					secret_revision: 1,
 					secret_salt: input.secret_salt,
@@ -1936,6 +1946,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		readonly url: string | null
 		readonly description: string | null
 		readonly event_types: string | null
+		readonly filters?: string | null
 		readonly reactivate: boolean
 		readonly now_ms?: number
 	}): TenantWebhookMutationResult =>
@@ -1957,11 +1968,13 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			const nextUrl = input.url ?? existing.url
 			const nextDescription = input.description ?? existing.description
 			const nextEventTypes = input.event_types ?? existing.event_types
+			const nextFilters = input.filters ?? existing.filters
 			const reactivated = input.reactivate && existing.status !== "active"
 			if (
 				nextUrl === existing.url &&
 				nextDescription === existing.description &&
 				nextEventTypes === existing.event_types &&
+				nextFilters === existing.filters &&
 				!reactivated
 			) {
 				return { ok: true as const, webhook: existing }
@@ -1970,18 +1983,26 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			const nextDefRev = existing.definition_revision + 1
 			sql.exec(
 				`UPDATE webhook_endpoints
-				 SET url = ?, description = ?, event_types = ?, status = ?, definition_revision = ?,
+				 SET url = ?, description = ?, event_types = ?, filters = ?, status = ?, definition_revision = ?,
 				     failure_window_started_at = 0, last_failure_at = 0, consecutive_failures = 0, updated_at = ?
 				 WHERE id = ?`,
 				nextUrl,
 				nextDescription,
 				nextEventTypes,
+				nextFilters,
 				nextStatus,
 				nextDefRev,
 				ts,
 				input.id,
 			)
-			recordSubscriptionHistory(input.id, nextDefRev, ts, nextStatus === "active", nextEventTypes)
+			recordSubscriptionHistory(
+				input.id,
+				nextDefRev,
+				ts,
+				nextStatus === "active",
+				nextEventTypes,
+				nextFilters,
+			)
 			return {
 				ok: true as const,
 				webhook: {
@@ -1989,6 +2010,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 					url: nextUrl,
 					description: nextDescription,
 					event_types: nextEventTypes,
+					filters: nextFilters,
 					status: nextStatus,
 					definition_revision: nextDefRev,
 					failure_window_started_at: 0,
@@ -2024,7 +2046,14 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				ts,
 				id,
 			)
-			recordSubscriptionHistory(id, existing.definition_revision, ts, false, existing.event_types)
+			recordSubscriptionHistory(
+				id,
+				existing.definition_revision,
+				ts,
+				false,
+				existing.event_types,
+				existing.filters,
+			)
 			return { ok: true as const, webhook: { ...existing, status: "paused", updated_at: ts } }
 		})
 
@@ -2058,7 +2087,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				ts,
 				id,
 			)
-			recordSubscriptionHistory(id, nextDefRev, ts, true, existing.event_types)
+			recordSubscriptionHistory(id, nextDefRev, ts, true, existing.event_types, existing.filters)
 			return {
 				ok: true as const,
 				webhook: {
@@ -2283,6 +2312,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 					ts,
 					false,
 					existing.event_types,
+					existing.filters,
 				)
 				return {
 					...existing,
@@ -2361,6 +2391,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 					ts,
 					false,
 					existing.event_types,
+					existing.filters,
 				)
 				return {
 					...existing,
@@ -2416,7 +2447,14 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				id,
 			)
 			sql.exec("DELETE FROM webhook_outcome_dedup WHERE webhook_id = ?", id)
-			recordSubscriptionHistory(id, existing.definition_revision, ts, false, existing.event_types)
+			recordSubscriptionHistory(
+				id,
+				existing.definition_revision,
+				ts,
+				false,
+				existing.event_types,
+				existing.filters,
+			)
 			return {
 				ok: true as const,
 				webhook: {
@@ -2465,7 +2503,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		bindings.push(limit + 1)
 		const rows = sqlAll(
 			sql,
-			`SELECT id, workspace_id, status, url, description, event_types, definition_revision, secret_revision,
+			`SELECT id, workspace_id, status, url, description, event_types, filters, definition_revision, secret_revision,
 			        secret_salt, previous_secret_revision, previous_secret_salt, previous_secret_expires_at,
 			        failure_window_started_at, last_failure_at, consecutive_failures, created_at, updated_at
 			 FROM webhook_endpoints WHERE ${clauses.join(" AND ")}
@@ -2490,7 +2528,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 	): TenantWebhookSubscriptionEntry | null => {
 		const row = sqlOne(
 			sql,
-			`SELECT seq, webhook_id, definition_revision, occurred_at, active, event_types
+			`SELECT seq, webhook_id, definition_revision, occurred_at, active, event_types, filters
 			 FROM webhook_subscription_history
 			 WHERE webhook_id = ? AND occurred_at <= ?
 			 ORDER BY occurred_at DESC, seq DESC LIMIT 1`,
@@ -2505,7 +2543,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 	): ReadonlyArray<TenantWebhookSubscriptionEntry> =>
 		sqlAll(
 			sql,
-			`SELECT seq, webhook_id, definition_revision, occurred_at, active, event_types
+			`SELECT seq, webhook_id, definition_revision, occurred_at, active, event_types, filters
 			 FROM webhook_subscription_history
 			 WHERE webhook_id = ?
 			 ORDER BY seq ASC`,

@@ -208,6 +208,7 @@ export type TenantObjectShape = {
 		id: string,
 		workspaceId?: string,
 	) => Effect.Effect<TenantListingEntry | null>
+	readonly getListingAgentId: (id: string, workspaceId: string) => Effect.Effect<string | null>
 	readonly insertAuditChainRow: (row: TenantAuditChainRow) => Effect.Effect<void>
 	readonly listAuditChainRows: (
 		workspaceId: string,
@@ -455,6 +456,7 @@ export type TenantObjectShape = {
 		readonly url: string
 		readonly description: string
 		readonly event_types: string
+		readonly filters?: string
 		readonly secret_salt: string
 		readonly idempotency_key_hash?: string
 		readonly fingerprint?: string
@@ -466,6 +468,7 @@ export type TenantObjectShape = {
 		readonly url: string | null
 		readonly description: string | null
 		readonly event_types: string | null
+		readonly filters?: string | null
 		readonly reactivate: boolean
 		readonly now_ms?: number
 	}) => Effect.Effect<TenantWebhookMutationResult>
@@ -1152,6 +1155,8 @@ export const TenantDOLive = TenantDO.make(
 					Effect.sync(() => store().pageListingRows(filter, after, limit)),
 				getListingRow: (kind, id, workspaceId) =>
 					Effect.sync(() => store().getListingRow(kind, id, workspaceId)),
+				getListingAgentId: (id, workspaceId) =>
+					Effect.sync(() => store().getListingAgentId(id, workspaceId)),
 				insertAuditChainRow: (row) =>
 					withRetentionAlarm(
 						() => store().insertAuditChainRow(row),

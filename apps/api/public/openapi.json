@@ -168444,6 +168444,42 @@
 												"type": "string"
 											}
 										},
+										"filters": {
+											"type": "object",
+											"properties": {
+												"agent_ids": {
+													"type": "array",
+													"items": {
+														"type": "string",
+														"minLength": 1
+													},
+													"maxItems": 50,
+													"description": "Only events of these agents reach the endpoint (at most 50). Left out or empty, agents do not limit it."
+												},
+												"session_ids": {
+													"type": "array",
+													"items": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256
+													},
+													"maxItems": 50,
+													"description": "Only events of these sessions reach the endpoint (at most 50). Left out or empty, sessions do not limit it."
+												},
+												"automation_ids": {
+													"type": "array",
+													"items": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 128
+													},
+													"maxItems": 50,
+													"description": "Only events of these automations reach the endpoint (at most 50). Left out or empty, automations do not limit it."
+												}
+											},
+											"additionalProperties": false,
+											"description": "The agents, sessions and automations the endpoint is limited to; empty when it receives the workspace's events."
+										},
 										"definition_revision": {
 											"type": "integer",
 											"minimum": 1,
@@ -169075,6 +169111,42 @@
 										"minItems": 1,
 										"maxItems": 64,
 										"description": "Subscribed event types (or [\"*\"] for all event types). Scheduled runs emit started at the trigger, then succeeded or failed when the session opening is recorded. Manual runs do not send run notifications. session.status_idled is sent when a turn ends or pauses for input, including tool approval."
+									},
+									"filters": {
+										"type": "object",
+										"properties": {
+											"agent_ids": {
+												"type": "array",
+												"items": {
+													"type": "string",
+													"minLength": 1
+												},
+												"maxItems": 50,
+												"description": "Only events of these agents reach the endpoint (at most 50). Left out or empty, agents do not limit it."
+											},
+											"session_ids": {
+												"type": "array",
+												"items": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256
+												},
+												"maxItems": 50,
+												"description": "Only events of these sessions reach the endpoint (at most 50). Left out or empty, sessions do not limit it."
+											},
+											"automation_ids": {
+												"type": "array",
+												"items": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 128
+												},
+												"maxItems": 50,
+												"description": "Only events of these automations reach the endpoint (at most 50). Left out or empty, automations do not limit it."
+											}
+										},
+										"additionalProperties": false,
+										"description": "Limit the endpoint to the events of some agents, sessions and automations. An event must match every list that is set."
 									}
 								},
 								"required": ["url", "event_types"],
@@ -169201,6 +169273,42 @@
 														"items": {
 															"type": "string"
 														}
+													},
+													"filters": {
+														"type": "object",
+														"properties": {
+															"agent_ids": {
+																"type": "array",
+																"items": {
+																	"type": "string",
+																	"minLength": 1
+																},
+																"maxItems": 50,
+																"description": "Only events of these agents reach the endpoint (at most 50). Left out or empty, agents do not limit it."
+															},
+															"session_ids": {
+																"type": "array",
+																"items": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 256
+																},
+																"maxItems": 50,
+																"description": "Only events of these sessions reach the endpoint (at most 50). Left out or empty, sessions do not limit it."
+															},
+															"automation_ids": {
+																"type": "array",
+																"items": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 128
+																},
+																"maxItems": 50,
+																"description": "Only events of these automations reach the endpoint (at most 50). Left out or empty, automations do not limit it."
+															}
+														},
+														"additionalProperties": false,
+														"description": "The agents, sessions and automations the endpoint is limited to; empty when it receives the workspace's events."
 													},
 													"definition_revision": {
 														"type": "integer",
@@ -169760,6 +169868,42 @@
 												"type": "string"
 											}
 										},
+										"filters": {
+											"type": "object",
+											"properties": {
+												"agent_ids": {
+													"type": "array",
+													"items": {
+														"type": "string",
+														"minLength": 1
+													},
+													"maxItems": 50,
+													"description": "Only events of these agents reach the endpoint (at most 50). Left out or empty, agents do not limit it."
+												},
+												"session_ids": {
+													"type": "array",
+													"items": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256
+													},
+													"maxItems": 50,
+													"description": "Only events of these sessions reach the endpoint (at most 50). Left out or empty, sessions do not limit it."
+												},
+												"automation_ids": {
+													"type": "array",
+													"items": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 128
+													},
+													"maxItems": 50,
+													"description": "Only events of these automations reach the endpoint (at most 50). Left out or empty, automations do not limit it."
+												}
+											},
+											"additionalProperties": false,
+											"description": "The agents, sessions and automations the endpoint is limited to; empty when it receives the workspace's events."
+										},
 										"definition_revision": {
 											"type": "integer",
 											"minimum": 1,
@@ -170290,6 +170434,42 @@
 											"items": {
 												"type": "string"
 											}
+										},
+										"filters": {
+											"type": "object",
+											"properties": {
+												"agent_ids": {
+													"type": "array",
+													"items": {
+														"type": "string",
+														"minLength": 1
+													},
+													"maxItems": 50,
+													"description": "Only events of these agents reach the endpoint (at most 50). Left out or empty, agents do not limit it."
+												},
+												"session_ids": {
+													"type": "array",
+													"items": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256
+													},
+													"maxItems": 50,
+													"description": "Only events of these sessions reach the endpoint (at most 50). Left out or empty, sessions do not limit it."
+												},
+												"automation_ids": {
+													"type": "array",
+													"items": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 128
+													},
+													"maxItems": 50,
+													"description": "Only events of these automations reach the endpoint (at most 50). Left out or empty, automations do not limit it."
+												}
+											},
+											"additionalProperties": false,
+											"description": "The agents, sessions and automations the endpoint is limited to; empty when it receives the workspace's events."
 										},
 										"definition_revision": {
 											"type": "integer",
@@ -170917,6 +171097,42 @@
 										"maxItems": 64,
 										"description": "Subscribed event types (or [\"*\"] for all event types). Scheduled runs emit started at the trigger, then succeeded or failed when the session opening is recorded. Manual runs do not send run notifications. session.status_idled is sent when a turn ends or pauses for input, including tool approval."
 									},
+									"filters": {
+										"type": "object",
+										"properties": {
+											"agent_ids": {
+												"type": "array",
+												"items": {
+													"type": "string",
+													"minLength": 1
+												},
+												"maxItems": 50,
+												"description": "Only events of these agents reach the endpoint (at most 50). Left out or empty, agents do not limit it."
+											},
+											"session_ids": {
+												"type": "array",
+												"items": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256
+												},
+												"maxItems": 50,
+												"description": "Only events of these sessions reach the endpoint (at most 50). Left out or empty, sessions do not limit it."
+											},
+											"automation_ids": {
+												"type": "array",
+												"items": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 128
+												},
+												"maxItems": 50,
+												"description": "Only events of these automations reach the endpoint (at most 50). Left out or empty, automations do not limit it."
+											}
+										},
+										"additionalProperties": false,
+										"description": "Replace the limits on the endpoint (an empty object clears them) to the events of some agents, sessions and automations. An event must match every list that is set."
+									},
 									"reactivate": {
 										"type": "boolean",
 										"description": "Set to true to reactivate a paused or auto-disabled endpoint"
@@ -171456,6 +171672,42 @@
 												"type": "string"
 											}
 										},
+										"filters": {
+											"type": "object",
+											"properties": {
+												"agent_ids": {
+													"type": "array",
+													"items": {
+														"type": "string",
+														"minLength": 1
+													},
+													"maxItems": 50,
+													"description": "Only events of these agents reach the endpoint (at most 50). Left out or empty, agents do not limit it."
+												},
+												"session_ids": {
+													"type": "array",
+													"items": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256
+													},
+													"maxItems": 50,
+													"description": "Only events of these sessions reach the endpoint (at most 50). Left out or empty, sessions do not limit it."
+												},
+												"automation_ids": {
+													"type": "array",
+													"items": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 128
+													},
+													"maxItems": 50,
+													"description": "Only events of these automations reach the endpoint (at most 50). Left out or empty, automations do not limit it."
+												}
+											},
+											"additionalProperties": false,
+											"description": "The agents, sessions and automations the endpoint is limited to; empty when it receives the workspace's events."
+										},
 										"definition_revision": {
 											"type": "integer",
 											"minimum": 1,
@@ -171989,6 +172241,42 @@
 											"items": {
 												"type": "string"
 											}
+										},
+										"filters": {
+											"type": "object",
+											"properties": {
+												"agent_ids": {
+													"type": "array",
+													"items": {
+														"type": "string",
+														"minLength": 1
+													},
+													"maxItems": 50,
+													"description": "Only events of these agents reach the endpoint (at most 50). Left out or empty, agents do not limit it."
+												},
+												"session_ids": {
+													"type": "array",
+													"items": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256
+													},
+													"maxItems": 50,
+													"description": "Only events of these sessions reach the endpoint (at most 50). Left out or empty, sessions do not limit it."
+												},
+												"automation_ids": {
+													"type": "array",
+													"items": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 128
+													},
+													"maxItems": 50,
+													"description": "Only events of these automations reach the endpoint (at most 50). Left out or empty, automations do not limit it."
+												}
+											},
+											"additionalProperties": false,
+											"description": "The agents, sessions and automations the endpoint is limited to; empty when it receives the workspace's events."
 										},
 										"definition_revision": {
 											"type": "integer",
@@ -172535,6 +172823,42 @@
 											"items": {
 												"type": "string"
 											}
+										},
+										"filters": {
+											"type": "object",
+											"properties": {
+												"agent_ids": {
+													"type": "array",
+													"items": {
+														"type": "string",
+														"minLength": 1
+													},
+													"maxItems": 50,
+													"description": "Only events of these agents reach the endpoint (at most 50). Left out or empty, agents do not limit it."
+												},
+												"session_ids": {
+													"type": "array",
+													"items": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256
+													},
+													"maxItems": 50,
+													"description": "Only events of these sessions reach the endpoint (at most 50). Left out or empty, sessions do not limit it."
+												},
+												"automation_ids": {
+													"type": "array",
+													"items": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 128
+													},
+													"maxItems": 50,
+													"description": "Only events of these automations reach the endpoint (at most 50). Left out or empty, automations do not limit it."
+												}
+											},
+											"additionalProperties": false,
+											"description": "The agents, sessions and automations the endpoint is limited to; empty when it receives the workspace's events."
 										},
 										"definition_revision": {
 											"type": "integer",

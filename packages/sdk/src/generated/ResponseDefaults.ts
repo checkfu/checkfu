@@ -437,6 +437,15 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 			},
 		},
 	},
+	"webhooks.create": { object: { filters: { default: {} } } },
+	"webhooks.list": {
+		object: { data: { plan: { array: { object: { filters: { default: {} } } } } } },
+	},
+	"webhooks.pause": { object: { filters: { default: {} } } },
+	"webhooks.resume": { object: { filters: { default: {} } } },
+	"webhooks.retrieve": { object: { filters: { default: {} } } },
+	"webhooks.rotateSecret": { object: { filters: { default: {} } } },
+	"webhooks.update": { object: { filters: { default: {} } } },
 	"workspaces.archive": { object: { event_archive_after_turns: { default: null } } },
 	"workspaces.create": { object: { event_archive_after_turns: { default: null } } },
 	"workspaces.list": {

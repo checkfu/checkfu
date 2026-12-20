@@ -247,6 +247,7 @@ import {
 	WebhookEndpointStatus,
 	WebhookEventId,
 	WebhookEventSubscription,
+	WebhookFilters,
 	WebhookId,
 	WebhookUrl,
 	AgentToolset,
@@ -4134,6 +4135,12 @@ export const CreateWebhookBody = Schema.Struct({
 		}),
 	),
 	event_types: WebhookEventSubscriptions,
+	filters: Schema.optionalKey(
+		WebhookFilters.annotate({
+			description:
+				"Limit the endpoint to the events of some agents, sessions and automations. An event must match every list that is set.",
+		}),
+	),
 })
 /** Decoded request body type for creating an outbound webhook endpoint. */
 export type CreateWebhookBody = typeof CreateWebhookBody.Type
@@ -4151,6 +4158,12 @@ export const UpdateWebhookBody = Schema.Struct({
 		}),
 	),
 	event_types: Schema.optionalKey(WebhookEventSubscriptions),
+	filters: Schema.optionalKey(
+		WebhookFilters.annotate({
+			description:
+				"Replace the limits on the endpoint (an empty object clears them) to the events of some agents, sessions and automations. An event must match every list that is set.",
+		}),
+	),
 	reactivate: Schema.optionalKey(
 		Schema.Boolean.annotate({
 			description: "Set to true to reactivate a paused or auto-disabled endpoint",
@@ -4170,6 +4183,10 @@ export const WebhookResource = Schema.Struct({
 	url: Schema.String,
 	description: Schema.String,
 	event_types: Schema.Array(Schema.String),
+	filters: WebhookFilters.annotate({
+		description:
+			"The agents, sessions and automations the endpoint is limited to; empty when it receives the workspace's events.",
+	}).pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
 	definition_revision: PositiveInt,
 	secret_revision: PositiveInt,
 	previous_secret_expires_at: Schema.NullOr(Schema.DateTimeUtc).annotate({

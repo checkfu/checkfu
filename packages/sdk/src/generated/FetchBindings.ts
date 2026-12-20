@@ -8277,6 +8277,13 @@ export type JsonCreateWebhookBodyInput = {
 	readonly url: string
 	readonly description?: string | undefined
 	readonly event_types: ReadonlyArray<JsonWebhookEventSubscriptionInput>
+	readonly filters?:
+		| {
+				readonly agent_ids?: ReadonlyArray<string> | undefined
+				readonly session_ids?: ReadonlyArray<string> | undefined
+				readonly automation_ids?: ReadonlyArray<string> | undefined
+		  }
+		| undefined
 }
 export type JsonWebhookEndpointStatus =
 	| "active"
@@ -8290,6 +8297,13 @@ export type JsonUpdateWebhookBodyInput = {
 	readonly url?: string | undefined
 	readonly description?: string | undefined
 	readonly event_types?: ReadonlyArray<JsonWebhookEventSubscriptionInput> | undefined
+	readonly filters?:
+		| {
+				readonly agent_ids?: ReadonlyArray<string> | undefined
+				readonly session_ids?: ReadonlyArray<string> | undefined
+				readonly automation_ids?: ReadonlyArray<string> | undefined
+		  }
+		| undefined
 	readonly reactivate?: boolean | undefined
 }
 export type JsonWorkspaceStatus = "active" | "archived" | "erasing" | "erased"
@@ -15324,6 +15338,11 @@ export interface PromiseOperationTypes {
 			readonly url: string
 			readonly description: string
 			readonly event_types: ReadonlyArray<string>
+			readonly filters: {
+				readonly agent_ids?: ReadonlyArray<string>
+				readonly session_ids?: ReadonlyArray<string>
+				readonly automation_ids?: ReadonlyArray<string>
+			}
 			readonly definition_revision: number
 			readonly secret_revision: number
 			readonly previous_secret_expires_at: string | null
@@ -15357,6 +15376,11 @@ export interface PromiseOperationTypes {
 				readonly url: string
 				readonly description: string
 				readonly event_types: ReadonlyArray<string>
+				readonly filters: {
+					readonly agent_ids?: ReadonlyArray<string>
+					readonly session_ids?: ReadonlyArray<string>
+					readonly automation_ids?: ReadonlyArray<string>
+				}
 				readonly definition_revision: number
 				readonly secret_revision: number
 				readonly previous_secret_expires_at: string | null
@@ -15379,6 +15403,11 @@ export interface PromiseOperationTypes {
 			readonly url: string
 			readonly description: string
 			readonly event_types: ReadonlyArray<string>
+			readonly filters: {
+				readonly agent_ids?: ReadonlyArray<string>
+				readonly session_ids?: ReadonlyArray<string>
+				readonly automation_ids?: ReadonlyArray<string>
+			}
 			readonly definition_revision: number
 			readonly secret_revision: number
 			readonly previous_secret_expires_at: string | null
@@ -15399,6 +15428,11 @@ export interface PromiseOperationTypes {
 			readonly url: string
 			readonly description: string
 			readonly event_types: ReadonlyArray<string>
+			readonly filters: {
+				readonly agent_ids?: ReadonlyArray<string>
+				readonly session_ids?: ReadonlyArray<string>
+				readonly automation_ids?: ReadonlyArray<string>
+			}
 			readonly definition_revision: number
 			readonly secret_revision: number
 			readonly previous_secret_expires_at: string | null
@@ -15419,6 +15453,11 @@ export interface PromiseOperationTypes {
 			readonly url: string
 			readonly description: string
 			readonly event_types: ReadonlyArray<string>
+			readonly filters: {
+				readonly agent_ids?: ReadonlyArray<string>
+				readonly session_ids?: ReadonlyArray<string>
+				readonly automation_ids?: ReadonlyArray<string>
+			}
 			readonly definition_revision: number
 			readonly secret_revision: number
 			readonly previous_secret_expires_at: string | null
@@ -15439,6 +15478,11 @@ export interface PromiseOperationTypes {
 			readonly url: string
 			readonly description: string
 			readonly event_types: ReadonlyArray<string>
+			readonly filters: {
+				readonly agent_ids?: ReadonlyArray<string>
+				readonly session_ids?: ReadonlyArray<string>
+				readonly automation_ids?: ReadonlyArray<string>
+			}
 			readonly definition_revision: number
 			readonly secret_revision: number
 			readonly previous_secret_expires_at: string | null
@@ -15491,6 +15535,11 @@ export interface PromiseOperationTypes {
 			readonly url: string
 			readonly description: string
 			readonly event_types: ReadonlyArray<string>
+			readonly filters: {
+				readonly agent_ids?: ReadonlyArray<string>
+				readonly session_ids?: ReadonlyArray<string>
+				readonly automation_ids?: ReadonlyArray<string>
+			}
 			readonly definition_revision: number
 			readonly secret_revision: number
 			readonly previous_secret_expires_at: string | null

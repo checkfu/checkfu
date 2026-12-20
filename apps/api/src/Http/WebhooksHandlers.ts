@@ -1,4 +1,9 @@
-import { decodeWebhookEventTypes, encodeWebhookEventTypes } from "@checkfu/domain/Webhook"
+import {
+	decodeWebhookEventTypes,
+	decodeWebhookFilters,
+	encodeWebhookEventTypes,
+	encodeWebhookFilters,
+} from "@checkfu/domain/Webhook"
 import {
 	DEFAULT_WORKSPACE_ID,
 	WebhookDeliveryId,
@@ -92,6 +97,7 @@ const storedDelivery = <A, E extends { readonly _tag: string }, R>(
 const webhookTarget = (state: TenantWebhookEndpointRecord) => ({
 	url: state.url,
 	event_types: [...decodeWebhookEventTypes(state.event_types)],
+	...(state.filters === "" ? {} : { filters: decodeWebhookFilters(state.filters) }),
 	status: state.status,
 })
 
@@ -107,6 +113,7 @@ const webhookResource = (state: TenantWebhookEndpointRecord) => ({
 	url: state.url,
 	description: state.description,
 	event_types: [...decodeWebhookEventTypes(state.event_types)],
+	filters: decodeWebhookFilters(state.filters),
 	definition_revision: state.definition_revision,
 	secret_revision: state.secret_revision,
 	previous_secret_expires_at:
@@ -179,6 +186,7 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 						const description = payload.description ?? ""
 						const eventTypes = dedupeEventTypes(payload.event_types)
 						const encodedEventTypes = encodeWebhookEventTypes(eventTypes)
+						const encodedFilters = encodeWebhookFilters(payload.filters ?? {})
 						const idempotencyKey = headers["idempotency-key"]
 						const webhookId =
 							idempotencyKey === undefined
@@ -196,6 +204,7 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 										url: canonicalUrl,
 										description,
 										event_types: eventTypes,
+										filters: encodedFilters,
 									})
 						const commandId =
 							idempotencyKey === undefined
@@ -218,6 +227,7 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 							url: canonicalUrl,
 							description,
 							event_types: encodedEventTypes,
+							filters: encodedFilters,
 							secret_salt: secretSalt,
 							...(keyHash === undefined ? {} : { idempotency_key_hash: keyHash }),
 							...(fingerprint === undefined ? {} : { fingerprint }),
@@ -296,6 +306,7 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 							url: nextUrl,
 							description: nextDescription,
 							event_types: nextEventTypes,
+							filters: payload.filters === undefined ? null : encodeWebhookFilters(payload.filters),
 							reactivate: payload.reactivate === true,
 						})
 						if (!updated.ok) {

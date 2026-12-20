@@ -1,4 +1,5 @@
 import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import {
 	DEFAULT_WORKSPACE_ID,
@@ -8,6 +9,7 @@ import {
 	NonEmptyString,
 	NonNegativeInt,
 	PositiveInt,
+	WebhookFilters,
 } from "@checkfu/sdk/Schemas"
 
 export const WebhookEndpointState = Schema.Struct({
@@ -93,6 +95,45 @@ export const decodeWebhookEventTypes = (encoded: string): ReadonlyArray<string> 
 		}
 	}
 	return out
+}
+
+/** What an event is about: the agent, session and automation it names, or that its resource is. */
+export interface WebhookEventSubjects {
+	readonly agent_id: string | undefined
+	readonly session_id: string | undefined
+	readonly automation_id: string | undefined
+}
+
+export const encodeWebhookFilters = (filters: WebhookFilters): string => {
+	const kept = {
+		...((filters.agent_ids?.length ?? 0) === 0 ? {} : { agent_ids: filters.agent_ids }),
+		...((filters.session_ids?.length ?? 0) === 0 ? {} : { session_ids: filters.session_ids }),
+		...((filters.automation_ids?.length ?? 0) === 0
+			? {}
+			: { automation_ids: filters.automation_ids }),
+	}
+	return Object.keys(kept).length === 0 ? "" : JSON.stringify(kept)
+}
+
+const decodeStoredFilters = Schema.decodeUnknownOption(Schema.fromJsonString(WebhookFilters))
+
+/** The filters a stored endpoint or subscription entry holds; none for an empty or unreadable value. */
+export const decodeWebhookFilters = (encoded: string): WebhookFilters =>
+	encoded.length === 0 ? {} : Option.getOrElse(decodeStoredFilters(encoded), () => ({}))
+
+const matchesIds = (ids: ReadonlyArray<string> | undefined, subject: string | undefined) =>
+	ids === undefined || ids.length === 0 || (subject !== undefined && ids.includes(subject))
+
+export const matchesWebhookFilters = (encoded: string, subjects: WebhookEventSubjects): boolean => {
+	if (encoded.length === 0) {
+		return true
+	}
+	const filters = decodeWebhookFilters(encoded)
+	return (
+		matchesIds(filters.agent_ids, subjects.agent_id) &&
+		matchesIds(filters.session_ids, subjects.session_id) &&
+		matchesIds(filters.automation_ids, subjects.automation_id)
+	)
 }
 
 export const matchesWebhookSubscription = (
