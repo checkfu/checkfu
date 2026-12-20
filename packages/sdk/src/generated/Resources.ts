@@ -766,6 +766,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"sessions", "updateEvalSet">,
 		EndpointJsonBody<"sessions", "updateEvalSet">
 	>
+	readonly "evalSets.runs.list": OperationShape<
+		EndpointParams<"sessions", "listEvalRuns">,
+		RelaxOptionalProps<EndpointQuery<"sessions", "listEvalRuns">>,
+		RequestBody<"sessions", "listEvalRuns">,
+		EndpointSuccess<"sessions", "listEvalRuns">,
+		EndpointJsonSuccess<"sessions", "listEvalRuns">,
+		EndpointJsonBody<"sessions", "listEvalRuns">
+	>
 	readonly "files.completeUpload": OperationShape<
 		EndpointParams<"files", "completeUpload">,
 		EndpointQuery<"files", "completeUpload">,
@@ -5849,11 +5857,110 @@ export class EffectEvalRunsResource {
 	}
 }
 
-export class EffectEvalSetsResource {
+export class EffectEvalSetsRunsResource {
 	readonly #runtime: EffectSdkRuntime
 
 	constructor(runtime: EffectSdkRuntime) {
 		this.#runtime = runtime
+	}
+
+	/** List the runs of one eval set, newest first, each with its totals once completed. Continue with next_page until it is null. */
+	list(
+		evalSetId: PathParam<"sessions", "listEvalRuns", "eval_set_id">,
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "listEvalRuns">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "listEvalRuns">>, CheckfuSdkError>
+	list(
+		evalSetId: PathParam<"sessions", "listEvalRuns", "eval_set_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listEvalRuns">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "listEvalRuns">, CheckfuSdkError>
+	list(
+		evalSetId: PathParam<"sessions", "listEvalRuns", "eval_set_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listEvalRuns">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "listEvalRuns">
+		| WithResponse<EndpointSuccess<"sessions", "listEvalRuns">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "listEvalRuns", { eval_set_id: evalSetId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("evalSets.runs.list", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.evalSets.runs.list",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.listEvalRuns({
+									params: pathParams,
+									query: {
+										...(params?.["page"] === undefined ? {} : { page: params["page"] }),
+										...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+									},
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Auto-paginate pages for List the runs of one eval set, newest first, each with its totals once completed. Continue with next_page until it is null. */
+	listPages(
+		evalSetId: PathParam<"sessions", "listEvalRuns", "eval_set_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listEvalRuns">>,
+		options?: RequestOptions<never>,
+	): Stream<EndpointSuccess<"sessions", "listEvalRuns">, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedPagesEffect(
+				(page) =>
+					this.list(
+						evalSetId,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						requestOptions,
+					),
+				query?.page,
+			)
+		})
+	}
+
+	/** Auto-paginate items for List the runs of one eval set, newest first, each with its totals once completed. Continue with next_page until it is null. */
+	listStream(
+		evalSetId: PathParam<"sessions", "listEvalRuns", "eval_set_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listEvalRuns">>,
+		options?: RequestOptions<never>,
+	): Stream<ItemOf<EndpointSuccess<"sessions", "listEvalRuns">>, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedStreamEffect(
+				(page) =>
+					this.list(
+						evalSetId,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						requestOptions,
+					),
+				query?.page,
+			)
+		})
+	}
+}
+
+export class EffectEvalSetsResource {
+	readonly #runtime: EffectSdkRuntime
+	readonly runs: EffectEvalSetsRunsResource
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+		this.runs = new EffectEvalSetsRunsResource(runtime)
 	}
 
 	/** Create a set of cases to run against an agent version, with the graders each reply is checked by. The set starts at version 1. */

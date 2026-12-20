@@ -515,6 +515,12 @@ describe("Cloudflare Forge pipeline", () => {
 				path: "/v1/eval_sets/{eval_set_id}",
 			},
 			{
+				group: "eval-sets:runs",
+				name: "list",
+				httpMethod: "GET",
+				path: "/v1/eval_sets/{eval_set_id}/runs",
+			},
+			{
 				group: "files",
 				name: "complete-upload",
 				httpMethod: "POST",

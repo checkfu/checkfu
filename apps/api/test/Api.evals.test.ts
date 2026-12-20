@@ -197,6 +197,40 @@ describe("Evals", () => {
 						base_passed: false,
 						other_passed: true,
 					})
+
+					const listed = yield* call<{
+						readonly data: ReadonlyArray<{
+							readonly id: string
+							readonly agent_version: number
+							readonly status: string
+							readonly summary: { readonly passed: number; readonly cost_micro_usd: number } | null
+						}>
+						readonly next_page: string | null
+					}>(apiFetch, "GET", `/v1/eval_sets/${set.body.id}/runs?limit=1`)
+					expect(listed.status).toBe(200)
+					expect(listed.body.data).toMatchObject([
+						{
+							id: two.id,
+							agent_version: 2,
+							status: "completed",
+							summary: { passed: 20, cost_micro_usd: 20 * 100 + (19 * 20) / 2 },
+						},
+					])
+					const older = yield* call<typeof listed.body>(
+						apiFetch,
+						"GET",
+						`/v1/eval_sets/${set.body.id}/runs?limit=1&page=${listed.body.next_page ?? ""}`,
+					)
+					expect(older.body).toMatchObject({
+						data: [{ id: one.id, agent_version: 1, summary: { passed: 10 } }],
+						next_page: null,
+					})
+					const badPage = yield* call<unknown>(
+						apiFetch,
+						"GET",
+						`/v1/eval_sets/${set.body.id}/runs?page=evrun_nope`,
+					)
+					expect(badPage.status).toBe(400)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

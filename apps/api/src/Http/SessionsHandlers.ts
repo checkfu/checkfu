@@ -4311,6 +4311,78 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					return yield* readEvalRun(workspaceId, runId)
 				}).pipe(handled),
 			)
+			.handle("listEvalRuns", ({ params, query }) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					const limit = query.limit ?? 50
+					const split = query.page?.indexOf(":") ?? -1
+					const after =
+						query.page === undefined
+							? undefined
+							: { created_at: Number(query.page.slice(0, split)), id: query.page.slice(split + 1) }
+					if (after !== undefined && (split <= 0 || !Number.isSafeInteger(after.created_at))) {
+						return yield* reject(400, "page is not a page token this list answered.")
+					}
+					const rows = yield* tenants
+						.forTenant(workspaceId)
+						.listEvalRuns(workspaceId, params.eval_set_id, {
+							...(after === undefined ? {} : { after }),
+							limit: limit + 1,
+						})
+					const page = rows.slice(0, limit)
+					const completed = page.filter((row) => row.results_json !== null)
+					const oldest = completed.at(-1)
+					const usage =
+						oldest === undefined
+							? null
+							: yield* usageStore.list(
+									{ workspace_id: workspaceId, from_ms: oldest.created_at },
+									{ group_by: "session", limit: 1 },
+								)
+					const costOf = (sessionId: string | null) =>
+						sessionId === null
+							? null
+							: (usage?.groups?.find((group) => group.key === sessionId)?.cost_micro_usd ?? 0)
+					const items = yield* Effect.forEach(page, (row) =>
+						Effect.gen(function* () {
+							const results =
+								row.results_json === null
+									? null
+									: yield* decodeEvalCaseResults(row.results_json).pipe(
+											Effect.catch(() =>
+												reject(503, `Eval run ${row.id} could not be read. Try again.`),
+											),
+										)
+							return {
+								type: "eval_run" as const,
+								id: row.id,
+								eval_set_id: row.eval_set_id,
+								eval_set_version: row.eval_set_version,
+								agent_id: AgentId.make(row.agent_id),
+								agent_version: row.agent_version,
+								status: results === null ? ("running" as const) : ("completed" as const),
+								summary:
+									results === null
+										? null
+										: summarize(
+												results.map((result) => ({
+													...result,
+													cost_micro_usd: costOf(result.session_id),
+												})),
+											),
+								created_at: DateTime.makeUnsafe(row.created_at),
+								completed_at:
+									row.completed_at === null ? null : DateTime.makeUnsafe(row.completed_at),
+							}
+						}),
+					)
+					const last = page.at(-1)
+					return listPage(
+						items,
+						rows.length > limit && last !== undefined ? `${last.created_at}:${last.id}` : null,
+					)
+				}).pipe(handled),
+			)
 			.handle("getEvalRun", ({ params }) =>
 				Effect.flatMap(CurrentWorkspace, (workspaceId) =>
 					readEvalRun(workspaceId, params.eval_run_id),

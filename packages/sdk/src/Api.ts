@@ -2351,6 +2351,27 @@ export const EvalRunResource = Schema.Struct({
 /** An eval run. */
 export type EvalRunResource = typeof EvalRunResource.Type
 
+/** One eval run in a list: its totals once a read has found it completed, without each case's result. */
+export const EvalRunListItem = Schema.Struct({
+	type: Schema.Literal("eval_run"),
+	id: EvalRunId,
+	eval_set_id: EvalSetId,
+	eval_set_version: PositiveInt,
+	agent_id: AgentId,
+	agent_version: PositiveInt,
+	status: EvalRunResource.fields.status.annotate({
+		description:
+			"completed once a read of the run has found every case's run stopped; read the run for where a running one stands.",
+	}),
+	summary: Schema.NullOr(EvalRunSummary).annotate({
+		description: "The run's totals once it is completed, else null.",
+	}),
+	created_at: Schema.DateTimeUtc,
+	completed_at: Schema.NullOr(Schema.DateTimeUtc),
+})
+/** One eval run in a list. */
+export type EvalRunListItem = typeof EvalRunListItem.Type
+
 /** Response schema for two runs of one eval set side by side. */
 export const EvalRunComparison = Schema.Struct({
 	type: Schema.Literal("eval_run_comparison"),
@@ -7925,6 +7946,32 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-checkfu-endpoint": { group: "sessions", endpoint: "createEvalRun" },
 				"x-checkfu-mcp": { name: "evalRuns_create", destructive: false },
 				"x-checkfu-cli": { groupDescription: "Runs of an eval set against an agent version" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("listEvalRuns", "/v1/eval_sets/:eval_set_id/runs", {
+			params: { eval_set_id: EvalSetId },
+			query: {
+				page: Schema.optionalKey(ResourceListCursor),
+				limit: Schema.optionalKey(ListLimitFromString),
+			},
+			success: listResponse(EvalRunListItem),
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List eval runs")
+			.annotate(
+				OpenApi.Description,
+				"List the runs of one eval set, newest first, each with its totals once completed. Continue with next_page until it is null.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "evalSets.runs",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "listEvalRuns" },
+				"x-checkfu-mcp": { name: "evalSets_listRuns" },
+				"x-checkfu-cli": {
+					groupDescription: "List the runs of one eval set",
+					intQueryParams: { limit: { min: 1, max: 100, metavar: "N" } },
+				},
 			}),
 	)
 	.add(
