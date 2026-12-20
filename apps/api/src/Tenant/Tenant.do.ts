@@ -138,6 +138,7 @@ export const TenantSettleWorkspaceBudgetsInputSchema = Schema.Struct({
 	request_id: Schema.String,
 	total_tokens: Schema.Finite,
 	cost_micro_usd: Schema.Finite,
+	machine_ms: Schema.optionalKey(Schema.Finite),
 	record_spend: Schema.Boolean,
 	check_runaway: Schema.Boolean,
 	/** False when the request's price is unknown; left out by callers that only debit spend. */
@@ -207,7 +208,9 @@ export type TenantObjectShape = {
 	readonly recordUsageSettlement: (
 		entry: TenantUsageLedgerRow,
 	) => Effect.Effect<ReadonlyArray<TenantBudgetAlert>>
-	readonly recordMachineUsage: (entry: TenantMachineUsageRow) => Effect.Effect<void>
+	readonly recordMachineUsage: (
+		entry: TenantMachineUsageRow,
+	) => Effect.Effect<ReadonlyArray<TenantBudgetAlert>>
 	/** Keeps a settled run in the workspace's run index, replacing an older copy of it. */
 	readonly recordRunIndex: (row: TenantRunIndexRow) => Effect.Effect<void>
 	/** The runs that pass the filter, newest first. */
@@ -1065,8 +1068,9 @@ export const TenantDOLive = TenantDO.make(
 					}),
 				recordMachineUsage: (entry) =>
 					Effect.promise(async () => {
-						store().recordMachineUsage(entry)
+						const settled = store().recordMachineUsage(entry)
 						await ensureRetentionAlarmArmed(entry.occurred_at_ms)
+						return settled.alerts
 					}),
 				recordRunIndex: (row) =>
 					Effect.promise(async () => {

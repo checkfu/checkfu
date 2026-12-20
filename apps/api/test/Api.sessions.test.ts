@@ -708,7 +708,7 @@ describe("Session missing resource isolation", () => {
 })
 
 describe("Session event batching, interrupts, and SSE streaming", () => {
-	it("publishes a tool result's machine time once, and none for a call that used no machine", async () => {
+	it("publishes a tool result's machine time once, none for a call that used no machine, and debits a machine-time budget", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "unused", 1, 1),
 		)
@@ -731,6 +731,26 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 							...(machine === undefined ? {} : { machine }),
 						},
 					})
+					const created = yield* sendRequest(apiFetch, {
+						method: "POST",
+						path: "/v1/budgets",
+						headers: AUTH_HEADERS,
+						body: {
+							name: "Machine time",
+							scope_kind: "session",
+							scope_resource_id: id,
+							metric: "machine_ms",
+							window_kind: "lifetime",
+							hard_limit: 1000,
+							action: "block",
+						},
+					})
+					expect(created.status).toBe(201)
+					const budget = (yield* Effect.promise(() => created.json())) as {
+						id: string
+						metric: string
+					}
+					expect(budget.metric).toBe("machine_ms")
 					const machine = { started_at: "2026-01-01T00:00:00.000Z", duration_ms: 1004 }
 					yield* runner.appendAndPublish(id, result("tu_1_1", machine))
 					yield* runner.appendAndPublish(id, result("tu_1_1", { ...machine, duration_ms: 9 }))
@@ -752,6 +772,15 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						.forTenant(DEFAULT_WORKSPACE_ID)
 						.listUsageLedgerRows({ workspace_id: DEFAULT_WORKSPACE_ID, session_id: id })
 					expect(usage.machine_ms).toBe(1004)
+					const debited = yield* sendRequest(apiFetch, {
+						method: "GET",
+						path: `/v1/budgets/${budget.id}`,
+						headers: AUTH_HEADERS,
+					})
+					expect(yield* Effect.promise(() => debited.json())).toMatchObject({
+						spent_units: 1004,
+						hard_threshold_reached: true,
+					})
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

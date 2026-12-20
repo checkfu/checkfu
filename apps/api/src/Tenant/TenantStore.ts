@@ -1103,7 +1103,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 
 	const runIndex = makeTenantRunIndex(sql)
 
-	const recordMachineUsage = (entry: TenantMachineUsageRow): void => {
+	const recordMachineUsage = (entry: TenantMachineUsageRow): TenantSettleWorkspaceBudgetsResult => {
 		sql.exec(
 			`INSERT INTO machine_usage (id, workspace_id, session_id, agent_id, duration_ms, occurred_at_ms)
 			VALUES (?, ?, ?, ?, ?, ?)
@@ -1115,6 +1115,19 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 			entry.duration_ms,
 			entry.occurred_at_ms,
 		)
+		return controlPlane.settleWorkspaceBudgets({
+			workspace_id: entry.workspace_id,
+			agent_id: entry.agent_id,
+			session_id: entry.session_id,
+			request_id: entry.id,
+			total_tokens: 0,
+			cost_micro_usd: 0,
+			machine_ms: entry.duration_ms,
+			record_spend: true,
+			check_runaway: false,
+			max_count: MAX_SETTLEMENT_BUDGETS,
+			now_ms: entry.occurred_at_ms,
+		})
 	}
 
 	const listUsageLedgerRows = (

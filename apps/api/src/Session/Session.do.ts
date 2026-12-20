@@ -1227,7 +1227,7 @@ export const makeSessionObjectController = (
 		}
 		if (item.kind === "machine_usage") {
 			const payload = decodeSessionMachineUsageOutboxPayload(item.payloadJson)
-			await runEffect(
+			const alerts = await runEffect(
 				tenantClient
 					.forTenant(payload.workspaceId)
 					.recordMachineUsage({
@@ -1239,6 +1239,9 @@ export const makeSessionObjectController = (
 						occurred_at_ms: payload.occurredAt,
 					})
 					.pipe(Effect.provideService(TurnTelemetryCaller, "SessionDO:outbox")),
+			)
+			await runEffect(
+				publishBudgetAlerts(options.webhookEvents, WorkspaceId.make(payload.workspaceId), alerts),
 			)
 			return
 		}

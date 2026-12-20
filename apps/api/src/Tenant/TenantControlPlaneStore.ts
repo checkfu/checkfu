@@ -140,7 +140,7 @@ export type TenantAuditChainAppendResult =
 /** Resource granularity at which a workspace budget is scoped. */
 export type TenantWorkspaceBudgetScopeKind = "workspace" | "agent" | "session"
 /** Usage metric measured by a workspace budget. */
-export type TenantWorkspaceBudgetMetric = "total_spend_micro_usd" | "total_tokens"
+export type TenantWorkspaceBudgetMetric = "total_spend_micro_usd" | "total_tokens" | "machine_ms"
 /** Reset cadence for a workspace budget accounting window. */
 export type TenantWorkspaceBudgetWindowKind = "daily" | "monthly" | "lifetime"
 /** Enforcement action taken when a workspace budget reaches its limit. */
@@ -156,6 +156,8 @@ export interface TenantSettleWorkspaceBudgetsInput {
 	readonly request_id: string
 	readonly total_tokens: number
 	readonly cost_micro_usd: number
+	/** Milliseconds a session's machine ran one tool call; left out for a model request. */
+	readonly machine_ms?: number
 	readonly record_spend: boolean
 	readonly check_runaway: boolean
 	/** False when the request's price is unknown; left out by callers that only debit spend. */
@@ -396,6 +398,21 @@ const decodeBudgetAlert = (row: SqlRow): TenantBudgetAlert => ({
 const decodeWindowKind = (raw: string): TenantWorkspaceBudgetWindowKind =>
 	raw === "daily" || raw === "lifetime" ? raw : "monthly"
 
+/** What one settled request or tool call adds to a budget of each metric. */
+const budgetDelta = (
+	metric: TenantWorkspaceBudgetMetric,
+	input: Pick<TenantSettleWorkspaceBudgetsInput, "total_tokens" | "cost_micro_usd" | "machine_ms">,
+): number => {
+	switch (metric) {
+		case "total_tokens":
+			return input.total_tokens
+		case "total_spend_micro_usd":
+			return input.cost_micro_usd
+		case "machine_ms":
+			return input.machine_ms ?? 0
+	}
+}
+
 const decodeWorkspaceBudget = (row: SqlRow): TenantWorkspaceBudgetRecord => {
 	const rawScope = rowString(row, "scope_kind")
 	const rawMetric = rowString(row, "metric")
@@ -409,7 +426,10 @@ const decodeWorkspaceBudget = (row: SqlRow): TenantWorkspaceBudgetRecord => {
 		name: rowString(row, "name"),
 		scope_kind: rawScope === "agent" || rawScope === "session" ? rawScope : "workspace",
 		scope_resource_id: rowString(row, "scope_resource_id"),
-		metric: rawMetric === "total_tokens" ? "total_tokens" : "total_spend_micro_usd",
+		metric:
+			rawMetric === "total_tokens" || rawMetric === "machine_ms"
+				? rawMetric
+				: "total_spend_micro_usd",
 		window_kind: decodeWindowKind(rawWindow),
 		soft_limit: rowNumber(row, "soft_limit"),
 		hard_limit: rowNumber(row, "hard_limit"),
@@ -1477,7 +1497,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				let currentSpentUnits = budget.spent_units
 				// A request settled before the budget was created or last resumed is not its spend.
 				if (input.record_spend && rowNumber(row, "active_since") <= ts) {
-					const delta = budget.metric === "total_tokens" ? input.total_tokens : input.cost_micro_usd
+					const delta = budgetDelta(budget.metric, input)
 					if (delta > 0) {
 						const already = sqlOne(
 							sql,
