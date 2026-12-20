@@ -2725,6 +2725,49 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			.handle("getStepOutput", ({ params, query }) =>
 				getStepOutput(params.automation_run_id, params.position, query.branch_id).pipe(handled),
 			)
+			.handle("listBatchItems", ({ params, query }) =>
+				Effect.gen(function* () {
+					yield* loadRunRecord(params.automation_run_id)
+					const stub = automations.forRun(params.automation_run_id)
+					const after = query.page === undefined ? undefined : Number(query.page)
+					if (after !== undefined && !(Number.isSafeInteger(after) && after >= 0)) {
+						return yield* reject(400, "page is not a page token this list answered.")
+					}
+					const visit = query.visit ?? (yield* stub.latestBatchVisit(params.node)) ?? 1
+					const limit = query.limit ?? 50
+					const items = yield* stub.listBatchItems({
+						node: params.node,
+						visit,
+						...(query.status === undefined ? {} : { status: query.status }),
+						...(after === undefined ? {} : { afterIndex: after }),
+						limit: limit + 1,
+					})
+					const page = items.slice(0, limit)
+					const last = page.at(-1)
+					return {
+						data: page.map(({ index, state }) =>
+							state.type === "running"
+								? { index, status: "running" as const, session_id: SessionId.make(state.sessionId) }
+								: state.type === "done"
+									? {
+											index,
+											status: "done" as const,
+											session_id: SessionId.make(state.sessionId),
+											output: state.output,
+										}
+									: {
+											index,
+											status: "failed" as const,
+											session_id: state.sessionId === null ? null : SessionId.make(state.sessionId),
+											error: { type: state.errorType, message: state.message },
+										},
+						),
+						next_page: items.length > limit && last !== undefined ? String(last.index) : null,
+						visit,
+						summary: yield* stub.countBatchItems(params.node, visit),
+					}
+				}).pipe(handled),
+			)
 			.handle("getRunDelivery", ({ params }) => getDelivery(params.automation_run_id).pipe(handled))
 			.handle("deleteRunDelivery", ({ params }) =>
 				eraseDelivery(params.automation_run_id).pipe(handled),

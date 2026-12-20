@@ -185,6 +185,7 @@ export type AutomationRunObjectShape = {
 		readonly limit: number
 	}) => Effect.Effect<ReadonlyArray<RunBatchItem>>
 	readonly countBatchItems: (node: string, visit: number) => Effect.Effect<RunBatchCounts>
+	readonly latestBatchVisit: (node: string) => Effect.Effect<number | null>
 	/** Claims a non-idempotent action before it is sent; false when an earlier attempt claimed it. */
 	readonly claimDispatch: (marker: string) => Effect.Effect<boolean>
 	readonly isDispatchClaimed: (marker: string) => Effect.Effect<boolean>
@@ -538,6 +539,7 @@ export const makeAutomationRunObjectController = (
 		putBatchItem: (node, visit, item) => Effect.sync(() => store().putBatchItem(node, visit, item)),
 		listBatchItems: (input) => Effect.sync(() => store().listBatchItems(input)),
 		countBatchItems: (node, visit) => Effect.sync(() => store().countBatchItems(node, visit)),
+		latestBatchVisit: (node) => Effect.sync(() => store().latestBatchVisit(node)),
 		claimDispatch: (marker) => Effect.sync(() => store().claimDispatch(marker)),
 		isDispatchClaimed: (marker) => Effect.sync(() => store().isDispatchClaimed(marker)),
 		recordModelUsage: (usage, priced) =>
@@ -656,6 +658,7 @@ export const AutomationRunDOLive = AutomationRunDO.make(
 					putBatchItem: controller.putBatchItem,
 					listBatchItems: controller.listBatchItems,
 					countBatchItems: controller.countBatchItems,
+					latestBatchVisit: controller.latestBatchVisit,
 					claimDispatch: controller.claimDispatch,
 					isDispatchClaimed: controller.isDispatchClaimed,
 					recordModelUsage: controller.recordModelUsage,

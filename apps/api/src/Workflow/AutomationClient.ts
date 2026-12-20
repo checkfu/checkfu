@@ -135,6 +135,7 @@ export const AutomationClientLive = Layer.effect(
 				listBatchItems: (input) => call("listBatchItems", (s) => s.listBatchItems(input)),
 				countBatchItems: (node, visit) =>
 					call("countBatchItems", (s) => s.countBatchItems(node, visit)),
+				latestBatchVisit: (node) => call("latestBatchVisit", (s) => s.latestBatchVisit(node)),
 				claimDispatch: (marker) => call("claimDispatch", (s) => s.claimDispatch(marker)),
 				isDispatchClaimed: (marker) =>
 					call("isDispatchClaimed", (s) => s.isDispatchClaimed(marker)),
@@ -222,6 +223,7 @@ export const makeAutomationClientFromStores = (
 			putBatchItem: (node, visit, item) => runSync(() => s().putBatchItem(node, visit, item)),
 			listBatchItems: (input) => runSync(() => s().listBatchItems(input)),
 			countBatchItems: (node, visit) => runSync(() => s().countBatchItems(node, visit)),
+			latestBatchVisit: (node) => runSync(() => s().latestBatchVisit(node)),
 			claimDispatch: (marker) => runSync(() => s().claimDispatch(marker)),
 			isDispatchClaimed: (marker) => runSync(() => s().isDispatchClaimed(marker)),
 			recordModelUsage: (usage, priced) => runSync(() => s().recordModelRequest(usage, priced)),

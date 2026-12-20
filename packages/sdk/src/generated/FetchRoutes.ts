@@ -54,6 +54,8 @@ export const auditExport =
 export const auditList =
 	"audit.list GET /v1/audit 0 action limit page" as SdkFetchRoute<"audit.list">
 export const auditVerify = "audit.verify GET /v1/audit/verify 0" as SdkFetchRoute<"audit.verify">
+export const automationRunsBatchItems =
+	"automationRuns.batchItems GET /v1/automation_runs/{automation_run_id}/steps/{node}/batch_items 0 visit status page limit" as SdkFetchRoute<"automationRuns.batchItems">
 export const automationRunsCancel =
 	"automationRuns.cancel POST /v1/automation_runs/{automation_run_id}/cancel 0 node visit branch_id" as SdkFetchRoute<"automationRuns.cancel">
 export const automationRunsDeleteDelivery =

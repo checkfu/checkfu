@@ -3942,6 +3942,46 @@ const AutomationRunOutcomeQuery = Schema.Union([
 		"Filter by the workflow result or the original Session task result. The completed outcome includes successful workflows and successful original Session tasks; succeeded, the status such a run reports, means the same.",
 })
 
+/** One item of a batch step: its Session running, or the outcome it ended with. */
+export const AutomationBatchItem = Schema.Union([
+	Schema.Struct({
+		index: Schema.Int,
+		status: Schema.Literal("running"),
+		session_id: SessionId,
+	}),
+	Schema.Struct({
+		index: Schema.Int,
+		status: Schema.Literal("done"),
+		session_id: SessionId,
+		output: Schema.String.annotate({ description: "The item's reply, up to 2,048 characters." }),
+	}),
+	Schema.Struct({
+		index: Schema.Int,
+		status: Schema.Literal("failed"),
+		session_id: Schema.NullOr(SessionId).annotate({
+			description: "Null when the item's Session could not be started.",
+		}),
+		error: Schema.Struct({ type: Schema.String, message: Schema.String }),
+	}),
+]).annotate({ identifier: "AutomationBatchItem" })
+/** A decoded batch item. */
+export type AutomationBatchItem = typeof AutomationBatchItem.Type
+
+/** A page of a batch step's items, in item order, and how many have started, run and ended. */
+export const AutomationBatchItemList = Schema.Struct({
+	data: Schema.Array(AutomationBatchItem),
+	next_page: Schema.NullOr(Schema.String),
+	visit: Schema.Int.annotate({ description: "The visit of the step these items belong to." }),
+	summary: Schema.Struct({
+		started: Schema.Int,
+		running: Schema.Int,
+		done: Schema.Int,
+		failed: Schema.Int,
+	}),
+}).annotate({ identifier: "AutomationBatchItemList" })
+/** A decoded page of batch items. */
+export type AutomationBatchItemList = typeof AutomationBatchItemList.Type
+
 /** Response schema for an automation run including steps, waits, trigger, and outcome. */
 export const AutomationRunResource = Schema.Struct({
 	id: ResourceId,
@@ -10026,6 +10066,44 @@ const Automations = HttpApiGroup.make("automations")
 			}),
 	)
 
+	.add(
+		HttpApiEndpoint.get(
+			"listBatchItems",
+			"/v1/automation_runs/:automation_run_id/steps/:node/batch_items",
+			{
+				params: { automation_run_id: ResourceId, node: AutomationNodeId },
+				query: {
+					visit: Schema.optionalKey(
+						positiveIntegerFromString("The step's visit; its newest when absent."),
+					),
+					status: Schema.optionalKey(
+						Schema.Literals(["running", "done", "failed"]).annotate({
+							description: "Only the items in this state.",
+						}),
+					),
+					page: Schema.optionalKey(
+						Schema.String.annotate({
+							description: "The next_page of the page before, for the items after it.",
+						}),
+					),
+					limit: Schema.optionalKey(ListLimitFromString),
+				},
+				success: AutomationBatchItemList,
+				error: HandlerErrors,
+			},
+		)
+			.annotate(OpenApi.Summary, "List a batch step's items")
+			.annotate(
+				OpenApi.Description,
+				"Read a batch step's items in item order, while later ones still run: each item's Session, and its reply or error once it ended.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "automationRuns",
+				"x-forge-method-name": "batchItems",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "listBatchItems" },
+				"x-checkfu-mcp": { name: "automationRuns_batchItems" },
+			}),
+	)
 	.add(
 		HttpApiEndpoint.get("getRunDelivery", "/v1/automation_runs/:automation_run_id/delivery", {
 			params: { automation_run_id: ResourceId },

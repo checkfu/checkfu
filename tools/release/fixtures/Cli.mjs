@@ -1048,6 +1048,16 @@ const { output: childOutput } = await run([
 assert.equal(childOutput.status, "succeeded")
 assert.equal(childOutput.result, "Ready to publish")
 assert.deepEqual(childOutput, checked.steps[0].output)
+const noBatch = await run([
+	"automation-runs",
+	"batch-items",
+	"--automation-run-id",
+	parentRun.id,
+	"--node",
+	"check",
+])
+assert.deepEqual(noBatch.data, [])
+assert.deepEqual(noBatch.summary, { started: 0, running: 0, done: 0, failed: 0 })
 const rollback = await run(["automations", "publish-draft", ...childId], {
 	revision: restored.revision,
 })

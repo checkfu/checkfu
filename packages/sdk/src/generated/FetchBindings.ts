@@ -613,6 +613,30 @@ export class AutomationRunsResource {
 		this.#runtime = runtime
 	}
 
+	/** Read a batch step's items in item order, while later ones still run: each item's Session, and its reply or error once it ended. */
+	batchItems(
+		automationRunId: PromiseOperationTypes["automationRuns.batchItems"]["path"]["automation_run_id"],
+		node: PromiseOperationTypes["automationRuns.batchItems"]["path"]["node"],
+		params?: PromiseOperationTypes["automationRuns.batchItems"]["query"],
+		options?: PromiseRequestOptions<never>,
+	): PagePromise<
+		CursorPage<ItemOf<PromiseOperationTypes["automationRuns.batchItems"]["result"]>>,
+		ItemOf<PromiseOperationTypes["automationRuns.batchItems"]["result"]>
+	> {
+		return listOperation(
+			this.#runtime,
+			{
+				id: "automationRuns.batchItems",
+				method: "GET",
+				path: "/v1/automation_runs/{automation_run_id}/steps/{node}/batch_items",
+				safety: "idempotent",
+				query: ["visit", "status", "page", "limit"],
+			},
+			{ path: { automation_run_id: automationRunId, node }, query: params },
+			options,
+		)
+	}
+
 	/** Cancel a queued, running, or waiting workflow. Pass node when the cancellation should apply only to a specific active wait. */
 	cancel(
 		automationRunId: PromiseOperationTypes["automationRuns.cancel"]["path"]["automation_run_id"],
@@ -6084,6 +6108,31 @@ export type JsonAuditVerifyResponse = {
 	readonly first_invalid_sequence: number | null
 	readonly reason: string | null
 }
+export type JsonAutomationBatchItem =
+	| { readonly index: number; readonly status: "running"; readonly session_id: string }
+	| {
+			readonly index: number
+			readonly status: "done"
+			readonly session_id: string
+			readonly output: string
+	  }
+	| {
+			readonly index: number
+			readonly status: "failed"
+			readonly session_id: string | null
+			readonly error: { readonly type: string; readonly message: string }
+	  }
+export type JsonAutomationBatchItemList = {
+	readonly data: ReadonlyArray<JsonAutomationBatchItem>
+	readonly next_page: string | null
+	readonly visit: number
+	readonly summary: {
+		readonly started: number
+		readonly running: number
+		readonly done: number
+		readonly failed: number
+	}
+}
 export type JsonAutomationDeliveryResource = {
 	readonly source: string
 	readonly event: string | null
@@ -9822,6 +9871,17 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: never
 		readonly result: JsonAuditVerifyResponse
+	}
+	"automationRuns.batchItems": {
+		readonly path: { readonly automation_run_id: string; readonly node: string }
+		readonly query: {
+			readonly visit?: number | undefined
+			readonly status?: "running" | "done" | "failed" | undefined
+			readonly page?: string | undefined
+			readonly limit?: number | undefined
+		}
+		readonly body: never
+		readonly result: JsonAutomationBatchItemList
 	}
 	"automationRuns.cancel": {
 		readonly path: { readonly automation_run_id: string }

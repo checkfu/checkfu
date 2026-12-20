@@ -852,6 +852,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/automation_runs/{automation_run_id}/rerun",
 						"/v1/automation_runs/{automation_run_id}/resume",
 						"/v1/automation_runs/{automation_run_id}/signal_token",
+						"/v1/automation_runs/{automation_run_id}/steps/{node}/batch_items",
 						"/v1/automation_runs/{automation_run_id}/steps/{node}/feedback",
 						"/v1/automation_runs/{automation_run_id}/steps/{position}/output",
 						"/v1/automations",

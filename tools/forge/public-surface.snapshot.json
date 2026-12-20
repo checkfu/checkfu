@@ -2849,6 +2849,87 @@
 					}
 				}
 			},
+			"GET /v1/automation_runs/{automation_run_id}/steps/{node}/batch_items": {
+				"operationId": "automations.listBatchItems",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "automation_run_id",
+						"required": true,
+						"schemaHash": "22ccdeb48f624bafdacfb712e743ec4657e45ec75873bfb84d42d95a29ada24c"
+					},
+					{
+						"in": "path",
+						"name": "node",
+						"required": true,
+						"schemaHash": "c6e722b43deea70239a75fedac0ced5d768e1e82388d0a639653e4d746f9c6a2"
+					},
+					{
+						"in": "query",
+						"name": "limit",
+						"required": false,
+						"schemaHash": "3986917f9f24defc9a71f36eba30c8f4b6372366c7d09893c89738ad6068099f"
+					},
+					{
+						"in": "query",
+						"name": "page",
+						"required": false,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					},
+					{
+						"in": "query",
+						"name": "status",
+						"required": false,
+						"schemaHash": "f9a72106fdcb8b434c09ca04fd59537e2e1729655ea183db343c38bec7c6a248"
+					},
+					{
+						"in": "query",
+						"name": "visit",
+						"required": false,
+						"schemaHash": "947f2a474477cc377662637af2ff56fc364e8337dc21e867ea124f59c5778e44"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "bcc756de6274070045a1d85b4e43a96dc3e3f61e7d51dc0232acadba0238e6d4"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"GET /v1/automation_runs/{automation_run_id}/steps/{position}/output": {
 				"operationId": "automations.getStepOutput",
 				"parameters": [
@@ -18575,6 +18656,16 @@
 				"required": ["backoff_seconds", "max_attempts"],
 				"schemaHash": "84d5c0d3dc46056c493c3db762a0a9d32f6666a6b4013d27e13585bdf95fd02f"
 			},
+			"AutomationBatchItem": {
+				"fields": ["error", "index", "output", "session_id", "status"],
+				"required": ["error", "index", "output", "session_id", "status"],
+				"schemaHash": "a8beb981fca4452de2cda1e2718d24bfde737b725cc5d53ec0365753e383a0a9"
+			},
+			"AutomationBatchItemList": {
+				"fields": ["data", "next_page", "summary", "visit"],
+				"required": ["data", "next_page", "summary", "visit"],
+				"schemaHash": "ba15b7afb0f71ccad2f1b2e0d5824afc1a2f6d746c92cf784c5c536c420b244d"
+			},
 			"AutomationBatchNode": {
 				"fields": [
 					"agent",
@@ -20175,6 +20266,7 @@
 					"AutomationPublishDraftParams",
 					"AutomationRestoreDraftParams",
 					"AutomationRun",
+					"AutomationRunBatchItemsParams",
 					"AutomationRunCancelParams",
 					"AutomationRunLabelDecisionParams",
 					"AutomationRunListParams",
@@ -20434,6 +20526,8 @@
 					"ArtifactVersionSummaryResource",
 					"Authentication",
 					"AutomationApprovals",
+					"AutomationBatchItem",
+					"AutomationBatchItemList",
 					"AutomationCustomTools",
 					"AutomationDecisionCalibration",
 					"AutomationDeliveryResource",
@@ -20726,6 +20820,8 @@
 					"ArtifactVersion",
 					"ArtifactVersionSummary",
 					"Automation",
+					"AutomationBatchItem",
+					"AutomationBatchItemList",
 					"AutomationDraft",
 					"AutomationDraftDocument",
 					"AutomationRun",
@@ -20944,6 +21040,8 @@
 					"ArtifactVersionSummaryResource",
 					"Authentication",
 					"AutomationApprovals",
+					"AutomationBatchItem",
+					"AutomationBatchItemList",
 					"AutomationCustomTools",
 					"AutomationDecisionCalibration",
 					"AutomationDeliveryResource",
@@ -21236,6 +21334,8 @@
 					"ArtifactVersion",
 					"ArtifactVersionSummary",
 					"Automation",
+					"AutomationBatchItem",
+					"AutomationBatchItemList",
 					"AutomationDraft",
 					"AutomationDraftDocument",
 					"AutomationRun",
@@ -22219,6 +22319,7 @@
 					"AutomationResourceNode",
 					"AutomationRestoreDraftParams",
 					"AutomationRun",
+					"AutomationRunBatchItemsParams",
 					"AutomationRunCancelParams",
 					"AutomationRunError",
 					"AutomationRunLabelDecisionParams",
@@ -22652,6 +22753,7 @@
 					"auditExport",
 					"auditList",
 					"auditVerify",
+					"automationRunsBatchItems",
 					"automationRunsCancel",
 					"automationRunsDeleteDelivery",
 					"automationRunsDelivery",
@@ -24048,6 +24150,11 @@
 				"httpMethod": "GET",
 				"path": "/v1/audit/verify",
 				"kind": "unary"
+			},
+			"automationRuns.batchItems": {
+				"httpMethod": "GET",
+				"path": "/v1/automation_runs/{automation_run_id}/steps/{node}/batch_items",
+				"kind": "paginated"
 			},
 			"automationRuns.cancel": {
 				"httpMethod": "POST",
@@ -26037,6 +26144,48 @@
 			"command": "checkfu automation-runs",
 			"args": [],
 			"flags": []
+		},
+		"checkfu automation-runs batch-items": {
+			"command": "checkfu automation-runs batch-items",
+			"args": [],
+			"flags": [
+				{
+					"name": "automation-run-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "limit",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "node",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "page",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "status",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
+				},
+				{
+					"name": "visit",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				}
+			]
 		},
 		"checkfu automation-runs cancel": {
 			"command": "checkfu automation-runs cancel",
@@ -32410,6 +32559,13 @@
 			"audit_verifyAuditChain": {
 				"method": "GET",
 				"path": "/v1/audit/verify",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
+			"automationRuns_batchItems": {
+				"method": "GET",
+				"path": "/v1/automation_runs/{automation_run_id}/steps/{node}/batch_items",
 				"readOnly": true,
 				"idempotent": true,
 				"destructive": false

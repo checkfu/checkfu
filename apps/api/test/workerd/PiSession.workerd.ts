@@ -83,6 +83,21 @@ interface EvalRunState {
 		readonly grades: ReadonlyArray<unknown> | null
 	}>
 }
+interface BatchItemPage {
+	readonly data: ReadonlyArray<{
+		readonly index: number
+		readonly status: string
+		readonly session_id: string | null
+	}>
+	readonly next_page: string | null
+	readonly visit: number
+	readonly summary: {
+		readonly started: number
+		readonly running: number
+		readonly done: number
+		readonly failed: number
+	}
+}
 const carefulAdder = (body: unknown) => JSON.stringify(body).includes("Add carefully.")
 describe("PiSession real Durable Object under workerd", () => {
 	let fakeOpenAI: FakeOpenAIResponsesServer
@@ -3668,6 +3683,14 @@ describe("PiSession real Durable Object under workerd", () => {
 			const prefix = `sess_${queued.body.automation_id}_${queued.body.run}_file`
 			await pollResourceReady(`/v1/sessions/${prefix}_4`, undefined, 120_000)
 			expect((await apiJson(`/v1/sessions/${prefix}_11`)).status).toBe(404)
+			const itemsPath = `/v1/automation_runs/${queued.body.id}/steps/file/batch_items`
+			const partial = await apiJson<BatchItemPage>(itemsPath)
+			expect(partial.body.visit).toBe(1)
+			expect(partial.body.summary.started).toBeGreaterThanOrEqual(5)
+			expect(partial.body.summary.started).toBeLessThan(12)
+			expect(partial.body.data.map(({ index }) => index)).toEqual(
+				Array.from({ length: partial.body.summary.started }, (_, index) => index),
+			)
 			await haltWorker?.()
 			const worker = await startAlchemyDev(fakeOpenAI.baseUrl, fakeGitHub.baseUrl, stage, {
 				startupTimeoutMs: PI_WORKER_STARTUP_TIMEOUT_MS,
@@ -3702,6 +3725,28 @@ describe("PiSession real Durable Object under workerd", () => {
 				),
 			).toBe(true)
 			expect(stops[11]).toBe("end_turn")
+			const firstPage = await apiJson<BatchItemPage>(`${itemsPath}?limit=5`)
+			expect(firstPage.body).toMatchObject({
+				next_page: "4",
+				summary: { started: 12, running: 0, done, failed: 12 - done },
+			})
+			expect(firstPage.body.data[0]).toEqual({
+				index: 0,
+				status: "done",
+				session_id: `${prefix}_0`,
+				output: "Filed. File ticket 0 as number 0.",
+			})
+			const rest = await apiJson<BatchItemPage>(`${itemsPath}?limit=10&page=4`)
+			expect(rest.body.data.map(({ index }) => index)).toEqual([5, 6, 7, 8, 9, 10, 11])
+			expect(rest.body.next_page).toBeNull()
+			const failed = await apiJson<BatchItemPage>(`${itemsPath}?status=failed`)
+			expect(failed.body.data.map(({ index }) => index)).toEqual(
+				stops.flatMap((stop, index) => (stop === "end_turn" ? [] : [index])),
+			)
+			expect(failed.body.data.find(({ index }) => index === 4)).toMatchObject({
+				session_id: `${prefix}_4`,
+				error: { type: "model_request_failed_error" },
+			})
 			expect(run).toMatchObject({
 				status: "succeeded",
 				result: `${done} of 12`,
