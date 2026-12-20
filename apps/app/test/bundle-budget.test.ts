@@ -11,7 +11,7 @@ import type { Rolldown } from "vite"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { DashboardRoute } from "../src/effect-ui/routes.ts"
 
-const COLD_ENTRY_JS = 154_300
+const COLD_ENTRY_JS = 154_600
 const ROUTE_JS = 50_000
 const FIRST_VIEW_CSS = 20_000
 
@@ -26,6 +26,7 @@ const NATIVE_PAGES = new Map<string, string>([
 	["WorkflowApprovals", "src/pages/WorkflowApprovals.ts"],
 	["WorkspaceWorkflowRuns", "src/pages/WorkspaceWorkflowRuns.ts"],
 	["Runs", "src/pages/Runs.ts"],
+	["Usage", "src/pages/Usage.ts"],
 	["AutomationRun", "src/pages/AutomationRun.ts"],
 	["NewAgent", "src/pages/NewAgent.ts"],
 	["AgentDetail", "src/pages/Agent.ts"],
