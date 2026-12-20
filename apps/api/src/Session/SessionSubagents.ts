@@ -152,6 +152,7 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 				yield* parent.recordSubagentSession(childId, turn)
 				const existing = yield* runner.getSession(childId, workspaceId)
 				let startedWith = COPIED_WORKSPACE
+				let headCommitId: string | undefined
 				if (existing === null) {
 					const { meta, details } = parentSnapshot
 					const ext = decodeSessionExtendedContext(details.system_context_json)
@@ -167,6 +168,7 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 						yield* repos
 							.forLineage(meta.lineageId)
 							.forkRef({ sourceCommitId: saved, newRefName: refName })
+						headCommitId = saved
 					}
 					yield* runner.openSession({
 						session_id: childId,
@@ -184,6 +186,7 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 						lineage_id: meta.lineageId,
 						ref_name: refName,
 						parent_session_id: sessionId,
+						...(headCommitId === undefined ? {} : { head_commit_id: headCommitId }),
 					})
 					const sent = yield* runner.sendUserMessage({
 						session_id: childId,

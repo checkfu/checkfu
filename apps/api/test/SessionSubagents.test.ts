@@ -1,10 +1,18 @@
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Scope from "effect/Scope"
+import { SessionId } from "@checkfu/domain/Session"
+import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "vitest"
 import { RepoClient } from "../src/Repo/RepoClient.ts"
 import type { RepoStub } from "../src/Repo/RepoClient.ts"
+import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
 import { SessionClient, makeSessionClientFromStores } from "../src/Session/SessionClient.ts"
-import { SessionRunner } from "../src/Session/SessionRunner.ts"
+import { makeSessionClientMemory } from "../src/Session/SessionClientMemory.ts"
+import { SessionEventBusLive } from "../src/Session/SessionEventBus.ts"
+import { SessionRunner, SessionRunnerLive } from "../src/Session/SessionRunner.ts"
+import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import type { SessionRunnerService } from "../src/Session/SessionRunner.ts"
 import { WORKSPACE_COMMIT_STEP, makeSessionStore } from "../src/Session/SessionStore.ts"
 import { sessionSubagent } from "../src/Session/SessionSubagents.ts"
@@ -85,5 +93,93 @@ describe("subagent_start", () => {
 		const { reply, forked } = await startSubagent([])
 		expect(forked).toEqual([])
 		expect(reply.text).toContain("an empty workspace")
+	})
+
+	it("starts the child's machine from the workspace the parent saved", async () => {
+		const workspaceId = WorkspaceId.make("wksp_subagent")
+		const tenants = makeTenantClientMemory()
+		const repos = makeRepoClientMemory()
+		const memory = makeSessionClientMemory(Date.now, {
+			tenants: tenants.service,
+			repos: repos.service,
+		})
+		const child = await Effect.runPromise(
+			Effect.gen(function* () {
+				const scope = yield* Scope.make()
+				const services = yield* Layer.buildWithScope(
+					SessionRunnerLive.pipe(
+						Layer.provide([
+							Layer.succeed(SessionClient, memory.service),
+							Layer.succeed(RepoClient, repos.service),
+							Layer.succeed(TenantClient, tenants.service),
+							SessionEventBusLive,
+						]),
+					),
+					scope,
+				)
+				const runner = yield* SessionRunner.pipe(Effect.provide(services))
+				const parentId = SessionId.make(PARENT)
+				yield* runner.openSession({
+					session_id: parentId,
+					workspace_id: workspaceId,
+					agent_id: "agnt_1",
+					agent_version: 1,
+					environment_id: "env_1",
+					harness: "pi",
+					model: "openrouter/test",
+					agent_default_model_spend_limit_micro_usd: null,
+					title: null,
+					metadata_json: "{}",
+					resources: [],
+					mcp_server_credentials: [],
+					machine_credentials: [],
+					vault_ids: [],
+				})
+				const parent = memory.storeFor(parentId)
+				const repo = repos.service.forLineage(parent.getMeta().lineageId)
+				yield* repo.init(workspaceId, parent.getMeta().lineageId)
+				const saved = yield* repo.applyFileChanges({
+					refName: parent.getMeta().refName,
+					author: "agent",
+					message: "turn 1",
+					writes: [{ path: "p.txt", bytes: new TextEncoder().encode("from-parent\n") }],
+				})
+				parent.applyAction({ type: "start_turn", runId: "run_1" })
+				yield* Effect.promise(() =>
+					parent.appendEvent({ eventId: "evt_task", turn: 1, type: "user.message", payload: {} }),
+				)
+				yield* Effect.promise(() =>
+					parent.recordStep({
+						runId: "",
+						turn: 1,
+						kind: WORKSPACE_COMMIT_STEP,
+						commitId: saved.commit.commitId,
+						payload: {},
+					}),
+				)
+				const reply = yield* sessionSubagent(
+					PARENT,
+					1,
+					0,
+					JSON.stringify({ op: "start", task: "Read p.txt." }),
+				).pipe(
+					Effect.provide([
+						Layer.succeed(SessionClient, memory.service),
+						Layer.succeed(RepoClient, repos.service),
+						Layer.succeed(SessionRunner, {
+							...runner,
+							sendUserMessage: () => Effect.succeed({ status: "ok" }) as never,
+						}),
+					]),
+				)
+				expect(reply.is_error, reply.text).toBe(false)
+				const childId = reply.text.match(/Started subagent (\S+)\./u)?.[1] ?? "missing"
+				return {
+					saved: saved.commit.commitId,
+					seed: memory.storeFor(childId).rebuildSeedForContainer(),
+				}
+			}),
+		)
+		expect(child.seed.headCommitId).toBe(child.saved)
 	})
 })

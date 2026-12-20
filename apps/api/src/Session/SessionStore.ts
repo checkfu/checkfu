@@ -907,6 +907,8 @@ export const makeSessionStore = (
 		readonly harnessHomeRef?: string
 		readonly parentSessionId?: string | null
 		readonly limitMicroUsd?: number
+		/** The workspace commit the session's machine starts from, when it begins from another's save. */
+		readonly headCommitId?: string
 	}): InitSessionResult => {
 		const ended = sqlOne(
 			sql,
@@ -923,9 +925,11 @@ export const makeSessionStore = (
 		const refName = input.refName ?? "refs/heads/main"
 		const harnessHomeRef = input.harnessHomeRef ?? `refs/harness-home/${input.sessionId}`
 		const parentSessionId = input.parentSessionId ?? null
-		const state = initialSessionCoreState(
+		const initial = initialSessionCoreState(
 			input.limitMicroUsd === undefined ? undefined : { limitMicroUsd: input.limitMicroUsd },
 		)
+		const state =
+			input.headCommitId === undefined ? initial : { ...initial, headCommitId: input.headCommitId }
 		const inserted = sqlOne(
 			sql,
 			"INSERT INTO session_meta (id, session_id, tenant_id, agent_id, agent_version, environment_id, harness, model, lineage_id, ref_name, harness_home_ref, parent_session_id, state_json, created_at, updated_at) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING RETURNING id",
