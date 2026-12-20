@@ -740,6 +740,26 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		return true
 	}
 
+	/** The issue time, in seconds, a session's tokens need from now on: every one issued before it is refused. */
+	const cutSessionTokens = (sessionId: string, notBefore: number): number => {
+		sql.exec(
+			"INSERT INTO session_token_cutoffs (session_id, not_before) VALUES (?, ?) ON CONFLICT (session_id) DO UPDATE SET not_before = MAX(not_before, excluded.not_before)",
+			sessionId,
+			notBefore,
+		)
+		return sessionTokensNotBefore(sessionId) ?? notBefore
+	}
+
+	/** The issue time, in seconds, before which a session's tokens are refused; null when none was ever cut. */
+	const sessionTokensNotBefore = (sessionId: string): number | null => {
+		const row = sqlOne(
+			sql,
+			"SELECT not_before FROM session_token_cutoffs WHERE session_id = ?",
+			sessionId,
+		)
+		return row === undefined ? null : rowNullableNumber(row, "not_before")
+	}
+
 	const recordListingRows = (
 		rows: ReadonlyArray<TenantListingUpsertRow>,
 		links: ReadonlyArray<TenantListingSessionLink>,
@@ -1982,6 +2002,8 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		createApiKey,
 		verifyApiKeyHash,
 		revokeApiKey,
+		cutSessionTokens,
+		sessionTokensNotBefore,
 		recordListingRows,
 		pageListingRows,
 		getListingRow,

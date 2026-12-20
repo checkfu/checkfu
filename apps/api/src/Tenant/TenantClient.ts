@@ -230,6 +230,10 @@ const makeTenantClientLayer = <E, R>(
 					)
 				return {
 					verifyApiKey: (rawKey) => call("verifyApiKey", (s) => s.verifyApiKey(rawKey)),
+					cutSessionTokens: (sessionId, notBefore) =>
+						call("cutSessionTokens", (s) => s.cutSessionTokens(sessionId, notBefore)),
+					sessionTokensNotBefore: (sessionId) =>
+						call("sessionTokensNotBefore", (s) => s.sessionTokensNotBefore(sessionId)),
 					createApiKey: (input) => call("createApiKey", (s) => s.createApiKey(input)),
 					revokeApiKey: (id) => call("revokeApiKey", (s) => s.revokeApiKey(id)),
 					recordListingRows: (rows, mounts) =>
@@ -589,6 +593,10 @@ export const makeTenantClientFromStores = (
 		return {
 			verifyApiKey: (rawKey) =>
 				Effect.promise(async () => s().verifyApiKeyHash(await sha256Hex(rawKey))),
+			cutSessionTokens: (sessionId, notBefore) =>
+				Effect.sync(() => s().cutSessionTokens(sessionId, notBefore)),
+			sessionTokensNotBefore: (sessionId) =>
+				Effect.sync(() => s().sessionTokensNotBefore(sessionId)),
 			createApiKey: (input) =>
 				Effect.promise(async () => {
 					const keyHash = await sha256Hex(input.rawKey)

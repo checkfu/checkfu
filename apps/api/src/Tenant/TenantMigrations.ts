@@ -461,4 +461,11 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 		name: "runs_index_unpriced_requests",
 		statements: ["ALTER TABLE runs_index ADD COLUMN unpriced_requests INTEGER NOT NULL DEFAULT 0"],
 	},
+	{
+		version: 44,
+		name: "session_token_cutoffs",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS session_token_cutoffs (session_id TEXT PRIMARY KEY, not_before INTEGER NOT NULL)",
+		],
+	},
 ]

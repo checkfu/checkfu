@@ -10569,6 +10569,38 @@ const sessionsRetrieveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsRetrieveCommandSpec, flags),
 ).pipe(CommandWithDescription("Retrieve a session by ID"))
 
+const sessionsRevokeTokensCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions revoke-tokens",
+	apiGroup: "sessions",
+	apiEndpoint: "revokeTokens",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const sessionsRevokeTokensCommand = CommandMake(
+	"revoke-tokens",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsRevokeTokensCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Make every ses_tok_ token minted for this session before the call answer 401 at once, before it expires. A token minted after the call works. Only an API key can revoke: a session token cannot call this endpoint.",
+	),
+)
+
 const sessionsSelectRuntimeCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "sessions select-runtime",
 	apiGroup: "sessions",
@@ -14734,6 +14766,7 @@ export const buildGeneratedResourceCommands = <
 				sessionsReplayTurnCommand,
 				sessionsResetContextCommand,
 				sessionsRetrieveCommand,
+				sessionsRevokeTokensCommand,
 				sessionsSelectRuntimeCommand,
 				sessionsUpdateCommand,
 				...(extras?.["sessions"] ?? ([] as const)),
