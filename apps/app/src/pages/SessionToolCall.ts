@@ -14,8 +14,8 @@ import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { AnswerKind } from "../effect-ui/SessionActions.ts"
 import { quoteServerText, showArguments, showScript } from "../approval-text.ts"
 import { denialLengthError, MAX_RESULT_LENGTH } from "../session-errors.ts"
-import { TOOL_REJECTIONS } from "../tool-calls.ts"
-import type { ToolCall, ToolCallStatus } from "../tool-calls.ts"
+import { askUserQuestion, takesText, TOOL_REJECTIONS } from "../tool-calls.ts"
+import type { AskUserQuestion, ToolCall, ToolCallStatus } from "../tool-calls.ts"
 import type { AnswerView } from "./SessionTranscript.ts"
 
 const styles = stylex.create({
@@ -115,8 +115,61 @@ function block<M>(h: Html.H<M>, label: string, contents: string, truncated = fal
 		)
 }
 
+function questionForm<M>(
+	h: Html.H<M>,
+	question: AskUserQuestion,
+	answer: AnswerView<M>,
+	problem: View.Content<M> | null,
+): View.Content<M> {
+	const options = question.options ?? []
+	const tooLong = answer.draft.length > MAX_RESULT_LENGTH
+	const empty = answer.selection.length === 0 && answer.draft.trim() === ""
+	return h.form
+		.attrs(sx(styles.answerForm))
+		.on("submit", answer.send("answer"))
+		.children(
+			h.p.attrs(sx(ui.body)).children(quoteServerText(question.question).text),
+			...options.map((option) =>
+				h.label
+					.key(option.value)
+					.attrs(sx(styles.answerOption))
+					.children(
+						h.input
+							.attr("type", question.multi_select === true ? "checkbox" : "radio")
+							.attr("name", "ask-user-option")
+							.checked(answer.selection.includes(option.value))
+							.disabled(answer.disabled)
+							.on("change", ({ checked }) => answer.picked(option.value, checked)),
+						quoteServerText(option.label).text,
+					),
+			),
+			takesText(question)
+				? Textarea(h)
+						.attrs({
+							"aria-label": options.length === 0 ? "Your answer" : "Your answer (optional)",
+							placeholder: options.length === 0 ? "Your answer" : "Or answer in your own words",
+						})
+						.value(answer.draft)
+						.on("input", ({ value }) => answer.changed(value))
+				: null,
+			tooLong
+				? h.p
+						.attrs(sx(ui.controlError))
+						.children(`At most ${MAX_RESULT_LENGTH.toLocaleString("en-US")} characters.`)
+				: null,
+			Button(h, { type: "submit", size: "sm" })
+				.disabled(answer.disabled || tooLong || empty)
+				.children("Send answer"),
+			problem,
+		)
+}
+
 function answerForm<M>(h: Html.H<M>, call: ToolCall, answer: AnswerView<M>): View.Content<M> {
 	const problem = answer.error === null ? null : Callout(h, "error", [answer.error])
+	const question = askUserQuestion(call)
+	if (question !== undefined) {
+		return questionForm(h, question, answer, problem)
+	}
 	if (call.kind === "custom") {
 		const tooLong = answer.draft.length > MAX_RESULT_LENGTH
 		return h.form
@@ -276,7 +329,7 @@ function toolCard<M>(
 						: h.span
 								.attrs(sx(ui.muted))
 								.children(call.server === "builtin" ? "in the workspace" : `on ${call.server}`),
-					call.kind === "custom"
+					call.kind === "custom" && askUserQuestion(call) === undefined
 						? h.span.attrs(sx(ui.muted)).children("in your application")
 						: null,
 					h.span
@@ -348,6 +401,7 @@ const Tool = Schema.declare<ToolCall>(
 const Answer = Schema.Struct({
 	draft: Schema.String,
 	failed: Schema.Boolean,
+	selection: Schema.Array(Schema.String),
 	disabled: Schema.Boolean,
 	error: Schema.NullOr(Schema.String),
 })
@@ -355,6 +409,7 @@ const Answer = Schema.Struct({
 const Interaction = UiSchema.TaggedEnum({
 	Edited: { value: Schema.String },
 	Marked: { checked: Schema.Boolean },
+	Picked: { value: Schema.String, picked: Schema.Boolean },
 	Requested: { kind: AnswerKind },
 })
 
@@ -396,6 +451,7 @@ export const SessionToolCall = Html.component({
 						...h.props.answer,
 						changed: (value) => Interaction.Edited({ value }),
 						markedFailed: (checked) => Interaction.Marked({ checked }),
+						picked: (value, picked) => Interaction.Picked({ value, picked }),
 						send: (kind) => Interaction.Requested({ kind }),
 					},
 			h.props.focus === true,

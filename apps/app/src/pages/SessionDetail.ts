@@ -20,7 +20,7 @@ import {
 import { denialLengthError, lengthError, MAX_RESULT_LENGTH } from "../session-errors.ts"
 import { captureTurnOf } from "../session-capture.ts"
 import { sessionTitle } from "../session-summary.ts"
-import { sessionCallsOf } from "../tool-calls.ts"
+import { answerKindOf, askUserQuestion, pickedSelection, sessionCallsOf } from "../tool-calls.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
@@ -218,6 +218,7 @@ const styles = stylex.create({
 const Answer = Schema.Struct({
 	draft: Schema.String,
 	failed: Schema.Boolean,
+	selection: Schema.Array(Schema.String),
 	state: Schema.Literals(["editing", "pending", "locked"]),
 	error: Schema.NullOr(Schema.String),
 	submission: Schema.NullOr(Submission),
@@ -226,6 +227,7 @@ type Answer = typeof Answer.Type
 const emptyAnswer: Answer = {
 	draft: "",
 	failed: false,
+	selection: [],
 	state: "editing",
 	error: null,
 	submission: null,
@@ -236,7 +238,10 @@ const draftedAnswer = (answers: Readonly<Record<string, Answer>>) =>
 	Object.entries(answers).find(
 		([, answer]) =>
 			answer.state !== "locked" &&
-			(answer.draft !== "" || answer.failed || answer.submission !== null),
+			(answer.draft !== "" ||
+				answer.failed ||
+				answer.selection.length > 0 ||
+				answer.submission !== null),
 	)?.[0]
 
 const Message = UiSchema.TaggedEnum({
@@ -273,6 +278,7 @@ const Message = UiSchema.TaggedEnum({
 	ConfirmArchive: {},
 	EditAnswer: { id: Schema.String, text: Schema.String },
 	MarkFailed: { id: Schema.String, checked: Schema.Boolean },
+	PickOption: { id: Schema.String, value: Schema.String, picked: Schema.Boolean },
 	Answer: { id: Schema.String, kind: AnswerKind },
 	Written: { receipt: WriteReceipt },
 })
@@ -776,6 +782,28 @@ export const SessionDetail = Html.component({
 							: { ...answer, failed: message.checked }
 					return $.evolve({ answers: { ...model.answers, [message.id]: next } })
 				}
+				case "PickOption": {
+					const answer = answerOf(model.answers, message.id)
+					const call = fold.calls.get(message.id)
+					const question = call === undefined ? undefined : askUserQuestion(call)
+					if (
+						!open ||
+						!waiting.has(message.id) ||
+						answer.state !== "editing" ||
+						question === undefined
+					) {
+						return model
+					}
+					const selection = pickedSelection(
+						question,
+						answer.selection,
+						message.value,
+						message.picked,
+					)
+					return $.evolve({
+						answers: { ...model.answers, [message.id]: { ...answer, selection } },
+					})
+				}
 				case "Answer": {
 					const { id, kind } = message
 					const answer = answerOf(model.answers, id)
@@ -786,7 +814,10 @@ export const SessionDetail = Html.component({
 						!waiting.has(id) ||
 						call === undefined ||
 						answer.state !== "editing" ||
-						(call.kind === "custom") !== (kind === "result") ||
+						!answerKindOf(call).includes(kind) ||
+						(kind === "answer" &&
+							(answer.draft.length > MAX_RESULT_LENGTH ||
+								(answer.selection.length === 0 && answer.draft.trim() === ""))) ||
 						(kind === "result" && answer.draft.length > MAX_RESULT_LENGTH) ||
 						(kind === "deny" && denialLengthError(answer.draft) !== undefined)
 					) {
@@ -794,7 +825,7 @@ export const SessionDetail = Html.component({
 					}
 					const intent = submission(
 						answer.submission,
-						JSON.stringify(answerEvent(id, kind, answer.draft, answer.failed)),
+						JSON.stringify(answerEvent(id, kind, answer.draft, answer.failed, answer.selection)),
 					)
 					return $.evolve({
 						toolReview: model.toolReview?.id === id ? null : model.toolReview,
@@ -809,6 +840,7 @@ export const SessionDetail = Html.component({
 								kind,
 								value: answer.draft,
 								failed: answer.failed,
+								selection: answer.selection,
 								key: intent.key,
 							}),
 						),
@@ -1060,10 +1092,12 @@ export const SessionDetail = Html.component({
 				return {
 					draft: state.draft,
 					failed: state.failed,
+					selection: state.selection,
 					error: state.error,
 					disabled: state.state !== "editing",
 					changed: (text: string) => Message.EditAnswer({ id, text }),
 					markedFailed: (checked: boolean) => Message.MarkFailed({ id, checked }),
+					picked: (value: string, picked: boolean) => Message.PickOption({ id, value, picked }),
 					send: (kind: AnswerKind) => Message.Answer({ id, kind }),
 				}
 			}

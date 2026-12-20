@@ -18,7 +18,11 @@ const applyWrite = async (sessionId: string, action: SessionWrite) => {
 		case "Answer":
 			return sessionDetails.send(
 				sessionId,
-				{ events: [answerEvent(action.id, action.kind, action.value, action.failed)] },
+				{
+					events: [
+						answerEvent(action.id, action.kind, action.value, action.failed, action.selection),
+					],
+				},
 				action.key,
 			)
 		case "Rename":

@@ -80,6 +80,25 @@ const waitingOnCustomCall = [
 	waitingOnACall[2],
 ]
 
+const waitingOnAQuestion = [
+	waitingOnACall[0],
+	{
+		...envelope(2),
+		type: "agent.custom_tool_use",
+		tool_use_id: "tu_1",
+		name: "ask_user",
+		input: {
+			question: "Which color?",
+			options: [
+				{ label: "Red", value: "red" },
+				{ label: "Blue", value: "blue" },
+			],
+			allow_text: true,
+		},
+	},
+	waitingOnACall[2],
+]
+
 const settled = [
 	{ ...envelope(2), type: "session.status_idle", turn: 1, stop_reason: { type: "end_turn" } },
 	{ ...envelope(1), type: "user.message", content: [{ type: "text", text: "Hello." }] },
@@ -790,6 +809,36 @@ describe("sending a message from a session's page", () => {
 			expect(page.messages()).toHaveLength(1)
 			expect(page.messages()[0]?.body).toMatchObject({
 				events: [{ type: "user.custom_tool_result", custom_tool_use_id: "tu_1" }],
+			})
+		} finally {
+			await page.unmount()
+		}
+	})
+
+	it("answers an ask_user question with the option picked and the person's words", async () => {
+		const page = await open(waitingOnAQuestion)
+		try {
+			await waitFor(() => expect(page.container.textContent).toContain("Which color?"))
+			expect(within(page.container).queryByLabelText("Result")).toBeNull()
+			const blue = await within(page.container).findByLabelText<HTMLInputElement>("Blue")
+			expect(blue.type).toBe("radio")
+			fireEvent.click(blue)
+			const words = await within(page.container).findByLabelText<HTMLTextAreaElement>(
+				"Your answer (optional)",
+			)
+			fireEvent.input(words, { target: { value: "The darker one." } })
+			await waitFor(() => expect(button(page.container, "Send answer").disabled).toBe(false))
+			button(page.container, "Send answer").click()
+			await waitFor(() => expect(page.messages()).toHaveLength(1))
+			expect(page.messages()[0]?.body).toEqual({
+				events: [
+					{
+						type: "user.answer",
+						question_id: "tu_1",
+						selection: ["blue"],
+						text: "The darker one.",
+					},
+				],
 			})
 		} finally {
 			await page.unmount()

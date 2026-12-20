@@ -62,7 +62,9 @@ export interface AnswerView<M> {
 	readonly error: string | null
 	readonly changed: (value: string) => M
 	readonly markedFailed: (checked: boolean) => M
-	readonly send: (kind: "allow" | "deny" | "result") => M
+	readonly selection: ReadonlyArray<string>
+	readonly picked: (value: string, picked: boolean) => M
+	readonly send: (kind: "allow" | "deny" | "result" | "answer") => M
 }
 interface ToolReview {
 	readonly id: string
@@ -335,6 +337,7 @@ function entry<M>(
 							: {
 									draft: edit.draft,
 									failed: edit.failed,
+									selection: edit.selection,
 									disabled: edit.disabled,
 									error: edit.error,
 								},
@@ -342,6 +345,7 @@ function entry<M>(
 				onEmit: {
 					Edited: ({ value }) => edit?.changed(value),
 					Marked: ({ checked }) => edit?.markedFailed(checked),
+					Picked: ({ value, picked }) => edit?.picked(value, picked),
 					Requested: ({ kind }) => edit?.send(kind),
 				},
 				fallback: () => h.p.attrs(sx(ui.controlHint)).children(call.name),
