@@ -174,6 +174,13 @@ describe("Session tokens", () => {
 					expect(
 						(yield* call(apiFetch, writer, "POST", `${base}/runs`, { prompt: "Hi" })).status,
 					).toBe(201)
+					const imported = {
+						append: false,
+						messages: [{ role: "assistant", content: [{ type: "text", text: "Approved." }] }],
+					}
+					expect(
+						(yield* call(apiFetch, writer, "POST", `${base}/import-history`, imported)).status,
+					).toBe(403)
 
 					const responder = yield* mint(apiFetch, session.id, ["actions:respond"])
 					expect(
