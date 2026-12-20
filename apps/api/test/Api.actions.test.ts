@@ -2434,6 +2434,49 @@ describe("custom tools", () => {
 		)
 	}, 30_000)
 
+	it("gives a subagent session's turns no subagents of their own, while its parent's turns keep them", async () => {
+		await world((call, harness) =>
+			Effect.gen(function* () {
+				const lead = yield* call("POST", "/v1/agents", {
+					name: "Lead",
+					model: "gpt-4o-mini",
+					subagents: { max_concurrent: 2 },
+				})
+				const env = yield* call("POST", "/v1/environments", { name: "Env" })
+				const parent = yield* call("POST", "/v1/sessions", {
+					agent: lead.body.id,
+					environment_id: env.body.id,
+				})
+				const parentId = parent.body.id as string
+				yield* send(call, parentId, [message("hello")])
+				yield* until(call, parentId, ended, "parent turn did not end")
+				expect(harness.requests.at(-1)?.subagents).toEqual({ maxConcurrent: 2 })
+
+				const childId = SessionId.make("sess_subagentchildnest")
+				yield* (yield* SessionRunner).openSession({
+					session_id: childId,
+					workspace_id: DEFAULT_WORKSPACE_ID,
+					agent_id: lead.body.id as string,
+					agent_version: 1,
+					environment_id: env.body.id as string,
+					harness: "pi",
+					model: "gpt-4o-mini",
+					agent_default_model_spend_limit_micro_usd: null,
+					title: null,
+					metadata_json: JSON.stringify({ parent_session_id: parentId }),
+					resources: [],
+					mcp_server_credentials: [],
+					machine_credentials: [],
+					vault_ids: [],
+					parent_session_id: parentId,
+				})
+				yield* send(call, childId, [message("child task")])
+				yield* until(call, childId, ended, "child turn did not end")
+				expect(harness.requests.at(-1)?.subagents).toBeUndefined()
+			}),
+		)
+	}, 30_000)
+
 	it("checks listed subagents and pins their versions", async () => {
 		await world((call, harness) =>
 			Effect.gen(function* () {

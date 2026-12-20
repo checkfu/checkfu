@@ -104,7 +104,9 @@ import { HarnessCallFailed, HarnessLimits } from "../HarnessCall.ts"
 import { Metrics, toolFailuresOf } from "../Metrics.ts"
 import { FileStore } from "../Files/FileStore.ts"
 import type { FileStoreService } from "../Files/FileStore.ts"
+import { resourceMetadataFields } from "@checkfu/domain/ResourceMetadata"
 import { SessionClient } from "../Session/SessionClient.ts"
+import { SUBAGENT_PARENT_KEY } from "../Session/SessionSubagents.ts"
 import { SessionEventBus } from "../Session/SessionEventBus.ts"
 import { PreloadedTurnReads } from "../Session/SessionRunner.ts"
 import {
@@ -1475,8 +1477,12 @@ export const SessionHarnessLive = boundedHarness(
 					const tools =
 						repliesOnly || declaredTools.length === 0 ? undefined : encodeAgentTools(declaredTools)
 					const builtins = repliesOnly ? undefined : builtinToolsOf(configured.tools)
+					// A subagent session runs its parent's agent, so its own turns would otherwise start subagents too.
+					const isSubagent =
+						sessionView !== null &&
+						resourceMetadataFields(sessionView.metadata).metadata[SUBAGENT_PARENT_KEY] !== undefined
 					const subagents =
-						harness !== "pi" || repliesOnly || version.subagents === null
+						harness !== "pi" || repliesOnly || version.subagents === null || isSubagent
 							? undefined
 							: yield* rosterOf(version.subagents, workspaceId)
 
