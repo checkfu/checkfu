@@ -11,6 +11,7 @@ import {
 	WebhookId,
 	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
+import type { WebhookFilters } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as Digest from "effect/crypto/Digest"
 import * as Mac from "effect/crypto/Mac"
@@ -18,6 +19,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
+import * as Option from "effect/Option"
 import { canonicalJson } from "@checkfu/sdk/Security"
 import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
@@ -147,6 +149,24 @@ const deliveryResource = (record: WebhookDeliveryRecord) => ({
 	completed_at: record.completed_at === null ? null : DateTime.makeUnsafe(record.completed_at),
 })
 
+const requireOwned = (
+	workspaceId: WorkspaceId,
+	key: string,
+	what: string,
+	ids: ReadonlyArray<string> | undefined,
+	owner: (id: string) => Effect.Effect<string | null>,
+) =>
+	Effect.flatMap(
+		Effect.findFirst(ids ?? [], (id) => Effect.map(owner(id), (found) => found !== workspaceId)),
+		(unknown) =>
+			Option.isNone(unknown)
+				? Effect.void
+				: reject(
+						400,
+						`filters.${key} names ${unknown.value}, which is not ${what} of this workspace.`,
+					),
+	)
+
 export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handlers) =>
 	Effect.gen(function* () {
 		const tenants = yield* TenantClient
@@ -177,6 +197,30 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 
 		const retrieve = (id: WebhookId) => Effect.map(requireLive(id), webhookResource)
 
+		// A filter naming nothing of the workspace would silently mute the endpoint.
+		const requireKnownFilterIds = (workspaceId: WorkspaceId, filters: WebhookFilters) =>
+			Effect.all([
+				requireOwned(
+					workspaceId,
+					"agent_ids",
+					"an agent",
+					filters.agent_ids,
+					tenants.directory.lookupAgentWorkspace,
+				),
+				requireOwned(workspaceId, "session_ids", "a session", filters.session_ids, (id) =>
+					Effect.map(tenants.directory.lookupSessionDirectory(id), (row) =>
+						row === null ? null : row.workspace_id,
+					),
+				),
+				requireOwned(
+					workspaceId,
+					"automation_ids",
+					"an automation",
+					filters.automation_ids,
+					tenants.directory.lookupAutomationWorkspace,
+				),
+			])
+
 		return handlers
 			.handle("create", ({ headers, payload }) =>
 				handled(
@@ -186,6 +230,7 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 						const description = payload.description ?? ""
 						const eventTypes = dedupeEventTypes(payload.event_types)
 						const encodedEventTypes = encodeWebhookEventTypes(eventTypes)
+						yield* requireKnownFilterIds(workspaceId, payload.filters ?? {})
 						const encodedFilters = encodeWebhookFilters(payload.filters ?? {})
 						const idempotencyKey = headers["idempotency-key"]
 						const webhookId =
@@ -294,6 +339,9 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 						let nextUrl: string | null = null
 						if (payload.url !== undefined) {
 							nextUrl = yield* publicWebhookUrl(payload.url)
+						}
+						if (payload.filters !== undefined) {
+							yield* requireKnownFilterIds(workspaceId, payload.filters)
 						}
 						const nextDescription = payload.description ?? null
 						const nextEventTypes =
