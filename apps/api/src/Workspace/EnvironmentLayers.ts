@@ -14,6 +14,8 @@ const PART_BYTES = 2 * 1024 * 1024
 const LAYER_MS = 15 * 60 * 1000
 const BUILD_SUFFIX = "/layer-build"
 const MARKER = "/var/lib/checkfu-layer-start"
+/** Where a machine keeps its base image's fingerprint, read once before its first setup. */
+export const BASE_IMAGE_RECORD = "/var/lib/checkfu-base-image"
 const STAGING = "/tmp/checkfu-layer-"
 const PRUNED = [
 	"/proc",
@@ -29,12 +31,19 @@ const PRUNED = [
 	SETUP_STATE,
 	`${SETUP_STATE}.lock`,
 	MARKER,
+	BASE_IMAGE_RECORD,
 ]
 
 const run = <A, E>(effect: Effect.Effect<A, E>, signal?: AbortSignal): Promise<A> =>
 	Effect.runPromise(effect, signal === undefined ? undefined : { signal })
 
-const FINGERPRINT = `{ cat /etc/os-release; uname -m; dpkg-query -W -f='\${Package}=\${Version}\\n'; ls -ln --time-style=+%s /usr/local/bin /usr/local/lib; } 2>/dev/null | sha256sum | cut -c1-64`
+// Setup changes packages and /usr/local, so the fingerprint is read once, before the first setup,
+// and kept: a later setup is then matched to the base the machine started from.
+const FINGERPRINT = `record=$1
+if [ -s "$record" ]; then cat -- "$record"; exit; fi
+fingerprint=$({ cat /etc/os-release; uname -m; dpkg-query -W -f='\${Package}=\${Version}\\n'; ls -ln --time-style=+%s /usr/local/bin /usr/local/lib; } 2>/dev/null | sha256sum | cut -c1-64)
+mkdir -p -- "\${record%/*}" && printf '%s\\n' "$fingerprint" > "$record"
+printf '%s\\n' "$fingerprint"`
 
 // Package managers keep the modification times recorded in their archives, so a layer takes the
 // files whose status changed after the marker: every file setup created, replaced or modified.
@@ -158,8 +167,15 @@ export const planDigest = async (plan: MachineSetupPlan): Promise<string> => {
 }
 
 /** Digest of a machine's base image as it is before setup; a layer only restores onto the same base. */
-export const baseFingerprint = async (sandbox: Sandbox, signal?: AbortSignal): Promise<string> => {
-	const ran = await run(sandbox.exec(["bash", "-c", FINGERPRINT], { timeout: 30_000 }), signal)
+export const baseFingerprint = async (
+	sandbox: Sandbox,
+	signal?: AbortSignal,
+	record: string = BASE_IMAGE_RECORD,
+): Promise<string> => {
+	const ran = await run(
+		sandbox.exec(["bash", "-c", FINGERPRINT, "bash", record], { timeout: 30_000 }),
+		signal,
+	)
 	const fingerprint = ran.stdout.trim()
 	if (ran.exitCode !== 0 || !/^[0-9a-f]{64}$/u.test(fingerprint)) {
 		throw new Error(`Could not read the machine's base image: ${ran.stderr.trim()}`)
@@ -364,7 +380,7 @@ export const provisionFromLayer = async (
 		return {
 			ok: false,
 			step: "start",
-			tail: "The machine's image changed while its packages were built. The next start of the machine builds them again.",
+			tail: "The machine's image changed while its setup was built. The next start of the machine builds it again.",
 		}
 	}
 	if (failure !== null) {

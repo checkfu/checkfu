@@ -32,6 +32,16 @@ const memoryStore = () => {
 const sh = async (sandbox: Sandbox, script: string) =>
 	(await Effect.runPromise(sandbox.exec(["bash", "-c", script]))).stdout.trim()
 
+// A setup that writes into /usr/local/bin, as an install script does.
+const planFor = (mode: string): MachineSetupPlan => ({
+	script: [
+		"set -e",
+		String.raw`printf '#!/bin/sh\necho tool\n' > /usr/local/bin/checkfu-tool`,
+		"chmod 0755 /usr/local/bin/checkfu-tool",
+		`mkdir -p /srv && printf ${mode} > /srv/mode`,
+	].join("\n"),
+})
+
 describe("environment layers in containers of the machine's image", () => {
 	let image = ""
 	const containers: Array<string> = []
@@ -123,6 +133,27 @@ describe("environment layers in containers of the machine's image", () => {
 				)
 				expect(await sh(restored, "ls /tmp | grep -c checkfu-layer- || true")).toBe("0")
 			}
+		},
+	)
+
+	it(
+		"sets a running machine up again after its environment changes, though its earlier setup wrote into /usr/local/bin (KIR-1508)",
+		{ timeout: 180_000 },
+		async () => {
+			const { store } = memoryStore()
+			const { built, provisioner } = builds(store)
+			const running = await machine()
+			expect(await provisionFromLayer(running, planFor("one"), provisioner)).toMatchObject({
+				ok: true,
+			})
+			expect(await sh(running, "cat /srv/mode")).toBe("one")
+
+			expect(await provisionFromLayer(running, planFor("two"), provisioner)).toMatchObject({
+				ok: true,
+			})
+			expect(built).toHaveLength(2)
+			expect(await sh(running, "cat /srv/mode")).toBe("two")
+			expect(await sh(running, "checkfu-tool")).toBe("tool")
 		},
 	)
 
