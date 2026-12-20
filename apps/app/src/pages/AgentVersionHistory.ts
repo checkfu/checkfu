@@ -45,9 +45,16 @@ const styles = stylex.create({
 	footer: { justifySelf: "start" },
 })
 
-const revisionHref = (id: string, version: number, compare?: number, from?: string) =>
+// The current version opens as the live agent, which can be edited and archived; an older one is a read-only revision.
+const revisionHref = (
+	id: string,
+	version: number,
+	compare?: number,
+	from?: string,
+	head?: number,
+) =>
 	hrefWith(`/agents/${encodeURIComponent(id)}`, {
-		version,
+		version: version === head ? undefined : version,
 		compare,
 		view: compare === undefined ? "versions" : undefined,
 		from,
@@ -85,12 +92,13 @@ export const AgentVersionHistory = Html.component({
 			Compare: ($, { value }) => {
 				const target = Number(value)
 				const { id, version, from } = $.props
+				const items = valueOf($.queries.versions)?.items
+				const head = items?.[0]?.version
 				if (value === "") {
-					return $.run(Navigate.make({ href: revisionHref(id, version, undefined, from) }))
+					return $.run(Navigate.make({ href: revisionHref(id, version, undefined, from, head) }))
 				}
-				return target !== version &&
-					valueOf($.queries.versions)?.items.some((item) => item.version === target) === true
-					? $.run(Navigate.make({ href: revisionHref(id, version, target, from) }))
+				return target !== version && items?.some((item) => item.version === target) === true
+					? $.run(Navigate.make({ href: revisionHref(id, version, target, from, head) }))
 					: $.model
 			},
 			Older: ($) => $.loadMore("versions"),
@@ -193,7 +201,7 @@ export const AgentVersionHistory = Html.component({
 						: h.ul.attrs(sx(styles.list)).children(
 								page.items.map(({ version, updated_at }) => {
 									const latest = version === head
-									const href = revisionHref(id, version, undefined, from)
+									const href = revisionHref(id, version, undefined, from, head)
 									const viewing = version === selected
 									return h.li
 										.key(String(version))
