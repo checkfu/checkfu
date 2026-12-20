@@ -3669,7 +3669,37 @@ const AutomationEachNode = Schema.Struct({
 const WAIT_SHAPE =
 	"A wait step takes for (seconds) with then: { out }, or until: { signal, timeout } with then: { out, timed_out }"
 
-export const AutomationNode = Schema.Union([
+const literalField = (member: Schema.Top, key: string): string | undefined => {
+	const ast = member.ast
+	if (ast._tag !== "Objects") {
+		return undefined
+	}
+	const field = ast.propertySignatures.find((property) => property.name === key)?.type
+	return field?._tag === "Literal" && typeof field.literal === "string" ? field.literal : undefined
+}
+
+/** Names each node type a union accepts, and the actions of a type that takes one, for a node that matches none. */
+const nodeTypesMessage = (members: ReadonlyArray<Schema.Top>): string => {
+	const actions = new Map<string, Array<string>>()
+	for (const member of members) {
+		const type = literalField(member, "type")
+		if (type === undefined) {
+			continue
+		}
+		const listed = actions.get(type) ?? []
+		const action = literalField(member, "action")
+		if (action !== undefined && !listed.includes(action)) {
+			listed.push(action)
+		}
+		actions.set(type, listed)
+	}
+	const types = [...actions].map(([type, listed]) =>
+		listed.length === 0 ? type : `${type} (action: ${listed.join(", ")})`,
+	)
+	return `Expected a workflow node whose type is one of: ${types.join(", ")}`
+}
+
+const automationNodeMembers = [
 	AutomationModelNode,
 	AutomationConsolidateNode,
 	AutomationAgentNode,
@@ -3735,7 +3765,12 @@ export const AutomationNode = Schema.Union([
 		then: Schema.Record(AutomationNodeId, AutomationTarget),
 		repeat: Schema.optionalKey(AutomationRepeat),
 	}),
-]).annotate({ identifier: "AutomationNode" })
+] as const
+
+export const AutomationNode = Schema.Union(automationNodeMembers).annotate({
+	identifier: "AutomationNode",
+	message: nodeTypesMessage(automationNodeMembers),
+})
 export type AutomationNode = typeof AutomationNode.Type
 
 export const AutomationNodes = Schema.Record(AutomationNodeId, AutomationNode)
