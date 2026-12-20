@@ -44,6 +44,7 @@ import { RepoClient } from "../Repo/RepoClient.ts"
 import type { RepoClientService } from "../Repo/RepoClient.ts"
 import { lifecycleBoundary } from "../LifecycleBoundary.ts"
 import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
+import { OUTBOX_STUCK_ATTEMPTS } from "../Sqlite/Outbox.ts"
 import type { AlarmPlatformPort } from "../Sqlite/AlarmJobs.ts"
 import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import type { DoSql } from "../Sqlite/SqlStorage.ts"
@@ -512,6 +513,22 @@ export const makeSessionObjectController = (
 		}
 	}
 
+	// The usage, machine time and run summaries a session queued are the workspace's ledger, so they
+	// are delivered before its storage is erased; what cannot be yet keeps the deletion retrying.
+	const deliverOutboxBeforeErase = async () => {
+		for (;;) {
+			const report = await drainTenantOutbox(options.now !== undefined ? options.now() : Date.now())
+			if (report.remaining === 0 || store().countDeliverableOutbox(OUTBOX_STUCK_ATTEMPTS) === 0) {
+				return
+			}
+			if (report.flushed === 0) {
+				throw new Error(
+					`${report.remaining} of the session's usage and run records could not be delivered yet, so its deletion waits and retries.`,
+				)
+			}
+		}
+	}
+
 	const runDeletionCleanup = async (): Promise<boolean> => {
 		const currentStore = store()
 		const marker = currentStore.getDeletionMarker()
@@ -591,6 +608,8 @@ export const makeSessionObjectController = (
 			}
 			await deleteR2Prefix(options.spillover, marker.dep_cache_prefix)
 		}
+		await runTeardown(lifecycleBoundary("delete.outbox", sessionId))
+		await deliverOutboxBeforeErase()
 		outboxAlarmArmed = false
 		recoveryAlarmArmed = false
 		currentStore.eraseAll()
