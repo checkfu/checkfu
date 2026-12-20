@@ -4,59 +4,22 @@
 		"single_step_run": {
 			"objects": {
 				"AutomationDO": {
-					"rowsRead": 20,
+					"rowsRead": 22,
 					"rowsWritten": 10,
-					"statements": 29
+					"statements": 31
 				},
 				"AutomationRunDO": {
-					"rowsRead": 83,
-					"rowsWritten": 52,
-					"statements": 65
+					"rowsRead": 92,
+					"rowsWritten": 64,
+					"statements": 67
 				},
 				"TenantDO": {
-					"rowsRead": 8,
+					"rowsRead": 10,
 					"rowsWritten": 31,
-					"statements": 5
+					"statements": 7
 				}
 			},
-			"totalRpcCalls": 32,
-			"rpcByEdge": {
-				"ApiWorker->AutomationDO.admitRun": 1,
-				"ApiWorker->AutomationDO.getConfig": 2,
-				"ApiWorker->AutomationDO.getDetails": 2,
-				"ApiWorker->AutomationDO.getPollingCursor": 7,
-				"ApiWorker->AutomationDO.releaseRun": 1,
-				"ApiWorker->AutomationDO.setPollingCursor": 2,
-				"ApiWorker->AutomationRunDO.finishRun": 1,
-				"ApiWorker->AutomationRunDO.getDetails": 4,
-				"ApiWorker->AutomationRunDO.getRun": 1,
-				"ApiWorker->AutomationRunDO.initRun": 1,
-				"ApiWorker->AutomationRunDO.patchDetails": 4,
-				"ApiWorker->AutomationRunDO.recordStep": 1,
-				"ApiWorker->TenantDO.getWorkspace": 1,
-				"ApiWorker->TenantDO.pageListingRows": 1,
-				"ApiWorker->TenantDO.recordListingRows": 3
-			}
-		},
-		"delay_run": {
-			"objects": {
-				"AutomationDO": {
-					"rowsRead": 25,
-					"rowsWritten": 10,
-					"statements": 37
-				},
-				"AutomationRunDO": {
-					"rowsRead": 130,
-					"rowsWritten": 77,
-					"statements": 116
-				},
-				"TenantDO": {
-					"rowsRead": 14,
-					"rowsWritten": 61,
-					"statements": 8
-				}
-			},
-			"totalRpcCalls": 57,
+			"totalRpcCalls": 35,
 			"rpcByEdge": {
 				"ApiWorker->AutomationDO.admitRun": 1,
 				"ApiWorker->AutomationDO.getConfig": 7,
@@ -64,14 +27,46 @@
 				"ApiWorker->AutomationDO.getPollingCursor": 7,
 				"ApiWorker->AutomationDO.releaseRun": 1,
 				"ApiWorker->AutomationDO.setPollingCursor": 2,
-				"ApiWorker->AutomationRunDO.finishRun": 1,
-				"ApiWorker->AutomationRunDO.getDetails": 9,
-				"ApiWorker->AutomationRunDO.getRun": 2,
+				"ApiWorker->AutomationRunDO.armDrive": 1,
 				"ApiWorker->AutomationRunDO.initRun": 1,
-				"ApiWorker->AutomationRunDO.openWait": 1,
-				"ApiWorker->AutomationRunDO.patchDetails": 8,
-				"ApiWorker->AutomationRunDO.recordStep": 2,
+				"ApiWorker->AutomationRunDO.patchDetails": 1,
 				"ApiWorker->TenantDO.getWorkspace": 1,
+				"ApiWorker->TenantDO.listWebhookEndpoints": 2,
+				"ApiWorker->TenantDO.pageListingRows": 1,
+				"ApiWorker->TenantDO.recordListingRows": 3
+			}
+		},
+		"delay_run": {
+			"objects": {
+				"AutomationDO": {
+					"rowsRead": 27,
+					"rowsWritten": 10,
+					"statements": 39
+				},
+				"AutomationRunDO": {
+					"rowsRead": 141,
+					"rowsWritten": 88,
+					"statements": 111
+				},
+				"TenantDO": {
+					"rowsRead": 18,
+					"rowsWritten": 61,
+					"statements": 12
+				}
+			},
+			"totalRpcCalls": 42,
+			"rpcByEdge": {
+				"ApiWorker->AutomationDO.admitRun": 1,
+				"ApiWorker->AutomationDO.getConfig": 8,
+				"ApiWorker->AutomationDO.getDetails": 8,
+				"ApiWorker->AutomationDO.getPollingCursor": 7,
+				"ApiWorker->AutomationDO.releaseRun": 1,
+				"ApiWorker->AutomationDO.setPollingCursor": 2,
+				"ApiWorker->AutomationRunDO.armDrive": 1,
+				"ApiWorker->AutomationRunDO.initRun": 1,
+				"ApiWorker->AutomationRunDO.patchDetails": 1,
+				"ApiWorker->TenantDO.getWorkspace": 1,
+				"ApiWorker->TenantDO.listWebhookEndpoints": 4,
 				"ApiWorker->TenantDO.pageListingRows": 1,
 				"ApiWorker->TenantDO.recordListingRows": 6
 			}
@@ -79,41 +74,41 @@
 		"parallel_child_run": {
 			"objects": {
 				"AutomationDO": {
-					"rowsRead": 40,
+					"rowsRead": 44,
 					"rowsWritten": 20,
-					"statements": 55
+					"statements": 59
 				},
 				"AutomationRunDO": {
-					"rowsRead": 311,
-					"rowsWritten": 187,
-					"statements": 258
+					"rowsRead": 338,
+					"rowsWritten": 217,
+					"statements": 252
 				},
 				"TenantDO": {
-					"rowsRead": 18,
+					"rowsRead": 23,
 					"rowsWritten": 72,
-					"statements": 11
+					"statements": 16
 				}
 			},
-			"totalRpcCalls": 102,
+			"totalRpcCalls": 100,
 			"rpcByEdge": {
 				"ApiWorker->AutomationDO.admitRun": 2,
-				"ApiWorker->AutomationDO.getConfig": 8,
-				"ApiWorker->AutomationDO.getDetails": 8,
+				"ApiWorker->AutomationDO.getConfig": 14,
+				"ApiWorker->AutomationDO.getDetails": 14,
 				"ApiWorker->AutomationDO.getPollingCursor": 11,
 				"ApiWorker->AutomationDO.releaseRun": 2,
 				"ApiWorker->AutomationDO.setPollingCursor": 4,
-				"ApiWorker->AutomationRunDO.finishRun": 3,
-				"ApiWorker->AutomationRunDO.getDetails": 20,
-				"ApiWorker->AutomationRunDO.getRun": 3,
+				"ApiWorker->AutomationRunDO.armDrive": 2,
+				"ApiWorker->AutomationRunDO.finishRun": 2,
+				"ApiWorker->AutomationRunDO.getDetails": 11,
+				"ApiWorker->AutomationRunDO.getRun": 2,
 				"ApiWorker->AutomationRunDO.initRun": 3,
 				"ApiWorker->AutomationRunDO.listForkBranches": 1,
-				"ApiWorker->AutomationRunDO.openForkBranch": 2,
-				"ApiWorker->AutomationRunDO.openWait": 1,
-				"ApiWorker->AutomationRunDO.patchDetails": 16,
-				"ApiWorker->AutomationRunDO.recordStep": 4,
+				"ApiWorker->AutomationRunDO.patchDetails": 11,
+				"ApiWorker->AutomationRunDO.recordStep": 3,
 				"ApiWorker->AutomationRunDO.resolveWait": 1,
-				"ApiWorker->AutomationRunDO.settleForkBranch": 2,
+				"ApiWorker->AutomationRunDO.settleForkBranch": 1,
 				"ApiWorker->TenantDO.getWorkspace": 2,
+				"ApiWorker->TenantDO.listWebhookEndpoints": 5,
 				"ApiWorker->TenantDO.pageListingRows": 2,
 				"ApiWorker->TenantDO.recordListingRows": 7
 			}
