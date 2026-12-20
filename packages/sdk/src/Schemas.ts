@@ -3886,6 +3886,18 @@ export const ApiKey = Schema.Struct({
 	),
 	created_at: Schema.DateTimeUtc,
 	archived_at: Schema.NullOr(Schema.DateTimeUtc),
+	last_used_at: Schema.NullOr(Schema.DateTimeUtc)
+		.annotate({
+			description:
+				"When the key last authenticated a request, recorded at most once an hour; null when it never has",
+		})
+		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+	expires_at: Schema.NullOr(Schema.DateTimeUtc)
+		.annotate({
+			description:
+				"When the key stops working: a request with it is refused with `api_key_expired`. Null when it does not expire",
+		})
+		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 	secret: Schema.optionalKey(
 		Schema.String.annotate({
 			format: "password",

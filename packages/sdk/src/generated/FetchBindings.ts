@@ -5497,6 +5497,7 @@ export type JsonApiKeyStatus = "active" | "archived"
 export type JsonCreateApiKeyBodyInput = {
 	readonly name: string
 	readonly workspace_id?: string | undefined
+	readonly expires_at?: string | undefined
 }
 export type JsonArtifactFileInputInput = {
 	readonly path: string
@@ -8811,6 +8812,8 @@ export interface PromiseOperationTypes {
 			readonly workspace_id?: string | null
 			readonly created_at: string
 			readonly archived_at: string | null
+			readonly last_used_at: string | null
+			readonly expires_at: string | null
 			readonly secret?: string
 		}
 	}
@@ -8827,6 +8830,8 @@ export interface PromiseOperationTypes {
 			readonly workspace_id?: string | null
 			readonly created_at: string
 			readonly archived_at: string | null
+			readonly last_used_at: string | null
+			readonly expires_at: string | null
 			readonly secret?: string
 		}
 	}
@@ -8850,6 +8855,8 @@ export interface PromiseOperationTypes {
 				readonly workspace_id?: string | null
 				readonly created_at: string
 				readonly archived_at: string | null
+				readonly last_used_at: string | null
+				readonly expires_at: string | null
 				readonly secret?: string
 			}>
 			readonly next_page: string | null
@@ -8868,6 +8875,8 @@ export interface PromiseOperationTypes {
 			readonly workspace_id?: string | null
 			readonly created_at: string
 			readonly archived_at: string | null
+			readonly last_used_at: string | null
+			readonly expires_at: string | null
 			readonly secret?: string
 		}
 	}
