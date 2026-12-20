@@ -603,6 +603,8 @@ export interface OpenSessionInput {
 	readonly lineage_id?: string
 	readonly ref_name?: string
 	readonly parent_session_id?: string | null
+	/** The workspace commit the session's machine starts from: a subagent's, its parent's last save. */
+	readonly head_commit_id?: string
 	readonly automation_run?: SessionExtendedContext["automation_run"]
 	readonly channel_conversation?: string
 	/** The one vault of the person in the session's chat conversation, where a link they are handed saves their account. */

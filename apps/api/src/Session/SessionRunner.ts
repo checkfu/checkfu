@@ -2203,6 +2203,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				...(input.model_spend_limit_micro_usd === undefined
 					? {}
 					: { limitMicroUsd: input.model_spend_limit_micro_usd }),
+				...(input.head_commit_id === undefined ? {} : { headCommitId: input.head_commit_id }),
 			})
 			if (input.idempotency !== undefined) {
 				yield* stub.claimIdempotency({
