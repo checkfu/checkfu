@@ -63,6 +63,11 @@ const makePlanner = () => {
 			if (members.length === 0) {
 				return undefined
 			}
+			// A value that is not an object is left as it is, so one object member needs no tag.
+			const [only] = members
+			if (objects.length === 1 && only !== undefined) {
+				return only.plan
+			}
 			const key = ["type", "kind"].find((candidate) =>
 				objects.every((member) => literalTag(member, candidate) !== undefined),
 			)

@@ -91393,6 +91393,12 @@
 																	"minimum": 0,
 																	"maximum": 9007199254740991
 																},
+																"unpriced_requests": {
+																	"type": "integer",
+																	"minimum": 0,
+																	"maximum": 9007199254740991,
+																	"description": "Model requests of the cases with no known price, which cost_micro_usd leaves out."
+																},
 																"p50_latency_ms": {
 																	"anyOf": [
 																		{
@@ -91526,6 +91532,12 @@
 																				"type": "integer",
 																				"minimum": 0,
 																				"maximum": 9007199254740991
+																			},
+																			"unpriced_requests": {
+																				"type": "integer",
+																				"minimum": 0,
+																				"maximum": 9007199254740991,
+																				"description": "Model requests of the cases with no known price, which cost_micro_usd leaves out."
 																			},
 																			"p50_latency_ms": {
 																				"anyOf": [
@@ -92132,6 +92144,12 @@
 																	"minimum": 0,
 																	"maximum": 9007199254740991
 																},
+																"unpriced_requests": {
+																	"type": "integer",
+																	"minimum": 0,
+																	"maximum": 9007199254740991,
+																	"description": "Model requests of the cases with no known price, which cost_micro_usd leaves out."
+																},
 																"p50_latency_ms": {
 																	"anyOf": [
 																		{
@@ -92265,6 +92283,12 @@
 																				"type": "integer",
 																				"minimum": 0,
 																				"maximum": 9007199254740991
+																			},
+																			"unpriced_requests": {
+																				"type": "integer",
+																				"minimum": 0,
+																				"maximum": 9007199254740991,
+																				"description": "Model requests of the cases with no known price, which cost_micro_usd leaves out."
 																			},
 																			"p50_latency_ms": {
 																				"anyOf": [
@@ -95848,6 +95872,12 @@
 													"minimum": 0,
 													"maximum": 9007199254740991
 												},
+												"unpriced_requests": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 9007199254740991,
+													"description": "Model requests of the cases with no known price, which cost_micro_usd leaves out."
+												},
 												"p50_latency_ms": {
 													"anyOf": [
 														{
@@ -96065,6 +96095,12 @@
 															}
 														],
 														"description": "What the case's session spent on model requests, in micro US dollars."
+													},
+													"unpriced_requests": {
+														"type": "integer",
+														"minimum": 0,
+														"maximum": 9007199254740991,
+														"description": "The case's model requests with no known price. When it is above 0, cost_micro_usd is not the case's whole cost."
 													}
 												},
 												"required": [
@@ -96818,6 +96854,12 @@
 																		"minimum": 0,
 																		"maximum": 9007199254740991
 																	},
+																	"unpriced_requests": {
+																		"type": "integer",
+																		"minimum": 0,
+																		"maximum": 9007199254740991,
+																		"description": "Model requests of the cases with no known price, which cost_micro_usd leaves out."
+																	},
 																	"p50_latency_ms": {
 																		"anyOf": [
 																			{
@@ -97452,6 +97494,12 @@
 													"minimum": 0,
 													"maximum": 9007199254740991
 												},
+												"unpriced_requests": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 9007199254740991,
+													"description": "Model requests of the cases with no known price, which cost_micro_usd leaves out."
+												},
 												"p50_latency_ms": {
 													"anyOf": [
 														{
@@ -97669,6 +97717,12 @@
 															}
 														],
 														"description": "What the case's session spent on model requests, in micro US dollars."
+													},
+													"unpriced_requests": {
+														"type": "integer",
+														"minimum": 0,
+														"maximum": 9007199254740991,
+														"description": "The case's model requests with no known price. When it is above 0, cost_micro_usd is not the case's whole cost."
 													}
 												},
 												"required": [
@@ -98247,6 +98301,12 @@
 															"minimum": 0,
 															"maximum": 9007199254740991
 														},
+														"unpriced_requests": {
+															"type": "integer",
+															"minimum": 0,
+															"maximum": 9007199254740991,
+															"description": "Model requests of the cases with no known price, which cost_micro_usd leaves out."
+														},
 														"p50_latency_ms": {
 															"anyOf": [
 																{
@@ -98362,6 +98422,12 @@
 															"type": "integer",
 															"minimum": 0,
 															"maximum": 9007199254740991
+														},
+														"unpriced_requests": {
+															"type": "integer",
+															"minimum": 0,
+															"maximum": 9007199254740991,
+															"description": "Model requests of the cases with no known price, which cost_micro_usd leaves out."
 														},
 														"p50_latency_ms": {
 															"anyOf": [

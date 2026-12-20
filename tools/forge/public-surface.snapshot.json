@@ -1582,7 +1582,7 @@
 							"eval_set_id",
 							"type"
 						],
-						"schemaHash": "8b60eedb1a256331ab7b21051ca5deb9330f6abdd949d838a453be9bd6e6f7d0"
+						"schemaHash": "cba5f380ac662ce0885c2c6e9d960a80084bdcd6d6006651036978f67ed9d2ae"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -4142,7 +4142,7 @@
 							"summary",
 							"type"
 						],
-						"schemaHash": "1e5a816b88a41ef5ac1874d35fd577090e564b96c60c22c0f0c0807445d7eca7"
+						"schemaHash": "c9271c7a8b1fcba28d93099d075051114191defa8fc7b64d69f632ff4271f901"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -4199,7 +4199,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["base", "better", "cases", "eval_set_id", "other", "type"],
 						"requiredFields": ["base", "better", "cases", "eval_set_id", "other", "type"],
-						"schemaHash": "c37a7e9d3c50fd95f0748285be55704737c7c4dc812256c50f27795b21ced71e"
+						"schemaHash": "241f85cb0a43fe75c36c35de2adc4bdad43457d5873696f236dc25a8f36ad76c"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -4394,7 +4394,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "9f3f2253c4eba723c3c7a0e90e764d5927a96a5195e369a8dca099a2e3874a35"
+						"schemaHash": "7a7b66bf5d84d1e5c0dc05b26087b0b100921ae0bd45fc21fbab7d74a4805333"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -9295,7 +9295,7 @@
 							"eval_set_id",
 							"type"
 						],
-						"schemaHash": "8b60eedb1a256331ab7b21051ca5deb9330f6abdd949d838a453be9bd6e6f7d0"
+						"schemaHash": "cba5f380ac662ce0885c2c6e9d960a80084bdcd6d6006651036978f67ed9d2ae"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -12601,7 +12601,7 @@
 							"summary",
 							"type"
 						],
-						"schemaHash": "1e5a816b88a41ef5ac1874d35fd577090e564b96c60c22c0f0c0807445d7eca7"
+						"schemaHash": "c9271c7a8b1fcba28d93099d075051114191defa8fc7b64d69f632ff4271f901"
 					},
 					"400": {
 						"contentTypes": ["application/json"],

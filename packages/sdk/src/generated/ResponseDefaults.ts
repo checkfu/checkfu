@@ -31,6 +31,46 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 	"agents.retrieve": {
 		object: { skills: { default: [] }, subagents: { default: null }, draft: { default: null } },
 	},
+	"agents.suggestInstructions": {
+		object: {
+			baseline: {
+				plan: { object: { summary: { plan: { object: { unpriced_requests: { default: 0 } } } } } },
+			},
+			data: {
+				plan: {
+					array: {
+						object: {
+							test: {
+								plan: {
+									object: { summary: { plan: { object: { unpriced_requests: { default: 0 } } } } },
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	},
+	"agents.testInstructionSuggestions": {
+		object: {
+			baseline: {
+				plan: { object: { summary: { plan: { object: { unpriced_requests: { default: 0 } } } } } },
+			},
+			data: {
+				plan: {
+					array: {
+						object: {
+							test: {
+								plan: {
+									object: { summary: { plan: { object: { unpriced_requests: { default: 0 } } } } },
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	},
 	"agents.update": {
 		object: { skills: { default: [] }, subagents: { default: null }, draft: { default: null } },
 	},
@@ -150,14 +190,51 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 	"environments.update": { object: { runner_key: { default: null } } },
 	"evalRuns.compare": {
 		object: {
-			base: { plan: { object: { system: { default: null } } } },
-			other: { plan: { object: { system: { default: null } } } },
+			base: {
+				plan: {
+					object: {
+						system: { default: null },
+						summary: { plan: { object: { unpriced_requests: { default: 0 } } } },
+					},
+				},
+			},
+			other: {
+				plan: {
+					object: {
+						system: { default: null },
+						summary: { plan: { object: { unpriced_requests: { default: 0 } } } },
+					},
+				},
+			},
 		},
 	},
-	"evalRuns.create": { object: { system: { default: null } } },
-	"evalRuns.retrieve": { object: { system: { default: null } } },
+	"evalRuns.create": {
+		object: {
+			system: { default: null },
+			summary: { plan: { object: { unpriced_requests: { default: 0 } } } },
+			results: { plan: { array: { object: { unpriced_requests: { default: 0 } } } } },
+		},
+	},
+	"evalRuns.retrieve": {
+		object: {
+			system: { default: null },
+			summary: { plan: { object: { unpriced_requests: { default: 0 } } } },
+			results: { plan: { array: { object: { unpriced_requests: { default: 0 } } } } },
+		},
+	},
 	"evalSets.runs.list": {
-		object: { data: { plan: { array: { object: { system: { default: null } } } } } },
+		object: {
+			data: {
+				plan: {
+					array: {
+						object: {
+							system: { default: null },
+							summary: { plan: { object: { unpriced_requests: { default: 0 } } } },
+						},
+					},
+				},
+			},
+		},
 	},
 	"files.completeUpload": { object: { expires_at: { default: null } } },
 	"files.list": {

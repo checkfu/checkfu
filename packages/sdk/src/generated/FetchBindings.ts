@@ -5909,6 +5909,7 @@ export type JsonInstructionTestRun = {
 		readonly input_tokens: number
 		readonly output_tokens: number
 		readonly cost_micro_usd: number
+		readonly unpriced_requests: number
 		readonly p50_latency_ms: number | null
 		readonly p90_latency_ms: number | null
 	}
@@ -5930,6 +5931,7 @@ export type JsonInstructionSuggestion = {
 			readonly input_tokens: number
 			readonly output_tokens: number
 			readonly cost_micro_usd: number
+			readonly unpriced_requests: number
 			readonly p50_latency_ms: number | null
 			readonly p90_latency_ms: number | null
 		}
@@ -7893,6 +7895,7 @@ export type JsonEvalRunSummary = {
 	readonly input_tokens: number
 	readonly output_tokens: number
 	readonly cost_micro_usd: number
+	readonly unpriced_requests: number
 	readonly p50_latency_ms: number | null
 	readonly p90_latency_ms: number | null
 }
@@ -7958,6 +7961,7 @@ export type JsonEvalCaseResult = {
 	readonly latency_ms: number | null
 	readonly usage: JsonModelUsage | null
 	readonly cost_micro_usd: number | null
+	readonly unpriced_requests: number
 }
 export type JsonEvalCaseInput = {
 	readonly id: string
