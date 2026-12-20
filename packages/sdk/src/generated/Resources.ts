@@ -278,6 +278,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"audit", "verify">,
 		EndpointJsonBody<"audit", "verify">
 	>
+	readonly "automationRuns.batchItems": OperationShape<
+		EndpointParams<"automations", "listBatchItems">,
+		RelaxOptionalProps<EndpointQuery<"automations", "listBatchItems">>,
+		RequestBody<"automations", "listBatchItems">,
+		EndpointSuccess<"automations", "listBatchItems">,
+		EndpointJsonSuccess<"automations", "listBatchItems">,
+		EndpointJsonBody<"automations", "listBatchItems">
+	>
 	readonly "automationRuns.cancel": OperationShape<
 		EndpointParams<"automations", "cancelRun">,
 		RelaxOptionalProps<EndpointQuery<"automations", "cancelRun">>,
@@ -3266,6 +3274,107 @@ export class EffectAutomationRunsResource {
 
 	constructor(runtime: EffectSdkRuntime) {
 		this.#runtime = runtime
+	}
+
+	/** Read a batch step's items in item order, while later ones still run: each item's Session, and its reply or error once it ended. */
+	batchItems(
+		automationRunId: PathParam<"automations", "listBatchItems", "automation_run_id">,
+		node: PathParam<"automations", "listBatchItems", "node">,
+		params: RelaxOptionalProps<EndpointQuery<"automations", "listBatchItems">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"automations", "listBatchItems">>, CheckfuSdkError>
+	batchItems(
+		automationRunId: PathParam<"automations", "listBatchItems", "automation_run_id">,
+		node: PathParam<"automations", "listBatchItems", "node">,
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "listBatchItems">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"automations", "listBatchItems">, CheckfuSdkError>
+	batchItems(
+		automationRunId: PathParam<"automations", "listBatchItems", "automation_run_id">,
+		node: PathParam<"automations", "listBatchItems", "node">,
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "listBatchItems">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"automations", "listBatchItems">
+		| WithResponse<EndpointSuccess<"automations", "listBatchItems">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("automations", "listBatchItems", {
+					automation_run_id: automationRunId,
+					node,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("automationRuns.batchItems", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.automationRuns.batchItems",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.automations.listBatchItems({
+									params: pathParams,
+									query: {
+										...(params?.["visit"] === undefined ? {} : { visit: params["visit"] }),
+										...(params?.["status"] === undefined ? {} : { status: params["status"] }),
+										...(params?.["page"] === undefined ? {} : { page: params["page"] }),
+										...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+									},
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Auto-paginate pages for Read a batch step's items in item order, while later ones still run: each item's Session, and its reply or error once it ended. */
+	batchItemsPages(
+		automationRunId: PathParam<"automations", "listBatchItems", "automation_run_id">,
+		node: PathParam<"automations", "listBatchItems", "node">,
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "listBatchItems">>,
+		options?: RequestOptions<never>,
+	): Stream<EndpointSuccess<"automations", "listBatchItems">, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedPagesEffect(
+				(page) =>
+					this.batchItems(
+						automationRunId,
+						node,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						requestOptions,
+					),
+				query?.page,
+			)
+		})
+	}
+
+	/** Auto-paginate items for Read a batch step's items in item order, while later ones still run: each item's Session, and its reply or error once it ended. */
+	batchItemsStream(
+		automationRunId: PathParam<"automations", "listBatchItems", "automation_run_id">,
+		node: PathParam<"automations", "listBatchItems", "node">,
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "listBatchItems">>,
+		options?: RequestOptions<never>,
+	): Stream<ItemOf<EndpointSuccess<"automations", "listBatchItems">>, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedStreamEffect(
+				(page) =>
+					this.batchItems(
+						automationRunId,
+						node,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						requestOptions,
+					),
+				query?.page,
+			)
+		})
 	}
 
 	/** Cancel a queued, running, or waiting workflow. Pass node when the cancellation should apply only to a specific active wait. */

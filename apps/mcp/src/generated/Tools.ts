@@ -242,6 +242,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: false,
 	},
 	{
+		name: "automationRuns_batchItems",
+		title: "List a batch step's items",
+		description:
+			"Read a batch step's items in item order, while later ones still run: each item's Session, and its reply or error once it ended.",
+		method: "GET",
+		path: "/v1/automation_runs/{automation_run_id}/steps/{node}/batch_items",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+	},
+	{
 		name: "automationRuns_cancel",
 		title: "Cancel an automation run",
 		description:

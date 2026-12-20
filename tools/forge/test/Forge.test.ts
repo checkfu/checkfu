@@ -190,6 +190,12 @@ describe("Cloudflare Forge pipeline", () => {
 			{ group: "audit", name: "verify", httpMethod: "GET", path: "/v1/audit/verify" },
 			{
 				group: "automation-runs",
+				name: "batch-items",
+				httpMethod: "GET",
+				path: "/v1/automation_runs/{automation_run_id}/steps/{node}/batch_items",
+			},
+			{
+				group: "automation-runs",
 				name: "cancel",
 				httpMethod: "POST",
 				path: "/v1/automation_runs/{automation_run_id}/cancel",

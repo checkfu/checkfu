@@ -46,6 +46,9 @@ export type ArtifactVersionsListParams = PromiseOperationTypes["artifacts.versio
 export type AuditExportParams = PromiseOperationTypes["audit.export"]["query"]
 /** Parameters for `audit.list`. */
 export type AuditListParams = PromiseOperationTypes["audit.list"]["query"]
+/** Parameters for `automationRuns.batchItems`. */
+export type AutomationRunBatchItemsParams =
+	PromiseOperationTypes["automationRuns.batchItems"]["query"]
 /** Parameters for `automationRuns.cancel`. */
 export type AutomationRunCancelParams = PromiseOperationTypes["automationRuns.cancel"]["query"]
 /** Parameters for `automationRuns.labelDecision`. */
@@ -388,6 +391,7 @@ export interface ParamsByOperation {
 	readonly "artifacts.versions.list": ArtifactVersionsListParams
 	readonly "audit.export": AuditExportParams
 	readonly "audit.list": AuditListParams
+	readonly "automationRuns.batchItems": AutomationRunBatchItemsParams
 	readonly "automationRuns.cancel": AutomationRunCancelParams
 	readonly "automationRuns.labelDecision": AutomationRunLabelDecisionParams
 	readonly "automationRuns.list": AutomationRunListParams

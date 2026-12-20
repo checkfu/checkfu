@@ -1932,6 +1932,95 @@ const auditVerifyCommand = CommandMake("verify", {}, (flags) =>
 	),
 )
 
+const automationRunsBatchItemsCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "automation-runs batch-items",
+	apiGroup: "automations",
+	apiEndpoint: "listBatchItems",
+	hasBody: false,
+	flags: [
+		{
+			propName: "automationRunId",
+			flagName: "automation-run-id",
+			wireName: "automation_run_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "node",
+			flagName: "node",
+			wireName: "node",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "visit",
+			flagName: "visit",
+			wireName: "visit",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "status",
+			flagName: "status",
+			wireName: "status",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const automationRunsBatchItemsCommand = CommandMake(
+	"batch-items",
+	{
+		automationRunId: FlagString("automation-run-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("automation run id parameter"),
+		),
+		node: FlagString("node").pipe(FlagWithMetavar("ID"), FlagWithDescription("node parameter")),
+		visit: FlagString("visit").pipe(
+			FlagWithDescription("The step's visit; its newest when absent."),
+			FlagOptional,
+		),
+		status: FlagLiterals("status", ["running", "done", "failed"]).pipe(
+			FlagWithDescription("Only the items in this state."),
+			FlagOptional,
+		),
+		page: FlagString("page").pipe(
+			FlagWithDescription("The next_page of the page before, for the items after it."),
+			FlagOptional,
+		),
+		limit: FlagString("limit").pipe(
+			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(automationRunsBatchItemsCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Read a batch step's items in item order, while later ones still run: each item's Session, and its reply or error once it ended.",
+	),
+)
+
 const automationRunsCancelCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "automation-runs cancel",
 	apiGroup: "automations",
@@ -15069,6 +15158,7 @@ export const buildGeneratedResourceCommands = <
 		CommandMake("automation-runs").pipe(
 			CommandWithDescription("Inspect, rerun, resume, approve and cancel automation runs"),
 			CommandWithSubcommands([
+				automationRunsBatchItemsCommand,
 				automationRunsCancelCommand,
 				automationRunsDeleteDeliveryCommand,
 				automationRunsDeliveryCommand,

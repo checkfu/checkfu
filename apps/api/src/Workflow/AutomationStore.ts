@@ -895,6 +895,16 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 				: [input.node, input.visit, input.afterIndex ?? -1, input.status, input.limit]),
 		).map(batchItemRow)
 
+	/** The newest visit of a batch step that has items, or null when it has none. */
+	const latestBatchVisit = (node: string): number | null => {
+		const row = sqlOne(
+			sql,
+			"SELECT MAX(visit) AS visit FROM run_batch_items WHERE node_id = ?",
+			node,
+		)
+		return row === undefined ? null : rowNullableNumber(row, "visit")
+	}
+
 	const countBatchItems = (node: string, visit: number): RunBatchCounts => {
 		const counts = { started: 0, running: 0, done: 0, failed: 0 }
 		for (const row of sqlAll(
@@ -943,6 +953,7 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 		putBatchItem,
 		listBatchItems,
 		countBatchItems,
+		latestBatchVisit,
 		recordRecoveryStrike,
 		claimDispatch,
 		isDispatchClaimed,

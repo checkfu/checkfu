@@ -42,6 +42,7 @@
 | `POST`   | `/v1/automation_runs/{automation_run_id}/rerun`                                  | `root_key`, `named_key`                  | `automations:write`          |                                   |
 | `POST`   | `/v1/automation_runs/{automation_run_id}/resume`                                 | `root_key`, `named_key`                  | `automations:write`          |                                   |
 | `GET`    | `/v1/automation_runs/{automation_run_id}/signal_token`                           | `root_key`, `named_key`                  | `automations:read`           |                                   |
+| `GET`    | `/v1/automation_runs/{automation_run_id}/steps/{node}/batch_items`               | `root_key`, `named_key`                  | `automations:read`           |                                   |
 | `POST`   | `/v1/automation_runs/{automation_run_id}/steps/{node}/feedback`                  | `root_key`, `named_key`                  | `automations:write`          |                                   |
 | `GET`    | `/v1/automation_runs/{automation_run_id}/steps/{position}/output`                | `root_key`, `named_key`                  | `automations:read`           |                                   |
 | `GET`    | `/v1/automation_runs/{automation_run_id}`                                        | `root_key`, `named_key`                  | `automations:read`           |                                   |
