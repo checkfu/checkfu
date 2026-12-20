@@ -3,6 +3,7 @@ title: "HTTP API"
 description: "Base URLs, authentication, pagination, idempotency, and conventions shared across every Checkfu HTTP endpoint."
 ---
 
+import ApiAccess from "/snippets/generated/api-access.mdx"
 import IdempotencyKeys from "/snippets/generated/idempotency-keys.mdx"
 
 ```sh
@@ -50,6 +51,14 @@ Send your credential via `Authorization: Bearer <key>` or `x-api-key: <key>`. Mi
 Pass `X-Checkfu-Workspace: <workspace_id>` with a root key to target a non-default [Workspace](/concepts/workspaces) (defaults to `ws_default`).
 
 Provider deliveries to `POST /v1/incoming/{binding_id}` and `POST /v1/incoming/channels/{channel_id}` authenticate the exact raw delivery bytes using the vendor's signature scheme instead of an API key. See [Incoming integrations](/guides/incoming-integrations) and [Channels](/concepts/channels).
+
+### Who may call each operation
+
+Every operation declares the callers it accepts, and the OpenAPI document carries it on each operation as `x-checkfu-access`. An API key the operation does not name is refused with `403` before the request body is read. A session token works only where the table lists session token scopes, and only with one of them.
+
+<Accordion title="Every operation and its callers">
+	<ApiAccess />
+</Accordion>
 
 ## Request conventions
 
