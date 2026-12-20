@@ -60,6 +60,7 @@ const Key = Schema.Struct({
 	created: Schema.String,
 	expires: Schema.NullOr(Schema.String),
 	lastUsed: Schema.NullOr(Schema.String),
+	scopes: Schema.NullOr(Schema.Array(Schema.String)),
 })
 const STATE_CHIP = {
 	active: ["Active", "green"],
@@ -67,6 +68,8 @@ const STATE_CHIP = {
 	archived: ["Archived", "gray"],
 } as const
 const Receipt = Schema.Struct({ name: Schema.String, secret: Schema.Redacted(Schema.String) })
+const scopesOf = (text: string): ReadonlyArray<string> =>
+	text.split(/[\s,]+/u).filter((scope) => scope !== "")
 const validName = (name: string) =>
 	name !== "" && Array.from(name).length <= MAX_API_KEY_NAME_LENGTH
 
@@ -105,6 +108,7 @@ class ListApiKeys extends Query.InfiniteService<ListApiKeys>()("dashboard/ListAp
 							// The fetch client fills no answer defaults, and an older server sends neither field.
 							const expires = typeof key.expires_at === "string" ? key.expires_at : null
 							const lastUsed = typeof key.last_used_at === "string" ? key.last_used_at : null
+							const scopes = Array.isArray(key.scopes) ? key.scopes : null
 							return {
 								id: key.id,
 								name: key.name,
@@ -119,6 +123,7 @@ class ListApiKeys extends Query.InfiniteService<ListApiKeys>()("dashboard/ListAp
 								created: key.created_at,
 								expires,
 								lastUsed,
+								scopes,
 							}
 						}),
 						next: page.next_page,
@@ -139,6 +144,7 @@ const Message = UiSchema.TaggedEnum({
 	ClickedCreate: {},
 	ClosedCreate: {},
 	ChangedName: { value: Schema.String },
+	ChangedScopes: { value: Schema.String },
 	SubmittedCreate: {},
 	Created: { receipt: Receipt },
 	FailedCreate: { message: Schema.String, forbidden: Schema.Boolean },
@@ -151,17 +157,20 @@ const Message = UiSchema.TaggedEnum({
 type Message = typeof Message.Type
 
 class CreateApiKey extends Command.Service<CreateApiKey>()("dashboard/CreateApiKey", {
-	args: { name: Schema.String },
+	args: { name: Schema.String, scopes: Schema.Array(Schema.String) },
 	success: Message,
 	invalidates: () => [
 		ListApiKeys.entry({ includeArchived: false }),
 		ListApiKeys.entry({ includeArchived: true }),
 	],
 }) {
-	static readonly layer = this.toLayer(({ name }) =>
+	static readonly layer = this.toLayer(({ name, scopes }) =>
 		Effect.promise(async (signal) => {
 			try {
-				const created = await apiRequest(apiKeysCreate, { body: { name }, signal })
+				const created = await apiRequest(apiKeysCreate, {
+					body: { name, ...(scopes.length === 0 ? {} : { scopes }) },
+					signal,
+				})
 				return created.secret === undefined
 					? Message.FailedCreate({
 							message: "Checkfu created the key but did not return it. Archive it and try again.",
@@ -220,6 +229,7 @@ export const ApiKeys = Html.component({
 	model: Schema.Struct({
 		creation: Schema.Literals(["closed", "draft", "pending"]),
 		name: Schema.String,
+		scopes: Schema.String,
 		createError: Schema.NullOr(Schema.String),
 		forbidden: Schema.Boolean,
 		receipt: Schema.NullOr(Receipt),
@@ -246,6 +256,7 @@ export const ApiKeys = Html.component({
 		init: () => ({
 			creation: "closed",
 			name: "",
+			scopes: "",
 			createError: null,
 			forbidden: false,
 			receipt: null,
@@ -274,9 +285,13 @@ export const ApiKeys = Html.component({
 						),
 			ClickedCreate: ($) =>
 				$.model.creation === "closed"
-					? $.evolve({ creation: "draft", name: "", createError: null, receipt: null }).run(
-							HtmlCommand.focus(KeyName, ignoreFocusResult),
-						)
+					? $.evolve({
+							creation: "draft",
+							name: "",
+							scopes: "",
+							createError: null,
+							receipt: null,
+						}).run(HtmlCommand.focus(KeyName, ignoreFocusResult))
 					: $.model,
 			ClosedCreate: ($) =>
 				$.model.creation === "pending"
@@ -286,11 +301,15 @@ export const ApiKeys = Html.component({
 						),
 			ChangedName: ($, { value }) =>
 				$.model.creation === "draft" ? $.evolve({ name: value, createError: null }) : $.model,
+			ChangedScopes: ($, { value }) =>
+				$.model.creation === "draft" ? $.evolve({ scopes: value, createError: null }) : $.model,
 			SubmittedCreate: ($) => {
 				const name = $.model.name.trim()
 				return $.model.creation !== "draft" || !validName(name)
 					? $.model
-					: $.evolve({ creation: "pending", createError: null }).run(CreateApiKey.make({ name }))
+					: $.evolve({ creation: "pending", createError: null }).run(
+							CreateApiKey.make({ name, scopes: scopesOf($.model.scopes) }),
+						)
 			},
 			Created: ($, { receipt }) =>
 				$.evolve({ creation: "closed", name: "", receipt }).run(
@@ -326,7 +345,16 @@ export const ApiKeys = Html.component({
 		view: (h, model) => {
 			const time = (iso: string) =>
 				h.time.attr("datetime", iso).children(new Date(iso).toLocaleString())
-			const { creation, name, createError, receipt, archiveTarget, archiving, archiveError } = model
+			const {
+				creation,
+				name,
+				scopes,
+				createError,
+				receipt,
+				archiveTarget,
+				archiving,
+				archiveError,
+			} = model
 			const includeArchived = h.props.include_archived === "true"
 			const result = h.queries.keys
 			const listError = Option.getOrUndefined(AsyncResult.error(result))
@@ -408,6 +436,21 @@ export const ApiKeys = Html.component({
 											.on("input", ({ value }) => Message.ChangedName({ value })),
 									],
 								),
+								Field(
+									h,
+									{
+										id: "api-key-scopes",
+										label: "Scopes",
+										description:
+											"Leave empty for a key that can do everything. Otherwise list what it may do, such as sessions:read agents:write: read for a group's GET calls, write for the rest.",
+									},
+									(attrs) => [
+										Input(h)
+											.attrs({ ...attrs, value: scopes, autocomplete: "off", spellcheck: "false" })
+											.disabled(creation === "pending")
+											.on("input", ({ value }) => Message.ChangedScopes({ value })),
+									],
+								),
 								createError === null ? null : Callout(h, "error", [createError]),
 								h.div.attrs(sx(styles.actions)).children(
 									Button(h, { type: "submit" })
@@ -473,6 +516,14 @@ export const ApiKeys = Html.component({
 									key: "status",
 									heading: "Status",
 									cell: ({ state }) => Chip(h, STATE_CHIP[state][0], STATE_CHIP[state][1]),
+								},
+								{
+									key: "scopes",
+									heading: "Scopes",
+									cell: ({ scopes }) =>
+										scopes === null
+											? "All"
+											: h.code.attrs(sx(ui.codeMuted)).children(scopes.join(" ")),
 								},
 								{
 									key: "created",
