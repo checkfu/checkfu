@@ -71,6 +71,8 @@ export const readableMemoryStores = (resources: ReadonlyArray<MemoryStoreResourc
 		return resolved.filter((store) => store !== null)
 	})
 
+const STORE_GONE_MESSAGE = "The memory store no longer exists."
+
 const archivedMessage = (name: string) =>
 	`The memory store ${name} was archived, so changes to it are not saved.`
 
@@ -89,7 +91,7 @@ type MemoryRejection =
 const rejection = (tag: MemoryRejection, name: string, path: string): MemoryOutcome => {
 	switch (tag) {
 		case "MemoryStoreNotFound":
-			return refused("ENOENT", "The memory store no longer exists.")
+			return refused("ENOENT", STORE_GONE_MESSAGE)
 		case "MemoryStoreArchived":
 			return refused("EROFS", archivedMessage(name))
 		case "MemoryStoreFull":
@@ -140,6 +142,9 @@ export const SessionMemoryAccess = Effect.gen(function* () {
 			const status = yield* statusOf(store)
 			if (status === "archived") {
 				return refused("EROFS", archivedMessage(name))
+			}
+			if (status !== "active") {
+				return refused("ENOENT", STORE_GONE_MESSAGE)
 			}
 			if (accessOf(store, status) === "read_only") {
 				return refused("EROFS", `The memory store ${name} is read-only.`)

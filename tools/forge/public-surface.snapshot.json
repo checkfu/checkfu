@@ -11194,7 +11194,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["config", "description", "metadata", "name"],
 					"requiredFields": ["name"],
-					"schemaHash": "865789c226c15e33ef135b917865ded203b97441aa1bbd639be7cf52f98b64e5"
+					"schemaHash": "dc7b6efe829f37356144e92709bad83b60f3c4e23e7a7da3ae84265140cc90fc"
 				},
 				"responses": {
 					"201": {
@@ -11283,7 +11283,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["config", "description", "metadata", "name", "version"],
 					"requiredFields": [],
-					"schemaHash": "b96bea2c2b7cbba2d424a8f389240f87debb85133fa5222f6d64d923935883ec"
+					"schemaHash": "0564848e937e68d8e7f66ceb226ea4a547cf388d2590a001d84aa7b376a6606a"
 				},
 				"responses": {
 					"200": {
@@ -11759,7 +11759,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["base_image", "config", "type", "unmapped"],
 						"requiredFields": ["base_image", "config", "type", "unmapped"],
-						"schemaHash": "c2d95ebb45e768faa6bbcb3f5325ea46a3bf6a0d750279a83fa555bc11caf56c"
+						"schemaHash": "946a1ca3d78c3aefe87245e0d98f926ebb640aaf8b5dcd49f5ad55e28d0c970b"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -20733,6 +20733,7 @@
 					"ResourceId",
 					"ResourceListCursor",
 					"ResourceMetadata",
+					"ResourceMetadataInput",
 					"ResourceMetadataPatch",
 					"RetryStatus",
 					"RunModelSpendLimit",
@@ -22199,6 +22200,7 @@
 					"ResourceId",
 					"ResourceListCursor",
 					"ResourceMetadata",
+					"ResourceMetadataInput",
 					"ResourceMetadataPatch",
 					"RetryStatus",
 					"RunModelSpendLimit",
@@ -30368,7 +30370,7 @@
 			"fields": ["$schema", "config", "description", "metadata", "name", "type"],
 			"required": ["name"],
 			"defs": [],
-			"schemaHash": "4a0d4d333c1fa6c19417616d793284b5eff483969cd28fe715bd29fa4ec2ee4e"
+			"schemaHash": "49360a34db74f8fdfb0bd95504749091e2aa6782f33a05d13901a84b235dae0e"
 		},
 		"memory_store": {
 			"fields": ["$schema", "description", "metadata", "name", "type"],

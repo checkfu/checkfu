@@ -12,7 +12,7 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory"
+import { MAX_MEMORIES_PER_STORE, MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory"
 import { MEMORY_MOUNT_ROOT } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import { afterEach, describe, expect, it } from "vitest"
@@ -25,6 +25,7 @@ import {
 	encodePersistedMountState,
 	isSafeMountRelativePath,
 	loadSessionMountPlan,
+	makeSessionMemoryWriteBack,
 	materializeSandboxMounts,
 	syncMemoryMountsBack,
 	withNotSavedMemory,
@@ -789,5 +790,80 @@ describe("Sandbox mount materialization and memory write-back", () => {
 			"done",
 			expect.stringContaining("m.md"),
 		])
+	})
+})
+
+describe("a memory store left over a limit", () => {
+	it("saves no change to that store, names the limit, and still saves the other stores", async () => {
+		const { sandbox, files } = makeFakeSandbox({})
+		const snapshot = await Effect.runPromise(
+			materializeSandboxMounts(sandbox, {
+				memoryStores: [
+					{
+						name: "big",
+						access: "read_write",
+						files: [{ relativePath: "keep.md", content: "v3\n" }],
+					},
+					{ name: "small", access: "read_write", files: [] },
+				],
+			}),
+		)
+		files.set(`${MEMORY_MOUNT_ROOT}/big/keep.md`, encoder.encode("v4\n"))
+		for (let i = 1; i <= MAX_MEMORIES_PER_STORE + 5; i++) {
+			files.set(`${MEMORY_MOUNT_ROOT}/big/many/f${i}.md`, encoder.encode(`${i}\n`))
+		}
+		files.set(`${MEMORY_MOUNT_ROOT}/small/new.md`, encoder.encode("new\n"))
+
+		const written: Array<string> = []
+		const report = await Effect.runPromise(
+			syncMemoryMountsBack(sandbox, snapshot, {
+				write: (store, path) => {
+					written.push(`${store}/${path}`)
+					return Effect.void
+				},
+				remove: (store, path) => {
+					written.push(`removed ${store}/${path}`)
+					return Effect.void
+				},
+			}),
+		)
+
+		expect(written).toEqual(["small/new.md"])
+		expect(report.notSaved).toEqual([
+			`Memory store 'big' holds more than ${MAX_MEMORIES_PER_STORE} files, so none of this command's changes to it were saved. Remove files until it holds at most ${MAX_MEMORIES_PER_STORE}, and the next command saves it.`,
+		])
+		const big = report.nextSnapshot.memoryStores.find((store) => store.name === "big")
+		expect(big).toEqual(snapshot.memoryStores.find((store) => store.name === "big"))
+	})
+})
+
+describe("a memory write the store refuses", () => {
+	const lost =
+		"/x.md was changed by someone else after this session read it, so this change was not saved. Read it again."
+	const refusing: SessionMemory = {
+		mounts: () => Promise.resolve([]),
+		stat: () => Promise.resolve(null),
+		list: () => Promise.resolve([]),
+		read: () => Promise.resolve(null),
+		readRange: () => Promise.resolve(null),
+		write: () => Promise.resolve({ ok: false, code: "EEXIST", message: lost }),
+		replace: () => Promise.resolve({ ok: false, code: "EEXIST", message: lost }),
+		remove: () => Promise.resolve({ ok: false, code: "EEXIST", message: lost }),
+	}
+	const writeBack = makeSessionMemoryWriteBack(refusing)
+
+	it("names the file and the store's reason, with nothing in between", async () => {
+		const replaced = await Effect.runPromise(
+			Effect.flip(writeBack.write("cas-drv", "x.md", "fromA2", "0".repeat(64))),
+		)
+		expect(replaced.message).toBe(`Failed to write memory 'cas-drv/x.md': ${lost}`)
+		const created = await Effect.runPromise(
+			Effect.flip(writeBack.write("cas-drv", "x.md", "fromA2", null)),
+		)
+		expect(created.message).toBe(`Failed to write memory 'cas-drv/x.md': ${lost}`)
+		const removed = await Effect.runPromise(
+			Effect.flip(writeBack.remove("cas-drv", "x.md", "0".repeat(64))),
+		)
+		expect(removed.message).toBe(`Failed to remove memory 'cas-drv/x.md': ${lost}`)
 	})
 })

@@ -215,6 +215,62 @@ describe("Session runs", () => {
 		}
 	})
 
+	it("serves a stored event this server no longer reads as a marked error, with the events around it", async () => {
+		const world = makePiDurableTestLayer((model) =>
+			Promise.resolve(makeAssistantReply(model, null, "Hi", 1, 1)),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(apiFetch)
+					const store = world.sessionClient.storeFor(session.id)
+					const append = (
+						eventId: string,
+						type: string,
+						payload: Readonly<
+							Record<
+								string,
+								string | ReadonlyArray<{ readonly type: "text"; readonly text: string }>
+							>
+						>,
+					) =>
+						Effect.promise(() =>
+							store.appendEvent({ eventId, turn: 1, type, payload: { type, ...payload } }),
+						)
+					yield* append("before", "agent.message", { content: [{ type: "text", text: "a" }] })
+					yield* append("old_shape", "agent.custom_tool_use", {
+						tool_use_id: "tu_1",
+						name: "lookup",
+						input: "no longer a JSON object",
+					})
+					yield* append("after", "agent.message", { content: [{ type: "text", text: "b" }] })
+					const listed = yield* getJson<{
+						readonly data: ReadonlyArray<{
+							readonly type: string
+							readonly content?: ReadonlyArray<{ readonly text: string }>
+							readonly error?: { readonly type: string; readonly message: string }
+						}>
+					}>(apiFetch, `/v1/sessions/${session.id}/events`)
+					expect(listed.status).toBe(200)
+					const tail = listed.body.data.slice(-3)
+					expect(tail.map((event) => event.type)).toEqual([
+						"agent.message",
+						"session.error",
+						"agent.message",
+					])
+					expect(tail[1]?.error).toMatchObject({
+						type: "unreadable_event",
+						retry_status: { type: "retrying" },
+					})
+					expect(tail[1]?.error?.message).toContain("agent.custom_tool_use")
+				}).pipe(Effect.scoped, Effect.provide(world.layer)),
+			)
+		} finally {
+			await world.closeAll()
+		}
+	})
+
 	it("returns the same settled run when a waiting create is repeated with its idempotency key", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer((model, context) =>
 			Promise.resolve(makeAssistantReply(model, null, `Re: ${extractLastUserText(context)}`, 8, 4)),

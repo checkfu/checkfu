@@ -1698,7 +1698,11 @@ export const makeSessionObjectController = (
 		cancelPendingInput: (inputId) =>
 			Effect.promise(async () => {
 				await alarms().cancel(scheduledInputJobId(inputId))
-				return store().cancelPendingInput(inputId)
+				const cancelled = await store().cancelPendingInput(inputId)
+				if (cancelled.type === "taken_back") {
+					await publishEventIfBus(store().getMeta().sessionId, cancelled.mark)
+				}
+				return cancelled
 			}),
 		listScheduledInputs: () => Effect.sync(() => store().listScheduledInputs()),
 		scheduleUserMessage: (input) =>

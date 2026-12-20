@@ -70,6 +70,16 @@ export const makeListRunIndex = Effect.map(
 				if (after === undefined) {
 					return yield* reject(400, "Use the next_page of an earlier answer as page.")
 				}
+				if (query.agent_version !== undefined && query.agent_id === undefined) {
+					return yield* reject(400, "Specify agent_id when filtering by agent_version.")
+				}
+				if (
+					query.from !== undefined &&
+					query.to !== undefined &&
+					DateTime.isGreaterThan(query.from, query.to)
+				) {
+					return yield* reject(400, "from must not be after to.")
+				}
 				const filter: TenantRunIndexFilter = {
 					workspace_id: workspaceId,
 					...(query.session_id === undefined ? {} : { session_id: query.session_id }),

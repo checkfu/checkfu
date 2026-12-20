@@ -729,10 +729,27 @@ export const ResourceMetadata = Schema.Record(Schema.String, MetadataValue).chec
 )
 export type ResourceMetadata = typeof ResourceMetadata.Type
 
+const FilterableMetadataKeys = Schema.makeFilter(
+	(metadata: Readonly<Record<string, string | null>>) => {
+		const unfindable = Object.entries(metadata).find(
+			([key, value]) => value !== null && key.includes("="),
+		)?.[0]
+		return (
+			unfindable === undefined ||
+			`Metadata key ${JSON.stringify(unfindable)} contains "=", so a ?metadata=key=value filter could never find it. Choose a key without "=".`
+		)
+	},
+	{ toJsonSchema: () => [{}, true] },
+)
+
+/** Metadata as a request sets it: a key may not hold "=", where the list filter splits a pair. */
+export const ResourceMetadataInput = ResourceMetadata.check(FilterableMetadataKeys)
+
+/** Metadata changes as a request sends them: a key holding "=" may only be removed, with null. */
 export const ResourceMetadataPatch = Schema.Record(
 	Schema.String,
 	Schema.NullOr(MetadataValue),
-).check(MetadataKeys, Schema.isMaxProperties(2 * MAX_METADATA_PAIRS))
+).check(MetadataKeys, FilterableMetadataKeys, Schema.isMaxProperties(2 * MAX_METADATA_PAIRS))
 
 export const SkillMountParams = Schema.Struct({
 	type: Schema.Literal("skill"),
@@ -956,20 +973,23 @@ export const EnvironmentDescription = Schema.String.check(
 const ALLOWED_HOSTS_DESCRIPTION =
 	"Hosts the machine may reach. Each is matched exactly, ignoring case: a host name or IP address, with its port when it is not the default, and no scheme, path or wildcard."
 
-const environmentNetworking = <Host extends Schema.Top>(host: Host) =>
+const environmentNetworking = <Host extends Schema.Top, Switch extends Schema.Top>(
+	host: Host,
+	networkSwitch: Switch,
+) =>
 	Schema.Union([
 		Schema.Struct({
 			type: Schema.Literal("unrestricted"),
 		}),
 		Schema.Struct({
 			type: Schema.Literal("limited"),
-			allow_mcp_servers: Schema.Boolean,
-			allow_package_managers: Schema.Boolean,
+			allow_mcp_servers: networkSwitch,
+			allow_package_managers: networkSwitch,
 			allowed_hosts: Schema.Array(host).annotate({ description: ALLOWED_HOSTS_DESCRIPTION }),
 		}),
 	])
 
-export const EnvironmentNetworking = environmentNetworking(NonEmptyString)
+export const EnvironmentNetworking = environmentNetworking(NonEmptyString, Schema.Boolean)
 export type EnvironmentNetworking = typeof EnvironmentNetworking.Type
 
 const AllowedHostInput = Schema.String.check(
@@ -987,8 +1007,14 @@ const AllowedHostInput = Schema.String.check(
 	}),
 )
 
-/** Networking as a request sends it: each allowed host is checked and lowercased. */
-export const EnvironmentNetworkingInput = environmentNetworking(AllowedHostInput)
+/**
+ * Networking as a request sends it: each allowed host is checked and lowercased, and a switch
+ * left out is off.
+ */
+export const EnvironmentNetworkingInput = environmentNetworking(
+	AllowedHostInput,
+	Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+)
 
 export const MAX_SETUP_PACKAGES = 64
 export const MAX_SETUP_SCRIPT_LENGTH = 16_384

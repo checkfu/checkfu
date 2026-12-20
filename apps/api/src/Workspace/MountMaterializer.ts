@@ -228,6 +228,33 @@ export const loadSessionMountPlan = (
 			}),
 	})
 
+const reasonOf = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause))
+
+/**
+ * Why a store the scan stopped on, for a limit the agent can bring it back under, saved none of
+ * a command's changes; undefined for any other exit.
+ */
+const overLimitReason = (storeName: string, scanExit: number): string | undefined => {
+	const over = (what: string, fix: string) =>
+		`Memory store '${storeName}' ${what}, so none of this command's changes to it were saved. ${fix}, and the next command saves it.`
+	switch (scanExit) {
+		case 42:
+			return over(
+				`holds more than ${MAX_MEMORY_SCAN_VISITED_ENTRIES} files and folders`,
+				`Remove some until it holds at most ${MAX_MEMORY_SCAN_VISITED_ENTRIES}`,
+			)
+		case 43:
+			return over(`nests folders more than ${MAX_MEMORY_SCAN_DEPTH} deep`, "Flatten its folders")
+		case 44:
+			return over(
+				`holds more than ${MAX_MEMORY_SCAN_FILES} files`,
+				`Remove files until it holds at most ${MAX_MEMORY_SCAN_FILES}`,
+			)
+		default:
+			return undefined
+	}
+}
+
 export const makeSessionMemoryWriteBack = (memory: SessionMemory): MemoryWriteBackPort => ({
 	write: (storeName, relativePath, content, expectedSha256) =>
 		Effect.tryPromise({
@@ -252,7 +279,7 @@ export const makeSessionMemoryWriteBack = (memory: SessionMemory): MemoryWriteBa
 			},
 			catch: (cause) =>
 				new SandboxError({
-					message: `Failed to write memory '${storeName}/${relativePath}': ${String(cause)}`,
+					message: `Failed to write memory '${storeName}/${relativePath}': ${reasonOf(cause)}`,
 				}),
 		}),
 	remove: (storeName, relativePath, expectedSha256) =>
@@ -266,7 +293,7 @@ export const makeSessionMemoryWriteBack = (memory: SessionMemory): MemoryWriteBa
 			},
 			catch: (cause) =>
 				new SandboxError({
-					message: `Failed to remove memory '${storeName}/${relativePath}': ${String(cause)}`,
+					message: `Failed to remove memory '${storeName}/${relativePath}': ${reasonOf(cause)}`,
 				}),
 		}),
 })
@@ -1050,6 +1077,7 @@ export const syncMemoryMountsBack = (
 		const deleted: Array<string> = []
 		const skippedReadOnly: Array<string> = []
 		const notSaved: Array<string> = []
+		const keptAsWas: Array<MemoryStoreBaseline> = []
 		let unchanged = 0
 
 		const scannedStores: Array<{
@@ -1085,6 +1113,12 @@ export const syncMemoryMountsBack = (
 				],
 				baselineJson,
 			)
+			const overLimit = overLimitReason(store.name, listing.exitCode)
+			if (overLimit !== undefined) {
+				notSaved.push(overLimit)
+				keptAsWas.push(store)
+				continue
+			}
 			if (listing.exitCode !== 0) {
 				return yield* new SandboxError({
 					message: `Failed to scan memory store '${store.name}' (exit ${listing.exitCode}): ${listing.stderr}`,
@@ -1121,7 +1155,7 @@ export const syncMemoryMountsBack = (
 			scannedStores.push({ store, storeRoot, records, unsaved })
 		}
 
-		const nextBaselines: Array<MemoryStoreBaseline> = []
+		const nextBaselines: Array<MemoryStoreBaseline> = [...keptAsWas]
 		for (const store of snapshot.memoryStores) {
 			if (store.access === "read_only") {
 				nextBaselines.push(store)

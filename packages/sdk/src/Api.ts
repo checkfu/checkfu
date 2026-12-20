@@ -207,6 +207,7 @@ import {
 	MemoryStoreName,
 	MemoryStoreSnapshot,
 	ResourceMetadata,
+	ResourceMetadataInput,
 	ResourceMetadataPatch,
 	NonEmptyString,
 	PositiveInt,
@@ -1043,7 +1044,7 @@ export const CreateAgentBody = Schema.Struct({
 		Schema.NullOr(AgentDescription).annotate({ description: "Agent description" }),
 	),
 	metadata: Schema.optionalKey(
-		ResourceMetadata.annotate({ description: "Up to 16 string key/value pairs" }),
+		ResourceMetadataInput.annotate({ description: "Up to 16 string key/value pairs" }),
 	),
 	mcp_servers: Schema.optionalKey(
 		McpServersInput.annotate({
@@ -1193,7 +1194,7 @@ export const CreateEnvironmentBody = Schema.Struct({
 		}),
 	),
 	metadata: Schema.optionalKey(
-		ResourceMetadata.annotate({ description: "Up to 16 string key/value pairs" }),
+		ResourceMetadataInput.annotate({ description: "Up to 16 string key/value pairs" }),
 	),
 	config: Schema.optionalKey(
 		EnvironmentConfigInput.annotate({
@@ -1305,7 +1306,7 @@ export const CreateMemoryStoreBody = Schema.Struct({
 		}),
 	),
 	metadata: Schema.optionalKey(
-		ResourceMetadata.annotate({ description: "Key-value metadata for the store." }),
+		ResourceMetadataInput.annotate({ description: "Key-value metadata for the store." }),
 	),
 })
 
@@ -1525,7 +1526,7 @@ export const CreateSessionBody = Schema.Struct({
 		}),
 	),
 	metadata: Schema.optionalKey(
-		ResourceMetadata.annotate({ description: "Key-value metadata for the session." }),
+		ResourceMetadataInput.annotate({ description: "Key-value metadata for the session." }),
 	),
 })
 /** Decoded request body type for creating a new agent session. */
@@ -2551,7 +2552,7 @@ export const CreateAutomationBody = Schema.Struct({
 	custom_tools: Schema.optionalKey(automationSessionFields.custom_tools),
 	approvals: Schema.optionalKey(automationSessionFields.approvals),
 	metadata: Schema.optionalKey(
-		ResourceMetadata.annotate({ description: "Key-value metadata for the automation." }),
+		ResourceMetadataInput.annotate({ description: "Key-value metadata for the automation." }),
 	),
 	start: Schema.optionalKey(automationGraphFields.start),
 	nodes: Schema.optionalKey(automationGraphFields.nodes),
@@ -2909,7 +2910,7 @@ export type SessionResourceDeleted = typeof SessionResourceDeleted.Type
 export const CreateVaultBody = Schema.Struct({
 	display_name: VaultDisplayName.annotate({ description: "Human-readable vault name" }),
 	metadata: Schema.optionalKey(
-		ResourceMetadata.annotate({ description: "Key-value metadata for the vault." }),
+		ResourceMetadataInput.annotate({ description: "Key-value metadata for the vault." }),
 	),
 })
 /** Decoded request body type for creating a credential vault. */
@@ -3106,7 +3107,7 @@ export const CreateCredentialBody = Schema.Struct({
 		}),
 	),
 	metadata: Schema.optionalKey(
-		ResourceMetadata.annotate({ description: "Key-value metadata for the credential." }),
+		ResourceMetadataInput.annotate({ description: "Key-value metadata for the credential." }),
 	),
 })
 /** Decoded request body type for creating a vault credential. */
@@ -3133,7 +3134,7 @@ export const CreateCatalogCredentialBody = Schema.Struct({
 		}),
 	),
 	metadata: Schema.optionalKey(
-		ResourceMetadata.annotate({ description: "Key-value metadata for the credential." }),
+		ResourceMetadataInput.annotate({ description: "Key-value metadata for the credential." }),
 	),
 })
 /** Decoded request body type for creating a credential from a catalog service's token. */
@@ -5145,7 +5146,7 @@ export const CreateProviderCredentialBody = Schema.Struct({
 		}),
 	),
 	metadata: Schema.optionalKey(
-		ResourceMetadata.annotate({ description: "Key-value metadata for the credential." }),
+		ResourceMetadataInput.annotate({ description: "Key-value metadata for the credential." }),
 	),
 })
 /** Decoded request body type for creating a model provider credential. */
@@ -5311,7 +5312,7 @@ export const CreateOAuthClientBody = Schema.Struct({
 		Schema.NullOr(CredentialDisplayName).annotate({ description: "Human-readable name" }),
 	),
 	metadata: Schema.optionalKey(
-		ResourceMetadata.annotate({ description: "Key-value metadata for the client." }),
+		ResourceMetadataInput.annotate({ description: "Key-value metadata for the client." }),
 	),
 })
 /** Decoded request body type for registering an OAuth client. */
@@ -6153,7 +6154,7 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 	.middleware(Authentication)
 
 const InboundBindingMetadata = Schema.optionalKey(
-	ResourceMetadata.annotate({ description: "Key-value metadata for the incoming endpoint." }),
+	ResourceMetadataInput.annotate({ description: "Key-value metadata for the incoming endpoint." }),
 )
 
 /** Request body schema for creating an inbound event binding to an automation. */
@@ -10914,7 +10915,7 @@ export const CreateWorkspaceBody = Schema.Struct({
 		}),
 	),
 	metadata: Schema.optionalKey(
-		ResourceMetadata.annotate({ description: "Key-value metadata for the workspace." }),
+		ResourceMetadataInput.annotate({ description: "Key-value metadata for the workspace." }),
 	),
 })
 /** Decoded request body type for creating a new workspace. */

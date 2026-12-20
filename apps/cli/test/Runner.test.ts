@@ -262,11 +262,11 @@ describe("checkfu runner", () => {
 					"network",
 					"network",
 					"run",
-					"network",
 					"exec",
 					"ps",
 					"rm",
 					"rm",
+					"network",
 					"network",
 				])
 				expect(outcome.stdout + outcome.stderr).not.toContain(key)
@@ -342,9 +342,13 @@ describe("checkfu runner", () => {
 						expect(envArg).toBeDefined()
 						return new URL(envArg!.slice("HTTP_PROXY=".length))
 					})
-					for (const [index, args] of dockerRunArgs.entries()) {
-						expect(args[args.indexOf("--network") + 1]).toBe("checkfu-runner-r1")
-						expect(proxyUrls[index]?.hostname).toBe("checkfu-egress")
+					expect(
+						dockerRunArgs
+							.map((args) => args[args.indexOf("--network") + 1])
+							.toSorted((a, b) => (a ?? "").localeCompare(b ?? "")),
+					).toEqual(["checkfu-runner-r1-session-sesn_a", "checkfu-runner-r1-session-sesn_b"])
+					for (const url of proxyUrls) {
+						expect(url.hostname).toBe("checkfu-egress")
 					}
 					const byUser = Object.fromEntries(proxyUrls.map((u) => [u.username, u.password]))
 					expect(byUser.sesn_a).toBeDefined()

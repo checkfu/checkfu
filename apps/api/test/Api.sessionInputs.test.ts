@@ -1,7 +1,11 @@
 import { MAX_PENDING_USER_MESSAGES, MAX_SCHEDULED_USER_MESSAGES } from "@checkfu/sdk/Limits"
 import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
+import * as Option from "effect/Option"
+import * as Stream from "effect/Stream"
 import { expect, it } from "vitest"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { makeSessionEventBusRemote } from "../src/Session/SessionEventBus.ts"
 import {
 	AUTH_HEADERS,
 	createIdleSession,
@@ -162,6 +166,15 @@ it(
 						yield* send("take me back"),
 					)
 					const taken = queued.data[0]?.id ?? ""
+					// A deployed stream reads the session object's own events, not this process's bus.
+					const followed = yield* makeSessionEventBusRemote(world.sessionClient.service).open(
+						session.id,
+					)
+					const objectMark = yield* followed.stream.pipe(
+						Stream.filter((row) => row.type === "user.message_cancelled"),
+						Stream.runHead,
+						Effect.forkChild,
+					)
 					const cancelled = yield* sendRequest(fetch, {
 						method: "DELETE",
 						path: `/v1/sessions/${session.id}/inputs/${taken}`,
@@ -174,6 +187,9 @@ it(
 					expect(frames.map((frame) => frame.data.id)).toContain(taken)
 					const mark = frames.at(-1)?.data
 					expect(mark).toMatchObject({ type: "user.message_cancelled", cancelled_event_id: taken })
+					const fromObject = yield* Fiber.join(objectMark).pipe(Effect.timeout("5 seconds"))
+					expect(Option.getOrUndefined(fromObject)?.eventId).toBe(`${taken}_cancelled`)
+					yield* followed.close
 
 					const listed = yield* json<{
 						readonly data: ReadonlyArray<{ readonly id: string; readonly type: string }>
