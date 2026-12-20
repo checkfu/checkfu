@@ -172,6 +172,71 @@ describe("Importing a conversation into a session", () => {
 		}
 	})
 
+	it("refuses an imported text a sent message may not have, and a time earlier than the message before it", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const empty = yield* createIdleSession(apiFetch)
+					expect(
+						(yield* importHistory(apiFetch, empty.id, {
+							append: false,
+							messages: [say("user", "")],
+						})).status,
+					).toBe(400)
+					expect(
+						(yield* importHistory(apiFetch, empty.id, {
+							append: false,
+							messages: [say("user", "x".repeat(20_000))],
+						})).status,
+					).toBe(400)
+
+					const backwards = yield* createIdleSession(apiFetch)
+					const within = yield* importHistory(apiFetch, backwards.id, {
+						append: false,
+						messages: [
+							say("user", "first", "2026-12-01T10:00:00Z"),
+							say("assistant", "second", "2026-11-01T00:00:00Z"),
+						],
+					})
+					expect(within.status).toBe(400)
+					expect(JSON.stringify(within.body)).toContain(
+						"messages[1].at is earlier than the message before it.",
+					)
+					const started = yield* importHistory(apiFetch, backwards.id, {
+						append: false,
+						messages: [
+							say("user", "first", "2026-12-01T10:00:00Z"),
+							say("assistant", "second", "2026-12-01T10:00:05Z"),
+						],
+					})
+					expect(started.status).toBe(200)
+					const across = yield* importHistory(apiFetch, backwards.id, {
+						append: true,
+						cursor: started.body.cursor,
+						messages: [say("user", "third", "2026-11-01T00:00:00Z")],
+					})
+					expect(across.status).toBe(400)
+					expect(JSON.stringify(across.body)).toContain(
+						"messages[0].at is earlier than the message before it.",
+					)
+					expect(
+						(yield* importHistory(apiFetch, backwards.id, {
+							append: true,
+							cursor: started.body.cursor,
+							messages: [say("user", "third", "2026-12-01T10:00:05Z")],
+						})).status,
+					).toBe(200)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	it("imports 5,000 messages in five calls", { timeout: 60_000 }, async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 1, 1),

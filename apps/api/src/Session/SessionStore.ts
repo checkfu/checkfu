@@ -261,6 +261,7 @@ export type ImportHistoryResult =
 	| { readonly status: "has_turns" }
 	| { readonly status: "contradicts" }
 	| { readonly status: "out_of_order"; readonly imported: number }
+	| { readonly status: "before_previous" }
 
 /**
  * What cancelling a waiting message did: a queued one is taken back with a mark to publish, a scheduled
@@ -1373,6 +1374,19 @@ export const makeSessionStore = (
 			}
 			if (input.append && (imported === 0 || input.cursor !== imported)) {
 				return { status: "out_of_order" as const, imported }
+			}
+			const previous = sqlOne(
+				sql,
+				"SELECT COALESCE(MAX(created_at), 0) AS at FROM events WHERE turn = 0 AND type IN ('user.message', 'agent.message')",
+			)
+			const firstAt = input.messages[0]?.atMs
+			if (
+				input.append &&
+				previous !== undefined &&
+				firstAt !== undefined &&
+				firstAt < rowNumber(previous, "at")
+			) {
+				return { status: "before_previous" as const }
 			}
 			for (const message of input.messages) {
 				sql.exec(

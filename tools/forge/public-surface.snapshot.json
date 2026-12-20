@@ -14161,7 +14161,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["append", "cursor", "messages", "summary"],
 					"requiredFields": ["append", "messages"],
-					"schemaHash": "91892320c89d843d8e6dc4084332b003c7134b7c9b42da1cb4099a2a074272b5"
+					"schemaHash": "0d839c14655eedb480ce8a03577ca6d356b1f7a62b194cabf1f0b597e1184255"
 				},
 				"responses": {
 					"200": {

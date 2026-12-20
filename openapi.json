@@ -86180,7 +86180,9 @@
 																"enum": ["text"]
 															},
 															"text": {
-																"type": "string"
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 16384
 															}
 														},
 														"required": ["type", "text"],
