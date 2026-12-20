@@ -3245,7 +3245,10 @@ export const makeSessionStore = (
 			return { ...snapshot, events: await restoreArchived(snapshot.events) }
 		},
 		getLatestSeq,
-		searchHistory: (input: Parameters<typeof searchHistory>[1]) => searchHistory(sql, input),
+		searchHistory: (input: Parameters<typeof searchHistory>[1]) => {
+			const state = getState()
+			return searchHistory(sql, input, state.status === "running" ? state.turn : undefined)
+		},
 		readHistory: (input: Parameters<typeof readHistory>[1]) => readHistory(sql, input),
 		getRun,
 		getRunForEvent,

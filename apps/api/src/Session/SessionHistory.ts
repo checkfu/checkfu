@@ -55,7 +55,15 @@ const READ_SQL = [
 /** Events one indexing step reads; a search indexes what is new in steps of this size. */
 const INDEX_PAGE = 500
 
-const INDEX_SQL = `SELECT e.seq, ${bodyOf("e")} AS body FROM events AS e WHERE e.seq > ? ORDER BY e.seq ASC LIMIT ?`
+// Older servers indexed history answers, so also exclude them before limiting hits.
+const HISTORY_RESULT = `e.type = 'agent.tool_result' AND (
+SELECT json_extract(call.payload_json, '$.name') FROM events AS call
+WHERE call.turn = e.turn AND call.seq < e.seq AND call.type = 'agent.tool_use'
+AND json_extract(call.payload_json, '$.tool_use_id') = json_extract(e.payload_json, '$.tool_use_id')
+ORDER BY call.seq DESC LIMIT 1
+) IN ('search_history', 'read_history')`
+
+const INDEX_SQL = `SELECT e.seq, CASE WHEN ${HISTORY_RESULT} THEN NULL ELSE ${bodyOf("e")} END AS body FROM events AS e WHERE e.seq > ? ORDER BY e.seq ASC LIMIT ?`
 
 const indexedSeq = (sql: DoSql): number => {
 	const [row] = sqlAll(sql, "SELECT indexed_seq FROM history_index_state WHERE id = 1")
@@ -130,7 +138,11 @@ const snippetStart = (body: string, terms: ReadonlyArray<string>): number => {
  * best match first. Words match by stem ("deploying" finds "deploy"). The index catches up with
  * the event log first, so the first search of an older session indexes it whole.
  */
-export const searchHistory = (sql: DoSql, input: HistorySearchInput): HistorySearchPage => {
+export const searchHistory = (
+	sql: DoSql,
+	input: HistorySearchInput,
+	activeTurn?: number,
+): HistorySearchPage => {
 	const query = matchQuery(input.terms)
 	if (query === undefined) {
 		return { matches: [], unavailable: 0, nextBeforeSeq: null }
@@ -138,11 +150,19 @@ export const searchHistory = (sql: DoSql, input: HistorySearchInput): HistorySea
 	indexHistory(sql)
 	const types =
 		input.author === undefined ? `${MESSAGE_TYPES}, ${TOOL_RESULT_TYPES}` : TYPES_OF[input.author]
-	const filters = [`e.type IN (${types})`, "e.seq < ?", "e.turn > ?", "e.turn < ?"].join(" AND ")
+	const filters = [
+		`e.type IN (${types})`,
+		"e.seq < ?",
+		"e.turn > ?",
+		"e.turn < ?",
+		"(e.type <> 'user.message' OR e.turn <> ?)",
+		`(${HISTORY_RESULT}) IS NOT TRUE`,
+	].join(" AND ")
 	const bounds = [
 		input.beforeSeq ?? Number.MAX_SAFE_INTEGER,
 		input.turnAfter ?? -1,
 		input.turnBefore ?? Number.MAX_SAFE_INTEGER,
+		activeTurn ?? -1,
 	]
 	const limit = Math.min(
 		Math.max(1, input.limit ?? HISTORY_SEARCH_MATCHES),

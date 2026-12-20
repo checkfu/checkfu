@@ -84,9 +84,14 @@ describe("history tools", () => {
 				expect(search).toContain("[turn 1, event 1, user] Remember the launch code PAPAYA-7.")
 				expect(search).toContain("Noted: the launch code is PAPAYA-7.")
 				expect(search).toContain("The whole history has been searched.")
+				expect(search).not.toContain("What was the launch code?")
 				expect(read).toContain("[turn 1, event 1, user]\nRemember the launch code PAPAYA-7.")
 				expect(read).toMatch(/\[turn 1, event \d+, agent\]\nNoted: the launch code is PAPAYA-7\./u)
 				expect(read).toContain("End of turn 1.")
+				const again = yield* harness.sessionClient
+					.controllerFor(session.id)
+					.searchHistory({ terms: ["papaya"], author: "tool" })
+				expect(again.matches).toEqual([])
 			}).pipe(Effect.scoped, Effect.provide(harness.layer))
 		},
 	)
