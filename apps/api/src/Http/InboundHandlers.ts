@@ -49,6 +49,7 @@ import {
 } from "./HttpHelpers.ts"
 import { newWebhookSecretSalt } from "../Webhooks/WebhookSigning.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
+import { AutomationClient } from "../Workflow/AutomationClient.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 
 const service = Effect.gen(function* () {
@@ -76,20 +77,45 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 	(handlers) =>
 		Effect.gen(function* () {
 			const random = yield* SecureRandom.SecureRandom
+			const automations = yield* AutomationClient
+			const targetStatus = (workspaceId: WorkspaceId, id: string) =>
+				Effect.map(automations.forAutomation(id).getConfig(), (config) =>
+					config?.tenantId === workspaceId ? config.status : undefined,
+				)
 			return handlers
 				.handle("list", ({ query }) =>
 					Effect.gen(function* () {
 						const workspaceId = yield* CurrentWorkspace
 						const inbound = yield* service
 						const page = yield* inbound.list(query.page, workspaceId)
-						return { data: page.data.map(resource), next_page: page.next_page }
+						const ids = new Set(page.data.map((binding) => binding.automation_id))
+						const statuses = new Map(
+							yield* Effect.forEach(
+								ids,
+								(id) =>
+									Effect.map(targetStatus(workspaceId, id), (status) => [id, status] as const),
+								{ concurrency: 4 },
+							),
+						)
+						return {
+							data: page.data.map((binding) => {
+								const status = statuses.get(binding.automation_id)
+								return {
+									...resource(binding),
+									...(status === undefined ? {} : { automation_status: status }),
+								}
+							}),
+							next_page: page.next_page,
+						}
 					}),
 				)
 				.handle("get", ({ params }) =>
 					Effect.gen(function* () {
 						const workspaceId = yield* CurrentWorkspace
 						const inbound = yield* service
-						return yield* found(yield* inbound.get(params.binding_id, workspaceId))
+						const binding = yield* found(yield* inbound.get(params.binding_id, workspaceId))
+						const status = yield* targetStatus(workspaceId, binding.automation_id)
+						return status === undefined ? binding : { ...binding, automation_status: status }
 					}),
 				)
 				.handle("update", ({ params, payload }) =>

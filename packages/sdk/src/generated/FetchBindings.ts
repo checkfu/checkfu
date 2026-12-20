@@ -12073,6 +12073,7 @@ export interface PromiseOperationTypes {
 			readonly verification_kind?: "hmac_header"
 			readonly verification_scheme?: "shared_token"
 			readonly automation_id: string
+			readonly automation_status?: "active" | "paused" | "archived"
 			readonly path: string
 			readonly event?: string
 			readonly source_account?: string
@@ -12103,6 +12104,7 @@ export interface PromiseOperationTypes {
 			readonly verification_kind?: "hmac_header"
 			readonly verification_scheme?: "shared_token"
 			readonly automation_id: string
+			readonly automation_status?: "active" | "paused" | "archived"
 			readonly path: string
 			readonly event?: string
 			readonly source_account?: string
@@ -12158,6 +12160,7 @@ export interface PromiseOperationTypes {
 				readonly verification_kind?: "hmac_header"
 				readonly verification_scheme?: "shared_token"
 				readonly automation_id: string
+				readonly automation_status?: "active" | "paused" | "archived"
 				readonly path: string
 				readonly event?: string
 				readonly source_account?: string
@@ -12237,6 +12240,7 @@ export interface PromiseOperationTypes {
 			readonly verification_kind?: "hmac_header"
 			readonly verification_scheme?: "shared_token"
 			readonly automation_id: string
+			readonly automation_status?: "active" | "paused" | "archived"
 			readonly path: string
 			readonly event?: string
 			readonly source_account?: string
@@ -12267,6 +12271,7 @@ export interface PromiseOperationTypes {
 			readonly verification_kind?: "hmac_header"
 			readonly verification_scheme?: "shared_token"
 			readonly automation_id: string
+			readonly automation_status?: "active" | "paused" | "archived"
 			readonly path: string
 			readonly event?: string
 			readonly source_account?: string
@@ -12331,6 +12336,7 @@ export interface PromiseOperationTypes {
 			readonly verification_kind?: "hmac_header"
 			readonly verification_scheme?: "shared_token"
 			readonly automation_id: string
+			readonly automation_status?: "active" | "paused" | "archived"
 			readonly path: string
 			readonly event?: string
 			readonly source_account?: string
@@ -12367,6 +12373,7 @@ export interface PromiseOperationTypes {
 			readonly verification_kind?: "hmac_header"
 			readonly verification_scheme?: "shared_token"
 			readonly automation_id: string
+			readonly automation_status?: "active" | "paused" | "archived"
 			readonly path: string
 			readonly event?: string
 			readonly source_account?: string

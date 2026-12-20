@@ -38,8 +38,14 @@ describe("integrations page", () => {
 					body: {
 						data: [
 							endpoint("inb_aaaaaaaaaaaaaaaaaaaaaaaa", "auto_a"),
-							endpoint("inb_bbbbbbbbbbbbbbbbbbbbbbbb", "auto_b"),
-							endpoint("inb_cccccccccccccccccccccccc", "auto_gone"),
+							{
+								...endpoint("inb_bbbbbbbbbbbbbbbbbbbbbbbb", "auto_b"),
+								automation_status: "paused",
+							},
+							{
+								...endpoint("inb_cccccccccccccccccccccccc", "auto_gone"),
+								automation_status: "archived",
+							},
 						],
 						next_page: null,
 					},
@@ -65,6 +71,9 @@ describe("integrations page", () => {
 		)
 		expect(cardText("inb_bbbbbbbbbbbbbbbbbbbbbbbb")).toContain("Signed webhook · Digest B")
 		expect(cardText("inb_cccccccccccccccccccccccc")).toContain("Signed webhook · auto_gone")
+		expect(cardText("inb_bbbbbbbbbbbbbbbbbbbbbbbb")).toContain("Automation paused")
+		expect(cardText("inb_cccccccccccccccccccccccc")).toContain("Inactive")
+		expect(cardText("inb_cccccccccccccccccccccccc")).toContain("Revoke")
 		await page.unmount()
 	})
 })
