@@ -234,6 +234,36 @@ it("hides the cached destination heading when the endpoint disappears", async ()
 	expect(page.container.textContent).not.toContain("hooks.example.test")
 })
 
+it("shows the event types and filters an endpoint receives", async () => {
+	let shown: JsonWebhook = webhook
+	stubApi(({ path }) =>
+		path === endpointPath
+			? { body: shown }
+			: { body: path === "/auth/session" ? {} : { data: [], next_page: null } },
+	)
+	const page = await mountRoute("/webhooks/" + webhook.id)
+	const receives = await page.findByRole("region", { name: "Receives" })
+	expect(receives.textContent).toContain("EventsEvery event")
+	expect(receives.textContent).toContain("FromThe whole workspace")
+
+	shown = {
+		...webhook,
+		event_types: ["agent.updated", "session.status_idled"],
+		filters: { agent_ids: ["agent_a", "agent_b"], session_ids: ["sesn_1"] },
+	}
+	await refreshFromVisibility()
+	await waitFor(() =>
+		expect(page.getByRole("region", { name: "Receives" }).textContent).toContain(
+			"Eventsagent.updated, session.status_idled",
+		),
+	)
+	const filtered = page.getByRole("region", { name: "Receives" }).textContent
+	expect(filtered).toContain("Agentsagent_a, agent_b")
+	expect(filtered).toContain("Sessionssesn_1")
+	expect(filtered).not.toContain("Automations")
+	expect(filtered).not.toContain("The whole workspace")
+})
+
 it("replays an uncertain registration after the Dashboard session expires", async () => {
 	const receipt = { ...webhook, signing_secret: "fixture-signing-secret" }
 	const registrations = new Map<string, typeof receipt>()
