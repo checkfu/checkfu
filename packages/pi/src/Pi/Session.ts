@@ -19,6 +19,7 @@ import * as Semaphore from "effect/Semaphore"
 import { canonicalSessionOf } from "../Harness/RuntimeConversation.ts"
 import { failedHarnessTurn } from "../Harness/HarnessTurn.ts"
 import { REPEATED_CALLS_KEY, toolLimitLog } from "../Harness/ToolLimit.ts"
+import { replayAnswersExtension, replayGateExtension, replayLog } from "./PiReplay.ts"
 import { repeatedCallsExtension } from "./PiRepeatedCalls.ts"
 import {
 	makeKeyedProviderUsageReceipts,
@@ -437,6 +438,7 @@ export const makePiSession = (
 		const toolLimit = toolLimitLog(rawCtx.storage.kv)
 		const repeatedCalls = toolLimitLog(rawCtx.storage.kv, REPEATED_CALLS_KEY)
 		const turnTiming = turnTimingLog(rawCtx.storage.kv)
+		const replay = replayLog(rawCtx.storage.kv)
 		const currentToolLimitReached = () => {
 			const operation = currentOperationId()
 			return operation !== null && toolLimit.reached(operation)
@@ -611,6 +613,7 @@ export const makePiSession = (
 		}
 		let registry = createCheckfuRegistry()
 		const installTools = async (): Promise<void> => {
+			registry.install(replayGateExtension({ operationId: currentOperationId, log: replay }))
 			const tools = agentTools()
 			const browserToolset = browserToolsetOf(tools)
 			let browserExtensions: ReadonlyArray<Extension> = []
@@ -679,6 +682,7 @@ export const makePiSession = (
 					},
 				),
 			)
+			registry.install(replayAnswersExtension({ operationId: currentOperationId, log: replay }))
 		}
 
 		const legacyModelUsage = makeProviderUsageReceipts(rawCtx.storage, MODEL_RECEIPT, options.usage)
@@ -882,6 +886,9 @@ export const makePiSession = (
 				}
 				if (request.unattended !== undefined) {
 					keepUnattended(request.unattended)
+				}
+				if (request.replay !== undefined) {
+					replay.start(request.operationId, request.replay)
 				}
 				const session = request.mcp === undefined ? undefined : await loadMcp()
 				const published =

@@ -14792,6 +14792,110 @@
 					}
 				}
 			},
+			"POST /v1/sessions/{session_id}/replay": {
+				"operationId": "sessions.replayTurn",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "session_id",
+						"required": true,
+						"schemaHash": "22ccdeb48f624bafdacfb712e743ec4657e45ec75873bfb84d42d95a29ada24c"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": ["turn"],
+					"requiredFields": ["turn"],
+					"schemaHash": "edbb72d3782853073ad952b919f542feea9c9960705d6ab1a0ee04ad085401d6"
+				},
+				"responses": {
+					"201": {
+						"contentTypes": ["application/json"],
+						"fields": [
+							"agent",
+							"archived_at",
+							"automation_run",
+							"created_at",
+							"environment_id",
+							"id",
+							"key",
+							"machine_credentials",
+							"mcp_server_credentials",
+							"metadata",
+							"model_spend_limit_micro_usd",
+							"overrides",
+							"requires_action",
+							"resources",
+							"runtime",
+							"status",
+							"title",
+							"turn",
+							"type",
+							"updated_at",
+							"usage",
+							"vault_ids"
+						],
+						"requiredFields": [
+							"agent",
+							"archived_at",
+							"created_at",
+							"environment_id",
+							"id",
+							"machine_credentials",
+							"mcp_server_credentials",
+							"resources",
+							"status",
+							"title",
+							"turn",
+							"type",
+							"updated_at",
+							"usage"
+						],
+						"schemaHash": "3f176b4796d80affe289298df972624527d87a86c281670696e8eec81f9a9895"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"POST /v1/sessions/{session_id}/reset-context": {
 				"operationId": "sessions.resetContext",
 				"parameters": [
@@ -19057,6 +19161,7 @@
 					"SessionListParams",
 					"SessionMessagePreview",
 					"SessionOutputsHistoryParams",
+					"SessionReplayTurnParams",
 					"SessionResetContextParams",
 					"SessionResourcesAddParams",
 					"SessionResourcesDeleteParams",
@@ -19291,6 +19396,7 @@
 					"RELAY_URL_HEADER",
 					"RelayMethod",
 					"RELEASE_VERSION",
+					"ReplaySessionTurnBody",
 					"REQUEST_ID_HEADER",
 					"RequestId",
 					"RequestValidation",
@@ -19512,6 +19618,7 @@
 					"OAuthTokens",
 					"ProviderCredentialDefinition",
 					"RegisterInboundSubscriptionBody",
+					"ReplaySessionTurnBody",
 					"RequestId",
 					"ResetSessionContextBody",
 					"RestoreAutomationDraftBody",
@@ -19751,6 +19858,7 @@
 					"RELAY_URL_HEADER",
 					"RelayMethod",
 					"RELEASE_VERSION",
+					"ReplaySessionTurnBody",
 					"REQUEST_ID_HEADER",
 					"RequestId",
 					"RequestValidation",
@@ -19972,6 +20080,7 @@
 					"OAuthTokens",
 					"ProviderCredentialDefinition",
 					"RegisterInboundSubscriptionBody",
+					"ReplaySessionTurnBody",
 					"RequestId",
 					"ResetSessionContextBody",
 					"RestoreAutomationDraftBody",
@@ -21061,6 +21170,7 @@
 					"SessionMount",
 					"SessionMounts",
 					"SessionOutputsHistoryParams",
+					"SessionReplayTurnParams",
 					"SessionResetContextParams",
 					"SessionResourceId",
 					"SessionResourcesAddParams",
@@ -21378,6 +21488,7 @@
 					"sessionsList",
 					"sessionsOutputsHistory",
 					"sessionsOutputsRetrieve",
+					"sessionsReplayTurn",
 					"sessionsResetContext",
 					"sessionsResourcesAdd",
 					"sessionsResourcesDelete",
@@ -23267,6 +23378,11 @@
 			"sessions.outputs.retrieve": {
 				"httpMethod": "GET",
 				"path": "/v1/sessions/{session_id}/outputs",
+				"kind": "unary"
+			},
+			"sessions.replayTurn": {
+				"httpMethod": "POST",
+				"path": "/v1/sessions/{session_id}/replay",
 				"kind": "unary"
 			},
 			"sessions.resetContext": {
@@ -28456,6 +28572,24 @@
 				}
 			]
 		},
+		"checkfu sessions replay-turn": {
+			"command": "checkfu sessions replay-turn",
+			"args": [],
+			"flags": [
+				{
+					"name": "session-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "turn",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				}
+			]
+		},
 		"checkfu sessions reset-context": {
 			"command": "checkfu sessions reset-context",
 			"args": [],
@@ -31276,6 +31410,13 @@
 				"path": "/v1/sessions/{session_id}/workspace/files",
 				"readOnly": true,
 				"idempotent": true,
+				"destructive": false
+			},
+			"sessions_replayTurn": {
+				"method": "POST",
+				"path": "/v1/sessions/{session_id}/replay",
+				"readOnly": false,
+				"idempotent": false,
 				"destructive": false
 			},
 			"sessions_resetContext": {

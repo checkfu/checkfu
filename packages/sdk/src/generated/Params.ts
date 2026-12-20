@@ -232,6 +232,8 @@ export type SessionForkParams = PromiseOperationTypes["sessions.fork"]["body"]
 export type SessionImportHistoryParams = PromiseOperationTypes["sessions.importHistory"]["body"]
 /** Parameters for `sessions.list`. */
 export type SessionListParams = PromiseOperationTypes["sessions.list"]["query"]
+/** Parameters for `sessions.replayTurn`. */
+export type SessionReplayTurnParams = PromiseOperationTypes["sessions.replayTurn"]["body"]
 /** Parameters for `sessions.resetContext`. */
 export type SessionResetContextParams = PromiseOperationTypes["sessions.resetContext"]["body"]
 /** Parameters for `sessions.selectRuntime`. */
@@ -443,6 +445,7 @@ export interface ParamsByOperation {
 	readonly "sessions.fork": SessionForkParams
 	readonly "sessions.importHistory": SessionImportHistoryParams
 	readonly "sessions.list": SessionListParams
+	readonly "sessions.replayTurn": SessionReplayTurnParams
 	readonly "sessions.resetContext": SessionResetContextParams
 	readonly "sessions.selectRuntime": SessionSelectRuntimeParams
 	readonly "sessions.update": SessionUpdateParams

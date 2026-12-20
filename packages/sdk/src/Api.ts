@@ -2435,6 +2435,13 @@ export const ForkSessionBody = Schema.Struct({
 /** Decoded request body type for forking a session. */
 export type ForkSessionBody = typeof ForkSessionBody.Type
 
+/** Request body schema for replaying one recorded turn of a session. */
+export const ReplaySessionTurnBody = Schema.Struct({
+	turn: PositiveInt.annotate({ description: "The turn to replay. It must have ended." }),
+})
+/** Decoded request body type for replaying a turn. */
+export type ReplaySessionTurnBody = typeof ReplaySessionTurnBody.Type
+
 /** Request body schema for updating a session's configuration, metadata, or spend limit. */
 export const UpdateSessionBody = Schema.Struct({
 	title: Schema.optionalKey(
@@ -8217,6 +8224,26 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-forge-method-name": "fork",
 				"x-checkfu-endpoint": { group: "sessions", endpoint: "fork" },
 				"x-checkfu-mcp": { name: "sessions_forkSession", destructive: false },
+			})
+			.middleware(SessionBodyLimit),
+	)
+	.add(
+		HttpApiEndpoint.post("replayTurn", "/v1/sessions/:session_id/replay", {
+			params: sessionParams,
+			payload: ReplaySessionTurnBody,
+			success: SessionResource.pipe(HttpApiSchema.status(201)),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Replay a turn")
+			.annotate(
+				OpenApi.Description,
+				"Fork the session just before the turn's message and send that message again. The model runs anew, but no tool runs: each tool call is answered with the result the same call got in the recorded turn, and a call the turn did not make gets an error. The fork carries replay_of_session_id and replay_of_turn metadata; read its runs and events to compare.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions",
+				"x-forge-method-name": "replayTurn",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "replayTurn" },
+				"x-checkfu-mcp": { name: "sessions_replayTurn", destructive: false },
 			})
 			.middleware(SessionBodyLimit),
 	)

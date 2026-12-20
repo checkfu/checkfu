@@ -2,6 +2,7 @@ import { createHash } from "node:crypto"
 import { Checkfu, accumulateSessionEvent } from "@checkfu/sdk"
 import type { SessionMessagePreview } from "@checkfu/sdk"
 import { MAX_MCP_SERVER_URL_LENGTH } from "@checkfu/sdk/Schemas"
+import { NOT_RECORDED } from "@checkfu/pi/session-protocol"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import type { FakeGitHubServer } from "./FakeGitHubServer.ts"
 import type { FakeOpenAIAction, FakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
@@ -1278,6 +1279,67 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		const replies = events.filter((e) => e.type === "agent.message").map((e) => e.content)
 		expect(replies[0]?.[0]?.text).toContain("MANGO-3")
 		expect(replies[1]?.[0]?.text).toContain("MANGO-3")
+	}, 60_000)
+
+	it("replays a recorded turn on a fork with each call answered from the recording, so no tool runs", async () => {
+		const note = { path: "/workspace/notes/replay.txt", content: "MANGO-3" }
+		let replaying = false
+		fakeOpenAI.setHandler((req) => {
+			const outputs = req.toolOutputs
+			if (req.lastUserText === "Write the note.") {
+				if (outputs.length === 0) {
+					return { kind: "tool_call", name: "write", arguments: note }
+				}
+				return replaying && outputs.length === 1
+					? { kind: "tool_call", name: "read", arguments: { path: note.path } }
+					: { kind: "reply", text: `Saw: ${outputs.join(" | ")}` }
+			}
+			return outputs.length === 0
+				? { kind: "tool_call", name: "read", arguments: { path: note.path } }
+				: { kind: "reply", text: `The note says: ${outputs.join(" | ")}` }
+		})
+
+		const session = await createSession()
+		const send = (id: string, text: string) =>
+			apiJson(`/v1/sessions/${id}/events`, {
+				method: "POST",
+				body: { events: [{ type: "user.message", content: [{ type: "text", text }] }] },
+			})
+		expect((await send(session.id, "Write the note.")).status).toBe(200)
+		await waitForSession(session.id, (s) => s.status === "idle" && s.turn === 1)
+		const recorded = await listAllEvents(session.id)
+		const written = recorded.find((e) => e.type === "agent.tool_result")
+		expect(written).toMatchObject({ is_error: false })
+
+		replaying = true
+		const replay = await apiJson<{ readonly id: string }>(`/v1/sessions/${session.id}/replay`, {
+			method: "POST",
+			body: { turn: 1 },
+		})
+		expect(replay.status).toBe(201)
+		const fork = replay.body.id
+		await waitForSession(fork, (s) => s.status === "idle" && s.turn === 1)
+		const replayed = await listAllEvents(fork)
+		const results = replayed.filter((e) => e.type === "agent.tool_result")
+		expect(results.map((e) => e.is_error)).toEqual([false, true])
+		expect(results[0]?.content?.map((block) => block.text).join("")).toBe(
+			written?.content?.map((block) => block.text).join(""),
+		)
+		expect(results[1]?.content?.map((block) => block.text).join("")).toBe(NOT_RECORDED)
+
+		expect((await send(fork, "Read the note.")).status).toBe(200)
+		await waitForSession(fork, (s) => s.status === "idle" && s.turn === 2)
+		const afterwards = (await listAllEvents(fork)).filter((e) => e.type === "agent.tool_result")
+		expect(afterwards.at(-1)).toMatchObject({ is_error: true })
+		expect((await send(session.id, "Read the note.")).status).toBe(200)
+		await waitForSession(session.id, (s) => s.status === "idle" && s.turn === 2)
+		const original = (await listAllEvents(session.id)).filter((e) => e.type === "agent.tool_result")
+		expect(
+			original
+				.at(-1)
+				?.content?.map((block) => block.text)
+				.join(""),
+		).toContain("MANGO-3")
 	}, 60_000)
 
 	it("saves a script's full output to the workspace when the model sees only part of it", async () => {

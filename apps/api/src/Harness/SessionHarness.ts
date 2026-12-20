@@ -1453,6 +1453,7 @@ export const SessionHarnessLive = boundedHarness(
 						...(!repliesOnly ? { allowWebSearch, networking: environmentNetworking } : {}),
 						...(connectionRequests ? { connectionRequests: true as const } : {}),
 						...(args.output === undefined ? {} : { output: args.output }),
+						...(args.replay === undefined ? {} : { replay: args.replay }),
 						...(version.stream_idle_timeout_seconds === undefined
 							? {}
 							: { streamIdleTimeoutSeconds: version.stream_idle_timeout_seconds }),

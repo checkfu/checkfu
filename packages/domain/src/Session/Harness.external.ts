@@ -2,6 +2,7 @@ import {
 	PublishedTurn,
 	RunVerifyStep,
 	TurnOutputContract,
+	TurnReplayCall,
 	truncateText,
 } from "@checkfu/pi/session-protocol"
 import type {
@@ -72,6 +73,8 @@ export const HarnessTurnInput = Schema.Struct({
 	output: Schema.optionalKey(TurnOutputContract),
 	/** Run in the machine after the turn's final reply, before the turn ends. */
 	verify: Schema.optionalKey(RunVerifyStep),
+	/** Replays a recorded turn: its tool calls are answered from these, and no tool runs. */
+	replay: Schema.optionalKey(Schema.Array(TurnReplayCall)),
 })
 export type HarnessTurnInput = typeof HarnessTurnInput.Type
 

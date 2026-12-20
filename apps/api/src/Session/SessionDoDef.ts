@@ -14,6 +14,7 @@ import type {
 	HistoryTurnPage,
 	RunVerification,
 	RunVerifyStep,
+	TurnReplayCall,
 	TurnOutput,
 	TurnOutputContract,
 } from "@checkfu/pi/session-protocol"
@@ -97,6 +98,7 @@ export interface RunnerSendUserMessageInput {
 	readonly admission?: "reject" | "queue"
 	readonly output?: TurnOutputContract
 	readonly verify?: RunVerifyStep
+	readonly replay?: ReadonlyArray<TurnReplayCall>
 }
 
 /** Wire-safe outcome returned by `SessionDO.runnerSendUserMessage`. */
@@ -318,6 +320,7 @@ export type SessionObjectShape = {
 	readonly readHistory: (input: HistoryReadInput) => Effect.Effect<HistoryTurnPage>
 	readonly getRun: (turn: number) => Effect.Effect<SessionRunRecord | null>
 	readonly getRunForEvent: (eventId: string) => Effect.Effect<SessionRunRecord | null>
+	readonly readTurnEvents: (turn: number) => Effect.Effect<ReadonlyArray<SessionEventRow>>
 	readonly getRunCommits: (turn: number) => Effect.Effect<SessionRunCommits>
 	readonly listRuns: (options?: {
 		readonly afterTurn?: number

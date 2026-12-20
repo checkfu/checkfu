@@ -306,6 +306,8 @@ export const sessionsImportHistory =
 	"sessions.importHistory POST /v1/sessions/{session_id}/import-history 24" as SdkFetchRoute<"sessions.importHistory">
 export const sessionsList =
 	"sessions.list GET /v1/sessions 0 page limit order include_archived agent_id agent_version key title automation_id memory_store_id vault_id statuses requires_action metadata created_at[gt] created_at[gte] created_at[lt] created_at[lte]" as SdkFetchRoute<"sessions.list">
+export const sessionsReplayTurn =
+	"sessions.replayTurn POST /v1/sessions/{session_id}/replay 24" as SdkFetchRoute<"sessions.replayTurn">
 export const sessionsResetContext =
 	"sessions.resetContext POST /v1/sessions/{session_id}/reset-context 24" as SdkFetchRoute<"sessions.resetContext">
 export const sessionsRetrieve =

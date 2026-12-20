@@ -47,6 +47,7 @@ import type {
 	RunVerifyStep,
 	TurnOutput,
 	TurnOutputContract,
+	TurnReplayCall,
 	Unattended,
 } from "@checkfu/pi/session-protocol"
 import { TurnExecutor } from "../Harness/TurnExecutor.ts"
@@ -258,6 +259,7 @@ export interface SessionRunnerService {
 		readonly verify?: RunVerifyStep
 		/** The most in micro-USD the turn that reads the message may spend on models; such a message is never steered. */
 		readonly run_spend_limit_micro_usd?: number
+		readonly replay?: ReadonlyArray<TurnReplayCall>
 	}) => Effect.Effect<
 		| {
 				readonly status: "ok"
@@ -1176,6 +1178,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 				...(ext.verify_steps?.[String(turn)] === undefined
 					? {}
 					: { verify: ext.verify_steps[String(turn)] }),
+				...(ext.replay_calls?.[String(turn)] === undefined
+					? {}
+					: { replay: ext.replay_calls[String(turn)] }),
 			}
 
 			let effectivePreloaded = preloadedReads
@@ -1551,6 +1556,13 @@ export const makeSessionRunner = Effect.gen(function* () {
 							: {
 									output_contracts: Object.fromEntries(
 										Object.entries(cur.output_contracts).filter(([key]) => key !== String(turn)),
+									),
+								}),
+						...(cur.replay_calls?.[String(turn)] === undefined
+							? {}
+							: {
+									replay_calls: Object.fromEntries(
+										Object.entries(cur.replay_calls).filter(([key]) => key !== String(turn)),
 									),
 								}),
 						...(cur.verify_steps?.[String(turn)] === undefined
@@ -2480,6 +2492,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 						input.output === undefined &&
 						input.verify === undefined &&
 						input.run_spend_limit_micro_usd === undefined &&
+						input.replay === undefined &&
 						turnExecutor !== undefined &&
 						!willStartTurn &&
 						snapshot.state.status === "running" &&
@@ -2584,6 +2597,19 @@ export const makeSessionRunner = Effect.gen(function* () {
 									Object.entries(cur.output_contracts ?? {}).filter(([key]) => Number(key) >= turn),
 								),
 								[String(turn)]: output,
+							},
+						}))
+					}
+					const replay = input.replay
+					if (replay !== undefined) {
+						const turn = submitted.turn
+						yield* updateExtendedContext(input.session_id, (cur) => ({
+							...cur,
+							replay_calls: {
+								...Object.fromEntries(
+									Object.entries(cur.replay_calls ?? {}).filter(([key]) => Number(key) >= turn),
+								),
+								[String(turn)]: replay,
 							},
 						}))
 					}

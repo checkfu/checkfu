@@ -1294,6 +1294,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"sessions", "list">,
 		EndpointJsonBody<"sessions", "list">
 	>
+	readonly "sessions.replayTurn": OperationShape<
+		EndpointParams<"sessions", "replayTurn">,
+		EndpointQuery<"sessions", "replayTurn">,
+		RequestBody<"sessions", "replayTurn">,
+		EndpointSuccess<"sessions", "replayTurn">,
+		EndpointJsonSuccess<"sessions", "replayTurn">,
+		EndpointJsonBody<"sessions", "replayTurn">
+	>
 	readonly "sessions.resetContext": OperationShape<
 		EndpointParams<"sessions", "resetContext">,
 		EndpointQuery<"sessions", "resetContext">,
@@ -10880,6 +10888,51 @@ export class EffectSessionsResource {
 				query?.page,
 			)
 		})
+	}
+
+	/** Fork the session just before the turn's message and send that message again. The model runs anew, but no tool runs: each tool call is answered with the result the same call got in the recorded turn, and a call the turn did not make gets an error. The fork carries replay_of_session_id and replay_of_turn metadata; read its runs and events to compare. */
+	replayTurn(
+		sessionId: PathParam<"sessions", "replayTurn", "session_id">,
+		params: RequestBody<"sessions", "replayTurn">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "replayTurn">>, CheckfuSdkError>
+	replayTurn(
+		sessionId: PathParam<"sessions", "replayTurn", "session_id">,
+		params: RequestBody<"sessions", "replayTurn">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "replayTurn">, CheckfuSdkError>
+	replayTurn(
+		sessionId: PathParam<"sessions", "replayTurn", "session_id">,
+		params: RequestBody<"sessions", "replayTurn">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "replayTurn">
+		| WithResponse<EndpointSuccess<"sessions", "replayTurn">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "replayTurn", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.replayTurn", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.replayTurn",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.sessions.replayTurn({
+									params: pathParams,
+									payload: requestPayload("sessions", "replayTurn", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "replayTurn" }),
+						),
+					),
+			),
+			options,
+		)
 	}
 
 	/** Start the model's context over: the next turn sees only the summary given here, then its own message. Refused with 409 while a turn runs or waits for an action. Every event stays readable. */

@@ -18,6 +18,9 @@ import {
 	pausePiDurableTurn,
 	readPiDurableToolEvents,
 	recoverPiDurableTurn,
+	replayAnswersExtension,
+	replayGateExtension,
+	replayLog,
 	runPiDurableTurn,
 	withAskUser,
 } from "@checkfu/pi/testing/pi"
@@ -197,6 +200,7 @@ export interface TestMcpTool {
 interface FixtureMcpState {
 	readonly kv: Map<string, string>
 	turn: number
+	operationId: string | null
 	tools?: string | undefined
 	builtins?: HarnessTurnRequest["builtins"]
 }
@@ -481,7 +485,11 @@ export const makePiDurableTestLayer = (
 		if (fetchMcp === undefined) {
 			return {}
 		}
-		const state = savedTools.get(sessionId) ?? { kv: new Map<string, string>(), turn: 0 }
+		const state = savedTools.get(sessionId) ?? {
+			kv: new Map<string, string>(),
+			turn: 0,
+			operationId: null,
+		}
 		savedTools.set(sessionId, state)
 		const declared = () => (state.tools === undefined ? [] : decodeAgentTools(state.tools))
 		const mcp = makeSessionMcp({
@@ -493,6 +501,15 @@ export const makePiDurableTestLayer = (
 			fetch: fetchMcp,
 		})
 		const registry = createPiTestRegistry()
+		const replayed = new Map<string, unknown>()
+		const replay = {
+			operationId: () => state.operationId,
+			log: replayLog({
+				get: <T>(key: string) => replayed.get(key) as T | undefined,
+				put: (key: string, value: unknown) => void replayed.set(key, value),
+			}),
+		}
+		registry.install(replayGateExtension(replay))
 		const install = () => {
 			for (const extension of mcp.extensions()) {
 				// These tests start with the connector tools already loaded.
@@ -513,12 +530,17 @@ export const makePiDurableTestLayer = (
 		}
 		const toolOf = (name: string) => builtinToolOf(state.builtins, name) ?? mcp.toolOf(name)
 		registry.install(actionsExtension(toolOf))
+		registry.install(replayAnswersExtension(replay))
 		return {
 			registry,
 			mcpToolOf: toolOf,
 			mcpErrors: (turn: number) => mcp.mcpErrors(turn),
 			publishMcp: async (request: HarnessTurnRequest) => {
 				state.turn = request.turn
+				state.operationId = request.operationId
+				if (request.replay !== undefined) {
+					replay.log.start(request.operationId, request.replay)
+				}
 				state.tools ??= request.tools
 				state.builtins = request.builtins
 				const published = request.mcp !== undefined && mcp.publish(request.turn, request.mcp)

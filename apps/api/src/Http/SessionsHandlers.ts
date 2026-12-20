@@ -156,6 +156,7 @@ import {
 	summarize,
 } from "../Evals/EvalGrading.ts"
 import { makeEvalJudges } from "../Evals/EvalJudges.ts"
+import { recordedTurn } from "../Session/TurnReplay.ts"
 import { SystemOneJudgmentLive } from "../Judgment/SystemOne.ts"
 import {
 	decodeEvalCaseLaunches,
@@ -281,6 +282,9 @@ export const SseMaxConnectionDuration = Context.Reference<Duration.Input>(
 )
 
 // Reserve enough room for the list envelope and its largest sequence cursor.
+
+/** The most tool results a replay carries into its turn, as JSON. */
+const MAX_REPLAY_CALLS_BYTES = 1024 * 1024
 const historyDataBytes =
 	LIST_PAGE_BYTES - (JSON.stringify(listPage([], Number.MAX_SAFE_INTEGER)).length - 2)
 
@@ -4579,6 +4583,78 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						)
 					}
 					const forked = result.session
+					const agent = yield* resolvePinnedAgent(
+						forked.agent_id,
+						forked.agent_version,
+						workspaceId,
+					)
+					return serializeSession(forked, agent)
+				}).pipe(handled),
+			)
+			.handle("replayTurn", ({ params, payload }) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					const source = yield* existing(params.session_id)
+					const stub = sessions.forSession(source.id)
+					const run = yield* stub.getRun(payload.turn)
+					if (run === null) {
+						return yield* reject(404, `Session ${source.id} has no turn ${payload.turn}.`)
+					}
+					if (run.status !== "settled" && run.status !== "stopped") {
+						return yield* reject(
+							409,
+							`Turn ${payload.turn} has not ended, so it cannot be replayed.`,
+						)
+					}
+					const recorded = recordedTurn(yield* stub.readTurnEvents(payload.turn))
+					const previous = payload.turn === 1 ? null : yield* stub.getRun(payload.turn - 1)
+					const cut = recorded.message === null ? null : recorded.message.seq - 1
+					if (recorded.message === null || cut === null || cut < (previous?.lastSeq ?? 0)) {
+						return yield* reject(
+							409,
+							`Turn ${payload.turn} did not start from a message of its own, so it cannot be replayed.`,
+						)
+					}
+					if (
+						new TextEncoder().encode(JSON.stringify(recorded.calls)).length > MAX_REPLAY_CALLS_BYTES
+					) {
+						return yield* reject(
+							400,
+							`Turn ${payload.turn}'s tool results are over ${MAX_REPLAY_CALLS_BYTES} bytes, too many to replay.`,
+						)
+					}
+					const identity = yield* createIdentity(digest, random, {
+						resource: "session",
+						key: undefined,
+						scope: workspaceCreationScope(workspaceId),
+						body: { replay_of: source.id, turn: payload.turn },
+					})
+					const result = yield* runner.forkSession({
+						source_session_id: source.id,
+						new_session_id: SessionId.make(identity.id),
+						workspace_id: workspaceId,
+						at_seq: cut,
+						title: source.title,
+						metadata_json: encodeResourceMetadata({
+							...resourceMetadataFields(source.metadata).metadata,
+							replay_of_session_id: source.id,
+							replay_of_turn: String(payload.turn),
+						}),
+					})
+					if (result.status !== "ok") {
+						return yield* reject(409, `Session ${source.id} could not be forked for the replay.`)
+					}
+					const forked = result.session
+					const sent = yield* runner.sendUserMessage({
+						session_id: forked.id,
+						workspace_id: workspaceId,
+						text: recorded.message.text,
+						event_id: submittedSessionEventId(forked.id, yield* randomId(random, "replay")),
+						replay: recorded.calls,
+					})
+					if (sent.status !== "ok") {
+						return yield* reject(409, `The replay session ${forked.id} could not start its turn.`)
+					}
 					const agent = yield* resolvePinnedAgent(
 						forked.agent_id,
 						forked.agent_version,

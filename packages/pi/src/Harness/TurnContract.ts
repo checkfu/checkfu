@@ -1,4 +1,6 @@
 import { HarnessImages } from "../Protocol/ImageInput.ts"
+import { TurnReplayCall } from "../Protocol/TurnReplay.ts"
+export { NOT_RECORDED, REPLAYED, TurnReplayCall } from "../Protocol/TurnReplay.ts"
 import { AgentEffort } from "../Protocol/ModelEffort.ts"
 import { PublishedTurn } from "../Protocol/PublishedTurn.ts"
 import {
@@ -114,6 +116,8 @@ export const HarnessTurnRequest = Schema.Struct({
 	streamIdleTimeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
 	/** The turn ends with a refusal after this many identical tool calls with the same result in a row. */
 	maxIdenticalToolCalls: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(1))),
+	/** Replays a recorded turn: every tool call is answered from these recorded calls, and no tool runs. */
+	replay: Schema.optionalKey(Schema.Array(TurnReplayCall)),
 })
 export type HarnessTurnRequest = typeof HarnessTurnRequest.Type
 
