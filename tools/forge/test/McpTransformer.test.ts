@@ -146,6 +146,7 @@ describe("MCP tool projection", () => {
 		).toEqual([
 			"agents_createAgent",
 			"agents_message",
+			"agents_testInstructionSuggestions",
 			"artifacts_createArtifact",
 			"artifacts_createArtifactVersion",
 			"automations_createAutomation",

@@ -144,6 +144,7 @@ import type { AgentTool, McpServer } from "@checkfu/domain/Mcp"
 import { MAX_WORKSPACE_WRITE_BYTES } from "@checkfu/sdk/Api"
 import type {
 	AgentToolInput,
+	CreateEvalRunBody,
 	CreateSessionBody,
 	EvalCaseResult,
 	EvalRunResource,
@@ -159,6 +160,12 @@ import {
 } from "../Evals/EvalGrading.ts"
 import { makeEvalJudges } from "../Evals/EvalJudges.ts"
 import { recordedTurn } from "../Session/TurnReplay.ts"
+import {
+	MAX_SUGGESTION_ISSUES,
+	MAX_TEST_RUNS_READ,
+	rankSuggestions,
+	suggestInstructionChanges,
+} from "../Evals/InstructionSuggestions.ts"
 import {
 	SUGGESTED_RUBRIC,
 	SUGGESTION_RUNS_READ,
@@ -2715,6 +2722,132 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				)
 			})
 
+		const startEvalRun = (workspaceId: WorkspaceId, payload: CreateEvalRunBody) =>
+			Effect.gen(function* () {
+				const tenant = tenants.forTenant(workspaceId)
+				const set = yield* tenant.getEvalSet(
+					workspaceId,
+					payload.eval_set_id,
+					payload.eval_set_version,
+				)
+				if (set === null) {
+					return yield* reject(404, `Eval set ${payload.eval_set_id} not found.`, {
+						resource_id: payload.eval_set_id,
+					})
+				}
+				const body = yield* evalSetBody(set)
+				const agent = yield* tenant.getAgentV2(payload.agent_id)
+				if (agent === null || agent.workspace_id !== workspaceId) {
+					return yield* reject(404, `Agent ${payload.agent_id} not found.`, {
+						resource_id: payload.agent_id,
+					})
+				}
+				const agentVersion = payload.agent_version ?? agent.version
+				yield* resolvePinnedAgent(payload.agent_id, agentVersion, workspaceId)
+				const runId = yield* randomId(random, "evrun")
+				const launches = yield* Effect.forEach(
+					body.cases,
+					(evalCase) =>
+						launchEvalCase(evalCase, {
+							runId,
+							workspaceId,
+							agentId: payload.agent_id,
+							agentVersion,
+							environmentId: payload.environment_id,
+							system: payload.system,
+						}),
+					{ concurrency: 4 },
+				)
+				yield* tenant.createEvalRun({
+					workspace_id: workspaceId,
+					id: runId,
+					eval_set_id: set.id,
+					eval_set_version: set.version,
+					agent_id: payload.agent_id,
+					agent_version: agentVersion,
+					system_override: payload.system ?? null,
+					cases_json: encodeEvalCaseLaunches(launches),
+				})
+				return yield* readEvalRun(workspaceId, runId)
+			})
+
+		// The open issues' changes, each beside its newest run of the set; reading a run grades what has settled.
+		const instructionSuggestions = (
+			workspaceId: WorkspaceId,
+			agentId: string,
+			evalSetId: string | null,
+		) =>
+			Effect.gen(function* () {
+				const tenant = tenants.forTenant(workspaceId)
+				const agent = yield* tenant.getAgentV2(agentId)
+				if (agent === null || agent.workspace_id !== workspaceId) {
+					return yield* reject(404, `Agent ${agentId} not found.`, { resource_id: agentId })
+				}
+				const issues = yield* tenant.listFailureIssues(
+					{ workspace_id: workspaceId, agent_id: agentId, status: "open" },
+					null,
+					MAX_SUGGESTION_ISSUES,
+				)
+				const suggestions = suggestInstructionChanges(
+					issues.data,
+					agent.has_system ? agent.system : "",
+				)
+				if (evalSetId !== null && (yield* tenant.getEvalSet(workspaceId, evalSetId)) === null) {
+					return yield* reject(404, `Eval set ${evalSetId} not found.`, { resource_id: evalSetId })
+				}
+				const rows =
+					evalSetId === null
+						? []
+						: yield* tenant.listEvalRuns(workspaceId, evalSetId, { limit: MAX_TEST_RUNS_READ })
+				const picked = rankSuggestions(
+					suggestions,
+					rows.map((row) => ({
+						id: row.id,
+						agent_version: row.agent_version,
+						system: row.system_override,
+						summary: null,
+					})),
+					agent.version,
+				)
+				const wanted = [
+					...(picked.baseline === undefined ? [] : [picked.baseline.id]),
+					...picked.suggestions.flatMap(({ test }) => (test === null ? [] : [test.run.id])),
+				]
+				const read = yield* Effect.forEach(wanted, (id) => readEvalRun(workspaceId, id), {
+					concurrency: 4,
+				})
+				const ranked = rankSuggestions(
+					suggestions,
+					read.map((run) => ({
+						id: run.id,
+						agent_version: run.agent_version,
+						system: run.system,
+						summary: run.status === "completed" ? run.summary : null,
+					})),
+					agent.version,
+				)
+				const testRun = (id: string) => {
+					const run = read.find((candidate) => candidate.id === id)
+					return run === undefined
+						? null
+						: { eval_run_id: run.id, status: run.status, summary: run.summary }
+				}
+				return {
+					type: "instruction_suggestions" as const,
+					agent_id: AgentId.make(agentId),
+					agent_version: agent.version,
+					eval_set_id: evalSetId,
+					baseline: ranked.baseline === undefined ? null : testRun(ranked.baseline.id),
+					data: ranked.suggestions.map(({ test, ...suggestion }) => {
+						const run = test === null ? null : testRun(test.run.id)
+						return {
+							...suggestion,
+							test: run === null || test === null ? null : { ...run, better: test.better },
+						}
+					}),
+				}
+			})
+
 		// Grades each case whose run has stopped; once every one has, the results are kept and not read again.
 		const readEvalRun = (workspaceId: WorkspaceId, id: string) =>
 			Effect.gen(function* () {
@@ -4486,53 +4619,42 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}).pipe(handled),
 			)
 			.handle("createEvalRun", ({ payload }) =>
+				Effect.flatMap(CurrentWorkspace, (workspaceId) => startEvalRun(workspaceId, payload)).pipe(
+					handled,
+				),
+			)
+			.handle("suggestInstructions", ({ params, query }) =>
+				Effect.flatMap(CurrentWorkspace, (workspaceId) =>
+					instructionSuggestions(workspaceId, params.agent_id, query.eval_set_id ?? null),
+				).pipe(handled),
+			)
+			.handle("testInstructionSuggestions", ({ params, payload }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
-					const tenant = tenants.forTenant(workspaceId)
-					const set = yield* tenant.getEvalSet(
+					const before = yield* instructionSuggestions(
 						workspaceId,
+						params.agent_id,
 						payload.eval_set_id,
-						payload.eval_set_version,
 					)
-					if (set === null) {
-						return yield* reject(404, `Eval set ${payload.eval_set_id} not found.`, {
-							resource_id: payload.eval_set_id,
-						})
-					}
-					const body = yield* evalSetBody(set)
-					const agent = yield* tenant.getAgentV2(payload.agent_id)
-					if (agent === null || agent.workspace_id !== workspaceId) {
-						return yield* reject(404, `Agent ${payload.agent_id} not found.`, {
-							resource_id: payload.agent_id,
-						})
-					}
-					const agentVersion = payload.agent_version ?? agent.version
-					yield* resolvePinnedAgent(payload.agent_id, agentVersion, workspaceId)
-					const runId = yield* randomId(random, "evrun")
-					const launches = yield* Effect.forEach(
-						body.cases,
-						(evalCase) =>
-							launchEvalCase(evalCase, {
-								runId,
-								workspaceId,
-								agentId: payload.agent_id,
-								agentVersion,
-								environmentId: payload.environment_id,
-								system: payload.system,
+					const untried = [
+						...(before.baseline === null ? [undefined] : []),
+						...before.data.filter(({ test }) => test === null).map(({ system }) => system),
+					]
+					yield* Effect.forEach(
+						untried,
+						(system) =>
+							startEvalRun(workspaceId, {
+								eval_set_id: payload.eval_set_id,
+								agent_id: params.agent_id,
+								agent_version: before.agent_version,
+								...(payload.environment_id === undefined
+									? {}
+									: { environment_id: payload.environment_id }),
+								...(system === undefined ? {} : { system }),
 							}),
-						{ concurrency: 4 },
+						{ concurrency: 1 },
 					)
-					yield* tenant.createEvalRun({
-						workspace_id: workspaceId,
-						id: runId,
-						eval_set_id: set.id,
-						eval_set_version: set.version,
-						agent_id: payload.agent_id,
-						agent_version: agentVersion,
-						system_override: payload.system ?? null,
-						cases_json: encodeEvalCaseLaunches(launches),
-					})
-					return yield* readEvalRun(workspaceId, runId)
+					return yield* instructionSuggestions(workspaceId, params.agent_id, payload.eval_set_id)
 				}).pipe(handled),
 			)
 			.handle("listEvalRuns", ({ params, query }) =>

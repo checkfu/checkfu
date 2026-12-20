@@ -13,6 +13,10 @@ export const agentsRetrieve =
 	"agents.retrieve GET /v1/agents/{agent_id} 0 version" as SdkFetchRoute<"agents.retrieve">
 export const agentsSuggestEvalCases =
 	"agents.suggestEvalCases GET /v1/agents/{agent_id}/eval_suggestions 0" as SdkFetchRoute<"agents.suggestEvalCases">
+export const agentsSuggestInstructions =
+	"agents.suggestInstructions GET /v1/agents/{agent_id}/instruction_suggestions 0 eval_set_id" as SdkFetchRoute<"agents.suggestInstructions">
+export const agentsTestInstructionSuggestions =
+	"agents.testInstructionSuggestions POST /v1/agents/{agent_id}/instruction_suggestions/test 24" as SdkFetchRoute<"agents.testInstructionSuggestions">
 export const agentsUpdate =
 	"agents.update POST /v1/agents/{agent_id} 24" as SdkFetchRoute<"agents.update">
 export const agentsVersionsList =

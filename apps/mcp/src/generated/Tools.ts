@@ -80,6 +80,28 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: false,
 	},
 	{
+		name: "agents_suggestInstructions",
+		title: "Suggest instruction changes for an agent's open issues",
+		description:
+			"Suggest one change to the agent's instructions for each open failure issue whose error type an instruction can help with (prompt_too_long, empty_model_reply, model_request_timeout). With eval_set_id, each change shows its newest run of that set beside the run with the current instructions, the best first.",
+		method: "GET",
+		path: "/v1/agents/{agent_id}/instruction_suggestions",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+	},
+	{
+		name: "agents_testInstructionSuggestions",
+		title: "Test an agent's suggested instruction changes",
+		description:
+			"Run the eval set against the agent's current version once with its own instructions and once with each suggested change, without saving a version, unless such a run already exists. Read the results with GET /v1/agents/{agent_id}/instruction_suggestions?eval_set_id=.",
+		method: "POST",
+		path: "/v1/agents/{agent_id}/instruction_suggestions/test",
+		readOnly: false,
+		idempotent: false,
+		destructive: false,
+	},
+	{
 		name: "agents_updateAgent",
 		title: "Update an agent",
 		description:

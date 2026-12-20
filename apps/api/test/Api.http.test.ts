@@ -824,6 +824,8 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/agents/{agent_id}",
 						"/v1/agents/{agent_id}/archive",
 						"/v1/agents/{agent_id}/eval_suggestions",
+						"/v1/agents/{agent_id}/instruction_suggestions",
+						"/v1/agents/{agent_id}/instruction_suggestions/test",
 						"/v1/agents/{agent_id}/message",
 						"/v1/agents/{agent_id}/versions",
 						"/v1/api_keys",

@@ -2513,6 +2513,57 @@ export const EvalRunComparison = Schema.Struct({
 /** Two runs of one eval set side by side. */
 export type EvalRunComparison = typeof EvalRunComparison.Type
 
+/** An eval run a suggestion is judged by: where it stands and its totals once completed. */
+export const InstructionTestRun = Schema.Struct({
+	eval_run_id: EvalRunId,
+	status: Schema.Literals(["running", "completed"]),
+	summary: EvalRunSummary.annotate({ description: "The cases graded so far." }),
+})
+
+/** An instruction change suggested for an open failure issue, and how it did against the eval set. */
+export const InstructionSuggestion = Schema.Struct({
+	issue_id: IssueId,
+	error_type: Schema.String,
+	change: Schema.String.annotate({
+		description: "The sentence added to the agent's instructions.",
+	}),
+	system: Schema.String.annotate({
+		description: "The agent's instructions with the change added.",
+	}),
+	test: Schema.NullOr(
+		Schema.Struct({
+			...InstructionTestRun.fields,
+			better: Schema.Literals(["suggestion", "current", "tie", "undecided"]).annotate({
+				description:
+					"Which passed more cases: the suggestion's run, or the run with the current instructions; undecided while either is running or there is none.",
+			}),
+		}),
+	).annotate({ description: "The newest run of the eval set with these instructions, or null." }),
+})
+
+/** Response schema for the instruction changes suggested for an agent's open failure issues. */
+export const InstructionSuggestions = Schema.Struct({
+	type: Schema.Literal("instruction_suggestions"),
+	agent_id: AgentId,
+	agent_version: PositiveInt.annotate({ description: "The version the changes are made to." }),
+	eval_set_id: Schema.NullOr(EvalSetId),
+	baseline: Schema.NullOr(InstructionTestRun).annotate({
+		description: "The newest run of the eval set with the version's own instructions, or null.",
+	}),
+	data: Schema.Array(InstructionSuggestion).annotate({
+		description:
+			"The suggestions, those whose runs passed the most cases first and untested ones last.",
+	}),
+})
+/** Instruction changes suggested for an agent's open failure issues. */
+export type InstructionSuggestions = typeof InstructionSuggestions.Type
+
+/** Request body schema for testing an agent's suggested instruction changes against an eval set. */
+export const TestInstructionSuggestionsBody = Schema.Struct({
+	eval_set_id: EvalSetId,
+	environment_id: CreateSessionBody.fields.environment_id,
+})
+
 /** Response schema for the workspace changes one session run saved. */
 export const SessionRunDiffResource = Schema.Struct({
 	type: Schema.Literal("session_run_diff"),
@@ -8042,6 +8093,53 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-checkfu-endpoint": { group: "sessions", endpoint: "suggestEvalCases" },
 				"x-checkfu-mcp": { name: "agents_suggestEvalCases" },
 			}),
+	)
+	.add(
+		HttpApiEndpoint.get("suggestInstructions", "/v1/agents/:agent_id/instruction_suggestions", {
+			params: agentParams,
+			query: {
+				eval_set_id: Schema.optionalKey(
+					EvalSetId.annotate({ description: "Show how each change did on this eval set." }),
+				),
+			},
+			success: InstructionSuggestions,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Suggest instruction changes for an agent's open issues")
+			.annotate(
+				OpenApi.Description,
+				"Suggest one change to the agent's instructions for each open failure issue whose error type an instruction can help with (prompt_too_long, empty_model_reply, model_request_timeout). With eval_set_id, each change shows its newest run of that set beside the run with the current instructions, the best first.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "agents",
+				"x-forge-method-name": "suggestInstructions",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "suggestInstructions" },
+				"x-checkfu-mcp": { name: "agents_suggestInstructions" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post(
+			"testInstructionSuggestions",
+			"/v1/agents/:agent_id/instruction_suggestions/test",
+			{
+				params: agentParams,
+				payload: TestInstructionSuggestionsBody,
+				success: InstructionSuggestions.pipe(HttpApiSchema.status(202)),
+				error: BodyErrors,
+			},
+		)
+			.annotate(OpenApi.Summary, "Test an agent's suggested instruction changes")
+			.annotate(
+				OpenApi.Description,
+				"Run the eval set against the agent's current version once with its own instructions and once with each suggested change, without saving a version, unless such a run already exists. Read the results with GET /v1/agents/{agent_id}/instruction_suggestions?eval_set_id=.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "agents",
+				"x-forge-method-name": "testInstructionSuggestions",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "testInstructionSuggestions" },
+				"x-checkfu-mcp": { name: "agents_testInstructionSuggestions", destructive: false },
+			})
+			.middleware(SessionBodyLimit),
 	)
 	.add(
 		HttpApiEndpoint.post("createEvalSet", "/v1/eval_sets", {

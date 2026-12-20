@@ -683,6 +683,23 @@ assert.equal(trialRun.system, "Answer in one word.")
 const suggestedCases = await run(["agents", "suggest-eval-cases", "--agent-id", agent.id])
 assert.equal(suggestedCases.type, "eval_suggestions")
 assert.equal(suggestedCases.agent_id, agent.id)
+const instructionChanges = await run([
+	"agents",
+	"suggest-instructions",
+	"--agent-id",
+	agent.id,
+	"--eval-set-id",
+	evalSet.id,
+])
+assert.equal(instructionChanges.type, "instruction_suggestions")
+assert.equal(instructionChanges.eval_set_id, evalSet.id)
+const testedChanges = await run(
+	["agents", "test-instruction-suggestions", "--agent-id", agent.id],
+	{ eval_set_id: evalSet.id, environment_id: environment.id },
+)
+assert.equal(testedChanges.type, "instruction_suggestions")
+// The first run used the agent's current version with its own instructions, so no new run is started for it.
+assert.equal(testedChanges.baseline?.eval_run_id, evalRun.id)
 assert.equal((await run(["eval-runs", "retrieve", "--eval-run-id", evalRun.id])).id, evalRun.id)
 assert.equal(
 	(await run(["eval-runs", "compare", "--eval-run-id", evalRun.id, "--with", evalRun.id]))

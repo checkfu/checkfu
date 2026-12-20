@@ -189,6 +189,47 @@ export class AgentsResource {
 		)
 	}
 
+	/** Suggest one change to the agent's instructions for each open failure issue whose error type an instruction can help with (prompt_too_long, empty_model_reply, model_request_timeout). With eval_set_id, each change shows its newest run of that set beside the run with the current instructions, the best first. */
+	suggestInstructions(
+		agentId: PromiseOperationTypes["agents.suggestInstructions"]["path"]["agent_id"],
+		params?: PromiseOperationTypes["agents.suggestInstructions"]["query"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["agents.suggestInstructions"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "agents.suggestInstructions",
+				method: "GET",
+				path: "/v1/agents/{agent_id}/instruction_suggestions",
+				safety: "idempotent",
+				query: ["eval_set_id"],
+			},
+			{ path: { agent_id: agentId }, query: params },
+			options,
+		)
+	}
+
+	/** Run the eval set against the agent's current version once with its own instructions and once with each suggested change, without saving a version, unless such a run already exists. Read the results with GET /v1/agents/{agent_id}/instruction_suggestions?eval_set_id=. */
+	testInstructionSuggestions(
+		agentId: PromiseOperationTypes["agents.testInstructionSuggestions"]["path"]["agent_id"],
+		params: PromiseOperationTypes["agents.testInstructionSuggestions"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<
+		WithRequestId<PromiseOperationTypes["agents.testInstructionSuggestions"]["result"]>
+	> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "agents.testInstructionSuggestions",
+				method: "POST",
+				path: "/v1/agents/{agent_id}/instruction_suggestions/test",
+				safety: "pre-commit-only",
+			},
+			{ path: { agent_id: agentId }, body: params },
+			options,
+		)
+	}
+
 	/** Update an agent's configuration. Changes create a new version for future sessions. */
 	update(
 		agentId: PromiseOperationTypes["agents.update"]["path"]["agent_id"],
@@ -5566,6 +5607,57 @@ export type JsonEvalSuggestions = {
 	readonly set: JsonCreateEvalSetBody | null
 	readonly sources: ReadonlyArray<JsonEvalSuggestionSource>
 }
+export type JsonInstructionTestRun = {
+	readonly eval_run_id: string
+	readonly status: "running" | "completed"
+	readonly summary: {
+		readonly cases: number
+		readonly settled: number
+		readonly passed: number
+		readonly failed: number
+		readonly pass_rate: number | null
+		readonly input_tokens: number
+		readonly output_tokens: number
+		readonly cost_micro_usd: number
+		readonly p50_latency_ms: number | null
+		readonly p90_latency_ms: number | null
+	}
+}
+export type JsonInstructionSuggestion = {
+	readonly issue_id: string
+	readonly error_type: string
+	readonly change: string
+	readonly system: string
+	readonly test: {
+		readonly eval_run_id: string
+		readonly status: "running" | "completed"
+		readonly summary: {
+			readonly cases: number
+			readonly settled: number
+			readonly passed: number
+			readonly failed: number
+			readonly pass_rate: number | null
+			readonly input_tokens: number
+			readonly output_tokens: number
+			readonly cost_micro_usd: number
+			readonly p50_latency_ms: number | null
+			readonly p90_latency_ms: number | null
+		}
+		readonly better: "suggestion" | "current" | "tie" | "undecided"
+	} | null
+}
+export type JsonInstructionSuggestions = {
+	readonly type: "instruction_suggestions"
+	readonly agent_id: string
+	readonly agent_version: number
+	readonly eval_set_id: string | null
+	readonly baseline: JsonInstructionTestRun | null
+	readonly data: ReadonlyArray<JsonInstructionSuggestion>
+}
+export type JsonTestInstructionSuggestionsBodyInput = {
+	readonly eval_set_id: string
+	readonly environment_id?: string | undefined
+}
 export type JsonResourceMetadataPatchInput = { readonly [key: string]: string | null }
 export type JsonAgentGitIdentityInput = { readonly name: string; readonly email: string }
 export type JsonUpdateAgentBodyInput = {
@@ -8926,6 +9018,25 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: never
 		readonly result: JsonEvalSuggestions
+	}
+	"agents.suggestInstructions": {
+		readonly path: { readonly agent_id: string }
+		readonly query: { readonly eval_set_id?: string | undefined }
+		readonly body: never
+		readonly result: JsonInstructionSuggestions
+	}
+	"agents.testInstructionSuggestions": {
+		readonly path: { readonly agent_id: string }
+		readonly query: never
+		readonly body: JsonTestInstructionSuggestionsBodyInput
+		readonly result: {
+			readonly type: "instruction_suggestions"
+			readonly agent_id: string
+			readonly agent_version: number
+			readonly eval_set_id: string | null
+			readonly baseline: JsonInstructionTestRun | null
+			readonly data: ReadonlyArray<JsonInstructionSuggestion>
+		}
 	}
 	"agents.update": {
 		readonly path: { readonly agent_id: string }

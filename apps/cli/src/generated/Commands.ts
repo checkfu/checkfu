@@ -610,6 +610,105 @@ const agentsSuggestEvalCasesCommand = CommandMake(
 	),
 )
 
+const agentsSuggestInstructionsCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "agents suggest-instructions",
+	apiGroup: "sessions",
+	apiEndpoint: "suggestInstructions",
+	hasBody: false,
+	flags: [
+		{
+			propName: "agentId",
+			flagName: "agent-id",
+			wireName: "agent_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "evalSetId",
+			flagName: "eval-set-id",
+			wireName: "eval_set_id",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const agentsSuggestInstructionsCommand = CommandMake(
+	"suggest-instructions",
+	{
+		agentId: FlagString("agent-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Agent ID")),
+		evalSetId: FlagString("eval-set-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Show how each change did on this eval set."),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(agentsSuggestInstructionsCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Suggest one change to the agent's instructions for each open failure issue whose error type an instruction can help with (prompt_too_long, empty_model_reply, model_request_timeout). With eval_set_id, each change shows its newest run of that set beside the run with the current instructions, the best first.",
+	),
+)
+
+const agentsTestInstructionSuggestionsCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "agents test-instruction-suggestions",
+	apiGroup: "sessions",
+	apiEndpoint: "testInstructionSuggestions",
+	hasBody: true,
+	flags: [
+		{
+			propName: "agentId",
+			flagName: "agent-id",
+			wireName: "agent_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "evalSetId",
+			flagName: "eval-set-id",
+			wireName: "eval_set_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "environmentId",
+			flagName: "environment-id",
+			wireName: "environment_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const agentsTestInstructionSuggestionsCommand = CommandMake(
+	"test-instruction-suggestions",
+	{
+		agentId: FlagString("agent-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Agent ID")),
+		evalSetId: FlagString("eval-set-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Eval set ID"),
+			FlagOptional,
+		),
+		environmentId: FlagString("environment-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription(
+				"Environment ID for the session. Defaults to the workspace's default environment when omitted.",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(agentsTestInstructionSuggestionsCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Run the eval set against the agent's current version once with its own instructions and once with each suggested change, without saving a version, unless such a run already exists. Read the results with GET /v1/agents/{agent_id}/instruction_suggestions?eval_set_id=. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const agentsUpdateCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "agents update",
 	apiGroup: "agents",
@@ -14510,6 +14609,8 @@ export const buildGeneratedResourceCommands = <
 				agentsMessageCommand,
 				agentsRetrieveCommand,
 				agentsSuggestEvalCasesCommand,
+				agentsSuggestInstructionsCommand,
+				agentsTestInstructionSuggestionsCommand,
 				agentsUpdateCommand,
 				...(extras?.["agents"] ?? ([] as const)),
 			]),
