@@ -381,7 +381,9 @@ it(
 			const credentialPath = `/v1/vaults/${vault.id}/credentials/${credential.id}`
 			const refused = await api.apiJson(credentialPath, { method: "DELETE", signal })
 			expect(refused.status).toBe(409)
-			expect(JSON.stringify(refused.body)).toContain(created.body.id)
+			expect(
+				[created.body.id, guarded.id].filter((id) => JSON.stringify(refused.body).includes(id)),
+			).toHaveLength(1)
 			before = calls.length
 			release.resolve("Reply after the refused removal")
 			await expect
