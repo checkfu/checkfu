@@ -12,7 +12,7 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory"
+import { MAX_MEMORIES_PER_STORE, MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory"
 import { MEMORY_MOUNT_ROOT } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import { afterEach, describe, expect, it } from "vitest"
@@ -790,6 +790,50 @@ describe("Sandbox mount materialization and memory write-back", () => {
 			"done",
 			expect.stringContaining("m.md"),
 		])
+	})
+})
+
+describe("a memory store left over a limit", () => {
+	it("saves no change to that store, names the limit, and still saves the other stores", async () => {
+		const { sandbox, files } = makeFakeSandbox({})
+		const snapshot = await Effect.runPromise(
+			materializeSandboxMounts(sandbox, {
+				memoryStores: [
+					{
+						name: "big",
+						access: "read_write",
+						files: [{ relativePath: "keep.md", content: "v3\n" }],
+					},
+					{ name: "small", access: "read_write", files: [] },
+				],
+			}),
+		)
+		files.set(`${MEMORY_MOUNT_ROOT}/big/keep.md`, encoder.encode("v4\n"))
+		for (let i = 1; i <= MAX_MEMORIES_PER_STORE + 5; i++) {
+			files.set(`${MEMORY_MOUNT_ROOT}/big/many/f${i}.md`, encoder.encode(`${i}\n`))
+		}
+		files.set(`${MEMORY_MOUNT_ROOT}/small/new.md`, encoder.encode("new\n"))
+
+		const written: Array<string> = []
+		const report = await Effect.runPromise(
+			syncMemoryMountsBack(sandbox, snapshot, {
+				write: (store, path) => {
+					written.push(`${store}/${path}`)
+					return Effect.void
+				},
+				remove: (store, path) => {
+					written.push(`removed ${store}/${path}`)
+					return Effect.void
+				},
+			}),
+		)
+
+		expect(written).toEqual(["small/new.md"])
+		expect(report.notSaved).toEqual([
+			`Memory store 'big' holds more than ${MAX_MEMORIES_PER_STORE} files, so none of this command's changes to it were saved. Remove files until it holds at most ${MAX_MEMORIES_PER_STORE}, and the next command saves it.`,
+		])
+		const big = report.nextSnapshot.memoryStores.find((store) => store.name === "big")
+		expect(big).toEqual(snapshot.memoryStores.find((store) => store.name === "big"))
 	})
 })
 
