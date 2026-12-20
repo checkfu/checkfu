@@ -28,6 +28,7 @@ import {
 	operatorAllowlist,
 	sessionAllowlists,
 } from "../SelfHosted/SessionAllowlists.ts"
+import { EGRESS_ALIAS, scopedEgressNetwork } from "../SelfHosted/EgressNetwork.ts"
 import { scopedRunnerEgressProxy } from "../SelfHosted/EgressProxy.ts"
 import { serve } from "../SelfHosted/Serve.ts"
 import { checkoutRoot } from "../Standalone.ts"
@@ -115,11 +116,15 @@ export const runnerCommand = Command.make(
 		),
 		containerProxyHost: Flag.String("container-proxy-host").pipe(
 			Flag.withDefault("host.docker.internal"),
-			Flag.withDescription("Host name containers use to reach the runner egress proxy"),
+			Flag.withDescription(
+				"Host name the runner's egress forwarder, or containers on your own --network, use to reach the egress proxy",
+			),
 		),
 		network: Flag.String("network").pipe(
 			Flag.withMetavar("NETWORK"),
-			Flag.withDescription("Docker network for session containers (e.g. an isolated bridge)"),
+			Flag.withDescription(
+				"Docker network for session containers, which you isolate yourself; by default the runner makes an internal network whose only way out is its egress proxy",
+			),
 			Flag.optional,
 		),
 		allowedHosts: Flag.String("allowed-hosts").pipe(
@@ -180,6 +185,7 @@ export const runnerCommand = Command.make(
 				const runnerId = Option.getOrElse(flags.runnerId, () => hostname()).slice(0, 128)
 				const operator = operatorAllowlist(Option.getOrUndefined(flags.allowedHosts))
 				const allowlists = sessionAllowlists(operator)
+				const ownNetwork = Option.getOrUndefined(flags.network)
 				const proxy = yield* scopedRunnerEgressProxy({
 					baseUrl,
 					environmentId,
@@ -187,9 +193,26 @@ export const runnerCommand = Command.make(
 					allowedHosts: allowlists.of,
 					host: flags.proxyHost,
 					port: flags.proxyPort,
-					containerHost: flags.containerProxyHost,
+					containerHost: ownNetwork === undefined ? EGRESS_ALIAS : flags.containerProxyHost,
 					requireSessionTokens: true,
 				}).pipe(Effect.mapError((error) => configError(error.message)))
+				const network =
+					ownNetwork ??
+					(yield* scopedEgressNetwork({
+						runnerId,
+						image,
+						...(platform === undefined ? {} : { platform }),
+						proxyHost: flags.containerProxyHost,
+						proxyPort: proxy.port,
+					}).pipe(
+						Effect.mapBoth({
+							onSuccess: ({ network }) => network,
+							onFailure: (error) =>
+								configError(
+									`${error.message}. Without it a session's processes could reach the network around the egress proxy, so the runner did not start. Pass --network to name a Docker network you isolate yourself.`,
+								),
+						}),
+					))
 				const work = yield* makeWorkClient({
 					baseUrl,
 					environmentId,
@@ -212,7 +235,7 @@ export const runnerCommand = Command.make(
 						onSessionRemoved: proxy.revokeSession,
 						onRemoveAll: proxy.clearSessionTokens,
 						noProxy: "localhost,127.0.0.1",
-						...(Option.isSome(flags.network) ? { network: flags.network.value } : {}),
+						network,
 					},
 				})
 				const stop = yield* Deferred.make<void>()
@@ -226,7 +249,7 @@ export const runnerCommand = Command.make(
 						),
 					)
 				yield* log(
-					`Runner ${runnerId} is serving environment ${flags.environment} at ${baseUrl} with ${image} for ${describePlatform(platform, arch())} (egress proxy ${proxy.url}, ${describeEgress(operator)}). Press Ctrl-C to stop.`,
+					`Runner ${runnerId} is serving environment ${flags.environment} at ${baseUrl} with ${image} for ${describePlatform(platform, arch())} (egress proxy ${proxy.url}, ${describeEgress(operator)}, ${ownNetwork === undefined ? `containers on the internal network ${network}, whose only way out is the proxy` : `containers on your network ${network}`}). Press Ctrl-C to stop.`,
 				)
 				yield* withSigintHandler(
 					() => {

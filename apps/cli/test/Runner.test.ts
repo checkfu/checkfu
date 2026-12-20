@@ -257,7 +257,18 @@ describe("checkfu runner", () => {
 				expect(outcome.exitCode, outcome.stderr).toBe(0)
 				expect(results).toEqual([{ runner_id: "r1", exit_code: 0, stdout: "hi", stderr: "" }])
 				expect([...authorizations]).toEqual([`Bearer ${key}`])
-				expect(docker).toEqual(["exec", "ps", "rm"])
+				expect(docker).toEqual([
+					"rm",
+					"network",
+					"network",
+					"run",
+					"network",
+					"exec",
+					"ps",
+					"rm",
+					"rm",
+					"network",
+				])
 				expect(outcome.stdout + outcome.stderr).not.toContain(key)
 				expect(outcome.stderr).toContain("Runner r1 is serving environment env_1")
 			}),
@@ -283,7 +294,7 @@ describe("checkfu runner", () => {
 							},
 							sigintController: sigint,
 							spawn: (args) => {
-								if (args[0] === "run") {
+								if (args[0] === "run" && args.some((arg) => arg.startsWith("checkfu.session="))) {
 									dockerRunArgs.push(args)
 								}
 								return { exitCode: args[0] === "inspect" ? 1 : 0, stdout: "" }
@@ -331,6 +342,10 @@ describe("checkfu runner", () => {
 						expect(envArg).toBeDefined()
 						return new URL(envArg!.slice("HTTP_PROXY=".length))
 					})
+					for (const [index, args] of dockerRunArgs.entries()) {
+						expect(args[args.indexOf("--network") + 1]).toBe("checkfu-runner-r1")
+						expect(proxyUrls[index]?.hostname).toBe("checkfu-egress")
+					}
 					const byUser = Object.fromEntries(proxyUrls.map((u) => [u.username, u.password]))
 					expect(byUser.sesn_a).toBeDefined()
 					expect(byUser.sesn_b).toBeDefined()
