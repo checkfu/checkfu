@@ -548,6 +548,10 @@ const makeTenantClientLayer = <E, R>(
 					getMemoryByPathV2: (storeId, path) =>
 						call("getMemoryByPathV2", (s) => s.getMemoryByPathV2(storeId, path)),
 					writeMemoryV2: (input) => call("writeMemoryV2", (s) => s.writeMemoryV2(input)),
+					consolidationSources: (input) =>
+						call("consolidationSources", (s) => s.consolidationSources(input)),
+					commitConsolidation: (input) =>
+						call("commitConsolidation", (s) => s.commitConsolidation(input)),
 					deleteMemoryV2: (input) => call("deleteMemoryV2", (s) => s.deleteMemoryV2(input)),
 					listMemoriesV2: (options) => call("listMemoriesV2", (s) => s.listMemoriesV2(options)),
 					claimAutomationResourceRefs: (input) =>
@@ -1005,6 +1009,14 @@ export const makeTenantClientFromStores = (
 			writeMemoryV2: (input) =>
 				Effect.map(Clock.currentTimeMillis, (nowMs) =>
 					s().writeMemoryV2({ ...input, now_ms: nowMs }),
+				),
+			consolidationSources: (input) => Effect.sync(() => s().consolidationSources(input)),
+			commitConsolidation: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					s().commitConsolidation({
+						...input,
+						write: input.write === null ? null : { ...input.write, now_ms: nowMs },
+					}),
 				),
 			deleteMemoryV2: (input) =>
 				Effect.map(Clock.currentTimeMillis, (nowMs) =>

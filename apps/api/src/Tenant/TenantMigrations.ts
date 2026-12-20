@@ -411,4 +411,11 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE INDEX IF NOT EXISTS runs_index_by_error ON runs_index (workspace_id, agent_id, agent_version, error_type, finished_at)",
 		],
 	},
+	{
+		version: 37,
+		name: "memory_consolidation_marks",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS memory_consolidation_marks (memory_store_id TEXT NOT NULL, path TEXT NOT NULL, session_id TEXT NOT NULL, event_seq INTEGER NOT NULL, status_seq INTEGER NOT NULL, PRIMARY KEY (memory_store_id, path, session_id))",
+		],
+	},
 ]
