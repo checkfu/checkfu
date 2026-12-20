@@ -84,34 +84,39 @@ const session = await client.sessions.create({
 
 ## 3. Stream messages and handle pauses
 
-```ts
-await client.sessions.events.send(session.id, {
-	events: [
-		{
-			type: "user.message",
-			content: [
-				{
-					type: "text",
-					text: "Remember I prefer concise bullet points, then summarize my open tasks.",
-				},
-			],
-		},
-	],
-})
+A thread's session keeps every event, so a stream from the start replays earlier turns. Keep the last `seq` each thread handled, stored with the thread, and start each later stream after it:
 
-for await (const event of await client.sessions.events.stream(session.id)) {
-	if (event.type === "agent.message") {
-		renderAssistantText(event.content.map((block) => block.text).join(""))
-	}
-	if (event.type === "session.status_idle" && event.stop_reason.type === "requires_action") {
-		// Surface approval buttons in your UI or execute app-side custom tools, then send answers
-		// and resume the stream with { after: event.seq }.
-		break
-	}
-	if (event.type === "session.status_idle" || event.type === "session.status_terminated") {
-		break
+```ts
+const lastSeq = new Map<string, number>()
+
+const sendAndStream = async (sessionId: string, text: string) => {
+	await client.sessions.events.send(sessionId, {
+		events: [{ type: "user.message", content: [{ type: "text", text }] }],
+	})
+	const after = lastSeq.get(sessionId)
+	for await (const event of await client.sessions.events.stream(
+		sessionId,
+		after === undefined ? undefined : { after },
+	)) {
+		lastSeq.set(sessionId, event.seq)
+		if (event.type === "agent.message") {
+			renderAssistantText(event.content.map((block) => block.text).join(""))
+		}
+		if (event.type === "session.status_idle" && event.stop_reason.type === "requires_action") {
+			// Surface approval buttons in your UI or execute app-side custom tools, then send answers
+			// and stream again from lastSeq.
+			break
+		}
+		if (event.type === "session.status_idle" || event.type === "session.status_terminated") {
+			break
+		}
 	}
 }
+
+await sendAndStream(
+	session.id,
+	"Remember I prefer concise bullet points, then summarize my open tasks.",
+)
 ```
 
 ## 4. Add channels, routines, and forks
