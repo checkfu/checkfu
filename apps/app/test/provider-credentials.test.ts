@@ -40,6 +40,7 @@ const useSavedCredential = async ({
 	const current: JsonAgent = {
 		type: "agent",
 		metadata: {},
+		draft: null,
 		harness: "pi",
 		id: "agent_fixture",
 		name: "Reports",
@@ -273,6 +274,7 @@ it("lists curated, indexed, described and unknown credentials together", async (
 	const current: JsonAgent = {
 		type: "agent",
 		metadata: {},
+		draft: null,
 		harness: "pi",
 		id: "agent_fixture",
 		name: "Reports",

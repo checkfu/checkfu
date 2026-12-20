@@ -17,6 +17,7 @@ const AT = "2026-12-11T00:00:00Z"
 const agentWithHarness = (harness: AgentHarness): JsonAgent => ({
 	type: "agent",
 	metadata: {},
+	draft: null,
 	harness,
 	id: `agent_${harness}`,
 	name: `Agent ${harness}`,

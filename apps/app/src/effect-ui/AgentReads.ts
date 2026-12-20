@@ -1,4 +1,5 @@
 import { Command, Query } from "effect/ui"
+import type { JsonAgent } from "@checkfu/sdk/client"
 import type { AgentTool, AgentToolset as ApiAgentToolset } from "@checkfu/sdk/Schemas"
 import { Effect, Schema } from "effect"
 import { checkfu } from "../api.ts"
@@ -112,6 +113,10 @@ const isTool = (value: unknown): value is AgentTool =>
 // The API validates an agent's tools and the SDK types them. Reading them by kind only keeps a
 // kind the dashboard has no editor for readable, without shipping the SDK's tool schemas.
 const ApiAgentTool = Schema.declare(isTool)
+const isDraft = (value: unknown): value is NonNullable<JsonAgent["draft"]> =>
+	typeof value === "object" && value !== null && "changes" in value && "base_version" in value
+// The API checks a draft when it is saved; the page reads its fields by name where it shows them.
+const ApiAgentDraft = Schema.declare(isDraft)
 export const ReasoningEffort = Schema.Literals(["low", "medium", "high", "xhigh", "max"])
 export const ResourceMetadata = Schema.Record(Schema.String, Schema.String)
 export const Agent = Schema.Struct({
@@ -150,6 +155,7 @@ export const Agent = Schema.Struct({
 		}),
 	),
 	metadata: ResourceMetadata,
+	draft: Schema.NullOr(ApiAgentDraft),
 	created_at: Schema.String,
 	updated_at: Schema.String,
 	archived_at: Schema.NullOr(Schema.String),

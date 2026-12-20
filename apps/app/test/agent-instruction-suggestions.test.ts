@@ -12,6 +12,7 @@ const SET = "evset_0123456789abcdef01234567"
 const agentAt = (version: number, system: string): JsonAgent => ({
 	type: "agent",
 	metadata: {},
+	draft: null,
 	harness: "pi",
 	id: "agent_1",
 	version,

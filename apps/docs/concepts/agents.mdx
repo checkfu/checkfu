@@ -134,6 +134,20 @@ await client.sessions.create({
 })
 ```
 
+## Drafts
+
+An edit that is not finished can wait as a draft. Send it with `target: "draft"`: the Agent keeps it without a new version, so new Sessions go on using the published one. A draft is checked when it is saved, as an update is, and a later draft save adds to it field by field. The Agent's `draft` holds `base_version`, `updated_at` and `changes`, or is `null`:
+
+```ts
+await client.agents.update(agent.id, {
+	target: "draft",
+	system: "Answer support questions and link the doc page you used.",
+})
+await client.agents.publish(agent.id, { version: agent.version })
+```
+
+Publishing saves the draft as the next version and clears it. It answers `409` when there is no draft or the Agent is no longer at the `version` you pass. An update without a target still saves a version at once and leaves the draft as it is. The CLI is `checkfu agents update --target draft` and `checkfu agents publish`.
+
 ## Archive
 
 Agents are archived, never deleted. Existing Sessions keep their history, and archived Agents stay readable but cannot start new Sessions.
