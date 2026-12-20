@@ -2518,6 +2518,10 @@ export const EvalCaseResult = Schema.Struct({
 	cost_micro_usd: Schema.NullOr(NonNegativeInt).annotate({
 		description: "What the case's session spent on model requests, in micro US dollars.",
 	}),
+	unpriced_requests: NonNegativeInt.annotate({
+		description:
+			"The case's model requests with no known price. When it is above 0, cost_micro_usd is not the case's whole cost.",
+	}).pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
 })
 /** One case's result in an eval run. */
 export type EvalCaseResult = typeof EvalCaseResult.Type
@@ -2534,6 +2538,10 @@ export const EvalRunSummary = Schema.Struct({
 	input_tokens: NonNegativeInt,
 	output_tokens: NonNegativeInt,
 	cost_micro_usd: NonNegativeInt,
+	unpriced_requests: NonNegativeInt.annotate({
+		description:
+			"Model requests of the cases with no known price, which cost_micro_usd leaves out.",
+	}).pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
 	p50_latency_ms: Schema.NullOr(NonNegativeInt),
 	p90_latency_ms: Schema.NullOr(NonNegativeInt),
 })

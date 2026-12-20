@@ -42,6 +42,7 @@ interface EvalRun {
 		readonly pass_rate: number | null
 		readonly input_tokens: number
 		readonly cost_micro_usd: number
+		readonly unpriced_requests: number
 		readonly p50_latency_ms: number | null
 	}
 	readonly results: ReadonlyArray<{
@@ -51,6 +52,7 @@ interface EvalRun {
 		readonly grades: ReadonlyArray<{ readonly type: string; readonly passed: boolean }>
 		readonly text: string | null
 		readonly cost_micro_usd: number | null
+		readonly unpriced_requests: number
 	}>
 }
 
@@ -169,9 +171,31 @@ describe("Evals", () => {
 							occurred_at_ms: yield* Clock.currentTimeMillis,
 						})
 					}
+					yield* usageStore.service.record({
+						id: "req_unpriced",
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						session_id: SessionId.make(two.results[3]?.session_id ?? ""),
+						agent_id: AgentId.make(agent.body.id),
+						automation_id: null,
+						automation_run_id: null,
+						model: "unlisted-model",
+						input_tokens: 20,
+						output_tokens: 3,
+						total_tokens: 23,
+						cost_micro_usd: 0,
+						unpriced: true,
+						occurred_at_ms: yield* Clock.currentTimeMillis,
+					})
 					const costed = yield* call<EvalRun>(apiFetch, "GET", `/v1/eval_runs/${two.id}`)
-					expect(costed.body.results[3]?.cost_micro_usd).toBe(103)
-					expect(costed.body.summary.cost_micro_usd).toBe(20 * 100 + (19 * 20) / 2)
+					expect(costed.body.results[3]).toMatchObject({
+						cost_micro_usd: 103,
+						unpriced_requests: 1,
+					})
+					expect(costed.body.results[4]?.unpriced_requests).toBe(0)
+					expect(costed.body.summary).toMatchObject({
+						cost_micro_usd: 20 * 100 + (19 * 20) / 2,
+						unpriced_requests: 1,
+					})
 					expect(one.summary.cost_micro_usd).toBe(0)
 
 					const caseSession = two.results[0]?.session_id
@@ -214,7 +238,11 @@ describe("Evals", () => {
 							id: two.id,
 							agent_version: 2,
 							status: "completed",
-							summary: { passed: 20, cost_micro_usd: 20 * 100 + (19 * 20) / 2 },
+							summary: {
+								passed: 20,
+								cost_micro_usd: 20 * 100 + (19 * 20) / 2,
+								unpriced_requests: 1,
+							},
 						},
 					])
 					const older = yield* call<typeof listed.body>(

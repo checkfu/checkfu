@@ -151,6 +151,7 @@ import type {
 } from "@checkfu/sdk/Api"
 import {
 	caseResult,
+	caseSpend,
 	compareResults,
 	gradeRun,
 	settled as settledRun,
@@ -2886,10 +2887,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					{ workspace_id: workspaceId, from_ms: row.created_at },
 					{ group_by: "session", limit: 1 },
 				)
-				const costOf = (sessionId: string | null) =>
-					sessionId === null
-						? null
-						: (usage.groups?.find((group) => group.key === sessionId)?.cost_micro_usd ?? 0)
+				const spendOf = (sessionId: string | null) => caseSpend(usage.groups, sessionId)
 				const judgesFor = yield* makeEvalJudges
 				const launches =
 					row.results_json === null
@@ -2979,7 +2977,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}
 				const results = graded.map((result) => ({
 					...result,
-					cost_micro_usd: costOf(result.session_id),
+					...spendOf(result.session_id),
 				}))
 				const completedAt = row.completed_at ?? (complete ? yield* Clock.currentTimeMillis : null)
 				return {
@@ -4712,10 +4710,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									{ workspace_id: workspaceId, from_ms: oldest.created_at },
 									{ group_by: "session", limit: 1 },
 								)
-					const costOf = (sessionId: string | null) =>
-						sessionId === null
-							? null
-							: (usage?.groups?.find((group) => group.key === sessionId)?.cost_micro_usd ?? 0)
+					const spendOf = (sessionId: string | null) => caseSpend(usage?.groups, sessionId)
 					const items = yield* Effect.forEach(page, (row) =>
 						Effect.gen(function* () {
 							const results =
@@ -4741,7 +4736,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 										: summarize(
 												results.map((result) => ({
 													...result,
-													cost_micro_usd: costOf(result.session_id),
+													...spendOf(result.session_id),
 												})),
 											),
 								created_at: DateTime.makeUnsafe(row.created_at),

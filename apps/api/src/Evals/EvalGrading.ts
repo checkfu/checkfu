@@ -153,6 +153,7 @@ export const caseResult = (input: {
 			latency_ms: null,
 			usage: null,
 			cost_micro_usd: input.costMicroUsd,
+			unpriced_requests: 0,
 		}
 	}
 	const { run, grades } = start
@@ -167,6 +168,7 @@ export const caseResult = (input: {
 			latency_ms: null,
 			usage: null,
 			cost_micro_usd: input.costMicroUsd,
+			unpriced_requests: 0,
 		}
 	}
 	return {
@@ -182,6 +184,28 @@ export const caseResult = (input: {
 				: Math.max(0, run.completed_at.epochMilliseconds - run.started_at.epochMilliseconds),
 		usage: run.usage,
 		cost_micro_usd: input.costMicroUsd,
+		unpriced_requests: 0,
+	}
+}
+
+/** What a case's session spent on model requests, from the usage ledger grouped by session. */
+export const caseSpend = (
+	groups:
+		| ReadonlyArray<{
+				readonly key: string
+				readonly cost_micro_usd: number
+				readonly unpriced_requests: number
+		  }>
+		| undefined,
+	sessionId: string | null,
+): Pick<EvalCaseResult, "cost_micro_usd" | "unpriced_requests"> => {
+	if (sessionId === null) {
+		return { cost_micro_usd: null, unpriced_requests: 0 }
+	}
+	const group = groups?.find((one) => one.key === sessionId)
+	return {
+		cost_micro_usd: group?.cost_micro_usd ?? 0,
+		unpriced_requests: group?.unpriced_requests ?? 0,
 	}
 }
 
@@ -205,6 +229,7 @@ export const summarize = (results: ReadonlyArray<EvalCaseResult>): EvalRunSummar
 		input_tokens: results.reduce((sum, result) => sum + (result.usage?.input_tokens ?? 0), 0),
 		output_tokens: results.reduce((sum, result) => sum + (result.usage?.output_tokens ?? 0), 0),
 		cost_micro_usd: results.reduce((sum, result) => sum + (result.cost_micro_usd ?? 0), 0),
+		unpriced_requests: results.reduce((sum, result) => sum + result.unpriced_requests, 0),
 		p50_latency_ms: percentile(latencies, 0.5),
 		p90_latency_ms: percentile(latencies, 0.9),
 	}
