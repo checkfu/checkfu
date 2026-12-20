@@ -262,14 +262,14 @@ For GitHub repositories, see [Work on a GitHub repository](/guides/work-on-a-git
 
 `GET /v1/sessions` returns Sessions newest first. Follow `next_page` (even when status filters leave a page empty) to walk all matches.
 
-| Parameter                                      | Filters by                                                                     |
-| :--------------------------------------------- | :----------------------------------------------------------------------------- |
-| `agent_id`, `agent_version`                    | Agent ID (required if filtering by `agent_version`).                           |
-| `automation_id`, `memory_store_id`, `vault_id` | Attached resource or owning Automation.                                        |
-| `status`, `requires_action`                    | Session status or paused turns (`requires_action=true`).                       |
-| `title`, `metadata`                            | Substring title match or repeated `metadata=key=value` pairs.                  |
-| `key`                                          | Exact Session key (cannot combine with filters other than `include_archived`). |
-| `created_at[gt\|gte\|lt\|lte]`                 | ISO 8601 timestamps with timezone.                                             |
+| Parameter                                      | Filters by                                                                                       |
+| :--------------------------------------------- | :----------------------------------------------------------------------------------------------- |
+| `agent_id`, `agent_version`                    | Agent ID (required if filtering by `agent_version`).                                             |
+| `automation_id`, `memory_store_id`, `vault_id` | Attached resource or owning Automation.                                                          |
+| `statuses`, `requires_action`                  | Session statuses (repeat `statuses` for more than one) or paused turns (`requires_action=true`). |
+| `title`, `metadata`                            | Substring title match or repeated `metadata=key=value` pairs.                                    |
+| `key`                                          | Exact Session key (cannot combine with filters other than `include_archived`).                   |
+| `created_at[gt\|gte\|lt\|lte]`                 | ISO 8601 timestamps with timezone.                                                               |
 
 ## Outputs and usage
 
