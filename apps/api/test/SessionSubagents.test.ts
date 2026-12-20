@@ -25,7 +25,10 @@ type OpenSessionInput = Parameters<SessionRunnerService["openSession"]>[0]
 const startSubagent = async (
 	saved: ReadonlyArray<string>,
 	start: { readonly task: string; readonly agent?: string } = { task: "List the files." },
-	tenant: Layer.Layer<TenantClient> = Layer.succeed(TenantClient, {} as never),
+	tenant: Layer.Layer<TenantClient> = Layer.succeed(TenantClient, {
+		forTenant: () => ({ getAgentVersionV2: () => Effect.succeed(null) }),
+	} as never),
+	children: Readonly<Record<string, "running" | "idle">> = {},
 ) => {
 	const { sql, close } = makeTestDoSql()
 	try {
@@ -41,6 +44,9 @@ const startSubagent = async (
 		})
 		store.applyAction({ type: "start_turn", runId: "run_1" })
 		await store.appendEvent({ eventId: "evt_task", turn: 1, type: "user.message", payload: {} })
+		for (const child of Object.keys(children)) {
+			store.recordSubagentSession(child, 1)
+		}
 		for (const commitId of saved) {
 			await store.recordStep({
 				runId: "",
@@ -67,7 +73,10 @@ const startSubagent = async (
 						makeSessionClientFromStores(() => store),
 					),
 					Layer.mock(SessionRunner, {
-						getSession: () => Effect.succeed(null),
+						getSession: (id) =>
+							Effect.succeed(
+								children[id] === undefined ? null : ({ status: children[id] } as never),
+							),
 						openSession: (input) => {
 							opened.push(input)
 							return Effect.succeed({}) as never
@@ -140,6 +149,30 @@ describe("subagent_start", () => {
 			text: "There is no agent named nobody. Name one of: reviewer, or leave out agent.",
 		})
 		expect(unknown.opened).toEqual([])
+	})
+
+	it("refuses a new subagent while max_concurrent of them are running, and starts one when one is idle", async () => {
+		const tenant = Layer.succeed(TenantClient, {
+			forTenant: () => ({
+				getAgentVersionV2: () =>
+					Effect.succeed({ subagents: JSON.stringify({ max_concurrent: 2 }) }),
+			}),
+		} as never)
+		const full = await startSubagent([], undefined, tenant, {
+			sess_childone: "running",
+			sess_childtwo: "running",
+		})
+		expect(full.reply).toEqual({
+			is_error: true,
+			text: "At most 2 subagents run at once. Wait for one with subagent_wait or stop one with subagent_stop, then start another.",
+		})
+		expect(full.opened).toEqual([])
+		const room = await startSubagent([], undefined, tenant, {
+			sess_childone: "running",
+			sess_childtwo: "idle",
+		})
+		expect(room.reply.is_error, room.reply.text).toBe(false)
+		expect(room.opened).toHaveLength(1)
 	})
 
 	it("says the child starts with an empty workspace when the parent has saved none", async () => {
