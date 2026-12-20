@@ -68,7 +68,7 @@ import {
 import { ApiWorker, bindApiAs } from "../Api.ts"
 import { ARTIFACT_MOUNT_ROOT, FILE_MOUNT_ROOT, SKILL_MOUNT_ROOT } from "@checkfu/domain/Session"
 import { makeArtifactMount, makeFilesMount } from "./ArtifactMount.ts"
-import { makeSandboxMount, makeSandboxOutputFiles } from "./SandboxMount.ts"
+import { lstatInSandbox, makeSandboxMount, makeSandboxOutputFiles } from "./SandboxMount.ts"
 import { withMachineGrep } from "./SandboxGrep.ts"
 import type { SessionArtifacts } from "./SessionArtifacts.ts"
 import { makeSessionMemory } from "./SessionMemory.ts"
@@ -376,8 +376,17 @@ const failed = (text: string): WorkspaceToolResult => ({
 	isError: true,
 })
 
+type PathKinds = Parameters<typeof writePathRefusal>[0]
+
+const isMachinePath = (path: string): boolean =>
+	[WORKING_DIRECTORY, SESSION_OUTPUTS_PATH].some(
+		(root) => path === root || path.startsWith(`${root}/`),
+	)
+
 interface Files {
 	readonly fs: Workspace["fs"]
+	/** What is at a path, a symbolic link named as one even inside the machine. */
+	readonly lstat: PathKinds["lstat"]
 	readonly tools: ReturnType<typeof createPiTools>
 	readonly outputs: ReturnType<typeof makeSessionOutputs>
 	readonly capture: (root: string, signal: AbortSignal) => OutputFiles
@@ -714,6 +723,8 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							capture: (root, signal) =>
 								makeSandboxOutputFiles(root, (operation) => machine.inMachine(operation, signal)),
 							fs: over.fs,
+							lstat: (path) =>
+								isMachinePath(path) ? lstatInSandbox(machine.inMachine, path) : over.fs.lstat(path),
 							tools: createPiTools({
 								...WORKSPACE_TOOL_OPTIONS,
 								workspace: {
@@ -735,6 +746,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						fs,
 						local: {
 							fs,
+							lstat: (path: string) => fs.lstat(path),
 							tools: createPiTools({ ...WORKSPACE_TOOL_OPTIONS, workspace: { fs } }),
 							outputs: makeSessionOutputs(makeStoredOutputFiles(local)),
 							capture: (root: string) => makeStoredOutputFiles(local, root),
@@ -1325,7 +1337,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					token: TurnToken,
 					taskId: WorkspaceTaskId,
 					write: (fs: WritableFiles) => Promise<void>,
-					refuse: (fs: Workspace["fs"]) => Promise<string | undefined> = async () => undefined,
+					refuse: (files: PathKinds) => Promise<string | undefined> = async () => undefined,
 				) =>
 					Effect.promise(async (interrupted) => {
 						const ended = "This turn has ended; the workspace no longer accepts its calls."
@@ -1344,7 +1356,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 										signal,
 										() =>
 											onActive(async (on) => {
-												refused = await refuse(on.fs)
+												refused = await refuse(on)
 												if (refused === undefined) {
 													await write(on.fs)
 												}
@@ -1744,7 +1756,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 										throw error
 									}
 								}),
-							(fs) => writePathRefusal(fs, path),
+							(files) => writePathRefusal(files, path),
 						).pipe(
 							Effect.map((refused) => refused ?? refusedByMachine),
 							Effect.filterOrElse(

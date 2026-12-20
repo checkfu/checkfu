@@ -1,4 +1,11 @@
+import { spawnSync } from "node:child_process"
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import * as Effect from "effect/Effect"
 import { describe, expect, it } from "vitest"
+import type { Sandbox } from "../src/Sandbox/Sandboxes.ts"
+import { lstatInSandbox } from "../src/Workspace/SandboxMount.ts"
 import { machineWriteRefusal, writePathRefusal } from "../src/Workspace/SessionWorkspace.do.ts"
 
 type Entry = "file" | "directory" | "link"
@@ -52,5 +59,51 @@ describe("a file written into the workspace by path", () => {
 			machineWriteRefusal(Object.assign(new Error("gone"), { code: "ECONNRESET" }), "/workspace/x"),
 		).toBeUndefined()
 		expect(machineWriteRefusal(new Error("no code"), "/workspace/x")).toBeUndefined()
+	})
+})
+
+describe("a file written by path into a running machine", () => {
+	it("is refused through a symbolic link the machine holds, which the mount's stat follows", async () => {
+		const root = realpathSync(mkdtempSync(join(tmpdir(), "checkfu-write-path-")))
+		try {
+			mkdirSync(join(root, "workspace/real"), { recursive: true })
+			writeFileSync(join(root, "workspace/notes.txt"), "hi")
+			symlinkSync(join(root, "workspace/real"), join(root, "workspace/inlink"))
+			symlinkSync("/etc", join(root, "workspace/etclink"))
+			const machine: Sandbox = {
+				incarnation: "local-shell",
+				exec: (argv) =>
+					Effect.sync(() => {
+						const [program = "", ...args] = typeof argv === "string" ? ["sh", "-c", argv] : argv
+						const ran = spawnSync(program, args, { encoding: "utf8" })
+						return { exitCode: ran.status ?? 1, stdout: ran.stdout, stderr: ran.stderr }
+					}),
+				readFile: () => Effect.die("not read"),
+				readTextFile: () => Effect.die("not read"),
+				writeFile: () => Effect.die("not written"),
+			}
+			const files = {
+				lstat: (path: string) => lstatInSandbox((call) => Effect.runPromise(call(machine)), path),
+			}
+			const refusal = async (path: string) =>
+				(await writePathRefusal(files, `${root}${path}`))?.replace(root, "")
+
+			expect(await refusal("/workspace/inlink/y.txt")).toBe(
+				"/workspace/inlink is a symbolic link, so nothing can be written through it.",
+			)
+			expect(await refusal("/workspace/etclink/x.txt")).toBe(
+				"/workspace/etclink is a symbolic link, so nothing can be written through it.",
+			)
+			expect(await refusal("/workspace/real")).toBe(
+				"/workspace/real is a directory, so a file cannot be written over it.",
+			)
+			expect(await refusal("/workspace/notes.txt/x")).toBe(
+				"/workspace/notes.txt is a file, so nothing can be written under it.",
+			)
+			expect(await refusal("/workspace/notes.txt")).toBeUndefined()
+			expect(await refusal("/workspace/new/deeper.ts")).toBeUndefined()
+		} finally {
+			rmSync(root, { recursive: true, force: true })
+		}
 	})
 })
