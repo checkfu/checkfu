@@ -1655,7 +1655,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "7df1aa0357d990133879654dde128dc3d1b30861520ee563856e9d04a2089d1e"
+						"schemaHash": "bd2d9fd3fe6fa5f40c529f4b2d816e0172a59526906bf0efb4526e118e6b6c91"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -1712,13 +1712,14 @@
 							"id",
 							"last_used_at",
 							"name",
+							"scopes",
 							"secret",
 							"status",
 							"type",
 							"workspace_id"
 						],
 						"requiredFields": ["archived_at", "created_at", "hint", "id", "name", "status", "type"],
-						"schemaHash": "ee5f3c4c86b408030e238529a29b69edfee9973e11cd48a08994fa7ba76e2234"
+						"schemaHash": "ff3699f3384005ef42cbc576e02945dba1e5c1df3c28b0241ca0be8147433467"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -9114,9 +9115,9 @@
 				"requestBody": {
 					"required": true,
 					"contentTypes": ["application/json"],
-					"fields": ["expires_at", "name", "workspace_id"],
+					"fields": ["expires_at", "name", "scopes", "workspace_id"],
 					"requiredFields": ["name"],
-					"schemaHash": "212bc9152daeb2e76356b01b5fbd2966d2c2f0fda97c2a0dea9d6b21095e9e08"
+					"schemaHash": "a52387590d6e69e5c06259ee907729bce79297ec97d647d530c1a6855804bcd7"
 				},
 				"responses": {
 					"201": {
@@ -9129,13 +9130,14 @@
 							"id",
 							"last_used_at",
 							"name",
+							"scopes",
 							"secret",
 							"status",
 							"type",
 							"workspace_id"
 						],
 						"requiredFields": ["archived_at", "created_at", "hint", "id", "name", "status", "type"],
-						"schemaHash": "ee5f3c4c86b408030e238529a29b69edfee9973e11cd48a08994fa7ba76e2234"
+						"schemaHash": "ff3699f3384005ef42cbc576e02945dba1e5c1df3c28b0241ca0be8147433467"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -9200,13 +9202,14 @@
 							"id",
 							"last_used_at",
 							"name",
+							"scopes",
 							"secret",
 							"status",
 							"type",
 							"workspace_id"
 						],
 						"requiredFields": ["archived_at", "created_at", "hint", "id", "name", "status", "type"],
-						"schemaHash": "ee5f3c4c86b408030e238529a29b69edfee9973e11cd48a08994fa7ba76e2234"
+						"schemaHash": "ff3699f3384005ef42cbc576e02945dba1e5c1df3c28b0241ca0be8147433467"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -19951,8 +19954,10 @@
 					"MemoryStoreParams",
 					"MessageAgentBody",
 					"ModelRequestUsage",
+					"namedKeyScopes",
 					"OAuthCredentialResource",
 					"OAuthTokenEndpointAuth",
+					"operationScope",
 					"parseHandlerError",
 					"ProviderCredentialDefinition",
 					"redactApiErrorEnvelope",
@@ -20443,8 +20448,10 @@
 					"MemoryStoreParams",
 					"MessageAgentBody",
 					"ModelRequestUsage",
+					"namedKeyScopes",
 					"OAuthCredentialResource",
 					"OAuthTokenEndpointAuth",
+					"operationScope",
 					"parseHandlerError",
 					"ProviderCredentialDefinition",
 					"redactApiErrorEnvelope",
@@ -20859,6 +20866,7 @@
 					"ApiKey",
 					"ApiKeyId",
 					"ApiKeyName",
+					"ApiKeyScope",
 					"ApiKeyStatus",
 					"APIUserAbortError",
 					"AptPackage",
@@ -21496,6 +21504,7 @@
 					"ApiKeyCreateParams",
 					"ApiKeyId",
 					"ApiKeyListParams",
+					"ApiKeyScope",
 					"ApiKeyStatus",
 					"APIRequest",
 					"ApiSseError",
@@ -22402,6 +22411,7 @@
 					"ApiKey",
 					"ApiKeyId",
 					"ApiKeyName",
+					"ApiKeyScope",
 					"ApiKeyStatus",
 					"AptPackage",
 					"ARTIFACT_MOUNT_ROOT",
@@ -22948,6 +22958,7 @@
 					"AgentVersionId",
 					"ApiKey",
 					"ApiKeyId",
+					"ApiKeyScope",
 					"ApiKeyStatus",
 					"ArtifactFile",
 					"ArtifactFileInput",
@@ -24845,6 +24856,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "string"
+				},
+				{
+					"name": "scopes",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
 				},
 				{
 					"name": "workspace-id",

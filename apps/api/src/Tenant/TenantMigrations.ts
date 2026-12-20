@@ -473,4 +473,9 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 		name: "eval_run_system_override",
 		statements: ["ALTER TABLE eval_runs ADD COLUMN system_override TEXT"],
 	},
+	{
+		version: 46,
+		name: "named_api_key_scopes",
+		statements: ["ALTER TABLE named_api_keys ADD COLUMN scopes TEXT"],
+	},
 ]

@@ -29,6 +29,7 @@ const OpenApiPaths = Schema.fromJsonString(
 					"x-checkfu-access": Schema.optionalKey(
 						Schema.Struct({
 							principals: Schema.Array(Schema.String),
+							key_scope: Schema.optionalKey(Schema.String),
 							session_token_scopes: Schema.optionalKey(Schema.Array(Schema.String)),
 						}),
 					),
@@ -118,7 +119,7 @@ export const generateDocsTables = (
 		{
 			path: "api-access.mdx",
 			content: table(
-				["Method", "Endpoint", "Callers", "Session token scopes"],
+				["Method", "Endpoint", "Callers", "Named key scope", "Session token scopes"],
 				Object.entries(openApi.paths)
 					.flatMap(([path, methods]) =>
 						Object.entries(methods).flatMap(([method, operation]) => {
@@ -131,6 +132,7 @@ export const generateDocsTables = (
 									code([method.toUpperCase()]),
 									code([path]),
 									code(access.principals),
+									access.key_scope === undefined ? "" : code([access.key_scope]),
 									access.session_token_scopes === undefined
 										? ""
 										: code(access.session_token_scopes),

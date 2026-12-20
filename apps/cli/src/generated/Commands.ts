@@ -1029,6 +1029,14 @@ const apiKeysCreateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "string",
 			required: false,
 		},
+		{
+			propName: "scopes",
+			flagName: "scopes",
+			wireName: "scopes",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
 	],
 }
 
@@ -1049,6 +1057,13 @@ const apiKeysCreateCommand = CommandMake(
 		expiresAt: FlagString("expires-at").pipe(
 			FlagWithDescription(
 				"When the key stops working: an RFC 3339 time in the future. Omit for a key that does not expire.",
+			),
+			FlagOptional,
+		),
+		scopes: FlagString("scopes").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"What the key may do: <group>:read for the group's GET operations and <group>:write for the rest, such as sessions:read or agents:write. Omit for a key that may do everything its workspace can. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
