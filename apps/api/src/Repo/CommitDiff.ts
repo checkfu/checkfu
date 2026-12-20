@@ -3,6 +3,7 @@ import type { SessionRunDiffResource } from "@checkfu/sdk/Api"
 import { FILE_HEADERS_ONLY, createTwoFilesPatch } from "diff"
 import * as Effect from "effect/Effect"
 import type { RepoStub } from "./RepoClient.ts"
+import { SESSION_STATE_DIRECTORY } from "../Workspace/WorkspacePolicy.ts"
 import { isSymlinkMode } from "./RepoStore.ts"
 import type { DiffEntry } from "./RepoStore.ts"
 
@@ -52,12 +53,6 @@ const wholeFilePatch = (path: string, text: string, added: boolean): string => {
 
 /** The path a tree entry has in the session's machine. */
 const machinePath = (treePath: string): string => `/${treePath}`
-
-/**
- * The session's own files in its workspace: background processes' output and exit codes, and saved
- * tool results. They are saved with the workspace but are no one's edit, so a diff leaves them out.
- */
-export const SESSION_STATE_DIRECTORY = "/workspace/.checkfu"
 
 const isSessionState = (entry: DiffEntry): boolean =>
 	machinePath(entry.path).startsWith(`${SESSION_STATE_DIRECTORY}/`)
