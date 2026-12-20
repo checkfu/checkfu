@@ -206,6 +206,7 @@ import {
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 import {
 	authorizeSessionTokenEvents,
+	authorizeSessionTokenRun,
 	makeSessionTokenSigningSecretResolver,
 } from "./SessionTokenAuth.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
@@ -3649,7 +3650,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							: { runSpendLimitMicroUsd: payload.model_spend_limit_micro_usd }),
 						...(payload.wait === true ? { waitMs: payload.timeout_ms ?? 30_000 } : {}),
 					})
-				}).pipe(handled),
+				}).pipe(handled, (run) => Effect.andThen(authorizeSessionTokenRun(payload), run)),
 			)
 			.handle("createStatelessRun", ({ payload }) =>
 				Effect.gen(function* () {
