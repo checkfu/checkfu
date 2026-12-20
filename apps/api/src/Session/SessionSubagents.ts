@@ -3,7 +3,9 @@ import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import { decodeAgentSubagents } from "@checkfu/domain/Agent"
 import { RepoClient } from "../Repo/RepoClient.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
 import { SessionClient } from "./SessionClient.ts"
 import { keyedSessionId } from "./SessionKey.ts"
 import { SessionRunner } from "./SessionRunner.ts"
@@ -140,8 +142,64 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 				return view === null ? `${childId}: gone` : `${childId}: ${view.status}, turn ${view.turn}`
 			})
 
+		// A listed agent runs as its own active, pinned version; a copy of the parent's agent otherwise.
+		const startedAgent = (name: string | undefined) =>
+			Effect.gen(function* () {
+				const { meta } = parentSnapshot
+				if (name === undefined) {
+					return sameAgentAs(meta)
+				}
+				const tenants = Option.getOrUndefined(yield* Effect.serviceOption(TenantClient))
+				const tenant = tenants?.forTenant(workspaceId)
+				const own =
+					tenant === undefined
+						? null
+						: yield* tenant.getAgentVersionV2(meta.agentId, meta.agentVersion)
+				const listed = own === null ? [] : (decodeAgentSubagents(own.subagents)?.agents ?? [])
+				const names: Array<string> = []
+				for (const entry of listed) {
+					const head = tenant === undefined ? null : yield* tenant.getAgentV2(entry.agent_id)
+					if (head === null || head.workspace_id !== workspaceId) {
+						continue
+					}
+					const version =
+						tenant === undefined
+							? null
+							: yield* tenant.getAgentVersionV2(entry.agent_id, entry.version ?? head.version)
+					if (version === null) {
+						continue
+					}
+					names.push(version.name)
+					if (version.name !== name) {
+						continue
+					}
+					if (head.status !== "active") {
+						return failed(`The agent ${name} is archived, so it cannot run.`)
+					}
+					if (version.replies_only) {
+						return failed(`The agent ${name} only replies, so it cannot run as a subagent.`)
+					}
+					return {
+						agent_id: entry.agent_id,
+						agent_version: version.version,
+						environment_id: meta.environmentId,
+						harness: version.harness,
+						model: version.model_id,
+					}
+				}
+				return failed(
+					names.length === 0
+						? `There is no agent named ${name}. Leave out agent for a copy of you.`
+						: `There is no agent named ${name}. Name one of: ${names.join(", ")}, or leave out agent.`,
+				)
+			})
+
 		switch (request.op) {
 			case "start": {
+				const agent = yield* startedAgent(request.agent)
+				if ("is_error" in agent) {
+					return agent
+				}
 				const childId = yield* keyedSessionId(
 					`subagent:${sessionId}:${turn}:${taskId}`,
 					workspaceId,
@@ -173,7 +231,7 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 					yield* runner.openSession({
 						session_id: childId,
 						workspace_id: workspaceId,
-						...sameAgentAs(meta),
+						...agent,
 						// A subagent session is opened by its parent's turn and takes no default limit of its own.
 						agent_default_model_spend_limit_micro_usd: null,
 						title: clip(request.task.split("\n")[0] ?? "", 120),

@@ -22,7 +22,11 @@ const PARENT = "sess_subagentparent"
 
 type OpenSessionInput = Parameters<SessionRunnerService["openSession"]>[0]
 
-const startSubagent = async (saved: ReadonlyArray<string>) => {
+const startSubagent = async (
+	saved: ReadonlyArray<string>,
+	start: { readonly task: string; readonly agent?: string } = { task: "List the files." },
+	tenant: Layer.Layer<TenantClient> = Layer.succeed(TenantClient, {} as never),
+) => {
 	const { sql, close } = makeTestDoSql()
 	try {
 		const store = makeSessionStore(sql)
@@ -55,8 +59,9 @@ const startSubagent = async (saved: ReadonlyArray<string>) => {
 			},
 		}
 		const reply = await Effect.runPromise(
-			sessionSubagent(PARENT, 1, 0, JSON.stringify({ op: "start", task: "List the files." })).pipe(
+			sessionSubagent(PARENT, 1, 0, JSON.stringify({ op: "start", ...start })).pipe(
 				Effect.provide([
+					tenant,
 					Layer.succeed(
 						SessionClient,
 						makeSessionClientFromStores(() => store),
@@ -87,6 +92,52 @@ describe("subagent_start", () => {
 			{ sourceCommitId: "commit_saved", newRefName: opened[0]?.ref_name ?? "missing" },
 		])
 		expect(reply.text).toContain("its own copy of the workspace as this session last saved it")
+	})
+
+	it("runs a listed agent's pinned version when the parent names it, and names the listed agents when it names another", async () => {
+		const versionOf = (id: string, version: number) =>
+			id === "agnt_1" && version === 1
+				? {
+						subagents: JSON.stringify({
+							max_concurrent: 2,
+							agents: [{ agent_id: "agnt_reviewer" }],
+						}),
+					}
+				: id === "agnt_reviewer" && version === 3
+					? {
+							name: "reviewer",
+							version: 3,
+							harness: "pi",
+							model_id: "openrouter/review",
+							replies_only: false,
+						}
+					: null
+		const tenant = Layer.succeed(TenantClient, {
+			forTenant: () => ({
+				getAgentV2: (id: string) =>
+					Effect.succeed(
+						id === "agnt_reviewer"
+							? { workspace_id: "default", status: "active", version: 3 }
+							: null,
+					),
+				getAgentVersionV2: (id: string, version: number) => Effect.succeed(versionOf(id, version)),
+			}),
+		} as never)
+		const named = await startSubagent([], { task: "Review the change.", agent: "reviewer" }, tenant)
+		expect(named.reply.is_error, named.reply.text).toBe(false)
+		expect(named.opened[0]).toMatchObject({
+			agent_id: "agnt_reviewer",
+			agent_version: 3,
+			harness: "pi",
+			model: "openrouter/review",
+			environment_id: "env_1",
+		})
+		const unknown = await startSubagent([], { task: "Review it.", agent: "nobody" }, tenant)
+		expect(unknown.reply).toEqual({
+			is_error: true,
+			text: "There is no agent named nobody. Name one of: reviewer, or leave out agent.",
+		})
+		expect(unknown.opened).toEqual([])
 	})
 
 	it("says the child starts with an empty workspace when the parent has saved none", async () => {

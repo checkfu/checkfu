@@ -8,7 +8,7 @@ describe("the subagents prompt", () => {
 			"The subagent tool runs a self-contained task within this turn and returns the subagent's final answer as the tool result. These subagents share your workspace.",
 		)
 		expect(section).toContain(
-			"subagent_start starts a subagent as a session of its own, with your agent, on its own copy of the workspace as you last saved it.",
+			"subagent_start starts a subagent as a session of its own, with your agent or the listed agent you name, on its own copy of the workspace as you last saved it.",
 		)
 		expect(section).toContain(
 			"subagent_read, subagent_message, subagent_wait, subagent_stop, subagent_list",
