@@ -1,5 +1,5 @@
 import { BudgetId, WorkspaceId } from "@checkfu/sdk/Schemas"
-import type { Budget as BudgetResource, UsageEntry } from "@checkfu/sdk/Schemas"
+import type { Budget as BudgetResource, UsageEntry, UsageStorage } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
@@ -9,6 +9,7 @@ import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantWorkspaceBudgetRecord } from "../Tenant/TenantStore.ts"
 import { UsageStore, budgetPeriodKey } from "../Usage/UsageStore.ts"
+import type { UsageStorageCount } from "../Usage/UsageStore.ts"
 import { CheckfuApi } from "./Api.ts"
 import { handled, randomId, reject, rejectArchived } from "./HttpHelpers.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
@@ -250,6 +251,17 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 )
 
 // A usage range in milliseconds; a start after its end is refused rather than answered as no usage.
+const usageStorage = (count: UsageStorageCount | null): UsageStorage | null =>
+	count === null
+		? null
+		: {
+				counted_on: DateTime.makeUnsafe(count.day_start_ms),
+				bytes: count.files_bytes + count.artifacts_bytes + count.memories_bytes,
+				files_bytes: count.files_bytes,
+				artifacts_bytes: count.artifacts_bytes,
+				memories_bytes: count.memories_bytes,
+			}
+
 const usageRange = (query: {
 	readonly from?: DateTime.Utc | undefined
 	readonly to?: DateTime.Utc | undefined
@@ -301,12 +313,15 @@ export const UsageLive = HttpApiBuilder.group(CheckfuApi, "usage", (handlers) =>
 							output_tokens: row.output_tokens,
 							total_tokens: row.total_tokens,
 							cost_micro_usd: row.cost_micro_usd,
+							unpriced: row.unpriced === true,
 							occurred_at: DateTime.makeUnsafe(row.occurred_at_ms),
 						}))
 						return {
 							workspace_id: workspaceId,
 							totals: result.totals,
 							machine: { duration_ms: result.machine_ms },
+							agent: { duration_ms: result.agent_ms },
+							storage: usageStorage(result.storage),
 							...(result.groups === undefined
 								? {}
 								: {
@@ -342,13 +357,19 @@ export const UsageLive = HttpApiBuilder.group(CheckfuApi, "usage", (handlers) =>
 							workspace_id: workspaceId,
 							granularity,
 							totals: result.totals,
+							machine: { duration_ms: result.machine_ms },
+							agent: { duration_ms: result.agent_ms },
 							buckets: result.buckets.map((bucket) => ({
 								bucket_start: DateTime.makeUnsafe(bucket.bucket_start_ms),
 								requests: bucket.requests,
+								unpriced_requests: bucket.unpriced_requests,
 								input_tokens: bucket.input_tokens,
 								output_tokens: bucket.output_tokens,
 								total_tokens: bucket.total_tokens,
 								cost_micro_usd: bucket.cost_micro_usd,
+								machine: { duration_ms: bucket.machine_ms },
+								agent: { duration_ms: bucket.agent_ms },
+								storage: usageStorage(bucket.storage),
 							})),
 						}
 					}),

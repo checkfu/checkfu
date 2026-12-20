@@ -733,8 +733,8 @@ const decodeMachineTime = Schema.decodeUnknownOption(MachineTime)
 const machineTime = (stored: unknown) =>
 	Option.match(decodeMachineTime(stored), {
 		onNone: () => ({}),
-		onSome: ({ started_at, duration_ms }) => ({
-			machine: { started_at: DateTime.makeUnsafe(started_at), duration_ms },
+		onSome: ({ started_at, ...times }) => ({
+			machine: { started_at: DateTime.makeUnsafe(started_at), ...times },
 		}),
 	})
 

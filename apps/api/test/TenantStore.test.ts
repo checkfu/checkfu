@@ -1,3 +1,4 @@
+import assert from "node:assert/strict"
 import { AuditExportResponse, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
@@ -25,11 +26,13 @@ import {
 	TENANT_RETENTION_CONTINUATION_DELAY_MS,
 	TENANT_RETENTION_INTERVAL_MS,
 	TENANT_RETENTION_PRUNE_BATCH,
+	TENANT_STORAGE_COUNT_JOB_KIND,
 	USAGE_DAILY_RETENTION_DAYS,
 	USAGE_LEDGER_RETENTION_DAYS,
 	WEBHOOK_OUTCOME_DEDUP_RETENTION_MS,
 	WEBHOOK_SUBSCRIPTION_HISTORY_RETENTION_MS,
 	armTenantRetentionAlarm,
+	armTenantStorageCount,
 	makeTenantStore,
 	parseTenantApiKey,
 	runTenantAlarmJobs,
@@ -335,6 +338,7 @@ describe("TenantDO SQLite store", () => {
 			expect(settle(25, 25, 60, 200, 100, baseNow + 100).every(Boolean)).toBe(true)
 			expect(store.listUsageLedgerRows({ workspace_id: "ws_fanin" }).totals).toEqual({
 				requests: 50,
+				unpriced_requests: 0,
 				input_tokens: 7500,
 				output_tokens: 3750,
 				total_tokens: 11_250,
@@ -431,6 +435,7 @@ describe("TenantDO SQLite store", () => {
 				{
 					key: "agnt_a",
 					requests: 2,
+					unpriced_requests: 0,
 					input_tokens: 20,
 					output_tokens: 10,
 					total_tokens: 30,
@@ -439,6 +444,7 @@ describe("TenantDO SQLite store", () => {
 				{
 					key: "agnt_b",
 					requests: 2,
+					unpriced_requests: 0,
 					input_tokens: 20,
 					output_tokens: 10,
 					total_tokens: 30,
@@ -522,6 +528,67 @@ describe("TenantDO SQLite store", () => {
 		}
 	})
 
+	it("counts requests of unknown price apart from the known cost, in totals, entries, groups and series, before and after the raw rows are pruned", () => {
+		const { sql, close } = makeTestDoSql()
+		const DAY = 86_400_000
+		const today = Date.UTC(2026, 11, 11)
+		let nowMs = today + 12 * 3_600_000
+		const request = (id: string, unpriced: boolean) => ({
+			id,
+			workspace_id: "ws_unpriced",
+			session_id: "sesn_1",
+			agent_id: "agnt_a",
+			model: unpriced ? "custom/fake-1" : "lab/small",
+			input_tokens: 10,
+			output_tokens: 5,
+			total_tokens: 15,
+			cost_micro_usd: unpriced ? 0 : 700,
+			...(unpriced ? { unpriced: true } : {}),
+			occurred_at_ms: today + 1000,
+		})
+		try {
+			const store = makeTenantStore(sql, () => nowMs)
+			store.recordUsageSettlement(request("priced", false))
+			store.recordUsageSettlement(request("unknown", true))
+			store.recordUsageSettlement(request("unknown", true))
+			const counted = { requests: 2, unpriced_requests: 1, cost_micro_usd: 700 }
+
+			const listed = store.listUsageLedgerRows(
+				{ workspace_id: "ws_unpriced" },
+				{ group_by: "model" },
+			)
+			expect(listed.totals).toMatchObject(counted)
+			expect(listed.entries.map((entry) => [entry.id, entry.unpriced])).toEqual(
+				expect.arrayContaining([
+					["priced", false],
+					["unknown", true],
+				]),
+			)
+			expect(listed.groups?.map((group) => [group.key, group.unpriced_requests])).toEqual(
+				expect.arrayContaining([
+					["custom/fake-1", 1],
+					["lab/small", 0],
+				]),
+			)
+			for (const granularity of ["hour", "day"] as const) {
+				const series = store.aggregateUsageLedgerSeries(
+					{ workspace_id: "ws_unpriced" },
+					granularity,
+				)
+				expect([granularity, series.totals]).toMatchObject([granularity, counted])
+				expect([granularity, series.buckets]).toMatchObject([granularity, [counted]])
+			}
+
+			nowMs = today + (USAGE_LEDGER_RETENTION_DAYS + 1) * DAY
+			expect(store.pruneExpiredRetentionData(nowMs).usage_ledger_pruned).toBe(2)
+			expect(store.listUsageLedgerRows({ workspace_id: "ws_unpriced" }).totals).toMatchObject(
+				counted,
+			)
+		} finally {
+			close()
+		}
+	})
+
 	it("drops a workspace's usage from the ledger and the rollup", () => {
 		const { sql, close } = makeTestDoSql()
 		const at = Date.UTC(2026, 11, 11, 12, 0, 0)
@@ -550,7 +617,7 @@ describe("TenantDO SQLite store", () => {
 		}
 	})
 
-	it("sums machine time once per tool call under the usage filters, and drops it with the workspace", () => {
+	it("sums machine and agent time once per event under the usage filters, and drops it with the workspace", () => {
 		const { sql, close } = makeTestDoSql()
 		const at = Date.UTC(2026, 11, 11, 12, 0, 0)
 		const time = (id: string, workspace_id: string, session_id: string, duration_ms: number) => ({
@@ -558,16 +625,54 @@ describe("TenantDO SQLite store", () => {
 			workspace_id,
 			session_id,
 			agent_id: "agnt_1",
+			meter: "machine" as const,
 			duration_ms,
 			occurred_at_ms: at,
 		})
 		try {
 			const store = makeTenantStore(sql, () => at)
-			store.recordMachineUsage(time("evt_a", "ws_1", "sesn_1", 1004))
-			store.recordMachineUsage(time("evt_a", "ws_1", "sesn_1", 1004))
-			store.recordMachineUsage(time("evt_b", "ws_1", "sesn_2", 500))
-			store.recordMachineUsage(time("evt_c", "ws_2", "sesn_3", 7))
-			expect(store.listUsageLedgerRows({ workspace_id: "ws_1" }).machine_ms).toBe(1504)
+			store.recordTimeUsage(time("evt_a", "ws_1", "sesn_1", 1004))
+			store.recordTimeUsage(time("evt_a", "ws_1", "sesn_1", 1004))
+			store.recordTimeUsage(time("evt_b", "ws_1", "sesn_2", 500))
+			store.recordTimeUsage(time("evt_c", "ws_2", "sesn_3", 7))
+			store.recordTimeUsage({ ...time("evt_d", "ws_1", "sesn_1", 3000), meter: "agent" })
+			expect(store.listUsageLedgerRows({ workspace_id: "ws_1" })).toMatchObject({
+				machine_ms: 1504,
+				agent_ms: 3000,
+			})
+			store.recordUsageSettlement({
+				id: "req_1",
+				workspace_id: "ws_1",
+				session_id: "sesn_9",
+				agent_id: "agnt_1",
+				model: "m",
+				input_tokens: 1,
+				output_tokens: 1,
+				total_tokens: 2,
+				cost_micro_usd: 9,
+				occurred_at_ms: at,
+			})
+			store.recordTimeUsage({
+				...time("evt_e", "ws_1", "sesn_9", 40),
+				occurred_at_ms: at + 3_600_000,
+			})
+			const hours = store.aggregateUsageLedgerSeries({ workspace_id: "ws_1" }, "hour")
+			expect(
+				hours.buckets.map((bucket) => [
+					bucket.bucket_start_ms,
+					bucket.requests,
+					bucket.machine_ms,
+					bucket.agent_ms,
+				]),
+			).toEqual([
+				[at, 1, 1504, 3000],
+				[at + 3_600_000, 0, 40, 0],
+			])
+			expect([hours.totals.requests, hours.machine_ms, hours.agent_ms]).toEqual([1, 1544, 3000])
+			expect(
+				store.aggregateUsageLedgerSeries({ workspace_id: "ws_1", session_id: "sesn_2" }, "day")
+					.machine_ms,
+			).toBe(500)
 			expect(
 				store.listUsageLedgerRows({ workspace_id: "ws_1", session_id: "sesn_1" }).machine_ms,
 			).toBe(1004)
@@ -580,13 +685,131 @@ describe("TenantDO SQLite store", () => {
 		}
 	})
 
-	it("debits a machine-time budget once per tool call and blocks the agent's next request when it is reached", () => {
+	it("counts each workspace's stored bytes once a day from the alarm, resumes a pass cut short, and answers the latest count and each day's", async () => {
+		const { sql, close } = makeTestDoSql()
+		const day = 86_400_000
+		const midnight = Date.UTC(2026, 11, 11)
+		let at = midnight + 15 * 3_600_000
+		try {
+			const store = makeTenantStore(sql, () => at)
+			const alarms = makeAlarmJobs(sql, { setAlarm: () => undefined, deleteAlarm: () => undefined })
+			for (const id of ["ws_1", "ws_2"]) {
+				store.createWorkspace({ id, name: id, description: "", metadata_json: "{}", now_ms: at })
+			}
+			const file = (id: string, workspace_id: string, size: number) => {
+				const reserved = store.reserveFile({ id, workspace_id, now_ms: at })
+				assert(reserved.status === "reserved")
+				store.createFile({
+					id,
+					workspace_id,
+					reservation: reserved.reservation,
+					filename: `${id}.bin`,
+					content_type: "application/octet-stream",
+					size,
+					sha256: "0".repeat(64),
+					origin_session_id: "",
+					origin_turn: 0,
+					origin_path: "",
+					expires_in_seconds: 0,
+					internal: false,
+					now_ms: at,
+				})
+			}
+			file("file_1", "ws_1", 1_048_576)
+			file("file_2", "ws_1", 10)
+			store.deleteFile("file_2", at)
+			file("file_3", "ws_2", 5)
+			const reserved = store.reserveArtifactV2({ id: "art_1", workspace_id: "ws_1", now_ms: at })
+			assert(reserved.status === "reserved")
+			store.createArtifactV2({
+				id: "art_1",
+				workspace_id: "ws_1",
+				reservation: reserved.reservation,
+				name: "Report",
+				manifest: "{}",
+				capabilities: "{}",
+				made_from: "{}",
+				creation_request: "",
+				file_count: 1,
+				total_bytes: 300,
+				now_ms: at,
+			})
+			store.createMemoryStoreV2({
+				id: "memstore_1",
+				workspace_id: "ws_1",
+				name: "Notes",
+				description: "",
+				metadata_json: "{}",
+				now_ms: at,
+			})
+			store.writeMemoryV2({
+				id: "mem_1",
+				workspace_id: "ws_1",
+				memory_store_id: "memstore_1",
+				path: "/a.md",
+				content: "hello",
+				content_sha256: "1".repeat(64),
+				content_size_bytes: 5,
+				precondition: { type: "none" },
+				max_memories: 10,
+				now_ms: at,
+			})
+			expect(await armTenantStorageCount(sql, alarms, at)).toBe(true)
+			expect(await armTenantStorageCount(sql, alarms, at)).toBe(false)
+			expect(alarms.list().map(({ kind, dueAt }) => [kind, dueAt])).toEqual([
+				[TENANT_STORAGE_COUNT_JOB_KIND, midnight + day],
+			])
+			expect(store.listUsageLedgerRows({ workspace_id: "ws_1" }).storage).toBeNull()
+
+			at = midnight + day
+			await runTenantAlarmJobs(store, alarms, at, { storageBatchLimit: 1 })
+			expect(alarms.list()[0]?.dueAt).toBe(at + TENANT_RETENTION_CONTINUATION_DELAY_MS)
+			at += TENANT_RETENTION_CONTINUATION_DELAY_MS
+			await runTenantAlarmJobs(store, alarms, at, { storageBatchLimit: 1 })
+			expect(alarms.list()[0]?.dueAt).toBe(midnight + 2 * day)
+			const counted = {
+				day_start_ms: midnight + day,
+				files_bytes: 1_048_576,
+				artifacts_bytes: 300,
+				memories_bytes: 5,
+			}
+			expect(store.listUsageLedgerRows({ workspace_id: "ws_1" }).storage).toEqual(counted)
+			expect(store.listUsageLedgerRows({ workspace_id: "ws_2" }).storage).toMatchObject({
+				files_bytes: 5,
+			})
+			expect(
+				store.listUsageLedgerRows({ workspace_id: "ws_1", session_id: "sesn_1" }).storage,
+			).toBeNull()
+
+			file("file_4", "ws_1", 100)
+			at = midnight + 2 * day
+			await runTenantAlarmJobs(store, alarms, at)
+			expect(
+				store
+					.aggregateUsageLedgerSeries({ workspace_id: "ws_1", from_ms: midnight }, "day")
+					.buckets.map(({ bucket_start_ms, storage }) => [bucket_start_ms, storage?.files_bytes]),
+			).toEqual([
+				[midnight + day, 1_048_576],
+				[midnight + 2 * day, 1_048_676],
+			])
+			expect(
+				store.listUsageLedgerRows({ workspace_id: "ws_1", to_ms: midnight + 2 * day - 1 }).storage,
+			).toEqual(counted)
+			store.deleteUsageLedgerRowsByWorkspace("ws_1")
+			expect(store.listUsageLedgerRows({ workspace_id: "ws_1" }).storage).toBeNull()
+		} finally {
+			close()
+		}
+	})
+
+	it("debits a machine-time budget once per tool call, an agent-time budget only by agent time, and blocks the agent's next request when one is reached", () => {
 		const { sql, close } = makeTestDoSql()
 		const at = Date.UTC(2026, 11, 11, 12, 0, 0)
 		const scope = { workspace_id: "ws_machine", agent_id: "agnt_1", session_id: "sess_1" }
 		const call = (id: string, duration_ms: number) => ({
 			id,
 			...scope,
+			meter: "machine" as const,
 			duration_ms,
 			occurred_at_ms: at,
 		})
@@ -615,7 +838,7 @@ describe("TenantDO SQLite store", () => {
 					metric: "total_tokens",
 				}).ok,
 			).toBe(true)
-			expect(store.recordMachineUsage(call("evt_1", 600)).alerts).toEqual([
+			expect(store.recordTimeUsage(call("evt_1", 600)).alerts).toEqual([
 				{
 					budget_id: "bdg_machine",
 					event_type: "budget.threshold_reached",
@@ -625,10 +848,18 @@ describe("TenantDO SQLite store", () => {
 				},
 			])
 			expect(store.workspaceBudgetAdmission(scope)).toBe("open")
+			expect(
+				store.createWorkspaceBudget({
+					...machine,
+					id: "bdg_agent",
+					name: "Agent",
+					metric: "agent_ms",
+				}).ok,
+			).toBe(true)
 			const spent = (id: string) => store.getWorkspaceBudget(id)?.spent_units
-			store.recordMachineUsage(call("evt_1", 600))
+			store.recordTimeUsage(call("evt_1", 600))
 			expect(spent("bdg_machine")).toBe(600)
-			expect(store.recordMachineUsage(call("evt_2", 400)).alerts).toEqual([
+			expect(store.recordTimeUsage(call("evt_2", 400)).alerts).toEqual([
 				{
 					budget_id: "bdg_machine",
 					event_type: "budget.exceeded",
@@ -637,7 +868,10 @@ describe("TenantDO SQLite store", () => {
 					occurred_at: at,
 				},
 			])
-			expect([spent("bdg_machine"), spent("bdg_tokens")]).toEqual([1000, 0])
+			store.recordTimeUsage({ ...call("evt_3", 250), meter: "agent" })
+			expect([spent("bdg_machine"), spent("bdg_tokens"), spent("bdg_agent")]).toEqual([
+				1000, 0, 250,
+			])
 			expect(store.workspaceBudgetAdmission(scope)).toBe("blocked")
 		} finally {
 			close()
@@ -1214,20 +1448,34 @@ describe("TenantDO SQLite store", () => {
 					const usageStore = yield* UsageStore
 					const daySeries = yield* usageStore.series({ workspace_id: wsId }, "day")
 					expect(seriesCalls).toBe(1)
-					expect(daySeries.totals).toEqual(expectedTotals)
+					expect(daySeries.totals).toEqual({ ...expectedTotals, unpriced_requests: 0 })
 					expect(daySeries.buckets).toEqual(
 						[...expectedDayBuckets.entries()]
 							.toSorted(([a], [b]) => a - b)
-							.map(([bucket_start_ms, b]) => ({ bucket_start_ms, ...b })),
+							.map(([bucket_start_ms, b]) => ({
+								bucket_start_ms,
+								...b,
+								unpriced_requests: 0,
+								machine_ms: 0,
+								agent_ms: 0,
+								storage: null,
+							})),
 					)
 					expect(daySeries.buckets).toHaveLength(3)
 
 					const hourSeries = yield* usageStore.series({ workspace_id: wsId }, "hour")
-					expect(hourSeries.totals).toEqual(expectedTotals)
+					expect(hourSeries.totals).toEqual({ ...expectedTotals, unpriced_requests: 0 })
 					expect(hourSeries.buckets).toEqual(
 						[...expectedHourBuckets.entries()]
 							.toSorted(([a], [b]) => a - b)
-							.map(([bucket_start_ms, b]) => ({ bucket_start_ms, ...b })),
+							.map(([bucket_start_ms, b]) => ({
+								bucket_start_ms,
+								...b,
+								unpriced_requests: 0,
+								machine_ms: 0,
+								agent_ms: 0,
+								storage: null,
+							})),
 					)
 
 					// Filtered series by agent_id and time range

@@ -29,6 +29,7 @@ export interface UsageLedgerRow {
 	readonly output_tokens: number
 	readonly total_tokens: number
 	readonly cost_micro_usd: number
+	readonly unpriced?: boolean
 	readonly occurred_at_ms: number
 }
 
@@ -45,9 +46,19 @@ export interface UsageGroup extends UsageTotals {
 	readonly key: string
 }
 
+/** A workspace's stored bytes by kind, as counted once on one UTC day. */
+export interface UsageStorageCount {
+	readonly day_start_ms: number
+	readonly files_bytes: number
+	readonly artifacts_bytes: number
+	readonly memories_bytes: number
+}
+
 export interface UsageListResult {
 	readonly totals: UsageTotals
 	readonly machine_ms: number
+	readonly agent_ms: number
+	readonly storage: UsageStorageCount | null
 	readonly entries: ReadonlyArray<UsageLedgerRow>
 	readonly groups?: ReadonlyArray<UsageGroup>
 	readonly next_page: string | null
@@ -56,14 +67,20 @@ export interface UsageListResult {
 export interface UsageSeriesBucket {
 	readonly bucket_start_ms: number
 	readonly requests: number
+	readonly unpriced_requests: number
 	readonly input_tokens: number
 	readonly output_tokens: number
 	readonly total_tokens: number
 	readonly cost_micro_usd: number
+	readonly machine_ms: number
+	readonly agent_ms: number
+	readonly storage: UsageStorageCount | null
 }
 
 export interface UsageSeriesResult {
 	readonly totals: UsageTotals
+	readonly machine_ms: number
+	readonly agent_ms: number
 	readonly buckets: ReadonlyArray<UsageSeriesBucket>
 }
 
@@ -97,18 +114,20 @@ const bucketStartMs = (timestampMs: number, granularity: UsageSeriesGranularity)
 
 const aggregateTotals = (rows: ReadonlyArray<UsageLedgerRow>): UsageTotals => {
 	let requests = 0
+	let unpriced_requests = 0
 	let input_tokens = 0
 	let output_tokens = 0
 	let total_tokens = 0
 	let cost_micro_usd = 0
 	for (const row of rows) {
 		requests += 1
+		unpriced_requests += row.unpriced === true ? 1 : 0
 		input_tokens += row.input_tokens
 		output_tokens += row.output_tokens
 		total_tokens += row.total_tokens
 		cost_micro_usd += row.cost_micro_usd
 	}
-	return { requests, input_tokens, output_tokens, total_tokens, cost_micro_usd }
+	return { requests, unpriced_requests, input_tokens, output_tokens, total_tokens, cost_micro_usd }
 }
 
 const buildSeries = (
@@ -123,24 +142,32 @@ const buildSeries = (
 			map.set(start, {
 				bucket_start_ms: start,
 				requests: 1,
+				unpriced_requests: row.unpriced === true ? 1 : 0,
 				input_tokens: row.input_tokens,
 				output_tokens: row.output_tokens,
 				total_tokens: row.total_tokens,
 				cost_micro_usd: row.cost_micro_usd,
+				machine_ms: 0,
+				agent_ms: 0,
+				storage: null,
 			})
 		} else {
 			map.set(start, {
 				bucket_start_ms: start,
 				requests: prev.requests + 1,
+				unpriced_requests: prev.unpriced_requests + (row.unpriced === true ? 1 : 0),
 				input_tokens: prev.input_tokens + row.input_tokens,
 				output_tokens: prev.output_tokens + row.output_tokens,
 				total_tokens: prev.total_tokens + row.total_tokens,
 				cost_micro_usd: prev.cost_micro_usd + row.cost_micro_usd,
+				machine_ms: 0,
+				agent_ms: 0,
+				storage: null,
 			})
 		}
 	}
 	const buckets = [...map.values()].toSorted((a, b) => a.bucket_start_ms - b.bucket_start_ms)
-	return { totals: aggregateTotals(rows), buckets }
+	return { totals: aggregateTotals(rows), machine_ms: 0, agent_ms: 0, buckets }
 }
 
 const groupKey = (row: UsageLedgerRow, groupBy: UsageGroupBy): string =>
@@ -225,6 +252,8 @@ export const makeUsageStoreMemory = () => {
 				return {
 					totals,
 					machine_ms: 0,
+					agent_ms: 0,
+					storage: null,
 					entries,
 					...(options?.group_by === undefined
 						? {}

@@ -7081,7 +7081,7 @@ export type JsonUpdateAutomationBodyInput = {
 		| undefined
 }
 export type JsonBudgetScopeKind = "workspace" | "agent" | "session"
-export type JsonBudgetMetric = "total_spend_micro_usd" | "total_tokens" | "machine_ms"
+export type JsonBudgetMetric = "total_spend_micro_usd" | "total_tokens" | "machine_ms" | "agent_ms"
 export type JsonBudgetWindowKind = "daily" | "monthly" | "lifetime"
 export type JsonBudgetAction = "alert" | "block"
 export type JsonBudgetStatus = "active" | "paused" | "archived"
@@ -7089,7 +7089,7 @@ export type JsonCreateBudgetBodyInput = {
 	readonly name: string
 	readonly scope_kind?: "workspace" | "agent" | "session" | undefined
 	readonly scope_resource_id?: string | null | undefined
-	readonly metric?: "total_spend_micro_usd" | "total_tokens" | "machine_ms" | undefined
+	readonly metric?: "total_spend_micro_usd" | "total_tokens" | "machine_ms" | "agent_ms" | undefined
 	readonly window_kind?: "daily" | "monthly" | "lifetime" | undefined
 	readonly soft_limit?: number | undefined
 	readonly hard_limit: number
@@ -8005,15 +8005,25 @@ export type JsonWriteWorkspaceFileBodyInput = {
 }
 export type JsonUsageTotals = {
 	readonly requests: number
+	readonly unpriced_requests: number
 	readonly input_tokens: number
 	readonly output_tokens: number
 	readonly total_tokens: number
 	readonly cost_micro_usd: number
 }
 export type JsonUsageMachine = { readonly duration_ms: number }
+export type JsonUsageAgent = { readonly duration_ms: number }
+export type JsonUsageStorage = {
+	readonly counted_on: string
+	readonly bytes: number
+	readonly files_bytes: number
+	readonly artifacts_bytes: number
+	readonly memories_bytes: number
+}
 export type JsonUsageGroup = {
 	readonly key: string | null
 	readonly requests: number
+	readonly unpriced_requests: number
 	readonly input_tokens: number
 	readonly output_tokens: number
 	readonly total_tokens: number
@@ -8259,7 +8269,11 @@ export type JsonAgentToolResultSessionEvent = {
 	readonly truncated?: true
 	readonly rejected?: "unavailable" | "invalid_arguments" | "blocked"
 	readonly unconfirmed?: true
-	readonly machine?: { readonly started_at: string; readonly duration_ms: number }
+	readonly machine?: {
+		readonly started_at: string
+		readonly duration_ms: number
+		readonly setup_ms?: number
+	}
 	readonly subagent_id?: string
 }
 export type JsonAgentMcpToolUseSessionEvent = {
@@ -13294,7 +13308,11 @@ export interface PromiseOperationTypes {
 						readonly truncated?: true
 						readonly rejected?: "unavailable" | "invalid_arguments" | "blocked"
 						readonly unconfirmed?: true
-						readonly machine?: { readonly started_at: string; readonly duration_ms: number }
+						readonly machine?: {
+							readonly started_at: string
+							readonly duration_ms: number
+							readonly setup_ms?: number
+						}
 						readonly subagent_id?: string
 				  }
 				| {
@@ -14111,6 +14129,8 @@ export interface PromiseOperationTypes {
 			readonly workspace_id: string
 			readonly totals: JsonUsageTotals
 			readonly machine: JsonUsageMachine
+			readonly agent: JsonUsageAgent
+			readonly storage: JsonUsageStorage | null
 			readonly groups?: ReadonlyArray<JsonUsageGroup>
 			readonly data: ReadonlyArray<{
 				readonly id: string
@@ -14125,6 +14145,7 @@ export interface PromiseOperationTypes {
 				readonly output_tokens: number
 				readonly total_tokens: number
 				readonly cost_micro_usd: number
+				readonly unpriced: boolean
 				readonly occurred_at: string
 			}>
 			readonly next_page: string | null
@@ -14145,13 +14166,19 @@ export interface PromiseOperationTypes {
 			readonly workspace_id: string
 			readonly granularity: JsonUsageSeriesGranularity
 			readonly totals: JsonUsageTotals
+			readonly machine: JsonUsageMachine
+			readonly agent: JsonUsageAgent
 			readonly buckets: ReadonlyArray<{
 				readonly bucket_start: string
 				readonly requests: number
+				readonly unpriced_requests: number
 				readonly input_tokens: number
 				readonly output_tokens: number
 				readonly total_tokens: number
 				readonly cost_micro_usd: number
+				readonly machine: JsonUsageMachine
+				readonly agent: JsonUsageAgent
+				readonly storage: JsonUsageStorage | null
 			}>
 		}
 	}

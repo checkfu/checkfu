@@ -23,6 +23,7 @@ import { instrumentDurableObjectSql, readTurnTelemetryReporter } from "../Sqlite
 import {
 	TENANT_WEBHOOK_EXPIRE_SECRET_JOB_KIND,
 	armTenantRetentionAlarm,
+	armTenantStorageCount,
 	makeTenantStore,
 	runTenantAlarmJobs,
 	sha256Hex,
@@ -92,7 +93,7 @@ import type {
 	TenantTurnContextInput,
 	TenantTurnContextResult,
 	TenantUsageLedgerFilter,
-	TenantMachineUsageRow,
+	TenantTimeUsageRow,
 	TenantUsageLedgerRow,
 	TenantUsageListOptions,
 	TenantUsageListResult,
@@ -150,6 +151,7 @@ export const TenantSettleWorkspaceBudgetsInputSchema = Schema.Struct({
 	total_tokens: Schema.Finite,
 	cost_micro_usd: Schema.Finite,
 	machine_ms: Schema.optionalKey(Schema.Finite),
+	agent_ms: Schema.optionalKey(Schema.Finite),
 	record_spend: Schema.Boolean,
 	check_runaway: Schema.Boolean,
 	/** False when the request's price is unknown; left out by callers that only debit spend. */
@@ -219,8 +221,8 @@ export type TenantObjectShape = {
 	readonly recordUsageSettlement: (
 		entry: TenantUsageLedgerRow,
 	) => Effect.Effect<ReadonlyArray<TenantBudgetAlert>>
-	readonly recordMachineUsage: (
-		entry: TenantMachineUsageRow,
+	readonly recordTimeUsage: (
+		entry: TenantTimeUsageRow,
 	) => Effect.Effect<ReadonlyArray<TenantBudgetAlert>>
 	/** Keeps a settled run in the workspace's run index, replacing an older copy of it. */
 	readonly recordRunIndex: (row: TenantRunIndexRecord) => Effect.Effect<void>
@@ -1081,6 +1083,15 @@ export const TenantDOLive = TenantDO.make(
 					}),
 				)
 
+			const withStorageCount = <A>(run: (nowMs: number) => A): Effect.Effect<A> =>
+				Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+					Effect.promise(async () => {
+						const result = run(nowMs)
+						await armTenantStorageCount(sql, alarms(), nowMs)
+						return result
+					}),
+				)
+
 			const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
 				Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
 					Effect.promise(async () => {
@@ -1137,9 +1148,9 @@ export const TenantDOLive = TenantDO.make(
 						await ensureRetentionAlarmArmed(entry.occurred_at_ms)
 						return settled.alerts
 					}),
-				recordMachineUsage: (entry) =>
+				recordTimeUsage: (entry) =>
 					Effect.promise(async () => {
-						const settled = store().recordMachineUsage(entry)
+						const settled = store().recordTimeUsage(entry)
 						await ensureRetentionAlarmArmed(entry.occurred_at_ms)
 						return settled.alerts
 					}),
@@ -1529,9 +1540,7 @@ export const TenantDOLive = TenantDO.make(
 						store().expireFileReservation(id, reservation, nowMs),
 					),
 				createFile: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().createFile({ ...input, now_ms: nowMs }),
-					),
+					withStorageCount((nowMs) => store().createFile({ ...input, now_ms: nowMs })),
 				deleteFile: (id) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) => store().deleteFile(id, nowMs)),
 				listFiles: (options) => Effect.sync(() => store().listFiles(options)),
@@ -1588,13 +1597,9 @@ export const TenantDOLive = TenantDO.make(
 						store().expireArtifactReservationV2(id, reservation, nowMs),
 					),
 				createArtifactV2: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().createArtifactV2({ ...input, now_ms: nowMs }),
-					),
+					withStorageCount((nowMs) => store().createArtifactV2({ ...input, now_ms: nowMs })),
 				addArtifactVersionV2: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().addArtifactVersionV2({ ...input, now_ms: nowMs }),
-					),
+					withStorageCount((nowMs) => store().addArtifactVersionV2({ ...input, now_ms: nowMs })),
 				publishArtifactV2: (input) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) =>
 						store().publishArtifactV2({ ...input, now_ms: nowMs }),
@@ -1628,12 +1633,10 @@ export const TenantDOLive = TenantDO.make(
 				getMemoryByPathV2: (storeId, path) =>
 					Effect.sync(() => store().getMemoryByPathV2(storeId, path)),
 				writeMemoryV2: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().writeMemoryV2({ ...input, now_ms: nowMs }),
-					),
+					withStorageCount((nowMs) => store().writeMemoryV2({ ...input, now_ms: nowMs })),
 				consolidationSources: (input) => Effect.sync(() => store().consolidationSources(input)),
 				commitConsolidation: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					withStorageCount((nowMs) =>
 						store().commitConsolidation({
 							...input,
 							write: input.write === null ? null : { ...input.write, now_ms: nowMs },

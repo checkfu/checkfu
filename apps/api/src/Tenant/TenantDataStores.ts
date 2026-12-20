@@ -63,6 +63,7 @@ const toUsageLedgerRow = (row: TenantUsageLedgerRow): UsageLedgerRow => ({
 	output_tokens: row.output_tokens,
 	total_tokens: row.total_tokens,
 	cost_micro_usd: row.cost_micro_usd,
+	unpriced: row.unpriced === true,
 	occurred_at_ms: row.occurred_at_ms,
 })
 
@@ -221,6 +222,8 @@ export const TenantUsageStore = Layer.effect(
 						Effect.map((result) => ({
 							totals: result.totals,
 							machine_ms: result.machine_ms,
+							agent_ms: result.agent_ms,
+							storage: result.storage,
 							entries: result.entries.map(toUsageLedgerRow),
 							...(result.groups === undefined ? {} : { groups: result.groups }),
 							next_page: result.next_page,

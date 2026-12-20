@@ -431,4 +431,29 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"ALTER TABLE named_api_keys ADD COLUMN expires_at INTEGER",
 		],
 	},
+	{
+		version: 40,
+		name: "agent_usage",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS agent_usage (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, session_id TEXT NOT NULL, agent_id TEXT NOT NULL, automation_id TEXT NOT NULL DEFAULT '', duration_ms INTEGER NOT NULL, occurred_at_ms INTEGER NOT NULL)",
+			"CREATE INDEX IF NOT EXISTS agent_usage_by_workspace_time ON agent_usage (workspace_id, occurred_at_ms)",
+			"CREATE INDEX IF NOT EXISTS agent_usage_by_time ON agent_usage (occurred_at_ms)",
+		],
+	},
+	{
+		version: 41,
+		name: "storage_usage",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS storage_usage (workspace_id TEXT NOT NULL, day_start_ms INTEGER NOT NULL, files_bytes INTEGER NOT NULL, artifacts_bytes INTEGER NOT NULL, memories_bytes INTEGER NOT NULL, PRIMARY KEY (workspace_id, day_start_ms))",
+			"CREATE INDEX IF NOT EXISTS storage_usage_by_day ON storage_usage (day_start_ms)",
+		],
+	},
+	{
+		version: 42,
+		name: "usage_unpriced_requests",
+		statements: [
+			"ALTER TABLE usage_ledger ADD COLUMN unpriced INTEGER NOT NULL DEFAULT 0",
+			"ALTER TABLE usage_day_totals ADD COLUMN unpriced_requests INTEGER NOT NULL DEFAULT 0",
+		],
+	},
 ]

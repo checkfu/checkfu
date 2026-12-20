@@ -9,6 +9,7 @@ import { expect, it } from "vitest"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import {
 	RUNAWAY_SPEND_ABORT_MULTIPLIER,
 	enforceRunawaySpendAbort,
@@ -174,6 +175,15 @@ it(
 							recorded_usage: { input_tokens: 20, output_tokens: 4 },
 						})
 						expect(summary.recorded_since).not.toBeNull()
+						yield* (yield* SessionClient).forSession(session_id).flushTenantOutbox()
+						const workspaceUsage = yield* (yield* TenantClient)
+							.forTenant(DEFAULT_WORKSPACE_ID)
+							.listUsageLedgerRows({ workspace_id: DEFAULT_WORKSPACE_ID, session_id })
+						expect(workspaceUsage.totals).toMatchObject({
+							requests: 3,
+							unpriced_requests: 1,
+							cost_micro_usd: 76,
+						})
 						const ids: Array<string> = []
 						let page: string | undefined
 						const seen = new Set<string>()
