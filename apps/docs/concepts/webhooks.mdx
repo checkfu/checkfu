@@ -49,6 +49,8 @@ Open **Webhooks** → **Add webhook**, enter your public HTTPS URL and event typ
 
 Subscribe to specific event types or `["*"]` (wildcard also receives newly added types).
 
+`workspace.checkpoint` is sent when a Session's workspace is saved at the end or pause of a turn (`data.turn`). `workspace.restored` is sent when a restore puts the workspace back to an earlier commit (`data.commit_id` is the new commit, `data.restored_from` the one asked for). `session.forked` is sent for the new Session when a fork makes it (`data.forked_from_session_id`, and `data.at_seq` when given). All three name the Session in `id`.
+
 ### Limit a webhook to some agents, sessions or automations
 
 By default an endpoint receives every event of its workspace. Pass `filters` on create or update to narrow it: `agent_ids`, `session_ids` and `automation_ids`, at most 50 of each. An event is delivered only if it matches every list you set. An agent's own events and the events of its Sessions match its id in `agent_ids`; a Session's events match its id in `session_ids`; an Automation's events, and its runs', match its id in `automation_ids`. An event that names none of them, such as an Environment's, does not match a list of them. Send `filters: {}` to clear the limits. The saved webhook returns `filters`, empty when it receives every event.
@@ -63,21 +65,21 @@ await client.webhooks.create({
 
 The event stream's names for a Session's moments are accepted too: `session.status_idle` subscribes to `session.status_idled` and `session.status_running` to `session.status_run_started`. Deliveries and the saved webhook carry the names in the table. Automation platform triggers accept `session.status_idle` the same way.
 
-| Resource             | Event types                                                                                                                                                   |
-| :------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Session**          | `session.status_run_started`, `session.status_idled`, `session.status_terminated`, `session.outputs_recorded`                                                 |
-| **Automation**       | `automation.created`, `automation.updated`, `automation.paused`, `automation.unpaused`, `automation.archived`                                                 |
-| **Automation run**   | `automation_run.started`, `automation_run.waiting`, `automation_run.succeeded`, `automation_run.skipped`, `automation_run.failed`, `automation_run.cancelled` |
-| **Inbound channel**  | `inbound_channel.delivery_failed` (includes `reason` and optional `conversation_id`)                                                                          |
-| **Artifact**         | `artifact.created`, `artifact.version_added`, `artifact.deleted`                                                                                              |
-| **Agent**            | `agent.created`, `agent.updated`, `agent.archived`                                                                                                            |
-| **Environment**      | `environment.created`, `environment.updated`, `environment.archived`, `environment.deleted`                                                                   |
-| **Vault**            | `vault.created`, `vault.archived`, `vault.deleted`                                                                                                            |
-| **Vault credential** | `vault_credential.created`, `vault_credential.archived`, `vault_credential.deleted`, `vault_credential.reconnect_required`                                    |
-| **Memory store**     | `memory_store.created`, `memory_store.archived`, `memory_store.deleted`                                                                                       |
-| **File**             | `file.created`, `file.deleted`                                                                                                                                |
-| **Budget**           | `budget.threshold_reached`, `budget.exceeded`                                                                                                                 |
-| **Webhook**          | `webhook.test` (test endpoint only)                                                                                                                           |
+| Resource             | Event types                                                                                                                                                                   |
+| :------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Session**          | `session.status_run_started`, `session.status_idled`, `session.status_terminated`, `session.outputs_recorded`, `session.forked`, `workspace.checkpoint`, `workspace.restored` |
+| **Automation**       | `automation.created`, `automation.updated`, `automation.paused`, `automation.unpaused`, `automation.archived`                                                                 |
+| **Automation run**   | `automation_run.started`, `automation_run.waiting`, `automation_run.succeeded`, `automation_run.skipped`, `automation_run.failed`, `automation_run.cancelled`                 |
+| **Inbound channel**  | `inbound_channel.delivery_failed` (includes `reason` and optional `conversation_id`)                                                                                          |
+| **Artifact**         | `artifact.created`, `artifact.version_added`, `artifact.deleted`                                                                                                              |
+| **Agent**            | `agent.created`, `agent.updated`, `agent.archived`                                                                                                                            |
+| **Environment**      | `environment.created`, `environment.updated`, `environment.archived`, `environment.deleted`                                                                                   |
+| **Vault**            | `vault.created`, `vault.archived`, `vault.deleted`                                                                                                                            |
+| **Vault credential** | `vault_credential.created`, `vault_credential.archived`, `vault_credential.deleted`, `vault_credential.reconnect_required`                                                    |
+| **Memory store**     | `memory_store.created`, `memory_store.archived`, `memory_store.deleted`                                                                                                       |
+| **File**             | `file.created`, `file.deleted`                                                                                                                                                |
+| **Budget**           | `budget.threshold_reached`, `budget.exceeded`                                                                                                                                 |
+| **Webhook**          | `webhook.test` (test endpoint only)                                                                                                                                           |
 
 Payloads carry the event ID, timestamp, resource type, resource ID, and parent ID (`automation_id`, `vault_id`) — fetch the resource from the API for full state:
 
