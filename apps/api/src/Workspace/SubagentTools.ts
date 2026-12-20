@@ -57,7 +57,7 @@ export const SubagentToolArguments = {
 
 const descriptions: Record<SubagentSessionToolName, string> = {
 	subagent_start:
-		"Start a subagent: a session of its own with your agent, environment and resources, working on its own copy of the workspace as saved at your last turn. It runs while you keep working. Returns its ID.",
+		"Start a subagent: a session of its own with your agent, environment and resources, working on its own copy of the workspace as you last saved it. It runs while you keep working. Returns its ID.",
 	subagent_read: "Read a subagent's events, oldest first, to follow its progress.",
 	subagent_message:
 		"Send a subagent a message. It reads it after its current model call, or starts a turn with it if it is idle.",
