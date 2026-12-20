@@ -319,4 +319,4 @@ A pause arrives as `session.status_idle` with `stop_reason.type === "requires_ac
 - Pass the handler's `invocationId` to downstream services as an idempotency key for mutating operations.
 - If a process crashes between claiming a call and saving its outcome, `resumeToolCalls` reports `needs_recovery` so you can reconcile with the downstream service, save the outcome, and call `resumeToolCalls` again.
 
-For quick local scripts where crash recovery is not needed, use [`runWithLocalTools`](/reference/typescript-sdk#local-tools). See [Tools](/concepts/tools) and [Resume a stream](/guides/resume-a-stream).
+For quick local scripts where crash recovery is not needed, use [`runWithLocalTools`](/reference/typescript-sdk#local-tools-and-crash-safe-recovery). See [Tools](/concepts/tools) and [Resume a stream](/guides/resume-a-stream).

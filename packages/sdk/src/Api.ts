@@ -1024,7 +1024,7 @@ const RepliesOnlyInput = Schema.optionalKey(
 	}),
 )
 
-const HANDOFF_TOOLS_DESCRIPTION = `Tool names, custom tools included, that hand the work to a person. A run whose last successful tool call is one of them is marked handed_off. Up to ${MAX_HANDOFF_TOOLS}. Defaults to none.`
+const HANDOFF_TOOLS_DESCRIPTION = `Tool names, custom tools included, that hand the work to a person. A run whose last successful tool call is one of them is marked handed_off. A name that is no platform, browser or custom tool of the agent is refused, unless the agent has MCP servers or OpenAPI toolsets, whose tool names are not known ahead. Up to ${MAX_HANDOFF_TOOLS}. Defaults to none.`
 const REQUIRES_ACTION_TIMEOUT_DESCRIPTION = `How long a call may wait for a tool confirmation or a custom tool result, in seconds (${MIN_REQUIRES_ACTION_TIMEOUT_SECONDS} to ${MAX_REQUIRES_ACTION_TIMEOUT_SECONDS}). When it passes, the call does not run (a custom tool returns an error), the model is told nobody answered, and the turn goes on. A later answer is refused. Defaults to no limit.`
 
 /** Request body schema for creating a new agent. */

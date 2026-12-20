@@ -796,7 +796,17 @@ describe("Runs handed to a person", () => {
 						)
 					const agent = yield* post<{ readonly id: string; readonly handoff_tools: unknown }>(
 						"/v1/agents",
-						{ name: "Agent", model: "gpt-4o-mini", handoff_tools: ["escalate"] },
+						{
+							name: "Agent",
+							model: "gpt-4o-mini",
+							tools: ["lookup", "escalate"].map((name) => ({
+								type: "custom",
+								name,
+								description: `${name} a key.`,
+								input_schema: { type: "object", properties: { key: { type: "string" } } },
+							})),
+							handoff_tools: ["escalate"],
+						},
 					)
 					expect(agent.handoff_tools).toEqual(["escalate"])
 					const env = yield* post<{ readonly id: string }>("/v1/environments", { name: "Env" })
@@ -878,6 +888,55 @@ describe("Runs handed to a person", () => {
 						handoff_tools: ["lookup", "escalate"],
 					})
 					expect(same.version).toBe(2)
+
+					// A name none of the agent's tools could carry is refused, naming it.
+					const refused = (body: unknown) =>
+						Effect.flatMap(
+							sendRequest(apiFetch, {
+								method: "POST",
+								path: "/v1/agents",
+								headers: AUTH_HEADERS,
+								body,
+							}),
+							(response) =>
+								Effect.promise(async () => ({
+									status: response.status,
+									message: ((await response.json()) as { error?: { message?: string } }).error
+										?.message,
+								})),
+						)
+					expect(
+						yield* refused({
+							name: "Typo",
+							model: "gpt-4o-mini",
+							handoff_tools: ["nonexistent_tool"],
+						}),
+					).toEqual({
+						status: 400,
+						message: `handoff_tools names "nonexistent_tool", which is none of this agent's tools.`,
+					})
+					expect(
+						(yield* refused({
+							name: "Custom",
+							model: "gpt-4o-mini",
+							tools: [
+								{
+									type: "custom",
+									name: "page_oncall",
+									description: "Page the person on call.",
+									input_schema: { type: "object", properties: {} },
+								},
+							],
+							handoff_tools: ["page_oncall"],
+						})).status,
+					).toBe(201)
+					const renamed = yield* sendRequest(apiFetch, {
+						method: "POST",
+						path: `/v1/agents/${agent.id}`,
+						headers: AUTH_HEADERS,
+						body: { version: 2, handoff_tools: ["page_oncall"] },
+					})
+					expect(renamed.status).toBe(400)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

@@ -348,7 +348,7 @@ const agentsCreateCommand = CommandMake(
 		handoffTools: FlagString("handoff-tools").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Tool names, custom tools included, that hand the work to a person. A run whose last successful tool call is one of them is marked handed_off. Up to 32. Defaults to none. (JSON, YAML, or @file)",
+				"Tool names, custom tools included, that hand the work to a person. A run whose last successful tool call is one of them is marked handed_off. A name that is no platform, browser or custom tool of the agent is refused, unless the agent has MCP servers or OpenAPI toolsets, whose tool names are not known ahead. Up to 32. Defaults to none. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -874,7 +874,7 @@ const agentsUpdateCommand = CommandMake(
 		handoffTools: FlagString("handoff-tools").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Replacement list. Tool names, custom tools included, that hand the work to a person. A run whose last successful tool call is one of them is marked handed_off. Up to 32. Defaults to none. (JSON, YAML, or @file)",
+				"Replacement list. Tool names, custom tools included, that hand the work to a person. A run whose last successful tool call is one of them is marked handed_off. A name that is no platform, browser or custom tool of the agent is refused, unless the agent has MCP servers or OpenAPI toolsets, whose tool names are not known ahead. Up to 32. Defaults to none. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),

@@ -43,7 +43,13 @@ import {
 	normalizeAgentModel,
 } from "@checkfu/sdk/AgentInput"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
-import { AgentEffort, AutomationId, ProviderCredentialId } from "@checkfu/sdk/Schemas"
+import { RESERVED_TOOL_NAMES } from "@checkfu/sdk/Api"
+import {
+	AgentEffort,
+	AutomationId,
+	BROWSER_TOOL_NAMES,
+	ProviderCredentialId,
+} from "@checkfu/sdk/Schemas"
 import type {
 	AgentHarness,
 	AgentMemoryStores,
@@ -74,6 +80,7 @@ import {
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import {
 	agentMemoryStoresField,
+	decodeHandoffTools,
 	encodeHandoffTools,
 	handoffToolsField,
 } from "../Tenant/TenantResourceHelpers.ts"
@@ -105,6 +112,32 @@ import { OpenApiDocumentFetch, importedTools } from "./OpenApiTools.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
+
+// A toolset from an MCP server or an OpenAPI document names its tools only when it is reached.
+const refuseUnknownHandoffTools = (
+	handoffTools: ReadonlyArray<string>,
+	tools: ReadonlyArray<AgentTool>,
+	mcpServerCount: number,
+) => {
+	if (
+		mcpServerCount > 0 ||
+		tools.some((tool) => tool.type === "mcp_toolset" || tool.type === "openapi_toolset")
+	) {
+		return Effect.void
+	}
+	const known = new Set([
+		...RESERVED_TOOL_NAMES,
+		...BROWSER_TOOL_NAMES,
+		...tools.flatMap((tool) => (tool.type === "custom" ? [tool.name] : [])),
+	])
+	const unknown = handoffTools.filter((name) => !known.has(name))
+	return unknown.length === 0
+		? Effect.void
+		: reject(
+				400,
+				`handoff_tools names ${unknown.map((name) => `"${name}"`).join(", ")}, which is none of this agent's tools.`,
+			)
+}
 
 const NO_AGENT_SKILLS = "[]"
 const NO_SKILL_HISTORY = "[]"
@@ -724,6 +757,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 							serverNames,
 						)
 						yield* validateBuiltinToolset(repliesOnly, declared.tools)
+						yield* refuseUnknownHandoffTools(handoffTools ?? [], declared.tools, serverNames.length)
 						toolsText = declared.text
 						skillsText = yield* declaredSkills(skills ?? [], workspaceId)
 						memoryStoresText = yield* declaredMemoryStores(memoryStores ?? [], workspaceId)
@@ -1037,6 +1071,11 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						named.handoff_tools === undefined
 							? head.handoff_tools
 							: encodeHandoffTools(named.handoff_tools)
+					yield* refuseUnknownHandoffTools(
+						decodeHandoffTools(nextHandoffTools),
+						tools?.tools ?? savedTools,
+						decodeMcpServers(nextMcpServers).length,
+					)
 					const nextMetadataJson =
 						metadataPatch === undefined
 							? head.metadata_json

@@ -65,6 +65,8 @@ Every interface calls the same OpenAPI 3.1 HTTP API.
 | [Dashboard](/dashboard)                     | Inspect live Sessions, approve tool calls, manage Vaults and Channels, and export Agents as code.                |
 | [Agents as code](/guides/agents-as-code)    | Keep Agents, Environments, Automations, Channels, Memory Stores, and Vaults in Git and `checkfu apply` them.     |
 
+Every deployment also serves two pages for coding agents: [`/llms.txt`](https://github.com/checkfu/checkfu/blob/main/apps/api/public/llms.txt), an index of these docs, and [`/SKILL.md`](https://github.com/checkfu/checkfu/blob/main/apps/api/public/SKILL.md), the setup a coding agent follows. Point an agent at `https://<api-worker>.workers.dev/SKILL.md` to have it set Checkfu up.
+
 <CardGroup cols={3}>
 	<Card title="Quickstart" icon="rocket" href="/quickstart">
 		Deploy Checkfu and talk to your first Agent in five minutes.

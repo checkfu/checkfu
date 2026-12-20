@@ -50,6 +50,11 @@ export const decodeFileContentResponse = HttpApiClient.decodeResponse(CheckfuApi
 	endpoint: "content",
 })
 
+export const decodeArtifactContentResponse = HttpApiClient.decodeResponse(CheckfuApi, {
+	group: "artifacts",
+	endpoint: "getFileContent",
+})
+
 const snapshotUploadBytes = (body: Uploadable) =>
 	Effect.tryPromise({
 		try: () => snapshotBody(body),

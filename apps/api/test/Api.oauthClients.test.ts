@@ -177,6 +177,27 @@ describe("OAuth clients", () => {
 					(yield* call("DELETE", `/v1/oauth_clients/${first.body.id}`, undefined, elsewhere))
 						.status,
 				).toBe(404)
+				expect((yield* call("DELETE", `/v1/oauth_clients/${first.body.id}`)).status).toBe(200)
+				expect((yield* call("DELETE", `/v1/oauth_clients/${first.body.id}`)).status).toBe(200)
+				const audit = yield* call("GET", "/v1/audit?limit=100")
+				const records = audit.body.data as ReadonlyArray<{
+					readonly action: string
+					readonly resource_id: string
+					readonly detail: unknown
+				}>
+				expect(
+					records
+						.filter(({ resource_id }) => resource_id === first.body.id)
+						.map(({ action, detail }) => ({ action, detail }))
+						.toReversed(),
+				).toEqual([
+					{
+						action: "oauth_client.created",
+						detail: { service: "github", client_id: "Iv1.fixture" },
+					},
+					{ action: "oauth_client.deleted", detail: {} },
+				])
+				expect(JSON.stringify(audit.body)).not.toContain(SECRET)
 			}),
 		)
 	})

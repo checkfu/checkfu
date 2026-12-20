@@ -413,6 +413,13 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 	},
 	{
 		version: 37,
+		name: "memory_consolidation_marks",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS memory_consolidation_marks (memory_store_id TEXT NOT NULL, path TEXT NOT NULL, session_id TEXT NOT NULL, event_seq INTEGER NOT NULL, status_seq INTEGER NOT NULL, PRIMARY KEY (memory_store_id, path, session_id))",
+		],
+	},
+	{
+		version: 38,
 		name: "runs_index_handed_off",
 		statements: ["ALTER TABLE runs_index ADD COLUMN handed_off INTEGER NOT NULL DEFAULT 0"],
 	},
