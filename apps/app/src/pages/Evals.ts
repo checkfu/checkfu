@@ -1,0 +1,442 @@
+import { Chip, DataTable, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
+import { Button, Callout } from "@checkfu/ui/controls"
+import { shortId, timeAgo } from "@checkfu/ui/format"
+import { ui } from "@checkfu/ui/layout-styles"
+import { sx } from "@checkfu/ui/sx"
+import { space } from "@checkfu/ui/tokens.stylex"
+import * as stylex from "@stylexjs/stylex"
+import { Component, Head, UiSchema } from "effect/ui"
+import type { Html } from "effect/ui/html"
+import { Html as HtmlComponent } from "effect/ui/html"
+import { Schema } from "effect"
+import { usd } from "../session-usage-format.ts"
+import { actionLink, routeLink } from "../effect-ui/Collection.ts"
+import {
+	CompareEvalRuns,
+	ListEvalRuns,
+	ListEvalSets,
+	ReadEvalRun,
+	ReadEvalSet,
+	RefreshEvals,
+} from "../effect-ui/EvalReads.ts"
+import type {
+	EvalCaseResult,
+	EvalComparison,
+	EvalRun,
+	EvalRunRow,
+	EvalSetRow,
+	EvalSummary,
+} from "../effect-ui/EvalReads.ts"
+import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
+import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+
+const styles = stylex.create({
+	stack: { display: "grid", gap: space.lg },
+	row: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: space.sm },
+	reply: { whiteSpace: "normal", overflowWrap: "anywhere" },
+})
+
+/** Which of the three eval screens to draw. */
+const EvalsProps = UiSchema.TaggedEnum({
+	Sets: {},
+	Set: { id: Schema.String },
+	Run: { id: Schema.String, run: Schema.String, with: Schema.NullOr(Schema.String) },
+})
+
+const Message = UiSchema.TaggedEnum({
+	Navigate: { href: Schema.String },
+	Refresh: {},
+	MoreSets: {},
+	MoreRuns: {},
+})
+type Message = typeof Message.Type
+
+const setPath = (id: string) => `/evals/${id}`
+const runPath = (id: string, run: string, other?: string) =>
+	other === undefined
+		? `${setPath(id)}/runs/${run}`
+		: hrefWith(`${setPath(id)}/runs/${run}`, { with: other })
+
+const passed = (summary: EvalSummary) => `${summary.passed} of ${summary.cases}`
+const rate = (summary: EvalSummary) =>
+	summary.pass_rate === null ? "—" : `${Math.round(summary.pass_rate * 100)}%`
+const latency = (ms: number | null) => (ms === null ? "—" : `${(ms / 1000).toFixed(1)} s`)
+const version = (row: { readonly agent_version: number }) => `Agent version ${row.agent_version}`
+
+const verdict = <M>(h: Html.H<M>, value: boolean | null) =>
+	value === null
+		? Chip(h, "Running", "blue", true)
+		: value
+			? Chip(h, "Passed", "green")
+			: Chip(h, "Failed", "red")
+
+const why = (result: EvalCaseResult) =>
+	result.grades
+		.filter((grade) => !grade.passed)
+		.map((grade) => grade.reason ?? `${grade.type} did not pass.`)
+		.join(" ")
+
+/** The sentence that says which run of two did better, and what each cost. */
+export const comparisonHeadline = (comparison: EvalComparison): string => {
+	const { base, other } = comparison
+	const costs = `${version(base)} cost ${usd(base.summary.cost_micro_usd)}; ${version(other).toLowerCase()} cost ${usd(other.summary.cost_micro_usd)}.`
+	switch (comparison.better) {
+		case "undecided":
+			return `A run is still going, so neither has done better yet. ${costs}`
+		case "tie":
+			return `Both passed ${passed(base.summary)} cases. ${costs}`
+		case "base":
+		case "other": {
+			const [winner, loser] = comparison.better === "base" ? [base, other] : [other, base]
+			return `${version(winner)} did better: it passed ${passed(winner.summary)} cases, against ${loser.summary.passed}. ${costs}`
+		}
+	}
+}
+
+const summaryFacts = <M>(h: Html.H<M>, summary: EvalSummary) =>
+	DescriptionList(h, [
+		...Description(h, "Passed", [passed(summary)]),
+		...Description(h, "Pass rate", [rate(summary)]),
+		...Description(h, "Cost", [usd(summary.cost_micro_usd)]),
+		...Description(h, "Tokens", [`${summary.input_tokens} in, ${summary.output_tokens} out`]),
+		...Description(h, "Latency", [
+			`${latency(summary.p50_latency_ms)} median, ${latency(summary.p90_latency_ms)} p90`,
+		]),
+	])
+
+export const Evals = HtmlComponent.component({
+	name: "Evals",
+	props: EvalsProps,
+	model: Schema.Null,
+	message: Message,
+	queries: {
+		sets: {
+			query: ListEvalSets,
+			args: ({ props }) => (props._tag === "Sets" ? {} : undefined),
+			dropPrevious: true,
+		},
+		set: {
+			query: ReadEvalSet,
+			args: ({ props }) => (props._tag === "Sets" ? undefined : { id: props.id }),
+			dropPrevious: true,
+		},
+		runs: {
+			query: ListEvalRuns,
+			args: ({ props }) => (props._tag === "Sets" ? undefined : { id: props.id }),
+			dropPrevious: true,
+		},
+		run: {
+			query: ReadEvalRun,
+			args: ({ props }) => (props._tag === "Run" ? { id: props.run } : undefined),
+			dropPrevious: true,
+		},
+		comparison: {
+			query: CompareEvalRuns,
+			args: ({ props }) =>
+				props._tag === "Run" && props.with !== null
+					? { id: props.run, with: props.with }
+					: undefined,
+			dropPrevious: true,
+		},
+	},
+	restore: false,
+})
+	.make({
+		head: () => [Head.title("Evals · Checkfu")],
+		init: () => null,
+		update: {
+			Navigate: ($, { href }) => $.run(Navigate.make({ href })),
+			Refresh: ($) => $.run(RefreshEvals.make({})),
+			MoreSets: ($) => $.loadMore("sets"),
+			MoreRuns: ($) => $.loadMore("runs"),
+		},
+		view: (h) => {
+			const props = h.props
+			const link = (href: string) => Message.Navigate({ href })
+			const refresh = Button(h, { variant: "outline" })
+				.on("click", Message.Refresh())
+				.children("Refresh")
+			if (props._tag === "Sets") {
+				const sets = valueOf(h.queries.sets)
+				const error = errorOf(h.queries.sets)
+				return h.div.attrs(sx(styles.stack)).children(
+					PageHeader(h, {
+						title: "Evals",
+						description:
+							"Sets of cases run against an agent version, graded, and compared run against run.",
+						focus: true,
+						actions: [refresh],
+					}),
+					error === undefined ? null : Callout(h, "error", [error.message]),
+					sets === undefined
+						? error === undefined
+							? h.p.attr("role", "status").children("Loading eval sets…")
+							: null
+						: DataTable<Message, EvalSetRow>(h, {
+								label: "Eval sets",
+								stackOnSmall: true,
+								rows: sets.items,
+								rowKey: ({ id }) => id,
+								empty: "No eval sets yet. Create one with the API, the CLI or MCP.",
+								columns: [
+									{
+										key: "name",
+										heading: "Name",
+										cell: (row) =>
+											routeLink(h, setPath(row.id), link(setPath(row.id)))
+												.attrs(sx(ui.underlined, ui.medium))
+												.children(row.name),
+									},
+									{ key: "cases", heading: "Cases", cell: (row) => String(row.case_count) },
+									{ key: "version", heading: "Version", cell: (row) => `v${row.version}` },
+									{
+										key: "updated",
+										heading: "Updated",
+										style: ui.muted,
+										cell: (row) => timeAgo(row.updated_at),
+									},
+								],
+							}),
+					sets === undefined || sets.more._tag === "End"
+						? null
+						: Button(h, { variant: "outline" })
+								.disabled(sets.more._tag === "Loading")
+								.on("click", Message.MoreSets())
+								.children("Load more"),
+				)
+			}
+			const set = valueOf(h.queries.set)
+			const runs = valueOf(h.queries.runs)
+			const setError = errorOf(h.queries.set) ?? errorOf(h.queries.runs)
+			const breadcrumb = [
+				routeLink(h, "/evals", link("/evals")).attrs(sx(ui.underlined)).children("Evals"),
+			]
+			if (props._tag === "Set") {
+				const [latest, previous] = runs?.items ?? []
+				return h.div.attrs(sx(styles.stack)).children(
+					PageHeader(h, {
+						title: set?.name ?? "Eval set",
+						id: props.id,
+						breadcrumb,
+						focus: true,
+						actions: [
+							latest === undefined || previous === undefined
+								? null
+								: actionLink(
+										h,
+										runPath(props.id, latest.id, previous.id),
+										link(runPath(props.id, latest.id, previous.id)),
+										"outline",
+									).children("Compare the latest two runs"),
+							refresh,
+						],
+					}),
+					setError === undefined ? null : Callout(h, "error", [setError.message]),
+					set === undefined
+						? null
+						: DescriptionList(h, [
+								...Description(h, "Version", [`v${set.version}`]),
+								...Description(h, "Cases", [String(set.cases.length)]),
+								...Description(h, "Graders", [
+									set.graders.length === 0
+										? "None"
+										: set.graders.map((grader) => grader.type).join(", "),
+								]),
+							]),
+					h.h2.attrs(sx(ui.medium)).children("Runs"),
+					runs === undefined
+						? setError === undefined
+							? h.p.attr("role", "status").children("Loading runs…")
+							: null
+						: DataTable<Message, EvalRunRow>(h, {
+								label: "Runs",
+								stackOnSmall: true,
+								rows: runs.items,
+								rowKey: ({ id }) => id,
+								empty: "This set has not been run yet.",
+								columns: [
+									{
+										key: "agent",
+										heading: "Agent",
+										cell: (row) =>
+											routeLink(h, runPath(props.id, row.id), link(runPath(props.id, row.id)))
+												.attrs(sx(ui.underlined, ui.medium))
+												.children(version(row)),
+									},
+									{
+										key: "status",
+										heading: "Status",
+										cell: (row) =>
+											row.status === "running"
+												? Chip(h, "Running", "blue", true)
+												: Chip(h, "Completed", "green"),
+									},
+									{
+										key: "passed",
+										heading: "Passed",
+										cell: (row) => (row.summary === null ? "—" : passed(row.summary)),
+									},
+									{
+										key: "cost",
+										heading: "Cost",
+										cell: (row) => (row.summary === null ? "—" : usd(row.summary.cost_micro_usd)),
+									},
+									{
+										key: "started",
+										heading: "Started",
+										style: ui.muted,
+										cell: (row) => timeAgo(row.created_at),
+									},
+								],
+							}),
+					runs === undefined || runs.more._tag === "End"
+						? null
+						: Button(h, { variant: "outline" })
+								.disabled(runs.more._tag === "Loading")
+								.on("click", Message.MoreRuns())
+								.children("Load more"),
+				)
+			}
+			const run = valueOf(h.queries.run)
+			const comparison = valueOf(h.queries.comparison)
+			const error = errorOf(h.queries.run) ?? errorOf(h.queries.comparison) ?? setError
+			const others = (runs?.items ?? []).filter((row) => row.id !== props.run)
+			return h.div.attrs(sx(styles.stack)).children(
+				PageHeader(h, {
+					title: run === undefined ? "Eval run" : `${set?.name ?? "Eval run"} · ${version(run)}`,
+					id: props.run,
+					breadcrumb: [
+						...breadcrumb,
+						h.span.attr("aria-hidden", "true").children(" / "),
+						routeLink(h, setPath(props.id), link(setPath(props.id)))
+							.attrs(sx(ui.underlined))
+							.children(set?.name ?? "Eval set"),
+					],
+					focus: true,
+					actions: [refresh],
+				}),
+				error === undefined ? null : Callout(h, "error", [error.message]),
+				run === undefined
+					? error === undefined
+						? h.p.attr("role", "status").children("Loading the run…")
+						: null
+					: h.div
+							.attrs(sx(styles.stack))
+							.children(
+								h.div
+									.attrs(sx(styles.row))
+									.children(
+										run.status === "running"
+											? Chip(h, "Running", "blue", true)
+											: Chip(h, "Completed", "green"),
+										h.span.attrs(sx(ui.muted)).children(`Started ${timeAgo(run.created_at)}`),
+									),
+								summaryFacts(h, run.summary),
+							),
+				others.length === 0
+					? null
+					: h.nav.attrs({ ...sx(styles.row), "aria-label": "Compare with another run" }).children(
+							h.span.attrs(sx(ui.muted)).children("Compare with"),
+							...others.map((row) => {
+								const href = runPath(props.id, props.run, row.id)
+								return actionLink(
+									h,
+									href,
+									link(href),
+									row.id === props.with ? "default" : "outline",
+								)
+									.attr("aria-current", row.id === props.with ? "page" : undefined)
+									.children(`${version(row)} · ${shortId(row.id)}`)
+							}),
+							props.with === null
+								? null
+								: actionLink(
+										h,
+										runPath(props.id, props.run),
+										link(runPath(props.id, props.run)),
+										"outline",
+									).children("Stop comparing"),
+						),
+				comparison === undefined
+					? null
+					: h.section.attrs({ "aria-label": "Side by side", ...sx(styles.stack) }).children(
+							h.p
+								.attrs({ role: "status", ...sx(ui.medium) })
+								.children(comparisonHeadline(comparison)),
+							DataTable<Message, EvalComparison["cases"][number]>(h, {
+								label: "Cases side by side",
+								stackOnSmall: true,
+								rows: comparison.cases,
+								rowKey: ({ case_id }) => case_id,
+								empty: "Neither run has a case.",
+								columns: [
+									{ key: "case", heading: "Case", cell: (row) => row.case_id },
+									{
+										key: "base",
+										heading: version(comparison.base),
+										cell: (row) => verdict(h, row.base_passed),
+									},
+									{
+										key: "other",
+										heading: version(comparison.other),
+										cell: (row) => verdict(h, row.other_passed),
+									},
+								],
+							}),
+						),
+				run === undefined || comparison !== undefined
+					? null
+					: DataTable<Message, EvalRun["results"][number]>(h, {
+							label: "Cases",
+							stackOnSmall: true,
+							rows: run.results,
+							rowKey: ({ case_id }) => case_id,
+							empty: "This run has no cases.",
+							columns: [
+								{ key: "case", heading: "Case", cell: (row) => row.case_id },
+								{ key: "result", heading: "Result", cell: (row) => verdict(h, row.passed) },
+								{
+									key: "reply",
+									heading: "Reply",
+									style: styles.reply,
+									cell: (row) =>
+										h.div.children(
+											h.p.children(row.text ?? "—"),
+											row.passed === false ? h.p.attrs(sx(ui.hint)).children(why(row)) : null,
+										),
+								},
+								{ key: "latency", heading: "Latency", cell: (row) => latency(row.latency_ms) },
+								{
+									key: "cost",
+									heading: "Cost",
+									cell: (row) => (row.cost_micro_usd === null ? "—" : usd(row.cost_micro_usd)),
+								},
+								{
+									key: "session",
+									heading: "Session",
+									cell: (row) =>
+										row.session_id === null
+											? "—"
+											: routeLink(
+													h,
+													`/sessions/${row.session_id}`,
+													link(`/sessions/${row.session_id}`),
+												)
+													.attrs(sx(ui.underlined))
+													.children("Open"),
+								},
+							],
+						}),
+			)
+		},
+	})
+	.pipe(
+		Component.provide([
+			ListEvalSets.layer,
+			ReadEvalSet.layer,
+			ListEvalRuns.layer,
+			ReadEvalRun.layer,
+			CompareEvalRuns.layer,
+			RefreshEvals.layer,
+		]),
+	)

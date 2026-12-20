@@ -4,6 +4,7 @@ const sectionScreens = {
 	"/sessions": ["sessions"],
 	"/runs": ["runs"],
 	"/issues": ["issues"],
+	"/evals": ["evals"],
 	"/agents": ["catalog"],
 	"/environments": ["catalog"],
 	"/automations": ["catalog"],

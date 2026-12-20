@@ -16,6 +16,7 @@ const sections = [
 	["/automations", "Automations", "Automations"],
 	["/runs", "Runs", "Runs"],
 	["/issues", "Issues", "Issues"],
+	["/evals", "Evals", "Evals"],
 	["/files", "Files", "Files"],
 	["/artifacts", "Artifacts", "Artifacts"],
 	["/memory-stores", "Memory", "Memory"],
