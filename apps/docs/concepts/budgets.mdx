@@ -65,6 +65,7 @@ Apart from spend, a turn is bounded by 64 tool calls and by a deadline of 10 min
 | :---------------------------------------- | :------------------------------------------------------------ | :------------------------------------------------------------------------------------------ |
 | **Budget** (`/v1/budgets`)                | Workspace, Agent, or Session (`daily`, `monthly`, `lifetime`) | Team/tenant caps, Automations, alerting webhooks, token or USD limits.                      |
 | **Session `model_spend_limit_micro_usd`** | Single Session (lifetime USD)                                 | Per-conversation guard set directly on `POST /v1/sessions` or updated live (`null` clears). |
+| **Run `model_spend_limit_micro_usd`**     | One run (`POST /v1/sessions/{id}/runs` or `POST /v1/runs`)    | A strict cap: requests in flight count at their most, and an unpriced request is not sent.  |
 
 Update a budget with `POST /v1/budgets/{id}`; pause/resume with `/pause` and `/resume` (spend while paused is not counted); retire permanently with `/archive`.
 
