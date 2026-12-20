@@ -71,6 +71,30 @@ it(
 					expect(yield* ids("metadata=tier%3D")).toEqual([])
 					expect((yield* list("metadata=customer")).status).toBe(400)
 
+					const unfindable = yield* sendRequest(fetch, {
+						method: "POST",
+						path: "/v1/sessions",
+						headers: AUTH_HEADERS,
+						body: { agent: pinned.agent.id, metadata: { "a=b": "c" } },
+					})
+					expect(unfindable.status).toBe(400)
+					expect(
+						yield* json<{ readonly error: { readonly message: string } }>(unfindable),
+					).toMatchObject({
+						error: {
+							message: expect.stringContaining(
+								'Metadata key "a=b" contains "=", so a ?metadata=key=value filter could never find it.',
+							),
+						},
+					})
+					const renamed = yield* sendRequest(fetch, {
+						method: "POST",
+						path: `/v1/sessions/${other.id}`,
+						headers: AUTH_HEADERS,
+						body: { metadata: { "a=b": "c" } },
+					})
+					expect(renamed.status).toBe(400)
+
 					expect(
 						(yield* sendRequest(fetch, {
 							method: "POST",

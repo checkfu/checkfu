@@ -729,10 +729,27 @@ export const ResourceMetadata = Schema.Record(Schema.String, MetadataValue).chec
 )
 export type ResourceMetadata = typeof ResourceMetadata.Type
 
+const FilterableMetadataKeys = Schema.makeFilter(
+	(metadata: Readonly<Record<string, string | null>>) => {
+		const unfindable = Object.entries(metadata).find(
+			([key, value]) => value !== null && key.includes("="),
+		)?.[0]
+		return (
+			unfindable === undefined ||
+			`Metadata key ${JSON.stringify(unfindable)} contains "=", so a ?metadata=key=value filter could never find it. Choose a key without "=".`
+		)
+	},
+	{ toJsonSchema: () => [{}, true] },
+)
+
+/** Metadata as a request sets it: a key may not hold "=", where the list filter splits a pair. */
+export const ResourceMetadataInput = ResourceMetadata.check(FilterableMetadataKeys)
+
+/** Metadata changes as a request sends them: a key holding "=" may only be removed, with null. */
 export const ResourceMetadataPatch = Schema.Record(
 	Schema.String,
 	Schema.NullOr(MetadataValue),
-).check(MetadataKeys, Schema.isMaxProperties(2 * MAX_METADATA_PAIRS))
+).check(MetadataKeys, FilterableMetadataKeys, Schema.isMaxProperties(2 * MAX_METADATA_PAIRS))
 
 export const SkillMountParams = Schema.Struct({
 	type: Schema.Literal("skill"),
