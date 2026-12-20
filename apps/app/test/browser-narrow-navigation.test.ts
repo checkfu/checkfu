@@ -22,6 +22,7 @@ const sections = [
 	["/integrations?view=catalog", "Integrations", "Integration catalog"],
 	["/api-keys", "API keys", "API keys"],
 	["/webhooks", "Webhooks", "Webhooks"],
+	["/usage", "Usage", "Usage"],
 ] as const
 
 it.skipIf(!required && !chrome)(
@@ -84,7 +85,7 @@ it.skipIf(!required && !chrome)(
 								() =>
 									evaluate<boolean>(`(() => {
 										const nav = document.querySelector('nav[aria-label="Main"]')
-										const last = nav.querySelector('a[href="/webhooks"]').getBoundingClientRect()
+										const last = nav.querySelector('a[href="/usage"]').getBoundingClientRect()
 										const bounds = nav.getBoundingClientRect()
 										return nav.scrollTop > 0 && last.top >= bounds.top && last.bottom <= bounds.bottom + 0.5
 									})()`),
@@ -111,15 +112,15 @@ it.skipIf(!required && !chrome)(
 							await key("Tab", 9, 8)
 							await key("Tab", 9, 8)
 							expect(await evaluate<string>("document.activeElement.textContent.trim()")).toBe(
-								"Webhooks",
+								"Usage",
 							)
 							await key("Enter", 13)
 							await until(
 								() =>
-									evaluate<boolean>(`location.pathname === "/webhooks" &&
-										document.querySelector('nav[aria-label="Main"] [aria-current="page"]')?.textContent.trim() === "Webhooks" &&
-										document.querySelector("main h1")?.textContent.trim() === "Webhooks"`),
-								"Webhooks reached with the keyboard",
+									evaluate<boolean>(`location.pathname === "/usage" &&
+										document.querySelector('nav[aria-label="Main"] [aria-current="page"]')?.textContent.trim() === "Usage" &&
+										document.querySelector("main h1")?.textContent.trim() === "Usage"`),
+								"Usage reached with the keyboard",
 							)
 							expect((await geometry()).accountVisible).toBe(true)
 
@@ -820,7 +821,7 @@ it.skipIf(!required && !chrome)(
 									menuVisible: document.querySelector(${JSON.stringify(menuButton)}).getBoundingClientRect().width > 0,
 								}
 							})()`)
-							expect(desktop).toEqual({ column: true, active: "Webhooks", menuVisible: false })
+							expect(desktop).toEqual({ column: true, active: "Usage", menuVisible: false })
 							const draft = await browser.openTab(origin + "/automations/new")
 							await until(
 								() =>
@@ -832,7 +833,7 @@ it.skipIf(!required && !chrome)(
 							expect(await draft.evaluate<string>("document.title")).toBe(
 								"New automation · Checkfu",
 							)
-							expect(await evaluate<string>("document.title")).toBe("Webhooks · Checkfu")
+							expect(await evaluate<string>("document.title")).toBe("Usage · Checkfu")
 							await draft.send("Emulation.setDeviceMetricsOverride", {
 								width: 390,
 								height: 400,

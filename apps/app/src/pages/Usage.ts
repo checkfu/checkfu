@@ -1,0 +1,279 @@
+import { usageList, usageSeries } from "@checkfu/sdk/fetch"
+import { DataTable, PageHeader } from "@checkfu/ui/collection"
+import { Button, Callout } from "@checkfu/ui/controls"
+import { ui } from "@checkfu/ui/layout-styles"
+import { sx } from "@checkfu/ui/sx"
+import { color, radius, space } from "@checkfu/ui/tokens.stylex"
+import { Command, Query, Component, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
+import * as stylex from "@stylexjs/stylex"
+import { Clock, Effect, Schema } from "effect"
+import { apiRequest, errorMessage, withSignal } from "../api.ts"
+import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
+import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { usd } from "../session-usage-format.ts"
+import {
+	USAGE_WINDOWS,
+	countLabel,
+	durationLabel,
+	usageWindowOf,
+	usageWindowStart,
+} from "../usage-format.ts"
+
+const styles = stylex.create({
+	root: { display: "contents" },
+	windows: { display: "flex", flexWrap: "wrap", gap: space.sm },
+	totals: {
+		display: "grid",
+		gridTemplateColumns: "repeat(auto-fit, minmax(10rem, 1fr))",
+		gap: space.md,
+		margin: 0,
+	},
+	total: {
+		display: "flex",
+		flexDirection: "column",
+		gap: space.xs,
+		padding: space.lg,
+		borderRadius: radius.lg,
+		borderStyle: "solid",
+		borderWidth: 1,
+		borderColor: color.border,
+	},
+	value: { margin: 0 },
+	section: { display: "flex", flexDirection: "column", gap: space.md },
+})
+
+const Day = Schema.Struct({
+	day: Schema.String,
+	requests: Schema.Int,
+	tokens: Schema.Int,
+	cost: Schema.Int,
+	machineMs: Schema.Int,
+	agentMs: Schema.Int,
+})
+const Agent = Schema.Struct({
+	agent: Schema.NullOr(Schema.String),
+	requests: Schema.Int,
+	tokens: Schema.Int,
+	cost: Schema.Int,
+})
+const WorkspaceUsage = Schema.Struct({
+	from: Schema.String,
+	requests: Schema.Int,
+	tokens: Schema.Int,
+	cost: Schema.Int,
+	machineMs: Schema.Int,
+	agentMs: Schema.Int,
+	days: Schema.Array(Day),
+	agents: Schema.Array(Agent),
+})
+
+class ReadUsage extends Query.Service<ReadUsage>()("dashboard/ReadWorkspaceUsage", {
+	args: { days: Schema.Literals(USAGE_WINDOWS) },
+	success: WorkspaceUsage,
+	error: Schema.String,
+	staleTime: 0,
+}) {
+	static readonly layer = this.toLayer(({ days }) =>
+		Effect.gen(function* () {
+			const from = usageWindowStart(days, yield* Clock.currentTimeMillis).toISOString()
+			return yield* Effect.tryPromise({
+				try: async (signal) => {
+					const [listed, series] = await Promise.all([
+						apiRequest(usageList, {
+							query: { from, group_by: "agent", limit: 1 },
+							...withSignal(signal),
+						}),
+						apiRequest(usageSeries, {
+							query: { from, granularity: "day" },
+							...withSignal(signal),
+						}),
+					])
+					return {
+						from,
+						requests: listed.totals.requests,
+						tokens: listed.totals.total_tokens,
+						cost: listed.totals.cost_micro_usd,
+						machineMs: listed.machine.duration_ms,
+						agentMs: listed.agent.duration_ms,
+						days: series.buckets
+							.map((bucket) => ({
+								day: bucket.bucket_start,
+								requests: bucket.requests,
+								tokens: bucket.total_tokens,
+								cost: bucket.cost_micro_usd,
+								machineMs: bucket.machine.duration_ms,
+								agentMs: bucket.agent.duration_ms,
+							}))
+							.toReversed(),
+						agents: (listed.groups ?? []).map((group) => ({
+							agent: group.key,
+							requests: group.requests,
+							tokens: group.total_tokens,
+							cost: group.cost_micro_usd,
+						})),
+					}
+				},
+				catch: errorMessage,
+			})
+		}),
+	)
+}
+
+class ReloadUsage extends Command.Service<ReloadUsage>()("dashboard/ReloadWorkspaceUsage", {
+	args: { days: Schema.Literals(USAGE_WINDOWS) },
+	invalidates: (args) => [ReadUsage.entry(args)],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+const Message = UiSchema.TaggedEnum({
+	ChoseWindow: { days: Schema.Literals(USAGE_WINDOWS) },
+	ClickedRetry: {},
+})
+
+const dayLabel = (iso: string) =>
+	new Date(iso).toLocaleDateString(undefined, { timeZone: "UTC", month: "short", day: "numeric" })
+
+export const Usage = Html.component({
+	name: "Usage",
+	props: Schema.Struct({ days: Schema.optionalKey(Schema.String) }),
+	model: Schema.Struct({}),
+	message: Message,
+	restore: false,
+	queries: {
+		usage: { query: ReadUsage, args: ({ props }) => ({ days: usageWindowOf(props.days) }) },
+	},
+})
+	.make({
+		init: () => ({}),
+		update: {
+			ChoseWindow: ($, { days }) =>
+				$.run(Navigate.make({ href: hrefWith("/usage", { days: String(days) }) })),
+			ClickedRetry: ($) => $.run(ReloadUsage.make({ days: usageWindowOf($.props.days) })),
+		},
+		view: (h) => {
+			const days = usageWindowOf(h.props.days)
+			const usage = valueOf(h.queries.usage)
+			const failure = errorOf(h.queries.usage)
+			const total = (label: string, value: string) =>
+				h.div
+					.attrs(sx(styles.total))
+					.children(
+						h.dt.attrs(sx(ui.muted)).children(label),
+						h.dd.attrs(sx(styles.value, ui.medium)).children(value),
+					)
+			return h.div.attrs(sx(styles.root)).children(
+				PageHeader(h, {
+					title: "Usage",
+					focus: true,
+					description:
+						"What this workspace's sessions and automation runs used: model requests, tokens and cost, the time their machines ran, and the time their turns ran.",
+					actions: [],
+				}),
+				h.div.attrs({ role: "group", "aria-label": "Window", ...sx(styles.windows) }).children(
+					USAGE_WINDOWS.map((window) =>
+						Button(h, { variant: window === days ? "default" : "outline", size: "sm" })
+							.attr("aria-pressed", window === days ? "true" : "false")
+							.on("click", Message.ChoseWindow({ days: window }))
+							.children(`Last ${window} days`),
+					),
+				),
+				failure === undefined
+					? null
+					: Callout(h, "error", [
+							`Could not load usage: ${failure}`,
+							" ",
+							Button(h, { variant: "outline", size: "sm" })
+								.on("click", Message.ClickedRetry())
+								.children("Retry"),
+						]),
+				usage === undefined
+					? failure === undefined
+						? h.p.attr("role", "status").children("Loading usage…")
+						: null
+					: [
+							h.dl
+								.attrs({ "aria-label": "Totals", ...sx(styles.totals) })
+								.children(
+									total("Model cost", usd(usage.cost)),
+									total("Tokens", countLabel(usage.tokens)),
+									total("Model requests", countLabel(usage.requests)),
+									total("Machine time", durationLabel(usage.machineMs)),
+									total("Agent time", durationLabel(usage.agentMs)),
+								),
+							h.p
+								.attrs(sx(ui.caption))
+								.children(
+									"Since ",
+									h.time.attr("datetime", usage.from).children(dayLabel(usage.from)),
+									" (UTC). Machine time is the time machines ran tool calls, with the start and setup each waited for. Agent time is the time turns ran, without the time they waited for an answer.",
+								),
+							h.section.attrs({ "aria-label": "By day", ...sx(styles.section) }).children(
+								h.h2.attrs(sx(ui.medium)).children("By day"),
+								DataTable(h, {
+									rows: usage.days,
+									rowKey: ({ day }) => day,
+									stackOnSmall: true,
+									label: "Usage by day",
+									empty: "No usage in this window.",
+									columns: [
+										{
+											key: "day",
+											heading: "Day",
+											cell: ({ day }) => h.time.attr("datetime", day).children(dayLabel(day)),
+										},
+										{ key: "cost", heading: "Cost", cell: ({ cost }) => usd(cost) },
+										{ key: "tokens", heading: "Tokens", cell: ({ tokens }) => countLabel(tokens) },
+										{
+											key: "requests",
+											heading: "Requests",
+											cell: ({ requests }) => countLabel(requests),
+										},
+										{
+											key: "machine",
+											heading: "Machine time",
+											cell: ({ machineMs }) => durationLabel(machineMs),
+										},
+										{
+											key: "agent",
+											heading: "Agent time",
+											cell: ({ agentMs }) => durationLabel(agentMs),
+										},
+									],
+								}),
+							),
+							h.section.attrs({ "aria-label": "By agent", ...sx(styles.section) }).children(
+								h.h2.attrs(sx(ui.medium)).children("By agent"),
+								DataTable(h, {
+									rows: usage.agents,
+									rowKey: ({ agent }) => agent ?? "",
+									stackOnSmall: true,
+									label: "Model usage by agent",
+									empty: "No model requests in this window.",
+									columns: [
+										{
+											key: "agent",
+											heading: "Agent",
+											cell: ({ agent }) =>
+												agent === null
+													? h.span.attrs(sx(ui.muted)).children("No agent")
+													: h.a
+															.attr("href", `/agents/${encodeURIComponent(agent)}`)
+															.children(h.code.attrs(sx(ui.codeMuted)).children(agent)),
+										},
+										{ key: "cost", heading: "Cost", cell: ({ cost }) => usd(cost) },
+										{ key: "tokens", heading: "Tokens", cell: ({ tokens }) => countLabel(tokens) },
+										{
+											key: "requests",
+											heading: "Requests",
+											cell: ({ requests }) => countLabel(requests),
+										},
+									],
+								}),
+							),
+						],
+			)
+		},
+	})
+	.pipe(Component.provide([ReadUsage.layer, ReloadUsage.layer]))

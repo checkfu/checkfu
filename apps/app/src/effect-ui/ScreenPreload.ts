@@ -13,6 +13,7 @@ const sectionScreens = {
 	"/integrations": ["integrationCatalog"],
 	"/api-keys": ["apiKeys"],
 	"/webhooks": ["webhooks"],
+	"/usage": ["usage"],
 } as const satisfies Record<string, ReadonlyArray<keyof typeof screenModules>>
 
 // A chunk asked for ahead of a visit that fails to load is not a reason to reload the page: the visit asks

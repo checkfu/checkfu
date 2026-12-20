@@ -46,6 +46,7 @@ describe("CoreDashboard", () => {
 			"Work",
 			"Resources",
 			"Connections",
+			"Workspace",
 		])
 		expect(coreSectionFor("/sessions/sess_123")?.href).toBe("/sessions")
 		expect(coreSectionFor("/memory-stores/ms_123/memories/mem_1")?.href).toBe("/memory-stores")
