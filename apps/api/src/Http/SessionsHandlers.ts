@@ -2212,12 +2212,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					...(payload.metadata === undefined ? {} : { metadata: payload.metadata }),
 				}
 				const key = payload.key
-				if (key !== undefined && idempotencyKey !== undefined) {
-					return yield* reject(
-						400,
-						"Send key or an Idempotency-Key header, not both: a create with a key is already safe to retry.",
-					)
-				}
 				if (key === undefined && payload.if_exists !== undefined) {
 					return yield* reject(400, "if_exists applies to a create with a key.")
 				}
@@ -2236,7 +2230,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									reject(409, `The key ${key} has had too many sessions; use another key.`),
 								),
 							)).id
-				if (idempotencyKey !== undefined && (yield* slotOf(id)) === "deleted") {
+				// With a key, the key decides: an Idempotency-Key a client adds to every write is not read.
+				if (
+					key === undefined &&
+					idempotencyKey !== undefined &&
+					(yield* slotOf(id)) === "deleted"
+				) {
 					return yield* reusedKey
 				}
 				const bodyFingerprint = yield* sha256Json(digest, bodyForFingerprint)

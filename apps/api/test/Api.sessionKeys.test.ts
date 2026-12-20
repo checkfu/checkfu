@@ -1,8 +1,10 @@
 import { expect, it } from "@effect/vitest"
+import { Checkfu } from "@checkfu/sdk"
 import * as Effect from "effect/Effect"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	AUTH_HEADERS,
+	TEST_API_KEY,
 	createIdleSession,
 	makeAssistantReply,
 	makePiDurableTestLayer,
@@ -95,9 +97,46 @@ it(
 					expect((yield* list("key=customer-42&title=First")).status).toBe(400)
 
 					expect((yield* create({ if_exists: "fail" })).status).toBe(400)
-					expect(
-						(yield* create({ key: "customer-44" }, { "idempotency-key": "retry-1" })).status,
-					).toBe(400)
+					// A client that adds a fresh Idempotency-Key to every write still gets the key's one Session.
+					const withHeader = yield* create({ key: "customer-44" }, { "idempotency-key": "auto-1" })
+					expect(withHeader.status).toBe(201)
+					const withOtherHeader = yield* create(
+						{ key: "customer-44" },
+						{ "idempotency-key": "auto-2" },
+					)
+					expect(withOtherHeader.status).toBe(201)
+					expect((yield* json<Session>(withOtherHeader)).id).toBe(
+						(yield* json<Session>(withHeader)).id,
+					)
+					const fetchWithContext = Effect.runPromiseWith(yield* Effect.context<never>())
+					const sdk = new Checkfu({
+						baseURL: "http://localhost",
+						apiKey: TEST_API_KEY,
+						maxRetries: 0,
+						fetch: async (input, init) => {
+							const request = new Request(input, init)
+							const url = new URL(request.url)
+							return fetchWithContext(
+								sendRequest(fetch, {
+									method: request.method,
+									path: url.pathname + url.search,
+									rawBody: await request.text(),
+									headers: Object.fromEntries(request.headers),
+								}),
+							)
+						},
+					})
+					const sdkIds = yield* Effect.promise(async () => {
+						const params = {
+							agent: pinned.agent.id,
+							environment_id: source.environment_id,
+							key: "thread_8841",
+						}
+						const first = await sdk.sessions.create(params)
+						const second = await sdk.sessions.create(params)
+						return [first.id, second.id]
+					})
+					expect(new Set(sdkIds).size).toBe(1)
 
 					expect(providerCalls).toBe(0)
 					const started = yield* create({
