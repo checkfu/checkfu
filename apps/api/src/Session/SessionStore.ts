@@ -185,6 +185,8 @@ export const SessionRunSummaryOutboxPayload = Schema.Struct({
 	finishedAt: Schema.Int,
 	firstTokenMs: Schema.NullOr(Schema.Int),
 	firstToolMs: Schema.NullOr(Schema.Int),
+	/** The tool whose successful call ended a completed turn, which hands the work off when the agent lists it. */
+	handoffCandidate: Schema.optionalKey(Schema.String),
 })
 /** Decoded outbox payload of a settled run. */
 export type SessionRunSummaryOutboxPayload = typeof SessionRunSummaryOutboxPayload.Type
@@ -474,13 +476,20 @@ export type SessionRunRecord = typeof SessionRunRecordSchema.Type
 // A filtered page reads at most this many turns, then answers what it found with a cursor.
 const MAX_SESSION_RUN_FILTER_SCAN = 1000
 
+/** The tool whose successful call was the last of a turn that ended idle: a handoff when the agent lists it. */
+export const runHandoffCandidate = (run: SessionRunRecord): string | undefined =>
+	run.status === "settled" && run.settledBy?.type === "session.status_idle"
+		? (run.lastSucceeded?.name ?? undefined)
+		: undefined
+
 /** Whether a run ended its turn with its last successful call to one of the agent's handoff tools. */
-export const runHandedOff = (run: SessionRunRecord, handoffTools: ReadonlyArray<string>): boolean =>
-	run.status === "settled" &&
-	run.settledBy?.type === "session.status_idle" &&
-	run.lastSucceeded !== undefined &&
-	run.lastSucceeded !== null &&
-	handoffTools.includes(run.lastSucceeded.name)
+export const runHandedOff = (
+	run: SessionRunRecord,
+	handoffTools: ReadonlyArray<string>,
+): boolean => {
+	const candidate = runHandoffCandidate(run)
+	return candidate !== undefined && handoffTools.includes(candidate)
+}
 
 const decodeStoredRun = Schema.decodeUnknownSync(Schema.fromJsonString(SessionRunRecordSchema))
 
@@ -1855,6 +1864,7 @@ export const makeSessionStore = (
 		)
 		const usage = Option.getOrUndefined(decodeTurnUsage(settledBy.payloadJson))?.usage
 		const sessionId = rowString(meta, "session_id")
+		const candidate = runHandoffCandidate(run)
 		enqueueOutbox(
 			"run_summary",
 			{
@@ -1878,6 +1888,7 @@ export const makeSessionStore = (
 				finishedAt: settledBy.createdAt,
 				firstTokenMs: timing?.first_token_ms ?? null,
 				firstToolMs: timing?.first_tool_ms ?? null,
+				...(candidate === undefined ? {} : { handoffCandidate: candidate }),
 			} satisfies SessionRunSummaryOutboxPayload,
 			settledBy.createdAt,
 		)

@@ -411,4 +411,9 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE INDEX IF NOT EXISTS runs_index_by_error ON runs_index (workspace_id, agent_id, agent_version, error_type, finished_at)",
 		],
 	},
+	{
+		version: 37,
+		name: "runs_index_handed_off",
+		statements: ["ALTER TABLE runs_index ADD COLUMN handed_off INTEGER NOT NULL DEFAULT 0"],
+	},
 ]

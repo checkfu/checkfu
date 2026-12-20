@@ -162,6 +162,9 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 		object: { handed_off: { default: false }, verification: { default: null } },
 	},
 	"runs.create": { object: { handed_off: { default: false }, verification: { default: null } } },
+	"runs.list": {
+		object: { data: { plan: { array: { object: { handed_off: { default: false } } } } } },
+	},
 	"sessions.archive": { object: { vault_ids: { default: [] }, metadata: { default: {} } } },
 	"sessions.create": { object: { vault_ids: { default: [] }, metadata: { default: {} } } },
 	"sessions.events.list": {

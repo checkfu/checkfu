@@ -9,7 +9,7 @@ import type {
 	TenantRunIndexGroup,
 	TenantRunIndexGroupBy,
 	TenantRunIndexPage,
-	TenantRunIndexRow,
+	TenantRunIndexRecord,
 } from "./TenantRunIndex.ts"
 import type {
 	FailureIssueStatus,
@@ -220,7 +220,7 @@ export type TenantObjectShape = {
 		entry: TenantMachineUsageRow,
 	) => Effect.Effect<ReadonlyArray<TenantBudgetAlert>>
 	/** Keeps a settled run in the workspace's run index, replacing an older copy of it. */
-	readonly recordRunIndex: (row: TenantRunIndexRow) => Effect.Effect<void>
+	readonly recordRunIndex: (row: TenantRunIndexRecord) => Effect.Effect<void>
 	/** The runs that pass the filter, newest first. */
 	readonly listRunIndex: (
 		filter: TenantRunIndexFilter,

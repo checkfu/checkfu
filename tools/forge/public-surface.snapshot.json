@@ -6084,6 +6084,12 @@
 					},
 					{
 						"in": "query",
+						"name": "handed_off",
+						"required": false,
+						"schemaHash": "0f7f8954a95005c4bfbc53d1c9d649bd453eae9160976187f4ea881dd479f13a"
+					},
+					{
+						"in": "query",
 						"name": "limit",
 						"required": false,
 						"schemaHash": "3986917f9f24defc9a71f36eba30c8f4b6372366c7d09893c89738ad6068099f"
@@ -18445,6 +18451,7 @@
 					"finished_at",
 					"first_token_ms",
 					"first_tool_ms",
+					"handed_off",
 					"id",
 					"input_tokens",
 					"output_tokens",
@@ -18476,7 +18483,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "180500164f200806990b544231e37bb0f7d187c0c749f36ddbcf0b305f3cf41b"
+				"schemaHash": "e9da7926e19f4c8b3e7d1b7f432bd087a5a409baaa4fcbb7336c09aca034a798"
 			},
 			"SendSessionEventReceipt": {
 				"fields": [
@@ -28535,6 +28542,12 @@
 				},
 				{
 					"name": "group-by",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
+				},
+				{
+					"name": "handed-off",
 					"aliases": [],
 					"required": false,
 					"type": "choice"

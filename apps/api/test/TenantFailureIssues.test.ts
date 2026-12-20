@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest"
-import type { TenantRunIndexRow } from "../src/Tenant/TenantRunIndex.ts"
+import type { TenantRunIndexRecord } from "../src/Tenant/TenantRunIndex.ts"
 import { makeTenantStore } from "../src/Tenant/TenantStore.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
 const hour = 60 * 60 * 1000
 
-const failed = (id: string, finishedAt: number, fields: Partial<TenantRunIndexRow> = {}) => ({
+const failed = (id: string, finishedAt: number, fields: Partial<TenantRunIndexRecord> = {}) => ({
 	id,
 	workspace_id: "ws_1",
 	session_id: `sess_${id}`,
@@ -24,6 +24,7 @@ const failed = (id: string, finishedAt: number, fields: Partial<TenantRunIndexRo
 	finished_at: finishedAt,
 	first_token_ms: null,
 	first_tool_ms: null,
+	handoff_candidate: null,
 	...fields,
 })
 
