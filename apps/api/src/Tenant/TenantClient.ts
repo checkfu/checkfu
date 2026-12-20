@@ -293,6 +293,8 @@ const makeTenantClientLayer = <E, R>(
 					getNamedApiKey: (id) => call("getNamedApiKey", (s) => s.getNamedApiKey(id)),
 					getNamedApiKeyByHash: (hash) =>
 						call("getNamedApiKeyByHash", (s) => s.getNamedApiKeyByHash(hash)),
+					recordNamedApiKeyUse: (id) =>
+						call("recordNamedApiKeyUse", (s) => s.recordNamedApiKeyUse(id)),
 					archiveNamedApiKey: (id) => call("archiveNamedApiKey", (s) => s.archiveNamedApiKey(id)),
 					listNamedApiKeys: (options) =>
 						call("listNamedApiKeys", (s) => s.listNamedApiKeys(options)),
@@ -668,6 +670,8 @@ export const makeTenantClientFromStores = (
 				),
 			getNamedApiKey: (id) => Effect.sync(() => s().getNamedApiKey(id)),
 			getNamedApiKeyByHash: (hash) => Effect.sync(() => s().getNamedApiKeyByHash(hash)),
+			recordNamedApiKeyUse: (id) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) => s().recordNamedApiKeyUse(id, nowMs)),
 			archiveNamedApiKey: (id) =>
 				Effect.map(Clock.currentTimeMillis, (nowMs) => s().archiveNamedApiKey(id, nowMs)),
 			listNamedApiKeys: (options) => Effect.sync(() => s().listNamedApiKeys(options)),

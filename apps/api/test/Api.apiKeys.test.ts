@@ -1,5 +1,6 @@
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
+import * as Clock from "effect/Clock"
 import * as Digest from "effect/crypto/Digest"
 import * as Mac from "effect/crypto/Mac"
 import * as Effect from "effect/Effect"
@@ -28,6 +29,8 @@ const ApiKeyJson = Schema.Struct({
 	status: Schema.Literals(["active", "archived"]),
 	created_at: Schema.String,
 	archived_at: Schema.NullOr(Schema.String),
+	last_used_at: Schema.NullOr(Schema.String),
+	expires_at: Schema.NullOr(Schema.String),
 	secret: Schema.optionalKey(Schema.String),
 })
 
@@ -37,7 +40,11 @@ const ListApiKeysJson = Schema.Struct({
 })
 
 const ErrorJson = Schema.Struct({
-	error: Schema.Struct({ type: Schema.String, message: Schema.String }),
+	error: Schema.Struct({
+		type: Schema.String,
+		message: Schema.String,
+		code: Schema.optionalKey(Schema.String),
+	}),
 })
 
 const decodeKey = Schema.decodeUnknownSync(ApiKeyJson)
@@ -210,6 +217,71 @@ describe("Named API keys", () => {
 				)
 				expect(withArchived.data.map((k) => k.id)).toEqual([key.id])
 			}),
+		)
+	})
+
+	it("records a key's last use at most once an hour, and refuses it after its expiry with api_key_expired", async () => {
+		let now = Date.parse("2027-01-01T00:00:00Z")
+		const at = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+			Effect.clockWith((clock) =>
+				Effect.provideService(effect, Clock.Clock, {
+					currentTimeMillisUnsafe: () => now,
+					currentTimeMillis: Effect.sync(() => now),
+					currentTimeNanosUnsafe: () => BigInt(now) * 1_000_000n,
+					currentTimeNanos: Effect.sync(() => BigInt(now) * 1_000_000n),
+					monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+					monotonicTimeNanos: clock.monotonicTimeNanos,
+					sleep: (duration) => clock.sleep(duration),
+				}),
+			)
+		await run((call) =>
+			at(
+				Effect.gen(function* () {
+					const past = yield* call("POST", "/v1/api_keys", {
+						name: "late",
+						expires_at: "2026-12-31T00:00:00Z",
+					})
+					expect(past.status).toBe(400)
+					expect(decodeError(past.body).error.message).toBe(
+						"expires_at 2026-12-31T00:00:00Z is not in the future. Send a later time, or leave expires_at out for a key that does not expire.",
+					)
+
+					const created = decodeKey(
+						(yield* call("POST", "/v1/api_keys", {
+							name: "rotating",
+							expires_at: "2027-01-02T00:00:00Z",
+						})).body,
+					)
+					expect(Date.parse(created.expires_at ?? "")).toBe(Date.parse("2027-01-02T00:00:00Z"))
+					expect(created.last_used_at).toBeNull()
+					const secret = created.secret ?? ""
+					const lastUsed = function* () {
+						const key = decodeKey((yield* call("GET", `/v1/api_keys/${created.id}`)).body)
+						return key.last_used_at === null ? null : Date.parse(key.last_used_at)
+					}
+
+					expect((yield* call("GET", "/v1/auth/verify", undefined, bearer(secret))).status).toBe(
+						200,
+					)
+					expect(yield* lastUsed()).toBe(Date.parse("2027-01-01T00:00:00Z"))
+					now += 59 * 60 * 1000
+					expect((yield* call("GET", "/v1/agents", undefined, bearer(secret))).status).toBe(200)
+					expect(yield* lastUsed()).toBe(Date.parse("2027-01-01T00:00:00Z"))
+					now += 60 * 1000
+					expect((yield* call("GET", "/v1/agents", undefined, bearer(secret))).status).toBe(200)
+					expect(yield* lastUsed()).toBe(Date.parse("2027-01-01T01:00:00Z"))
+
+					now = Date.parse("2027-01-02T00:00:00Z")
+					const expired = yield* call("GET", "/v1/agents", undefined, bearer(secret))
+					expect(expired.status).toBe(401)
+					expect(decodeError(expired.body).error).toEqual({
+						type: "authentication_error",
+						code: "api_key_expired",
+						message: `API key ${created.id} expired at 2027-01-02T00:00:00.000Z. Create a new key with POST /v1/api_keys.`,
+					})
+					expect(yield* lastUsed()).toBe(Date.parse("2027-01-01T01:00:00Z"))
+				}),
+			),
 		)
 	})
 

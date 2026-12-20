@@ -11289,6 +11289,17 @@ export const CreateApiKeyBody = Schema.Struct({
 				"Optional workspace ID to scope this key to. Omit for a deployment-wide named key.",
 		}),
 	),
+	expires_at: Schema.optionalKey(
+		Schema.String.check(
+			Schema.isPattern(
+				/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/u,
+				{ expected: "an RFC 3339 time such as 2027-01-01T00:00:00Z" },
+			),
+		).annotate({
+			description:
+				"When the key stops working: an RFC 3339 time in the future. Omit for a key that does not expire.",
+		}),
+	),
 })
 /** Decoded request body type for creating a named API key. */
 export type CreateApiKeyBody = typeof CreateApiKeyBody.Type

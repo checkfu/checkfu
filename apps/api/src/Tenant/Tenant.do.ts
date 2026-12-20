@@ -307,11 +307,13 @@ export type TenantObjectShape = {
 		readonly hint: string
 		readonly secret_hash: string
 		readonly workspace_id: string
+		readonly expires_at?: number | null
 	}) => Effect.Effect<TenantNamedApiKeyRecord>
 	readonly getNamedApiKey: (id: string) => Effect.Effect<TenantNamedApiKeyRecord | null>
 	readonly getNamedApiKeyByHash: (
 		secretHash: string,
 	) => Effect.Effect<TenantNamedApiKeyRecord | null>
+	readonly recordNamedApiKeyUse: (id: string) => Effect.Effect<void>
 	readonly archiveNamedApiKey: (id: string) => Effect.Effect<TenantNamedApiKeyRecord | null>
 	readonly listNamedApiKeys: (options?: {
 		readonly include_archived?: boolean
@@ -1210,6 +1212,8 @@ export const TenantDOLive = TenantDO.make(
 				getNamedApiKey: (id) => Effect.sync(() => store().getNamedApiKey(id)),
 				getNamedApiKeyByHash: (secretHash) =>
 					Effect.sync(() => store().getNamedApiKeyByHash(secretHash)),
+				recordNamedApiKeyUse: (id) =>
+					Effect.map(Clock.currentTimeMillis, (nowMs) => store().recordNamedApiKeyUse(id, nowMs)),
 				archiveNamedApiKey: (id) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) => store().archiveNamedApiKey(id, nowMs)),
 				listNamedApiKeys: (options) => Effect.sync(() => store().listNamedApiKeys(options)),

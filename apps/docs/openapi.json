@@ -5919,6 +5919,28 @@
 												}
 											]
 										},
+										"last_used_at": {
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "When the key last authenticated a request, recorded at most once an hour; null when it never has"
+										},
+										"expires_at": {
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "When the key stops working: a request with it is refused with `api_key_expired`. Null when it does not expire"
+										},
 										"secret": {
 											"type": "string",
 											"description": "The key itself. Returned only by the create call; store it now",
@@ -6439,6 +6461,11 @@
 										"minLength": 1,
 										"maxLength": 128,
 										"description": "Optional workspace ID to scope this key to. Omit for a deployment-wide named key."
+									},
+									"expires_at": {
+										"type": "string",
+										"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d+)?)?(?:Z|[+-]\\d{2}:\\d{2})$",
+										"description": "When the key stops working: an RFC 3339 time in the future. Omit for a key that does not expire."
 									}
 								},
 								"required": ["name"],
@@ -6583,6 +6610,28 @@
 																"type": "null"
 															}
 														]
+													},
+													"last_used_at": {
+														"anyOf": [
+															{
+																"type": "string"
+															},
+															{
+																"type": "null"
+															}
+														],
+														"description": "When the key last authenticated a request, recorded at most once an hour; null when it never has"
+													},
+													"expires_at": {
+														"anyOf": [
+															{
+																"type": "string"
+															},
+															{
+																"type": "null"
+															}
+														],
+														"description": "When the key stops working: a request with it is refused with `api_key_expired`. Null when it does not expire"
 													},
 													"secret": {
 														"type": "string",
@@ -7113,6 +7162,28 @@
 												}
 											]
 										},
+										"last_used_at": {
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "When the key last authenticated a request, recorded at most once an hour; null when it never has"
+										},
+										"expires_at": {
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "When the key stops working: a request with it is refused with `api_key_expired`. Null when it does not expire"
+										},
 										"secret": {
 											"type": "string",
 											"description": "The key itself. Returned only by the create call; store it now",
@@ -7609,6 +7680,28 @@
 													"type": "null"
 												}
 											]
+										},
+										"last_used_at": {
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "When the key last authenticated a request, recorded at most once an hour; null when it never has"
+										},
+										"expires_at": {
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "When the key stops working: a request with it is refused with `api_key_expired`. Null when it does not expire"
 										},
 										"secret": {
 											"type": "string",

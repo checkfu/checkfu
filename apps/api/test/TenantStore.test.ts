@@ -64,7 +64,10 @@ describe("TenantDO SQLite store", () => {
 			})
 
 			const verified = store.verifyApiKeyHash(hash)
-			expect(verified).toMatchObject({ id: "key_1", name: "CI Key", lastUsedAt: 10_000 })
+			expect(verified).toMatchObject({ id: "key_1", name: "CI Key", lastUsedAt: null })
+			expect(
+				Array.from(sql.exec("SELECT last_used_at FROM api_keys WHERE id = ?", "key_1")),
+			).toEqual([{ last_used_at: null }])
 
 			clock = 20_001
 			expect(store.verifyApiKeyHash(hash)).toBeNull()

@@ -2,10 +2,12 @@ import { ApiKeyId, DEFAULT_WORKSPACE_ID, WorkspaceId } from "@checkfu/sdk/Schema
 import type { ApiKey as ApiKeyResource } from "@checkfu/sdk/Schemas"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
+import * as Clock from "effect/Clock"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Base64Url from "effect/encoding/Base64Url"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
+import * as Option from "effect/Option"
 import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantNamedApiKeyRecord } from "../Tenant/TenantStore.ts"
@@ -22,6 +24,8 @@ const apiKeyResource = (record: TenantNamedApiKeyRecord): ApiKeyResource => ({
 	workspace_id: record.workspace_id === "" ? null : WorkspaceId.make(record.workspace_id),
 	created_at: DateTime.makeUnsafe(record.created_at),
 	archived_at: record.status === "archived" ? DateTime.makeUnsafe(record.archived_at) : null,
+	last_used_at: record.last_used_at === null ? null : DateTime.makeUnsafe(record.last_used_at),
+	expires_at: record.expires_at === null ? null : DateTime.makeUnsafe(record.expires_at),
 })
 
 export const ApiKeysLive = HttpApiBuilder.group(CheckfuApi, "api_keys", (handlers) =>
@@ -45,6 +49,19 @@ export const ApiKeysLive = HttpApiBuilder.group(CheckfuApi, "api_keys", (handler
 				rootOnly(
 					Effect.gen(function* () {
 						const name = payload.name.trim()
+						const expires =
+							payload.expires_at === undefined
+								? undefined
+								: Option.match(DateTime.make(payload.expires_at), {
+										onNone: () => 0,
+										onSome: DateTime.toEpochMillis,
+									})
+						if (expires !== undefined && expires <= (yield* Clock.currentTimeMillis)) {
+							return yield* reject(
+								400,
+								`expires_at ${payload.expires_at} is not in the future. Send a later time, or leave expires_at out for a key that does not expire.`,
+							)
+						}
 						const scopedWorkspace = payload.workspace_id
 						if (scopedWorkspace !== undefined && scopedWorkspace !== DEFAULT_WORKSPACE_ID) {
 							const ws = yield* directory.getWorkspace(scopedWorkspace)
@@ -66,6 +83,7 @@ export const ApiKeysLive = HttpApiBuilder.group(CheckfuApi, "api_keys", (handler
 							hint: secret.slice(0, NAMED_KEY_PREFIX.length + 4),
 							secret_hash: hash,
 							workspace_id: scopedWorkspace ?? "",
+							expires_at: expires ?? null,
 						})
 						yield* appendWorkspaceAudit({
 							workspace_id: scopedWorkspace ?? DEFAULT_WORKSPACE_ID,

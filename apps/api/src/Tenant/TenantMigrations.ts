@@ -423,4 +423,12 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 		name: "runs_index_handed_off",
 		statements: ["ALTER TABLE runs_index ADD COLUMN handed_off INTEGER NOT NULL DEFAULT 0"],
 	},
+	{
+		version: 39,
+		name: "named_api_key_use_and_expiry",
+		statements: [
+			"ALTER TABLE named_api_keys ADD COLUMN last_used_at INTEGER",
+			"ALTER TABLE named_api_keys ADD COLUMN expires_at INTEGER",
+		],
+	},
 ]

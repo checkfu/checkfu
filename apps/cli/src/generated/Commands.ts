@@ -992,6 +992,14 @@ const apiKeysCreateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "string",
 			required: false,
 		},
+		{
+			propName: "expiresAt",
+			flagName: "expires-at",
+			wireName: "expires_at",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -1006,6 +1014,12 @@ const apiKeysCreateCommand = CommandMake(
 			FlagWithMetavar("ID"),
 			FlagWithDescription(
 				"Optional workspace ID to scope this key to. Omit for a deployment-wide named key.",
+			),
+			FlagOptional,
+		),
+		expiresAt: FlagString("expires-at").pipe(
+			FlagWithDescription(
+				"When the key stops working: an RFC 3339 time in the future. Omit for a key that does not expire.",
 			),
 			FlagOptional,
 		),

@@ -577,9 +577,6 @@ export interface ApiKeyRecord {
 	readonly createdAt: number
 }
 
-const clampLimit = (limit: number | undefined, fallback = 50, max = 200): number =>
-	Math.max(1, Math.min(max, Math.floor(limit ?? fallback)))
-
 const decodeApiKey = (row: SqlRow): ApiKeyRecord => ({
 	id: rowString(row, "id"),
 	prefix: rowString(row, "prefix"),
@@ -644,8 +641,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		if (key.expiresAt !== null && key.expiresAt <= ts) {
 			return null
 		}
-		sql.exec("UPDATE api_keys SET last_used_at = ? WHERE id = ?", ts, key.id)
-		return { ...key, lastUsedAt: ts }
+		return key
 	}
 
 	const revokeApiKey = (id: string): boolean => {
@@ -657,26 +653,6 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 			sql.exec("UPDATE api_keys SET revoked_at = ? WHERE id = ?", now(), id)
 		}
 		return true
-	}
-
-	const listApiKeys = (options?: {
-		readonly includeRevoked?: boolean
-		readonly limit?: number
-	}): ReadonlyArray<ApiKeyRecord> => {
-		const limit = clampLimit(options?.limit)
-		const rows =
-			options?.includeRevoked === true
-				? sqlAll(
-						sql,
-						"SELECT id, prefix, name, scopes_json, expires_at, revoked_at, last_used_at, created_at FROM api_keys ORDER BY created_at DESC, id DESC LIMIT ?",
-						limit,
-					)
-				: sqlAll(
-						sql,
-						"SELECT id, prefix, name, scopes_json, expires_at, revoked_at, last_used_at, created_at FROM api_keys WHERE revoked_at IS NULL ORDER BY created_at DESC, id DESC LIMIT ?",
-						limit,
-					)
-		return rows.map(decodeApiKey)
 	}
 
 	const recordListingRows = (
@@ -1812,7 +1788,6 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		createApiKey,
 		verifyApiKeyHash,
 		revokeApiKey,
-		listApiKeys,
 		recordListingRows,
 		pageListingRows,
 		getListingRow,

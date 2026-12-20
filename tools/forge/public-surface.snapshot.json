@@ -1604,7 +1604,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "c6dc04bdb2bbaee047a3a65567a1a328faa5d655036b7d06c7b991d32a634ea1"
+						"schemaHash": "7df1aa0357d990133879654dde128dc3d1b30861520ee563856e9d04a2089d1e"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -1656,8 +1656,10 @@
 						"fields": [
 							"archived_at",
 							"created_at",
+							"expires_at",
 							"hint",
 							"id",
+							"last_used_at",
 							"name",
 							"secret",
 							"status",
@@ -1665,7 +1667,7 @@
 							"workspace_id"
 						],
 						"requiredFields": ["archived_at", "created_at", "hint", "id", "name", "status", "type"],
-						"schemaHash": "2cd27315754556f33c5886e16a61db5e0d3f6f8274e9b8fdf48b65c653c268fa"
+						"schemaHash": "ee5f3c4c86b408030e238529a29b69edfee9973e11cd48a08994fa7ba76e2234"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -8987,9 +8989,9 @@
 				"requestBody": {
 					"required": true,
 					"contentTypes": ["application/json"],
-					"fields": ["name", "workspace_id"],
+					"fields": ["expires_at", "name", "workspace_id"],
 					"requiredFields": ["name"],
-					"schemaHash": "602e89f5f5edbab39acc2531a2aa275cb5f080eecd13faae53c212a56686e912"
+					"schemaHash": "212bc9152daeb2e76356b01b5fbd2966d2c2f0fda97c2a0dea9d6b21095e9e08"
 				},
 				"responses": {
 					"201": {
@@ -8997,8 +8999,10 @@
 						"fields": [
 							"archived_at",
 							"created_at",
+							"expires_at",
 							"hint",
 							"id",
+							"last_used_at",
 							"name",
 							"secret",
 							"status",
@@ -9006,7 +9010,7 @@
 							"workspace_id"
 						],
 						"requiredFields": ["archived_at", "created_at", "hint", "id", "name", "status", "type"],
-						"schemaHash": "2cd27315754556f33c5886e16a61db5e0d3f6f8274e9b8fdf48b65c653c268fa"
+						"schemaHash": "ee5f3c4c86b408030e238529a29b69edfee9973e11cd48a08994fa7ba76e2234"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -9066,8 +9070,10 @@
 						"fields": [
 							"archived_at",
 							"created_at",
+							"expires_at",
 							"hint",
 							"id",
+							"last_used_at",
 							"name",
 							"secret",
 							"status",
@@ -9075,7 +9081,7 @@
 							"workspace_id"
 						],
 						"requiredFields": ["archived_at", "created_at", "hint", "id", "name", "status", "type"],
-						"schemaHash": "2cd27315754556f33c5886e16a61db5e0d3f6f8274e9b8fdf48b65c653c268fa"
+						"schemaHash": "ee5f3c4c86b408030e238529a29b69edfee9973e11cd48a08994fa7ba76e2234"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -24547,6 +24553,12 @@
 			"command": "checkfu api-keys create",
 			"args": [],
 			"flags": [
+				{
+					"name": "expires-at",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
 				{
 					"name": "name",
 					"aliases": [],
