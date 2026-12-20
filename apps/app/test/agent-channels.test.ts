@@ -702,6 +702,7 @@ it("adds a Telegram channel from the agent's page and waits for its first messag
 	const saved: JsonAgent = {
 		type: "agent",
 		metadata: {},
+		draft: null,
 		harness: "pi",
 		id: agent,
 		version: 1,

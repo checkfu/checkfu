@@ -37,6 +37,7 @@ const dashboardSession = {
 const agent: JsonAgent = {
 	type: "agent",
 	metadata: {},
+	draft: null,
 	harness: "pi",
 	id: "agent_1",
 	version: 1,

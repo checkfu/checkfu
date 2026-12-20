@@ -33,6 +33,7 @@ const AT = "2026-11-24T00:00:00.000Z"
 const agent: JsonAgent = {
 	type: "agent",
 	metadata: {},
+	draft: null,
 	harness: "pi",
 	id: "agent_1",
 	version: 1,

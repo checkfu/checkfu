@@ -12,6 +12,7 @@ const open = (model: string) => {
 	const current: JsonAgent = {
 		type: "agent",
 		metadata: {},
+		draft: null,
 		harness: "pi",
 		id: "agent_fixture",
 		name: "Reports",

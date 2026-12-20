@@ -15,6 +15,7 @@ import { readAgentSource } from "../src/agent-source.ts"
 const agent: JsonAgent & { readonly harness: "pi" } = {
 	type: "agent",
 	metadata: {},
+	draft: null,
 	harness: "pi",
 	id: "agent_1",
 	name: " Padded ",
