@@ -51,6 +51,23 @@ describe("Code Mode MCP (search, execute_read, execute_write, message)", () => {
 		}
 	})
 
+	it("keeps an endpoint that matches only some of a plain request's words, best first", async () => {
+		const names = async (query: string) => {
+			const { result } = await callServedTool("search", { query, limit: 10 })
+			return (
+				result.structuredContent as { readonly endpoints: ReadonlyArray<{ readonly name: string }> }
+			).endpoints.map(({ name }) => name)
+		}
+		const stop = await names("stop the running turn")
+		expect(stop).toContain("sessions_sendSessionEvents")
+		expect(stop.indexOf("sessions_sendSessionEvents")).toBeLessThan(
+			stop.includes("sessions_deleteSession") ? stop.indexOf("sessions_deleteSession") : 10,
+		)
+		expect(await names("verify run command")).toContain("sessions_createRun")
+		expect(await names("upload file to workspace")).toContain("sessions_writeWorkspaceFile")
+		expect(await names("schedule a message for later")).toContain("sessions_sendSessionEvents")
+	})
+
 	it("permits GET/HEAD on execute_read and strictly rejects writes", async () => {
 		const ok = await callServedTool(
 			"execute_read",
