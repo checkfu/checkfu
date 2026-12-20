@@ -231,24 +231,28 @@ export const loadSessionMountPlan = (
 const reasonOf = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause))
 
 /**
- * Why a store the scan stopped on, for a limit the agent can bring it back under, saved none of
- * a command's changes; undefined for any other exit.
+ * Why a store the scan stopped on, for a limit the agent can stay under, saved none of a
+ * command's changes; undefined for any other exit. Each command mounts the stores afresh, so the
+ * next one finds the folder as the store holds it.
  */
 const overLimitReason = (storeName: string, scanExit: number): string | undefined => {
-	const over = (what: string, fix: string) =>
-		`Memory store '${storeName}' ${what}, so none of this command's changes to it were saved. ${fix}, and the next command saves it.`
+	const over = (what: string, keep: string) =>
+		`Memory store '${storeName}' ${what}, so none of this command's changes to it were saved, and the next command finds the folder as the store holds it. ${keep}.`
 	switch (scanExit) {
 		case 42:
 			return over(
 				`holds more than ${MAX_MEMORY_SCAN_VISITED_ENTRIES} files and folders`,
-				`Remove some until it holds at most ${MAX_MEMORY_SCAN_VISITED_ENTRIES}`,
+				`Keep it to at most ${MAX_MEMORY_SCAN_VISITED_ENTRIES}`,
 			)
 		case 43:
-			return over(`nests folders more than ${MAX_MEMORY_SCAN_DEPTH} deep`, "Flatten its folders")
+			return over(
+				`nests folders more than ${MAX_MEMORY_SCAN_DEPTH} deep`,
+				`Keep its folders at most ${MAX_MEMORY_SCAN_DEPTH} deep`,
+			)
 		case 44:
 			return over(
 				`holds more than ${MAX_MEMORY_SCAN_FILES} files`,
-				`Remove files until it holds at most ${MAX_MEMORY_SCAN_FILES}`,
+				`Keep it to at most ${MAX_MEMORY_SCAN_FILES} files`,
 			)
 		default:
 			return undefined
