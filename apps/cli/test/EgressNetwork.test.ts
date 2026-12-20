@@ -65,34 +65,26 @@ const options = {
 	proxyPort: 41_234,
 }
 
-describe("the runner's internal network", () => {
+describe("each session's internal network", () => {
 	it.effect(
-		"puts sessions on an internal network whose only way out is a forwarder to the proxy, and removes both at the end",
+		"gives each session its own internal network whose only other member is the forwarder, and removes them all at the end",
 		() =>
 			Effect.gen(function* () {
 				const { calls, spawner } = fakeDocker()
 				const scope = yield* Scope.make()
-				const names = yield* scopedEgressNetwork(options).pipe(
+				const egress = yield* scopedEgressNetwork(options).pipe(
 					Scope.provide(scope),
 					Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
 				)
-				expect(names).toEqual({
-					network: "checkfu-runner-build-host",
-					forwarder: "checkfu-runner-build-host-egress",
-				})
-				expect(calls.slice(2, 3)).toEqual([
-					[
-						"network",
-						"create",
-						"--internal",
-						"--label",
-						"checkfu.runner-egress=build host",
-						"checkfu-runner-build-host",
-					],
+				expect(egress.forwarder).toBe("checkfu-runner-build-host-egress")
+				expect(calls.slice(0, 2)).toEqual([
+					["rm", "-f", "checkfu-runner-build-host-egress"],
+					["network", "ls", "-q", "--filter", "label=checkfu.runner-egress=build host"],
 				])
-				const run = calls[3] ?? []
+				const run = calls[2] ?? []
 				expect(run.slice(0, 4)).toEqual(["run", "-d", "--name", "checkfu-runner-build-host-egress"])
 				expect(run).toContain("--cap-drop=ALL")
+				expect(run).not.toContain("--network")
 				expect(run.slice(-7)).toEqual([
 					"node",
 					options.image,
@@ -102,24 +94,70 @@ describe("the runner's internal network", () => {
 					"41234",
 					"41234",
 				])
-				expect(calls[4]).toEqual([
-					"network",
-					"connect",
-					"--alias",
-					EGRESS_ALIAS,
-					"checkfu-runner-build-host",
-					"checkfu-runner-build-host-egress",
+				expect(calls).toHaveLength(3)
+
+				const joined = yield* Effect.provideService(
+					Effect.all([egress.join("sesn_a"), egress.join("sesn/b")]),
+					ChildProcessSpawner.ChildProcessSpawner,
+					spawner,
+				)
+				expect(joined).toEqual([
+					"checkfu-runner-build-host-session-sesn_a",
+					"checkfu-runner-build-host-session-sesn-b",
 				])
-				expect(calls).toHaveLength(5)
+				const forA = calls.slice(3, 7)
+				expect(forA).toEqual([
+					[
+						"network",
+						"disconnect",
+						"-f",
+						"checkfu-runner-build-host-session-sesn_a",
+						"checkfu-runner-build-host-egress",
+					],
+					["network", "rm", "checkfu-runner-build-host-session-sesn_a"],
+					[
+						"network",
+						"create",
+						"--internal",
+						"--label",
+						"checkfu.runner-egress=build host",
+						"checkfu-runner-build-host-session-sesn_a",
+					],
+					[
+						"network",
+						"connect",
+						"--alias",
+						EGRESS_ALIAS,
+						"checkfu-runner-build-host-session-sesn_a",
+						"checkfu-runner-build-host-egress",
+					],
+				])
+				calls.length = 0
+				yield* Effect.provideService(
+					egress.leave("sesn_a"),
+					ChildProcessSpawner.ChildProcessSpawner,
+					spawner,
+				)
+				expect(calls).toEqual([
+					[
+						"network",
+						"disconnect",
+						"-f",
+						"checkfu-runner-build-host-session-sesn_a",
+						"checkfu-runner-build-host-egress",
+					],
+					["network", "rm", "checkfu-runner-build-host-session-sesn_a"],
+				])
+				calls.length = 0
 				yield* Scope.close(scope, Exit.void)
-				expect(calls.slice(5)).toEqual([
+				expect(calls).toEqual([
 					["rm", "-f", "checkfu-runner-build-host-egress"],
-					["network", "rm", "checkfu-runner-build-host"],
+					["network", "ls", "-q", "--filter", "label=checkfu.runner-egress=build host"],
 				])
 			}),
 	)
 
-	it.effect("fails, and leaves nothing behind, when Docker cannot make the network", () =>
+	it.effect("fails, and leaves nothing behind, when Docker cannot start the forwarder", () =>
 		Effect.gen(function* () {
 			const { calls, spawner } = fakeDocker((args) =>
 				args[0] === "run" ? "Unable to find image" : undefined,
@@ -134,8 +172,28 @@ describe("the runner's internal network", () => {
 			)
 			expect(calls.slice(-2)).toEqual([
 				["rm", "-f", "checkfu-runner-build-host-egress"],
-				["network", "rm", "checkfu-runner-build-host"],
+				["network", "ls", "-q", "--filter", "label=checkfu.runner-egress=build host"],
 			])
+		}),
+	)
+
+	it.effect("refuses a session, and removes its network, when the forwarder cannot join it", () =>
+		Effect.gen(function* () {
+			const { calls, spawner } = fakeDocker((args) =>
+				args[1] === "connect" ? "endpoint with name already exists" : undefined,
+			)
+			const failure = yield* Effect.gen(function* () {
+				const egress = yield* scopedEgressNetwork(options)
+				return yield* egress.join("sesn_a")
+			}).pipe(
+				Effect.scoped,
+				Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+				Effect.flip,
+			)
+			expect(failure.message).toBe(
+				"Could not join the egress forwarder to the session's network: endpoint with name already exists",
+			)
+			expect(calls).toContainEqual(["network", "rm", "checkfu-runner-build-host-session-sesn_a"])
 		}),
 	)
 

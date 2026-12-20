@@ -172,6 +172,15 @@ const safeName = (value: string) => value.replaceAll(/[^a-zA-Z0-9_.-]/gu, "-")
 export const WORKSPACE_AGENT_UID = 1002
 export const WORKSPACE_AGENT_CONTROL_DIR = "/run/checkfu-workspace-agent"
 
+/** The Docker network a session's container joins: one the operator named, or one made for that session. */
+export type ContainerNetwork =
+	| { readonly type: "shared"; readonly name: string }
+	| {
+			readonly type: "per_session"
+			readonly join: (session: string) => Effect.Effect<string, MachineFailed>
+			readonly leave: (session: string) => Effect.Effect<void>
+	  }
+
 export interface DockerProxyConfig {
 	readonly url: string
 	readonly urlForSession?: (session: string) => string
@@ -179,7 +188,7 @@ export interface DockerProxyConfig {
 	readonly onRemoveAll?: () => void
 	readonly noProxy?: string
 	readonly addHost?: string
-	readonly network?: string
+	readonly network?: ContainerNetwork
 }
 
 /** Bounds a session's container runs under. */
@@ -299,10 +308,19 @@ export const dockerMachines = (options: {
 		const name = (session: string) =>
 			`checkfu-${safeName(options.environmentId)}-${safeName(session)}`
 
+		const network = options.proxy?.network
+		const leaveNetwork = (session: string) =>
+			network?.type === "per_session" ? network.leave(session) : Effect.void
+		const afterRemoval = (session: string) =>
+			Effect.andThen(
+				Effect.sync(() => options.proxy?.onSessionRemoved?.(session)),
+				leaveNetwork(session),
+			)
+
 		const remove = (session: string) =>
 			Effect.map(docker(["rm", "-f", name(session)]), (ran) =>
 				missing(ran) ? { exitCode: 0, stdout: empty, stderr: empty } : ran,
-			).pipe(Effect.ensuring(Effect.sync(() => options.proxy?.onSessionRemoved?.(session))))
+			).pipe(Effect.ensuring(afterRemoval(session)))
 
 		const start = (session: string) =>
 			Effect.gen(function* () {
@@ -317,6 +335,12 @@ export const dockerMachines = (options: {
 						return removed
 					}
 				}
+				const sessionNetwork =
+					options.proxy === undefined || network === undefined
+						? undefined
+						: network.type === "shared"
+							? network.name
+							: yield* network.join(session)
 				const proxyUrl =
 					options.proxy === undefined
 						? undefined
@@ -327,9 +351,7 @@ export const dockerMachines = (options: {
 						: [
 								"--add-host",
 								options.proxy.addHost ?? "host.docker.internal:host-gateway",
-								...(options.proxy.network === undefined
-									? []
-									: ["--network", options.proxy.network]),
+								...(sessionNetwork === undefined ? [] : ["--network", sessionNetwork]),
 								"-e",
 								`HTTP_PROXY=${proxyUrl}`,
 								"-e",
@@ -375,9 +397,7 @@ export const dockerMachines = (options: {
 					"infinity",
 				]).pipe(
 					Effect.onExit((exit) =>
-						Exit.isFailure(exit) || exit.value.exitCode !== 0
-							? Effect.sync(() => options.proxy?.onSessionRemoved?.(session))
-							: Effect.void,
+						Exit.isFailure(exit) || exit.value.exitCode !== 0 ? afterRemoval(session) : Effect.void,
 					),
 				)
 			})

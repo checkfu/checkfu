@@ -19,10 +19,12 @@ import { RootCommand } from "../RootCommand.ts"
 import { readSavedConnection } from "../SavedConnection.ts"
 import {
 	DEFAULT_CONTAINER_LIMITS,
+	MachineFailed,
 	describePlatform,
 	dockerMachines,
 	machinePlatform,
 } from "../SelfHosted/Docker.ts"
+import type { ContainerNetwork } from "../SelfHosted/Docker.ts"
 import {
 	describeEgress,
 	operatorAllowlist,
@@ -123,7 +125,7 @@ export const runnerCommand = Command.make(
 		network: Flag.String("network").pipe(
 			Flag.withMetavar("NETWORK"),
 			Flag.withDescription(
-				"Docker network for session containers, which you isolate yourself; by default the runner makes an internal network whose only way out is its egress proxy",
+				"Docker network for session containers, which you isolate yourself; by default the runner makes each session an internal network whose only way out is its egress proxy",
 			),
 			Flag.optional,
 		),
@@ -196,23 +198,32 @@ export const runnerCommand = Command.make(
 					containerHost: ownNetwork === undefined ? EGRESS_ALIAS : flags.containerProxyHost,
 					requireSessionTokens: true,
 				}).pipe(Effect.mapError((error) => configError(error.message)))
-				const network =
-					ownNetwork ??
-					(yield* scopedEgressNetwork({
-						runnerId,
-						image,
-						...(platform === undefined ? {} : { platform }),
-						proxyHost: flags.containerProxyHost,
-						proxyPort: proxy.port,
-					}).pipe(
-						Effect.mapBoth({
-							onSuccess: ({ network }) => network,
-							onFailure: (error) =>
-								configError(
-									`${error.message}. Without it a session's processes could reach the network around the egress proxy, so the runner did not start. Pass --network to name a Docker network you isolate yourself.`,
-								),
-						}),
-					))
+				const network: ContainerNetwork =
+					ownNetwork === undefined
+						? yield* scopedEgressNetwork({
+								runnerId,
+								image,
+								...(platform === undefined ? {} : { platform }),
+								proxyHost: flags.containerProxyHost,
+								proxyPort: proxy.port,
+							}).pipe(
+								Effect.mapBoth({
+									onSuccess: (egress): ContainerNetwork => ({
+										type: "per_session",
+										join: (session) =>
+											Effect.mapError(
+												egress.join(session),
+												(error) => new MachineFailed({ message: error.message }),
+											),
+										leave: egress.leave,
+									}),
+									onFailure: (error) =>
+										configError(
+											`${error.message}. Without it a session's processes could reach the network around the egress proxy, so the runner did not start. Pass --network to name a Docker network you isolate yourself.`,
+										),
+								}),
+							)
+						: { type: "shared", name: ownNetwork }
 				const work = yield* makeWorkClient({
 					baseUrl,
 					environmentId,
@@ -249,7 +260,7 @@ export const runnerCommand = Command.make(
 						),
 					)
 				yield* log(
-					`Runner ${runnerId} is serving environment ${flags.environment} at ${baseUrl} with ${image} for ${describePlatform(platform, arch())} (egress proxy ${proxy.url}, ${describeEgress(operator)}, ${ownNetwork === undefined ? `containers on the internal network ${network}, whose only way out is the proxy` : `containers on your network ${network}`}). Press Ctrl-C to stop.`,
+					`Runner ${runnerId} is serving environment ${flags.environment} at ${baseUrl} with ${image} for ${describePlatform(platform, arch())} (egress proxy ${proxy.url}, ${describeEgress(operator)}, ${ownNetwork === undefined ? "each session's container on its own internal network, whose only way out is the proxy" : `containers on your network ${ownNetwork}`}). Press Ctrl-C to stop.`,
 				)
 				yield* withSigintHandler(
 					() => {
