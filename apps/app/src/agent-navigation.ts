@@ -32,3 +32,6 @@ export const agentChannelsPath = (
 		channel_type: search.type,
 		from: search.from,
 	})
+
+export const agentSuggestionsPath = (id: string, search: { readonly from?: string } = {}) =>
+	hrefWith(`/agents/${encodeURIComponent(id)}`, { view: "suggestions", from: search.from })

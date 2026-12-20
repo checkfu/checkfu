@@ -1,0 +1,307 @@
+import { agentsTestInstructionSuggestions, agentsUpdate } from "@checkfu/sdk/fetch"
+import { Chip, DataTable } from "@checkfu/ui/collection"
+import type { Tone } from "@checkfu/ui/chip-styles"
+import { Button, Callout, Select } from "@checkfu/ui/controls"
+import { ui } from "@checkfu/ui/layout-styles"
+import { sx } from "@checkfu/ui/sx"
+import { space } from "@checkfu/ui/tokens.stylex"
+import * as stylex from "@stylexjs/stylex"
+import { Command, Component, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
+import { Effect, Schema } from "effect"
+import { apiRequest, errorMessage } from "../api.ts"
+import { GetAgent } from "../effect-ui/AgentReads.ts"
+import {
+	ListSetChoices,
+	SuggestInstructions,
+	SuggestionsChanged,
+} from "../effect-ui/AgentSuggestionReads.ts"
+import type { InstructionChange, RunTotals } from "../effect-ui/AgentSuggestionReads.ts"
+import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
+import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+
+const styles = stylex.create({
+	page: { display: "grid", gap: space.lg },
+	controls: { display: "flex", alignItems: "end", flexWrap: "wrap", gap: space.sm },
+	field: { display: "grid", gap: space.xs },
+	change: { overflowWrap: "anywhere", whiteSpace: "pre-wrap" },
+})
+
+const Message = UiSchema.TaggedEnum({
+	PickedSet: { id: Schema.String },
+	ClickedTest: {},
+	Tested: {},
+	ClickedApply: { issue: Schema.String, system: Schema.String },
+	CancelApply: {},
+	ConfirmApply: {},
+	Applied: { version: Schema.Finite, previous: Schema.String },
+	ClickedUndo: {},
+	Undone: {},
+	Failed: { message: Schema.String },
+})
+type Message = typeof Message.Type
+
+// One write at a time. An applied change can be undone until another is asked for.
+const Step = UiSchema.TaggedEnum({
+	Idle: {},
+	Testing: {},
+	Confirming: { issue: Schema.String, system: Schema.String },
+	Applying: { issue: Schema.String, system: Schema.String },
+	Applied: { version: Schema.Finite, previous: Schema.String },
+	Undoing: { version: Schema.Finite, previous: Schema.String },
+	Failed: { message: Schema.String },
+})
+type Step = typeof Step.Type
+
+const Props = Schema.Struct({
+	agent: Schema.String,
+	version: Schema.Finite,
+	system: Schema.String,
+})
+
+class TestChanges extends Command.Service<TestChanges>()("dashboard/TestInstructionChanges", {
+	args: { agent: Schema.String, evalSet: Schema.String },
+	success: Message,
+	invalidates: () => [SuggestionsChanged],
+}) {
+	static readonly layer = this.toLayer(({ agent, evalSet }) =>
+		Effect.promise(async () => {
+			try {
+				await apiRequest(agentsTestInstructionSuggestions, {
+					path: { agent_id: agent },
+					body: { eval_set_id: evalSet },
+				})
+				return Message.Tested()
+			} catch (error) {
+				return Message.Failed({ message: errorMessage(error) })
+			}
+		}),
+	)
+}
+
+class SaveInstructions extends Command.Service<SaveInstructions>()("dashboard/SaveInstructions", {
+	args: {
+		agent: Schema.String,
+		version: Schema.Finite,
+		system: Schema.String,
+		previous: Schema.String,
+		undo: Schema.Boolean,
+	},
+	success: Message,
+	invalidates: ({ agent }) => [SuggestionsChanged, GetAgent.entry({ id: agent })],
+}) {
+	static readonly layer = this.toLayer(({ agent, version, system, previous, undo }) =>
+		Effect.promise(async () => {
+			try {
+				const saved = await apiRequest(agentsUpdate, {
+					path: { agent_id: agent },
+					body: { version, system },
+				})
+				return undo ? Message.Undone() : Message.Applied({ version: saved.version, previous })
+			} catch (error) {
+				return Message.Failed({ message: errorMessage(error) })
+			}
+		}),
+	)
+}
+
+const verdicts: Record<NonNullable<InstructionChange["test"]>["better"], readonly [string, Tone]> =
+	{
+		suggestion: ["Better", "green"],
+		current: ["Worse", "red"],
+		tie: ["Same", "gray"],
+		undecided: ["Running", "blue"],
+	}
+
+const passed = (run: RunTotals) =>
+	run.status === "completed"
+		? `${run.summary.passed}/${run.summary.cases} passed`
+		: `${run.summary.settled}/${run.summary.cases} done`
+
+const busy = (step: Step) =>
+	step._tag === "Testing" || step._tag === "Applying" || step._tag === "Undoing"
+
+/** Instruction changes suggested for an agent's open failure issues, tested on an eval set before one is applied. */
+export const AgentInstructionSuggestions = Html.component({
+	name: "AgentInstructionSuggestions",
+	props: Props,
+	model: Schema.Struct({ evalSet: Schema.NullOr(Schema.String), step: Step }),
+	message: Message,
+	queries: {
+		suggestions: {
+			query: SuggestInstructions,
+			args: ({ props, model }) => ({ agent: props.agent, evalSet: model.evalSet }),
+		},
+		sets: { query: ListSetChoices, args: () => ({}) },
+	},
+	restore: false,
+})
+	.make({
+		init: () => ({ evalSet: null, step: Step.Idle() }),
+		update: {
+			PickedSet: ($, { id }) => $.evolve({ evalSet: id === "" ? null : id }),
+			ClickedTest: ($) =>
+				$.model.evalSet === null || busy($.model.step)
+					? $.model
+					: $.evolve({ step: Step.Testing() }).run(
+							TestChanges.make({ agent: $.props.agent, evalSet: $.model.evalSet }),
+						),
+			Tested: ($) => $.evolve({ step: Step.Idle() }),
+			ClickedApply: ($, { issue, system }) =>
+				busy($.model.step) ? $.model : $.evolve({ step: Step.Confirming({ issue, system }) }),
+			CancelApply: ($) => $.evolve({ step: Step.Idle() }),
+			ConfirmApply: ($) => {
+				const { step } = $.model
+				return step._tag !== "Confirming"
+					? $.model
+					: $.evolve({ step: Step.Applying(step) }).run(
+							SaveInstructions.make({
+								agent: $.props.agent,
+								version: $.props.version,
+								system: step.system,
+								previous: $.props.system,
+								undo: false,
+							}),
+						)
+			},
+			Applied: ($, applied) => $.evolve({ step: Step.Applied(applied) }),
+			ClickedUndo: ($) => {
+				const { step } = $.model
+				return step._tag !== "Applied"
+					? $.model
+					: $.evolve({ step: Step.Undoing(step) }).run(
+							SaveInstructions.make({
+								agent: $.props.agent,
+								version: step.version,
+								system: step.previous,
+								previous: step.previous,
+								undo: true,
+							}),
+						)
+			},
+			Undone: ($) => $.evolve({ step: Step.Idle() }),
+			Failed: ($, { message }) => $.evolve({ step: Step.Failed({ message }) }),
+		},
+		view: (h, { evalSet, step }) => {
+			const result = valueOf(h.queries.suggestions)
+			const error = errorOf(h.queries.suggestions)
+			const sets = valueOf(h.queries.sets) ?? []
+			const pending = busy(step)
+			const confirming = step._tag === "Confirming" ? step : null
+			return h.section
+				.attrs({ "aria-label": "Suggested instructions", ...sx(styles.page) })
+				.children(
+					h.p
+						.attrs(sx(ui.muted))
+						.children(
+							"Each open failure issue an instruction can help with suggests one sentence to add. Test the changes on an eval set to see which passes more cases than the current instructions, then apply one as a new version.",
+						),
+					h.div.attrs(sx(styles.controls)).children(
+						h.label.attrs(sx(styles.field)).children(
+							h.span.attrs(sx(ui.label)).children("Eval set"),
+							Select(h)
+								.value(evalSet ?? "")
+								.on("change", ({ value }) => Message.PickedSet({ id: value }))
+								.children(
+									h.option.attrs({ value: "" }).children("Choose an eval set"),
+									...sets.map((set) => h.option.attrs({ value: set.id }).children(set.name)),
+								),
+						),
+						Button(h, { variant: "outline" })
+							.disabled(
+								evalSet === null || pending || result === undefined || result.data.length === 0,
+							)
+							.on("click", Message.ClickedTest())
+							.children(step._tag === "Testing" ? "Starting runs…" : "Test changes"),
+					),
+					step._tag === "Failed" ? Callout(h, "error", [step.message]) : null,
+					step._tag === "Applied" || step._tag === "Undoing"
+						? Callout(h, "info", [
+								h.span.attr("role", "status").children(`Applied as version ${step.version}. `),
+								Button(h, { variant: "outline", size: "sm" })
+									.disabled(step._tag === "Undoing")
+									.on("click", Message.ClickedUndo())
+									.children(step._tag === "Undoing" ? "Undoing…" : "Undo"),
+							])
+						: null,
+					confirming === null
+						? null
+						: ConfirmAction(h, {
+								id: "apply-instruction-change",
+								label: "Apply as a new version",
+								description: `Save these instructions as version ${h.props.version + 1}? Sessions started after this use them.`,
+								pending: false,
+								confirm: Message.ConfirmApply(),
+								cancel: Message.CancelApply(),
+							}),
+					result === undefined
+						? error === undefined
+							? h.p.attr("role", "status").children("Loading suggestions…")
+							: Callout(h, "error", [error.message])
+						: result.data.length === 0
+							? h.p
+									.attrs(sx(ui.muted))
+									.children(
+										"No open failure issue of this version has a suggested instruction change.",
+									)
+							: [
+									result.baseline === null
+										? null
+										: h.p
+												.attrs(sx(ui.muted))
+												.children(`Current instructions: ${passed(result.baseline)}.`),
+									DataTable(h, {
+										label: "Suggested instruction changes",
+										empty: "No suggested changes.",
+										stackOnSmall: true,
+										rows: result.data,
+										rowKey: (change) => change.issue_id,
+										columns: [
+											{ key: "error", heading: "Error", cell: (change) => change.error_type },
+											{
+												key: "change",
+												heading: "Change",
+												style: styles.change,
+												cell: (change) => change.change,
+											},
+											{
+												key: "test",
+												heading: "Eval run",
+												cell: (change) => {
+													if (change.test === null) {
+														return evalSet === null ? "Choose an eval set" : "Not tested"
+													}
+													const [label, tone] = verdicts[change.test.better]
+													return h.span.children(Chip(h, label, tone), " ", passed(change.test))
+												},
+											},
+											{
+												key: "apply",
+												heading: "Apply",
+												cell: (change) =>
+													Button(h, { variant: "outline", size: "sm" })
+														.disabled(pending)
+														.attr("aria-label", `Apply the change for ${change.error_type}`)
+														.on(
+															"click",
+															Message.ClickedApply({
+																issue: change.issue_id,
+																system: change.system,
+															}),
+														)
+														.children("Apply"),
+											},
+										],
+									}),
+								],
+				)
+		},
+	})
+	.pipe(
+		Component.provide([
+			SuggestInstructions.layer,
+			ListSetChoices.layer,
+			TestChanges.layer,
+			SaveInstructions.layer,
+		]),
+	)
