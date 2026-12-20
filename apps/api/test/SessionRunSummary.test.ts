@@ -177,6 +177,7 @@ describe("run summaries", () => {
 					finished_at: 1000,
 					first_token_ms: null,
 					first_tool_ms: null,
+					handoff_candidate: null,
 				},
 				1000,
 			)
@@ -214,6 +215,7 @@ describe("run summaries", () => {
 						started_at: fields.finished_at - 1000,
 						first_token_ms: 100,
 						first_tool_ms: null,
+						handoff_candidate: null,
 						...fields,
 					},
 					fields.finished_at,

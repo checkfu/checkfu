@@ -1288,6 +1288,7 @@ export const makeSessionObjectController = (
 						finished_at: run.finishedAt,
 						first_token_ms: run.firstTokenMs,
 						first_tool_ms: run.firstToolMs,
+						handoff_candidate: run.handoffCandidate ?? null,
 					})
 					.pipe(Effect.provideService(TurnTelemetryCaller, "SessionDO:outbox")),
 			)

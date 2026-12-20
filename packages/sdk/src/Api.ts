@@ -1900,6 +1900,10 @@ export const RunIndexItem = Schema.Struct({
 		description:
 			"Milliseconds from the run's start to its first tool call. Null when it made none.",
 	}),
+	handed_off: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))).annotate({
+		description:
+			"Whether the run completed with its last successful tool call to one of its agent version's handoff_tools, handing the work to a person.",
+	}),
 }).annotate({ identifier: "RunIndexItem" })
 /** A decoded run in the workspace's run index. */
 export type RunIndexItem = typeof RunIndexItem.Type
@@ -7962,6 +7966,11 @@ const Sessions = HttpApiGroup.make("sessions")
 				stop_reason: Schema.optionalKey(Schema.String),
 				error_type: Schema.optionalKey(Schema.String),
 				actor: Schema.optionalKey(Schema.String),
+				handed_off: Schema.optionalKey(
+					booleanQuery(
+						"true lists only the runs handed to a person through one of their agent version's handoff_tools; false only the others.",
+					),
+				),
 				group_by: Schema.optionalKey(
 					RunIndexGroupBy.annotate({
 						description:

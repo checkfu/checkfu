@@ -44,6 +44,7 @@ const runItem = (row: TenantRunIndexRow) => ({
 	finished_at: DateTime.makeUnsafe(row.finished_at),
 	first_token_ms: row.first_token_ms,
 	first_tool_ms: row.first_tool_ms,
+	handed_off: row.handed_off,
 })
 
 // A day group's key is the start of its UTC day in milliseconds; it is answered as the day.
@@ -66,6 +67,7 @@ export const makeListRunIndex = Effect.map(
 			readonly stop_reason?: string
 			readonly error_type?: string
 			readonly actor?: string
+			readonly handed_off?: boolean
 			readonly group_by?: RunIndexGroupBy
 			readonly limit?: number
 			readonly page?: string
@@ -97,6 +99,7 @@ export const makeListRunIndex = Effect.map(
 					...(query.stop_reason === undefined ? {} : { stop_reason: query.stop_reason }),
 					...(query.error_type === undefined ? {} : { error_type: query.error_type }),
 					...(query.actor === undefined ? {} : { actor: query.actor }),
+					...(query.handed_off === undefined ? {} : { handed_off: query.handed_off }),
 					...(query.from === undefined
 						? {}
 						: { finished_after_ms: DateTime.toEpochMillis(query.from) }),

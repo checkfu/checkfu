@@ -9111,6 +9111,7 @@ export class EffectRunsResource {
 								: { stop_reason: params["stop_reason"] }),
 							...(params?.["error_type"] === undefined ? {} : { error_type: params["error_type"] }),
 							...(params?.["actor"] === undefined ? {} : { actor: params["actor"] }),
+							...(params?.["handed_off"] === undefined ? {} : { handed_off: params["handed_off"] }),
 							...(params?.["group_by"] === undefined ? {} : { group_by: params["group_by"] }),
 							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
 							...(params?.["page"] === undefined ? {} : { page: params["page"] }),

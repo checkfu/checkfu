@@ -28,6 +28,13 @@ export interface TenantRunIndexRow {
 	readonly finished_at: number
 	readonly first_token_ms: number | null
 	readonly first_tool_ms: number | null
+	/** Whether its agent version lists the tool whose successful call ended the run as a handoff tool. */
+	readonly handed_off: boolean
+}
+
+/** A settled run as a session reports it: the tool that may have handed it off, not yet weighed. */
+export type TenantRunIndexRecord = Omit<TenantRunIndexRow, "handed_off"> & {
+	readonly handoff_candidate: string | null
 }
 
 /** Which runs a list or a grouping reads. Every field narrows it. */
@@ -40,6 +47,7 @@ export interface TenantRunIndexFilter {
 	readonly stop_reason?: string
 	readonly error_type?: string
 	readonly actor?: string
+	readonly handed_off?: boolean
 	readonly finished_after_ms?: number
 	readonly finished_before_ms?: number
 }
@@ -97,6 +105,7 @@ const decodeRow = (row: SqlRow): TenantRunIndexRow => ({
 	finished_at: rowNumber(row, "finished_at"),
 	first_token_ms: rowNullableNumber(row, "first_token_ms"),
 	first_tool_ms: rowNullableNumber(row, "first_tool_ms"),
+	handed_off: rowNumber(row, "handed_off") === 1,
 })
 
 const whereOf = (filter: TenantRunIndexFilter) => {
@@ -116,6 +125,7 @@ const whereOf = (filter: TenantRunIndexFilter) => {
 	equal("stop_reason", filter.stop_reason)
 	equal("error_type", filter.error_type)
 	equal("actor", filter.actor)
+	equal("handed_off", filter.handed_off === undefined ? undefined : filter.handed_off ? 1 : 0)
 	if (filter.finished_after_ms !== undefined) {
 		clauses.push("finished_at >= ?")
 		bindings.push(filter.finished_after_ms)
@@ -129,11 +139,21 @@ const whereOf = (filter: TenantRunIndexFilter) => {
 
 /** The workspace's index of settled runs: recorded once a run settles, listed and grouped by filter. */
 export const makeTenantRunIndex = (sql: DoSql) => {
-	const recordRun = (row: TenantRunIndexRow): void => {
+	const recordRun = (row: TenantRunIndexRecord): TenantRunIndexRow => {
+		const listed =
+			row.handoff_candidate !== null &&
+			sqlOne(
+				sql,
+				"SELECT 1 AS listed FROM agent_versions_v2, json_each(agent_versions_v2.handoff_tools) WHERE agent_id = ? AND version = ? AND json_each.value = ?",
+				row.agent_id,
+				row.agent_version,
+				row.handoff_candidate,
+			) !== undefined
+		const { handoff_candidate: _candidate, ...recorded } = row
 		sql.exec(
-			`INSERT INTO runs_index (id, workspace_id, session_id, agent_id, agent_version, turn, status, stop_reason, error_type, actor, cost_micro_usd, input_tokens, output_tokens, tool_calls, started_at, finished_at, duration_ms, first_token_ms, first_tool_ms)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT (id) DO UPDATE SET status = excluded.status, stop_reason = excluded.stop_reason, error_type = excluded.error_type, cost_micro_usd = excluded.cost_micro_usd, input_tokens = excluded.input_tokens, output_tokens = excluded.output_tokens, tool_calls = excluded.tool_calls, finished_at = excluded.finished_at, duration_ms = excluded.duration_ms, first_token_ms = COALESCE(excluded.first_token_ms, runs_index.first_token_ms), first_tool_ms = COALESCE(excluded.first_tool_ms, runs_index.first_tool_ms)
+			`INSERT INTO runs_index (id, workspace_id, session_id, agent_id, agent_version, turn, status, stop_reason, error_type, actor, cost_micro_usd, input_tokens, output_tokens, tool_calls, started_at, finished_at, duration_ms, first_token_ms, first_tool_ms, handed_off)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT (id) DO UPDATE SET status = excluded.status, stop_reason = excluded.stop_reason, error_type = excluded.error_type, cost_micro_usd = excluded.cost_micro_usd, input_tokens = excluded.input_tokens, output_tokens = excluded.output_tokens, tool_calls = excluded.tool_calls, finished_at = excluded.finished_at, duration_ms = excluded.duration_ms, first_token_ms = COALESCE(excluded.first_token_ms, runs_index.first_token_ms), first_tool_ms = COALESCE(excluded.first_tool_ms, runs_index.first_tool_ms), handed_off = excluded.handed_off
 			WHERE excluded.finished_at >= runs_index.finished_at`,
 			row.id,
 			row.workspace_id,
@@ -154,7 +174,9 @@ export const makeTenantRunIndex = (sql: DoSql) => {
 			row.started_at === null ? null : Math.max(0, row.finished_at - row.started_at),
 			row.first_token_ms,
 			row.first_tool_ms,
+			listed ? 1 : 0,
 		)
+		return { ...recorded, handed_off: listed }
 	}
 
 	const listRuns = (

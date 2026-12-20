@@ -3140,6 +3140,7 @@ export class RunsResource {
 					"stop_reason",
 					"error_type",
 					"actor",
+					"handed_off",
 					"group_by",
 					"limit",
 					"page",
@@ -12030,6 +12031,7 @@ export interface PromiseOperationTypes {
 			readonly stop_reason?: string | undefined
 			readonly error_type?: string | undefined
 			readonly actor?: string | undefined
+			readonly handed_off?: boolean | undefined
 			readonly group_by?: "agent" | "version" | "status" | "error_type" | "day" | undefined
 			readonly limit?: number | undefined
 			readonly page?: string | undefined
@@ -12055,6 +12057,7 @@ export interface PromiseOperationTypes {
 				readonly finished_at: string
 				readonly first_token_ms: number | null
 				readonly first_tool_ms: number | null
+				readonly handed_off: boolean
 			}>
 			readonly next_page: string | null
 			readonly groups?: ReadonlyArray<JsonRunIndexGroup>

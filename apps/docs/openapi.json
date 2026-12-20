@@ -85122,6 +85122,16 @@
 						"required": false
 					},
 					{
+						"name": "handed_off",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"enum": ["true", "false"],
+							"description": "true lists only the runs handed to a person through one of their agent version's handoff_tools; false only the others."
+						},
+						"required": false
+					},
+					{
 						"name": "group_by",
 						"in": "query",
 						"schema": {
@@ -193701,6 +193711,9 @@
 							}
 						],
 						"description": "Milliseconds from the run's start to its first tool call. Null when it made none."
+					},
+					"handed_off": {
+						"type": "boolean"
 					}
 				},
 				"required": [

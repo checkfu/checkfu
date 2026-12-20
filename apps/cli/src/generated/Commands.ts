@@ -9418,6 +9418,14 @@ const runsListCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "handedOff",
+			flagName: "handed-off",
+			wireName: "handed_off",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
 			propName: "groupBy",
 			flagName: "group-by",
 			wireName: "group_by",
@@ -9493,6 +9501,12 @@ const runsListCommand = CommandMake(
 			FlagOptional,
 		),
 		actor: FlagString("actor").pipe(FlagWithDescription("Query parameter actor"), FlagOptional),
+		handedOff: FlagLiterals("handed-off", ["true", "false"]).pipe(
+			FlagWithDescription(
+				"true lists only the runs handed to a person through one of their agent version's handoff_tools; false only the others.",
+			),
+			FlagOptional,
+		),
 		groupBy: FlagLiterals("group-by", ["agent", "version", "status", "error_type", "day"]).pipe(
 			FlagWithDescription(
 				'Also return runs per "agent", "version", "status", "error_type" or "day".',

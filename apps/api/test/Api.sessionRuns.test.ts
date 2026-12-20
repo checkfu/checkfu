@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Schedule from "effect/Schedule"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { SessionClient } from "../src/Session/SessionClient.ts"
 import { Metrics, makeMetrics } from "../src/Metrics.ts"
 import {
 	AUTH_HEADERS,
@@ -853,6 +854,28 @@ describe("Runs handed to a person", () => {
 					expect(yield* list("?handed_off=false&order=desc")).toEqual([
 						{ id: answered.id, handed_off: false },
 						{ id: looked.id, handed_off: false },
+					])
+
+					// The workspace's runs list carries the mark too, and filters on it.
+					yield* (yield* SessionClient).forSession(session.id).flushTenantOutbox()
+					const indexed = (query: string) =>
+						Effect.map(
+							getJson<{
+								readonly data: ReadonlyArray<{ readonly id: string; readonly handed_off: boolean }>
+							}>(apiFetch, `/v1/runs?session_id=${session.id}${query}`),
+							({ body }) => body.data.map(({ id, handed_off }) => ({ id, handed_off })),
+						)
+					expect(yield* indexed("")).toEqual([
+						{ id: answered.id, handed_off: false },
+						{ id: looked.id, handed_off: false },
+						{ id: escalated.id, handed_off: true },
+					])
+					expect(yield* indexed("&handed_off=true")).toEqual([
+						{ id: escalated.id, handed_off: true },
+					])
+					expect((yield* indexed("&handed_off=false")).map(({ id }) => id)).toEqual([
+						answered.id,
+						looked.id,
 					])
 
 					const updated = yield* post<{
