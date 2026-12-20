@@ -10,7 +10,7 @@ import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { agentChannelsPath } from "../agent-navigation.ts"
 import { registrationLabel } from "../channel-setup.ts"
-import { GetChannelEntry, ListAgentChannels } from "../effect-ui/ChannelData.ts"
+import { channelEntryArgs, GetChannelEntry, ListAgentChannels } from "../effect-ui/ChannelData.ts"
 import { actionLink, Plus, routeLink } from "../effect-ui/Collection.ts"
 import { Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
@@ -42,7 +42,7 @@ const ChannelName = Html.component({
 	model: Schema.Null,
 	message: Schema.Never,
 	restore: false,
-	queries: { entry: { query: GetChannelEntry, args: ({ props }) => ({ id: props.type }) } },
+	queries: { entry: { query: GetChannelEntry, args: ({ props }) => channelEntryArgs(props.type) } },
 })
 	.make({
 		init: () => null,
@@ -139,8 +139,11 @@ export const AgentChannels = Html.component({
 									{
 										key: "status",
 										heading: "Status",
-										cell: ({ registration }) => {
-											const status = registrationLabel(registration?.status, "the vendor")
+										cell: ({ registration, stepsLeft, activity }) => {
+											const status = registrationLabel(registration?.status, "the vendor", {
+												stepsLeft,
+												received: activity !== null,
+											})
 											return Chip(h, status.label, status.tone)
 										},
 									},

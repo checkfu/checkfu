@@ -122,6 +122,45 @@ afterEach(() => {
 })
 
 describe("vault pages", () => {
+	it("checks a prefix credential only against an MCP server the person names, never its REST base URL", async () => {
+		const restApi: JsonVaultCredential = {
+			...credential,
+			id: "vcrd_2",
+			display_name: "GitHub REST",
+			auth: {
+				type: "static_secret",
+				scope: { match: "prefix", targets: ["https://api.github.com/"] },
+				send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+			},
+		}
+		const sent = stubApi(() => ({ body: pageOf([credential, restApi]) }))
+		const page = await openVault(vault, [credential, restApi])
+		await waitFor(() =>
+			expect(
+				page.container.querySelector('[aria-label="Check an MCP server with GitHub REST"]'),
+			).not.toBeNull(),
+		)
+		expect(
+			page.container.querySelector('[aria-label="Check connection for GitHub"]'),
+		).not.toBeNull()
+		expect(
+			page.container.querySelector('[aria-label="Check connection for GitHub REST"]'),
+		).toBeNull()
+		await click(button(page.container, "Check an MCP server"))
+		const check = await waitFor(() => {
+			const section = page.container.querySelector<HTMLElement>("#vault-connection-check")
+			if (section === null) {
+				throw new Error("The check did not open.")
+			}
+			return section
+		})
+		expect(within(check).getByLabelText<HTMLInputElement>("MCP server URL").value).toBe("")
+		expect(check.textContent).toContain(
+			"Enter the address of an MCP server under https://api.github.com/. A REST API has no tools to list; an Agent uses it through an OpenAPI toolset.",
+		)
+		expect(sent.filter(({ path }) => path === "/connections/tools")).toEqual([])
+	})
+
 	it("creates a vault from its trimmed name, once per submission, and opens it", async () => {
 		const sent = stubApi(() => ({ body: { ...vault, id: "vlt_9" } }))
 		const page = await mountView("/vaults/new", (container) =>

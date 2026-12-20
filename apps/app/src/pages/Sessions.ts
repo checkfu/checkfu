@@ -2,7 +2,7 @@ import { sessionsList } from "@checkfu/sdk/fetch"
 import { SessionsChanged } from "../effect-ui/SessionCache.ts"
 import { Chip, DataTable, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
-import { shortId, timeAgo } from "@checkfu/ui/format"
+import { timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { color, radius, screen, space } from "@checkfu/ui/tokens.stylex"
 import { sx } from "@checkfu/ui/sx"
@@ -29,7 +29,7 @@ import type { SessionListSearch } from "../page-search.ts"
 import { signInSearch } from "../return-to.ts"
 import { agentSessionsPath } from "../agent-navigation.ts"
 import { sessionHistoryAnchor, sessionPath } from "../session-navigation.ts"
-import { sessionTitle } from "../session-summary.ts"
+import { sessionLabel } from "../session-summary.ts"
 
 const styles = stylex.create({
 	root: { display: "contents" },
@@ -350,7 +350,7 @@ const Sessions = Html.component({
 			const href = hrefWith(`/sessions/${encodeURIComponent(session.id)}`, {
 				from: listPath === "/sessions" ? undefined : listPath,
 			})
-			const label = sessionTitle(session) ?? shortId(session.id)
+			const label = sessionLabel(session)
 			const anchor = sessionHistoryAnchor(session.id)
 			return routeLink(h, href, link(href))
 				.attrs({ id: anchor, title: label, ...sx(ui.link, styles.rowLink) })

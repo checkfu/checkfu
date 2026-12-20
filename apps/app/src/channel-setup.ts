@@ -242,9 +242,16 @@ export const fillSteps = (steps: ReadonlyArray<string>, url: string | undefined)
 		step.replaceAll("{events_url}", url ?? "the receiver URL shown after you connect"),
 	)
 
+/** What a channel has done so far, which a manual registration alone cannot tell. */
+export interface ChannelProgress {
+	readonly stepsLeft: boolean
+	readonly received: boolean
+}
+
 export const registrationLabel = (
 	status: "registered" | "manual" | "pending" | "failed" | undefined,
 	vendor: string,
+	{ stepsLeft, received }: ChannelProgress,
 ) =>
 	status === "registered"
 		? ({ label: `Registered with ${vendor}`, tone: "green" } as const)
@@ -252,6 +259,25 @@ export const registrationLabel = (
 			? ({ label: `Waiting for the ${vendor} app`, tone: "yellow" } as const)
 			: status === "failed"
 				? ({ label: "Registration failed", tone: "red" } as const)
-				: status === "manual"
-					? ({ label: `Finish setup at ${vendor}`, tone: "yellow" } as const)
-					: ({ label: "Ready", tone: "gray" } as const)
+				: status === "manual" && received
+					? ({ label: "Connected", tone: "green" } as const)
+					: status === "manual" && stepsLeft
+						? ({ label: `Finish setup at ${vendor}`, tone: "yellow" } as const)
+						: ({ label: "Ready", tone: "gray" } as const)
+
+type ChannelEventReason = NonNullable<
+	FetchResult<"inboundChannels.listEvents">["data"][number]["reason"]
+>
+
+export const channelEventReasons: Record<ChannelEventReason, string> = {
+	sender_not_admitted: "the sender is not admitted",
+	not_covered: "no rule covers the message",
+	queue_full: "too many messages were waiting",
+	reply_refused: "the vendor refused the reply",
+	reply_throttled: "the vendor throttled the reply",
+	reply_unavailable: "the vendor could not be reached",
+	reply_unconfirmed: "the vendor did not confirm the reply",
+	credential_unavailable: "the channel's credential could not be read",
+	message_expired: "the message expired before the agent answered",
+	session_unavailable: "the session could not take the message",
+}
