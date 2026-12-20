@@ -1030,6 +1030,30 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"inbound_channels", "get_identity">,
 		EndpointJsonBody<"inbound_channels", "get_identity">
 	>
+	readonly "issues.list": OperationShape<
+		EndpointParams<"sessions", "listIssues">,
+		RelaxOptionalProps<EndpointQuery<"sessions", "listIssues">>,
+		RequestBody<"sessions", "listIssues">,
+		EndpointSuccess<"sessions", "listIssues">,
+		EndpointJsonSuccess<"sessions", "listIssues">,
+		EndpointJsonBody<"sessions", "listIssues">
+	>
+	readonly "issues.retrieve": OperationShape<
+		EndpointParams<"sessions", "retrieveIssue">,
+		EndpointQuery<"sessions", "retrieveIssue">,
+		RequestBody<"sessions", "retrieveIssue">,
+		EndpointSuccess<"sessions", "retrieveIssue">,
+		EndpointJsonSuccess<"sessions", "retrieveIssue">,
+		EndpointJsonBody<"sessions", "retrieveIssue">
+	>
+	readonly "issues.update": OperationShape<
+		EndpointParams<"sessions", "updateIssue">,
+		EndpointQuery<"sessions", "updateIssue">,
+		RequestBody<"sessions", "updateIssue">,
+		EndpointSuccess<"sessions", "updateIssue">,
+		EndpointJsonSuccess<"sessions", "updateIssue">,
+		EndpointJsonBody<"sessions", "updateIssue">
+	>
 	readonly "memoryStores.archive": OperationShape<
 		EndpointParams<"memory_stores", "archive">,
 		RelaxOptionalProps<EndpointQuery<"memory_stores", "archive">>,
@@ -7670,6 +7694,168 @@ export class EffectInboundChannelsResource {
 	}
 }
 
+export class EffectIssuesResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** List the workspace's failure issues, newest failure first. An issue opens for an agent version and error type once that version's runs fail with that error three times within a day. */
+	list(
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "listIssues">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "listIssues">>, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listIssues">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "listIssues">, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listIssues">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "listIssues">
+		| WithResponse<EndpointSuccess<"sessions", "listIssues">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("issues.list", options), () =>
+				executeWithRetries(this.#runtime, "checkfu.issues.list", "idempotent", options, () =>
+					this.#runtime.raw.sessions.listIssues({
+						query: {
+							...(params?.["agent_id"] === undefined ? {} : { agent_id: params["agent_id"] }),
+							...(params?.["agent_version"] === undefined
+								? {}
+								: { agent_version: params["agent_version"] }),
+							...(params?.["status"] === undefined ? {} : { status: params["status"] }),
+							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
+						},
+						responseMode: "decoded-and-response",
+					}),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Auto-paginate pages for List the workspace's failure issues, newest failure first. An issue opens for an agent version and error type once that version's runs fail with that error three times within a day. */
+	listPages(
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listIssues">>,
+		options?: RequestOptions<never>,
+	): Stream<EndpointSuccess<"sessions", "listIssues">, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedPagesEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
+	}
+
+	/** Auto-paginate items for List the workspace's failure issues, newest failure first. An issue opens for an agent version and error type once that version's runs fail with that error three times within a day. */
+	listStream(
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listIssues">>,
+		options?: RequestOptions<never>,
+	): Stream<ItemOf<EndpointSuccess<"sessions", "listIssues">>, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedStreamEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
+	}
+
+	/** Retrieve one failure issue with its count, first and last failure, and newest example runs. */
+	retrieve(
+		issueId: PathParam<"sessions", "retrieveIssue", "issue_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "retrieveIssue">>, CheckfuSdkError>
+	retrieve(
+		issueId: PathParam<"sessions", "retrieveIssue", "issue_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "retrieveIssue">, CheckfuSdkError>
+	retrieve(
+		issueId: PathParam<"sessions", "retrieveIssue", "issue_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "retrieveIssue">
+		| WithResponse<EndpointSuccess<"sessions", "retrieveIssue">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "retrieveIssue", { issue_id: issueId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("issues.retrieve", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.issues.retrieve",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.retrieveIssue({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Mark a failure issue open, resolved or ignored, with a resolution note. A resolved issue opens again at its next failure; an ignored one stays ignored. */
+	update(
+		issueId: PathParam<"sessions", "updateIssue", "issue_id">,
+		params: RequestBody<"sessions", "updateIssue">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "updateIssue">>, CheckfuSdkError>
+	update(
+		issueId: PathParam<"sessions", "updateIssue", "issue_id">,
+		params: RequestBody<"sessions", "updateIssue">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "updateIssue">, CheckfuSdkError>
+	update(
+		issueId: PathParam<"sessions", "updateIssue", "issue_id">,
+		params: RequestBody<"sessions", "updateIssue">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "updateIssue">
+		| WithResponse<EndpointSuccess<"sessions", "updateIssue">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "updateIssue", { issue_id: issueId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("issues.update", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.issues.update",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.sessions.updateIssue({
+									params: pathParams,
+									payload: requestPayload("sessions", "updateIssue", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "updateIssue" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+}
+
 export class EffectMemoryStoresMemoriesResource {
 	readonly #runtime: EffectSdkRuntime
 
@@ -12838,6 +13024,7 @@ export class EffectResources {
 	readonly files: EffectFilesResource
 	readonly inboundBindings: EffectInboundBindingsResource
 	readonly inboundChannels: EffectInboundChannelsResource
+	readonly issues: EffectIssuesResource
 	readonly memoryStores: EffectMemoryStoresResource
 	readonly models: EffectModelsResource
 	readonly oauthClients: EffectOauthClientsResource
@@ -12865,6 +13052,7 @@ export class EffectResources {
 		this.files = new EffectFilesResource(runtime)
 		this.inboundBindings = new EffectInboundBindingsResource(runtime)
 		this.inboundChannels = new EffectInboundChannelsResource(runtime)
+		this.issues = new EffectIssuesResource(runtime)
 		this.memoryStores = new EffectMemoryStoresResource(runtime)
 		this.models = new EffectModelsResource(runtime)
 		this.oauthClients = new EffectOauthClientsResource(runtime)

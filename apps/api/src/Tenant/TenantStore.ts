@@ -23,7 +23,9 @@ import type {
 import { TENANT_MIGRATIONS } from "./TenantMigrations.ts"
 import { makeTenantResourceStore } from "./TenantResourceStore.ts"
 import type { TenantAgentVersionRecord, TenantEnvironmentRecord } from "./TenantResourceStore.ts"
+import { makeTenantFailureIssues } from "./TenantFailureIssues.ts"
 import { makeTenantRunIndex } from "./TenantRunIndex.ts"
+import type { TenantRunIndexRow } from "./TenantRunIndex.ts"
 import { makeTenantVaultStore } from "./TenantVaultStore.ts"
 
 export * from "./TenantControlPlaneStore.ts"
@@ -1104,6 +1106,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 	}
 
 	const runIndex = makeTenantRunIndex(sql)
+	const failureIssues = makeTenantFailureIssues(sql)
 
 	const recordMachineUsage = (entry: TenantMachineUsageRow): TenantSettleWorkspaceBudgetsResult => {
 		sql.exec(
@@ -1598,6 +1601,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		sql.exec("DELETE FROM usage_day_totals WHERE workspace_id = ?", workspaceId)
 		sql.exec("DELETE FROM machine_usage WHERE workspace_id = ?", workspaceId)
 		runIndex.deleteWorkspaceRunIndex(workspaceId)
+		failureIssues.deleteWorkspaceFailureIssues(workspaceId)
 		return countRow === undefined ? 0 : rowNumber(countRow, "n")
 	}
 
@@ -1819,7 +1823,13 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		recordUsageSettlement,
 		listUsageLedgerRows,
 		recordMachineUsage,
-		recordRunIndex: runIndex.recordRunIndex,
+		recordRunIndex: (row: TenantRunIndexRow, nowMs: number) => {
+			runIndex.recordRunIndex(row)
+			failureIssues.noteFailedRun(row, nowMs)
+		},
+		listFailureIssues: failureIssues.listFailureIssues,
+		getFailureIssue: failureIssues.getFailureIssue,
+		updateFailureIssue: failureIssues.updateFailureIssue,
 		listRunIndex: runIndex.listRunIndex,
 		groupRunIndex: runIndex.groupRunIndex,
 		aggregateUsageLedgerSeries,

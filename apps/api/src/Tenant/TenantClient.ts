@@ -253,6 +253,12 @@ const makeTenantClientLayer = <E, R>(
 					recordMachineUsage: (entry) =>
 						call("recordMachineUsage", (s) => s.recordMachineUsage(entry)),
 					recordRunIndex: (row) => call("recordRunIndex", (s) => s.recordRunIndex(row)),
+					listFailureIssues: (filter, after, limit) =>
+						call("listFailureIssues", (s) => s.listFailureIssues(filter, after, limit)),
+					getFailureIssue: (workspaceId, id) =>
+						call("getFailureIssue", (s) => s.getFailureIssue(workspaceId, id)),
+					updateFailureIssue: (workspaceId, id, change) =>
+						call("updateFailureIssue", (s) => s.updateFailureIssue(workspaceId, id, change)),
 					listRunIndex: (filter, after, limit) =>
 						call("listRunIndex", (s) => s.listRunIndex(filter, after, limit)),
 					groupRunIndex: (filter, groupBy) =>
@@ -601,7 +607,17 @@ export const makeTenantClientFromStores = (
 				Effect.sync(() => s().deleteAuditChainRowsByWorkspace(wsId)),
 			recordUsageSettlement: (entry) => Effect.sync(() => s().recordUsageSettlement(entry).alerts),
 			recordMachineUsage: (entry) => Effect.sync(() => s().recordMachineUsage(entry).alerts),
-			recordRunIndex: (row) => Effect.sync(() => s().recordRunIndex(row)),
+			recordRunIndex: (row) =>
+				Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+					Effect.sync(() => s().recordRunIndex(row, nowMs)),
+				),
+			listFailureIssues: (filter, after, limit) =>
+				Effect.sync(() => s().listFailureIssues(filter, after, limit)),
+			getFailureIssue: (workspaceId, id) => Effect.sync(() => s().getFailureIssue(workspaceId, id)),
+			updateFailureIssue: (workspaceId, id, change) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					s().updateFailureIssue(workspaceId, id, change, nowMs),
+				),
 			listRunIndex: (filter, after, limit) =>
 				Effect.sync(() => s().listRunIndex(filter, after, limit)),
 			groupRunIndex: (filter, groupBy) => Effect.sync(() => s().groupRunIndex(filter, groupBy)),

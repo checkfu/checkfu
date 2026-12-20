@@ -693,6 +693,24 @@ describe("Cloudflare Forge pipeline", () => {
 				path: "/v1/inbound_channels/{channel_id}/identities/{identity_id}",
 			},
 			{
+				group: "issues",
+				name: "list",
+				httpMethod: "GET",
+				path: "/v1/issues",
+			},
+			{
+				group: "issues",
+				name: "retrieve",
+				httpMethod: "GET",
+				path: "/v1/issues/{issue_id}",
+			},
+			{
+				group: "issues",
+				name: "update",
+				httpMethod: "POST",
+				path: "/v1/issues/{issue_id}",
+			},
+			{
 				group: "memory-stores",
 				name: "archive",
 				httpMethod: "POST",

@@ -922,6 +922,8 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/inbound_channels/{channel_id}/test",
 						"/v1/incoming/{binding_id}",
 						"/v1/incoming/{binding_id}/{kind}/{nonce}",
+						"/v1/issues",
+						"/v1/issues/{issue_id}",
 						"/v1/memory_stores",
 						"/v1/memory_stores/{memory_store_id}",
 						"/v1/memory_stores/{memory_store_id}/archive",
