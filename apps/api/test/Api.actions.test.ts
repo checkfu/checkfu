@@ -1188,6 +1188,24 @@ describe("tool calls that wait on an answer", () => {
 					body: { config: { type: "cloud", browser: { type: "cloud" } } },
 				})
 				expect(plain.body.config.browser).toBeUndefined()
+				// This deployment gives sessions no browser: the definitions are saved as sent, and say so.
+				const browserDisabled = [
+					{
+						type: "browser_disabled",
+						message:
+							"This deployment gives sessions no browser. Set CHECKFU_BROWSER_ENABLED=true and deploy again to turn it on.",
+					},
+				]
+				expect(withBrowser.body.warnings).toEqual(browserDisabled)
+				expect(plain.body.warnings).toBeUndefined()
+				expect(agent.body.warnings).toEqual(browserDisabled)
+				expect(
+					(yield* call("GET", `/v1/environments/${withBrowser.body.id}`)).body.warnings,
+				).toEqual(browserDisabled)
+				expect(
+					(yield* call("POST", "/v1/agents", { name: "Plain", model: "gpt-4o-mini" })).body
+						.warnings,
+				).toBeUndefined()
 				expect(
 					(yield* call("POST", "/v1/environments", {
 						name: "Elsewhere",

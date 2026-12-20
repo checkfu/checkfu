@@ -71,6 +71,7 @@ import {
 	replacementForRetired,
 	resolveCatalogModel,
 } from "../Pi/PiCatalog.ts"
+import { browserEnabled, browserWarnings } from "../Pi/PiBrowserBindings.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import {
 	agentMemoryStoresField,
@@ -229,7 +230,10 @@ const gitIdentityField = (text: string) => {
 	return identity === undefined ? {} : { git_identity: identity }
 }
 
-const agentResource = (record: TenantAgentRecord) => ({
+const asksForBrowser = (tools: ReadonlyArray<AgentTool>) =>
+	tools.some((tool) => tool.type === "browser_toolset")
+
+const agentResource = (browser: boolean) => (record: TenantAgentRecord) => ({
 	id: AgentId.make(record.id),
 	type: "agent" as const,
 	version: record.version,
@@ -245,6 +249,7 @@ const agentResource = (record: TenantAgentRecord) => ({
 	description: record.has_description ? record.description : null,
 	mcp_servers: decodeMcpServers(record.mcp_servers),
 	tools: decodeAgentTools(record.tools),
+	...browserWarnings(browser, asksForBrowser(decodeAgentTools(record.tools))),
 	skills: decodeAgentSkills(record.skills),
 	subagents: decodeAgentSubagents(record.subagents),
 	...(record.requires_action_timeout_seconds === 0
@@ -271,53 +276,58 @@ const agentResource = (record: TenantAgentRecord) => ({
 	archived_at: record.archived_at === null ? null : recordedAt(record.archived_at),
 })
 
-const agentVersionResource = (head: TenantAgentRecord, snapshot: TenantAgentVersionRecord) => ({
-	id: AgentId.make(head.id),
-	type: "agent" as const,
-	version: snapshot.version,
-	name: snapshot.name,
-	harness: snapshot.harness,
-	replies_only: snapshot.replies_only,
-	model: publicModel({
-		id: snapshot.model_id,
-		provider_credential_id: snapshot.provider_credential_id,
-		effort: snapshot.model_effort,
-	}),
-	system: snapshot.has_system ? snapshot.system : null,
-	description: snapshot.has_description ? snapshot.description : null,
-	mcp_servers: decodeMcpServers(snapshot.mcp_servers),
-	tools: decodeAgentTools(snapshot.tools),
-	skills: decodeAgentSkills(snapshot.skills),
-	subagents: decodeAgentSubagents(snapshot.subagents),
-	...(snapshot.requires_action_timeout_seconds === 0
-		? {}
-		: { requires_action_timeout_seconds: snapshot.requires_action_timeout_seconds }),
-	...gitIdentityField(snapshot.git_identity),
-	...(snapshot.default_model_spend_limit_micro_usd === null
-		? {}
-		: { default_model_spend_limit_micro_usd: snapshot.default_model_spend_limit_micro_usd }),
-	...agentMemoryStoresField(snapshot.memory_stores),
-	...(snapshot.turn_timeout_seconds === null
-		? {}
-		: { turn_timeout_seconds: snapshot.turn_timeout_seconds }),
-	...(snapshot.stream_idle_timeout_seconds === null
-		? {}
-		: { stream_idle_timeout_seconds: snapshot.stream_idle_timeout_seconds }),
-	...(snapshot.max_identical_tool_calls === null
-		? {}
-		: { max_identical_tool_calls: snapshot.max_identical_tool_calls }),
-	...handoffToolsField(snapshot.handoff_tools),
-	...resourceMetadataFields(StoredResourceMetadata.make(snapshot.metadata_json)),
-	created_at: recordedAt(head.created_at),
-	updated_at: recordedAt(snapshot.created_at),
-	archived_at: head.archived_at === null ? null : recordedAt(head.archived_at),
-})
+const agentVersionResource =
+	(browser: boolean) => (head: TenantAgentRecord, snapshot: TenantAgentVersionRecord) => ({
+		id: AgentId.make(head.id),
+		type: "agent" as const,
+		version: snapshot.version,
+		name: snapshot.name,
+		harness: snapshot.harness,
+		replies_only: snapshot.replies_only,
+		model: publicModel({
+			id: snapshot.model_id,
+			provider_credential_id: snapshot.provider_credential_id,
+			effort: snapshot.model_effort,
+		}),
+		system: snapshot.has_system ? snapshot.system : null,
+		description: snapshot.has_description ? snapshot.description : null,
+		mcp_servers: decodeMcpServers(snapshot.mcp_servers),
+		tools: decodeAgentTools(snapshot.tools),
+		...browserWarnings(browser, asksForBrowser(decodeAgentTools(snapshot.tools))),
+		skills: decodeAgentSkills(snapshot.skills),
+		subagents: decodeAgentSubagents(snapshot.subagents),
+		...(snapshot.requires_action_timeout_seconds === 0
+			? {}
+			: { requires_action_timeout_seconds: snapshot.requires_action_timeout_seconds }),
+		...gitIdentityField(snapshot.git_identity),
+		...(snapshot.default_model_spend_limit_micro_usd === null
+			? {}
+			: { default_model_spend_limit_micro_usd: snapshot.default_model_spend_limit_micro_usd }),
+		...agentMemoryStoresField(snapshot.memory_stores),
+		...(snapshot.turn_timeout_seconds === null
+			? {}
+			: { turn_timeout_seconds: snapshot.turn_timeout_seconds }),
+		...(snapshot.stream_idle_timeout_seconds === null
+			? {}
+			: { stream_idle_timeout_seconds: snapshot.stream_idle_timeout_seconds }),
+		...(snapshot.max_identical_tool_calls === null
+			? {}
+			: { max_identical_tool_calls: snapshot.max_identical_tool_calls }),
+		...handoffToolsField(snapshot.handoff_tools),
+		...resourceMetadataFields(StoredResourceMetadata.make(snapshot.metadata_json)),
+		created_at: recordedAt(head.created_at),
+		updated_at: recordedAt(snapshot.created_at),
+		archived_at: head.archived_at === null ? null : recordedAt(head.archived_at),
+	})
 
 export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) =>
 	Effect.gen(function* () {
 		const tenants = yield* TenantClient
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
+		const browser = yield* browserEnabled
+		const render = agentResource(browser)
+		const renderVersion = agentVersionResource(browser)
 		const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
 		const customProviders = yield* configuredApiCustomProviders
 		const configuredProviders = new Set(yield* configuredProviderIds)
@@ -788,12 +798,12 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 							workspace_id: workspaceId,
 							occurred_at: created.agent.created_at,
 						})
-						return agentResource(created.agent)
+						return render(created.agent)
 					}
 					const v1 = yield* tenant.getAgentVersionV2(created.agent.id, 1)
 					return v1 === null
-						? agentResource(created.agent)
-						: { ...agentVersionResource(created.agent, v1), archived_at: null }
+						? render(created.agent)
+						: { ...renderVersion(created.agent, v1), archived_at: null }
 				}).pipe(handled),
 			)
 			.handle("list", ({ query }) =>
@@ -810,7 +820,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						limit: query.limit ?? 50,
 					}
 					const page = yield* tenant.listAgentsV2(listOptions)
-					const rendered = page.data.map(agentResource)
+					const rendered = page.data.map(render)
 					let bytes = 0
 					let fitCount = rendered.length
 					for (const [index, resource] of rendered.entries()) {
@@ -824,7 +834,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					}
 					if (fitCount < rendered.length) {
 						const capped = yield* tenant.listAgentsV2({ ...listOptions, limit: fitCount })
-						return listPage(capped.data.map(agentResource), capped.next_cursor)
+						return listPage(capped.data.map(render), capped.next_cursor)
 					}
 					return listPage(rendered, page.next_cursor)
 				}).pipe(handled),
@@ -839,7 +849,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						return yield* reject(404, `Agent ${id} not found.`, { resource_id: id })
 					}
 					if (query.version === undefined) {
-						return agentResource(head)
+						return render(head)
 					}
 					if (query.version > head.version) {
 						return yield* reject(404, `Agent ${id} version ${query.version} not found.`)
@@ -848,7 +858,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					if (snapshot === null) {
 						return yield* reject(404, `Agent ${id} version ${query.version} not found.`)
 					}
-					return agentVersionResource(head, snapshot)
+					return renderVersion(head, snapshot)
 				}).pipe(handled),
 			)
 			.handle("listVersions", ({ params, query }) =>
@@ -880,7 +890,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						limit: query.limit ?? 50,
 					})
 					const { data, lastHandled, firstOmitted } = yield* hydratePage(page.data, (snapshot) =>
-						Effect.succeed(agentVersionResource(head, snapshot)),
+						Effect.succeed(renderVersion(head, snapshot)),
 					)
 					const next =
 						firstOmitted !== undefined
@@ -1067,7 +1077,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						nextHandoffTools === head.handoff_tools &&
 						nextMetadataJson === head.metadata_json
 					if (unchanged) {
-						return agentResource(head)
+						return render(head)
 					}
 					const nextVersion = head.version + 1
 					const updated = yield* tenant.updateAgentV2({
@@ -1124,7 +1134,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						workspace_id: workspaceId,
 						occurred_at: updated.agent.updated_at,
 					})
-					return agentResource(updated.agent)
+					return render(updated.agent)
 				}).pipe(handled),
 			)
 			.handle("archive", ({ params, query }) =>
@@ -1138,7 +1148,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						return yield* reject(404, "Agent does not exist.", { resource_id: id })
 					}
 					if (head.status === "archived") {
-						return agentResource(head)
+						return render(head)
 					}
 					if (version !== undefined && head.version !== version) {
 						return yield* reject(409, "Agent version does not match.")
@@ -1177,7 +1187,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						workspace_id: workspaceId,
 						occurred_at: archived.agent.archived_at ?? archived.agent.updated_at,
 					})
-					return agentResource(archived.agent)
+					return render(archived.agent)
 				}).pipe(handled),
 			)
 	}),

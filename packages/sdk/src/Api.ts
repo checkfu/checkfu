@@ -2877,9 +2877,28 @@ export const SendSessionEventsBody = Schema.Struct({
 /** Decoded request body type for submitting session events. */
 export type SendSessionEventsBody = typeof SendSessionEventsBody.Type
 
+/** Something in a saved definition that this deployment cannot give its sessions. */
+export const ResourceWarning = Schema.Struct({
+	type: Schema.Literal("browser_disabled").annotate({
+		description:
+			"browser_disabled: the definition asks for a browser, and this deployment gives sessions none (GET /health answers browser: disabled).",
+	}),
+	message: Schema.String,
+})
+/** Decoded type of one warning on a saved definition. */
+export type ResourceWarning = typeof ResourceWarning.Type
+
+const resourceWarnings = Schema.optionalKey(
+	Schema.Array(ResourceWarning).annotate({
+		description:
+			"What this deployment cannot give the definition's sessions, left out when nothing. The definition is saved as sent, so it still works on a deployment that can.",
+	}),
+)
+
 /** Response schema for an agent resource returned by the API. */
 export const AgentResource = Schema.Struct({
 	...Struct.omit(AgentSnapshot.fields, ["current_version_id"]),
+	warnings: resourceWarnings,
 	skills: AgentSnapshot.fields.skills.pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
 	subagents: AgentSnapshot.fields.subagents.pipe(
 		Schema.withDecodingDefaultKey(Effect.succeed(null)),
@@ -2890,6 +2909,7 @@ export type Agent = typeof AgentResource.Type
 
 const EnvironmentResource = Schema.Struct({
 	...EnvironmentSnapshot.fields,
+	warnings: resourceWarnings,
 	runner_key: EnvironmentSnapshot.fields.runner_key.pipe(
 		Schema.withDecodingDefaultKey(Effect.succeed(null)),
 	),
