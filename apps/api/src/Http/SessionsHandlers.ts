@@ -243,6 +243,7 @@ import { SessionClient } from "../Session/SessionClient.ts"
 import { makeMountSessionFile } from "./SessionFileMount.ts"
 import { SessionEventBus } from "../Session/SessionEventBus.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
+import { SUBAGENT_PARENT_KEY } from "../Session/SessionSubagents.ts"
 import { keyedSession } from "../Session/SessionKey.ts"
 import { CustomToolFaults } from "./ToolSchemas.ts"
 import { sessionCreateKey } from "../Session/SessionRuntimeStore.ts"
@@ -2145,9 +2146,33 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}
 			})
 
+		const rejectParentKey = reject(
+			400,
+			`Metadata key ${SUBAGENT_PARENT_KEY} is set by Checkfu on a subagent session and cannot be written.`,
+		)
+		// Archiving a session archives the subagent sessions its turns started, and theirs.
+		const archiveWithSubagents = (
+			sessionId: SessionId,
+			workspaceId: WorkspaceId,
+		): Effect.Effect<SessionViewSnapshot | null> =>
+			Effect.gen(function* () {
+				const result = yield* runner.archiveSession(sessionId, workspaceId)
+				if (result !== null) {
+					const subagents = yield* sessions.forSession(sessionId).listSubagentSessions()
+					yield* Effect.forEach(
+						subagents,
+						(child) => archiveWithSubagents(SessionId.make(child.sessionId), workspaceId),
+						{ discard: true },
+					)
+				}
+				return result
+			})
 		const createSession = (payload: CreateSessionBody, idempotencyKey: string | undefined) =>
 			Effect.gen(function* () {
 				const workspaceId = yield* CurrentWorkspace
+				if (payload.metadata !== undefined && SUBAGENT_PARENT_KEY in payload.metadata) {
+					return yield* rejectParentKey
+				}
 				if (
 					(payload.initial_events ?? []).length > 0 &&
 					(yield* tenants.workspacePaused(workspaceId))
@@ -2950,10 +2975,22 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					if (current.status === "terminated") {
 						return yield* reject(409, `Session ${sessionId} is terminated.`)
 					}
+					if (
+						payload.metadata !== undefined &&
+						payload.metadata !== null &&
+						SUBAGENT_PARENT_KEY in payload.metadata
+					) {
+						return yield* rejectParentKey
+					}
+					const parentSessionId = resourceMetadataFields(current.metadata).metadata[
+						SUBAGENT_PARENT_KEY
+					]
 					const metadata =
 						payload.metadata === undefined
 							? undefined
-							: yield* applyMetadataPatch(current.metadata, payload.metadata)
+							: payload.metadata === null && parentSessionId !== undefined
+								? yield* applyMetadataPatch(undefined, { [SUBAGENT_PARENT_KEY]: parentSessionId })
+								: yield* applyMetadataPatch(current.metadata, payload.metadata)
 					const configuration = yield* reconfigure(current, payload)
 					const stub = sessions.forSession(sessionId)
 					const details = yield* stub.getDetails()
@@ -3106,7 +3143,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			.handle("archive", ({ params }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
-					const result = yield* runner.archiveSession(params.session_id, workspaceId)
+					const result = yield* archiveWithSubagents(params.session_id, workspaceId)
 					if (result === null) {
 						return yield* reject(404, `Session ${params.session_id} not found.`, {
 							resource_id: params.session_id,
@@ -3125,9 +3162,15 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.session_id
 					yield* existing(id)
+					const subagents = yield* sessions.forSession(id).listSubagentSessions()
 					if (!(yield* runner.deleteSession(id, workspaceId))) {
 						return yield* reject(404, `Session ${id} not found.`, { resource_id: id })
 					}
+					yield* Effect.forEach(
+						subagents,
+						({ sessionId }) => archiveWithSubagents(SessionId.make(sessionId), workspaceId),
+						{ discard: true },
+					)
 					return { id, type: "session_deleted" as const }
 				}).pipe(handled),
 			)
@@ -4702,7 +4745,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const source = yield* existing(params.session_id)
 					const idempotencyKey = headers["idempotency-key"]
 					const title = payload.title === undefined ? source.title : payload.title
-					const baseMetadata = resourceMetadataFields(source.metadata).metadata
+					const { [SUBAGENT_PARENT_KEY]: _parent, ...baseMetadata } = resourceMetadataFields(
+						source.metadata,
+					).metadata
 					const forkedMetadata = encodeResourceMetadata({
 						...baseMetadata,
 						forked_from_session_id: source.id,
