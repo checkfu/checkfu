@@ -138,8 +138,9 @@ export function prepareAgentConnection(draft: AgentDraft, account: typeof AgentT
 		url,
 		fallback: "always_ask" as const,
 	}
+	const next: AgentDraft = { ...draft, servers: [...draft.servers, server] }
 	return {
-		draft: { ...draft, servers: [...draft.servers, server] },
+		draft: next,
 		row: server.row,
 		account: { ...account, server_url: server.url },
 	} as const
