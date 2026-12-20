@@ -97,7 +97,7 @@ const trial = await client.sessions.create({
 
 ### Title and metadata
 
-Attach up to 16 string key-value pairs in `metadata` and patch them at any time before archiving (`null` removes a key; `metadata: null` clears all):
+Attach up to 16 string key-value pairs in `metadata` and patch them at any time before archiving (`null` removes a key; `metadata: null` clears all). A key may not contain `=`, where the `metadata=key=value` filter splits a pair:
 
 ```ts
 await client.sessions.update(session.id, {
