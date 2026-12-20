@@ -8497,6 +8497,7 @@ export type JsonSendSessionEventsBodyInput = {
 				readonly type: "user.message"
 				readonly content: ReadonlyArray<JsonInputBlockInput>
 				readonly actor?: string | undefined
+				readonly traceparent?: string | undefined
 				readonly while_running?: "queue" | "steer" | undefined
 				readonly admission?: "reject" | "queue" | undefined
 				readonly scheduled_for?: string | undefined
@@ -8545,6 +8546,7 @@ export type JsonUpdateSessionResourceBodyInput = { readonly authorization_token:
 export type JsonCreateSessionRunBodyInput = {
 	readonly prompt: string
 	readonly actor?: string | undefined
+	readonly traceparent?: string | undefined
 	readonly wait?: boolean | undefined
 	readonly timeout_ms?: number | undefined
 	readonly while_running?: "queue" | "steer" | undefined
@@ -8849,6 +8851,7 @@ export type JsonUserMessageSessionEvent = {
 	readonly processed_at: string | null
 	readonly content: ReadonlyArray<JsonContentBlock>
 	readonly actor?: string
+	readonly traceparent?: string
 	readonly imported?: true
 }
 export type JsonUserInterruptSessionEvent = {
@@ -14065,6 +14068,7 @@ export interface PromiseOperationTypes {
 						readonly processed_at: string | null
 						readonly content: ReadonlyArray<JsonContentBlock>
 						readonly actor?: string
+						readonly traceparent?: string
 						readonly imported?: true
 				  }
 				| {

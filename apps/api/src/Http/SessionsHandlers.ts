@@ -346,6 +346,7 @@ type PreparedEvent =
 			readonly content: UserMessageContent
 			readonly images?: MessageImages
 			readonly actor?: string
+			readonly traceparent?: string
 			readonly while_running?: WhileRunning
 			readonly admission?: Admission
 			/** Epoch milliseconds the message is held until. */
@@ -427,6 +428,7 @@ const eventFields = (item: PreparedEvent) => {
 				content: item.content,
 				...(item.images === undefined ? {} : { images: item.images }),
 				...(item.actor === undefined ? {} : { actor: item.actor }),
+				...(item.traceparent === undefined ? {} : { traceparent: item.traceparent }),
 				...(item.while_running === undefined ? {} : { while_running: item.while_running }),
 				...(item.scheduled_for === undefined ? {} : { scheduled_for: item.scheduled_for }),
 			}
@@ -1119,6 +1121,7 @@ const storedEventOf = (
 					extractMessageImages(parsed.images),
 				),
 				...(typeof parsed.actor === "string" ? { actor: parsed.actor } : {}),
+				...(typeof parsed.traceparent === "string" ? { traceparent: parsed.traceparent } : {}),
 				...(parsed.imported === true
 					? { processed_at: at, imported: true as const }
 					: { processed_at: completedAt ?? null }),
@@ -1507,6 +1510,7 @@ export const runSessionPrompt = Effect.fnUntraced(function* (
 		readonly prompt: string
 		readonly blocks?: Parameters<SessionRunner["Service"]["sendUserMessage"]>[0]["blocks"]
 		readonly actor?: string
+		readonly traceparent?: string
 		readonly eventId: string
 		readonly whileRunning?: WhileRunning
 		readonly admission?: Admission
@@ -1523,6 +1527,7 @@ export const runSessionPrompt = Effect.fnUntraced(function* (
 		text: input.prompt,
 		...(input.blocks === undefined ? {} : { blocks: input.blocks }),
 		...(input.actor === undefined ? {} : { actor: input.actor }),
+		...(input.traceparent === undefined ? {} : { traceparent: input.traceparent }),
 		event_id: eventId,
 		...(input.whileRunning === undefined ? {} : { while_running: input.whileRunning }),
 		...(input.admission === undefined ? {} : { admission: input.admission }),
@@ -3786,6 +3791,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							content,
 							...(images.length === 0 ? {} : { images }),
 							...(event.actor === undefined ? {} : { actor: event.actor }),
+							...(event.traceparent === undefined ? {} : { traceparent: event.traceparent }),
 							...(event.while_running === undefined ? {} : { while_running: event.while_running }),
 							...(event.admission === undefined ? {} : { admission: event.admission }),
 							...(event.scheduled_for === undefined
@@ -3991,6 +3997,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									images: item.images ?? [],
 									scheduled_for_ms: item.scheduled_for,
 									...(item.actor === undefined ? {} : { actor: item.actor }),
+									...(item.traceparent === undefined ? {} : { traceparent: item.traceparent }),
 								})
 								if (held.status === "not_found") {
 									return yield* reject(404, `Session ${id} not found.`)
@@ -4021,6 +4028,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								blocks: item.content,
 								...(item.images === undefined ? {} : { images: item.images }),
 								...(item.actor === undefined ? {} : { actor: item.actor }),
+								...(item.traceparent === undefined ? {} : { traceparent: item.traceparent }),
 								event_id: eventId,
 								...(item.while_running === undefined ? {} : { while_running: item.while_running }),
 								...(item.admission === undefined ? {} : { admission: item.admission }),
@@ -4286,6 +4294,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							fingerprint: yield* sha256Json(digest, {
 								prompt: payload.prompt,
 								actor: payload.actor ?? null,
+								traceparent: payload.traceparent ?? null,
 								while_running: payload.while_running ?? null,
 								output_schema: outputSchema ?? null,
 								output_schema_retries: payload.output_schema_retries ?? null,
@@ -4303,6 +4312,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						prompt: payload.prompt,
 						blocks: sendContent,
 						...(payload.actor === undefined ? {} : { actor: payload.actor }),
+						...(payload.traceparent === undefined ? {} : { traceparent: payload.traceparent }),
 						eventId,
 						...(payload.while_running === undefined ? {} : { whileRunning: payload.while_running }),
 						...(payload.admission === undefined ? {} : { admission: payload.admission }),

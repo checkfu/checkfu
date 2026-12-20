@@ -15538,7 +15538,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["events"],
 					"requiredFields": ["events"],
-					"schemaHash": "19a865f9ab27f772c7c4ef45e846ce3b1f1bc98bda5a696ecabbaf5936b7f4e1"
+					"schemaHash": "89261692a7cdbd3fae74d5f4bf480a330784f2070f553f6c758f1f5e465c6e9c"
 				},
 				"responses": {
 					"200": {
@@ -16180,12 +16180,13 @@
 						"output_schema_retries",
 						"prompt",
 						"timeout_ms",
+						"traceparent",
 						"verify",
 						"wait",
 						"while_running"
 					],
 					"requiredFields": ["prompt"],
-					"schemaHash": "cba342d67137af753694f85d7ccc77222a9149fe61defcc3ed297a98c6625be6"
+					"schemaHash": "42acd8d921a5299f19941a73e28a6553dcfba5fe2c5f60a5b16f147bac19109d"
 				},
 				"responses": {
 					"201": {
@@ -19443,6 +19444,7 @@
 					"tool_kind",
 					"tool_title",
 					"tool_use_id",
+					"traceparent",
 					"truncated",
 					"turn",
 					"type",
@@ -19470,7 +19472,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "2d522f1079d1b36def81517f9d51fcb1899e781dcf4e0f18cd6d42f998e20ddf"
+				"schemaHash": "0d0a5d572b0c476569523c2239fdd630e0d572e6fac269f33a7c7be3861c8d62"
 			},
 			"SessionEventPreview": {
 				"fields": ["delta", "event", "event_id", "type"],
@@ -19900,10 +19902,11 @@
 					"imported",
 					"processed_at",
 					"seq",
+					"traceparent",
 					"type"
 				],
 				"required": ["content", "created_at", "id", "processed_at", "seq", "type"],
-				"schemaHash": "42ecdde608b435bbcb6167a3918a47cc92354f7f68f3059aa17a5e3cafe0e685"
+				"schemaHash": "665e9a23bda2bef3f3dc452aa4330231f1e7ed7adc961a1a943d02b6bafdef74"
 			},
 			"user.message_cancelled": {
 				"fields": ["cancelled_event_id", "created_at", "id", "processed_at", "seq", "type"],
@@ -19959,9 +19962,18 @@
 				"schemaHash": "ca835664f7ffa6928370880de9795d1ef04430979ae623a7d0d56ddee7100a5f"
 			},
 			"user.message": {
-				"fields": ["actor", "admission", "content", "id", "scheduled_for", "type", "while_running"],
+				"fields": [
+					"actor",
+					"admission",
+					"content",
+					"id",
+					"scheduled_for",
+					"traceparent",
+					"type",
+					"while_running"
+				],
 				"required": ["content", "type"],
-				"schemaHash": "2e2feeb8976de2d7b92d0fc548b0d2742fd3abfeff2b4a61e30132bb1fab0a18"
+				"schemaHash": "945896e62c1390eb3e45030e6f2b224ff03b4726599273d2d95380fa6310604c"
 			},
 			"user.tool_confirmation": {
 				"fields": ["actor", "deny_message", "id", "result", "tool_use_id", "type"],
@@ -22060,6 +22072,7 @@
 					"ToolRejection",
 					"ToolTitle",
 					"totalModelTokens",
+					"TraceParent",
 					"truncateText",
 					"UnexpectedStatusError",
 					"UnprocessableEntityError",
@@ -22494,6 +22507,7 @@
 					"ToolKind",
 					"ToolRejection",
 					"ToolTitle",
+					"TraceParent",
 					"UnknownSessionEvent",
 					"UnknownWebhookEvent",
 					"UsageAgent",
@@ -23561,6 +23575,7 @@
 					"ToolRejection",
 					"ToolTitle",
 					"totalModelTokens",
+					"TraceParent",
 					"truncateText",
 					"UsageAgent",
 					"UsageEntry",
@@ -23785,6 +23800,7 @@
 					"ToolKind",
 					"ToolRejection",
 					"ToolTitle",
+					"TraceParent",
 					"UsageAgent",
 					"UsageEntry",
 					"UsageGroupBy",
@@ -30833,6 +30849,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "INT"
+				},
+				{
+					"name": "traceparent",
+					"aliases": [],
+					"required": false,
+					"type": "string"
 				},
 				{
 					"name": "verify",
