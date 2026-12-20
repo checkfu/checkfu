@@ -11,6 +11,7 @@ import type { ExecResult, Sandbox } from "../Sandbox/Sandboxes.ts"
 import { decodeStoredOrThrow } from "../Sqlite/StoredValue.ts"
 import type { SessionArtifacts } from "./SessionArtifacts.ts"
 import type { SessionMemory } from "./SessionMemory.ts"
+import type { WorkspaceToolResult } from "@checkfu/pi/workspace"
 
 const READ_CHUNK_BYTES = 256 * 1024
 /** Bytes of a stored file read and written at once; a larger file is staged in parts and joined. */
@@ -367,6 +368,8 @@ export interface MemorySyncReport {
 	readonly deleted: ReadonlyArray<string>
 	readonly unchanged: number
 	readonly skippedReadOnly: ReadonlyArray<string>
+	/** Why each memory file that could not be saved was left out; the store keeps what it had. */
+	readonly notSaved: ReadonlyArray<string>
 	readonly nextSnapshot: SandboxMountSnapshot
 }
 
@@ -636,26 +639,22 @@ export const materializeSandboxMounts = (
 		return { memoryStores: baselines, writtenFiles }
 	})
 
-const decodeStrictMemoryUtf8 = (
-	storeName: string,
-	relativePath: string,
-	bytes: Uint8Array,
-): Effect.Effect<string, SandboxError> => {
+/** A memory file's text, or why it cannot be saved as a memory. */
+type MemoryText =
+	| { readonly _tag: "Text"; readonly text: string }
+	| { readonly _tag: "NotSaved"; readonly reason: string }
+
+const memoryTextOf = (storeName: string, relativePath: string, bytes: Uint8Array): MemoryText => {
 	if (bytes.byteLength > MAX_MEMORY_CONTENT_BYTES) {
-		return Effect.fail(
-			new SandboxError({
-				message: `Memory file '${storeName}/${relativePath}' exceeds ${MAX_MEMORY_CONTENT_BYTES} bytes.`,
-			}),
-		)
+		return { _tag: "NotSaved", reason: tooLargeReason(storeName, relativePath) }
 	}
 	try {
-		return Effect.succeed(strictUtf8Decoder.decode(bytes))
+		return { _tag: "Text", text: strictUtf8Decoder.decode(bytes) }
 	} catch {
-		return Effect.fail(
-			new SandboxError({
-				message: `Memory file '${storeName}/${relativePath}' is not valid UTF-8 text.`,
-			}),
-		)
+		return {
+			_tag: "NotSaved",
+			reason: `Memory file '${storeName}/${relativePath}' is not valid UTF-8 text.`,
+		}
 	}
 }
 
@@ -730,8 +729,7 @@ try:
         stack = [(root_fd, "", 0, iter(sorted(os.listdir(root_fd))))]
         root_fd = -1
         try:
-            stop_scan = False
-            while stack and not stop_scan:
+            while stack:
                 dir_fd, prefix, depth, names_iter = stack[-1]
                 try:
                     name = next(names_iter)
@@ -794,7 +792,6 @@ try:
                     continue
                 if kind == "too_large":
                     emit({"status": "too_large", "path": rel, "size": payload})
-                    stop_scan = True
                     continue
                 digest = hashlib.sha256(payload).hexdigest()
                 if baseline.get(rel) == digest:
@@ -1015,10 +1012,27 @@ const decodeMemoryBase64 = (
 	return Effect.succeed(new Uint8Array(decoded.success))
 }
 
-const tooLargeError = (storeName: string, relativePath: string): SandboxError =>
-	new SandboxError({
-		message: `Memory file '${storeName}/${relativePath}' exceeds ${MAX_MEMORY_CONTENT_BYTES} bytes.`,
-	})
+function tooLargeReason(storeName: string, relativePath: string): string {
+	return `Memory file '${storeName}/${relativePath}' exceeds ${MAX_MEMORY_CONTENT_BYTES} bytes.`
+}
+
+/** A command's result with a note after its output naming the memory files that were not saved. */
+export const withNotSavedMemory = (
+	result: WorkspaceToolResult,
+	notSaved: ReadonlyArray<string>,
+): WorkspaceToolResult =>
+	notSaved.length === 0
+		? result
+		: {
+				...result,
+				content: [
+					...result.content,
+					{
+						type: "text",
+						text: `Not saved to memory; the store keeps what it had:\n${notSaved.join("\n")}`,
+					},
+				],
+			}
 
 /**
  * Compares `/mnt/memory/<store>` regular files against the turn-start SHA-256 baseline and writes
@@ -1035,12 +1049,14 @@ export const syncMemoryMountsBack = (
 		const written: Array<string> = []
 		const deleted: Array<string> = []
 		const skippedReadOnly: Array<string> = []
+		const notSaved: Array<string> = []
 		let unchanged = 0
 
 		const scannedStores: Array<{
 			readonly store: MemoryStoreBaseline
 			readonly storeRoot: string
 			readonly records: ReadonlyArray<Exclude<ScanRecord, { readonly status: "done" }>>
+			readonly unsaved: ReadonlyArray<{ readonly path: string; readonly reason: string }>
 		}> = []
 
 		for (const store of snapshot.memoryStores) {
@@ -1081,6 +1097,7 @@ export const syncMemoryMountsBack = (
 				"scan",
 			)
 			const records: Array<Exclude<ScanRecord, { readonly status: "done" }>> = []
+			const unsaved: Array<{ readonly path: string; readonly reason: string }> = []
 			const seen = new Set<string>()
 			for (const record of parsed) {
 				if (record.status === "done") {
@@ -1090,7 +1107,8 @@ export const syncMemoryMountsBack = (
 					continue
 				}
 				if (record.status === "too_large") {
-					return yield* tooLargeError(store.name, record.path)
+					unsaved.push({ path: record.path, reason: tooLargeReason(store.name, record.path) })
+					continue
 				}
 				if (seen.has(record.path)) {
 					return yield* new SandboxError({
@@ -1100,7 +1118,7 @@ export const syncMemoryMountsBack = (
 				seen.add(record.path)
 				records.push(record)
 			}
-			scannedStores.push({ store, storeRoot, records })
+			scannedStores.push({ store, storeRoot, records, unsaved })
 		}
 
 		const nextBaselines: Array<MemoryStoreBaseline> = []
@@ -1110,10 +1128,22 @@ export const syncMemoryMountsBack = (
 			}
 		}
 
-		for (const { store, storeRoot, records } of scannedStores) {
+		for (const { store, storeRoot, records, unsaved } of scannedStores) {
 			const currentPaths = new Set<string>()
 			const nextHashes = new Map<string, string>()
 			const pendingReads: Array<{ readonly path: string; readonly size: number }> = []
+			// A file that cannot be saved leaves the store's copy, if any, as it was.
+			const keepStored = (relativePath: string, reason: string) => {
+				notSaved.push(reason)
+				currentPaths.add(relativePath)
+				const stored = store.hashes.get(relativePath)
+				if (stored !== undefined) {
+					nextHashes.set(relativePath, stored)
+				}
+			}
+			for (const { path, reason } of unsaved) {
+				keepStored(path, reason)
+			}
 
 			const writeDecoded = (relativePath: string, bytes: Uint8Array) =>
 				Effect.gen(function* () {
@@ -1125,8 +1155,12 @@ export const syncMemoryMountsBack = (
 						nextHashes.set(relativePath, nextHash)
 						return
 					}
-					const text = yield* decodeStrictMemoryUtf8(store.name, relativePath, bytes)
-					yield* writer.write(store.name, relativePath, text, baselineHash)
+					const memory = memoryTextOf(store.name, relativePath, bytes)
+					if (memory._tag === "NotSaved") {
+						keepStored(relativePath, memory.reason)
+						return
+					}
+					yield* writer.write(store.name, relativePath, memory.text, baselineHash)
 					nextHashes.set(relativePath, nextHash)
 					written.push(`${store.name}/${relativePath}`)
 				})
@@ -1214,7 +1248,8 @@ export const syncMemoryMountsBack = (
 					}
 					madeProgress = true
 					if (item.status === "too_large") {
-						return yield* tooLargeError(store.name, item.path)
+						keepStored(item.path, tooLargeReason(store.name, item.path))
+						continue
 					}
 					if (item.status === "skipped") {
 						continue
@@ -1252,6 +1287,7 @@ export const syncMemoryMountsBack = (
 			deleted,
 			unchanged,
 			skippedReadOnly,
+			notSaved,
 			nextSnapshot: { memoryStores: nextBaselines, writtenFiles: snapshot.writtenFiles },
 		}
 	})

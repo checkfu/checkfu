@@ -107,6 +107,7 @@ import {
 	makeSessionMemoryWriteBack,
 	materializeSandboxMounts,
 	syncMemoryMountsBack,
+	withNotSavedMemory,
 } from "./MountMaterializer.ts"
 import type { SandboxMountSnapshot } from "./MountMaterializer.ts"
 import { makeWorkspaceAgentClient, sandboxAgentTransport } from "./WorkspaceAgentBridge.ts"
@@ -1225,9 +1226,9 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				const syncActiveMemoryMounts = async (
 					snapshot: SandboxMountSnapshot | undefined,
 					signal?: AbortSignal,
-				): Promise<void> => {
+				): Promise<ReadonlyArray<string>> => {
 					if (snapshot === undefined || !hasWritableMemory(snapshot) || !machine.engaged()) {
-						return
+						return []
 					}
 					const report = await machine.inMachine(
 						(sandbox) =>
@@ -1237,6 +1238,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					)
 					const currentState = readPersistedMountState(storage.kv)
 					writePersistedMountState(storage.kv, currentState.materialized, report.nextSnapshot)
+					return report.notSaved
 				}
 
 				const runBash = async (
@@ -1260,8 +1262,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							},
 							signal,
 						)
-						await syncActiveMemoryMounts(snapshot, signal)
-						return result
+						return withNotSavedMemory(result, await syncActiveMemoryMounts(snapshot, signal))
 					} catch (error) {
 						if (snapshot !== undefined && !signal.aborted) {
 							await syncActiveMemoryMounts(snapshot).catch(() => undefined)

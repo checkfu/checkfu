@@ -1513,20 +1513,21 @@ assert before.st_ctime_ns != after.st_ctime_ns
 
 			const written: Array<{ readonly path: string; readonly content: string }> = []
 			const removed: Array<string> = []
-			await expect(
-				Effect.runPromise(
-					syncMemoryMountsBack(measuredSandbox, snapshot, {
-						write: (_store, path, content) => {
-							written.push({ path, content })
-							return Effect.void
-						},
-						remove: (_store, path) => {
-							removed.push(path)
-							return Effect.void
-						},
-					}),
-				),
-			).rejects.toThrow(new RegExp(`exceeds ${MAX_MEMORY_CONTENT_BYTES} bytes`))
+			const oversized = await Effect.runPromise(
+				syncMemoryMountsBack(measuredSandbox, snapshot, {
+					write: (_store, path, content) => {
+						written.push({ path, content })
+						return Effect.void
+					},
+					remove: (_store, path) => {
+						removed.push(path)
+						return Effect.void
+					},
+				}),
+			)
+			expect(oversized.notSaved).toEqual([
+				expect.stringMatching(new RegExp(`exceeds ${MAX_MEMORY_CONTENT_BYTES} bytes`)),
+			])
 			expect(readFileCalls).toBe(0)
 			expect(maxStdoutBytes).toBeLessThan(4096)
 			expect(written).toEqual([])
