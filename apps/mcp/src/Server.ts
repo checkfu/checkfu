@@ -280,23 +280,65 @@ const wordsOf = (text: string): ReadonlyArray<string> =>
 const namesWord = (term: string, word: string) =>
 	word === term || word === `${term}s` || term === `${word}s`
 
+/** Words a plain request carries that name no endpoint. */
+const QUERY_FILLER = new Set([
+	"a",
+	"an",
+	"and",
+	"at",
+	"by",
+	"can",
+	"do",
+	"for",
+	"from",
+	"how",
+	"i",
+	"in",
+	"into",
+	"is",
+	"it",
+	"me",
+	"my",
+	"of",
+	"on",
+	"or",
+	"the",
+	"this",
+	"to",
+	"with",
+])
+
+/** The words of a query that can match an endpoint. */
+const queryTerms = (query: string): ReadonlyArray<string> =>
+	query
+		.toLowerCase()
+		.split(/\s+/u)
+		.filter((term) => term.length > 0 && !QUERY_FILLER.has(term))
+
 /**
- * How well an endpoint matches the query's terms, higher first: a term in its name counts most, then in its title
- * or path, then only in its description, and a name whose operation words the terms all name comes first.
+ * How many of the query's terms an endpoint matches, and how well: a term in its name counts most, then in its
+ * title or path, then only in its description, and a name whose operation words the terms all name comes first.
  */
-const searchScore = (tool: GeneratedToolDescriptor, terms: ReadonlyArray<string>): number => {
+const searchScore = (tool: GeneratedToolDescriptor, terms: ReadonlyArray<string>) => {
 	const [group = "", operation = ""] = tool.name.split("_", 2)
 	const operationWords = wordsOf(operation)
 	const nameWords = [...wordsOf(group), ...operationWords]
 	const titleWords = wordsOf(`${tool.title} ${tool.path}`)
+	const haystack = `${tool.name} ${tool.title} ${tool.path} ${tool.description}`.toLowerCase()
 	const weight = (term: string) =>
 		nameWords.some((word) => namesWord(term, word))
 			? 3
 			: titleWords.some((word) => namesWord(term, word))
 				? 2
-				: 1
+				: haystack.includes(term)
+					? 1
+					: 0
+	const weights = terms.map(weight)
 	const named = operationWords.every((word) => terms.some((term) => namesWord(term, word)))
-	return terms.reduce((total, term) => total + weight(term), 0) + (named ? 10 : 0)
+	return {
+		matched: weights.filter((each) => each > 0).length + (named ? 1 : 0),
+		weight: weights.reduce<number>((total, each) => total + each, 0),
+	}
 }
 
 const makeCodeModeLayer = (
@@ -325,34 +367,34 @@ const makeCodeModeLayer = (
 					const args = yield* decodeSearchInput(input, { onExcessProperty: "error" }).pipe(
 						Effect.mapError((error) => toolError("invalid_request_error", error.message)),
 					)
-					const terms = (args.query ?? "")
-						.toLowerCase()
-						.split(/\s+/u)
-						.filter((term) => term.length > 0)
+					const terms = queryTerms(args.query ?? "")
 					const methodFilter = args.method?.toUpperCase()
 					const prefix = args.path_prefix
 					const limit = Math.max(1, Math.min(25, Math.floor(args.limit ?? 10)))
-					const matches = searchableCatalog.filter((tool) => {
-						if (methodFilter !== undefined && tool.method.toUpperCase() !== methodFilter) {
-							return false
-						}
-						if (prefix !== undefined && !tool.path.startsWith(prefix)) {
-							return false
-						}
-						if (terms.length === 0) {
-							return true
-						}
-						const haystack =
-							`${tool.name} ${tool.title} ${tool.method} ${tool.path} ${tool.description}`.toLowerCase()
-						return terms.every((term) => haystack.includes(term))
-					})
-					const ranked =
-						terms.length === 0
-							? matches
-							: matches
-									.map((tool, index) => ({ tool, index, score: searchScore(tool, terms) }))
-									.toSorted((a, b) => b.score - a.score || a.index - b.index)
-									.map(({ tool }) => tool)
+					const scored = searchableCatalog.flatMap((tool, index) =>
+						(methodFilter !== undefined && tool.method.toUpperCase() !== methodFilter) ||
+						(prefix !== undefined && !tool.path.startsWith(prefix))
+							? []
+							: [
+									{
+										tool,
+										index,
+										score:
+											terms.length === 0 ? { matched: 1, weight: 0 } : searchScore(tool, terms),
+									},
+								],
+					)
+					// An endpoint that matches some of the words is kept, ranked by how many; one that deletes ranks after its equals.
+					const matches = scored.filter(({ score }) => score.matched > 0)
+					const ranked = matches
+						.toSorted(
+							(a, b) =>
+								b.score.matched - a.score.matched ||
+								b.score.weight - a.score.weight ||
+								Number(a.tool.method === "DELETE") - Number(b.tool.method === "DELETE") ||
+								a.index - b.index,
+						)
+						.map(({ tool }) => tool)
 					const endpoints: Array<Schema.JsonObject> = ranked.slice(0, limit).map((tool) => ({
 						name: tool.name,
 						method: tool.method,
