@@ -42,7 +42,18 @@ curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/api_keys" \
 
 </CodeGroup>
 
-Checkfu stores only a hash of `secret` and shows it once on creation. Later reads return `name`, `status`, `created_at`, `workspace_id`, and a short `hint`.
+Checkfu stores only a hash of `secret` and shows it once on creation. Later reads return `name`, `status`, `created_at`, `workspace_id`, a short `hint`, `expires_at`, and `last_used_at`. `last_used_at` is written at most once an hour per key, so it can trail the key's latest use by up to an hour.
+
+## Let a key expire
+
+Pass `expires_at`, an RFC 3339 time in the future, to make a key stop working at that time. A request with the key at or after it is refused with `401` and the code `api_key_expired`. Create a new key before then, then archive the old one.
+
+```sh
+curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/api_keys" \
+  -H "Authorization: Bearer $CHECKFU_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "contractor", "expires_at": "2027-03-31T00:00:00Z"}'
+```
 
 ## Pin a key to a workspace
 

@@ -104,40 +104,40 @@ Receipts preserve exact text-block boundaries; the model reads blocks joined wit
 
 ## `session.error`
 
-| `retry_status.type` | Meaning                                                                                           |
-| :------------------ | :------------------------------------------------------------------------------------------------ |
-| `exhausted`         | Turn failed (`session.status_idle` with `retries_exhausted` follows). Session stays open.         |
-| `terminal`          | Session failed permanently (`session.status_terminated` follows). No further turns can run.       |
-| `retrying`          | Non-fatal MCP server failure (`mcp_server_name` set); turn continues without that server's tools. |
+| `retry_status.type` | Meaning                                                                                                                                                               |
+| :------------------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `exhausted`         | Turn failed (`session.status_idle` with `retries_exhausted` follows). Session stays open.                                                                             |
+| `terminal`          | Session failed permanently (`session.status_terminated` follows). No further turns can run.                                                                           |
+| `retrying`          | Non-fatal: the turn continues. An MCP server failure sets `mcp_server_name`, and the turn goes on without that server's tools; an `unreadable_event` names no server. |
 
-| `error.type`                      | Cause                                                                                                                                    |
-| :-------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------- |
-| `model_request_failed_error`      | Provider returned an error or request failed before answering (sanitized message, max 500 chars).                                        |
-| `model_stream_idle`               | The model stream sent nothing for the Agent's `stream_idle_timeout_seconds`.                                                             |
-| `model_rate_limited_error`        | Provider rate-limited the request (`429`).                                                                                               |
-| `model_overloaded_error`          | Provider reported overload (`529` / `503`).                                                                                              |
-| `model_authentication_error`      | Provider rejected the API key (`401` / `403`).                                                                                           |
-| `billing_error`                   | Provider rejected for billing/quota, or Session/workspace spend cap blocked the request.                                                 |
-| `missing_api_key_error`           | No credential is configured for the Agent's model provider.                                                                              |
-| `model_request_timeout`           | Turn exceeded its deadline: the Agent's `turn_timeout_seconds`, or the deployment's 10 minutes.                                          |
-| `model_request_aborted`           | In-flight model request was aborted before completion.                                                                                   |
-| `empty_model_reply`               | Provider returned an empty reply with no text or tool calls.                                                                             |
-| `prompt_too_long`                 | Conversation exceeded the model's context window.                                                                                        |
-| `image_unavailable`               | Referenced image file could not be loaded for the model request.                                                                         |
-| `images_too_large`                | Combined images in the request exceeded the provider/runtime limit.                                                                      |
-| `image_input_unsupported`         | Target model rejected image input.                                                                                                       |
-| `repository_unavailable`          | Mounted GitHub repository could not be cloned.                                                                                           |
-| `machine_unavailable`             | The session's machine could not be started; the message keeps the reason, such as a self-hosted runner's `docker run` error.             |
-| `mcp_connection_failed_error`     | MCP server unreachable or timed out (`mcp_server_name` set).                                                                             |
-| `mcp_authentication_failed_error` | MCP credential missing, refused, or locked (`mcp_server_name` set).                                                                      |
-| `recovery_exhausted`              | Session crash-recovery retries were exhausted.                                                                                           |
-| `missing_turn_admission`          | Internal turn admission ticket was missing when starting execution.                                                                      |
-| `turn_operation_conflict`         | Conflicting concurrent operation interrupted turn execution.                                                                             |
-| `agent_version_not_found`         | Pinned Agent version could not be loaded (`terminal`).                                                                                   |
-| `unreadable_event`                | A recorded event is in a shape this server no longer reads. It is served in that event's place, with its `id` and `seq` (`retrying`).    |
-| `unknown_model_error`             | Model ID is not recognized by the provider (`terminal`).                                                                                 |
-| `model_retired`                   | The model was retired by its provider; the message names the model to use instead. Switch with `POST /v1/sessions/{session_id}/runtime`. |
-| `unsupported_harness`             | Legacy non-Pi harness is no longer supported (`terminal`).                                                                               |
+| `error.type`                      | Cause                                                                                                                                                                |
+| :-------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `model_request_failed_error`      | Provider returned an error or request failed before answering (sanitized message, max 500 chars).                                                                    |
+| `model_stream_idle`               | The model stream sent nothing for the Agent's `stream_idle_timeout_seconds`.                                                                                         |
+| `model_rate_limited_error`        | Provider rate-limited the request (`429`).                                                                                                                           |
+| `model_overloaded_error`          | Provider reported overload (`529` / `503`).                                                                                                                          |
+| `model_authentication_error`      | Provider rejected the API key (`401` / `403`).                                                                                                                       |
+| `billing_error`                   | Provider rejected for billing/quota, or Session/workspace spend cap blocked the request.                                                                             |
+| `missing_api_key_error`           | No credential is configured for the Agent's model provider.                                                                                                          |
+| `model_request_timeout`           | Turn exceeded its deadline: the Agent's `turn_timeout_seconds`, or the deployment's 10 minutes.                                                                      |
+| `model_request_aborted`           | In-flight model request was aborted before completion.                                                                                                               |
+| `empty_model_reply`               | Provider returned an empty reply with no text or tool calls.                                                                                                         |
+| `prompt_too_long`                 | Conversation exceeded the model's context window.                                                                                                                    |
+| `image_unavailable`               | Referenced image file could not be loaded for the model request.                                                                                                     |
+| `images_too_large`                | Combined images in the request exceeded the provider/runtime limit.                                                                                                  |
+| `image_input_unsupported`         | Target model rejected image input.                                                                                                                                   |
+| `repository_unavailable`          | Mounted GitHub repository could not be cloned.                                                                                                                       |
+| `machine_unavailable`             | The session's machine could not be started; the message keeps the reason, such as a self-hosted runner's `docker run` error.                                         |
+| `mcp_connection_failed_error`     | MCP server unreachable or timed out (`mcp_server_name` set).                                                                                                         |
+| `mcp_authentication_failed_error` | MCP credential missing, refused, or locked (`mcp_server_name` set).                                                                                                  |
+| `recovery_exhausted`              | Session crash-recovery retries were exhausted.                                                                                                                       |
+| `missing_turn_admission`          | Internal turn admission ticket was missing when starting execution.                                                                                                  |
+| `turn_operation_conflict`         | Conflicting concurrent operation interrupted turn execution.                                                                                                         |
+| `agent_version_not_found`         | Pinned Agent version could not be loaded (`terminal`).                                                                                                               |
+| `unreadable_event`                | A recorded event is in a shape this server no longer reads. It is served in that event's place, with its `id` and `seq` (`retrying`: non-fatal, nothing is retried). |
+| `unknown_model_error`             | Model ID is not recognized by the provider (`terminal`).                                                                                                             |
+| `model_retired`                   | The model was retired by its provider; the message names the model to use instead. Switch with `POST /v1/sessions/{session_id}/runtime`.                             |
+| `unsupported_harness`             | Legacy non-Pi harness is no longer supported (`terminal`).                                                                                                           |
 
 ## Send events
 

@@ -1746,9 +1746,15 @@ export const SessionEventFields = {
 			Schema.Struct({
 				started_at: Schema.DateTimeUtc,
 				duration_ms: NonNegativeInt,
+				setup_ms: Schema.optionalKey(
+					NonNegativeInt.annotate({
+						description:
+							"Milliseconds the call waited for the machine to start or wake and to run the environment's setup; absent when the machine was already up",
+					}),
+				),
 			}).annotate({
 				description:
-					"Present when the call ran in the session's machine: when its first operation there started, and how long its operations ran there in all, whether they succeeded, failed or timed out. Waiting for the machine to start or wake is not counted. Absent for a call that did not use the machine.",
+					"Present when the call used the session's machine: when it first did, how long its operations ran there in all, whether they succeeded, failed or timed out, and how long it waited for the machine's start and setup. Absent for a call that did not use the machine.",
 			}),
 		),
 		subagent_id: SubagentId,
@@ -3886,6 +3892,18 @@ export const ApiKey = Schema.Struct({
 	),
 	created_at: Schema.DateTimeUtc,
 	archived_at: Schema.NullOr(Schema.DateTimeUtc),
+	last_used_at: Schema.NullOr(Schema.DateTimeUtc)
+		.annotate({
+			description:
+				"When the key last authenticated a request, recorded at most once an hour; null when it never has",
+		})
+		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+	expires_at: Schema.NullOr(Schema.DateTimeUtc)
+		.annotate({
+			description:
+				"When the key stops working: a request with it is refused with `api_key_expired`. Null when it does not expire",
+		})
+		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 	secret: Schema.optionalKey(
 		Schema.String.annotate({
 			format: "password",
@@ -3919,7 +3937,12 @@ export const BudgetName = Schema.String.check(
 export const BudgetScopeKind = Schema.Literals(["workspace", "agent", "session"])
 export type BudgetScopeKind = typeof BudgetScopeKind.Type
 
-export const BudgetMetric = Schema.Literals(["total_spend_micro_usd", "total_tokens", "machine_ms"])
+export const BudgetMetric = Schema.Literals([
+	"total_spend_micro_usd",
+	"total_tokens",
+	"machine_ms",
+	"agent_ms",
+])
 export type BudgetMetric = typeof BudgetMetric.Type
 
 export const BudgetWindowKind = Schema.Literals(["daily", "monthly", "lifetime"])
@@ -3982,17 +4005,29 @@ export const UsageEntry = Schema.Struct({
 	input_tokens: NonNegativeInt,
 	output_tokens: NonNegativeInt,
 	total_tokens: NonNegativeInt,
-	cost_micro_usd: NonNegativeInt,
+	cost_micro_usd: NonNegativeInt.annotate({
+		description:
+			"The request's known cost in micro-USD; 0 when its price is not known (`unpriced`)",
+	}),
+	unpriced: Schema.Boolean.annotate({
+		description:
+			"No price was known for the request's model, such as on a custom provider, so its cost is not counted",
+	}).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
 	occurred_at: Schema.DateTimeUtc,
 })
 export type UsageEntry = typeof UsageEntry.Type
 
 export const UsageTotals = Schema.Struct({
 	requests: NonNegativeInt,
+	unpriced_requests: NonNegativeInt.annotate({
+		description: "Requests with no known price, whose cost `cost_micro_usd` leaves out",
+	}).pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
 	input_tokens: NonNegativeInt,
 	output_tokens: NonNegativeInt,
 	total_tokens: NonNegativeInt,
-	cost_micro_usd: NonNegativeInt,
+	cost_micro_usd: NonNegativeInt.annotate({
+		description: "The known cost in micro-USD: the sum over priced requests",
+	}),
 })
 export type UsageTotals = typeof UsageTotals.Type
 
@@ -4006,18 +4041,56 @@ export const UsageGroup = Schema.Struct({
 
 export const UsageMachine = Schema.Struct({
 	duration_ms: NonNegativeInt.annotate({
-		description: "Milliseconds the sessions' machines spent running tool calls",
+		description:
+			"Milliseconds the sessions' machines spent running tool calls, and starting and setting up for them",
 	}),
 }).annotate({
 	description:
-		"Time the sessions' machines ran under the same filters as totals. The machine's setup is not counted yet.",
+		"Time the sessions' machines ran under the same filters as totals: each tool call's operations, and the start and setup it waited for. Time a machine sat idle between calls is not counted.",
 })
 export type UsageMachine = typeof UsageMachine.Type
+
+export const UsageAgent = Schema.Struct({
+	duration_ms: NonNegativeInt.annotate({
+		description: "Milliseconds the sessions' turns spent running",
+	}),
+}).annotate({
+	description:
+		"Time the sessions' turns ran under the same filters as totals, from when each started running to when it stopped. Time a turn waited for an answer or to be admitted is not counted.",
+})
+export type UsageAgent = typeof UsageAgent.Type
+
+export const UsageStorage = Schema.Struct({
+	counted_on: Schema.DateTimeUtc.annotate({
+		description: "Start of the UTC day the count was taken on",
+	}),
+	bytes: NonNegativeInt.annotate({
+		description: "Bytes stored in all, the sum of the kinds below",
+	}),
+	files_bytes: NonNegativeInt.annotate({ description: "Bytes of the workspace's files" }),
+	artifacts_bytes: NonNegativeInt.annotate({
+		description: "Bytes of the current version of each of the workspace's artifacts",
+	}),
+	memories_bytes: NonNegativeInt.annotate({
+		description: "Bytes of the memories in the workspace's memory stores",
+	}),
+}).annotate({
+	description:
+		"The workspace's stored bytes, counted once a day. Session workspace snapshots are not counted yet.",
+})
+export type UsageStorage = typeof UsageStorage.Type
 
 export const ListUsageResponse = Schema.Struct({
 	workspace_id: WorkspaceId,
 	totals: UsageTotals,
 	machine: UsageMachine.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ duration_ms: 0 }))),
+	agent: UsageAgent.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ duration_ms: 0 }))),
+	storage: Schema.NullOr(UsageStorage)
+		.annotate({
+			description:
+				"The workspace's latest storage count at or before `to`. Null before the first count, and for a read filtered by agent, session or automation, since storage belongs to the workspace.",
+		})
+		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 	groups: Schema.optionalKey(
 		Schema.Array(UsageGroup).annotate({
 			description:
@@ -4034,11 +4107,15 @@ export type UsageSeriesGranularity = typeof UsageSeriesGranularity.Type
 
 export const UsageSeriesPoint = Schema.Struct({
 	bucket_start: Schema.DateTimeUtc,
-	requests: NonNegativeInt,
-	input_tokens: NonNegativeInt,
-	output_tokens: NonNegativeInt,
-	total_tokens: NonNegativeInt,
-	cost_micro_usd: NonNegativeInt,
+	...UsageTotals.fields,
+	machine: UsageMachine.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ duration_ms: 0 }))),
+	agent: UsageAgent.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ duration_ms: 0 }))),
+	storage: Schema.NullOr(UsageStorage)
+		.annotate({
+			description:
+				"The storage count taken on the day that starts in this bucket. Null when none was, and for a read filtered by agent, session or automation.",
+		})
+		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 })
 export type UsageSeriesPoint = typeof UsageSeriesPoint.Type
 
@@ -4046,6 +4123,8 @@ export const UsageSeriesResponse = Schema.Struct({
 	workspace_id: WorkspaceId,
 	granularity: UsageSeriesGranularity,
 	totals: UsageTotals,
+	machine: UsageMachine.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ duration_ms: 0 }))),
+	agent: UsageAgent.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ duration_ms: 0 }))),
 	buckets: Schema.Array(UsageSeriesPoint),
 })
 export type UsageSeriesResponse = typeof UsageSeriesResponse.Type

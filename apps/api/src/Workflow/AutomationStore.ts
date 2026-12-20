@@ -39,6 +39,8 @@ export const RunModelUsage = Schema.Struct({
 	output_tokens: Schema.Int,
 	total_tokens: Schema.Int,
 	cost_micro_usd: Schema.Int,
+	/** No price was known, so `cost_micro_usd` is 0. Absent, as in rows kept before it, means priced. */
+	unpriced: Schema.optionalKey(Schema.Boolean),
 	occurred_at_ms: Schema.Int,
 })
 export type RunModelUsage = typeof RunModelUsage.Type
@@ -726,7 +728,7 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 			sql.exec(
 				"INSERT INTO run_model_requests (request_id, payload_json, cost_micro_usd, priced, queued_at, next_attempt_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (request_id) DO NOTHING",
 				usage.id,
-				JSON.stringify(usage),
+				JSON.stringify(priced ? usage : { ...usage, unpriced: true }),
 				usage.cost_micro_usd,
 				priced ? 1 : 0,
 				ts,

@@ -228,6 +228,7 @@ export type ToolUse = typeof ToolUse.Type
 export const MachineTime = Schema.Struct({
 	started_at: Schema.String,
 	duration_ms: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+	setup_ms: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
 })
 export type MachineTime = typeof MachineTime.Type
 

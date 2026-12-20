@@ -59,6 +59,12 @@ export const TENANT_RETENTION_INTERVAL_MS = 24 * 60 * 60 * 1000
 export const TENANT_RETENTION_CONTINUATION_DELAY_MS = 5000
 /** Alarm job kind used by `TenantDO` to expire rotated previous webhook secrets. */
 export const TENANT_WEBHOOK_EXPIRE_SECRET_JOB_KIND = "webhook_expire_secret"
+/** Workspaces whose storage one pass of the daily storage count measures. */
+export const TENANT_STORAGE_COUNT_BATCH = 20
+/** Alarm job kind used by `TenantDO` for the daily count of each workspace's stored bytes. */
+export const TENANT_STORAGE_COUNT_JOB_KIND = "tenant_storage_count"
+/** Singleton `alarm_jobs` identifier for the daily storage count. */
+export const TENANT_STORAGE_COUNT_JOB_ID = "tenant:storage-count"
 /** Alarm job kind used by `TenantDO` for recurring retention pruning. */
 export const TENANT_RETENTION_PRUNE_JOB_KIND = "tenant_retention_prune"
 /** Singleton `alarm_jobs` identifier for recurring `TenantDO` retention maintenance. */
@@ -201,16 +207,29 @@ export interface TenantUsageLedgerRow {
 	readonly input_tokens: number
 	readonly output_tokens: number
 	readonly total_tokens: number
+	/** The request's known cost; 0 for an unpriced one. */
 	readonly cost_micro_usd: number
+	/** No price was known for the request, so its cost is not in `cost_micro_usd`. Absent means priced. */
+	readonly unpriced?: boolean
 	readonly occurred_at_ms: number
 }
 
 /** Time a session's machine spent running one tool call, recorded once per call. */
-export interface TenantMachineUsageRow {
+/** What a time usage row measured: a session's machine running a tool call, or its agent running a turn. */
+export type TenantTimeMeter = "machine" | "agent"
+
+const TIME_USAGE_TABLE = {
+	machine: "machine_usage",
+	agent: "agent_usage",
+} as const satisfies Record<TenantTimeMeter, string>
+
+/** One tool call's machine time, or one running stretch of a turn, keyed by the event that ended it. */
+export interface TenantTimeUsageRow {
 	readonly id: string
 	readonly workspace_id: string
 	readonly session_id: string
 	readonly agent_id: string
+	readonly meter: TenantTimeMeter
 	readonly duration_ms: number
 	readonly occurred_at_ms: number
 }
@@ -243,6 +262,8 @@ export interface TenantUsageGroup extends TenantUsageTotals {
 /** Aggregated request, token, and micro-USD cost totals for a usage ledger query. */
 export interface TenantUsageTotals {
 	readonly requests: number
+	/** Requests with no known price, whose cost `cost_micro_usd` leaves out. */
+	readonly unpriced_requests: number
 	readonly input_tokens: number
 	readonly output_tokens: number
 	readonly total_tokens: number
@@ -343,15 +364,39 @@ export type TenantUsageSeriesGranularity = "hour" | "day"
 export interface TenantUsageSeriesBucket {
 	readonly bucket_start_ms: number
 	readonly requests: number
+	readonly unpriced_requests: number
 	readonly input_tokens: number
 	readonly output_tokens: number
 	readonly total_tokens: number
 	readonly cost_micro_usd: number
+	readonly machine_ms: number
+	readonly agent_ms: number
+	/** The workspace's stored bytes as counted on the day this bucket holds the start of, if it was counted. */
+	readonly storage: TenantStorageCount | null
+}
+
+/** A workspace's stored bytes by kind, as counted once on one UTC day. */
+export interface TenantStorageCount {
+	readonly day_start_ms: number
+	readonly files_bytes: number
+	readonly artifacts_bytes: number
+	readonly memories_bytes: number
+}
+
+/** What one pass of `TenantStore.countStorage` did. */
+export interface TenantStorageCountReport {
+	readonly counted: number
+	/** Workspaces are left to count today: the pass stopped at its limit. */
+	readonly has_more: boolean
+	/** Some workspace stores bytes, so tomorrow's count is worth taking. */
+	readonly has_storage: boolean
 }
 
 /** Aggregated time-series buckets and overall totals returned by `TenantDO`. */
 export interface TenantUsageSeriesResult {
 	readonly totals: TenantUsageTotals
+	readonly machine_ms: number
+	readonly agent_ms: number
 	readonly buckets: ReadonlyArray<TenantUsageSeriesBucket>
 }
 
@@ -375,6 +420,10 @@ export interface TenantUsageListResult {
 	readonly totals: TenantUsageTotals
 	/** Milliseconds the sessions' machines ran tool calls, under the same filter. */
 	readonly machine_ms: number
+	/** Milliseconds the sessions' turns spent running, under the same filter. */
+	readonly agent_ms: number
+	/** The workspace's latest storage count at or before the filter's end; null for a filter narrower than the workspace. */
+	readonly storage: TenantStorageCount | null
 	readonly entries: ReadonlyArray<TenantUsageLedgerRow>
 	readonly groups?: ReadonlyArray<TenantUsageGroup>
 	readonly next_page: string | null
@@ -429,6 +478,7 @@ const decodeUsageLedgerRow = (row: SqlRow): TenantUsageLedgerRow => ({
 	output_tokens: rowNumber(row, "output_tokens"),
 	total_tokens: rowNumber(row, "total_tokens"),
 	cost_micro_usd: rowNumber(row, "cost_micro_usd"),
+	unpriced: rowNumber(row, "unpriced") === 1,
 	occurred_at_ms: rowNumber(row, "occurred_at_ms"),
 })
 
@@ -436,6 +486,32 @@ const DAY_MS = 86_400_000
 const HOUR_MS = 3_600_000
 
 const floorDay = (ms: number): number => Math.floor(ms / DAY_MS) * DAY_MS
+
+const STORAGE_COLUMNS = "day_start_ms, files_bytes, artifacts_bytes, memories_bytes"
+
+const decodeStorageCount = (row: SqlRow): TenantStorageCount => ({
+	day_start_ms: rowNumber(row, "day_start_ms"),
+	files_bytes: rowNumber(row, "files_bytes"),
+	artifacts_bytes: rowNumber(row, "artifacts_bytes"),
+	memories_bytes: rowNumber(row, "memories_bytes"),
+})
+
+/** The stored bytes of one workspace by kind: ready files, each artifact's current version, present memories. */
+const STORAGE_SUMS = {
+	files_bytes:
+		"SELECT COALESCE(SUM(size), 0) AS bytes FROM files_v2 WHERE workspace_id = ? AND status = 'ready'",
+	artifacts_bytes:
+		"SELECT COALESCE(SUM(total_bytes), 0) AS bytes FROM artifacts_v2 WHERE workspace_id = ? AND status = 'active'",
+	memories_bytes: `SELECT COALESCE(SUM(m.content_size_bytes), 0) AS bytes
+		FROM memory_stores_v2 s JOIN memories_v2 m ON m.memory_store_id = s.id AND m.status = 'present'
+		WHERE s.workspace_id = ? AND s.status = 'active'`,
+} as const satisfies Record<Exclude<keyof TenantStorageCount, "day_start_ms">, string>
+
+/** A usage filter narrower than the workspace has no storage of its own. */
+const isWholeWorkspace = (filter: TenantUsageLedgerFilter): boolean =>
+	filter.agent_id === undefined &&
+	filter.session_id === undefined &&
+	filter.automation_id === undefined
 
 const bucketStartSql = (sizeMs: number): string =>
 	`CASE
@@ -477,6 +553,7 @@ const usageLedgerPredicates = (filter: TenantUsageLedgerFilter) => {
 
 const USAGE_SOURCE_COLUMNS = "agent_id, session_id, model"
 const USAGE_SUM_COLUMNS = `COALESCE(SUM(requests), 0) AS requests,
+	COALESCE(SUM(unpriced_requests), 0) AS unpriced_requests,
 	COALESCE(SUM(input_tokens), 0) AS input_tokens,
 	COALESCE(SUM(output_tokens), 0) AS output_tokens,
 	COALESCE(SUM(total_tokens), 0) AS total_tokens,
@@ -488,7 +565,7 @@ const usageLedgerSource = (
 	bucketMs: number,
 ) => ({
 	sql: `SELECT ${bucketStartSql(bucketMs)} AS bucket_start_ms, ${USAGE_SOURCE_COLUMNS},
-		1 AS requests, input_tokens, output_tokens, total_tokens, cost_micro_usd
+		1 AS requests, unpriced AS unpriced_requests, input_tokens, output_tokens, total_tokens, cost_micro_usd
 		FROM usage_ledger WHERE ${clauses.join(" AND ")}`,
 	bindings,
 })
@@ -531,7 +608,7 @@ const usageDailySource = (filter: TenantUsageLedgerFilter, nowMs: number) => {
 		coveredBindings.push(toDayExclusive)
 	}
 	const daily = `SELECT day_start_ms AS bucket_start_ms, ${USAGE_SOURCE_COLUMNS},
-		requests, input_tokens, output_tokens, total_tokens, cost_micro_usd
+		requests, unpriced_requests, input_tokens, output_tokens, total_tokens, cost_micro_usd
 		FROM usage_day_totals WHERE ${dailyClauses.join(" AND ")}`
 	if (covered.length === 0) {
 		return { sql: daily, bindings: dailyBindings }
@@ -556,9 +633,17 @@ const USAGE_GROUP_COLUMN = {
 
 const decodeUsageTotals = (row: SqlRow | undefined): TenantUsageTotals =>
 	row === undefined
-		? { requests: 0, input_tokens: 0, output_tokens: 0, total_tokens: 0, cost_micro_usd: 0 }
+		? {
+				requests: 0,
+				unpriced_requests: 0,
+				input_tokens: 0,
+				output_tokens: 0,
+				total_tokens: 0,
+				cost_micro_usd: 0,
+			}
 		: {
 				requests: rowNumber(row, "requests"),
+				unpriced_requests: rowNumber(row, "unpriced_requests"),
 				input_tokens: rowNumber(row, "input_tokens"),
 				output_tokens: rowNumber(row, "output_tokens"),
 				total_tokens: rowNumber(row, "total_tokens"),
@@ -576,9 +661,6 @@ export interface ApiKeyRecord {
 	readonly lastUsedAt: number | null
 	readonly createdAt: number
 }
-
-const clampLimit = (limit: number | undefined, fallback = 50, max = 200): number =>
-	Math.max(1, Math.min(max, Math.floor(limit ?? fallback)))
 
 const decodeApiKey = (row: SqlRow): ApiKeyRecord => ({
 	id: rowString(row, "id"),
@@ -644,8 +726,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		if (key.expiresAt !== null && key.expiresAt <= ts) {
 			return null
 		}
-		sql.exec("UPDATE api_keys SET last_used_at = ? WHERE id = ?", ts, key.id)
-		return { ...key, lastUsedAt: ts }
+		return key
 	}
 
 	const revokeApiKey = (id: string): boolean => {
@@ -657,26 +738,6 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 			sql.exec("UPDATE api_keys SET revoked_at = ? WHERE id = ?", now(), id)
 		}
 		return true
-	}
-
-	const listApiKeys = (options?: {
-		readonly includeRevoked?: boolean
-		readonly limit?: number
-	}): ReadonlyArray<ApiKeyRecord> => {
-		const limit = clampLimit(options?.limit)
-		const rows =
-			options?.includeRevoked === true
-				? sqlAll(
-						sql,
-						"SELECT id, prefix, name, scopes_json, expires_at, revoked_at, last_used_at, created_at FROM api_keys ORDER BY created_at DESC, id DESC LIMIT ?",
-						limit,
-					)
-				: sqlAll(
-						sql,
-						"SELECT id, prefix, name, scopes_json, expires_at, revoked_at, last_used_at, created_at FROM api_keys WHERE revoked_at IS NULL ORDER BY created_at DESC, id DESC LIMIT ?",
-						limit,
-					)
-		return rows.map(decodeApiKey)
 	}
 
 	const recordListingRows = (
@@ -1047,8 +1108,8 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 				sql,
 				`INSERT INTO usage_ledger (
 					id, workspace_id, session_id, agent_id, automation_id, automation_run_id, model,
-					input_tokens, output_tokens, total_tokens, cost_micro_usd, occurred_at_ms
-				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+					input_tokens, output_tokens, total_tokens, cost_micro_usd, unpriced, occurred_at_ms
+				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 				ON CONFLICT (id) DO NOTHING
 				RETURNING 1`,
 				entry.id,
@@ -1062,6 +1123,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 				entry.output_tokens,
 				entry.total_tokens,
 				entry.cost_micro_usd,
+				entry.unpriced === true ? 1 : 0,
 				entry.occurred_at_ms,
 			)
 			if (inserted.length === 0) {
@@ -1070,11 +1132,12 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 			sql.exec(
 				`INSERT INTO usage_day_totals (
 					workspace_id, day_start_ms, agent_id, session_id, automation_id, model,
-					requests, input_tokens, output_tokens, total_tokens, cost_micro_usd
-				) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
+					requests, unpriced_requests, input_tokens, output_tokens, total_tokens, cost_micro_usd
+				) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)
 				ON CONFLICT (workspace_id, day_start_ms, agent_id, session_id, automation_id, model)
 				DO UPDATE SET
 					requests = requests + 1,
+					unpriced_requests = unpriced_requests + excluded.unpriced_requests,
 					input_tokens = input_tokens + excluded.input_tokens,
 					output_tokens = output_tokens + excluded.output_tokens,
 					total_tokens = total_tokens + excluded.total_tokens,
@@ -1085,6 +1148,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 				entry.session_id,
 				automationId,
 				entry.model,
+				entry.unpriced === true ? 1 : 0,
 				entry.input_tokens,
 				entry.output_tokens,
 				entry.total_tokens,
@@ -1108,9 +1172,9 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 	const runIndex = makeTenantRunIndex(sql)
 	const failureIssues = makeTenantFailureIssues(sql)
 
-	const recordMachineUsage = (entry: TenantMachineUsageRow): TenantSettleWorkspaceBudgetsResult => {
+	const recordTimeUsage = (entry: TenantTimeUsageRow): TenantSettleWorkspaceBudgetsResult => {
 		sql.exec(
-			`INSERT INTO machine_usage (id, workspace_id, session_id, agent_id, duration_ms, occurred_at_ms)
+			`INSERT INTO ${TIME_USAGE_TABLE[entry.meter]} (id, workspace_id, session_id, agent_id, duration_ms, occurred_at_ms)
 			VALUES (?, ?, ?, ?, ?, ?)
 			ON CONFLICT (id) DO NOTHING`,
 			entry.id,
@@ -1127,7 +1191,9 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 			request_id: entry.id,
 			total_tokens: 0,
 			cost_micro_usd: 0,
-			machine_ms: entry.duration_ms,
+			...(entry.meter === "machine"
+				? { machine_ms: entry.duration_ms }
+				: { agent_ms: entry.duration_ms }),
 			record_spend: true,
 			check_runaway: false,
 			max_count: MAX_SETTLEMENT_BUDGETS,
@@ -1140,9 +1206,12 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		options?: TenantUsageListOptions,
 	): TenantUsageListResult => {
 		const base = usageLedgerPredicates(filter)
-		const machineRow = sqlOne(
+		const where = base.clauses.join(" AND ")
+		const timeRow = sqlOne(
 			sql,
-			`SELECT COALESCE(SUM(duration_ms), 0) AS machine_ms FROM machine_usage WHERE ${base.clauses.join(" AND ")}`,
+			`SELECT (SELECT COALESCE(SUM(duration_ms), 0) FROM machine_usage WHERE ${where}) AS machine_ms,
+			        (SELECT COALESCE(SUM(duration_ms), 0) FROM agent_usage WHERE ${where}) AS agent_ms`,
+			...base.bindings,
 			...base.bindings,
 		)
 		const source = usageDailySource(filter, now())
@@ -1174,7 +1243,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		const fetched = sqlAll(
 			sql,
 			`SELECT id, workspace_id, session_id, agent_id, automation_id, automation_run_id, model,
-				input_tokens, output_tokens, total_tokens, cost_micro_usd, occurred_at_ms
+				input_tokens, output_tokens, total_tokens, cost_micro_usd, unpriced, occurred_at_ms
 			FROM usage_ledger WHERE ${pageClauses.join(" AND ")}
 			ORDER BY occurred_at_ms DESC, id DESC LIMIT ?`,
 			...pageBindings,
@@ -1182,9 +1251,21 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		const hasMore = fetched.length > limit
 		const entries = fetched.slice(0, limit).map(decodeUsageLedgerRow)
 		const last = entries.at(-1)
+		const storageRow = isWholeWorkspace(filter)
+			? sqlOne(
+					sql,
+					`SELECT ${STORAGE_COLUMNS} FROM storage_usage
+					WHERE workspace_id = ? AND day_start_ms <= ?
+					ORDER BY day_start_ms DESC LIMIT 1`,
+					filter.workspace_id,
+					filter.to_ms ?? now(),
+				)
+			: undefined
 		return {
 			totals,
-			machine_ms: machineRow === undefined ? 0 : rowNumber(machineRow, "machine_ms"),
+			machine_ms: timeRow === undefined ? 0 : rowNumber(timeRow, "machine_ms"),
+			agent_ms: timeRow === undefined ? 0 : rowNumber(timeRow, "agent_ms"),
+			storage: storageRow === undefined ? null : decodeStorageCount(storageRow),
 			entries,
 			...(groups === undefined ? {} : { groups }),
 			next_page: hasMore && last !== undefined ? formatUsageLedgerCursor(last) : null,
@@ -1207,27 +1288,111 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 			ORDER BY bucket_start_ms ASC`,
 			...source.bindings,
 		)
-		let requests = 0
-		let input_tokens = 0
-		let output_tokens = 0
-		let total_tokens = 0
-		let cost_micro_usd = 0
-		const buckets: Array<TenantUsageSeriesBucket> = []
-		for (const row of rows) {
-			const bucket: TenantUsageSeriesBucket = {
-				bucket_start_ms: rowNumber(row, "bucket_start_ms"),
-				...decodeUsageTotals(row),
-			}
-			buckets.push(bucket)
-			requests += bucket.requests
-			input_tokens += bucket.input_tokens
-			output_tokens += bucket.output_tokens
-			total_tokens += bucket.total_tokens
-			cost_micro_usd += bucket.cost_micro_usd
-		}
+		const bucketMs = granularity === "hour" ? HOUR_MS : DAY_MS
+		const where = hourly.clauses.join(" AND ")
+		const times = new Map(
+			sqlAll(
+				sql,
+				`SELECT bucket_start_ms, SUM(machine_ms) AS machine_ms, SUM(agent_ms) AS agent_ms FROM (
+					SELECT ${bucketStartSql(bucketMs)} AS bucket_start_ms, duration_ms AS machine_ms, 0 AS agent_ms
+					FROM machine_usage WHERE ${where}
+					UNION ALL
+					SELECT ${bucketStartSql(bucketMs)} AS bucket_start_ms, 0 AS machine_ms, duration_ms AS agent_ms
+					FROM agent_usage WHERE ${where}
+				)
+				GROUP BY bucket_start_ms`,
+				...hourly.bindings,
+				...hourly.bindings,
+			).map((row) => [
+				rowNumber(row, "bucket_start_ms"),
+				{ machine_ms: rowNumber(row, "machine_ms"), agent_ms: rowNumber(row, "agent_ms") },
+			]),
+		)
+		const storage = new Map(
+			isWholeWorkspace(filter)
+				? sqlAll(
+						sql,
+						`SELECT ${STORAGE_COLUMNS} FROM storage_usage
+						WHERE workspace_id = ? AND day_start_ms >= ? AND day_start_ms <= ?`,
+						filter.workspace_id,
+						Math.floor((filter.from_ms ?? 0) / bucketMs) * bucketMs,
+						filter.to_ms ?? now(),
+					).map((row) => [rowNumber(row, "day_start_ms"), decodeStorageCount(row)])
+				: [],
+		)
+		const models = new Map(
+			rows.map((row) => [rowNumber(row, "bucket_start_ms"), decodeUsageTotals(row)]),
+		)
+		const buckets: ReadonlyArray<TenantUsageSeriesBucket> = [
+			...new Set([...models.keys(), ...times.keys(), ...storage.keys()]),
+		]
+			.toSorted((a, b) => a - b)
+			.map((start) => ({
+				bucket_start_ms: start,
+				...(models.get(start) ?? decodeUsageTotals(undefined)),
+				...(times.get(start) ?? { machine_ms: 0, agent_ms: 0 }),
+				storage: storage.get(start) ?? null,
+			}))
+		const sum = (pick: (bucket: TenantUsageSeriesBucket) => number): number =>
+			buckets.reduce((total, bucket) => total + pick(bucket), 0)
 		return {
-			totals: { requests, input_tokens, output_tokens, total_tokens, cost_micro_usd },
+			totals: {
+				requests: sum((bucket) => bucket.requests),
+				unpriced_requests: sum((bucket) => bucket.unpriced_requests),
+				input_tokens: sum((bucket) => bucket.input_tokens),
+				output_tokens: sum((bucket) => bucket.output_tokens),
+				total_tokens: sum((bucket) => bucket.total_tokens),
+				cost_micro_usd: sum((bucket) => bucket.cost_micro_usd),
+			},
+			machine_ms: sum((bucket) => bucket.machine_ms),
+			agent_ms: sum((bucket) => bucket.agent_ms),
 			buckets,
+		}
+	}
+
+	const countStorage = (
+		nowMs: number = now(),
+		limit: number = TENANT_STORAGE_COUNT_BATCH,
+	): TenantStorageCountReport => {
+		const day = floorDay(nowMs)
+		const pending = sqlAll(
+			sql,
+			`SELECT id FROM workspaces w
+			WHERE status IN ('active', 'archived')
+			  AND NOT EXISTS (SELECT 1 FROM storage_usage u WHERE u.workspace_id = w.id AND u.day_start_ms = ?)
+			ORDER BY id LIMIT ?`,
+			day,
+			limit + 1,
+		).map((row) => rowString(row, "id"))
+		for (const workspaceId of pending.slice(0, limit)) {
+			const bytes = (query: string) =>
+				rowNumber(sqlOne(sql, query, workspaceId) ?? { bytes: 0 }, "bytes")
+			sql.exec(
+				`INSERT INTO storage_usage (workspace_id, ${STORAGE_COLUMNS}) VALUES (?, ?, ?, ?, ?)
+				ON CONFLICT DO NOTHING`,
+				workspaceId,
+				day,
+				bytes(STORAGE_SUMS.files_bytes),
+				bytes(STORAGE_SUMS.artifacts_bytes),
+				bytes(STORAGE_SUMS.memories_bytes),
+			)
+		}
+		sql.exec(
+			`DELETE FROM storage_usage
+			WHERE rowid IN (SELECT rowid FROM storage_usage WHERE day_start_ms < ? LIMIT ?)`,
+			day - USAGE_DAILY_RETENTION_DAYS * DAY_MS,
+			TENANT_RETENTION_PRUNE_BATCH,
+		)
+		return {
+			counted: Math.min(pending.length, limit),
+			has_more: pending.length > limit,
+			has_storage:
+				sqlOne(
+					sql,
+					`SELECT 1 AS present FROM storage_usage
+					WHERE day_start_ms = ? AND files_bytes + artifacts_bytes + memories_bytes > 0 LIMIT 1`,
+					day,
+				) !== undefined,
 		}
 	}
 
@@ -1520,12 +1685,14 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 			usageDay - USAGE_LEDGER_RETENTION_DAYS * DAY_MS,
 			limit,
 		).length
-		sql.exec(
-			`DELETE FROM machine_usage
-			 WHERE id IN (SELECT id FROM machine_usage WHERE occurred_at_ms < ? LIMIT ?)`,
-			usageDay - USAGE_LEDGER_RETENTION_DAYS * DAY_MS,
-			limit,
-		)
+		for (const table of Object.values(TIME_USAGE_TABLE)) {
+			sql.exec(
+				`DELETE FROM ${table}
+				 WHERE id IN (SELECT id FROM ${table} WHERE occurred_at_ms < ? LIMIT ?)`,
+				usageDay - USAGE_LEDGER_RETENTION_DAYS * DAY_MS,
+				limit,
+			)
+		}
 		runIndex.pruneRunIndex(nowMs, limit)
 		const usageDailyPruned = sqlAll(
 			sql,
@@ -1599,9 +1766,12 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		)
 		sql.exec("DELETE FROM usage_ledger WHERE workspace_id = ?", workspaceId)
 		sql.exec("DELETE FROM usage_day_totals WHERE workspace_id = ?", workspaceId)
-		sql.exec("DELETE FROM machine_usage WHERE workspace_id = ?", workspaceId)
+		for (const table of Object.values(TIME_USAGE_TABLE)) {
+			sql.exec(`DELETE FROM ${table} WHERE workspace_id = ?`, workspaceId)
+		}
 		runIndex.deleteWorkspaceRunIndex(workspaceId)
 		failureIssues.deleteWorkspaceFailureIssues(workspaceId)
+		sql.exec("DELETE FROM storage_usage WHERE workspace_id = ?", workspaceId)
 		return countRow === undefined ? 0 : rowNumber(countRow, "n")
 	}
 
@@ -1812,7 +1982,6 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		createApiKey,
 		verifyApiKeyHash,
 		revokeApiKey,
-		listApiKeys,
 		recordListingRows,
 		pageListingRows,
 		getListingRow,
@@ -1822,7 +1991,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		deleteAuditChainRowsByWorkspace,
 		recordUsageSettlement,
 		listUsageLedgerRows,
-		recordMachineUsage,
+		recordTimeUsage,
 		recordRunIndex: (row: TenantRunIndexRecord, nowMs: number) => {
 			failureIssues.noteFailedRun(runIndex.recordRunIndex(row), nowMs)
 		},
@@ -1833,6 +2002,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		groupRunIndex: runIndex.groupRunIndex,
 		aggregateUsageLedgerSeries,
 		pruneExpiredRetentionData,
+		countStorage,
 		deleteUsageLedgerRowsByWorkspace,
 	}
 }
@@ -1886,17 +2056,51 @@ export const armTenantRetentionAlarm = async (
 	return true
 }
 
-/** Executes due `TenantDO` alarm jobs (`webhook_expire_secret` and recurring `tenant_retention_prune`). */
+const scheduleStorageCount = (alarms: ReturnType<typeof makeAlarmJobs>, dueAt: number) =>
+	alarms.schedule({
+		jobId: TENANT_STORAGE_COUNT_JOB_ID,
+		kind: TENANT_STORAGE_COUNT_JOB_KIND,
+		dueAt,
+		policy: "retry",
+		payload: null,
+	})
+
+/** Arms the daily storage count for the next UTC midnight if it is not already scheduled. */
+export const armTenantStorageCount = async (
+	sql: DoSql,
+	alarms: ReturnType<typeof makeAlarmJobs>,
+	nowMs: number,
+): Promise<boolean> => {
+	if (
+		sqlOne(sql, "SELECT due_at FROM alarm_jobs WHERE job_id = ?", TENANT_STORAGE_COUNT_JOB_ID) !==
+		undefined
+	) {
+		return false
+	}
+	await scheduleStorageCount(alarms, floorDay(nowMs) + DAY_MS)
+	return true
+}
+
+/** Executes due `TenantDO` alarm jobs (`webhook_expire_secret`, recurring `tenant_retention_prune` and `tenant_storage_count`). */
 export const runTenantAlarmJobs = async (
 	store: TenantStore,
 	alarms: ReturnType<typeof makeAlarmJobs>,
 	nowMs: number,
 	options?: {
 		readonly retentionBatchLimit?: number
+		readonly storageBatchLimit?: number
 		readonly onRetentionArmedChange?: (armed: boolean) => void
 	},
 ) =>
 	alarms.runDue(nowMs, {
+		[TENANT_STORAGE_COUNT_JOB_KIND]: async () => {
+			const report = store.countStorage(nowMs, options?.storageBatchLimit)
+			if (report.has_more) {
+				await scheduleStorageCount(alarms, nowMs + TENANT_RETENTION_CONTINUATION_DELAY_MS)
+			} else if (report.has_storage) {
+				await scheduleStorageCount(alarms, floorDay(nowMs) + DAY_MS)
+			}
+		},
 		[TENANT_WEBHOOK_EXPIRE_SECRET_JOB_KIND]: (job) => {
 			const parsed = parseWebhookExpirePayload(job.payloadJson)
 			if (parsed !== undefined) {

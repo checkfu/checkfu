@@ -1804,12 +1804,18 @@ describe("machine time", () => {
 		])
 	})
 
-	it("leaves the machine's setup out of the time of the command that waited for it", async () => {
+	it("reports the machine's start and setup as the setup time of the command that waited for it, apart from its own", async () => {
 		let at = 1000
 		const { machine, state } = makeMachine(undefined, {
 			now: () => at,
 			ran: noteMachineTime,
 			setup: () => ({ script: "true" }),
+		})
+		Object.defineProperty(state, "opening", {
+			get: () => {
+				at += 5000
+				return Promise.resolve()
+			},
 		})
 		state.answer = () => {
 			at += state.commands.at(-1)?.includes(SETUP_DRIVER) === true ? 20_000 : 30
@@ -1819,7 +1825,16 @@ describe("machine time", () => {
 			await machine.command(["true"], { cwd: "/workspace", seconds: 5 }, undefined)
 			return machineTime()
 		})
-		expect(timed).toEqual({ started_at: new Date(at - 30).toISOString(), duration_ms: 30 })
+		expect(timed).toEqual({
+			started_at: "1970-01-01T00:00:01.000Z",
+			duration_ms: 30,
+			setup_ms: 25_000,
+		})
+		const again = await withCallSignal(new AbortController().signal, async () => {
+			await machine.command(["true"], { cwd: "/workspace", seconds: 5 }, undefined)
+			return machineTime()
+		})
+		expect(again).toEqual({ started_at: new Date(at - 30).toISOString(), duration_ms: 30 })
 	})
 
 	it("adds up one tool call's operations, apart from another call's and from work outside a call", async () => {

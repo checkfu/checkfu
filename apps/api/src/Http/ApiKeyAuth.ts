@@ -1,7 +1,10 @@
 import { ApiKeyId, DEFAULT_WORKSPACE_ID, WorkspaceId } from "@checkfu/sdk/Schemas"
+import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
+import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as Mac from "effect/crypto/Mac"
+import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import type * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint"
@@ -48,13 +51,19 @@ export const CallerKeyCheck = Context.Reference<Effect.Effect<boolean> | null>(
 	{ defaultValue: () => null },
 )
 
-interface NamedAuthResult {
-	readonly caller: "named" | "none"
-	readonly workspaceId: WorkspaceId | null
-	readonly keyId: string
-}
+type NamedAuthResult =
+	| {
+			readonly caller: "named"
+			readonly workspaceId: WorkspaceId | null
+			readonly keyId: string
+	  }
+	| { readonly caller: "expired"; readonly keyId: string; readonly expiresAt: number }
+	| { readonly caller: "none" }
 
-const NO_CALLER: NamedAuthResult = { caller: "none", workspaceId: null, keyId: "" }
+const NO_CALLER: NamedAuthResult = { caller: "none" }
+
+/** A named key's last use is written once in this long, so a request seldom writes. */
+export const NAMED_KEY_USE_INTERVAL_MS = 60 * 60 * 1000
 
 const isWorkspaceId = (value: string): value is WorkspaceId => value.length > 0
 
@@ -102,6 +111,13 @@ const loadNamedCaller = Effect.gen(function* () {
 			if (state === null || state.status !== "active" || state.secret_hash !== hash) {
 				return NO_CALLER
 			}
+			const now = yield* Clock.currentTimeMillis
+			if (state.expires_at !== null && state.expires_at <= now) {
+				return { caller: "expired", keyId: state.id, expiresAt: state.expires_at }
+			}
+			if (state.last_used_at === null || now - state.last_used_at >= NAMED_KEY_USE_INTERVAL_MS) {
+				yield* client.directory.recordNamedApiKeyUse(state.id)
+			}
 			return {
 				caller: "named",
 				keyId: state.id,
@@ -112,17 +128,21 @@ const loadNamedCaller = Effect.gen(function* () {
 		})
 })
 
-// Each scheme is tried in turn and the last refusal is returned, so every scheme reads the same
-// session token: a refusal is not then replaced by another scheme's missing header.
-const presentedSessionToken = Effect.gen(function* () {
-	for (const security of Object.values(Authentication.security)) {
-		const credential = Redacted.value(yield* HttpApiBuilder.securityDecode(security))
-		if (credential.startsWith(SESSION_TOKEN_PREFIX)) {
-			return credential
+// Each scheme is tried in turn and the last refusal is returned, so a scheme whose header is
+// missing reads another scheme's credential: a refusal is not then replaced by "missing".
+const presentedCredential = (own: string) =>
+	Effect.gen(function* () {
+		if (own.length > 0) {
+			return own
 		}
-	}
-	return null
-})
+		for (const security of Object.values(Authentication.security)) {
+			const credential = Redacted.value(yield* HttpApiBuilder.securityDecode(security))
+			if (credential.length > 0) {
+				return credential
+			}
+		}
+		return ""
+	})
 
 const authenticationLayer = <R>(
 	loadFallback: Effect.Effect<(presented: string) => Effect.Effect<NamedAuthResult>, never, R>,
@@ -155,10 +175,9 @@ const authenticationLayer = <R>(
 					if (root === null) {
 						return yield* reject(503, "API authentication is not configured. Set CHECKFU_API_KEY.")
 					}
-					const presented = Redacted.value(credential)
-					const sessionToken = yield* presentedSessionToken
-					if (sessionToken !== null) {
-						const claims = yield* verifySessionToken(sessionToken, endpoint)
+					const presented = yield* presentedCredential(Redacted.value(credential))
+					if (presented.startsWith(SESSION_TOKEN_PREFIX)) {
+						const claims = yield* verifySessionToken(presented, endpoint)
 						return yield* handler.pipe(
 							Effect.provideService(ApiCaller, "session"),
 							Effect.provideService(
@@ -183,6 +202,13 @@ const authenticationLayer = <R>(
 					if (named.caller === "none") {
 						return yield* reject(401, "Invalid or missing API key.")
 					}
+					if (named.caller === "expired") {
+						return yield* reject(
+							401,
+							`API key ${named.keyId} expired at ${DateTime.formatIso(DateTime.makeUnsafe(named.expiresAt))}. Create a new key with POST /v1/api_keys.`,
+							{ code: ERROR_CODES.apiKeyExpired },
+						)
+					}
 					return yield* handler.pipe(
 						Effect.provideService(ApiCaller, named.caller),
 						Effect.provideService(AuthenticatedApiKeyWorkspace, named.workspaceId),
@@ -190,7 +216,7 @@ const authenticationLayer = <R>(
 						Effect.provideService(
 							CallerKeyCheck,
 							// A check that cannot reach the key's record keeps the stream: only a refusal ends it.
-							Effect.map(fallback(presented), (again) => again.caller !== "none").pipe(
+							Effect.map(fallback(presented), (again) => again.caller === "named").pipe(
 								Effect.catchDefect(() => Effect.succeed(true)),
 							),
 						),
@@ -227,7 +253,7 @@ export const makeApiKeyWorkspaceVerifier = Effect.gen(function* () {
 				return true
 			}
 			const named = yield* fallback(presented)
-			if (named.caller === "none") {
+			if (named.caller !== "named") {
 				return false
 			}
 			return named.workspaceId === null || named.workspaceId === workspaceId

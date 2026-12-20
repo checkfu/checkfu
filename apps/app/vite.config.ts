@@ -1,5 +1,6 @@
 import { journeyTags } from "../../tools/release/Journeys.ts"
 import { THEME_SCRIPT } from "@checkfu/ui/theme-script"
+import { fileURLToPath } from "node:url"
 import stylex from "@stylexjs/unplugin"
 import type { Plugin } from "vite"
 import { defineConfig } from "vitest/config"
@@ -14,6 +15,32 @@ if (
 	throw new Error("StyleX did not return a Vite plugin.")
 }
 const styleCompiler: Plugin = { ...compiler, name: compiler.name }
+
+// StyleX writes a media query declared with defineConsts from the rules it collected for the
+// module that declares it. The dev server collects rules as it loads modules, so until the tokens
+// module is loaded the CSS holds a query it cannot write. The server loads it before any request.
+// Located from this file, not with import.meta.resolve, which the build's config loader cannot run.
+const tokensUrl = `/@fs${fileURLToPath(
+	new URL(
+		"../../packages/ui/src/ui/uicontext/components/compact-dashboard/tokens.stylex.ts",
+		import.meta.url,
+	),
+)}`
+const tokensFirst: Plugin = {
+	name: "checkfu-stylex-tokens-first",
+	apply: "serve",
+	enforce: "pre",
+	configureServer: (server) => {
+		let tokens: Promise<unknown> | undefined
+		server.middlewares.use((_request, _response, next) => {
+			tokens ??= server.environments.client.transformRequest(tokensUrl)
+			tokens.then(
+				() => next(),
+				(error: unknown) => next(error),
+			)
+		})
+	},
+}
 
 // Consolidate the browser libraries and dashboard bootstrap. Credential helpers,
 // authoring codecs, and document shortcuts load with the features that use them.
@@ -92,6 +119,7 @@ export default defineConfig({
 		},
 	},
 	plugins: [
+		tokensFirst,
 		styleCompiler,
 		{
 			name: "checkfu-theme",

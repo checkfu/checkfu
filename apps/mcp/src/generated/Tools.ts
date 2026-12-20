@@ -786,6 +786,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: false,
 	},
 	{
+		name: "evalSets_listRuns",
+		title: "List eval runs",
+		description:
+			"List the runs of one eval set, newest first, each with its totals once completed. Continue with next_page until it is null.",
+		method: "GET",
+		path: "/v1/eval_sets/{eval_set_id}/runs",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+	},
+	{
 		name: "evalSets_retrieve",
 		title: "Get an eval set",
 		description: "Read an eval set's cases and graders, at its latest version or the one asked.",

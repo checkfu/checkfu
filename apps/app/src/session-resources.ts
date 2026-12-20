@@ -203,6 +203,9 @@ const relativeMount = (path: string, root: string) => {
 	return path.slice(prefix.length)
 }
 
+export const reusableResources = (resources: ReadonlyArray<SessionResourceItem>) =>
+	resources.filter((resource) => resource.type !== "file" || resource.file_status !== "deleted")
+
 export const sessionResourceInput = (resource: SessionResourceItem): ResourceBody => {
 	switch (resource.type) {
 		case "github_repository":

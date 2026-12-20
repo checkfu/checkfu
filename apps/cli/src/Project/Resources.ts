@@ -13,7 +13,14 @@ import {
 	UpdateMemoryStoreBody,
 	UpdateVaultBody,
 } from "@checkfu/sdk/Api"
-import type { Agent, ApiError, Automation, Environment, Vault } from "@checkfu/sdk/Api"
+import type {
+	Agent,
+	ApiError,
+	Automation,
+	CreateAgentBody,
+	Environment,
+	Vault,
+} from "@checkfu/sdk/Api"
 import {
 	agentProjectDefinition,
 	automationProjectDefinition,
@@ -250,20 +257,35 @@ const comparableSubagents = (saved: unknown, desired: Schema.Json): string =>
 			: saved,
 	)
 
+// What an agent field left out of its file means, so leaving it out clears it. Every optional field the
+// create body takes is listed (the rest are always present once normalized): one added without a value
+// here does not compile.
+const agentFieldDefaults = {
+	replies_only: false,
+	metadata: {},
+	mcp_servers: [],
+	tools: [],
+	skills: [],
+	subagents: null,
+	requires_action_timeout_seconds: null,
+	git_identity: null,
+	default_model_spend_limit_micro_usd: null,
+	memory_stores: [],
+	turn_timeout_seconds: null,
+	stream_idle_timeout_seconds: null,
+	max_identical_tool_calls: null,
+	handoff_tools: [],
+} satisfies Record<
+	Exclude<keyof CreateAgentBody, "name" | "model" | "harness" | "system" | "description">,
+	Schema.Json
+>
+
 export const configurationFields = (
 	kind: ResourceKind,
 	body: Definition["body"] | ReturnType<typeof remoteBody>["body"],
 ) =>
 	kind === "agent"
-		? {
-				mcp_servers: [],
-				tools: [],
-				skills: [],
-				subagents: null,
-				replies_only: false,
-				metadata: {},
-				...body,
-			}
+		? { ...agentFieldDefaults, ...body }
 		: kind === "automation"
 			? {
 					...automationSessionDefaults,

@@ -231,6 +231,67 @@ describe("checkfu run", () => {
 		),
 	)
 
+	it.live(
+		"prints its own turn's reply when another message starts a later turn before it reads",
+		() =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const release = Promise.withResolvers<void>()
+					const cli = yield* makeTestServer({
+						generate: (args) =>
+							Effect.promise(() => (args.turn === 2 ? release.promise : Promise.resolve())).pipe(
+								Effect.as({
+									thinking: null,
+									text: `Turn ${args.turn}`,
+									input_tokens: 10,
+									output_tokens: 5,
+									stop_reason: { type: "end_turn" as const },
+								}),
+							),
+					})
+					const env = { CHECKFU_API_KEY: TEST_API_KEY }
+					const session = (
+						JSON.parse((yield* cli.run(["run", "first"], { env })).stdout) as RunOutput
+					).session_id
+					const sessionPath = `/v1/sessions/${session}`
+					let interposed = false
+					const result = yield* cli.run(["run", "--session", session, "mine"], {
+						env,
+						interceptFetch: async (next, request) => {
+							if (
+								interposed ||
+								request.method !== "POST" ||
+								new URL(request.url).pathname !== `${sessionPath}/runs`
+							) {
+								return next(request)
+							}
+							interposed = true
+							const run = next(request)
+							const headers = new Headers(request.headers)
+							headers.set("content-type", "application/json")
+							headers.delete("idempotency-key")
+							await next(
+								new Request(new URL(`${sessionPath}/events`, request.url), {
+									method: "POST",
+									headers,
+									body: JSON.stringify({
+										events: [{ type: "user.message", content: [{ type: "text", text: "later" }] }],
+									}),
+								}),
+							)
+							release.resolve()
+							return run
+						},
+					})
+					expect(result.exitCode, result.stderr).toBe(0)
+					expect(interposed).toBe(true)
+					const output = JSON.parse(result.stdout) as RunOutput
+					expect(output.text).toBe("Turn 2")
+					expect(output.stop_reason).toEqual({ type: "end_turn" })
+				}),
+			),
+	)
+
 	it.live("connect replays a queued message's take-back", () =>
 		Effect.scoped(
 			Effect.gen(function* () {

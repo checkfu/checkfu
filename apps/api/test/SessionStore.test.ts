@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import { SESSION_MIGRATIONS } from "../src/Session/SessionMigrations.ts"
 import { sessionCreateKey } from "../src/Session/SessionRuntimeStore.ts"
 import {
+	decodeSessionTimeUsageOutboxPayload,
 	MAX_INLINE_TOOL_RESULT_BYTES,
 	WORKSPACE_COMMIT_STEP,
 	makeSessionStore,
@@ -251,6 +252,58 @@ describe("SessionDO SQLite store", () => {
 			}, 1000)
 			expect(kinds).toContain("newer_release")
 			expect(kinds.filter((kind) => kind === "status_sync").length).toBe(kinds.length - 1)
+		} finally {
+			close()
+		}
+	})
+
+	it("meters a turn's running stretches, not the time it was parked for an answer, and delivers an older machine_usage row as machine time", async () => {
+		const { sql, close } = makeTestDoSql()
+		let clock = 1000
+		try {
+			const store = makeSessionStore(sql, { now: () => clock })
+			store.initSession({
+				sessionId: "sess_time",
+				tenantId: "t_1",
+				agentId: "agnt_1",
+				agentVersion: 1,
+				environmentId: "env_1",
+				harness: "pi",
+				model: "anthropic/claude-sonnet-4-5",
+			})
+			const status = async (eventId: string, at: number, type: string, stopReason?: string) => {
+				clock = at
+				const stop = stopReason === undefined ? {} : { stop_reason: { type: stopReason } }
+				await store.appendEvent({ eventId, turn: 1, type, payload: { type, turn: 1, ...stop } })
+			}
+			await status("sevt_run_1", 2000, "session.status_running")
+			await status("sevt_park", 5000, "session.status_idle", "requires_action")
+			await status("sevt_park_again", 9000, "session.status_idle", "requires_action")
+			await status("sevt_run_2", 60_000, "session.status_running")
+			await status("sevt_done", 61_500, "session.status_idle", "end_turn")
+			sql.exec(
+				"INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) VALUES ('machine_usage', ?, 0, 0, 0, NULL)",
+				JSON.stringify({
+					eventId: "sevt_tool_result",
+					workspaceId: "t_1",
+					sessionId: "sess_time",
+					agentId: "agnt_1",
+					durationMs: 7,
+					occurredAt: 1500,
+				}),
+			)
+			const times: Array<readonly [string, string, number]> = []
+			await store.flushTenantOutbox(async (item) => {
+				if (item.kind === "time_usage") {
+					const payload = decodeSessionTimeUsageOutboxPayload(item.payloadJson)
+					times.push([payload.eventId, payload.meter, payload.durationMs])
+				}
+			}, 100_000)
+			expect(times).toEqual([
+				["sevt_park", "agent", 3000],
+				["sevt_done", "agent", 1500],
+				["sevt_tool_result", "machine", 7],
+			])
 		} finally {
 			close()
 		}

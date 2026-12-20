@@ -24,10 +24,15 @@ export const downloadTarget = (output: Option.Option<string>, ownName: string): 
 		onSome: (path) => ({ _tag: "Output", path }),
 	})
 
+/** A download's body, with the size and sha256 it must match. */
+export interface DownloadBody {
+	readonly body: Stream.Stream<Uint8Array, DownloadError>
+	readonly file: { readonly size: number; readonly sha256: string }
+}
+
 export const downloadTo = <R>(
 	destination: DownloadTarget,
-	file: { readonly size: number; readonly sha256: string },
-	read: Effect.Effect<Stream.Stream<Uint8Array, DownloadError>, DownloadError, R>,
+	read: Effect.Effect<DownloadBody, DownloadError, R>,
 ) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
@@ -55,7 +60,7 @@ export const downloadTo = <R>(
 		yield* Effect.acquireRelease(fs.makeDirectory(temporary, { mode: 0o700 }), () =>
 			Effect.orDie(fs.remove(temporary, { recursive: true, force: true })),
 		).pipe(Effect.mapError(unwritable))
-		const body = yield* read.pipe(Effect.mapError(formatClientError))
+		const { body, file } = yield* read.pipe(Effect.mapError(formatClientError))
 		const partial = `${temporary}${path.sep}content`
 		const mismatch = (reason: string) =>
 			usageError(`${target}: downloaded file failed integrity verification. ${reason}`)

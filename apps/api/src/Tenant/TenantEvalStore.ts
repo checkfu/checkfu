@@ -211,6 +211,30 @@ export const makeTenantEvalStore = (sql: DoSql, now: () => number) => {
 		)
 	}
 
+	// One set's runs, newest first; the page token is the last row's created_at and id.
+	const listEvalRuns = (
+		workspaceId: string,
+		evalSetId: string,
+		options: {
+			readonly after?: { readonly created_at: number; readonly id: string }
+			readonly limit: number
+		},
+	): ReadonlyArray<EvalRunRow> =>
+		sqlAll(
+			sql,
+			`SELECT id, eval_set_id, eval_set_version, agent_id, agent_version, cases_json, results_json, created_at, completed_at
+			FROM eval_runs WHERE workspace_id = ? AND eval_set_id = ?
+			AND (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?))
+			ORDER BY created_at DESC, id DESC LIMIT ?`,
+			workspaceId,
+			evalSetId,
+			options.after?.created_at ?? null,
+			options.after?.created_at ?? null,
+			options.after?.created_at ?? null,
+			options.after?.id ?? null,
+			options.limit,
+		).map(runOf)
+
 	// The first read to grade a settled case keeps its grades; a read that started from older launches writes nothing.
 	const keepEvalCaseGrades = (input: {
 		readonly workspace_id: string
@@ -234,6 +258,7 @@ export const makeTenantEvalStore = (sql: DoSql, now: () => number) => {
 		listEvalSets,
 		createEvalRun,
 		getEvalRun,
+		listEvalRuns,
 		completeEvalRun,
 		keepEvalCaseGrades,
 	}

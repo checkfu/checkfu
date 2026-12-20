@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
-import { IdleStopReason } from "@checkfu/sdk/Schemas"
+import { IdleStopReason, RetryStatus } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
 
@@ -55,6 +55,23 @@ it("documents every idle stop reason once in the Stop reasons table", () => {
 	expect(documentedReasons(events.replace(/^\|\s*`budget_unavailable`[^\n]*\n/mu, ""))).not.toEqual(
 		expected,
 	)
+})
+
+it("gives each retry_status one meaning, with retrying as non-fatal and not only an MCP failure", () => {
+	const section =
+		read("apps/docs/reference/events.mdx").split("\n## `session.error`\n")[1]?.split("\n\n")[0] ??
+		""
+	const rows = new Map(
+		[...section.matchAll(/^\|\s*`([a-z_]+)`\s*\|\s*(.+?)\s*\|$/gmu)].flatMap(
+			([, status, meaning]) =>
+				status === undefined || meaning === undefined ? [] : [[status, meaning] as const],
+		),
+	)
+	expect([...rows.keys()].sort(alphabetical)).toEqual(
+		[...RetryStatus.fields.type.literals].sort(alphabetical),
+	)
+	expect(rows.get("retrying")).toMatch(/^Non-fatal: the turn continues\./u)
+	expect(rows.get("retrying")).toContain("`unreadable_event`")
 })
 
 it("describes the raw provider route separately from endpoint management", () => {

@@ -11,6 +11,7 @@ import {
 	namesResource,
 	resourceBody,
 	resourceIdentity,
+	reusableResources,
 } from "../src/session-resources.ts"
 import type { ResourceDraft } from "../src/session-resources.ts"
 import { describeResource } from "../src/session-resource-summary.ts"
@@ -175,6 +176,34 @@ describe("session resources", () => {
 	it("includes read-only access when selected", () => {
 		expect(resourceBody(repository({ access: "read_only" }))).toMatchObject({ access: "read_only" })
 		expect(resourceBody(repository({ access: "read_write" }))).not.toHaveProperty("access")
+	})
+
+	it("says a mounted File is deleted, and leaves it out of a copy of the session", () => {
+		const file = (id: string, file_status: "available" | "deleted") =>
+			({
+				id,
+				type: "file",
+				file_id: `file_${id}`,
+				size: 1200,
+				sha256: "ab",
+				mount_path: `/mnt/session/uploads/${id}.txt`,
+				file_status,
+				created_at: "2026-11-24T00:00:00.000Z",
+				updated_at: "2026-11-24T00:00:00.000Z",
+			}) as const
+		expect(describeResource(file("kept", "available"))).toEqual({
+			label: "File",
+			name: "/mnt/session/uploads/kept.txt",
+			detail: "1,200 bytes · read-only",
+		})
+		expect(describeResource(file("gone", "deleted"))).toEqual({
+			label: "File",
+			name: "/mnt/session/uploads/gone.txt",
+			detail: "deleted",
+		})
+		expect(
+			reusableResources([file("kept", "available"), file("gone", "deleted")]).map(({ id }) => id),
+		).toEqual(["kept"])
 	})
 
 	it("describes a mounted resource in a line", () => {

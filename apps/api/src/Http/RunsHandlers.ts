@@ -166,6 +166,9 @@ export const makeIssueHandlers = Effect.map(TenantClient, (tenants) => ({
 			if (after === undefined) {
 				return yield* reject(400, "Use the next_page of an earlier answer as page.")
 			}
+			if (query.agent_version !== undefined && query.agent_id === undefined) {
+				return yield* reject(400, "Specify agent_id when filtering by agent_version.")
+			}
 			const page = yield* tenants.forTenant(workspaceId).listFailureIssues(
 				{
 					workspace_id: workspaceId,

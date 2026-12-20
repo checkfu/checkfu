@@ -473,7 +473,9 @@ describe("Files in a session", () => {
 				const saved = yield* json<SessionBody>(
 					yield* request(apiFetch, "GET", `/v1/sessions/${session.id}`),
 				)
-				expect(saved.resources).toEqual(session.resources)
+				expect(saved.resources).toEqual(
+					session.resources.map((resource) => ({ ...resource, file_status: "deleted" })),
+				)
 			}),
 		))
 

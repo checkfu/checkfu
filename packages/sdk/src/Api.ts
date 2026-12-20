@@ -2026,7 +2026,10 @@ export const IssueResource = Schema.Struct({
 	error_type: Schema.String,
 	title: Schema.String,
 	status: IssueStatus,
-	resolution_note: Schema.NullOr(Schema.String),
+	resolution_note: Schema.NullOr(Schema.String).annotate({
+		description:
+			"The note of the last change of status that gave one. Kept when a resolved issue opens again at a new failure, so the open issue shows what was tried.",
+	}),
 	occurrences: NonNegativeInt.annotate({
 		description: "Failed runs of this error type in this version still in the run index (90 days).",
 	}),
@@ -2363,6 +2366,27 @@ export const EvalRunResource = Schema.Struct({
 })
 /** An eval run. */
 export type EvalRunResource = typeof EvalRunResource.Type
+
+/** One eval run in a list: its totals once a read has found it completed, without each case's result. */
+export const EvalRunListItem = Schema.Struct({
+	type: Schema.Literal("eval_run"),
+	id: EvalRunId,
+	eval_set_id: EvalSetId,
+	eval_set_version: PositiveInt,
+	agent_id: AgentId,
+	agent_version: PositiveInt,
+	status: EvalRunResource.fields.status.annotate({
+		description:
+			"completed once a read of the run has found every case's run stopped; read the run for where a running one stands.",
+	}),
+	summary: Schema.NullOr(EvalRunSummary).annotate({
+		description: "The run's totals once it is completed, else null.",
+	}),
+	created_at: Schema.DateTimeUtc,
+	completed_at: Schema.NullOr(Schema.DateTimeUtc),
+})
+/** One eval run in a list. */
+export type EvalRunListItem = typeof EvalRunListItem.Type
 
 /** Response schema for two runs of one eval set side by side. */
 export const EvalRunComparison = Schema.Struct({
@@ -3445,13 +3469,27 @@ const resourceTimestamps = {
 	updated_at: Schema.DateTimeUtc,
 }
 
+/** Whether a mounted File can still be read: `deleted` once the File was deleted or its lifetime ended. */
+export const SessionFileStatus = Schema.Literals(["available", "deleted"]).annotate({
+	description:
+		"`deleted` once the File was deleted or its lifetime ended: the session no longer sees it under its mount_path.",
+})
+/** Decoded type for whether a mounted File can still be read. */
+export type SessionFileStatus = typeof SessionFileStatus.Type
+
 /** Schema for a mounted session resource entry including timestamps. */
 export const SessionResourceItem = Schema.Union([
 	Schema.Struct({ ...GitHubRepositoryResource.fields, ...resourceTimestamps }),
 	Schema.Struct({ ...MemoryStoreResource.fields, ...resourceTimestamps }),
 	Schema.Struct({ ...ArtifactMount.fields, ...resourceTimestamps }),
 	Schema.Struct({ ...SkillMount.fields, ...resourceTimestamps }),
-	Schema.Struct({ ...FileMount.fields, ...resourceTimestamps }),
+	Schema.Struct({
+		...FileMount.fields,
+		file_status: SessionFileStatus.pipe(
+			Schema.withDecodingDefaultKey(Effect.succeed("available" as const)),
+		),
+		...resourceTimestamps,
+	}),
 ])
 /** Decoded type for a mounted session resource entry. */
 export type SessionResourceItem = typeof SessionResourceItem.Type
@@ -4151,7 +4189,10 @@ export const UserMessageEventReceipt = Schema.Struct({
 	type: Schema.Literal("user.message"),
 	id: Schema.String,
 	processed_at: Schema.NullOr(Schema.DateTimeUtc),
-	turn: PositiveInt,
+	turn: Schema.NullOr(PositiveInt).annotate({
+		description:
+			"The turn the message starts or joins. Null for a scheduled message: it runs as whatever turn comes next when its time arrives.",
+	}),
 	queued: Schema.Boolean,
 	content: SessionEventFields["user.message"].content,
 	scheduled_for: Schema.NullOr(Schema.DateTimeUtc)
@@ -4165,7 +4206,10 @@ export type UserMessageEventReceipt = typeof UserMessageEventReceipt.Type
 export const SessionQueuedInput = Schema.Struct({
 	type: Schema.Literal("session_input"),
 	id: Schema.String.annotate({ description: "The ID of the message's user.message event." }),
-	turn: PositiveInt.annotate({ description: "The turn the message joins when it starts." }),
+	turn: Schema.NullOr(PositiveInt).annotate({
+		description:
+			"The turn the message joins when it starts. Null for a scheduled message: its turn is known once it is sent.",
+	}),
 	queued_at: Schema.DateTimeUtc,
 	content: SessionEventFields["user.message"].content,
 	scheduled_for: Schema.NullOr(Schema.DateTimeUtc)
@@ -7941,6 +7985,32 @@ const Sessions = HttpApiGroup.make("sessions")
 			}),
 	)
 	.add(
+		HttpApiEndpoint.get("listEvalRuns", "/v1/eval_sets/:eval_set_id/runs", {
+			params: { eval_set_id: EvalSetId },
+			query: {
+				page: Schema.optionalKey(ResourceListCursor),
+				limit: Schema.optionalKey(ListLimitFromString),
+			},
+			success: listResponse(EvalRunListItem),
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List eval runs")
+			.annotate(
+				OpenApi.Description,
+				"List the runs of one eval set, newest first, each with its totals once completed. Continue with next_page until it is null.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "evalSets.runs",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "listEvalRuns" },
+				"x-checkfu-mcp": { name: "evalSets_listRuns" },
+				"x-checkfu-cli": {
+					groupDescription: "List the runs of one eval set",
+					intQueryParams: { limit: { min: 1, max: 100, metavar: "N" } },
+				},
+			}),
+	)
+	.add(
 		HttpApiEndpoint.get("getEvalRun", "/v1/eval_runs/:eval_run_id", {
 			params: { eval_run_id: EvalRunId },
 			success: EvalRunResource,
@@ -11288,6 +11358,17 @@ export const CreateApiKeyBody = Schema.Struct({
 				"Optional workspace ID to scope this key to. Omit for a deployment-wide named key.",
 		}),
 	),
+	expires_at: Schema.optionalKey(
+		Schema.String.check(
+			Schema.isPattern(
+				/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/u,
+				{ expected: "an RFC 3339 time such as 2027-01-01T00:00:00Z" },
+			),
+		).annotate({
+			description:
+				"When the key stops working: an RFC 3339 time in the future. Omit for a key that does not expire.",
+		}),
+	),
 })
 /** Decoded request body type for creating a named API key. */
 export type CreateApiKeyBody = typeof CreateApiKeyBody.Type
@@ -11464,7 +11545,7 @@ export const CreateBudgetBody = Schema.Struct({
 	metric: Schema.optionalKey(
 		BudgetMetric.annotate({
 			description:
-				'Tracked unit: "total_spend_micro_usd" (default), "total_tokens", or "machine_ms", the milliseconds sessions\' machines spent running tool calls.',
+				'Tracked unit: "total_spend_micro_usd" (default), "total_tokens", "machine_ms", the milliseconds sessions\' machines spent running tool calls, or "agent_ms", the milliseconds their turns spent running.',
 		}),
 	),
 	window_kind: Schema.optionalKey(

@@ -708,7 +708,7 @@ describe("Session missing resource isolation", () => {
 })
 
 describe("Session event batching, interrupts, and SSE streaming", () => {
-	it("publishes a tool result's machine time once, none for a call that used no machine, and debits a machine-time budget", async () => {
+	it("publishes a tool result's machine time once with the setup it waited for, none for a call that used no machine, and debits a machine-time budget", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "unused", 1, 1),
 		)
@@ -751,7 +751,11 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						metric: string
 					}
 					expect(budget.metric).toBe("machine_ms")
-					const machine = { started_at: "2026-01-01T00:00:00.000Z", duration_ms: 1004 }
+					const machine = {
+						started_at: "2026-01-01T00:00:00.000Z",
+						duration_ms: 1004,
+						setup_ms: 96,
+					}
 					yield* runner.appendAndPublish(id, result("tu_1_1", machine))
 					yield* runner.appendAndPublish(id, result("tu_1_1", { ...machine, duration_ms: 9 }))
 					yield* runner.appendAndPublish(id, result("tu_1_2"))
@@ -771,16 +775,53 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					const usage = yield* (yield* TenantClient)
 						.forTenant(DEFAULT_WORKSPACE_ID)
 						.listUsageLedgerRows({ workspace_id: DEFAULT_WORKSPACE_ID, session_id: id })
-					expect(usage.machine_ms).toBe(1004)
+					expect(usage.machine_ms).toBe(1100)
 					const debited = yield* sendRequest(apiFetch, {
 						method: "GET",
 						path: `/v1/budgets/${budget.id}`,
 						headers: AUTH_HEADERS,
 					})
 					expect(yield* Effect.promise(() => debited.json())).toMatchObject({
-						spent_units: 1004,
+						spent_units: 1100,
 						hard_threshold_reached: true,
 					})
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
+	it("answers the time a turn spent running as the usage's agent time", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "unused", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const runner = yield* SessionRunner
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(apiFetch)
+					const id = SessionId.make(session.id)
+					yield* runner.appendAndPublish(id, {
+						eventId: `sevt_${id}_running`,
+						turn: 1,
+						type: "session.status_running",
+						payload: { type: "session.status_running", turn: 1 },
+					})
+					yield* Effect.sleep("40 millis")
+					yield* runner.appendAndPublish(id, {
+						eventId: `sevt_${id}_idle`,
+						turn: 1,
+						type: "session.status_idle",
+						payload: { type: "session.status_idle", turn: 1, stop_reason: { type: "end_turn" } },
+					})
+					yield* (yield* SessionClient).forSession(id).flushTenantOutbox()
+					const usage = yield* (yield* TenantClient)
+						.forTenant(DEFAULT_WORKSPACE_ID)
+						.listUsageLedgerRows({ workspace_id: DEFAULT_WORKSPACE_ID, session_id: id })
+					expect(usage.machine_ms).toBe(0)
+					expect(usage.agent_ms).toBeGreaterThanOrEqual(40)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {
@@ -2396,6 +2437,54 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 							done.then(() => "ended" as const),
 							new Promise<"open">((resolve) => {
 								setTimeout(() => resolve("open"), 1500)
+							}),
+						]),
+					)
+					expect(ended).toBe("ended")
+				}).pipe(
+					Effect.scoped,
+					Effect.provide(
+						Layer.succeed(SseKeepaliveInterval, "50 millis").pipe(Layer.provideMerge(layer)),
+					),
+				),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
+	it("ends an event stream opened with an API key soon after the key expires", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "unused", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(apiFetch)
+					const expiresAt = DateTime.add(yield* DateTime.now, { seconds: 1 })
+					const created = yield* sendRequest(apiFetch, {
+						method: "POST",
+						path: "/v1/api_keys",
+						headers: AUTH_HEADERS,
+						body: { name: "short-lived", expires_at: DateTime.formatIso(expiresAt) },
+					})
+					const key = (yield* Effect.promise(() => created.json())) as {
+						readonly id: string
+						readonly secret: string
+					}
+					const stream = yield* sendRequest(apiFetch, {
+						method: "GET",
+						path: `/v1/sessions/${session.id}/events/stream`,
+						headers: { authorization: `Bearer ${key.secret}` },
+					})
+					expect(stream.status).toBe(200)
+					const done = stream.text()
+					const ended = yield* Effect.promise(() =>
+						Promise.race([
+							done.then(() => "ended" as const),
+							new Promise<"open">((resolve) => {
+								setTimeout(() => resolve("open"), 2500)
 							}),
 						]),
 					)

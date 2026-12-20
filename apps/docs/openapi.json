@@ -5919,6 +5919,28 @@
 												}
 											]
 										},
+										"last_used_at": {
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "When the key last authenticated a request, recorded at most once an hour; null when it never has"
+										},
+										"expires_at": {
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "When the key stops working: a request with it is refused with `api_key_expired`. Null when it does not expire"
+										},
 										"secret": {
 											"type": "string",
 											"description": "The key itself. Returned only by the create call; store it now",
@@ -6439,6 +6461,11 @@
 										"minLength": 1,
 										"maxLength": 128,
 										"description": "Optional workspace ID to scope this key to. Omit for a deployment-wide named key."
+									},
+									"expires_at": {
+										"type": "string",
+										"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d+)?)?(?:Z|[+-]\\d{2}:\\d{2})$",
+										"description": "When the key stops working: an RFC 3339 time in the future. Omit for a key that does not expire."
 									}
 								},
 								"required": ["name"],
@@ -6583,6 +6610,28 @@
 																"type": "null"
 															}
 														]
+													},
+													"last_used_at": {
+														"anyOf": [
+															{
+																"type": "string"
+															},
+															{
+																"type": "null"
+															}
+														],
+														"description": "When the key last authenticated a request, recorded at most once an hour; null when it never has"
+													},
+													"expires_at": {
+														"anyOf": [
+															{
+																"type": "string"
+															},
+															{
+																"type": "null"
+															}
+														],
+														"description": "When the key stops working: a request with it is refused with `api_key_expired`. Null when it does not expire"
 													},
 													"secret": {
 														"type": "string",
@@ -7113,6 +7162,28 @@
 												}
 											]
 										},
+										"last_used_at": {
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "When the key last authenticated a request, recorded at most once an hour; null when it never has"
+										},
+										"expires_at": {
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "When the key stops working: a request with it is refused with `api_key_expired`. Null when it does not expire"
+										},
 										"secret": {
 											"type": "string",
 											"description": "The key itself. Returned only by the create call; store it now",
@@ -7609,6 +7680,28 @@
 													"type": "null"
 												}
 											]
+										},
+										"last_used_at": {
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "When the key last authenticated a request, recorded at most once an hour; null when it never has"
+										},
+										"expires_at": {
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "When the key stops working: a request with it is refused with `api_key_expired`. Null when it does not expire"
 										},
 										"secret": {
 											"type": "string",
@@ -8670,7 +8763,7 @@
 										},
 										"metric": {
 											"type": "string",
-											"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms"]
+											"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms", "agent_ms"]
 										},
 										"window_kind": {
 											"type": "string",
@@ -9274,8 +9367,8 @@
 									},
 									"metric": {
 										"type": "string",
-										"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms"],
-										"description": "Tracked unit: \"total_spend_micro_usd\" (default), \"total_tokens\", or \"machine_ms\", the milliseconds sessions' machines spent running tool calls."
+										"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms", "agent_ms"],
+										"description": "Tracked unit: \"total_spend_micro_usd\" (default), \"total_tokens\", \"machine_ms\", the milliseconds sessions' machines spent running tool calls, or \"agent_ms\", the milliseconds their turns spent running."
 									},
 									"window_kind": {
 										"type": "string",
@@ -9419,7 +9512,12 @@
 													},
 													"metric": {
 														"type": "string",
-														"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms"]
+														"enum": [
+															"total_spend_micro_usd",
+															"total_tokens",
+															"machine_ms",
+															"agent_ms"
+														]
 													},
 													"window_kind": {
 														"type": "string",
@@ -9998,7 +10096,7 @@
 										},
 										"metric": {
 											"type": "string",
-											"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms"]
+											"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms", "agent_ms"]
 										},
 										"window_kind": {
 											"type": "string",
@@ -10551,7 +10649,7 @@
 										},
 										"metric": {
 											"type": "string",
-											"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms"]
+											"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms", "agent_ms"]
 										},
 										"window_kind": {
 											"type": "string",
@@ -11236,7 +11334,7 @@
 										},
 										"metric": {
 											"type": "string",
-											"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms"]
+											"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms", "agent_ms"]
 										},
 										"window_kind": {
 											"type": "string",
@@ -11790,7 +11888,7 @@
 										},
 										"metric": {
 											"type": "string",
-											"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms"]
+											"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms", "agent_ms"]
 										},
 										"window_kind": {
 											"type": "string",
@@ -12344,7 +12442,7 @@
 										},
 										"metric": {
 											"type": "string",
-											"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms"]
+											"enum": ["total_spend_micro_usd", "total_tokens", "machine_ms", "agent_ms"]
 										},
 										"window_kind": {
 											"type": "string",
@@ -12943,6 +13041,12 @@
 													"minimum": 0,
 													"maximum": 9007199254740991
 												},
+												"unpriced_requests": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 9007199254740991,
+													"description": "Requests with no known price, whose cost `cost_micro_usd` leaves out"
+												},
 												"input_tokens": {
 													"type": "integer",
 													"minimum": 0,
@@ -12961,7 +13065,8 @@
 												"cost_micro_usd": {
 													"type": "integer",
 													"minimum": 0,
-													"maximum": 9007199254740991
+													"maximum": 9007199254740991,
+													"description": "The known cost in micro-USD: the sum over priced requests"
 												}
 											},
 											"required": [
@@ -12980,12 +13085,75 @@
 													"type": "integer",
 													"minimum": 0,
 													"maximum": 9007199254740991,
-													"description": "Milliseconds the sessions' machines spent running tool calls"
+													"description": "Milliseconds the sessions' machines spent running tool calls, and starting and setting up for them"
 												}
 											},
 											"required": ["duration_ms"],
 											"additionalProperties": false,
-											"description": "Time the sessions' machines ran under the same filters as totals. The machine's setup is not counted yet."
+											"description": "Time the sessions' machines ran under the same filters as totals: each tool call's operations, and the start and setup it waited for. Time a machine sat idle between calls is not counted."
+										},
+										"agent": {
+											"type": "object",
+											"properties": {
+												"duration_ms": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 9007199254740991,
+													"description": "Milliseconds the sessions' turns spent running"
+												}
+											},
+											"required": ["duration_ms"],
+											"additionalProperties": false,
+											"description": "Time the sessions' turns ran under the same filters as totals, from when each started running to when it stopped. Time a turn waited for an answer or to be admitted is not counted."
+										},
+										"storage": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"counted_on": {
+															"type": "string"
+														},
+														"bytes": {
+															"type": "integer",
+															"minimum": 0,
+															"maximum": 9007199254740991,
+															"description": "Bytes stored in all, the sum of the kinds below"
+														},
+														"files_bytes": {
+															"type": "integer",
+															"minimum": 0,
+															"maximum": 9007199254740991,
+															"description": "Bytes of the workspace's files"
+														},
+														"artifacts_bytes": {
+															"type": "integer",
+															"minimum": 0,
+															"maximum": 9007199254740991,
+															"description": "Bytes of the current version of each of the workspace's artifacts"
+														},
+														"memories_bytes": {
+															"type": "integer",
+															"minimum": 0,
+															"maximum": 9007199254740991,
+															"description": "Bytes of the memories in the workspace's memory stores"
+														}
+													},
+													"required": [
+														"counted_on",
+														"bytes",
+														"files_bytes",
+														"artifacts_bytes",
+														"memories_bytes"
+													],
+													"additionalProperties": false,
+													"description": "The workspace's stored bytes, counted once a day. Session workspace snapshots are not counted yet."
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "The workspace's latest storage count at or before `to`. Null before the first count, and for a read filtered by agent, session or automation, since storage belongs to the workspace."
 										},
 										"groups": {
 											"type": "array",
@@ -13007,6 +13175,12 @@
 														"minimum": 0,
 														"maximum": 9007199254740991
 													},
+													"unpriced_requests": {
+														"type": "integer",
+														"minimum": 0,
+														"maximum": 9007199254740991,
+														"description": "Requests with no known price, whose cost `cost_micro_usd` leaves out"
+													},
 													"input_tokens": {
 														"type": "integer",
 														"minimum": 0,
@@ -13025,7 +13199,8 @@
 													"cost_micro_usd": {
 														"type": "integer",
 														"minimum": 0,
-														"maximum": 9007199254740991
+														"maximum": 9007199254740991,
+														"description": "The known cost in micro-USD: the sum over priced requests"
 													}
 												},
 												"required": [
@@ -13129,7 +13304,12 @@
 													"cost_micro_usd": {
 														"type": "integer",
 														"minimum": 0,
-														"maximum": 9007199254740991
+														"maximum": 9007199254740991,
+														"description": "The request's known cost in micro-USD; 0 when its price is not known (`unpriced`)"
+													},
+													"unpriced": {
+														"type": "boolean",
+														"description": "No price was known for the request's model, such as on a custom provider, so its cost is not counted"
 													},
 													"occurred_at": {
 														"type": "string"
@@ -13678,6 +13858,12 @@
 													"minimum": 0,
 													"maximum": 9007199254740991
 												},
+												"unpriced_requests": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 9007199254740991,
+													"description": "Requests with no known price, whose cost `cost_micro_usd` leaves out"
+												},
 												"input_tokens": {
 													"type": "integer",
 													"minimum": 0,
@@ -13696,7 +13882,8 @@
 												"cost_micro_usd": {
 													"type": "integer",
 													"minimum": 0,
-													"maximum": 9007199254740991
+													"maximum": 9007199254740991,
+													"description": "The known cost in micro-USD: the sum over priced requests"
 												}
 											},
 											"required": [
@@ -13707,6 +13894,34 @@
 												"cost_micro_usd"
 											],
 											"additionalProperties": false
+										},
+										"machine": {
+											"type": "object",
+											"properties": {
+												"duration_ms": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 9007199254740991,
+													"description": "Milliseconds the sessions' machines spent running tool calls, and starting and setting up for them"
+												}
+											},
+											"required": ["duration_ms"],
+											"additionalProperties": false,
+											"description": "Time the sessions' machines ran under the same filters as totals: each tool call's operations, and the start and setup it waited for. Time a machine sat idle between calls is not counted."
+										},
+										"agent": {
+											"type": "object",
+											"properties": {
+												"duration_ms": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 9007199254740991,
+													"description": "Milliseconds the sessions' turns spent running"
+												}
+											},
+											"required": ["duration_ms"],
+											"additionalProperties": false,
+											"description": "Time the sessions' turns ran under the same filters as totals, from when each started running to when it stopped. Time a turn waited for an answer or to be admitted is not counted."
 										},
 										"buckets": {
 											"type": "array",
@@ -13720,6 +13935,12 @@
 														"type": "integer",
 														"minimum": 0,
 														"maximum": 9007199254740991
+													},
+													"unpriced_requests": {
+														"type": "integer",
+														"minimum": 0,
+														"maximum": 9007199254740991,
+														"description": "Requests with no known price, whose cost `cost_micro_usd` leaves out"
 													},
 													"input_tokens": {
 														"type": "integer",
@@ -13739,7 +13960,85 @@
 													"cost_micro_usd": {
 														"type": "integer",
 														"minimum": 0,
-														"maximum": 9007199254740991
+														"maximum": 9007199254740991,
+														"description": "The known cost in micro-USD: the sum over priced requests"
+													},
+													"machine": {
+														"type": "object",
+														"properties": {
+															"duration_ms": {
+																"type": "integer",
+																"minimum": 0,
+																"maximum": 9007199254740991,
+																"description": "Milliseconds the sessions' machines spent running tool calls, and starting and setting up for them"
+															}
+														},
+														"required": ["duration_ms"],
+														"additionalProperties": false,
+														"description": "Time the sessions' machines ran under the same filters as totals: each tool call's operations, and the start and setup it waited for. Time a machine sat idle between calls is not counted."
+													},
+													"agent": {
+														"type": "object",
+														"properties": {
+															"duration_ms": {
+																"type": "integer",
+																"minimum": 0,
+																"maximum": 9007199254740991,
+																"description": "Milliseconds the sessions' turns spent running"
+															}
+														},
+														"required": ["duration_ms"],
+														"additionalProperties": false,
+														"description": "Time the sessions' turns ran under the same filters as totals, from when each started running to when it stopped. Time a turn waited for an answer or to be admitted is not counted."
+													},
+													"storage": {
+														"anyOf": [
+															{
+																"type": "object",
+																"properties": {
+																	"counted_on": {
+																		"type": "string"
+																	},
+																	"bytes": {
+																		"type": "integer",
+																		"minimum": 0,
+																		"maximum": 9007199254740991,
+																		"description": "Bytes stored in all, the sum of the kinds below"
+																	},
+																	"files_bytes": {
+																		"type": "integer",
+																		"minimum": 0,
+																		"maximum": 9007199254740991,
+																		"description": "Bytes of the workspace's files"
+																	},
+																	"artifacts_bytes": {
+																		"type": "integer",
+																		"minimum": 0,
+																		"maximum": 9007199254740991,
+																		"description": "Bytes of the current version of each of the workspace's artifacts"
+																	},
+																	"memories_bytes": {
+																		"type": "integer",
+																		"minimum": 0,
+																		"maximum": 9007199254740991,
+																		"description": "Bytes of the memories in the workspace's memory stores"
+																	}
+																},
+																"required": [
+																	"counted_on",
+																	"bytes",
+																	"files_bytes",
+																	"artifacts_bytes",
+																	"memories_bytes"
+																],
+																"additionalProperties": false,
+																"description": "The workspace's stored bytes, counted once a day. Session workspace snapshots are not counted yet."
+															},
+															{
+																"type": "null"
+															}
+														],
+														"description": "The storage count taken on the day that starts in this bucket. Null when none was, and for a read filtered by agent, session or automation."
 													}
 												},
 												"required": [
@@ -65249,6 +65548,11 @@
 																	}
 																]
 															},
+															"file_status": {
+																"type": "string",
+																"enum": ["available", "deleted"],
+																"description": "`deleted` once the File was deleted or its lifetime ended: the session no longer sees it under its mount_path."
+															},
 															"created_at": {
 																"type": "string"
 															},
@@ -70274,6 +70578,11 @@
 																				}
 																			]
 																		},
+																		"file_status": {
+																			"type": "string",
+																			"enum": ["available", "deleted"],
+																			"description": "`deleted` once the File was deleted or its lifetime ended: the session no longer sees it under its mount_path."
+																		},
 																		"created_at": {
 																			"type": "string"
 																		},
@@ -73301,6 +73610,11 @@
 																	}
 																]
 															},
+															"file_status": {
+																"type": "string",
+																"enum": ["available", "deleted"],
+																"description": "`deleted` once the File was deleted or its lifetime ended: the session no longer sees it under its mount_path."
+															},
 															"created_at": {
 																"type": "string"
 															},
@@ -76275,6 +76589,11 @@
 																		"pattern": "^\\/mnt\\/session\\/uploads\\/.+$"
 																	}
 																]
+															},
+															"file_status": {
+																"type": "string",
+																"enum": ["available", "deleted"],
+																"description": "`deleted` once the File was deleted or its lifetime ended: the session no longer sees it under its mount_path."
 															},
 															"created_at": {
 																"type": "string"
@@ -81087,6 +81406,11 @@
 																		"pattern": "^\\/mnt\\/session\\/uploads\\/.+$"
 																	}
 																]
+															},
+															"file_status": {
+																"type": "string",
+																"enum": ["available", "deleted"],
+																"description": "`deleted` once the File was deleted or its lifetime ended: the session no longer sees it under its mount_path."
 															},
 															"created_at": {
 																"type": "string"
@@ -91277,6 +91601,654 @@
 				}
 			}
 		},
+		"/v1/eval_sets/{eval_set_id}/runs": {
+			"get": {
+				"tags": ["sessions"],
+				"operationId": "sessions.listEvalRuns",
+				"parameters": [
+					{
+						"name": "eval_set_id",
+						"in": "path",
+						"schema": {
+							"type": "string",
+							"description": "Eval set ID"
+						},
+						"required": true
+					},
+					{
+						"name": "page",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"pattern": "^\\d{1,15}:[^/\\\\]+$",
+							"description": "Opaque page token from the previous response's next_page."
+						},
+						"required": false
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"pattern": "^(?:[1-9]\\d?|100)$",
+							"description": "Maximum number of results to return (1-100, default 50)"
+						},
+						"required": false
+					}
+				],
+				"security": [
+					{
+						"bearer": []
+					},
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"data": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"type": {
+														"type": "string",
+														"enum": ["eval_run"]
+													},
+													"id": {
+														"type": "string",
+														"description": "Eval run ID"
+													},
+													"eval_set_id": {
+														"type": "string",
+														"description": "Eval set ID"
+													},
+													"eval_set_version": {
+														"type": "integer",
+														"minimum": 1,
+														"maximum": 9007199254740991
+													},
+													"agent_id": {
+														"type": "string",
+														"minLength": 1
+													},
+													"agent_version": {
+														"type": "integer",
+														"minimum": 1,
+														"maximum": 9007199254740991
+													},
+													"status": {
+														"type": "string",
+														"enum": ["running", "completed"],
+														"description": "completed once a read of the run has found every case's run stopped; read the run for where a running one stands."
+													},
+													"summary": {
+														"anyOf": [
+															{
+																"type": "object",
+																"properties": {
+																	"cases": {
+																		"type": "integer",
+																		"minimum": 0,
+																		"maximum": 9007199254740991
+																	},
+																	"settled": {
+																		"type": "integer",
+																		"minimum": 0,
+																		"maximum": 9007199254740991,
+																		"description": "Cases whose run has stopped."
+																	},
+																	"passed": {
+																		"type": "integer",
+																		"minimum": 0,
+																		"maximum": 9007199254740991
+																	},
+																	"failed": {
+																		"type": "integer",
+																		"minimum": 0,
+																		"maximum": 9007199254740991,
+																		"description": "Settled cases that did not pass."
+																	},
+																	"pass_rate": {
+																		"anyOf": [
+																			{
+																				"type": "number"
+																			},
+																			{
+																				"type": "null"
+																			}
+																		],
+																		"description": "passed divided by settled, from 0 to 1. Null before any case settles."
+																	},
+																	"input_tokens": {
+																		"type": "integer",
+																		"minimum": 0,
+																		"maximum": 9007199254740991
+																	},
+																	"output_tokens": {
+																		"type": "integer",
+																		"minimum": 0,
+																		"maximum": 9007199254740991
+																	},
+																	"cost_micro_usd": {
+																		"type": "integer",
+																		"minimum": 0,
+																		"maximum": 9007199254740991
+																	},
+																	"p50_latency_ms": {
+																		"anyOf": [
+																			{
+																				"type": "integer",
+																				"minimum": 0,
+																				"maximum": 9007199254740991
+																			},
+																			{
+																				"type": "null"
+																			}
+																		]
+																	},
+																	"p90_latency_ms": {
+																		"anyOf": [
+																			{
+																				"type": "integer",
+																				"minimum": 0,
+																				"maximum": 9007199254740991
+																			},
+																			{
+																				"type": "null"
+																			}
+																		]
+																	}
+																},
+																"required": [
+																	"cases",
+																	"settled",
+																	"passed",
+																	"failed",
+																	"pass_rate",
+																	"input_tokens",
+																	"output_tokens",
+																	"cost_micro_usd",
+																	"p50_latency_ms",
+																	"p90_latency_ms"
+																],
+																"additionalProperties": false
+															},
+															{
+																"type": "null"
+															}
+														],
+														"description": "The run's totals once it is completed, else null."
+													},
+													"created_at": {
+														"type": "string"
+													},
+													"completed_at": {
+														"anyOf": [
+															{
+																"type": "string"
+															},
+															{
+																"type": "null"
+															}
+														]
+													}
+												},
+												"required": [
+													"type",
+													"id",
+													"eval_set_id",
+													"eval_set_version",
+													"agent_id",
+													"agent_version",
+													"status",
+													"summary",
+													"created_at",
+													"completed_at"
+												],
+												"additionalProperties": false
+											}
+										},
+										"next_page": {
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "Token for the next page, or null when there are no more results."
+										}
+									},
+									"required": ["data", "next_page"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["invalid_request_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["authentication_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["permission_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["not_found_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["conflict_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["rate_limit_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["internal_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["service_unavailable"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					}
+				},
+				"description": "List the runs of one eval set, newest first, each with its totals once completed. Continue with next_page until it is null.",
+				"summary": "List eval runs",
+				"x-forge-group-name": "evalSets.runs",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": {
+					"group": "sessions",
+					"endpoint": "listEvalRuns"
+				},
+				"x-checkfu-mcp": {
+					"name": "evalSets_listRuns"
+				},
+				"x-checkfu-cli": {
+					"groupDescription": "List the runs of one eval set",
+					"intQueryParams": {
+						"limit": {
+							"min": 1,
+							"max": 100,
+							"metavar": "N"
+						}
+					}
+				}
+			}
+		},
 		"/v1/eval_runs/{eval_run_id}": {
 			"get": {
 				"tags": ["sessions"],
@@ -94335,10 +95307,17 @@
 														"description": "The ID of the message's user.message event."
 													},
 													"turn": {
-														"type": "integer",
-														"minimum": 1,
-														"maximum": 9007199254740991,
-														"description": "The turn the message joins when it starts."
+														"anyOf": [
+															{
+																"type": "integer",
+																"minimum": 1,
+																"maximum": 9007199254740991
+															},
+															{
+																"type": "null"
+															}
+														],
+														"description": "The turn the message joins when it starts. Null for a scheduled message: its turn is known once it is sent."
 													},
 													"queued_at": {
 														"type": "string"
@@ -102309,6 +103288,11 @@
 																	}
 																]
 															},
+															"file_status": {
+																"type": "string",
+																"enum": ["available", "deleted"],
+																"description": "`deleted` once the File was deleted or its lifetime ended: the session no longer sees it under its mount_path."
+															},
 															"created_at": {
 																"type": "string"
 															},
@@ -105413,6 +106397,11 @@
 																		"pattern": "^\\/mnt\\/session\\/uploads\\/.+$"
 																	}
 																]
+															},
+															"file_status": {
+																"type": "string",
+																"enum": ["available", "deleted"],
+																"description": "`deleted` once the File was deleted or its lifetime ended: the session no longer sees it under its mount_path."
 															},
 															"created_at": {
 																"type": "string"
@@ -109661,6 +110650,11 @@
 																		"pattern": "^\\/mnt\\/session\\/uploads\\/.+$"
 																	}
 																]
+															},
+															"file_status": {
+																"type": "string",
+																"enum": ["available", "deleted"],
+																"description": "`deleted` once the File was deleted or its lifetime ended: the session no longer sees it under its mount_path."
 															},
 															"created_at": {
 																"type": "string"
@@ -115272,6 +116266,11 @@
 																	}
 																]
 															},
+															"file_status": {
+																"type": "string",
+																"enum": ["available", "deleted"],
+																"description": "`deleted` once the File was deleted or its lifetime ended: the session no longer sees it under its mount_path."
+															},
 															"created_at": {
 																"type": "string"
 															},
@@ -116075,6 +117074,11 @@
 															"pattern": "^\\/mnt\\/session\\/uploads\\/.+$"
 														}
 													]
+												},
+												"file_status": {
+													"type": "string",
+													"enum": ["available", "deleted"],
+													"description": "`deleted` once the File was deleted or its lifetime ended: the session no longer sees it under its mount_path."
 												},
 												"created_at": {
 													"type": "string"
@@ -117478,6 +118482,11 @@
 														}
 													]
 												},
+												"file_status": {
+													"type": "string",
+													"enum": ["available", "deleted"],
+													"description": "`deleted` once the File was deleted or its lifetime ended: the session no longer sees it under its mount_path."
+												},
 												"created_at": {
 													"type": "string"
 												},
@@ -118273,6 +119282,11 @@
 															"pattern": "^\\/mnt\\/session\\/uploads\\/.+$"
 														}
 													]
+												},
+												"file_status": {
+													"type": "string",
+													"enum": ["available", "deleted"],
+													"description": "`deleted` once the File was deleted or its lifetime ended: the session no longer sees it under its mount_path."
 												},
 												"created_at": {
 													"type": "string"
@@ -192492,11 +193506,17 @@
 										"type": "integer",
 										"minimum": 0,
 										"maximum": 9007199254740991
+									},
+									"setup_ms": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991,
+										"description": "Milliseconds the call waited for the machine to start or wake and to run the environment's setup; absent when the machine was already up"
 									}
 								},
 								"required": ["started_at", "duration_ms"],
 								"additionalProperties": false,
-								"description": "Present when the call ran in the session's machine: when its first operation there started, and how long its operations ran there in all, whether they succeeded, failed or timed out. Waiting for the machine to start or wake is not counted. Absent for a call that did not use the machine."
+								"description": "Present when the call used the session's machine: when it first did, how long its operations ran there in all, whether they succeeded, failed or timed out, and how long it waited for the machine's start and setup. Absent for a call that did not use the machine."
 							},
 							"subagent_id": {
 								"type": "string",
@@ -193346,9 +194366,17 @@
 								]
 							},
 							"turn": {
-								"type": "integer",
-								"minimum": 1,
-								"maximum": 9007199254740991
+								"anyOf": [
+									{
+										"type": "integer",
+										"minimum": 1,
+										"maximum": 9007199254740991
+									},
+									{
+										"type": "null"
+									}
+								],
+								"description": "The turn the message starts or joins. Null for a scheduled message: it runs as whatever turn comes next when its time arrives."
 							},
 							"queued": {
 								"type": "boolean"
@@ -194162,7 +195190,8 @@
 							{
 								"type": "null"
 							}
-						]
+						],
+						"description": "The note of the last change of status that gave one. Kept when a resolved issue opens again at a new failure, so the open issue shows what was tried."
 					},
 					"occurrences": {
 						"type": "integer",

@@ -24,6 +24,18 @@ const FocusPageTitle = Mount.make("FocusPageTitle", {}, (element: HTMLHeadingEle
 	}),
 )
 
+// The items with " / " between them, so no page has to put it in. The separator needs nothing, so the
+// list needs what the items need.
+const withSeparators = <M, B extends View.Children<M>>(
+	h: Html.H<M>,
+	items: B,
+): View.Children<M, View.Requirements<B>> =>
+	items
+		.filter((item) => item !== null && item !== undefined && item !== false)
+		.flatMap((item, index) =>
+			index === 0 ? [item] : [h.span.attr("aria-hidden", "true").children(" / "), item],
+		)
+
 // Compose a header without pulling in collections or clipboard behavior.
 export const PageHeader = <
 	M,
@@ -40,7 +52,9 @@ export const PageHeader = <
 		.children(
 			options.breadcrumb === undefined
 				? null
-				: h.nav.attrs({ "aria-label": "Breadcrumb", ...sx(ui.hint) }).children(options.breadcrumb),
+				: h.nav
+						.attrs({ "aria-label": "Breadcrumb", ...sx(ui.hint) })
+						.children(withSeparators(h, options.breadcrumb)),
 			h.div
 				.attrs(sx(headerStyles.row))
 				.children(

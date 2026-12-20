@@ -132,6 +132,7 @@ export const formatClientError = (
 		| Sse.SseError
 		| Sse.Retry
 		| CliFailure,
+	baseUrl?: string,
 ): CliFailure => {
 	if ("_tag" in error && error._tag === "CliFailure") {
 		return error
@@ -159,7 +160,11 @@ export const formatClientError = (
 		return failure(error.message)
 	}
 	if (Schema.isSchemaError(error)) {
-		return failure(`Response validation failed: ${error.message}`)
+		return failure(
+			baseUrl === undefined
+				? `Response validation failed: ${error.message}`
+				: `${baseUrl} did not answer like a Checkfu API (${error.message}). Check the URL, including its path, and that this CLI is as new as the deployment.`,
+		)
 	}
 	if ("_tag" in error && error._tag === "SseError") {
 		return failure(`Event stream decode failed: ${error.message}`)

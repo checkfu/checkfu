@@ -175,6 +175,8 @@ export const evalSetsRetrieve =
 	"evalSets.retrieve GET /v1/eval_sets/{eval_set_id} 0 version" as SdkFetchRoute<"evalSets.retrieve">
 export const evalSetsUpdate =
 	"evalSets.update POST /v1/eval_sets/{eval_set_id} 24" as SdkFetchRoute<"evalSets.update">
+export const evalSetsRunsList =
+	"evalSets.runs.list GET /v1/eval_sets/{eval_set_id}/runs 0 page limit" as SdkFetchRoute<"evalSets.runs.list">
 export const filesCompleteUpload =
 	"files.completeUpload POST /v1/files/{file_id}/complete 24" as SdkFetchRoute<"files.completeUpload">
 export const filesCreateUpload =

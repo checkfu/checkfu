@@ -62,6 +62,12 @@ describe("ToolEventBounds and McpToolResult bounds", () => {
 		expect(
 			totalMachineTime([machine, { started_at: "2025-12-31T23:59:59.000Z", duration_ms: 6 }]),
 		).toEqual({ started_at: "2025-12-31T23:59:59.000Z", duration_ms: 1010 })
+		expect(
+			totalMachineTime([
+				{ ...machine, setup_ms: 900 },
+				{ started_at: "2025-12-31T23:59:59.000Z", duration_ms: 6, setup_ms: 100 },
+			]),
+		).toEqual({ started_at: "2025-12-31T23:59:59.000Z", duration_ms: 1010, setup_ms: 1000 })
 
 		const bounds = boundToolEvents(1)
 		for (const [id, task_id] of [

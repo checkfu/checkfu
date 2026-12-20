@@ -186,7 +186,11 @@ it(
 						steps: [{ node: "summarise", exit: "error", error: { type: "budget_reached" } }, {}],
 					})
 					expect(prompts).toHaveLength(3)
-					expect(ledger().totals).toMatchObject({ requests: 3, cost_micro_usd: 7500 })
+					expect(ledger().totals).toMatchObject({
+						requests: 3,
+						unpriced_requests: 0,
+						cost_micro_usd: 7500,
+					})
 
 					expect((yield* call("POST", `/v1/budgets/${cap.body.id}/archive`)).status).toBe(200)
 					const wide = yield* budget(1_000_000)
@@ -211,7 +215,12 @@ it(
 					})
 					expect(prompts).toHaveLength(4)
 					expect(yield* spent(wide.body.id)).toBe(0)
-					expect(ledger().totals).toMatchObject({ requests: 4, total_tokens: 44 })
+					expect(ledger().totals).toMatchObject({
+						requests: 4,
+						unpriced_requests: 1,
+						cost_micro_usd: 7500,
+						total_tokens: 44,
+					})
 
 					expect((yield* call("POST", `/v1/budgets/${wide.body.id}/archive`)).status).toBe(200)
 					const small = yield* budget(4000)

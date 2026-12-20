@@ -992,6 +992,14 @@ const apiKeysCreateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "string",
 			required: false,
 		},
+		{
+			propName: "expiresAt",
+			flagName: "expires-at",
+			wireName: "expires_at",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -1006,6 +1014,12 @@ const apiKeysCreateCommand = CommandMake(
 			FlagWithMetavar("ID"),
 			FlagWithDescription(
 				"Optional workspace ID to scope this key to. Omit for a deployment-wide named key.",
+			),
+			FlagOptional,
+		),
+		expiresAt: FlagString("expires-at").pipe(
+			FlagWithDescription(
+				"When the key stops working: an RFC 3339 time in the future. Omit for a key that does not expire.",
 			),
 			FlagOptional,
 		),
@@ -4433,9 +4447,14 @@ const budgetsCreateCommand = CommandMake(
 			FlagWithDescription("Target agent_id or session_id when scope_kind is agent or session."),
 			FlagOptional,
 		),
-		metric: FlagLiterals("metric", ["total_spend_micro_usd", "total_tokens", "machine_ms"]).pipe(
+		metric: FlagLiterals("metric", [
+			"total_spend_micro_usd",
+			"total_tokens",
+			"machine_ms",
+			"agent_ms",
+		]).pipe(
 			FlagWithDescription(
-				'Tracked unit: "total_spend_micro_usd" (default), "total_tokens", or "machine_ms", the milliseconds sessions\' machines spent running tool calls.',
+				'Tracked unit: "total_spend_micro_usd" (default), "total_tokens", "machine_ms", the milliseconds sessions\' machines spent running tool calls, or "agent_ms", the milliseconds their turns spent running.',
 			),
 			FlagOptional,
 		),
@@ -5854,6 +5873,65 @@ const evalSetsUpdateCommand = CommandMake(
 ).pipe(
 	CommandWithDescription(
 		"Rename an eval set, or give it new cases or graders, which makes its next version. Runs keep the version they ran. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
+const evalSetsRunsListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "eval-sets:runs list",
+	apiGroup: "sessions",
+	apiEndpoint: "listEvalRuns",
+	hasBody: false,
+	flags: [
+		{
+			propName: "evalSetId",
+			flagName: "eval-set-id",
+			wireName: "eval_set_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "int",
+			required: false,
+			min: 1,
+			max: 100,
+		},
+	],
+}
+
+const evalSetsRunsListCommand = CommandMake(
+	"list",
+	{
+		evalSetId: FlagString("eval-set-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Eval set ID"),
+		),
+		page: FlagString("page").pipe(
+			FlagWithDescription("Opaque page token from the previous response's next_page."),
+			FlagOptional,
+		),
+		limit: FlagInt("limit").pipe(
+			FlagWithMetavar("N"),
+			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(evalSetsRunsListCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List the runs of one eval set, newest first, each with its totals once completed. Continue with next_page until it is null.",
 	),
 )
 
@@ -14237,6 +14315,7 @@ export const buildGeneratedResourceCommands = <
 	const EnvironmentsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const EvalRunsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const EvalSetsExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const EvalSetsRunsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const FilesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const InboundBindingsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const InboundChannelsExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -14284,6 +14363,7 @@ export const buildGeneratedResourceCommands = <
 	readonly environments?: EnvironmentsExtras
 	readonly "eval-runs"?: EvalRunsExtras
 	readonly "eval-sets"?: EvalSetsExtras
+	readonly "eval-sets:runs"?: EvalSetsRunsExtras
 	readonly files?: FilesExtras
 	readonly "inbound-bindings"?: InboundBindingsExtras
 	readonly "inbound-channels"?: InboundChannelsExtras
@@ -14499,6 +14579,13 @@ export const buildGeneratedResourceCommands = <
 				evalSetsRetrieveCommand,
 				evalSetsUpdateCommand,
 				...(extras?.["eval-sets"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("eval-sets:runs").pipe(
+			CommandWithDescription("List the runs of one eval set"),
+			CommandWithSubcommands([
+				evalSetsRunsListCommand,
+				...(extras?.["eval-sets:runs"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("files").pipe(

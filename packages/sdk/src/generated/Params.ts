@@ -124,6 +124,8 @@ export type EvalSetListParams = PromiseOperationTypes["evalSets.list"]["query"]
 export type EvalSetRetrieveParams = PromiseOperationTypes["evalSets.retrieve"]["query"]
 /** Parameters for `evalSets.update`. */
 export type EvalSetUpdateParams = PromiseOperationTypes["evalSets.update"]["body"]
+/** Parameters for `evalSets.runs.list`. */
+export type EvalSetRunsListParams = PromiseOperationTypes["evalSets.runs.list"]["query"]
 /** Parameters for `files.completeUpload`. */
 export type FileCompleteUploadParams = PromiseOperationTypes["files.completeUpload"]["body"]
 /** Parameters for `files.createUpload`. */
@@ -408,6 +410,7 @@ export interface ParamsByOperation {
 	readonly "evalSets.list": EvalSetListParams
 	readonly "evalSets.retrieve": EvalSetRetrieveParams
 	readonly "evalSets.update": EvalSetUpdateParams
+	readonly "evalSets.runs.list": EvalSetRunsListParams
 	readonly "files.completeUpload": FileCompleteUploadParams
 	readonly "files.createUpload": FileCreateUploadParams
 	readonly "files.list": FileListParams

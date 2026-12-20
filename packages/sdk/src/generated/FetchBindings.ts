@@ -1778,11 +1778,44 @@ export class EvalRunsResource {
 	}
 }
 
-export class EvalSetsResource {
+export class EvalSetsRunsResource {
 	readonly #runtime: PromiseSdkRuntime
 
 	constructor(runtime: PromiseSdkRuntime) {
 		this.#runtime = runtime
+	}
+
+	/** List the runs of one eval set, newest first, each with its totals once completed. Continue with next_page until it is null. */
+	list(
+		evalSetId: PromiseOperationTypes["evalSets.runs.list"]["path"]["eval_set_id"],
+		params?: PromiseOperationTypes["evalSets.runs.list"]["query"],
+		options?: PromiseRequestOptions<never>,
+	): PagePromise<
+		CursorPage<ItemOf<PromiseOperationTypes["evalSets.runs.list"]["result"]>>,
+		ItemOf<PromiseOperationTypes["evalSets.runs.list"]["result"]>
+	> {
+		return listOperation(
+			this.#runtime,
+			{
+				id: "evalSets.runs.list",
+				method: "GET",
+				path: "/v1/eval_sets/{eval_set_id}/runs",
+				safety: "idempotent",
+				query: ["page", "limit"],
+			},
+			{ path: { eval_set_id: evalSetId }, query: params },
+			options,
+		)
+	}
+}
+
+export class EvalSetsResource {
+	readonly #runtime: PromiseSdkRuntime
+	readonly runs: EvalSetsRunsResource
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+		this.runs = new EvalSetsRunsResource(runtime)
 	}
 
 	/** Create a set of cases to run against an agent version, with the graders each reply is checked by. The set starts at version 1. */
@@ -5497,6 +5530,7 @@ export type JsonApiKeyStatus = "active" | "archived"
 export type JsonCreateApiKeyBodyInput = {
 	readonly name: string
 	readonly workspace_id?: string | undefined
+	readonly expires_at?: string | undefined
 }
 export type JsonArtifactFileInputInput = {
 	readonly path: string
@@ -7080,7 +7114,7 @@ export type JsonUpdateAutomationBodyInput = {
 		| undefined
 }
 export type JsonBudgetScopeKind = "workspace" | "agent" | "session"
-export type JsonBudgetMetric = "total_spend_micro_usd" | "total_tokens" | "machine_ms"
+export type JsonBudgetMetric = "total_spend_micro_usd" | "total_tokens" | "machine_ms" | "agent_ms"
 export type JsonBudgetWindowKind = "daily" | "monthly" | "lifetime"
 export type JsonBudgetAction = "alert" | "block"
 export type JsonBudgetStatus = "active" | "paused" | "archived"
@@ -7088,7 +7122,7 @@ export type JsonCreateBudgetBodyInput = {
 	readonly name: string
 	readonly scope_kind?: "workspace" | "agent" | "session" | undefined
 	readonly scope_resource_id?: string | null | undefined
-	readonly metric?: "total_spend_micro_usd" | "total_tokens" | "machine_ms" | undefined
+	readonly metric?: "total_spend_micro_usd" | "total_tokens" | "machine_ms" | "agent_ms" | undefined
 	readonly window_kind?: "daily" | "monthly" | "lifetime" | undefined
 	readonly soft_limit?: number | undefined
 	readonly hard_limit: number
@@ -7743,6 +7777,7 @@ export type JsonMachineCredential = {
 }
 export type JsonRepositoryAccess = "read_write" | "read_only"
 export type JsonMemoryAccess = "read_write" | "read_only"
+export type JsonSessionFileStatus = "available" | "deleted"
 export type JsonCompactSessionBodyInput = { readonly instructions?: string | undefined }
 export type JsonSessionContextChanged = {
 	readonly type: "session_context_changed"
@@ -8004,15 +8039,25 @@ export type JsonWriteWorkspaceFileBodyInput = {
 }
 export type JsonUsageTotals = {
 	readonly requests: number
+	readonly unpriced_requests: number
 	readonly input_tokens: number
 	readonly output_tokens: number
 	readonly total_tokens: number
 	readonly cost_micro_usd: number
 }
 export type JsonUsageMachine = { readonly duration_ms: number }
+export type JsonUsageAgent = { readonly duration_ms: number }
+export type JsonUsageStorage = {
+	readonly counted_on: string
+	readonly bytes: number
+	readonly files_bytes: number
+	readonly artifacts_bytes: number
+	readonly memories_bytes: number
+}
 export type JsonUsageGroup = {
 	readonly key: string | null
 	readonly requests: number
+	readonly unpriced_requests: number
 	readonly input_tokens: number
 	readonly output_tokens: number
 	readonly total_tokens: number
@@ -8258,7 +8303,11 @@ export type JsonAgentToolResultSessionEvent = {
 	readonly truncated?: true
 	readonly rejected?: "unavailable" | "invalid_arguments" | "blocked"
 	readonly unconfirmed?: true
-	readonly machine?: { readonly started_at: string; readonly duration_ms: number }
+	readonly machine?: {
+		readonly started_at: string
+		readonly duration_ms: number
+		readonly setup_ms?: number
+	}
 	readonly subagent_id?: string
 }
 export type JsonAgentMcpToolUseSessionEvent = {
@@ -8812,6 +8861,8 @@ export interface PromiseOperationTypes {
 			readonly workspace_id?: string | null
 			readonly created_at: string
 			readonly archived_at: string | null
+			readonly last_used_at: string | null
+			readonly expires_at: string | null
 			readonly secret?: string
 		}
 	}
@@ -8828,6 +8879,8 @@ export interface PromiseOperationTypes {
 			readonly workspace_id?: string | null
 			readonly created_at: string
 			readonly archived_at: string | null
+			readonly last_used_at: string | null
+			readonly expires_at: string | null
 			readonly secret?: string
 		}
 	}
@@ -8851,6 +8904,8 @@ export interface PromiseOperationTypes {
 				readonly workspace_id?: string | null
 				readonly created_at: string
 				readonly archived_at: string | null
+				readonly last_used_at: string | null
+				readonly expires_at: string | null
 				readonly secret?: string
 			}>
 			readonly next_page: string | null
@@ -8869,6 +8924,8 @@ export interface PromiseOperationTypes {
 			readonly workspace_id?: string | null
 			readonly created_at: string
 			readonly archived_at: string | null
+			readonly last_used_at: string | null
+			readonly expires_at: string | null
 			readonly secret?: string
 		}
 	}
@@ -10913,6 +10970,26 @@ export interface PromiseOperationTypes {
 			readonly updated_at: string
 		}
 	}
+	"evalSets.runs.list": {
+		readonly path: { readonly eval_set_id: string }
+		readonly query: { readonly page?: string | undefined; readonly limit?: number | undefined }
+		readonly body: never
+		readonly result: {
+			readonly data: ReadonlyArray<{
+				readonly type: "eval_run"
+				readonly id: string
+				readonly eval_set_id: string
+				readonly eval_set_version: number
+				readonly agent_id: string
+				readonly agent_version: number
+				readonly status: "running" | "completed"
+				readonly summary: JsonEvalRunSummary | null
+				readonly created_at: string
+				readonly completed_at: string | null
+			}>
+			readonly next_page: string | null
+		}
+	}
 	"files.completeUpload": {
 		readonly path: { readonly file_id: string }
 		readonly query: never
@@ -12255,6 +12332,7 @@ export interface PromiseOperationTypes {
 						readonly size: number
 						readonly sha256: string
 						readonly mount_path: string
+						readonly file_status: JsonSessionFileStatus
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -12376,6 +12454,7 @@ export interface PromiseOperationTypes {
 						readonly size: number
 						readonly sha256: string
 						readonly mount_path: string
+						readonly file_status: JsonSessionFileStatus
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -12509,6 +12588,7 @@ export interface PromiseOperationTypes {
 						readonly size: number
 						readonly sha256: string
 						readonly mount_path: string
+						readonly file_status: JsonSessionFileStatus
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -12659,6 +12739,7 @@ export interface PromiseOperationTypes {
 							readonly size: number
 							readonly sha256: string
 							readonly mount_path: string
+							readonly file_status: JsonSessionFileStatus
 							readonly created_at: string
 							readonly updated_at: string
 					  }
@@ -12777,6 +12858,7 @@ export interface PromiseOperationTypes {
 						readonly size: number
 						readonly sha256: string
 						readonly mount_path: string
+						readonly file_status: JsonSessionFileStatus
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -12898,6 +12980,7 @@ export interface PromiseOperationTypes {
 						readonly size: number
 						readonly sha256: string
 						readonly mount_path: string
+						readonly file_status: JsonSessionFileStatus
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -13013,6 +13096,7 @@ export interface PromiseOperationTypes {
 						readonly size: number
 						readonly sha256: string
 						readonly mount_path: string
+						readonly file_status: JsonSessionFileStatus
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -13128,6 +13212,7 @@ export interface PromiseOperationTypes {
 						readonly size: number
 						readonly sha256: string
 						readonly mount_path: string
+						readonly file_status: JsonSessionFileStatus
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -13278,7 +13363,11 @@ export interface PromiseOperationTypes {
 						readonly truncated?: true
 						readonly rejected?: "unavailable" | "invalid_arguments" | "blocked"
 						readonly unconfirmed?: true
-						readonly machine?: { readonly started_at: string; readonly duration_ms: number }
+						readonly machine?: {
+							readonly started_at: string
+							readonly duration_ms: number
+							readonly setup_ms?: number
+						}
 						readonly subagent_id?: string
 				  }
 				| {
@@ -13426,7 +13515,7 @@ export interface PromiseOperationTypes {
 						readonly type: "user.message"
 						readonly id: string
 						readonly processed_at: string | null
-						readonly turn: number
+						readonly turn: number | null
 						readonly queued: boolean
 						readonly content: ReadonlyArray<JsonContentBlock>
 						readonly scheduled_for: string | null
@@ -13478,7 +13567,7 @@ export interface PromiseOperationTypes {
 			readonly data: ReadonlyArray<{
 				readonly type: "session_input"
 				readonly id: string
-				readonly turn: number
+				readonly turn: number | null
 				readonly queued_at: string
 				readonly content: ReadonlyArray<JsonContentBlock>
 				readonly scheduled_for: string | null
@@ -13608,6 +13697,7 @@ export interface PromiseOperationTypes {
 					readonly size: number
 					readonly sha256: string
 					readonly mount_path: string
+					readonly file_status: JsonSessionFileStatus
 					readonly created_at: string
 					readonly updated_at: string
 			  }
@@ -13680,6 +13770,7 @@ export interface PromiseOperationTypes {
 						readonly size: number
 						readonly sha256: string
 						readonly mount_path: string
+						readonly file_status: JsonSessionFileStatus
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -13748,6 +13839,7 @@ export interface PromiseOperationTypes {
 					readonly size: number
 					readonly sha256: string
 					readonly mount_path: string
+					readonly file_status: JsonSessionFileStatus
 					readonly created_at: string
 					readonly updated_at: string
 			  }
@@ -13813,6 +13905,7 @@ export interface PromiseOperationTypes {
 					readonly size: number
 					readonly sha256: string
 					readonly mount_path: string
+					readonly file_status: JsonSessionFileStatus
 					readonly created_at: string
 					readonly updated_at: string
 			  }
@@ -14091,6 +14184,8 @@ export interface PromiseOperationTypes {
 			readonly workspace_id: string
 			readonly totals: JsonUsageTotals
 			readonly machine: JsonUsageMachine
+			readonly agent: JsonUsageAgent
+			readonly storage: JsonUsageStorage | null
 			readonly groups?: ReadonlyArray<JsonUsageGroup>
 			readonly data: ReadonlyArray<{
 				readonly id: string
@@ -14105,6 +14200,7 @@ export interface PromiseOperationTypes {
 				readonly output_tokens: number
 				readonly total_tokens: number
 				readonly cost_micro_usd: number
+				readonly unpriced: boolean
 				readonly occurred_at: string
 			}>
 			readonly next_page: string | null
@@ -14125,13 +14221,19 @@ export interface PromiseOperationTypes {
 			readonly workspace_id: string
 			readonly granularity: JsonUsageSeriesGranularity
 			readonly totals: JsonUsageTotals
+			readonly machine: JsonUsageMachine
+			readonly agent: JsonUsageAgent
 			readonly buckets: ReadonlyArray<{
 				readonly bucket_start: string
 				readonly requests: number
+				readonly unpriced_requests: number
 				readonly input_tokens: number
 				readonly output_tokens: number
 				readonly total_tokens: number
 				readonly cost_micro_usd: number
+				readonly machine: JsonUsageMachine
+				readonly agent: JsonUsageAgent
+				readonly storage: JsonUsageStorage | null
 			}>
 		}
 	}

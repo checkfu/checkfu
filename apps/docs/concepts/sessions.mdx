@@ -178,6 +178,12 @@ checkfu sessions:runs create --session-id "$SESSION_ID" --prompt "Summarize the 
 
 `POST /v1/runs` takes an agent, a `prompt` and an optional `output_schema`. It runs the prompt on a Session made for the request, waits up to `timeout_ms` for the run to settle, and returns the run with its reply and parsed output. The Session is deleted when the request ends. An agent with `replies_only` set runs without a machine or file tools.
 
+### Failures grouped into issues
+
+When runs of one Agent version fail with the same `error.type` three times within a day, the workspace opens an issue for that version and error type. `GET /v1/issues` lists issues with the newest failure first. It filters by `agent_id`, `agent_version` (with `agent_id`, as for runs and Sessions) and `status`. Each issue gives `occurrences` (its failed runs still in the run index), `first_seen_at`, `last_seen_at` and up to five `example_runs`.
+
+`POST /v1/issues/{id}` sets `status` to `open`, `resolved` or `ignored`, with an optional `resolution_note` (up to 2,000 characters; left out, the note is kept, and `null` clears it). A resolved issue opens again at its next failure after it was resolved and keeps its note, so the open issue shows what was tried. An ignored issue stays ignored. The CLI commands are `checkfu issues list|retrieve|update`.
+
 ### Compact or reset the context
 
 `POST /v1/sessions/{session_id}/compact` summarizes the older part of the model's context now and returns once the summary is in place. Pass optional `instructions` to say what the summary keeps. `POST /v1/sessions/{session_id}/reset-context` starts the context over, from an optional `summary`. Both answer `409` while a turn runs or waits for an action. Every event stays readable.

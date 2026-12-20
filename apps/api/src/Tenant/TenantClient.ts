@@ -250,8 +250,7 @@ const makeTenantClientLayer = <E, R>(
 						call("deleteAuditChainRowsByWorkspace", (s) => s.deleteAuditChainRowsByWorkspace(wsId)),
 					recordUsageSettlement: (entry) =>
 						call("recordUsageSettlement", (s) => s.recordUsageSettlement(entry)),
-					recordMachineUsage: (entry) =>
-						call("recordMachineUsage", (s) => s.recordMachineUsage(entry)),
+					recordTimeUsage: (entry) => call("recordTimeUsage", (s) => s.recordTimeUsage(entry)),
 					recordRunIndex: (row) => call("recordRunIndex", (s) => s.recordRunIndex(row)),
 					listFailureIssues: (filter, after, limit) =>
 						call("listFailureIssues", (s) => s.listFailureIssues(filter, after, limit)),
@@ -293,6 +292,8 @@ const makeTenantClientLayer = <E, R>(
 					getNamedApiKey: (id) => call("getNamedApiKey", (s) => s.getNamedApiKey(id)),
 					getNamedApiKeyByHash: (hash) =>
 						call("getNamedApiKeyByHash", (s) => s.getNamedApiKeyByHash(hash)),
+					recordNamedApiKeyUse: (id) =>
+						call("recordNamedApiKeyUse", (s) => s.recordNamedApiKeyUse(id)),
 					archiveNamedApiKey: (id) => call("archiveNamedApiKey", (s) => s.archiveNamedApiKey(id)),
 					listNamedApiKeys: (options) =>
 						call("listNamedApiKeys", (s) => s.listNamedApiKeys(options)),
@@ -329,6 +330,7 @@ const makeTenantClientLayer = <E, R>(
 					getEvalSet: (...args) => call("getEvalSet", (s) => s.getEvalSet(...args)),
 					updateEvalSet: (...args) => call("updateEvalSet", (s) => s.updateEvalSet(...args)),
 					listEvalSets: (...args) => call("listEvalSets", (s) => s.listEvalSets(...args)),
+					listEvalRuns: (...args) => call("listEvalRuns", (s) => s.listEvalRuns(...args)),
 					createEvalRun: (...args) => call("createEvalRun", (s) => s.createEvalRun(...args)),
 					getEvalRun: (...args) => call("getEvalRun", (s) => s.getEvalRun(...args)),
 					completeEvalRun: (...args) => call("completeEvalRun", (s) => s.completeEvalRun(...args)),
@@ -610,7 +612,7 @@ export const makeTenantClientFromStores = (
 			deleteAuditChainRowsByWorkspace: (wsId) =>
 				Effect.sync(() => s().deleteAuditChainRowsByWorkspace(wsId)),
 			recordUsageSettlement: (entry) => Effect.sync(() => s().recordUsageSettlement(entry).alerts),
-			recordMachineUsage: (entry) => Effect.sync(() => s().recordMachineUsage(entry).alerts),
+			recordTimeUsage: (entry) => Effect.sync(() => s().recordTimeUsage(entry).alerts),
 			recordRunIndex: (row) =>
 				Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
 					Effect.sync(() => s().recordRunIndex(row, nowMs)),
@@ -668,6 +670,8 @@ export const makeTenantClientFromStores = (
 				),
 			getNamedApiKey: (id) => Effect.sync(() => s().getNamedApiKey(id)),
 			getNamedApiKeyByHash: (hash) => Effect.sync(() => s().getNamedApiKeyByHash(hash)),
+			recordNamedApiKeyUse: (id) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) => s().recordNamedApiKeyUse(id, nowMs)),
 			archiveNamedApiKey: (id) =>
 				Effect.map(Clock.currentTimeMillis, (nowMs) => s().archiveNamedApiKey(id, nowMs)),
 			listNamedApiKeys: (options) => Effect.sync(() => s().listNamedApiKeys(options)),
@@ -721,6 +725,7 @@ export const makeTenantClientFromStores = (
 			getEvalSet: (...args) => Effect.sync(() => s().getEvalSet(...args)),
 			updateEvalSet: (...args) => Effect.sync(() => s().updateEvalSet(...args)),
 			listEvalSets: (...args) => Effect.sync(() => s().listEvalSets(...args)),
+			listEvalRuns: (...args) => Effect.sync(() => s().listEvalRuns(...args)),
 			createEvalRun: (...args) => Effect.sync(() => s().createEvalRun(...args)),
 			getEvalRun: (...args) => Effect.sync(() => s().getEvalRun(...args)),
 			completeEvalRun: (...args) => Effect.sync(() => s().completeEvalRun(...args)),
