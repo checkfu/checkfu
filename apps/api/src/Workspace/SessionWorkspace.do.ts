@@ -69,6 +69,7 @@ import { ApiWorker, bindApiAs } from "../Api.ts"
 import { ARTIFACT_MOUNT_ROOT, FILE_MOUNT_ROOT, SKILL_MOUNT_ROOT } from "@checkfu/domain/Session"
 import { makeArtifactMount, makeFilesMount } from "./ArtifactMount.ts"
 import { makeSandboxMount, makeSandboxOutputFiles } from "./SandboxMount.ts"
+import { withMachineGrep } from "./SandboxGrep.ts"
 import type { SessionArtifacts } from "./SessionArtifacts.ts"
 import { makeSessionMemory } from "./SessionMemory.ts"
 import type { PendingReceipts } from "./SessionMemory.ts"
@@ -691,7 +692,16 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							capture: (root, signal) =>
 								makeSandboxOutputFiles(root, (operation) => machine.inMachine(operation, signal)),
 							fs: over.fs,
-							tools: createPiTools({ ...WORKSPACE_TOOL_OPTIONS, workspace: { fs: over.fs } }),
+							tools: createPiTools({
+								...WORKSPACE_TOOL_OPTIONS,
+								workspace: {
+									fs: withMachineGrep(
+										over.fs,
+										[WORKING_DIRECTORY, SESSION_OUTPUTS_PATH],
+										machine.inMachine,
+									),
+								},
+							}),
 							outputs: makeSessionOutputs(
 								makeSandboxOutputFiles(SESSION_OUTPUTS_PATH, (call) =>
 									machine.inMachine(call, undefined, { internal: true }),
