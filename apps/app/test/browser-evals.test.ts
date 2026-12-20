@@ -139,6 +139,10 @@ it.skipIf(!required && !chrome)(
 							apiFetch,
 							(origin) =>
 								withChrome(chrome, async ({ send, evaluate }) => {
+									const breadcrumb = () =>
+										evaluate<string>(
+											`document.querySelector('nav[aria-label="Breadcrumb"]')?.textContent`,
+										)
 									const text = () => evaluate<string>("document.body?.innerText ?? ''")
 									const contains = (wanted: string) =>
 										until(async () => (await text()).includes(wanted), wanted)
@@ -170,6 +174,7 @@ it.skipIf(!required && !chrome)(
 											).then((rows) => (rows === 20 ? rows : undefined)),
 										"twenty cases side by side",
 									)
+									assert.equal(await breadcrumb(), "Evals / Doubling")
 									if (screenshot !== undefined) {
 										const shot = Schema.decodeUnknownSync(Schema.Struct({ data: Schema.String }))(
 											await send("Page.captureScreenshot", {
@@ -183,6 +188,7 @@ it.skipIf(!required && !chrome)(
 									await openDashboardLink(evaluate, `/evals/${set.id}/runs/${first.id}`)
 									await contains("10 of 20")
 									await contains("Failed")
+									assert.equal(await breadcrumb(), "Evals / Doubling")
 								}),
 							TEST_API_KEY,
 						)
