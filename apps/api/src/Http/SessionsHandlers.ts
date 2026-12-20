@@ -238,6 +238,7 @@ import {
 	makeSessionTokenSigningSecretResolver,
 	SessionTokenGrant,
 } from "./SessionTokenAuth.ts"
+import { CallerKeyCheck } from "./ApiKeyAuth.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
 import { makeMountSessionFile } from "./SessionFileMount.ts"
 import { SessionEventBus } from "../Session/SessionEventBus.ts"
@@ -4743,6 +4744,15 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									Duration.fromInputUnsafe(sseMaxConnectionDuration),
 									Duration.millis(Math.max(0, grant.exp * 1000 - (yield* Clock.currentTimeMillis))),
 								)
+					// A stream opened with an API key ends once the key no longer authenticates, checked at each keepalive.
+					const keyCheck = yield* CallerKeyCheck
+					const keyArchived =
+						keyCheck === null
+							? Effect.never
+							: Effect.sleep(sseKeepaliveInterval).pipe(
+									Effect.andThen(keyCheck),
+									Effect.repeat({ until: (valid) => !valid }),
+								)
 					return yield* Effect.uninterruptibleMask((restore) =>
 						Effect.gen(function* () {
 							const liveSub = yield* restore(
@@ -4891,6 +4901,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 											}),
 										),
 										Stream.interruptWhen(Effect.sleep(connectionLimit)),
+										Stream.interruptWhen(keyArchived),
 									)
 									const ordered = (
 										deltaTypes.length === 0

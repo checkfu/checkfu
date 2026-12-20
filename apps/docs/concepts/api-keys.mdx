@@ -59,7 +59,7 @@ Filter keys by Workspace with `GET /v1/api_keys?workspace_id=ws_123`.
 
 ## Archive and rotate
 
-Archiving stops a key on the next request and is permanent (archived keys are hidden from `GET /v1/api_keys` unless `include_archived=true`):
+Archiving stops a key on the next request, ends the event streams it holds open within one keepalive (15 seconds), and is permanent (archived keys are hidden from `GET /v1/api_keys` unless `include_archived=true`):
 
 <CodeGroup>
 

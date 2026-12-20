@@ -2357,6 +2357,59 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 		}
 	})
 
+	it("ends an event stream opened with an API key soon after the key is archived", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "unused", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(apiFetch)
+					const created = yield* sendRequest(apiFetch, {
+						method: "POST",
+						path: "/v1/api_keys",
+						headers: AUTH_HEADERS,
+						body: { name: "leaked" },
+					})
+					const key = (yield* Effect.promise(() => created.json())) as {
+						readonly id: string
+						readonly secret: string
+					}
+					const stream = yield* sendRequest(apiFetch, {
+						method: "GET",
+						path: `/v1/sessions/${session.id}/events/stream`,
+						headers: { authorization: `Bearer ${key.secret}` },
+					})
+					expect(stream.status).toBe(200)
+					const done = stream.text()
+					const archived = yield* sendRequest(apiFetch, {
+						method: "POST",
+						path: `/v1/api_keys/${key.id}/archive`,
+						headers: AUTH_HEADERS,
+					})
+					expect(archived.status).toBe(200)
+					const ended = yield* Effect.promise(() =>
+						Promise.race([
+							done.then(() => "ended" as const),
+							new Promise<"open">((resolve) => {
+								setTimeout(() => resolve("open"), 1500)
+							}),
+						]),
+					)
+					expect(ended).toBe("ended")
+				}).pipe(
+					Effect.scoped,
+					Effect.provide(
+						Layer.succeed(SseKeepaliveInterval, "50 millis").pipe(Layer.provideMerge(layer)),
+					),
+				),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	it("returns 404 for missing sessions and preserves keyed session creation and version pinning", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 1, 1),

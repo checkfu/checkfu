@@ -39,6 +39,15 @@ export const AuthenticatedApiKeyWorkspace = Context.Reference<WorkspaceId | null
 	{ defaultValue: () => null },
 )
 
+/**
+ * For a caller that used a named API key: asks again whether the key still authenticates, so an answer that stays
+ * open, such as an event stream, can end once the key is archived. `null` for every other caller.
+ */
+export const CallerKeyCheck = Context.Reference<Effect.Effect<boolean> | null>(
+	"@checkfu/api/CallerKeyCheck",
+	{ defaultValue: () => null },
+)
+
 interface NamedAuthResult {
 	readonly caller: "named" | "none"
 	readonly workspaceId: WorkspaceId | null
@@ -178,6 +187,13 @@ const authenticationLayer = <R>(
 						Effect.provideService(ApiCaller, named.caller),
 						Effect.provideService(AuthenticatedApiKeyWorkspace, named.workspaceId),
 						Effect.provideService(AuditActor, named.keyId),
+						Effect.provideService(
+							CallerKeyCheck,
+							// A check that cannot reach the key's record keeps the stream: only a refusal ends it.
+							Effect.map(fallback(presented), (again) => again.caller !== "none").pipe(
+								Effect.catchDefect(() => Effect.succeed(true)),
+							),
+						),
 					)
 				})
 			return {
