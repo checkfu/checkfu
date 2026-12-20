@@ -12,6 +12,7 @@ import { CollectionError, collectionError } from "./Collection.ts"
 
 const EvalsChanged = Query.Tag("dashboard/EvalsChanged")
 
+const UnpricedRequests = Schema.Finite.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0)))
 const Summary = Schema.Struct({
 	cases: Schema.Finite,
 	settled: Schema.Finite,
@@ -21,6 +22,7 @@ const Summary = Schema.Struct({
 	input_tokens: Schema.Finite,
 	output_tokens: Schema.Finite,
 	cost_micro_usd: Schema.Finite,
+	unpriced_requests: UnpricedRequests,
 	p50_latency_ms: Schema.NullOr(Schema.Finite),
 	p90_latency_ms: Schema.NullOr(Schema.Finite),
 })
@@ -74,6 +76,7 @@ const CaseResult = Schema.Struct({
 	text: Schema.NullOr(Schema.String),
 	latency_ms: Schema.NullOr(Schema.Finite),
 	cost_micro_usd: Schema.NullOr(Schema.Finite),
+	unpriced_requests: UnpricedRequests,
 })
 export type EvalCaseResult = typeof CaseResult.Type
 const EvalRun = Schema.Struct({

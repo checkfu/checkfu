@@ -129,7 +129,8 @@ it.skipIf(!required && !chrome)(
 										input_tokens: 20,
 										output_tokens: 3,
 										total_tokens: 23,
-										cost_micro_usd: index < 20 ? 10_000 : 20_000,
+										cost_micro_usd: index === 0 ? 0 : index < 20 ? 10_000 : 20_000,
+										unpriced: index === 0,
 										occurred_at_ms: now,
 									}),
 								),
@@ -160,12 +161,13 @@ it.skipIf(!required && !chrome)(
 									await contains("Agent version 2")
 									await contains("20 of 20")
 									await contains("$0.40")
+									await contains("$0.19 + 1 unpriced")
 									await openDashboardLink(
 										evaluate,
 										`/evals/${set.id}/runs/${second.id}?with=${first.id}`,
 									)
 									await contains(
-										"Agent version 2 did better: it passed 20 of 20 cases, against 10. Agent version 2 cost $0.40; agent version 1 cost $0.20.",
+										"Agent version 2 did better: it passed 20 of 20 cases, against 10. Agent version 2 cost $0.40; agent version 1 cost $0.19 + 1 unpriced.",
 									)
 									await until(
 										() =>
@@ -188,6 +190,12 @@ it.skipIf(!required && !chrome)(
 									await openDashboardLink(evaluate, `/evals/${set.id}/runs/${first.id}`)
 									await contains("10 of 20")
 									await contains("Failed")
+									await contains("$0.19 + 1 unpriced")
+									assert.ok(
+										await evaluate<boolean>(
+											`Array.from(document.querySelectorAll('table[aria-label="Cases"] td')).some(cell => cell.textContent.trim() === '1 unpriced')`,
+										),
+									)
 									assert.equal(await breadcrumb(), "Evals / Doubling")
 								}),
 							TEST_API_KEY,

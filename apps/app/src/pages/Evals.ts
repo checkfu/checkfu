@@ -9,7 +9,7 @@ import { Component, Head, UiSchema } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Html as HtmlComponent } from "effect/ui/html"
 import { Schema } from "effect"
-import { usd } from "../session-usage-format.ts"
+import { runCost } from "../session-usage-format.ts"
 import { actionLink, routeLink } from "../effect-ui/Collection.ts"
 import {
 	CompareEvalRuns,
@@ -57,6 +57,7 @@ const runPath = (id: string, run: string, other?: string) =>
 		? `${setPath(id)}/runs/${run}`
 		: hrefWith(`${setPath(id)}/runs/${run}`, { with: other })
 
+const cost = (summary: EvalSummary) => runCost(summary.cost_micro_usd, summary.unpriced_requests)
 const passed = (summary: EvalSummary) => `${summary.passed} of ${summary.cases}`
 const rate = (summary: EvalSummary) =>
 	summary.pass_rate === null ? "—" : `${Math.round(summary.pass_rate * 100)}%`
@@ -79,7 +80,7 @@ const why = (result: EvalCaseResult) =>
 /** The sentence that says which run of two did better, and what each cost. */
 export const comparisonHeadline = (comparison: EvalComparison): string => {
 	const { base, other } = comparison
-	const costs = `${version(base)} cost ${usd(base.summary.cost_micro_usd)}; ${version(other).toLowerCase()} cost ${usd(other.summary.cost_micro_usd)}.`
+	const costs = `${version(base)} cost ${cost(base.summary)}; ${version(other).toLowerCase()} cost ${cost(other.summary)}.`
 	switch (comparison.better) {
 		case "undecided":
 			return `A run is still going, so neither has done better yet. ${costs}`
@@ -97,7 +98,7 @@ const summaryFacts = <M>(h: Html.H<M>, summary: EvalSummary) =>
 	DescriptionList(h, [
 		...Description(h, "Passed", [passed(summary)]),
 		...Description(h, "Pass rate", [rate(summary)]),
-		...Description(h, "Cost", [usd(summary.cost_micro_usd)]),
+		...Description(h, "Cost", [cost(summary)]),
 		...Description(h, "Tokens", [`${summary.input_tokens} in, ${summary.output_tokens} out`]),
 		...Description(h, "Latency", [
 			`${latency(summary.p50_latency_ms)} median, ${latency(summary.p90_latency_ms)} p90`,
@@ -279,7 +280,7 @@ export const Evals = HtmlComponent.component({
 									{
 										key: "cost",
 										heading: "Cost",
-										cell: (row) => (row.summary === null ? "—" : usd(row.summary.cost_micro_usd)),
+										cell: (row) => (row.summary === null ? "—" : cost(row.summary)),
 									},
 									{
 										key: "started",
@@ -408,7 +409,10 @@ export const Evals = HtmlComponent.component({
 								{
 									key: "cost",
 									heading: "Cost",
-									cell: (row) => (row.cost_micro_usd === null ? "—" : usd(row.cost_micro_usd)),
+									cell: (row) =>
+										row.cost_micro_usd === null
+											? "—"
+											: runCost(row.cost_micro_usd, row.unpriced_requests),
 								},
 								{
 									key: "session",
