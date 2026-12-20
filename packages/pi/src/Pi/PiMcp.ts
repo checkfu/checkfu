@@ -19,6 +19,7 @@ import {
 	toolDisplay,
 } from "./PiMcpTypes.ts"
 import type {
+	CallerApproval,
 	McpCallOutcome,
 	McpContinuation,
 	McpFailureKind,
@@ -290,6 +291,7 @@ export type McpDispatch = (
 	call: {
 		readonly callId?: string
 		readonly taskId?: number
+		readonly approval?: CallerApproval
 		readonly authorization?: ToolAuthorization | null
 		readonly continuation?: McpContinuation
 	},
@@ -427,6 +429,7 @@ export const mcpExtension = (
 					dispatch(binding, tool, input, signal, {
 						callId: api.callId,
 						taskId: api.taskId,
+						approval: permission === "ask" ? "approved" : "allowed",
 						...(approved === undefined ? {} : { authorization: approved }),
 						...(next === undefined ? {} : { continuation: next }),
 					})

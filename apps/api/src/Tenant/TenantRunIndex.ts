@@ -59,7 +59,7 @@ export interface TenantRunIndexFilter {
 }
 
 /** What runs are grouped by. */
-export type TenantRunIndexGroupBy = "agent" | "version" | "status" | "error_type" | "day"
+export type TenantRunIndexGroupBy = "agent" | "version" | "status" | "error_type" | "actor" | "day"
 
 /** The runs that share one key, and how they went. */
 export interface TenantRunIndexGroup {
@@ -90,6 +90,7 @@ const GROUP_KEY: Record<TenantRunIndexGroupBy, string> = {
 	version: "agent_id || ':' || agent_version",
 	status: "status",
 	error_type: "error_type",
+	actor: "actor",
 	day: `CAST((finished_at / ${DAY_MS}) * ${DAY_MS} AS TEXT)`,
 }
 

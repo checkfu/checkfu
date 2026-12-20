@@ -61,6 +61,8 @@ export const HarnessTurnInput = Schema.Struct({
 	resources: SessionResources,
 	turn: PositiveInt,
 	input: Schema.Array(MessageLineText),
+	/** The person the turn is for, as the message that started it named them. */
+	actor: Schema.optionalKey(Schema.String),
 	images: Schema.optionalKey(Schema.Array(MessageImage)),
 	system_context: Schema.optionalKey(Schema.String),
 	unattended: Schema.optionalKey(Unattended),

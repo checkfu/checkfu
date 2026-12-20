@@ -803,13 +803,13 @@ export const makeSessionMcp = (options: {
 	const signedCaller = async (
 		binding: McpServerBinding,
 		turn: number,
-		taskId: number | undefined,
+		call: Parameters<McpDispatch>[4],
 	): Promise<string | null | undefined> => {
 		if (binding.caller_token !== true) {
 			return undefined
 		}
 		const caller = current().caller
-		if (caller === undefined || options.signCaller === undefined || taskId === undefined) {
+		if (caller === undefined || options.signCaller === undefined || call.taskId === undefined) {
 			return null
 		}
 		return options.signCaller({
@@ -817,7 +817,10 @@ export const makeSessionMcp = (options: {
 			workspace_id: caller.workspace_id,
 			agent_id: caller.agent_id,
 			session_id: options.session,
-			tool_use_id: toolUseId(turn, taskId),
+			tool_use_id: toolUseId(turn, call.taskId),
+			...(call.callId === undefined ? {} : { call_id: call.callId }),
+			...(call.approval === undefined ? {} : { approval: call.approval }),
+			...(caller.actor === undefined ? {} : { actor: caller.actor }),
 		})
 	}
 
@@ -842,7 +845,7 @@ export const makeSessionMcp = (options: {
 			return { ok: false, kind: "authentication", message: APPROVAL_AUTHORIZATION_CHANGED }
 		}
 		const generation = authorization?.generation
-		const callerToken = await signedCaller(binding, turn, call.taskId)
+		const callerToken = await signedCaller(binding, turn, call)
 		if (callerToken === null) {
 			return { ok: false, kind: "connection", message: CALLER_TOKEN_UNAVAILABLE }
 		}

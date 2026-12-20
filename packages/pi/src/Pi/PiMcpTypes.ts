@@ -228,6 +228,9 @@ export const mcpCallScope = (
 	...(callerToken === undefined ? {} : { callerToken }),
 })
 
+/** How a call came to run: its tool's policy allowed it, or a person approved it. */
+export type CallerApproval = "allowed" | "approved"
+
 /** What a caller token names: the server it is for and who makes the call. */
 export interface CallerClaims {
 	readonly audience: string
@@ -235,6 +238,11 @@ export interface CallerClaims {
 	readonly agent_id: string
 	readonly session_id: string
 	readonly tool_use_id: string
+	/** The model's own ID for the call. */
+	readonly call_id?: string
+	readonly approval?: CallerApproval
+	/** The person the turn is for, as the message that started it named them. */
+	readonly actor?: string
 }
 
 /** HTTP header carrying the signed token that names who makes a tool call. */

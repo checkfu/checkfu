@@ -10077,7 +10077,7 @@ const runsListCommand = CommandMake(
 			FlagOptional,
 		),
 		actor: FlagString("actor").pipe(
-			FlagWithDescription("Only the runs that acted for this actor."),
+			FlagWithDescription("Only the runs for this person: the actor their opening message named."),
 			FlagOptional,
 		),
 		handedOff: FlagLiterals("handed-off", ["true", "false"]).pipe(
@@ -10086,9 +10086,16 @@ const runsListCommand = CommandMake(
 			),
 			FlagOptional,
 		),
-		groupBy: FlagLiterals("group-by", ["agent", "version", "status", "error_type", "day"]).pipe(
+		groupBy: FlagLiterals("group-by", [
+			"agent",
+			"version",
+			"status",
+			"error_type",
+			"actor",
+			"day",
+		]).pipe(
 			FlagWithDescription(
-				'Also return runs per "agent", "version", "status", "error_type" or "day".',
+				'Also return runs per "agent", "version", "status", "error_type", "actor" or "day". Grouped by actor, the groups are each person\'s runs and model cost.',
 			),
 			FlagOptional,
 		),

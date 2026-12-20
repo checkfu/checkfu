@@ -195,6 +195,8 @@ export const SessionRunSummaryOutboxPayload = Schema.Struct({
 	firstToolMs: Schema.NullOr(Schema.Int),
 	/** The tool whose successful call ended a completed turn, which hands the work off when the agent lists it. */
 	handoffCandidate: Schema.optionalKey(Schema.String),
+	/** The person the run is for; left out by an older build. */
+	actor: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 /** Decoded outbox payload of a settled run. */
 export type SessionRunSummaryOutboxPayload = typeof SessionRunSummaryOutboxPayload.Type
@@ -1941,6 +1943,7 @@ export const makeSessionStore = (
 				firstTokenMs: timing?.first_token_ms ?? null,
 				firstToolMs: timing?.first_tool_ms ?? null,
 				...(candidate === undefined ? {} : { handoffCandidate: candidate }),
+				actor: run.actor ?? null,
 			} satisfies SessionRunSummaryOutboxPayload,
 			settledBy.createdAt,
 		)
