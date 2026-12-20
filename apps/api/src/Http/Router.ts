@@ -74,6 +74,11 @@ import { ProviderCredentialsLive } from "./ProviderCredentialsHandlers.ts"
 import { OAuthClientsLive } from "./OAuthClientsHandlers.ts"
 import { MemoryStoresLive } from "./MemoryStoresHandlers.ts"
 import { SessionsLive } from "./SessionsHandlers.ts"
+import {
+	sessionTokenMethods,
+	sessionTokenPreflight,
+	withSessionTokenCors,
+} from "./SessionTokenCors.ts"
 import { VaultsLive } from "./VaultsHandlers.ts"
 import { WebhooksLive } from "./WebhooksHandlers.ts"
 import { WorkspaceScopeLive } from "./WorkspaceContext.ts"
@@ -230,6 +235,14 @@ export const makeApiHandlerFor = Effect.fnUntraced(function* <A, E, R>(
 			request_id: requestId,
 		}
 		yield* Effect.annotateCurrentSpan({ "request.id": requestId })
+		const tokenMethods = request.headers.origin === undefined ? [] : sessionTokenMethods(path)
+		if (
+			request.method === "OPTIONS" &&
+			tokenMethods.length > 0 &&
+			request.headers["access-control-request-method"] !== undefined
+		) {
+			return sessionTokenPreflight(tokenMethods)
+		}
 		const retryHint: RetryHintState = { retry: false }
 		return yield* app.pipe(
 			Effect.flatMap((response) => {
@@ -344,6 +357,9 @@ export const makeApiHandlerFor = Effect.fnUntraced(function* <A, E, R>(
 						)
 					: withHeaders
 			}),
+			Effect.map((response) =>
+				tokenMethods.includes(request.method) ? withSessionTokenCors(response) : response,
+			),
 			Effect.annotateLogs(requestLogAnnotations),
 		)
 	})

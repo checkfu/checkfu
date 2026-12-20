@@ -16,6 +16,7 @@ import { providersForModel, savedAddressOf } from "../Connection/WorkspaceProvid
 import type { makeStoreFile } from "../Files/StoreFile.ts"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
 import { idempotentId, reject, reusedKey } from "./HttpHelpers.ts"
+import { IMAGE_FORMAT_NAMES, imageMediaTypeOf } from "./ImageSignature.ts"
 import { MessageImageAccess } from "./MessageImageAccess.ts"
 import { ModelImageSupport } from "./ModelImageSupport.ts"
 
@@ -92,6 +93,13 @@ export const splitImages = Effect.fn("MessageImages.split")(function* (
 			const decoded = Base64.decode(source.data)
 			if (Result.isFailure(decoded) || decoded.success.byteLength === 0) {
 				return yield* reject(400, `${where} has an image whose data is not valid base64.`)
+			}
+			const found = imageMediaTypeOf(decoded.success)
+			if (found !== source.media_type) {
+				return yield* reject(
+					400,
+					`${where} image ${pending.length + 1} is ${found === undefined ? "not PNG, JPEG, GIF or WebP" : IMAGE_FORMAT_NAMES[found]} data sent as ${source.media_type}.`,
+				)
 			}
 			pending.push({
 				media_type: source.media_type,

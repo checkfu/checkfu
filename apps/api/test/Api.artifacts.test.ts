@@ -2204,6 +2204,58 @@ describe("Artifact bytes", () => {
 			}),
 		))
 
+	it("refuses a new version that would silently drop the files its made_from supplied", () =>
+		withApi(({ call }) =>
+			Effect.gen(function* () {
+				const base = yield* json<ArtifactBody>(
+					yield* call("POST", "/v1/artifacts", {
+						name: "Base t",
+						files: [{ path: "base.css", content: "x{}" }],
+					}),
+				)
+				const from = { artifact_id: base.id, version: 1 }
+				const child = yield* json<ArtifactBody>(
+					yield* call("POST", "/v1/artifacts", {
+						name: "Child t",
+						made_from: from,
+						files: [{ path: "c.md", content: "c" }],
+					}),
+				)
+				const versions = `/v1/artifacts/${child.id}/versions`
+				const dropped = yield* call("POST", versions, {
+					version: 1,
+					files: [{ path: "c.md", content: "c2" }],
+				})
+				expect(dropped.status).toBe(400)
+				expect((yield* json<{ error: { message: string } }>(dropped)).error.message).toBe(
+					`Version 1 was made from artifact ${base.id} version 1, and this version leaves out its base.css. Send made_from again to keep its files, or send them in files.`,
+				)
+				const kept = yield* call("POST", versions, {
+					version: 1,
+					made_from: from,
+					files: [{ path: "c.md", content: "c2" }],
+				})
+				expect(kept.status).toBe(201)
+				const flattened = yield* call("POST", versions, {
+					version: 2,
+					files: [
+						{ path: "base.css", content: "x{}" },
+						{ path: "c.md", content: "c3" },
+					],
+				})
+				expect(flattened.status).toBe(201)
+				const latest = yield* json<ArtifactBody & { readonly made_from: unknown }>(
+					yield* call("GET", `/v1/artifacts/${child.id}`),
+				)
+				expect(latest.made_from).toBeNull()
+				expect(latest.files.map((file) => file.path)).toEqual(["base.css", "c.md"])
+				expect(
+					(yield* call("POST", versions, { version: 3, files: [{ path: "c.md", content: "c4" }] }))
+						.status,
+				).toBe(201)
+			}),
+		))
+
 	it("makes an artifact from another artifact's version: its files, plus the new artifact's own", () =>
 		withApi(({ call }) =>
 			Effect.gen(function* () {

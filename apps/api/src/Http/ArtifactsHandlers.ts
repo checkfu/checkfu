@@ -575,6 +575,30 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 				}
 			})
 
+		const keepsSourceFiles = (
+			version: number,
+			source: MadeFrom,
+			files: ReadonlyArray<{ readonly path: string }>,
+			workspaceId: WorkspaceId,
+		) =>
+			Effect.gen(function* () {
+				const from = source.artifact_id
+				const supplied = yield* requireActive(from, workspaceId).pipe(
+					Effect.flatMap((state) => locateVersion(from, state, source.version)),
+					Effect.flatMap((found) => loadManifest(from, found.manifest)),
+					Effect.map((manifest) => manifest.files.map(({ path }) => path)),
+					Effect.orElseSucceed((): ReadonlyArray<string> => []),
+				)
+				const sent = new Set(files.map(({ path }) => path))
+				const left = supplied.filter((path) => !sent.has(path))
+				if (left.length > 0) {
+					return yield* reject(
+						400,
+						`Version ${version} was made from artifact ${from} version ${source.version}, and this version leaves out its ${left.join(", ")}. Send made_from again to keep its files, or send them in files.`,
+					)
+				}
+			})
+
 		const loadVersion = (
 			id: ArtifactId,
 			version: number,
@@ -809,6 +833,10 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 						yield* fromFiles(sent, workspaceId),
 						workspaceId,
 					)
+					const previous = payload.made_from === undefined ? decodeMadeFrom(state.made_from) : null
+					if (previous !== null) {
+						yield* keepsSourceFiles(state.version, previous, resolved.files, workspaceId)
+					}
 					const built = yield* build(resolved.files, yield* keptIn(id, sent, state.manifest))
 					yield* copyIn(id, resolved, null)
 					yield* stage(id, built, null)

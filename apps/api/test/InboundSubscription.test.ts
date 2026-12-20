@@ -7,6 +7,7 @@ import { makeOAuthCredentials } from "../src/Connection/OAuthCredentials.ts"
 import { makeOAuthGrantStore } from "../src/Connection/OAuthGrantStore.ts"
 import { makeSecretCustody } from "../src/Connection/SecretCustody.ts"
 import { makeCustodyDatabase, testCustodyEncryption } from "./helpers/CustodyDatabase.ts"
+import { OPENAPI_USER_AGENT } from "@checkfu/pi/openapi"
 import { makeVaultApi } from "../src/Connection/VaultApi.ts"
 import {
 	makeInboundSubscription,
@@ -91,6 +92,7 @@ describe("catalog webhook subscription dispatch", () => {
 			expect(post?.method).toBe("POST")
 			expect(post?.redirect).toBe("manual")
 			expect(post?.headers.get("authorization")).toBe("Bearer fixture-api-token")
+			expect(post?.headers.get("user-agent")).toBe(OPENAPI_USER_AGENT)
 			expect(yield* Effect.promise(() => post?.json() ?? Promise.resolve(null))).toEqual({
 				name: "web",
 				active: true,

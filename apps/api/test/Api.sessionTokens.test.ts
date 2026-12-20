@@ -238,6 +238,65 @@ describe("Session tokens", () => {
 		}
 	})
 
+	it("answers a page on another origin on the routes a session token can call, and only those", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "Done", 8, 4),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(SessionTokenSigningSecret, SECRET),
+					)
+					const session = yield* createIdleSession(apiFetch)
+					const token = yield* mint(apiFetch, session.id, ["events:read"])
+					const origin = { origin: "https://myapp.example" }
+					const preflight = (path: string) =>
+						sendRequest(apiFetch, {
+							method: "OPTIONS",
+							path,
+							headers: {
+								...origin,
+								"access-control-request-method": "GET",
+								"access-control-request-headers": "authorization",
+							},
+						})
+
+					const allowed = yield* preflight(`/v1/sessions/${session.id}/events`)
+					expect(allowed.status).toBe(204)
+					expect(allowed.headers.get("access-control-allow-origin")).toBe("*")
+					expect(
+						allowed.headers.get("access-control-allow-methods")?.split(", ").toSorted(),
+					).toEqual(["GET", "POST"])
+					expect(allowed.headers.get("access-control-allow-headers")).toContain("authorization")
+					expect(allowed.headers.get("access-control-allow-credentials")).toBeNull()
+
+					const read = yield* sendRequest(apiFetch, {
+						method: "GET",
+						path: `/v1/sessions/${session.id}/events?limit=1`,
+						headers: { ...origin, ...bearer(token) },
+					})
+					expect(read.status).toBe(200)
+					expect(read.headers.get("access-control-allow-origin")).toBe("*")
+					expect(read.headers.get("access-control-expose-headers")).toContain("request-id")
+
+					const agents = yield* preflight("/v1/agents")
+					expect(agents.status).not.toBe(204)
+					expect(agents.headers.get("access-control-allow-origin")).toBeNull()
+					const listed = yield* sendRequest(apiFetch, {
+						method: "GET",
+						path: "/v1/agents",
+						headers: { ...origin, ...AUTH_HEADERS },
+					})
+					expect(listed.status).toBe(200)
+					expect(listed.headers.get("access-control-allow-origin")).toBeNull()
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	it("refuses an empty scopes list, and gives every scope only when scopes is left out", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "Done", 8, 4),
