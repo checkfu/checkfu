@@ -755,7 +755,26 @@ it.skipIf(!required && !chrome)(
 								href: `/agents/${decoy.id}?version=${decoy.version}`,
 							})
 
-							for (let index = 1; index <= 24; index++) {
+							const agentOptions = () =>
+								evaluate<Array<{ id: string; label: string }>>(`Array.from(
+									document.querySelector('#session-agent-choice')?.options ?? [],
+									option => ({ id: option.value, label: option.textContent.trim() })
+								)`)
+							const retired = await owner.agents.create({ name: "Retired helper", model })
+							await owner.agents.archive(retired.id)
+							await click("main button", "Filter by agent")
+							await until(
+								async () => (await agentOptions()).some(({ id }) => id === decoy.id),
+								"active agents",
+							)
+							expect((await agentOptions())[1]?.id).toBe(decoy.id)
+							expect((await agentOptions()).some(({ id }) => id === retired.id)).toBe(false)
+							await click("main label", "Include archived")
+							await until(
+								async () => (await agentOptions()).some(({ id }) => id === retired.id),
+								"archived agents after opting in",
+							)
+							for (let index = 1; index <= 23; index++) {
 								await owner.agents.create({ name: `Library helper ${index}`, model })
 							}
 							await owner.agents.archive(agent.id)
@@ -764,11 +783,6 @@ it.skipIf(!required && !chrome)(
 							await click("main nav[aria-label='Pages'] a", "Older")
 							await row("River Maps")
 							const startFilter = apiRequests.length
-							const agentOptions = () =>
-								evaluate<Array<{ id: string; label: string }>>(`Array.from(
-									document.querySelector('#session-agent-choice')?.options ?? [],
-									option => ({ id: option.value, label: option.textContent.trim() })
-								)`)
 							const chooseAgent = (id: string) =>
 								until(
 									() =>

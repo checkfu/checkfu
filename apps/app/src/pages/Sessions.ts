@@ -562,6 +562,7 @@ const Sessions = Html.component({
 						SessionAgentFilter(h, {
 							props: {
 								selected: props.agent ?? "",
+								includeArchived: props.include_archived === "true",
 								...(agent === undefined ? {} : { name: agent.name }),
 							},
 							fallback: () => h.p.attr("role", "status").children("Loading agents…"),

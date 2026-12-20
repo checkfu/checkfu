@@ -22,7 +22,7 @@ const Agent = Schema.Struct({
 	name: Schema.String,
 	archived_at: Schema.NullOr(Schema.String),
 })
-const ListArgs = Schema.Struct({})
+const ListArgs = Schema.Struct({ includeArchived: Schema.Boolean })
 
 class ListAgents extends Query.InfiniteService<ListAgents>()("dashboard/ListSessionFilterAgents", {
 	args: ListArgs,
@@ -42,13 +42,13 @@ class ListAgents extends Query.InfiniteService<ListAgents>()("dashboard/ListSess
 	tags: [CatalogChanged],
 	staleTime: 0,
 }) {
-	static readonly layer = this.toLayer((_, cursor) =>
+	static readonly layer = this.toLayer(({ includeArchived }, cursor) =>
 		Effect.tryPromise({
 			try: async (signal) => {
 				const page = Option.getOrUndefined(cursor)
 				const result = await apiRequest(agentsList, {
 					query: {
-						include_archived: true,
+						...(includeArchived ? { include_archived: true } : {}),
 						limit: 25,
 						order: "desc",
 						...(page === undefined ? {} : { page }),
@@ -80,6 +80,7 @@ const Message = UiSchema.TaggedEnum({
 export const SessionAgentFilter = Html.component({
 	name: "SessionAgentFilter",
 	props: Schema.Struct({
+		...ListArgs.fields,
 		selected: Schema.String,
 		name: Schema.optionalKey(Schema.String),
 	}),
@@ -90,7 +91,7 @@ export const SessionAgentFilter = Html.component({
 	queries: {
 		agents: {
 			query: ListAgents,
-			args: () => ({}),
+			args: ({ props }) => ({ includeArchived: props.includeArchived }),
 			onChange: (result) => {
 				const more = valueOf(result)?.more
 				return Message.Observed({
@@ -107,7 +108,7 @@ export const SessionAgentFilter = Html.component({
 		update: {
 			Select: ($, { id }) => $.emit(Events.Selected({ id })),
 			More: ($) => $.loadMore("agents"),
-			Retry: ($) => $.run(ReloadAgents.make({})),
+			Retry: ($) => $.run(ReloadAgents.make({ includeArchived: $.props.includeArchived })),
 			Observed: ($, { signedOut }) => (signedOut ? $.emit(Events.SignedOut()) : $.model),
 		},
 		view: (h) => {
