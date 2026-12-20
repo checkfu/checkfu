@@ -212,7 +212,7 @@ it.skipIf(!required && !chrome)(
 									.poll(() => Date.now(), { timeout: 40_000 })
 									.toBeGreaterThanOrEqual(expires)
 								expect(fixture.provider.counts()).toEqual({ exchanges: 1, refreshes: 0 })
-								const receipts: Array<{ readonly session_id: string; readonly run_id: string }> = []
+								const receipts: Array<{ readonly run_id: string }> = []
 								linear.forwardDeliveries(async ({ body, headers }) => {
 									const signature = headers.get("linear-signature")
 									const deliveryId = headers.get("linear-delivery")
@@ -255,8 +255,9 @@ it.skipIf(!required && !chrome)(
 								expect(receipts).toHaveLength(1)
 								const [receipt] = receipts
 								assert.ok(receipt, "Expected a receipt for the provider's signed delivery.")
+								const sessionId = await api.runSession(receipt.run_id, 45_000, signal)
 								await api.waitForSession(
-									receipt.session_id,
+									sessionId,
 									(state) => state.status === "idle" && state.turn === 1,
 									45_000,
 									signal,
@@ -264,13 +265,13 @@ it.skipIf(!required && !chrome)(
 								await expect
 									.poll(
 										async () =>
-											(await api.listAllEvents(receipt.session_id)).findLast(
+											(await api.listAllEvents(sessionId)).findLast(
 												(event) => event.type === "session.status_idle" && event.turn === 1,
 											)?.stop_reason?.type,
 										{ timeout: 45_000 },
 									)
 									.toBe("end_turn")
-								expect(await api.apiJson(`/v1/sessions/${receipt.session_id}`)).toMatchObject({
+								expect(await api.apiJson(`/v1/sessions/${sessionId}`)).toMatchObject({
 									status: 200,
 									body: {
 										agent: { id: agent.id, version: revision.version },
@@ -301,7 +302,7 @@ it.skipIf(!required && !chrome)(
 								expect(
 									model.requests.flatMap((request) => request.userTexts).join("\n"),
 								).not.toContain(rawDescription)
-								const transcript = await api.listAllEvents(receipt.session_id)
+								const transcript = await api.listAllEvents(sessionId)
 								expect(JSON.stringify(transcript)).not.toContain(rawDescription)
 								const start = transcript.find(
 									(event) => event.type === "session.status_running" && event.turn === 1,
@@ -330,7 +331,7 @@ it.skipIf(!required && !chrome)(
 								await click("Open session", "main header a")
 								await until(
 									() =>
-										evaluate<boolean>(`location.pathname === ${JSON.stringify(`/sessions/${receipt.session_id}`)} &&
+										evaluate<boolean>(`location.pathname === ${JSON.stringify(`/sessions/${sessionId}`)} &&
 											new URLSearchParams(location.search).get("from") === ${JSON.stringify(runPath)}`),
 									"the triggered Session with a link back to its Run",
 								)

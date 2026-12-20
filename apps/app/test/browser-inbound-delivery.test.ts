@@ -223,12 +223,10 @@ it.skipIf(!required && !chrome)(
 						}
 						const accepted = await deliver("reading_list_1")
 						expect(accepted.status, await accepted.clone().text()).toBe(200)
-						const received = (await accepted.json()) as {
-							readonly run_id: string
-							readonly session_id: string
-						}
+						const received = (await accepted.json()) as { readonly run_id: string }
+						const receivedSession = await api.runSession(received.run_id, 60_000, signal)
 						await api.waitForSession(
-							received.session_id,
+							receivedSession,
 							(session) => session.status === "idle" && session.turn === 1,
 							60_000,
 							signal,
@@ -244,11 +242,11 @@ it.skipIf(!required && !chrome)(
 						expect(recorded.status).toBe(200)
 						expect(recorded.body).toMatchObject({
 							automation_id: automation.id,
-							session_id: received.session_id,
+							session_id: receivedSession,
 						})
 						expect(recorded.body).toHaveProperty("incoming", { source: "webhook" })
 						const runHref = `/automations/${automation.id}/runs/${recorded.body.run}`
-						const sessionHref = `/sessions/${received.session_id}?from=${encodeURIComponent(runHref)}`
+						const sessionHref = `/sessions/${receivedSession}?from=${encodeURIComponent(runHref)}`
 						const sessionLink = `table a[href="${sessionHref}"]`
 						await until(
 							() =>
@@ -288,7 +286,7 @@ it.skipIf(!required && !chrome)(
 							`${JSON.stringify(runs.body)}\n${worker?.logs.slice(-75).join("") ?? ""}`,
 						).toBe(200)
 						expect(runs.body.data).toEqual([
-							expect.objectContaining({ session_id: received.session_id }),
+							expect.objectContaining({ session_id: receivedSession }),
 						])
 
 						const organization = "ae69a7ad-9d20-459f-9d46-152f5376b8a3"
@@ -326,14 +324,15 @@ it.skipIf(!required && !chrome)(
 							})
 						const acceptedSession = async (response: Response) => {
 							expect(response.status, await response.clone().text()).toBe(200)
-							const { session_id } = (await response.json()) as { readonly session_id: string }
+							const { run_id } = (await response.json()) as { readonly run_id: string }
+							const session_id = await api.runSession(run_id, 60_000, signal)
 							await api.waitForSession(
 								session_id,
 								(session) => session.status === "idle" && session.turn === 1,
 								60_000,
 								signal,
 							)
-							return session_id
+							return { run_id, session_id }
 						}
 						const firstEvent = event("first-issue")
 						expect((await signedDelivery(firstEvent, originalSecret)).status).toBe(401)
@@ -365,10 +364,10 @@ it.skipIf(!required && !chrome)(
 						const secondSession = await acceptedSession(
 							await signedDelivery(secondEvent, newSecret),
 						)
-						expect(secondSession).not.toBe(firstSession)
+						expect(secondSession.session_id).not.toBe(firstSession.session_id)
 						const replay = await signedDelivery(secondEvent, newSecret)
 						expect(replay.status).toBe(200)
-						expect(await replay.json()).toMatchObject({ session_id: secondSession })
+						expect(await replay.json()).toMatchObject({ run_id: secondSession.run_id })
 						await click("Revoke")
 						await click("Revoke endpoint")
 						await contains("No incoming endpoints.")
@@ -415,13 +414,18 @@ it.skipIf(!required && !chrome)(
 						const stripeSession = await acceptedSession(await deliverCheckout())
 						const stripeReplay = await deliverCheckout()
 						expect(stripeReplay.status).toBe(200)
-						expect(await stripeReplay.json()).toMatchObject({ session_id: stripeSession })
+						expect(await stripeReplay.json()).toMatchObject({ run_id: stripeSession.run_id })
 						const history = await api.apiJson<{
 							readonly data: ReadonlyArray<{ readonly session_id: string }>
 						}>(`/v1/automation_runs?automation_id=${automation.id}`)
 						expect(history.status).toBe(200)
 						expect(history.body.data.map(({ session_id }) => session_id).sort()).toEqual(
-							[received.session_id, firstSession, secondSession, stripeSession].sort(),
+							[
+								receivedSession,
+								firstSession.session_id,
+								secondSession.session_id,
+								stripeSession.session_id,
+							].sort(),
 						)
 						expect(provider.requests.map((request) => request.lastUserText)).toEqual([
 							prompt,
