@@ -3442,7 +3442,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "9f823a9f97e13dcf4ee3e4f8e22a009daed9bb2b5788d4e0d1b69519e76377b4"
+						"schemaHash": "9b12a6859c437ae0d3566688fe34aba9576f010d6021f45dbc5343aa5ce231e0"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -3494,6 +3494,7 @@
 						"fields": [
 							"action",
 							"archived_at",
+							"blocked_by_unpriced_request",
 							"created_at",
 							"hard_limit",
 							"hard_threshold_reached",
@@ -3533,7 +3534,7 @@
 							"window_kind",
 							"workspace_id"
 						],
-						"schemaHash": "55f331245957e5a53a3ef1c0448e0d738cb7144bd63c613632ac0185b28ad87c"
+						"schemaHash": "1ecfec88f373c23f66d54df11a53f337b0ba5515dcc9e504074ba45f8faf803a"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -10667,6 +10668,7 @@
 						"fields": [
 							"action",
 							"archived_at",
+							"blocked_by_unpriced_request",
 							"created_at",
 							"hard_limit",
 							"hard_threshold_reached",
@@ -10706,7 +10708,7 @@
 							"window_kind",
 							"workspace_id"
 						],
-						"schemaHash": "55f331245957e5a53a3ef1c0448e0d738cb7144bd63c613632ac0185b28ad87c"
+						"schemaHash": "1ecfec88f373c23f66d54df11a53f337b0ba5515dcc9e504074ba45f8faf803a"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -10773,6 +10775,7 @@
 						"fields": [
 							"action",
 							"archived_at",
+							"blocked_by_unpriced_request",
 							"created_at",
 							"hard_limit",
 							"hard_threshold_reached",
@@ -10812,7 +10815,7 @@
 							"window_kind",
 							"workspace_id"
 						],
-						"schemaHash": "55f331245957e5a53a3ef1c0448e0d738cb7144bd63c613632ac0185b28ad87c"
+						"schemaHash": "1ecfec88f373c23f66d54df11a53f337b0ba5515dcc9e504074ba45f8faf803a"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -10872,6 +10875,7 @@
 						"fields": [
 							"action",
 							"archived_at",
+							"blocked_by_unpriced_request",
 							"created_at",
 							"hard_limit",
 							"hard_threshold_reached",
@@ -10911,7 +10915,7 @@
 							"window_kind",
 							"workspace_id"
 						],
-						"schemaHash": "55f331245957e5a53a3ef1c0448e0d738cb7144bd63c613632ac0185b28ad87c"
+						"schemaHash": "1ecfec88f373c23f66d54df11a53f337b0ba5515dcc9e504074ba45f8faf803a"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -10963,6 +10967,7 @@
 						"fields": [
 							"action",
 							"archived_at",
+							"blocked_by_unpriced_request",
 							"created_at",
 							"hard_limit",
 							"hard_threshold_reached",
@@ -11002,7 +11007,7 @@
 							"window_kind",
 							"workspace_id"
 						],
-						"schemaHash": "55f331245957e5a53a3ef1c0448e0d738cb7144bd63c613632ac0185b28ad87c"
+						"schemaHash": "1ecfec88f373c23f66d54df11a53f337b0ba5515dcc9e504074ba45f8faf803a"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11054,6 +11059,7 @@
 						"fields": [
 							"action",
 							"archived_at",
+							"blocked_by_unpriced_request",
 							"created_at",
 							"hard_limit",
 							"hard_threshold_reached",
@@ -11093,7 +11099,7 @@
 							"window_kind",
 							"workspace_id"
 						],
-						"schemaHash": "55f331245957e5a53a3ef1c0448e0d738cb7144bd63c613632ac0185b28ad87c"
+						"schemaHash": "1ecfec88f373c23f66d54df11a53f337b0ba5515dcc9e504074ba45f8faf803a"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -18286,6 +18292,7 @@
 			"SessionEvent": {
 				"fields": [
 					"approval_summary",
+					"budget_stop",
 					"cancelled_event_id",
 					"cancelled_event_ids",
 					"content",
@@ -18344,7 +18351,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "a520dc7eb3ce108942f2a2a2a9128e66a1ca765aaf0c359e7284e0e18ed48a45"
+				"schemaHash": "6e00c1d4ff43e74b626b7f902359fbfd16e4aba8919c5cd6c1c5f5e92efcf69e"
 			},
 			"SessionEventPreview": {
 				"fields": ["delta", "event", "event_id", "type"],
@@ -18678,6 +18685,7 @@
 			},
 			"session.status_idle": {
 				"fields": [
+					"budget_stop",
 					"cancelled_event_ids",
 					"created_at",
 					"id",
@@ -18690,7 +18698,7 @@
 					"usage"
 				],
 				"required": ["created_at", "id", "processed_at", "seq", "stop_reason", "turn", "type"],
-				"schemaHash": "058fad4d326f89edf0d3f421b4f54c3b7af209f3fd1b96a0481c45063d9f9334"
+				"schemaHash": "1d24495ab7325d1f2c7d6dc5a60519c5d795b7867082a4a5006e67e45fe83ef9"
 			},
 			"session.status_running": {
 				"fields": ["created_at", "id", "processed_at", "seq", "turn", "type"],
@@ -20354,6 +20362,7 @@
 					"BudgetName",
 					"BudgetScopeKind",
 					"BudgetStatus",
+					"BudgetStop",
 					"BudgetWindowKind",
 					"BUILTIN_TOOL_NAMES",
 					"BUILTIN_TOOL_SERVER",
@@ -20979,6 +20988,7 @@
 					"BudgetMetric",
 					"BudgetScopeKind",
 					"BudgetStatus",
+					"BudgetStop",
 					"BudgetUpdateParams",
 					"BudgetWindowKind",
 					"BuiltinToolName",
@@ -21873,6 +21883,7 @@
 					"BudgetName",
 					"BudgetScopeKind",
 					"BudgetStatus",
+					"BudgetStop",
 					"BudgetWindowKind",
 					"BUILTIN_TOOL_NAMES",
 					"BUILTIN_TOOL_SERVER",
@@ -22366,6 +22377,7 @@
 					"BudgetMetric",
 					"BudgetScopeKind",
 					"BudgetStatus",
+					"BudgetStop",
 					"BudgetWindowKind",
 					"BuiltinToolName",
 					"CacheCreationUsage",
