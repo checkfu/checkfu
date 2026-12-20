@@ -3,6 +3,7 @@ import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Schedule from "effect/Schedule"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { SessionClient } from "../src/Session/SessionClient.ts"
 import {
 	AUTH_HEADERS,
 	makeAssistantReply,
@@ -163,10 +164,72 @@ describe("actors", () => {
 					})
 					expect((yield* send({ ...answer, actor: "alice" })).status).toBe(200)
 					expect((yield* settled(4))[3]?.actor).toBe("alice")
+
+					yield* (yield* SessionClient).forSession(id).flushTenantOutbox()
+					const byActor = yield* call<{
+						readonly data: ReadonlyArray<{ readonly turn: number; readonly actor: string | null }>
+						readonly groups: ReadonlyArray<{ readonly key: string | null; readonly runs: number }>
+					}>(apiFetch, "GET", "/v1/runs?group_by=actor")
+					expect(byActor.body.data.map(({ turn, actor }) => [turn, actor])).toEqual([
+						[4, "alice"],
+						[3, null],
+						[2, "dave"],
+						[1, "carol"],
+					])
+					expect(
+						byActor.body.groups
+							.map(({ key, runs }) => `${key ?? ""}:${runs}`)
+							.toSorted((a, b) => a.localeCompare(b)),
+					).toEqual([":1", "alice:1", "carol:1", "dave:1"])
+					const alices = yield* call<{ readonly data: ReadonlyArray<{ readonly turn: number }> }>(
+						apiFetch,
+						"GET",
+						"/v1/runs?actor=alice",
+					)
+					expect(alices.body.data.map(({ turn }) => turn)).toEqual([4])
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {
 			await closeAll()
+		}
+	})
+
+	it("tells the turn's tool servers whom it is for, so the caller token can name them (KIR-882)", async () => {
+		const harness = makePiDurableTestLayer(
+			async (model) => makeAssistantReply(model, null, "Done", 3, 2),
+			{ mcpTools: [{ server: "docs", name: "lookup", run: () => "found" }] },
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const agent = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/agents", {
+						name: "Reader",
+						model: "gpt-4o-mini",
+						mcp_servers: [{ type: "url", name: "docs", url: "https://docs.mcp.example/mcp" }],
+					})
+					const env = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/environments", {
+						name: "Env",
+					})
+					const session = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/sessions", {
+						agent: agent.body.id,
+						environment_id: env.body.id,
+					})
+					const run = yield* call<Run>(apiFetch, "POST", `/v1/sessions/${session.body.id}/runs`, {
+						prompt: "Look it up",
+						actor: "alice",
+						wait: true,
+					})
+					expect(run.body.actor).toBe("alice")
+					expect(harness.requests.find((request) => request.turn === 1)?.mcp?.caller).toEqual({
+						workspace_id: expect.any(String),
+						agent_id: agent.body.id,
+						actor: "alice",
+					})
+				}).pipe(Effect.scoped, Effect.provide(harness.layer)),
+			)
+		} finally {
+			await harness.closeAll()
 		}
 	})
 })

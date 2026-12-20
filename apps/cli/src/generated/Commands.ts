@@ -9785,16 +9785,26 @@ const runsListCommand = CommandMake(
 			FlagWithDescription("Query parameter error_type"),
 			FlagOptional,
 		),
-		actor: FlagString("actor").pipe(FlagWithDescription("Query parameter actor"), FlagOptional),
+		actor: FlagString("actor").pipe(
+			FlagWithDescription("Only the runs for this person: the actor their opening message named."),
+			FlagOptional,
+		),
 		handedOff: FlagLiterals("handed-off", ["true", "false"]).pipe(
 			FlagWithDescription(
 				"true lists only the runs handed to a person through one of their agent version's handoff_tools; false only the others.",
 			),
 			FlagOptional,
 		),
-		groupBy: FlagLiterals("group-by", ["agent", "version", "status", "error_type", "day"]).pipe(
+		groupBy: FlagLiterals("group-by", [
+			"agent",
+			"version",
+			"status",
+			"error_type",
+			"actor",
+			"day",
+		]).pipe(
 			FlagWithDescription(
-				'Also return runs per "agent", "version", "status", "error_type" or "day".',
+				'Also return runs per "agent", "version", "status", "error_type", "actor" or "day". Grouped by actor, the groups are each person\'s runs and model cost.',
 			),
 			FlagOptional,
 		),

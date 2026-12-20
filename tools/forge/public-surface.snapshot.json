@@ -6281,7 +6281,7 @@
 						"in": "query",
 						"name": "group_by",
 						"required": false,
-						"schemaHash": "537fbf3f6fd8de03faff10a2405411acafc2b3e764120c56cbd4bab2ca85cc5b"
+						"schemaHash": "685c46cba0bd740a3879fb0794802d9fff88649a4c76fa26e73b8cb372dc9a85"
 					},
 					{
 						"in": "query",

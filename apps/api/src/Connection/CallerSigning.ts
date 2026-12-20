@@ -125,6 +125,9 @@ export const makeCallerSigning = (
 			agent_id: claims.agent_id,
 			session_id: claims.session_id,
 			tool_use_id: claims.tool_use_id,
+			...(claims.call_id === undefined ? {} : { call_id: claims.call_id }),
+			...(claims.approval === undefined ? {} : { approval: claims.approval }),
+			...(claims.actor === undefined ? {} : { actor: claims.actor }),
 		})}`
 		const signature = await crypto.subtle.sign(
 			"Ed25519",

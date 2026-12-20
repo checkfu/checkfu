@@ -18,7 +18,10 @@ const CLAIMS = {
 	agent_id: "agent_1",
 	session_id: "sesn_1",
 	tool_use_id: "tu_1_7",
-}
+	call_id: "call_1",
+	approval: "approved",
+	actor: "alice",
+} as const
 
 const sqlOf = (db: DatabaseSync) => ({
 	exec: (query: string, ...bindings: ReadonlyArray<string | number | null>) => {
@@ -103,6 +106,9 @@ describe("caller tokens", () => {
 			agent_id: "agent_1",
 			session_id: "sesn_1",
 			tool_use_id: "tu_1_7",
+			call_id: "call_1",
+			approval: "approved",
+			actor: "alice",
 		})
 		const forged = Base64Url.encode(
 			JSON.stringify(Object.assign({}, decodePart(payload), { agent_id: "other" })),

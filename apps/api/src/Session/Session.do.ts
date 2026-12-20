@@ -1280,7 +1280,7 @@ export const makeSessionObjectController = (
 						status: run.status,
 						stop_reason: run.stopReason,
 						error_type: run.errorType,
-						actor: null,
+						actor: run.actor ?? null,
 						cost_micro_usd: run.costMicroUsd,
 						...(run.unpricedRequests === undefined
 							? {}
