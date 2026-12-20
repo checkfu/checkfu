@@ -133,7 +133,7 @@ export const AgentChannels = Html.component({
 											})
 											return routeLink(h, href, Message.Navigate({ href }))
 												.attrs(sx(ui.underlined))
-												.children(ChannelName(h, { key: type, props: { type } }))
+												.children(ChannelName(h, { key: id, props: { type } }))
 										},
 									},
 									{
