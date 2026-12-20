@@ -1007,6 +1007,63 @@ describe("managed deployment lifecycle", () => {
 		)
 	})
 
+	it("refuses a checkout that does not hold the revision its stage runs, since that upgrade was never verified (KIR-681)", async () => {
+		const directory = await temporary()
+		const checkout = await temporary()
+		const f = await fixture()
+		const git = (...args: ReadonlyArray<string>) =>
+			execFileSync("git", ["-C", checkout, ...args], { encoding: "utf8" }).trim()
+		const commit = (message: string) =>
+			git(
+				"-c",
+				"user.name=t",
+				"-c",
+				"user.email=t@example.com",
+				"commit",
+				"--quiet",
+				"--allow-empty",
+				"-m",
+				message,
+			)
+		await writeFile(
+			join(checkout, "checkfu.deployment.json"),
+			JSON.stringify({ protocol: 3, runtime: f.runtimeSpec }),
+		)
+		await mkdir(join(checkout, "node_modules", "alchemy", "bin"), { recursive: true })
+		await writeFile(join(checkout, "node_modules", "alchemy", "bin", "cli.js"), "")
+		await writeFile(join(checkout, ".gitignore"), "node_modules\n")
+		git("init", "--quiet", "--initial-branch", "main")
+		git("add", ".")
+		commit("seed")
+		const running = git("rev-parse", "HEAD")
+		const request = { operation: "deploy", stage: "staging", fromCheckout: checkout } as const
+		const installed = await prepareManaged(directory, request, f.options, signal())
+		await beginApply(installed.dataRoot, { ...source(running), patched: true })
+		await confirmApply(installed.dataRoot, { ...source(running), patched: true })
+
+		// a checkout on a history of its own: what the stage runs is not in it
+		git("checkout", "--quiet", "--orphan", "elsewhere")
+		commit("elsewhere")
+		const elsewhere = git("rev-parse", "HEAD")
+		await expect(prepareManaged(directory, request, f.options, signal())).rejects.toThrow(
+			`The checkout at ${elsewhere.slice(0, 12)} does not hold ${running.slice(0, 12)}, the revision stage staging runs, so its upgrade from it is not verified. Deploy a checkout that holds it, or a release that lists it.`,
+		)
+
+		// one that holds it goes on
+		git("checkout", "--quiet", "main")
+		commit("after")
+		await expect(prepareManaged(directory, request, f.options, signal())).resolves.toMatchObject({
+			revision: git("rev-parse", "HEAD"),
+		})
+
+		// a revision this checkout has never heard of is said so, with what to do
+		await beginApply(installed.dataRoot, source(first))
+		await confirmApply(installed.dataRoot, source(first))
+		await expect(prepareManaged(directory, request, f.options, signal())).rejects.toThrow(
+			`${first.slice(0, 12)}, the revision stage staging runs, is not in the checkout ${checkout}. Fetch it there, then deploy again.`,
+		)
+	})
+
 	it("accepts stage journals that still carry the retired nativeImage field", async () => {
 		const directory = await temporary()
 		const dataRoot = join(directory, "deploy", "stages", "staging")
