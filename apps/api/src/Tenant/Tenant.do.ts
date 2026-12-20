@@ -769,6 +769,7 @@ export type TenantObjectShape = {
 		readonly turn_timeout_seconds?: number | null
 		readonly stream_idle_timeout_seconds?: number | null
 		readonly max_identical_tool_calls?: number | null
+		readonly handoff_tools?: string
 		readonly metadata_json: string
 		readonly idempotency_key_hash?: string
 		readonly idempotency_fingerprint?: string
@@ -799,6 +800,7 @@ export type TenantObjectShape = {
 		readonly turn_timeout_seconds?: number | null
 		readonly stream_idle_timeout_seconds?: number | null
 		readonly max_identical_tool_calls?: number | null
+		readonly handoff_tools?: string
 		readonly metadata_json: string
 	}) => Effect.Effect<TenantAgentMutationResult>
 	readonly archiveAgentV2: (input: {

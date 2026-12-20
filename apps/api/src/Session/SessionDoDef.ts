@@ -323,6 +323,7 @@ export type SessionObjectShape = {
 		readonly afterTurn?: number
 		readonly limit?: number
 		readonly order?: "asc" | "desc"
+		readonly handedOff?: { readonly value: boolean; readonly tools: ReadonlyArray<string> }
 	}) => Effect.Effect<SessionRunPage>
 	readonly subscribeEvents: (sessionId: string) => Stream.Stream<SessionEventStreamChunk>
 	readonly recordStep: (input: {

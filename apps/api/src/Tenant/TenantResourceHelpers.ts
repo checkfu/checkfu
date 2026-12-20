@@ -8,7 +8,7 @@ import {
 } from "@checkfu/domain/Agent"
 import type { AgentVersionSnapshot } from "@checkfu/domain/Agent"
 import { decodeAgentTools, decodeMcpServers } from "@checkfu/domain/Mcp"
-import { EnvironmentConfig } from "@checkfu/sdk/Schemas"
+import { EnvironmentConfig, HandoffTools } from "@checkfu/sdk/Schemas"
 import * as DateTime from "effect/DateTime"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
@@ -29,6 +29,22 @@ const decodeEnvironmentConfig = Schema.decodeUnknownOption(Schema.fromJsonString
 export const agentMemoryStoresField = (text: string) => {
 	const stores = decodeAgentMemoryStores(text)
 	return stores.length === 0 ? {} : { memory_stores: stores }
+}
+
+const decodeStoredHandoffTools = Schema.decodeUnknownOption(Schema.fromJsonString(HandoffTools))
+
+/** The tool names stored in an agent's `handoff_tools` column; none when it does not decode. */
+export const decodeHandoffTools = (json: string): ReadonlyArray<string> =>
+	Option.getOrElse(decodeStoredHandoffTools(json), () => [])
+
+/** The `handoff_tools` column text for a list of tool names. */
+export const encodeHandoffTools = (tools: ReadonlyArray<string>): string =>
+	JSON.stringify([...new Set(tools)])
+
+/** The agent's `handoff_tools` answer field, left out when it names none. */
+export const handoffToolsField = (json: string) => {
+	const tools = decodeHandoffTools(json)
+	return tools.length === 0 ? {} : { handoff_tools: tools }
 }
 
 /** Parses the JSON `config_json` field of a `TenantEnvironmentRecord` into an `EnvironmentConfig`. */
@@ -76,6 +92,7 @@ export const tenantAgentVersionToSnapshot = (
 	...(record.max_identical_tool_calls === null
 		? {}
 		: { max_identical_tool_calls: record.max_identical_tool_calls }),
+	...handoffToolsField(record.handoff_tools),
 	metadata: record.metadata_json,
 	created_at: DateTime.makeUnsafe(record.created_at),
 })
@@ -119,6 +136,7 @@ export const tenantAgentHeadToVersionSnapshot = (
 	...(record.max_identical_tool_calls === null
 		? {}
 		: { max_identical_tool_calls: record.max_identical_tool_calls }),
+	...handoffToolsField(record.handoff_tools),
 	metadata: record.metadata_json,
 	created_at: DateTime.makeUnsafe(record.updated_at),
 })

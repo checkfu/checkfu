@@ -135,8 +135,10 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 			updated_at: { default: null },
 		},
 	},
-	"inboundChannels.test": { object: { verification: { default: null } } },
-	"runs.create": { object: { verification: { default: null } } },
+	"inboundChannels.test": {
+		object: { handed_off: { default: false }, verification: { default: null } },
+	},
+	"runs.create": { object: { handed_off: { default: false }, verification: { default: null } } },
 	"sessions.archive": { object: { vault_ids: { default: [] }, metadata: { default: {} } } },
 	"sessions.create": { object: { vault_ids: { default: [] }, metadata: { default: {} } } },
 	"sessions.events.list": {
@@ -189,11 +191,21 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 		object: { files: { plan: { array: { object: { expires_at: { default: null } } } } } },
 	},
 	"sessions.retrieve": { object: { vault_ids: { default: [] }, metadata: { default: {} } } },
-	"sessions.runs.create": { object: { verification: { default: null } } },
-	"sessions.runs.list": {
-		object: { data: { plan: { array: { object: { verification: { default: null } } } } } },
+	"sessions.runs.create": {
+		object: { handed_off: { default: false }, verification: { default: null } },
 	},
-	"sessions.runs.retrieve": { object: { verification: { default: null } } },
+	"sessions.runs.list": {
+		object: {
+			data: {
+				plan: {
+					array: { object: { handed_off: { default: false }, verification: { default: null } } },
+				},
+			},
+		},
+	},
+	"sessions.runs.retrieve": {
+		object: { handed_off: { default: false }, verification: { default: null } },
+	},
 	"sessions.selectRuntime": { object: { vault_ids: { default: [] }, metadata: { default: {} } } },
 	"sessions.update": { object: { vault_ids: { default: [] }, metadata: { default: {} } } },
 	"usage.list": { object: { machine: { default: { duration_ms: 0 } } } },

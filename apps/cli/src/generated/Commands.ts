@@ -214,6 +214,14 @@ const agentsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "handoffTools",
+			flagName: "handoff-tools",
+			wireName: "handoff_tools",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "idempotencyKey",
 			flagName: "idempotency-key",
 			wireName: "idempotency-key",
@@ -334,6 +342,13 @@ const agentsCreateCommand = CommandMake(
 			FlagWithMetavar("INT"),
 			FlagWithDescription(
 				"A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version.",
+			),
+			FlagOptional,
+		),
+		handoffTools: FlagString("handoff-tools").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Tool names, custom tools included, that hand the work to a person. A run whose last successful tool call is one of them is marked handed_off. Up to 32. Defaults to none. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -650,6 +665,14 @@ const agentsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "int",
 			required: false,
 		},
+		{
+			propName: "handoffTools",
+			flagName: "handoff-tools",
+			wireName: "handoff_tools",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
 	],
 }
 
@@ -764,6 +787,13 @@ const agentsUpdateCommand = CommandMake(
 		maxIdenticalToolCalls: FlagInt("max-identical-tool-calls").pipe(
 			FlagWithMetavar("INT"),
 			FlagWithDescription("Replacement limit of identical tool calls in a row. null turns it off."),
+			FlagOptional,
+		),
+		handoffTools: FlagString("handoff-tools").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Replacement list. Tool names, custom tools included, that hand the work to a person. A run whose last successful tool call is one of them is marked handed_off. Up to 32. Defaults to none. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
 	},
@@ -10884,6 +10914,14 @@ const sessionsRunsListCommandSpec: GeneratedOperationDescriptor = {
 			kind: "literals",
 			required: false,
 		},
+		{
+			propName: "handedOff",
+			flagName: "handed-off",
+			wireName: "handed_off",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
 	],
 }
 
@@ -10905,6 +10943,12 @@ const sessionsRunsListCommand = CommandMake(
 		),
 		order: FlagLiterals("order", ["asc", "desc"]).pipe(
 			FlagWithDescription("Query parameter order"),
+			FlagOptional,
+		),
+		handedOff: FlagLiterals("handed-off", ["true", "false"]).pipe(
+			FlagWithDescription(
+				"true lists only the runs handed to a person through one of the agent's handoff_tools; false only the others.",
+			),
 			FlagOptional,
 		),
 	},

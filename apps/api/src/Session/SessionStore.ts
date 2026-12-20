@@ -461,12 +461,25 @@ const SessionRunRecordSchema = Schema.Struct({
 	error: Schema.NullOr(SessionEventRowSchema),
 	toolCalls: Schema.Array(SessionRunToolCallSchema),
 	toolCallCount: Schema.Int,
+	/** The call whose successful result came last; absent on runs stored before it was kept. */
+	lastSucceeded: Schema.optionalKey(Schema.NullOr(SessionRunToolCallSchema)),
 	output: Schema.optionalKey(TurnOutput),
 	verification: Schema.optionalKey(RunVerification),
 })
 
 /** One turn of a session read as a run: where it stands and the events that describe its outcome. */
 export type SessionRunRecord = typeof SessionRunRecordSchema.Type
+
+// A filtered page reads at most this many turns, then answers what it found with a cursor.
+const MAX_SESSION_RUN_FILTER_SCAN = 1000
+
+/** Whether a run ended its turn with its last successful call to one of the agent's handoff tools. */
+export const runHandedOff = (run: SessionRunRecord, handoffTools: ReadonlyArray<string>): boolean =>
+	run.status === "settled" &&
+	run.settledBy?.type === "session.status_idle" &&
+	run.lastSucceeded !== undefined &&
+	run.lastSucceeded !== null &&
+	handoffTools.includes(run.lastSucceeded.name)
 
 const decodeStoredRun = Schema.decodeUnknownSync(Schema.fromJsonString(SessionRunRecordSchema))
 
@@ -1746,6 +1759,7 @@ export const makeSessionStore = (
 		let settledBy: SessionEventRow | null = null
 		let message: SessionEventRow | null = null
 		let error: SessionEventRow | null = null
+		let lastSucceeded: SessionRunToolCall | null = null
 		for (const row of sqlAll(sql, TURN_EVENTS_SQL, turn)) {
 			const seq = rowNumber(row, "seq")
 			const type = rowString(row, "type")
@@ -1779,7 +1793,11 @@ export const makeSessionStore = (
 						})
 					}
 				} else if (known !== undefined) {
-					calls.set(toolUseId, { ...known, isError: rowNullableNumber(row, "is_error") === 1 })
+					const answered = { ...known, isError: rowNullableNumber(row, "is_error") === 1 }
+					calls.set(toolUseId, answered)
+					if (!answered.isError) {
+						lastSucceeded = answered
+					}
 				}
 			}
 		}
@@ -1794,6 +1812,7 @@ export const makeSessionStore = (
 			error,
 			toolCalls: [...calls.values()].slice(0, MAX_SESSION_RUN_TOOL_CALLS),
 			toolCallCount: calls.size,
+			lastSucceeded,
 		}
 	}
 
@@ -1991,6 +2010,8 @@ export const makeSessionStore = (
 		readonly afterTurn?: number
 		readonly limit?: number
 		readonly order?: "asc" | "desc"
+		/** Only the runs that were, or were not, handed off through these tools. */
+		readonly handedOff?: { readonly value: boolean; readonly tools: ReadonlyArray<string> }
 	}): SessionRunPage => {
 		const snapshot = getSnapshot()
 		if (snapshot === null) {
@@ -2004,6 +2025,26 @@ export const makeSessionStore = (
 		const first =
 			options?.afterTurn === undefined ? (order === "asc" ? 1 : newest) : options.afterTurn + step
 		const inRange = (turn: number) => turn >= 1 && turn <= newest
+		const filter = options?.handedOff
+		if (filter !== undefined) {
+			const data: Array<SessionRunRecord> = []
+			let turn = first
+			for (
+				let scanned = 0;
+				inRange(turn) && data.length < limit && scanned < MAX_SESSION_RUN_FILTER_SCAN;
+				scanned += limit
+			) {
+				const stored = storedRuns(turn, turn + step * (limit - 1))
+				for (let read = 0; read < limit && inRange(turn) && data.length < limit; read += 1) {
+					const run = readRun(turn, state, stored)
+					if (run !== null && runHandedOff(run, filter.tools) === filter.value) {
+						data.push(run)
+					}
+					turn += step
+				}
+			}
+			return { data, nextAfterTurn: inRange(turn) ? turn - step : null }
+		}
 		const turns: Array<number> = []
 		for (let turn = first; inRange(turn) && turns.length < limit; turn += step) {
 			turns.push(turn)

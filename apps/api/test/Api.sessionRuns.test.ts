@@ -693,3 +693,116 @@ describe("Turn timing metrics", () => {
 		}
 	})
 })
+
+describe("Runs handed to a person", () => {
+	it("marks a run whose last successful call is one of the agent's handoff tools, and filters the list on it", async () => {
+		const registry = () => {
+			const installed = createPiTestRegistry()
+			installed.install({
+				name: "probe",
+				tools: ["lookup", "escalate"].map((name) => ({
+					name,
+					description: `${name} a key.`,
+					parameters: { type: "object", properties: { key: { type: "string" } } },
+					replay: "safe" as const,
+					execute: () => Promise.resolve({ output: [{ type: "text" as const, text: "done" }] }),
+				})),
+			})
+			return installed
+		}
+		const { layer, closeAll } = makePiDurableTestLayer(
+			(model, context) => {
+				const text = extractLastUserText(context)
+				const tool = text.startsWith("Escalate") ? "escalate" : "lookup"
+				return Promise.resolve(
+					toolResultCount(context) === 0 && !text.startsWith("Answer")
+						? {
+								...makeAssistantReply(model, null, "", 3, 2),
+								content: [
+									{ type: "toolCall" as const, id: "call-1", name: tool, arguments: { key: "a" } },
+								],
+								stopReason: "toolUse" as const,
+							}
+						: makeAssistantReply(model, null, "Done.", 8, 4),
+				)
+			},
+			{ registry },
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const post = <A>(path: string, body: unknown) =>
+						Effect.flatMap(
+							sendRequest(apiFetch, { method: "POST", path, headers: AUTH_HEADERS, body }),
+							(response) => Effect.promise(() => response.json() as Promise<A>),
+						)
+					const agent = yield* post<{ readonly id: string; readonly handoff_tools: unknown }>(
+						"/v1/agents",
+						{ name: "Agent", model: "gpt-4o-mini", handoff_tools: ["escalate"] },
+					)
+					expect(agent.handoff_tools).toEqual(["escalate"])
+					const env = yield* post<{ readonly id: string }>("/v1/environments", { name: "Env" })
+					const session = yield* post<{ readonly id: string }>("/v1/sessions", {
+						agent: agent.id,
+						environment_id: env.id,
+					})
+
+					const escalated = yield* createRun(apiFetch, session.id, {
+						prompt: "Escalate a",
+						wait: true,
+						timeout_ms: 10_000,
+					})
+					expect(escalated).toMatchObject({ status: "completed", handed_off: true })
+					const looked = yield* createRun(apiFetch, session.id, {
+						prompt: "Look a up",
+						wait: true,
+						timeout_ms: 10_000,
+					})
+					expect(looked).toMatchObject({ status: "completed", handed_off: false })
+					const answered = yield* createRun(apiFetch, session.id, {
+						prompt: "Answer now",
+						wait: true,
+						timeout_ms: 10_000,
+					})
+					expect(answered).toMatchObject({ status: "completed", handed_off: false })
+
+					const list = (query: string) =>
+						Effect.map(
+							getJson<{ readonly data: ReadonlyArray<Run & { readonly handed_off: boolean }> }>(
+								apiFetch,
+								`/v1/sessions/${session.id}/runs${query}`,
+							),
+							({ body }) => body.data.map(({ id, handed_off }) => ({ id, handed_off })),
+						)
+					expect(yield* list("")).toEqual([
+						{ id: escalated.id, handed_off: true },
+						{ id: looked.id, handed_off: false },
+						{ id: answered.id, handed_off: false },
+					])
+					expect(yield* list("?handed_off=true")).toEqual([{ id: escalated.id, handed_off: true }])
+					expect(yield* list("?handed_off=false&limit=1")).toEqual([
+						{ id: looked.id, handed_off: false },
+					])
+					expect(yield* list("?handed_off=false&order=desc")).toEqual([
+						{ id: answered.id, handed_off: false },
+						{ id: looked.id, handed_off: false },
+					])
+
+					const updated = yield* post<{
+						readonly version: number
+						readonly handoff_tools: unknown
+					}>(`/v1/agents/${agent.id}`, { version: 1, handoff_tools: ["lookup", "escalate"] })
+					expect(updated).toMatchObject({ version: 2, handoff_tools: ["lookup", "escalate"] })
+					const same = yield* post<{ readonly version: number }>(`/v1/agents/${agent.id}`, {
+						version: 2,
+						handoff_tools: ["lookup", "escalate"],
+					})
+					expect(same.version).toBe(2)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+})
