@@ -104,6 +104,7 @@ await client.agents.update(agent.id, {
 - Without `agents`, subagents clone the parent Agent's prompt, model, effort, and tools.
 - With `agents`, you can list up to 8 other Agents (unique names up to 64 characters, not `replies_only`, built-in tools only — no MCP servers, OpenAPI toolsets, or custom tools). Each listed Agent uses its own prompt, model, effort, and built-in tool settings, including workspace-saved [provider credentials](/concepts/models-and-providers).
 - Archiving a listed Agent takes it out of use. A new Session of a parent that lists it is refused with `409 resource_archived`, and so is an edit to that parent, with `400`, until the edit drops it from `agents`. Sessions created before the archive keep their pinned roster.
+- A subagent Session cannot start subagents of its own.
 - Each subagent Session keeps its own events, runs and usage. Pass `subagents: null` to disable.
 
 ## Message an agent
