@@ -8318,7 +8318,9 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-forge-method-name": "create",
 				"x-checkfu-endpoint": { group: "sessions", endpoint: "createStatelessRun" },
 				"x-checkfu-mcp": { name: "runs_create", destructive: false },
-				"x-checkfu-cli": { groupDescription: "Run a prompt without keeping a session" },
+				"x-checkfu-cli": {
+					groupDescription: "List workspace runs or run a prompt without keeping a session",
+				},
 			})
 			.middleware(SessionBodyLimit),
 	)
