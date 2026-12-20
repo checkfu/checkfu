@@ -66,6 +66,7 @@ export type { SubagentSessionToolName } from "../Protocol/Subagents.ts"
 export type { PreviewPacket, PreviewRequest } from "../Protocol/PreviewEvents.ts"
 export {
 	HISTORY_AUTHORS,
+	HISTORY_MAX_TERMS,
 	HISTORY_MAX_SEARCH_MATCHES,
 	HISTORY_READ_CHARS,
 	HISTORY_SCAN_EVENTS,

@@ -500,4 +500,11 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE INDEX usage_actor_day_totals_by_day ON usage_actor_day_totals (day_start_ms)",
 		],
 	},
+	{
+		version: 50,
+		name: "history_stores",
+		statements: [
+			"CREATE TABLE history_stores (workspace_id TEXT NOT NULL,reader TEXT NOT NULL,config TEXT NOT NULL,PRIMARY KEY(workspace_id,reader))",
+		],
+	},
 ]

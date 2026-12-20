@@ -1,3 +1,4 @@
+import { HistoryStoresLive } from "./HistoryStoresHandlers.ts"
 import * as ByteSize from "effect/ByteSize"
 import { CallerKeys } from "../Connection/CallerSigning.ts"
 import { browserEnabled } from "../Pi/PiBrowserBindings.ts"
@@ -170,6 +171,7 @@ export const ProjectHandlersLive = Layer.mergeAll(
 	VaultsLive,
 	ConnectPagesLive,
 	WebhooksLive,
+	HistoryStoresLive,
 	MemoryStoresLive,
 	RunnerLive,
 )

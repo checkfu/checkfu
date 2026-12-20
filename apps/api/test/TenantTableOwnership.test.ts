@@ -83,6 +83,7 @@ const LIVE_TENANT_TABLE_OWNERS = {
 	usage_actor_day_totals: "usage_actor_day_totals",
 	machine_usage: "machine_usage",
 	runs_index: "run_index",
+	history_stores: "history_store",
 	failure_issues: "failure_issue",
 	memory_consolidation_marks: "memory_consolidation",
 	agent_usage: "agent_usage",

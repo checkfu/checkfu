@@ -1148,6 +1148,8 @@
 												"web_fetch",
 												"web_extract",
 												"web_search",
+												"history_search",
+												"history_read",
 												"search_history",
 												"read_history",
 												"ask_user"
@@ -1172,7 +1174,7 @@
 									"required": ["name"],
 									"additionalProperties": false
 								},
-								"maxItems": 27,
+								"maxItems": 29,
 								"description": "Per-tool overrides. web_fetch, web_extract and web_search are off unless a config names them with enabled: true. web_fetch and web_extract reach only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 							}
 						},

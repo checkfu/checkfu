@@ -143,6 +143,12 @@ export type FileCompleteUploadParams = PromiseOperationTypes["files.completeUplo
 export type FileCreateUploadParams = PromiseOperationTypes["files.createUpload"]["body"]
 /** Parameters for `files.list`. */
 export type FileListParams = PromiseOperationTypes["files.list"]["query"]
+/** Parameters for `historyStores.read`. */
+export type HistoryStoreReadParams = PromiseOperationTypes["historyStores.read"]["body"]
+/** Parameters for `historyStores.search`. */
+export type HistoryStoreSearchParams = PromiseOperationTypes["historyStores.search"]["body"]
+/** Parameters for `historyStores.set`. */
+export type HistoryStoreSetParams = PromiseOperationTypes["historyStores.set"]["body"]
 /** Parameters for `inboundBindings.confirm`. */
 export type InboundBindingConfirmParams = PromiseOperationTypes["inboundBindings.confirm"]["body"]
 /** Parameters for `inboundBindings.create`. */
@@ -436,6 +442,9 @@ export interface ParamsByOperation {
 	readonly "files.completeUpload": FileCompleteUploadParams
 	readonly "files.createUpload": FileCreateUploadParams
 	readonly "files.list": FileListParams
+	readonly "historyStores.read": HistoryStoreReadParams
+	readonly "historyStores.search": HistoryStoreSearchParams
+	readonly "historyStores.set": HistoryStoreSetParams
 	readonly "inboundBindings.confirm": InboundBindingConfirmParams
 	readonly "inboundBindings.create": InboundBindingCreateParams
 	readonly "inboundBindings.createMcpEventSubscription": InboundBindingCreateMcpEventSubscriptionParams

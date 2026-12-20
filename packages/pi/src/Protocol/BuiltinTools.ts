@@ -25,6 +25,8 @@ export const BUILTIN_TOOL_NAMES = [
 	"web_fetch",
 	"web_extract",
 	"web_search",
+	"history_search",
+	"history_read",
 	"search_history",
 	"read_history",
 	"ask_user",
@@ -68,6 +70,8 @@ const CHANNEL_MESSAGE_TOOL = "send_channel_message"
  * with `enabled: true`; a `default_config` never turns them on.
  */
 export const OPT_IN_BUILTIN_TOOLS: ReadonlyArray<BuiltinToolName> = [
+	"history_search",
+	"history_read",
 	"web_fetch",
 	"web_extract",
 	"web_search",

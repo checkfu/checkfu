@@ -116,6 +116,11 @@
 | `POST`   | `/v1/files/uploads`                                                              | `root_key`, `named_key`                  | `files:write`                |                                   |
 | `GET`    | `/v1/files`                                                                      | `root_key`, `named_key`                  | `files:read`                 |                                   |
 | `POST`   | `/v1/files`                                                                      | `root_key`, `named_key`                  | `files:write`                |                                   |
+| `POST`   | `/v1/history_stores/{history_store_id}/read`                                     | `root_key`                               |                              |                                   |
+| `POST`   | `/v1/history_stores/{history_store_id}/search`                                   | `root_key`                               |                              |                                   |
+| `DELETE` | `/v1/history_stores/{history_store_id}`                                          | `root_key`                               |                              |                                   |
+| `GET`    | `/v1/history_stores/{history_store_id}`                                          | `root_key`                               |                              |                                   |
+| `PUT`    | `/v1/history_stores/{history_store_id}`                                          | `root_key`                               |                              |                                   |
 | `POST`   | `/v1/inbound_bindings/{binding_id}/confirm`                                      | `root_key`, `named_key`                  | `inbound_bindings:write`     |                                   |
 | `GET`    | `/v1/inbound_bindings/{binding_id}/setup`                                        | `root_key`, `named_key`                  | `inbound_bindings:read`      |                                   |
 | `PUT`    | `/v1/inbound_bindings/{binding_id}/signing_secret`                               | `root_key`, `named_key`                  | `inbound_bindings:write`     |                                   |

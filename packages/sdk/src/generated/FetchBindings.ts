@@ -2106,6 +2106,107 @@ export class FilesResource {
 	}
 }
 
+export class HistoryStoresResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Revoke access without deleting the original sessions. */
+	delete(
+		historyStoreId: PromiseOperationTypes["historyStores.delete"]["path"]["history_store_id"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["historyStores.delete"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "historyStores.delete",
+				method: "DELETE",
+				path: "/v1/history_stores/{history_store_id}",
+				safety: "idempotent",
+			},
+			{ path: { history_store_id: historyStoreId } },
+			options,
+		)
+	}
+
+	/** Read one matching user or agent message by session and event sequence. Membership is checked again on every read. */
+	read(
+		historyStoreId: PromiseOperationTypes["historyStores.read"]["path"]["history_store_id"],
+		params: PromiseOperationTypes["historyStores.read"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["historyStores.read"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "historyStores.read",
+				method: "POST",
+				path: "/v1/history_stores/{history_store_id}/read",
+				safety: "pre-commit-only",
+			},
+			{ path: { history_store_id: historyStoreId }, body: params },
+			options,
+		)
+	}
+
+	/** Read the actor and source membership granted to the reader session. */
+	retrieve(
+		historyStoreId: PromiseOperationTypes["historyStores.retrieve"]["path"]["history_store_id"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["historyStores.retrieve"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "historyStores.retrieve",
+				method: "GET",
+				path: "/v1/history_stores/{history_store_id}",
+				safety: "idempotent",
+			},
+			{ path: { history_store_id: historyStoreId } },
+			options,
+		)
+	}
+
+	/** Search up to 50 recent member sessions with settled runs for the configured actor. Return ranked passages and the sessions skipped. */
+	search(
+		historyStoreId: PromiseOperationTypes["historyStores.search"]["path"]["history_store_id"],
+		params: PromiseOperationTypes["historyStores.search"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["historyStores.search"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "historyStores.search",
+				method: "POST",
+				path: "/v1/history_stores/{history_store_id}/search",
+				safety: "pre-commit-only",
+			},
+			{ path: { history_store_id: historyStoreId }, body: params },
+			options,
+		)
+	}
+
+	/** Grant one reader session access to earlier messages for one actor. Use the reader session ID as the store ID. Replaces the previous grant. Enable history_search and history_read explicitly on the reader agent. */
+	set(
+		historyStoreId: PromiseOperationTypes["historyStores.set"]["path"]["history_store_id"],
+		params: PromiseOperationTypes["historyStores.set"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["historyStores.set"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "historyStores.set",
+				method: "PUT",
+				path: "/v1/history_stores/{history_store_id}",
+				safety: "idempotent",
+			},
+			{ path: { history_store_id: historyStoreId }, body: params },
+			options,
+		)
+	}
+}
+
 export class InboundBindingsResource {
 	readonly #runtime: PromiseSdkRuntime
 
@@ -5114,6 +5215,7 @@ export class PromiseResources {
 	readonly evalRuns: EvalRunsResource
 	readonly evalSets: EvalSetsResource
 	readonly files: FilesResource
+	readonly historyStores: HistoryStoresResource
 	readonly inboundBindings: InboundBindingsResource
 	readonly inboundChannels: InboundChannelsResource
 	readonly issues: IssuesResource
@@ -5143,6 +5245,7 @@ export class PromiseResources {
 		this.evalRuns = new EvalRunsResource(runtime)
 		this.evalSets = new EvalSetsResource(runtime)
 		this.files = new FilesResource(runtime)
+		this.historyStores = new HistoryStoresResource(runtime)
 		this.inboundBindings = new InboundBindingsResource(runtime)
 		this.inboundChannels = new InboundChannelsResource(runtime)
 		this.issues = new IssuesResource(runtime)
@@ -5320,6 +5423,8 @@ export type JsonBuiltinToolName =
 	| "web_fetch"
 	| "web_extract"
 	| "web_search"
+	| "history_search"
+	| "history_read"
 	| "search_history"
 	| "read_history"
 	| "ask_user"
@@ -5632,6 +5737,8 @@ export type JsonBuiltinToolNameInput =
 	| "web_fetch"
 	| "web_extract"
 	| "web_search"
+	| "history_search"
+	| "history_read"
 	| "search_history"
 	| "read_history"
 	| "ask_user"
@@ -8116,6 +8223,15 @@ export type JsonCreateFileUploadBodyInput = {
 	readonly expires_in_seconds?: number | undefined
 }
 export type JsonFileDeleted = { readonly id: string; readonly type: "file_deleted" }
+export type JsonHistoryStoreConfigInput = {
+	readonly name: string
+	readonly description?: string | undefined
+	readonly actor: string
+	readonly members: ReadonlyArray<
+		| { readonly type: "session"; readonly id: string }
+		| { readonly type: "agent"; readonly id: string }
+	>
+}
 export type JsonResourceMetadataInput = { readonly [key: string]: string }
 export type JsonInboundBindingInputInput =
 	| {
@@ -11867,6 +11983,74 @@ export interface PromiseOperationTypes {
 			readonly parts: number
 			readonly uploaded_parts: ReadonlyArray<number>
 			readonly expires_at: string
+		}
+	}
+	"historyStores.delete": {
+		readonly path: { readonly history_store_id: string }
+		readonly query: never
+		readonly body: never
+		readonly result: { readonly id: string; readonly deleted: boolean }
+	}
+	"historyStores.read": {
+		readonly path: { readonly history_store_id: string }
+		readonly query: never
+		readonly body: { readonly session_id: string; readonly seq: number }
+		readonly result: {
+			readonly session_id: string
+			readonly seq: number
+			readonly turn: number
+			readonly author: "user" | "agent"
+			readonly text: string
+			readonly truncated: boolean
+		}
+	}
+	"historyStores.retrieve": {
+		readonly path: { readonly history_store_id: string }
+		readonly query: never
+		readonly body: never
+		readonly result: {
+			readonly id: string
+			readonly type: "history_store"
+			readonly name: string
+			readonly description?: string
+			readonly actor: string
+			readonly members: ReadonlyArray<
+				| { readonly type: "session"; readonly id: string }
+				| { readonly type: "agent"; readonly id: string }
+			>
+		}
+	}
+	"historyStores.search": {
+		readonly path: { readonly history_store_id: string }
+		readonly query: never
+		readonly body: { readonly query: string }
+		readonly result: {
+			readonly matches: ReadonlyArray<{
+				readonly session_id: string
+				readonly seq: number
+				readonly turn: number
+				readonly author: "user" | "agent"
+				readonly text: string
+				readonly truncated: boolean
+			}>
+			readonly skipped: ReadonlyArray<string>
+			readonly more: boolean
+		}
+	}
+	"historyStores.set": {
+		readonly path: { readonly history_store_id: string }
+		readonly query: never
+		readonly body: JsonHistoryStoreConfigInput
+		readonly result: {
+			readonly id: string
+			readonly type: "history_store"
+			readonly name: string
+			readonly description?: string
+			readonly actor: string
+			readonly members: ReadonlyArray<
+				| { readonly type: "session"; readonly id: string }
+				| { readonly type: "agent"; readonly id: string }
+			>
 		}
 	}
 	"inboundBindings.confirm": {

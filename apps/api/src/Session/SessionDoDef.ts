@@ -1,3 +1,5 @@
+import type { PassageRequest, HistoryPassage } from "./SessionHistory.ts"
+import type { HistoryScope } from "./SharedHistory.ts"
 import type { ToolUrlRequest } from "../Harness/ToolUrlRequest.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type {
@@ -322,6 +324,12 @@ export type SessionObjectShape = {
 	 * at a time; answers how many moved. Listing and fork exports read them back.
 	 */
 	readonly archiveTurns: (keepTurns: number) => Effect.Effect<number>
+	/** Returns only actor-matched passages from this source. */
+	readonly historyPassages: (
+		input: PassageRequest,
+	) => Effect.Effect<ReadonlyArray<HistoryPassage> | null>
+	/** Resolves this reader's actor and current grant for its running turn. */
+	readonly historyScope: (turn: number) => Effect.Effect<HistoryScope | null>
 	/** Searches the session's earlier user and agent messages, for the agent's history tools. */
 	readonly searchHistory: (input: HistorySearchInput) => Effect.Effect<HistorySearchPage>
 	/** Reads one turn's user and agent messages, for the agent's history tools. */

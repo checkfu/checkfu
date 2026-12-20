@@ -165,6 +165,8 @@ const CHECKFU_TOOLS = new Set([
 	"read_upload",
 	"read_artifact",
 	"copy_upload_to_workspace",
+	"history_search",
+	"history_read",
 	"search_history",
 	"read_history",
 	"ask_user",

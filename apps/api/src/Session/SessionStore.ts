@@ -19,7 +19,7 @@ import {
 } from "../Sqlite/SqlStorage.ts"
 import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
 import { SESSION_MIGRATIONS } from "./SessionMigrations.ts"
-import { clearHistoryIndex, readHistory, searchHistory } from "./SessionHistory.ts"
+import { historyPassages, clearHistoryIndex, readHistory, searchHistory } from "./SessionHistory.ts"
 import { makeSessionRuntimeStore } from "./SessionRuntimeStore.ts"
 import { decodeSessionExtendedContext, importedPublished } from "./SessionSnapshotCodec.ts"
 import type { SessionDetailsRecord } from "./SessionRuntimeStore.ts"
@@ -3245,6 +3245,8 @@ export const makeSessionStore = (
 			return { ...snapshot, events: await restoreArchived(snapshot.events) }
 		},
 		getLatestSeq,
+		historyPassages: (input: Parameters<typeof historyPassages>[1]) =>
+			getSnapshot()?.meta.tenantId === input.workspace ? historyPassages(sql, input) : null,
 		searchHistory: (input: Parameters<typeof searchHistory>[1]) => {
 			const state = getState()
 			return searchHistory(sql, input, state.status === "running" ? state.turn : undefined)

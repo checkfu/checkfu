@@ -13,6 +13,11 @@
 | `POST`   | `/v1/budgets/{budget_id}`                                                    | Update a budget                                              |
 | `POST`   | `/v1/budgets`                                                                | Create a budget                                              |
 | `POST`   | `/v1/custody/rewrap`                                                         | Rewrap stored secrets                                        |
+| `POST`   | `/v1/history_stores/{history_store_id}/read`                                 | Read a history passage                                       |
+| `POST`   | `/v1/history_stores/{history_store_id}/search`                               | Search a history store                                       |
+| `DELETE` | `/v1/history_stores/{history_store_id}`                                      | Delete a history store                                       |
+| `GET`    | `/v1/history_stores/{history_store_id}`                                      | Retrieve a history store                                     |
+| `PUT`    | `/v1/history_stores/{history_store_id}`                                      | Set a history store                                          |
 | `POST`   | `/v1/inbound_bindings/{binding_id}/confirm`                                  | Confirm a Notion webhook after verifying its subscription    |
 | `GET`    | `/v1/inbound_bindings/{binding_id}/setup`                                    | Read the status of incoming endpoint setup                   |
 | `PUT`    | `/v1/inbound_bindings/{binding_id}/signing_secret`                           | Install or replace an incoming webhook signing secret        |

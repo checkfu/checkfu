@@ -58,6 +58,13 @@ const textOf = (result: unknown): string =>
 		.join("")
 
 describe("history tools", () => {
+	it("requires an explicit opt-in to search or read other sessions", () => {
+		for (const name of ["history_search", "history_read"]) {
+			expect(builtinPermission(undefined, name)).toBeNull()
+			expect(builtinPermission({ default: { enabled: true } }, name)).toBeNull()
+			expect(builtinPermission({ tools: { [name]: { enabled: true } } }, name)).toBe("allow")
+		}
+	})
 	it("are on unless the agent's toolset turns them off", () => {
 		expect(builtinPermission(undefined, "search_history")).toBe("allow")
 		expect(builtinPermission(undefined, "read_history")).toBe("allow")
