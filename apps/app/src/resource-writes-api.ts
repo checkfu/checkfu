@@ -1,6 +1,7 @@
 import {
 	agentsArchive,
 	agentsCreate,
+	agentsRollback,
 	agentsUpdate,
 	automationsArchive,
 	automationsRetrieve,
@@ -49,6 +50,8 @@ export const agentWritesFor = (client: FetchClient) => ({
 			path: { agent_id },
 			query: { version: requireArchiveVersion(version) },
 		}),
+	rollback: (agent_id: string, body: { readonly to_version: number; readonly version: number }) =>
+		client(agentsRollback, { path: { agent_id }, body }),
 })
 export const agentWrites = agentWritesFor(request)
 
