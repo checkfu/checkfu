@@ -38,6 +38,7 @@ const wrapNodeSqlite = (db: DatabaseSync): DoSql => ({
 
 /** Optional collaborator services wired into in-memory `SessionDO` controllers for tests. */
 export interface SessionClientMemoryOptions {
+	readonly evalSettlement?: SessionObjectControllerOptions["evalSettlement"]
 	readonly tenants?: TenantClientService
 	readonly repos?: RepoClientService
 	readonly teardown?: SessionTeardownService
@@ -101,6 +102,9 @@ export const makeSessionClientMemory = (
 					},
 				},
 				spillover,
+				...(options?.evalSettlement === undefined
+					? {}
+					: { evalSettlement: options.evalSettlement }),
 				now,
 				...(options?.tenants === undefined ? {} : { tenants: options.tenants }),
 				...(options?.repos === undefined ? {} : { repos: options.repos }),

@@ -166,6 +166,7 @@ export const makeTenantEvalStore = (sql: DoSql, now: () => number) => {
 		).map(summaryOf)
 
 	const createEvalRun = (input: {
+		readonly created_at: number
 		readonly workspace_id: string
 		readonly id: string
 		readonly eval_set_id: string
@@ -175,7 +176,7 @@ export const makeTenantEvalStore = (sql: DoSql, now: () => number) => {
 		readonly system_override: string | null
 		readonly cases_json: string
 	}): EvalRunRow => {
-		const at = now()
+		const at = input.created_at
 		sql.exec(
 			"INSERT INTO eval_runs (id, workspace_id, eval_set_id, eval_set_version, agent_id, agent_version, system_override, cases_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
 			input.id,
@@ -191,7 +192,30 @@ export const makeTenantEvalStore = (sql: DoSql, now: () => number) => {
 		return { ...input, results_json: null, created_at: at, completed_at: null }
 	}
 
-	const getEvalRun = (workspaceId: string, id: string): EvalRunRow | null => {
+	const getEvalRun = (
+		workspaceId: string,
+		id: string,
+		settledSessionId?: string,
+	): EvalRunRow | null => {
+		if (
+			settledSessionId !== undefined &&
+			sqlOne(
+				sql,
+				`
+			SELECT 1 FROM eval_runs WHERE workspace_id = ? AND id = ? AND results_json IS NULL
+			AND EXISTS (SELECT 1 FROM json_each(cases_json) WHERE json_extract(value, '$.session_id') = ? AND json_extract(value, '$._tag') = 'Started')
+			AND NOT EXISTS (
+				SELECT 1 FROM json_each(cases_json) AS launch
+				WHERE json_extract(launch.value, '$._tag') = 'Started'
+				AND NOT EXISTS (SELECT 1 FROM runs_index WHERE session_id = json_extract(launch.value, '$.session_id') AND workspace_id = eval_runs.workspace_id)
+			)`,
+				workspaceId,
+				id,
+				settledSessionId,
+			) === undefined
+		) {
+			return null
+		}
 		const row = sqlOne(
 			sql,
 			"SELECT id, eval_set_id, eval_set_version, agent_id, agent_version, system_override, cases_json, results_json, created_at, completed_at FROM eval_runs WHERE workspace_id = ? AND id = ?",
@@ -205,12 +229,13 @@ export const makeTenantEvalStore = (sql: DoSql, now: () => number) => {
 	const completeEvalRun = (input: {
 		readonly workspace_id: string
 		readonly id: string
+		readonly completed_at: number
 		readonly results_json: string
 	}): void => {
 		sql.exec(
 			"UPDATE eval_runs SET results_json = ?, completed_at = ? WHERE workspace_id = ? AND id = ? AND completed_at IS NULL",
 			input.results_json,
-			now(),
+			input.completed_at,
 			input.workspace_id,
 			input.id,
 		)
@@ -246,13 +271,16 @@ export const makeTenantEvalStore = (sql: DoSql, now: () => number) => {
 		readonly id: string
 		readonly before: string
 		readonly after: string
-	}): void => {
-		sql.exec(
-			"UPDATE eval_runs SET cases_json = ? WHERE workspace_id = ? AND id = ? AND cases_json = ? AND completed_at IS NULL",
-			input.after,
-			input.workspace_id,
-			input.id,
-			input.before,
+	}): boolean => {
+		return (
+			sqlOne(
+				sql,
+				"UPDATE eval_runs SET cases_json = ? WHERE workspace_id = ? AND id = ? AND cases_json = ? AND completed_at IS NULL RETURNING 1",
+				input.after,
+				input.workspace_id,
+				input.id,
+				input.before,
+			) !== undefined
 		)
 	}
 

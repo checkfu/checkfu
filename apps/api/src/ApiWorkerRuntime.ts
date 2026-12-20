@@ -97,6 +97,7 @@ import { ArtifactObjectsLive, ArtifactStoreR2 } from "./Artifacts/ArtifactObject
 import { FileBytesLive } from "./Files/FileBytesLive.ts"
 import { FileObjectsLive, FileStoreR2 } from "./Files/FileObjects.do.ts"
 import { RepoClientLive } from "./Repo/RepoClient.ts"
+import { EvalSettlement, makeEvalSettlement } from "./Evals/EvalSettlement.ts"
 import { SessionDOLive } from "./Session/Session.do.ts"
 import { SessionClient, SessionClientLive } from "./Session/SessionClient.ts"
 import { SessionEventBusRemoteLive } from "./Session/SessionEventBus.ts"
@@ -362,10 +363,12 @@ const McpEventRunnerRuntimeLive = McpEventRunnerLive.pipe(
 
 const TurnExecutorRuntimeLive = TurnExecutorLive.pipe(Layer.provide(MetricsLive))
 
+const EvalSettlementLive = Layer.sync(EvalSettlement, makeEvalSettlement)
 const SessionClientRuntimeLive = SessionClientLive.pipe(
 	Layer.provide(
 		SessionDOLive.pipe(
 			Layer.provide([
+				EvalSettlementLive,
 				TenantClientLive,
 				RepoClientLive,
 				FileStoreLive,
@@ -486,6 +489,7 @@ export const apiWorkerEnvProps = Effect.gen(function* () {
 })
 
 export const ApiWorkerLive = Layer.mergeAll(
+	EvalSettlementLive,
 	RepoClientLive,
 	SessionEventBusRuntimeLive,
 	AutomationClientRuntimeLive,

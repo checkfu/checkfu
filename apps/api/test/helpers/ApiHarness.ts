@@ -90,6 +90,7 @@ import { makeFileStoreMemory } from "../../src/Files/FileStoreMemory.ts"
 import { makeRepoClientMemory } from "../../src/Repo/RepoClientMemory.ts"
 import { SessionClient } from "../../src/Session/SessionClient.ts"
 import type { SessionClientService } from "../../src/Session/SessionClient.ts"
+import { EvalSettlement, makeEvalSettlement } from "../../src/Evals/EvalSettlement.ts"
 import { makeSessionClientMemory } from "../../src/Session/SessionClientMemory.ts"
 import { SessionEventBusLive } from "../../src/Session/SessionEventBus.ts"
 import { SessionRunner, SessionRunnerLive } from "../../src/Session/SessionRunner.ts"
@@ -1154,7 +1155,9 @@ export const makePiDurableTestLayer = (
 	})
 	const automationClient = makeAutomationClientMemory()
 	const admission = lateAdmissionRunner()
+	const evalSettlement = makeEvalSettlement()
 	const sessionClientMem = makeSessionClientMemory(undefined, {
+		evalSettlement,
 		tenants: tenantClient.service,
 		repos: repoClient.service,
 		teardown: late.teardown,
@@ -1392,7 +1395,10 @@ export const makePiDurableTestLayer = (
 		Layer.provideMerge(Layer.succeed(AutomationHttpNetwork, automationHttpNetwork)),
 		Layer.provideMerge(TestRuntimeContext),
 	)
-	const layer = memoryCallsLive.pipe(Layer.provideMerge(base))
+	const layer = Layer.merge(
+		Layer.succeed(EvalSettlement, evalSettlement),
+		memoryCallsLive.pipe(Layer.provideMerge(base)),
+	)
 
 	const recordListing = (changes: ReadonlyArray<ListingChange>) =>
 		Effect.flatMap(ListingStore, (store) => store.record(changes)).pipe(
