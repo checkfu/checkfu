@@ -58,7 +58,7 @@ Mount an existing Artifact read-only at `/mnt/artifacts/<slug>` (`Status page` â
 
 ## Skills
 
-A Skill is an Artifact with a `SKILL.md` file at its root (plus any supporting files). Inspect a Skill's parsed metadata via `GET /v1/artifacts/{artifact_id}/skill`. Attach Skills to an [Agent](/concepts/agents#skills) or [Session](/concepts/sessions#resources) to mount them read-only at `/mnt/skills/<name>`.
+A Skill is an Artifact with a `SKILL.md` file at its root (plus any supporting files). Inspect a Skill's parsed metadata via `GET /v1/artifacts/{artifact_id}/skill`. Attach Skills to an [Agent](/concepts/agents#skills) or [Session](/concepts/sessions#resources) to mount them read-only at `/mnt/skills/<name>`. `DELETE /v1/artifacts/{artifact_id}` answers `409` while an active Agent lists the Artifact among its Skills, and names those Agents. Remove it from their Skills, or archive them, first.
 
 ## Start from a template type
 
