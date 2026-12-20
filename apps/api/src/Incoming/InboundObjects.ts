@@ -9,10 +9,8 @@ import {
 	LinearIssueId,
 	NotionPageEvent,
 	NotionPageId,
-	sessionIdOfNextRun,
 } from "@checkfu/domain/Automation"
 import type { IncomingAutomationEvent } from "@checkfu/domain/Automation"
-import { SessionId } from "@checkfu/domain/Session"
 import { manualWebhookSetup } from "@checkfu/integrations/webhook-setup"
 import {
 	activationChallengeHeaders,
@@ -304,7 +302,6 @@ type Binding = Stamps &
 type RunRef = {
 	readonly number: number
 	readonly runId?: string
-	readonly session: SessionId
 }
 
 const SETUP_WINDOW_MS = 30 * 60 * 1000
@@ -381,15 +378,9 @@ const inboundObject = Effect.gen(function* () {
 					return { limited: true as const, retry_at: started.retry_at_ms }
 				}
 				if (started.status === "duplicate") {
-					const position = automationRunPosition(started.run_id)
-					const runNumber = position?.run ?? 1
 					const ref: RunRef = {
-						number: runNumber,
+						number: automationRunPosition(started.run_id)?.run ?? 1,
 						runId: started.run_id,
-						session:
-							position === undefined
-								? SessionId.make(`sess_${started.run_id}`)
-								: sessionIdOfNextRun(id, runNumber - 1),
 					}
 					yield* storage.put(deliveryKey(commandId), ref)
 					return ref
@@ -397,7 +388,6 @@ const inboundObject = Effect.gen(function* () {
 				const ref: RunRef = {
 					number: started.run_number,
 					runId: started.run_id,
-					session: sessionIdOfNextRun(id, started.run_number - 1),
 				}
 				yield* storage.put(deliveryKey(commandId), ref)
 				return ref
@@ -425,7 +415,6 @@ const inboundObject = Effect.gen(function* () {
 					? response(404, { error: "Automation not found." })
 					: response(200, {
 							run_id: run.runId ?? automationRunId(automation, run.number),
-							session_id: run.session,
 						})
 			})
 

@@ -195,12 +195,12 @@ it(
 				const original = await deliver(replacement, event, id)
 				const replay = await deliver(replacement, event, id)
 				expect([original.status, replay.status]).toEqual([200, 200])
-				const receipt = (await original.json()) as { readonly session_id: string }
-				expect(receipt.session_id).toEqual(expect.any(String))
-				sessions.add(receipt.session_id)
+				const receipt = (await original.json()) as { readonly run_id: string }
 				expect(await replay.json()).toEqual(receipt)
+				const session = await api.runSession(receipt.run_id)
+				sessions.add(session)
 				await api.waitForSession(
-					receipt.session_id,
+					session,
 					(session) => session.status === "idle" && session.turn === 1,
 				)
 			}
@@ -334,10 +334,10 @@ it(
 			expect(await (await deliver("another-form")).json()).toEqual({ status: "ignored" })
 			const accepted = await deliver("fixture-form")
 			expect(accepted.status).toBe(200)
-			const receipt = (await accepted.json()) as { readonly session_id: string }
+			const receipt = (await accepted.json()) as { readonly run_id: string }
 			expect(await (await deliver("fixture-form")).json()).toEqual(receipt)
 			await api.waitForSession(
-				receipt.session_id,
+				await api.runSession(receipt.run_id),
 				(session) => session.status === "idle" && session.turn === 1,
 			)
 			expect(provider.requests).toHaveLength(1)
@@ -392,10 +392,10 @@ it(
 			expect(provider.requests).toHaveLength(1)
 			const timely = await deliverTimed(owner)
 			expect(timely.status).toBe(200)
-			const timedReceipt = (await timely.json()) as { readonly session_id: string }
+			const timedReceipt = (await timely.json()) as { readonly run_id: string }
 			expect(await (await deliverTimed(owner)).json()).toEqual(timedReceipt)
 			await api.waitForSession(
-				timedReceipt.session_id,
+				await api.runSession(timedReceipt.run_id),
 				(session) => session.status === "idle" && session.turn === 1,
 			)
 			expect(provider.requests).toHaveLength(2)
@@ -760,13 +760,12 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 			])
 			expect(accepted.status, await accepted.clone().text()).toBe(200)
 			expect(duplicate.status, await duplicate.clone().text()).toBe(200)
-			const result = (await accepted.json()) as {
-				readonly session_id: string
-				readonly run_id: string
-			}
+			const result = (await accepted.json()) as { readonly run_id: string }
+			expect(Object.keys(result)).toEqual(["run_id"])
 			expect(await duplicate.json()).toEqual(result)
+			const resultSession = await api.runSession(result.run_id)
 			await api.waitForSession(
-				result.session_id,
+				resultSession,
 				(session) => session.status === "idle" && session.turn === 1,
 				60_000,
 				signal,
@@ -775,7 +774,7 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 				.poll(() => api.apiJson(`/v1/automation_runs/${result.run_id}`), { timeout: 30_000 })
 				.toMatchObject({
 					status: 200,
-					body: { id: result.run_id, session_id: result.session_id, automation_id: automation.id },
+					body: { id: result.run_id, session_id: resultSession, automation_id: automation.id },
 				})
 			expect(provider.requests).toHaveLength(1)
 			expect(provider.requests[0]?.lastUserText).toBe("@everyone fixture from webhook")
@@ -792,6 +791,7 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 			const skip = await post(webhook.path, ignored, delivery(seconds, ignored, "ignored-delivery"))
 			expect(skip.status).toBe(200)
 			const skipped = JSON.parse(await skip.text()) as typeof result
+			expect(Object.keys(skipped)).toEqual(["run_id"])
 			await expect
 				.poll(() => api.apiJson(`/v1/automation_runs/${skipped.run_id}`), { timeout: 30_000 })
 				.toMatchObject({
@@ -802,7 +802,6 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 						steps: [{ node: "filter", exit: "case_1" }],
 					},
 				})
-			expect((await api.apiFetch(`/v1/sessions/${skipped.session_id}`)).status).toBe(404)
 			expect(provider.requests).toHaveLength(1)
 			expect((await api.apiFetch(`${bindings}/${webhook.id}`, { method: "DELETE" })).status).toBe(
 				200,
@@ -820,7 +819,7 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 					>
 				}>(`/v1/automation_runs?automation_id=${automation.id}&status=started`)
 			const listed = await listRuns()
-			expect(listed.body.data.map((run) => run.session_id)).toEqual([result.session_id])
+			expect(listed.body.data.map((run) => run.session_id)).toEqual([resultSession])
 
 			const account = "ae69a7ad-9d20-459f-9d46-152f5376b8a3"
 			const anotherAccount = "7a748c43-156f-456a-ab8e-461b4def544b"
@@ -1042,13 +1041,14 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 				const [first, again] = await Promise.all([deliver(), deliver()])
 				expect(first.status, await first.clone().text()).toBe(200)
 				expect(again.status, await again.clone().text()).toBe(200)
-				const run = (await first.json()) as { readonly session_id: string }
+				const run = (await first.json()) as { readonly run_id: string }
 				expect(await again.json()).toEqual(run)
+				const runSession = await api.runSession(run.run_id)
 				await api.waitForSession(
-					run.session_id,
+					runSession,
 					(session) => session.status === "idle" && session.turn === 1,
 				)
-				const events = JSON.stringify(await api.listAllEvents(run.session_id))
+				const events = JSON.stringify(await api.listAllEvents(runSession))
 				expect(events.includes(issueId)).toBe(type === "linear")
 				expect(events.includes(`Notion page ID: ${notionPage}`)).toBe(type === "notion")
 				expect(events).not.toContain(notionEvent.data.title)
@@ -1074,7 +1074,8 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 			const malformed = "x".repeat(36)
 			const withoutContext = await linearPost(Date.now(), rotated, malformed)
 			expect(withoutContext.status).toBe(200)
-			const { session_id } = (await withoutContext.json()) as { readonly session_id: string }
+			const { run_id } = (await withoutContext.json()) as { readonly run_id: string }
+			const session_id = await api.runSession(run_id)
 			await api.waitForSession(
 				session_id,
 				(session) => session.status === "idle" && session.turn === 1,
@@ -1115,9 +1116,11 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 				await consumers.setInboundSigningSecret(surface, binding.id, previous)
 				const first = await firstDelivery(previous)
 				expect(first.status, await first.clone().text()).toBe(200)
-				const earlier = (await first.json()) as { readonly session_id: string }
+				const earlier = await api.runSession(
+					((await first.json()) as { readonly run_id: string }).run_id,
+				)
 				await api.waitForSession(
-					earlier.session_id,
+					earlier,
 					(session) => session.status === "idle" && session.turn === 1,
 				)
 				await consumers.setInboundSigningSecret(surface, binding.id, next)
@@ -1130,14 +1133,15 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 				const [current, replay] = await Promise.all([deliver(next), deliver(next)])
 				expect(current.status, await current.clone().text()).toBe(200)
 				expect(replay.status).toBe(200)
-				const receipt = (await current.json()) as { readonly session_id: string }
-				expect(receipt.session_id).not.toBe(earlier.session_id)
+				const receipt = (await current.json()) as { readonly run_id: string }
 				expect(await replay.json()).toEqual(receipt)
+				const receiptSession = await api.runSession(receipt.run_id)
+				expect(receiptSession).not.toBe(earlier)
 				await api.waitForSession(
-					receipt.session_id,
+					receiptSession,
 					(session) => session.status === "idle" && session.turn === 1,
 				)
-				const history = JSON.stringify(await api.listAllEvents(receipt.session_id))
+				const history = JSON.stringify(await api.listAllEvents(receiptSession))
 				expect(history).toContain(issue)
 				expect(history).not.toContain(privateIssueText)
 				expect(provider.requests).toHaveLength(requests + 1)
@@ -1223,7 +1227,9 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 				"",
 			)
 			expect(delivered.status, await delivered.clone().text()).toBe(200)
-			const { session_id: contextualSession } = (await delivered.json()) as { session_id: string }
+			const contextualSession = await api.runSession(
+				((await delivered.json()) as { readonly run_id: string }).run_id,
+			)
 			await api.waitForSession(
 				contextualSession,
 				(state) => state.status === "idle" && state.turn === 1,

@@ -54453,18 +54453,6 @@
 									"anyOf": [
 										{
 											"type": "object",
-											"required": ["run_id", "session_id"],
-											"properties": {
-												"run_id": {
-													"type": "string"
-												},
-												"session_id": {
-													"type": "string"
-												}
-											}
-										},
-										{
-											"type": "object",
 											"required": ["run_id"],
 											"properties": {
 												"run_id": {

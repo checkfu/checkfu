@@ -12646,9 +12646,9 @@
 				"responses": {
 					"200": {
 						"contentTypes": ["application/json", "text/plain"],
-						"fields": ["challenge", "data", "run_id", "session_id", "status", "type"],
-						"requiredFields": ["challenge", "data", "run_id", "session_id", "status", "type"],
-						"schemaHash": "1a2242ceac72fee173d01855aac2b60d76d66be00da1fd3ca025666ba1894bab"
+						"fields": ["challenge", "data", "run_id", "status", "type"],
+						"requiredFields": ["challenge", "data", "run_id", "status", "type"],
+						"schemaHash": "ba7812f9e5c3ffdf21d93d4cc5fd18a1ce14a23693f2a93253c7acd75ba032fa"
 					},
 					"204": {
 						"contentTypes": [],

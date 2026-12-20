@@ -6308,11 +6308,6 @@ const incomingApiError = (status: 400 | 413 | 500 | 503) => ({
 		request_id: incomingString,
 	},
 })
-const incomingRun = {
-	type: "object",
-	required: ["run_id", "session_id"],
-	properties: { run_id: incomingString, session_id: incomingString },
-}
 const incomingStatus = {
 	type: "object",
 	required: ["status"],
@@ -6389,7 +6384,6 @@ const InboundDeliveries = HttpApiGroup.make("inbound_deliveries").add(
 						"application/json": {
 							schema: {
 								anyOf: [
-									incomingRun,
 									{
 										type: "object",
 										required: ["run_id"],
