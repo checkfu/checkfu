@@ -581,6 +581,61 @@ const agentsRetrieveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(agentsRetrieveCommandSpec, flags),
 ).pipe(CommandWithDescription("Retrieve an agent by ID"))
 
+const agentsRollbackCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "agents rollback",
+	apiGroup: "agents",
+	apiEndpoint: "rollback",
+	hasBody: true,
+	flags: [
+		{
+			propName: "agentId",
+			flagName: "agent-id",
+			wireName: "agent_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "toVersion",
+			flagName: "to-version",
+			wireName: "to_version",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "version",
+			flagName: "current-version",
+			wireName: "version",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+	],
+}
+
+const agentsRollbackCommand = CommandMake(
+	"rollback",
+	{
+		agentId: FlagString("agent-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Agent ID")),
+		toVersion: FlagInt("to-version").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("The version whose configuration the new version takes"),
+			FlagOptional,
+		),
+		version: FlagInt("current-version").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Roll back only if the agent is still at this version"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(agentsRollbackCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Save a new version whose configuration is that of to_version. version must be the agent's current version, or the call answers 409. Sessions pinned to any version keep it; new sessions get the new version. When to_version already matches the current configuration, the agent is returned unchanged. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const agentsUpdateCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "agents update",
 	apiGroup: "agents",
@@ -14435,6 +14490,7 @@ export const buildGeneratedResourceCommands = <
 				agentsListCommand,
 				agentsMessageCommand,
 				agentsRetrieveCommand,
+				agentsRollbackCommand,
 				agentsUpdateCommand,
 				...(extras?.["agents"] ?? ([] as const)),
 			]),

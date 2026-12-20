@@ -261,6 +261,11 @@ assert.equal(
 	"Exact instructions\nwith whitespace.",
 )
 await fails(["agents", "update", ...agentId, "--current-version", "1", "--name", "Stale"], 5, /409/)
+await fails(
+	["agents", "rollback", ...agentId, "--to-version", "1", "--current-version", "1"],
+	5,
+	/409/,
+)
 assert.deepEqual(
 	(await run(["agents:versions", "list", ...agentId])).data.map(({ version }) => version),
 	[2, 1],

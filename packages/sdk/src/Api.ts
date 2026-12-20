@@ -1222,6 +1222,18 @@ export const UpdateAgentBody = Schema.Struct({
 /** Decoded request body type for updating an agent. */
 export type UpdateAgentBody = typeof UpdateAgentBody.Type
 
+/** Request body schema for restoring an earlier agent version as a new version. */
+export const RollbackAgentBody = Schema.Struct({
+	to_version: PositiveInt.annotate({
+		description: "The version whose configuration the new version takes",
+	}),
+	version: PositiveInt.annotate({
+		description: "Roll back only if the agent is still at this version",
+	}),
+})
+/** Decoded request type for restoring an earlier agent version as a new version. */
+export type RollbackAgentBody = typeof RollbackAgentBody.Type
+
 /** Request body schema for creating a new execution environment. */
 export const CreateEnvironmentBody = Schema.Struct({
 	name: EnvironmentName.check(isNotBlank("Environment name")).annotate({
@@ -7130,6 +7142,25 @@ const Agents = HttpApiGroup.make("agents")
 				},
 			})
 			.middleware(AgentBodyLimit),
+	)
+	.add(
+		HttpApiEndpoint.post("rollback", "/v1/agents/:agent_id/rollback", {
+			params: agentParams,
+			payload: RollbackAgentBody,
+			success: AgentResource,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Roll an agent back to an earlier version")
+			.annotate(
+				OpenApi.Description,
+				"Save a new version whose configuration is that of to_version. version must be the agent's current version, or the call answers 409. Sessions pinned to any version keep it; new sessions get the new version. When to_version already matches the current configuration, the agent is returned unchanged.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "agents",
+				"x-forge-method-name": "rollback",
+				"x-checkfu-endpoint": { group: "agents", endpoint: "rollback" },
+				"x-checkfu-mcp": { name: "agents_rollbackAgent" },
+			}),
 	)
 	.add(
 		HttpApiEndpoint.post("archive", "/v1/agents/:agent_id/archive", {

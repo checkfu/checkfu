@@ -69,6 +69,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: false,
 	},
 	{
+		name: "agents_rollbackAgent",
+		title: "Roll an agent back to an earlier version",
+		description:
+			"Save a new version whose configuration is that of to_version. version must be the agent's current version, or the call answers 409. Sessions pinned to any version keep it; new sessions get the new version. When to_version already matches the current configuration, the agent is returned unchanged.",
+		method: "POST",
+		path: "/v1/agents/{agent_id}/rollback",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
+	},
+	{
 		name: "agents_updateAgent",
 		title: "Update an agent",
 		description:

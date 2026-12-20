@@ -13,6 +13,8 @@ export type AgentListParams = PromiseOperationTypes["agents.list"]["query"]
 export type AgentMessageParams = PromiseOperationTypes["agents.message"]["body"]
 /** Parameters for `agents.retrieve`. */
 export type AgentRetrieveParams = PromiseOperationTypes["agents.retrieve"]["query"]
+/** Parameters for `agents.rollback`. */
+export type AgentRollbackParams = PromiseOperationTypes["agents.rollback"]["body"]
 /** Parameters for `agents.update`. */
 export type AgentUpdateParams = PromiseOperationTypes["agents.update"]["body"]
 /** Parameters for `agents.versions.list`. */
@@ -358,6 +360,7 @@ export interface ParamsByOperation {
 	readonly "agents.list": AgentListParams
 	readonly "agents.message": AgentMessageParams
 	readonly "agents.retrieve": AgentRetrieveParams
+	readonly "agents.rollback": AgentRollbackParams
 	readonly "agents.update": AgentUpdateParams
 	readonly "agents.versions.list": AgentVersionsListParams
 	readonly "apiKeys.create": ApiKeyCreateParams

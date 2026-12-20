@@ -266,6 +266,69 @@ const gitIdentityField = (text: string) => {
 const asksForBrowser = (tools: ReadonlyArray<AgentTool>) =>
 	tools.some((tool) => tool.type === "browser_toolset")
 
+const agentContentFields = [
+	"name",
+	"harness",
+	"replies_only",
+	"model_id",
+	"provider_credential_id",
+	"model_effort",
+	"has_system",
+	"system",
+	"has_description",
+	"description",
+	"mcp_servers",
+	"tools",
+	"skills",
+	"subagents",
+	"requires_action_timeout_seconds",
+	"git_identity",
+	"default_model_spend_limit_micro_usd",
+	"memory_stores",
+	"turn_timeout_seconds",
+	"stream_idle_timeout_seconds",
+	"max_identical_tool_calls",
+	"handoff_tools",
+	"metadata_json",
+] as const satisfies ReadonlyArray<keyof TenantAgentVersionRecord & keyof TenantAgentRecord>
+
+/** What an agent version is: the fields a new version saves and a rollback restores. */
+type AgentContent = Pick<TenantAgentVersionRecord, (typeof agentContentFields)[number]>
+
+const contentOf = (record: AgentContent): AgentContent => ({
+	name: record.name,
+	harness: record.harness,
+	replies_only: record.replies_only,
+	model_id: record.model_id,
+	provider_credential_id: record.provider_credential_id,
+	model_effort: record.model_effort,
+	has_system: record.has_system,
+	system: record.system,
+	has_description: record.has_description,
+	description: record.description,
+	mcp_servers: record.mcp_servers,
+	tools: record.tools,
+	skills: record.skills,
+	subagents: record.subagents,
+	requires_action_timeout_seconds: record.requires_action_timeout_seconds,
+	git_identity: record.git_identity,
+	default_model_spend_limit_micro_usd: record.default_model_spend_limit_micro_usd,
+	memory_stores: record.memory_stores,
+	turn_timeout_seconds: record.turn_timeout_seconds,
+	stream_idle_timeout_seconds: record.stream_idle_timeout_seconds,
+	max_identical_tool_calls: record.max_identical_tool_calls,
+	handoff_tools: record.handoff_tools,
+	metadata_json: record.metadata_json,
+})
+
+const sameContent = (left: AgentContent, right: AgentContent) =>
+	agentContentFields.every(
+		(field) =>
+			(field === "system" && !left.has_system && !right.has_system) ||
+			(field === "description" && !left.has_description && !right.has_description) ||
+			left[field] === right[field],
+	)
+
 const agentResource = (browser: boolean) => (record: TenantAgentRecord) => ({
 	id: AgentId.make(record.id),
 	type: "agent" as const,
@@ -668,6 +731,49 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					}
 				}
 				return model
+			})
+
+		const saveVersion = (workspaceId: WorkspaceId, head: TenantAgentRecord, next: AgentContent) =>
+			Effect.gen(function* () {
+				if (sameContent(head, next)) {
+					return render(head)
+				}
+				const nextVersion = head.version + 1
+				const updated = yield* tenants.forTenant(workspaceId).updateAgentV2({
+					...contentOf(next),
+					id: head.id,
+					expected_version: head.version,
+					version_id: AgentVersionId.make(yield* randomId(random, "aver")),
+					skill_history: appendSkillHistory(
+						head.skill_history,
+						head.skills,
+						nextVersion,
+						next.skills,
+					),
+				})
+				if (updated.status === "not_found") {
+					return yield* reject(404, "Agent does not exist.", { resource_id: head.id })
+				}
+				if (updated.status === "archived") {
+					return yield* rejectArchived("Agent is archived and cannot be modified.", head.id)
+				}
+				if (updated.status === "version_conflict") {
+					return yield* reject(409, "Agent version does not match.")
+				}
+				if (updated.status !== "ok") {
+					return yield* reject(500, "Failed to update agent.")
+				}
+				yield* tenants
+					.forTenant(workspaceId)
+					.recordListingRows([agentListingRow(updated.agent, LISTED, false)], [])
+				yield* publishEvent({
+					event_type: "agent.updated",
+					resource_id: head.id,
+					change: updated.agent.version,
+					workspace_id: workspaceId,
+					occurred_at: updated.agent.updated_at,
+				})
+				return render(updated.agent)
 			})
 
 		return handlers
@@ -1093,36 +1199,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 									StoredResourceMetadata.make(head.metadata_json),
 									metadataPatch,
 								)
-					const unchanged =
-						nextName === head.name &&
-						harness === head.harness &&
-						repliesOnly === head.replies_only &&
-						nextModel.id === head.model_id &&
-						nextModel.provider_credential_id === head.provider_credential_id &&
-						nextModel.effort === head.model_effort &&
-						nextSystem === (head.has_system ? head.system : null) &&
-						nextDescription === (head.has_description ? head.description : null) &&
-						nextMcpServers === head.mcp_servers &&
-						nextTools === head.tools &&
-						nextSkills === head.skills &&
-						nextSubagents === head.subagents &&
-						nextActionTimeout === head.requires_action_timeout_seconds &&
-						nextGitIdentity === head.git_identity &&
-						nextDefaultSpendLimit === head.default_model_spend_limit_micro_usd &&
-						nextMemoryStores === head.memory_stores &&
-						nextTurnTimeout === head.turn_timeout_seconds &&
-						nextStreamIdleTimeout === head.stream_idle_timeout_seconds &&
-						nextMaxIdenticalToolCalls === head.max_identical_tool_calls &&
-						nextHandoffTools === head.handoff_tools &&
-						nextMetadataJson === head.metadata_json
-					if (unchanged) {
-						return render(head)
-					}
-					const nextVersion = head.version + 1
-					const updated = yield* tenant.updateAgentV2({
-						id,
-						expected_version: head.version,
-						version_id: AgentVersionId.make(yield* randomId(random, "aver")),
+					return yield* saveVersion(workspaceId, head, {
 						name: nextName,
 						harness,
 						replies_only: repliesOnly,
@@ -1136,12 +1213,6 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						mcp_servers: nextMcpServers,
 						tools: nextTools,
 						skills: nextSkills,
-						skill_history: appendSkillHistory(
-							head.skill_history,
-							head.skills,
-							nextVersion,
-							nextSkills,
-						),
 						subagents: nextSubagents,
 						requires_action_timeout_seconds: nextActionTimeout,
 						git_identity: nextGitIdentity,
@@ -1153,27 +1224,31 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						handoff_tools: nextHandoffTools,
 						metadata_json: nextMetadataJson,
 					})
-					if (updated.status === "not_found") {
+				}).pipe(handled),
+			)
+			.handle("rollback", ({ params, payload }) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					const id = params.agent_id
+					const tenant = tenants.forTenant(workspaceId)
+					const head = yield* tenant.getAgentV2(id)
+					if (head === null || head.workspace_id !== workspaceId) {
 						return yield* reject(404, "Agent does not exist.", { resource_id: id })
 					}
-					if (updated.status === "archived") {
+					if (head.status !== "active") {
 						return yield* rejectArchived("Agent is archived and cannot be modified.", id)
 					}
-					if (updated.status === "version_conflict") {
+					if (head.version !== payload.version) {
 						return yield* reject(409, "Agent version does not match.")
 					}
-					if (updated.status !== "ok") {
-						return yield* reject(500, "Failed to update agent.")
+					const target =
+						payload.to_version > head.version
+							? null
+							: yield* tenant.getAgentVersionV2(id, payload.to_version)
+					if (target === null) {
+						return yield* reject(404, `Agent ${id} version ${payload.to_version} not found.`)
 					}
-					yield* tenant.recordListingRows([agentListingRow(updated.agent, LISTED, false)], [])
-					yield* publishEvent({
-						event_type: "agent.updated",
-						resource_id: id,
-						change: updated.agent.version,
-						workspace_id: workspaceId,
-						occurred_at: updated.agent.updated_at,
-					})
-					return render(updated.agent)
+					return yield* saveVersion(workspaceId, head, target)
 				}).pipe(handled),
 			)
 			.handle("archive", ({ params, query }) =>
