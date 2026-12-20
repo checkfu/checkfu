@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs"
+import { runsFromSource } from "../../src/Compatibility.ts"
 import { ArtifactBytesLive } from "../../src/Artifacts/ArtifactBytesLive.ts"
 import { CUSTOM_PROVIDERS_ENV, parseCustomProvidersManifest } from "@checkfu/pi/providers"
 import { customToolFaults, gradeReply } from "@checkfu/pi/openapi"
@@ -1461,7 +1462,7 @@ export const makePiDurableTestLayer = (
 	}
 }
 
-const openApiJsonPath = import.meta.url.endsWith(".ts")
+const openApiJsonPath = runsFromSource(import.meta.url)
 	? "../../public/openapi.json"
 	: "../../../public/openapi.json"
 
