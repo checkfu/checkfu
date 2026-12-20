@@ -1295,6 +1295,12 @@ export const EnvironmentConfigInput = Schema.Struct({
 })
 export type EnvironmentConfigInput = typeof EnvironmentConfigInput.Type
 
+/** Configuration as an update sends it: `type` is fixed at creation, so it may be left out. */
+export const EnvironmentConfigUpdateInput = EnvironmentConfigInput.mapFields((fields) => ({
+	...fields,
+	type: Schema.optionalKey(EnvironmentType),
+}))
+
 export const EnvironmentConfig = Schema.Struct({
 	type: EnvironmentType,
 	networking: EnvironmentNetworking,

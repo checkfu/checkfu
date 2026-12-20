@@ -11283,7 +11283,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["config", "description", "metadata", "name", "version"],
 					"requiredFields": [],
-					"schemaHash": "0564848e937e68d8e7f66ceb226ea4a547cf388d2590a001d84aa7b376a6606a"
+					"schemaHash": "8ad4f537e79b563790b6ccac614359766284843f48c365e04e57c07e1f659b4a"
 				},
 				"responses": {
 					"200": {
@@ -20399,6 +20399,7 @@
 					"EnvironmentBrowser",
 					"EnvironmentConfig",
 					"EnvironmentConfigInput",
+					"EnvironmentConfigUpdateInput",
 					"EnvironmentDeleted",
 					"EnvironmentDescription",
 					"EnvironmentFile",
@@ -21893,6 +21894,7 @@
 					"EnvironmentBrowser",
 					"EnvironmentConfig",
 					"EnvironmentConfigInput",
+					"EnvironmentConfigUpdateInput",
 					"EnvironmentDescription",
 					"EnvironmentFile",
 					"EnvironmentFiles",

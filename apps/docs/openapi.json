@@ -59473,9 +59473,8 @@
 												"description": "The session's machine, for a cloud environment. Defaults to standard-1. A change applies when a session's machine next starts."
 											}
 										},
-										"required": ["type"],
 										"additionalProperties": false,
-										"description": "The type must match the saved type. Without networking, the saved networking policy is kept and packages, env, files or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup."
+										"description": "The type, when given, must match the saved type; left out, the saved type is kept. Without networking, the saved networking policy is kept and packages, env, files or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup."
 									}
 								},
 								"additionalProperties": false

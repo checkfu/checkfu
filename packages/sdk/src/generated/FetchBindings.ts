@@ -7175,7 +7175,7 @@ export type JsonUpdateEnvironmentBodyInput = {
 	readonly metadata?: { readonly [key: string]: string | null } | undefined
 	readonly config?:
 		| {
-				readonly type: JsonEnvironmentTypeInput
+				readonly type?: "cloud" | "self_hosted" | undefined
 				readonly networking?:
 					| { readonly type: "unrestricted" }
 					| {
