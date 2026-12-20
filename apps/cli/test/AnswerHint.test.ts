@@ -21,7 +21,7 @@ describe("answering a waiting call from the terminal", () => {
 	it("prints a result for a custom tool, and a hint that names both answers for a call it did not see", () => {
 		expect(answerHint("sess_1", "tu_8", "result")).toContain('"type":"user.custom_tool_result"')
 		expect(answerHint("sess_1", "tu_9", undefined)).toBe(
-			"tu_9 waits: answer it with a user.tool_confirmation or a user.custom_tool_result event",
+			"tu_9 waits: answer it with a user.tool_confirmation, a user.custom_tool_result or, for a question, a user.answer event",
 		)
 	})
 
@@ -45,6 +45,28 @@ describe("answering a waiting call from the terminal", () => {
 		})
 		expect(custom[0]).toBe("[waits] custom tool lookup_order (tu_8)")
 		expect(custom[2]).toContain("answer: checkfu sessions:events send")
+	})
+
+	it("answers an ask_user question with user.answer and the values it offers", () => {
+		const lines = describeWaitingCall("sess_1", "tu_5", {
+			awaits: "result",
+			name: "ask_user",
+			server: undefined,
+			input: {
+				question: "Which color?",
+				options: [
+					{ label: "Red", value: "red" },
+					{ label: "Blue", value: "blue" },
+				],
+			},
+		})
+		expect(lines[0]).toBe("[waits] question (tu_5)")
+		expect(lines[1]).toBe(`  question: "Which color?"`)
+		expect(lines[2]).toBe(`  options: "red" (Red), "blue" (Blue)`)
+		expect(lines[3]).toBe(
+			`  answer: checkfu sessions:events send --session-id sess_1 --event '{"type":"user.answer","question_id":"tu_5","selection":["red"]}'`,
+		)
+		expect(answerHint("sess_1", "tu_9", undefined)).toContain("user.answer")
 	})
 
 	it("bounds long arguments, and offers no approval for a call it did not see", () => {
