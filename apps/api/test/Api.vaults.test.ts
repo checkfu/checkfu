@@ -597,6 +597,23 @@ describe("Vaults", () => {
 
 				const unchanged = yield* call("POST", `/v1/vaults/${vault.id}`, {})
 				expect(unchanged.body).toMatchObject({ display_name: "Alice B" })
+				const sameName = yield* call("POST", `/v1/vaults/${vault.id}`, { display_name: "Alice B" })
+				expect(sameName.status).toBe(200)
+				const audit = yield* call("GET", "/v1/audit?limit=100")
+				const updates = (
+					audit.body as {
+						readonly data: ReadonlyArray<{
+							readonly action: string
+							readonly resource_id: string
+							readonly detail: unknown
+						}>
+					}
+				).data.filter(
+					(record) => record.resource_id === vault.id && record.action === "vault.updated",
+				)
+				expect(updates.map(({ detail }) => detail)).toEqual([
+					{ display_name: { from: "Alice", to: "Alice B" }, metadata_changed: false },
+				])
 
 				const archived = yield* call("POST", `/v1/vaults/${vault.id}/archive`)
 				expect(archived.status).toBe(200)

@@ -211,6 +211,12 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 							workspace_id: workspaceId,
 							occurred_at: created.environment.created_at,
 						})
+						yield* appendWorkspaceAudit({
+							workspace_id: workspaceId,
+							action: "environment.created",
+							resource_id: created.environment.id,
+							detail: { name: payload.name, type: config.type, networking: config.networking },
+						})
 						return yield* render(created.environment)
 					}
 					const reused = created.environment
@@ -534,6 +540,12 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					if (updated.status !== "ok" || updated.environment.runner_key_created_at === null) {
 						return yield* reject(500, "Failed to record the runner key.")
 					}
+					yield* appendWorkspaceAudit({
+						workspace_id: workspaceId,
+						action: "environment.runner_key_created",
+						resource_id: id,
+						detail: { replaced: head.runner_key_digest !== "" },
+					})
 					return {
 						type: "runner_key" as const,
 						environment_id: id,
@@ -579,6 +591,11 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					if (updated.status !== "ok") {
 						return yield* reject(500, "Failed to revoke the runner key.")
 					}
+					yield* appendWorkspaceAudit({
+						workspace_id: workspaceId,
+						action: "environment.runner_key_deleted",
+						resource_id: id,
+					})
 					return yield* render(updated.environment)
 				}).pipe(handled),
 			)
