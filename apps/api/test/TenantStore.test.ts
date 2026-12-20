@@ -878,6 +878,144 @@ describe("TenantDO SQLite store", () => {
 		}
 	})
 
+	it("sets a storage budget to the stored bytes at each daily count and alerts once for each window and limit, carried by the workspace's next settlement", () => {
+		const { sql, close } = makeTestDoSql()
+		const day = 86_400_000
+		const midnight = Date.UTC(2026, 11, 11)
+		const at = midnight + 15 * 3_600_000
+		const scope = { workspace_id: "ws_store", agent_id: "agnt_1", session_id: "sess_1" }
+		const MiB = 1_048_576
+		const call = (id: string, occurred_at_ms: number) => ({
+			id,
+			...scope,
+			meter: "machine" as const,
+			duration_ms: 10,
+			occurred_at_ms,
+		})
+		try {
+			const store = makeTenantStore(sql, () => at)
+			store.createWorkspace({
+				id: scope.workspace_id,
+				name: "Store",
+				description: "",
+				metadata_json: "{}",
+				now_ms: at,
+			})
+			const budget = {
+				workspace_id: scope.workspace_id,
+				scope_kind: "workspace" as const,
+				scope_resource_id: "",
+				metric: "storage_bytes" as const,
+				window_kind: "daily" as const,
+				soft_limit: MiB,
+				hard_limit: 4 * MiB,
+				action: "alert" as const,
+				period_key: "2026-12-11",
+				now_ms: at,
+			}
+			expect(store.createWorkspaceBudget({ ...budget, id: "bdg_storage", name: "Stored" }).ok).toBe(
+				true,
+			)
+			const reserved = store.reserveFile({
+				id: "file_1",
+				workspace_id: scope.workspace_id,
+				now_ms: at,
+			})
+			assert(reserved.status === "reserved")
+			store.createFile({
+				id: "file_1",
+				workspace_id: scope.workspace_id,
+				reservation: reserved.reservation,
+				filename: "big.bin",
+				content_type: "application/octet-stream",
+				size: 2 * MiB,
+				sha256: "0".repeat(64),
+				origin_session_id: "",
+				origin_turn: 0,
+				origin_path: "",
+				expires_in_seconds: 0,
+				internal: false,
+				now_ms: at,
+			})
+			const spent = () => store.getWorkspaceBudget("bdg_storage")?.spent_units
+			expect(spent()).toBe(0)
+
+			const counted = midnight + day
+			store.countStorage(counted)
+			expect(spent()).toBe(2 * MiB)
+			expect(store.recordTimeUsage(call("evt_1", counted)).alerts).toEqual([
+				{
+					budget_id: "bdg_storage",
+					event_type: "budget.threshold_reached",
+					period_key: "2026-12-12",
+					limit_units: MiB,
+					occurred_at: counted,
+				},
+			])
+			expect(store.recordTimeUsage(call("evt_1", counted)).alerts).toHaveLength(1)
+			expect(store.recordTimeUsage(call("evt_2", counted)).alerts).toEqual([])
+
+			store.countStorage(counted + day)
+			expect(store.recordTimeUsage(call("evt_3", counted + day)).alerts).toEqual([
+				expect.objectContaining({ period_key: "2026-12-13", limit_units: MiB }),
+			])
+			expect(store.getWorkspaceBudget("bdg_storage")?.period_key).toBe("2026-12-13")
+		} finally {
+			close()
+		}
+	})
+
+	it("starts a storage budget at the bytes the last count found", () => {
+		const { sql, close } = makeTestDoSql()
+		const at = Date.UTC(2026, 11, 11, 15)
+		try {
+			const store = makeTenantStore(sql, () => at)
+			store.createWorkspace({
+				id: "ws_late",
+				name: "Late",
+				description: "",
+				metadata_json: "{}",
+				now_ms: at,
+			})
+			const reserved = store.reserveFile({ id: "file_1", workspace_id: "ws_late", now_ms: at })
+			assert(reserved.status === "reserved")
+			store.createFile({
+				id: "file_1",
+				workspace_id: "ws_late",
+				reservation: reserved.reservation,
+				filename: "a.bin",
+				content_type: "application/octet-stream",
+				size: 700,
+				sha256: "0".repeat(64),
+				origin_session_id: "",
+				origin_turn: 0,
+				origin_path: "",
+				expires_in_seconds: 0,
+				internal: false,
+				now_ms: at,
+			})
+			store.countStorage(at)
+			const made = store.createWorkspaceBudget({
+				id: "bdg_late",
+				workspace_id: "ws_late",
+				name: "Late",
+				scope_kind: "workspace",
+				scope_resource_id: "",
+				metric: "storage_bytes",
+				window_kind: "lifetime",
+				soft_limit: 0,
+				hard_limit: 1000,
+				action: "alert",
+				period_key: "lifetime",
+				now_ms: at,
+			})
+			assert(made.ok)
+			expect(made.budget.spent_units).toBe(700)
+		} finally {
+			close()
+		}
+	})
+
 	it("debits, blocks and aborts on a workspace budget created after 120 other sessions' budgets", () => {
 		const { sql, close } = makeTestDoSql()
 		const at = Date.UTC(2026, 11, 11, 12, 0, 0)

@@ -148,6 +148,7 @@ export type TenantWorkspaceBudgetMetric =
 	| "total_tokens"
 	| "machine_ms"
 	| "agent_ms"
+	| "storage_bytes"
 /** Reset cadence for a workspace budget accounting window. */
 export type TenantWorkspaceBudgetWindowKind = "daily" | "monthly" | "lifetime"
 /** Enforcement action taken when a workspace budget reaches its limit. */
@@ -174,6 +175,13 @@ export interface TenantSettleWorkspaceBudgetsInput {
 	readonly max_count: number
 	readonly now_ms: number
 }
+
+/**
+ * The request id of an alert the daily storage count raised and no settlement has carried out yet. The next
+ * settlement in the workspace takes the pending alerts under its own request id, so the callers that publish
+ * a settlement's alerts publish these too, and an outbox that delivers the settlement again delivers them again.
+ */
+export const STORAGE_ALERT_PENDING = "storage_count"
 
 /** A budget's spend reached its soft or hard limit in a window; it is told once per window and limit. */
 export interface TenantBudgetAlert {
@@ -440,6 +448,8 @@ const budgetDelta = (
 			return input.machine_ms ?? 0
 		case "agent_ms":
 			return input.agent_ms ?? 0
+		case "storage_bytes":
+			return 0
 	}
 }
 
@@ -457,7 +467,10 @@ const decodeWorkspaceBudget = (row: SqlRow): TenantWorkspaceBudgetRecord => {
 		scope_kind: rawScope === "agent" || rawScope === "session" ? rawScope : "workspace",
 		scope_resource_id: rowString(row, "scope_resource_id"),
 		metric:
-			rawMetric === "total_tokens" || rawMetric === "machine_ms" || rawMetric === "agent_ms"
+			rawMetric === "total_tokens" ||
+			rawMetric === "machine_ms" ||
+			rawMetric === "agent_ms" ||
+			rawMetric === "storage_bytes"
 				? rawMetric
 				: "total_spend_micro_usd",
 		window_kind: decodeWindowKind(rawWindow),
@@ -1190,6 +1203,74 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		return row === undefined ? null : decodeWorkspaceBudget(row)
 	}
 
+	// What the workspace stored as of the last daily count: files, artifacts and memories.
+	const latestStoredBytes = (workspaceId: string): number =>
+		rowNumber(
+			sqlOne(
+				sql,
+				`SELECT files_bytes + artifacts_bytes + memories_bytes AS bytes FROM storage_usage
+				 WHERE workspace_id = ? ORDER BY day_start_ms DESC LIMIT 1`,
+				workspaceId,
+			) ?? { bytes: 0 },
+			"bytes",
+		)
+
+	// A storage budget's spend is the stored bytes as of the last count, not a sum: each count sets it and
+	// raises the alerts for the limits it is at or past, once for each window and limit.
+	const recordStorageBudgets = (input: {
+		readonly workspace_id: string
+		readonly bytes: number
+		readonly now_ms: number
+	}): void => {
+		sql.transaction(() => {
+			const rows = sqlAll(
+				sql,
+				`SELECT id, workspace_id, status, name, scope_kind, scope_resource_id, metric, window_kind,
+				        soft_limit, hard_limit, action, period_key, period_order, spent_units, created_at, updated_at, archived_at,
+				        unpriced_period_key
+				 FROM workspace_budgets
+				 WHERE workspace_id = ? AND status = 'active' AND scope_kind = 'workspace' AND metric = 'storage_bytes'
+				 ORDER BY created_at ASC, id ASC`,
+				input.workspace_id,
+			)
+			for (const row of rows) {
+				const budget = decodeWorkspaceBudget(row)
+				const periodKey = computeBudgetPeriodKey(budget.window_kind, input.now_ms)
+				if (periodKey !== budget.period_key) {
+					sql.exec(
+						"DELETE FROM budget_alerts WHERE budget_id = ? AND period_key != ?",
+						budget.id,
+						periodKey,
+					)
+				}
+				sql.exec(
+					"UPDATE workspace_budgets SET period_key = ?, period_order = ?, spent_units = ?, updated_at = ? WHERE id = ?",
+					periodKey,
+					computeCalendarPeriodOrder(periodKey),
+					input.bytes,
+					input.now_ms,
+					budget.id,
+				)
+				for (const [eventType, limit] of [
+					["budget.threshold_reached", budget.soft_limit],
+					["budget.exceeded", budget.hard_limit],
+				] as const) {
+					if (limit > 0 && input.bytes >= limit) {
+						sql.exec(
+							"INSERT INTO budget_alerts (budget_id, period_key, event_type, limit_units, request_id, occurred_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+							budget.id,
+							periodKey,
+							eventType,
+							limit,
+							STORAGE_ALERT_PENDING,
+							input.now_ms,
+						)
+					}
+				}
+			}
+		})
+	}
+
 	const createWorkspaceBudget = (input: {
 		readonly id: string
 		readonly workspace_id: string
@@ -1220,12 +1301,14 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			}
 			const ts = input.now_ms ?? now()
 			const periodOrder = computeCalendarPeriodOrder(input.period_key)
+			const startingSpent =
+				input.metric === "storage_bytes" ? latestStoredBytes(input.workspace_id) : 0
 			sql.exec(
 				`INSERT INTO workspace_budgets (
 					id, workspace_id, status, name, scope_kind, scope_resource_id, metric, window_kind,
 					soft_limit, hard_limit, action, period_key, period_order, spent_units, created_at, updated_at, archived_at,
 					active_since
-				) VALUES (?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 0, ?)`,
+				) VALUES (?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
 				input.id,
 				input.workspace_id,
 				input.name,
@@ -1238,6 +1321,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				input.action,
 				input.period_key,
 				periodOrder,
+				startingSpent,
 				ts,
 				ts,
 				ts,
@@ -1258,7 +1342,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 					action: input.action,
 					period_key: input.period_key,
 					period_order: periodOrder,
-					spent_units: 0,
+					spent_units: startingSpent,
 					unpriced_period_key: "",
 					created_at: ts,
 					updated_at: ts,
@@ -1652,6 +1736,15 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 						runaway = true
 					}
 				}
+			}
+			if (input.record_spend) {
+				sql.exec(
+					`UPDATE budget_alerts SET request_id = ?
+					 WHERE request_id = ? AND budget_id IN (SELECT id FROM workspace_budgets WHERE workspace_id = ?)`,
+					input.request_id,
+					STORAGE_ALERT_PENDING,
+					input.workspace_id,
+				)
 			}
 			const alerts = input.record_spend
 				? sqlAll(
@@ -2441,6 +2534,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		appendAuditChainRecord,
 		getWorkspaceBudget,
 		createWorkspaceBudget,
+		recordStorageBudgets,
 		updateWorkspaceBudget,
 		pauseWorkspaceBudget,
 		resumeWorkspaceBudget,

@@ -7165,7 +7165,12 @@ export type JsonUpdateAutomationBodyInput = {
 		| undefined
 }
 export type JsonBudgetScopeKind = "workspace" | "agent" | "session"
-export type JsonBudgetMetric = "total_spend_micro_usd" | "total_tokens" | "machine_ms" | "agent_ms"
+export type JsonBudgetMetric =
+	| "total_spend_micro_usd"
+	| "total_tokens"
+	| "machine_ms"
+	| "agent_ms"
+	| "storage_bytes"
 export type JsonBudgetWindowKind = "daily" | "monthly" | "lifetime"
 export type JsonBudgetAction = "alert" | "block"
 export type JsonBudgetStatus = "active" | "paused" | "archived"
@@ -7173,7 +7178,13 @@ export type JsonCreateBudgetBodyInput = {
 	readonly name: string
 	readonly scope_kind?: "workspace" | "agent" | "session" | undefined
 	readonly scope_resource_id?: string | null | undefined
-	readonly metric?: "total_spend_micro_usd" | "total_tokens" | "machine_ms" | "agent_ms" | undefined
+	readonly metric?:
+		| "total_spend_micro_usd"
+		| "total_tokens"
+		| "machine_ms"
+		| "agent_ms"
+		| "storage_bytes"
+		| undefined
 	readonly window_kind?: "daily" | "monthly" | "lifetime" | undefined
 	readonly soft_limit?: number | undefined
 	readonly hard_limit: number

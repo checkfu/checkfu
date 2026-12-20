@@ -157,6 +157,36 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 					expect(budgetRes.status).toBe(201)
 					const budgetId = (budgetRes.body as { readonly id: string }).id
 
+					// A storage budget counts the whole workspace and only alerts.
+					const storage = { name: "Alpha Stored", metric: "storage_bytes", hard_limit: 1_048_576 }
+					expect(
+						(yield* call(
+							"POST",
+							"/v1/budgets",
+							{ ...storage, scope_kind: "agent", scope_resource_id: agentAId },
+							wsAHeaders,
+						)).status,
+					).toBe(400)
+					expect(
+						(yield* call("POST", "/v1/budgets", { ...storage, action: "block" }, wsAHeaders))
+							.status,
+					).toBe(400)
+					const storageRes = yield* call("POST", "/v1/budgets", storage, wsAHeaders)
+					expect(storageRes.status).toBe(201)
+					expect(storageRes.body).toMatchObject({
+						metric: "storage_bytes",
+						action: "alert",
+						spent_units: 0,
+					})
+					expect(
+						(yield* call(
+							"POST",
+							`/v1/budgets/${(storageRes.body as { readonly id: string }).id}`,
+							{ action: "block" },
+							wsAHeaders,
+						)).status,
+					).toBe(400)
+
 					const nowMs = yield* Clock.currentTimeMillis
 					expect(
 						yield* workspaceBudgetAdmission({
