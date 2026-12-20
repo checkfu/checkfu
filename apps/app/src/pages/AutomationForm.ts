@@ -201,6 +201,14 @@ const Attempt = Schema.Struct({
 	recipe: Schema.optionalKey(Schema.JsonObject),
 })
 const Events = UiSchema.TaggedEnum({ Closed: {}, Saved: { id: Schema.String } })
+
+/** Whether a workflow document has an agent step, the only kind that reads the automation's agent, environment and prompt. */
+const hasAgentStep = (value: unknown): boolean =>
+	Array.isArray(value)
+		? value.some(hasAgentStep)
+		: typeof value === "object" && value !== null
+			? ("type" in value && value.type === "agent") || Object.values(value).some(hasAgentStep)
+			: false
 const Props = Schema.Struct({
 	initial: Schema.NullOr(Automation),
 	seed: Schema.NullOr(ScheduleSeed),
@@ -791,6 +799,8 @@ export const AutomationForm = Html.component({
 			}
 			const eventDriven = h.props.source !== undefined
 			const recipeEvents = h.props.recipe?.events ?? []
+			const agentDefaults =
+				h.props.recipe === undefined || hasAgentStep(h.props.recipe.plan["nodes"])
 			const state = formState(model, h.queries)
 			const { draft, workspace, mounts, credentials, checkingCredentials, servers, unused, retry } =
 				state
@@ -1001,21 +1011,23 @@ export const AutomationForm = Html.component({
 											text("name", "Name", { required: true }),
 											text("description", "Description"),
 										),
-									Field(
-										h,
-										{
-											id: "automation-message",
-											label: draft.workflow === true ? "Default prompt" : "Message",
-										},
-										(attrs) => [
-											Textarea(h)
-												.attrs({ ...attrs, required: draft.workflow === true ? undefined : "" })
-												.value(draft.message)
-												.on("input", ({ value }) =>
-													Message.ChangeText({ field: "message", value }),
-												),
-										],
-									),
+									agentDefaults
+										? Field(
+												h,
+												{
+													id: "automation-message",
+													label: draft.workflow === true ? "Default prompt" : "Message",
+												},
+												(attrs) => [
+													Textarea(h)
+														.attrs({ ...attrs, required: draft.workflow === true ? undefined : "" })
+														.value(draft.message)
+														.on("input", ({ value }) =>
+															Message.ChangeText({ field: "message", value }),
+														),
+												],
+											)
+										: null,
 								),
 							),
 							h.section.attrs(sx(styles.section)).children(
@@ -1101,15 +1113,23 @@ export const AutomationForm = Html.component({
 							h.section.attrs(sx(styles.section)).children(
 								h.h2.attrs(sx(styles.sectionTitle)).children("Workspace"),
 								h.div.attrs(sx(styles.sectionContent)).children(
-									h.div
-										.attrs(sx(styles.columns))
-										.children(
-											h.div.attrs(sx(styles.smallFields)).children(picker("agent", draft.agentId)),
-											h.div
-												.attrs(sx(styles.smallFields))
-												.children(picker("environment", draft.environmentId)),
-										),
-									creating && (draft.agentId === "" || draft.environmentId === "")
+									agentDefaults
+										? h.div
+												.attrs(sx(styles.columns))
+												.children(
+													h.div
+														.attrs(sx(styles.smallFields))
+														.children(picker("agent", draft.agentId)),
+													h.div
+														.attrs(sx(styles.smallFields))
+														.children(picker("environment", draft.environmentId)),
+												)
+										: h.p
+												.attrs(sx(ui.hint))
+												.children(
+													"This workflow has no agent step, so it needs no agent or environment.",
+												),
+									agentDefaults && creating && (draft.agentId === "" || draft.environmentId === "")
 										? Button(h, {
 												type: "button",
 												size: "sm",
