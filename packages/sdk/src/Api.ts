@@ -2075,7 +2075,8 @@ export const RunIndexItem = Schema.Struct({
 		description: "The type of the session.error that ended a failed run.",
 	}),
 	actor: Schema.NullOr(Schema.String).annotate({
-		description: "Who the run acted for. Null until sessions record an actor.",
+		description:
+			"The person the run is for: the actor its opening message named. Null when it named no one.",
 	}),
 	cost_micro_usd: NonNegativeInt.annotate({
 		description:
@@ -2108,7 +2109,14 @@ export const RunIndexItem = Schema.Struct({
 export type RunIndexItem = typeof RunIndexItem.Type
 
 /** What GET /v1/runs groups runs by. */
-export const RunIndexGroupBy = Schema.Literals(["agent", "version", "status", "error_type", "day"])
+export const RunIndexGroupBy = Schema.Literals([
+	"agent",
+	"version",
+	"status",
+	"error_type",
+	"actor",
+	"day",
+])
 /** A value GET /v1/runs groups runs by. */
 export type RunIndexGroupBy = typeof RunIndexGroupBy.Type
 
@@ -2116,7 +2124,7 @@ export type RunIndexGroupBy = typeof RunIndexGroupBy.Type
 export const RunIndexGroup = Schema.Struct({
 	key: Schema.NullOr(Schema.String).annotate({
 		description:
-			"The agent ID, agent_id:version, status, error type, or UTC day (YYYY-MM-DD). Null holds runs with no such value, such as runs that did not fail when grouping by error type.",
+			"The agent ID, agent_id:version, status, error type, actor, or UTC day (YYYY-MM-DD). Null holds runs with no such value, such as runs that did not fail when grouping by error type, or runs whose message named no one when grouping by actor.",
 	}),
 	runs: NonNegativeInt,
 	completed: NonNegativeInt,
@@ -8601,7 +8609,9 @@ const Sessions = HttpApiGroup.make("sessions")
 					}),
 				),
 				actor: Schema.optionalKey(
-					Schema.String.annotate({ description: "Only the runs that acted for this actor." }),
+					Schema.String.annotate({
+						description: "Only the runs for this person: the actor their opening message named.",
+					}),
 				),
 				handed_off: Schema.optionalKey(
 					booleanQuery(
@@ -8611,7 +8621,7 @@ const Sessions = HttpApiGroup.make("sessions")
 				group_by: Schema.optionalKey(
 					RunIndexGroupBy.annotate({
 						description:
-							'Also return runs per "agent", "version", "status", "error_type" or "day".',
+							'Also return runs per "agent", "version", "status", "error_type", "actor" or "day". Grouped by actor, the groups are each person\'s runs and model cost.',
 					}),
 				),
 				limit: Schema.optionalKey(ListLimitFromString),

@@ -12870,7 +12870,14 @@ export interface PromiseOperationTypes {
 			readonly error_type?: string | undefined
 			readonly actor?: string | undefined
 			readonly handed_off?: boolean | undefined
-			readonly group_by?: "agent" | "version" | "status" | "error_type" | "day" | undefined
+			readonly group_by?:
+				| "agent"
+				| "version"
+				| "status"
+				| "error_type"
+				| "actor"
+				| "day"
+				| undefined
 			readonly limit?: number | undefined
 			readonly page?: string | undefined
 		}

@@ -1280,7 +1280,7 @@ export const makeSessionObjectController = (
 						status: run.status,
 						stop_reason: run.stopReason,
 						error_type: run.errorType,
-						actor: null,
+						actor: run.actor ?? null,
 						cost_micro_usd: run.costMicroUsd,
 						...(run.unpricedRequests === undefined
 							? {}
@@ -1827,6 +1827,7 @@ export const makeSessionObjectController = (
 		readHistory: (input) => Effect.sync(() => store().readHistory(input)),
 		getRun: (turn) => Effect.sync(() => store().getRun(turn)),
 		getRunForEvent: (eventId) => Effect.sync(() => store().getRunForEvent(eventId)),
+		getTurnActor: (turn) => Effect.sync(() => store().getTurnActor(turn)),
 		readTurnEvents: (turn) => Effect.promise(() => store().readTurnEvents(turn)),
 		getRunCommits: (turn) => Effect.sync(() => store().getRunCommits(turn)),
 		listRuns: (opts) => Effect.sync(() => store().listRuns(opts)),
@@ -2321,6 +2322,7 @@ export const SessionDOLive = SessionDO.make(
 					readHistory: controller.readHistory,
 					getRun: controller.getRun,
 					getRunForEvent: controller.getRunForEvent,
+					getTurnActor: controller.getTurnActor,
 					readTurnEvents: controller.readTurnEvents,
 					getRunCommits: controller.getRunCommits,
 					listRuns: controller.listRuns,
