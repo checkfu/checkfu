@@ -1288,6 +1288,7 @@ export const makeSessionObjectController = (
 						finished_at: run.finishedAt,
 						first_token_ms: run.firstTokenMs,
 						first_tool_ms: run.firstToolMs,
+						handoff_candidate: run.handoffCandidate ?? null,
 					})
 					.pipe(Effect.provideService(TurnTelemetryCaller, "SessionDO:outbox")),
 			)
@@ -1506,7 +1507,26 @@ export const makeSessionObjectController = (
 					return
 				}
 				await runEffect(publishCommittedEventEffect(snapshot.meta.sessionId, released))
-				await syncNonRunningRecoveryAlarm(nowMs, snapshot.state)
+				// A message that comes due while the turn waits for answers ends that turn, as a sent one does.
+				if (
+					(snapshot.state.status === "paused" || snapshot.details.paused) &&
+					canBuildInDoRunner()
+				) {
+					localSessionId = snapshot.meta.sessionId
+					await runEffect(
+						withInDoRunner((runner) =>
+							runner.sendUserInterrupt({
+								session_id: SessionId.make(snapshot.meta.sessionId),
+								workspace_id: WorkspaceId.make(snapshot.meta.tenantId),
+								event_id: `${released.eventId}_interrupt`,
+							}),
+						),
+					)
+				}
+				await syncNonRunningRecoveryAlarm(
+					nowMs,
+					currentStore.getSnapshot()?.state ?? snapshot.state,
+				)
 			},
 			[TOOL_URL_JOB_KIND]: async (job) => {
 				const payload = Option.getOrUndefined(decodeToolUrlJob(job.payloadJson))

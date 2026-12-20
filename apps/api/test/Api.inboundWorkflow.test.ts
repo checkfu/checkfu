@@ -290,9 +290,32 @@ it(
 					])
 					const listed = yield* api("GET", `/v1/inbound_channels/${binding.id}/conversations`)
 					const conversations = (yield* Effect.promise(() => listed.json())) as {
-						readonly data: ReadonlyArray<{ readonly session_id: string }>
+						readonly data: ReadonlyArray<{ readonly id: string; readonly session_id: string }>
 					}
 					expect(new Set(conversations.data.map(({ session_id }) => session_id)).size).toBe(2)
+					// A conversation's session names its channel and space, and its metadata leads back to both.
+					for (const conversation of conversations.data) {
+						const opened = yield* api("GET", `/v1/sessions/${conversation.session_id}`)
+						const named = (yield* Effect.promise(() => opened.json())) as {
+							readonly title: string | null
+							readonly metadata: Readonly<Record<string, string>>
+						}
+						expect(["telegram · 654321", "telegram · 654322"]).toContain(named.title)
+						expect(named.metadata).toEqual({
+							inbound_channel_id: binding.id,
+							channel_conversation_id: conversation.id,
+						})
+					}
+					const found = yield* api("GET", `/v1/sessions?metadata=inbound_channel_id=${binding.id}`)
+					expect(
+						(
+							(yield* Effect.promise(() => found.json())) as {
+								readonly data: ReadonlyArray<{ readonly id: string }>
+							}
+						).data
+							.map(({ id }) => id)
+							.toSorted(),
+					).toEqual(conversations.data.map(({ session_id }) => session_id).toSorted())
 					const sessionId = conversations.data[0]?.session_id
 					expect(sessionId).toBeDefined()
 					const mounted = yield* api("GET", `/v1/sessions/${sessionId}/resources`)

@@ -1982,6 +1982,7 @@ export const SDK_FETCH_BINDINGS = [
 			"stop_reason",
 			"error_type",
 			"actor",
+			"handed_off",
 			"group_by",
 			"limit",
 			"page",

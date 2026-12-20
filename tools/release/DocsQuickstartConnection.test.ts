@@ -18,11 +18,14 @@ it("runs the documented quickstart.mts example using CHECKFU_BASE_URL and CHECKF
 	expect(example).toBeTypeOf("string")
 	const normalized = (example ?? "").replaceAll(/^ {4}/gmu, "")
 	expect(normalized).toContain("new Checkfu()")
+	expect(document).not.toContain("environments create --name default")
 
 	const at = "2026-01-01T00:00:00.000Z"
 	const authHeaders: Array<string | undefined> = []
+	const requests: Array<string> = []
 	const server = createServer((req, res) => {
 		authHeaders.push(req.headers.authorization)
+		requests.push(`${req.method} ${req.url}`)
 		if (req.method === "POST" && req.url === "/v1/agents") {
 			res.writeHead(201, { "content-type": "application/json" }).end(
 				JSON.stringify({
@@ -152,6 +155,8 @@ it("runs the documented quickstart.mts example using CHECKFU_BASE_URL and CHECKF
 		})
 		expect(result.stdout.trim()).toBe("All systems operational.")
 		expect(authHeaders.every((h) => h === "Bearer ck_quickstart_fixture")).toBe(true)
+		// Every workspace already has its default Environment, which a session without environment_id uses.
+		expect(requests).not.toContain("POST /v1/environments")
 
 		await expect(
 			runFile("bun", [script], {

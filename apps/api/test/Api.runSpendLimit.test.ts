@@ -1,6 +1,8 @@
 import { SessionId } from "@checkfu/domain/Session"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
+import * as Schedule from "effect/Schedule"
 import { expect, it } from "vitest"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
@@ -109,6 +111,90 @@ it("holds a run's model requests under its own cap, counting requests in flight 
 		for (const gate of resume) {
 			gate.resolve()
 		}
+		await world.closeAll()
+	}
+})
+
+it("holds a stateless run's model requests under its spend limit as the run's cap", async () => {
+	const entered = Promise.withResolvers<void>()
+	const resume = Promise.withResolvers<void>()
+	const world = makePiDurableTestLayer(
+		async (model) => makeAssistantReply(model, null, "Done", 1, 1),
+		{
+			beforePrepare: () =>
+				Effect.promise(async () => {
+					entered.resolve()
+					await resume.promise
+				}),
+		},
+	)
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const runner = yield* SessionRunner
+				const created = yield* sendRequest(fetch, {
+					method: "POST",
+					path: "/v1/agents",
+					headers: AUTH_HEADERS,
+					body: { name: "Capped", model: "gpt-4o-mini" },
+				})
+				const agent = (yield* Effect.promise(() => created.json())) as { readonly id: string }
+				const running = yield* Effect.forkChild(
+					sendRequest(fetch, {
+						method: "POST",
+						path: "/v1/runs",
+						headers: AUTH_HEADERS,
+						body: {
+							agent: agent.id,
+							prompt: "Capped",
+							model_spend_limit_micro_usd: 1000,
+							timeout_ms: 10_000,
+						},
+					}),
+				)
+				yield* Effect.promise(() => entered.promise)
+				const firstSession = Effect.gen(function* () {
+					const res = yield* sendRequest(fetch, {
+						method: "GET",
+						path: `/v1/sessions?agent_id=${agent.id}`,
+						headers: AUTH_HEADERS,
+					})
+					const page = (yield* Effect.promise(() => res.json())) as {
+						readonly data: ReadonlyArray<{ readonly id: string }>
+					}
+					return page.data[0]?.id
+				})
+				const listed = yield* firstSession.pipe(
+					Effect.repeat({
+						schedule: Schedule.spaced("5 millis"),
+						times: 400,
+						until: (id) => id !== undefined,
+					}),
+				)
+				if (listed === undefined) {
+					return yield* Effect.die(new Error("The stateless run's session was never listed."))
+				}
+				const begin = (request_id: string, max_cost_micro_usd: number) =>
+					runner.beginModelUsage({
+						session_id: SessionId.make(listed),
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						request_id,
+						turn: 1,
+						provider: "openai",
+						model: "gpt-4o-mini",
+						pricing_json: '{"type":"unknown"}',
+						max_cost_micro_usd,
+					})
+				expect(yield* begin("r1", 400)).toEqual({ allowed: true })
+				// 400 in flight leaves 600: a request that may cost 700 is not sent.
+				expect(yield* begin("r2", 700)).toEqual({ allowed: false, reason: "budget_reached" })
+				resume.resolve()
+				yield* Fiber.join(running)
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		resume.resolve()
 		await world.closeAll()
 	}
 })

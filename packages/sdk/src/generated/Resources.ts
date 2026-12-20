@@ -9111,6 +9111,7 @@ export class EffectRunsResource {
 								: { stop_reason: params["stop_reason"] }),
 							...(params?.["error_type"] === undefined ? {} : { error_type: params["error_type"] }),
 							...(params?.["actor"] === undefined ? {} : { actor: params["actor"] }),
+							...(params?.["handed_off"] === undefined ? {} : { handed_off: params["handed_off"] }),
 							...(params?.["group_by"] === undefined ? {} : { group_by: params["group_by"] }),
 							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
 							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
@@ -9312,7 +9313,7 @@ export class EffectSessionsEventsResource {
 		})
 	}
 
-	/** Send events to start, resume, follow up, or interrupt. Send up to 8 events and 802816 UTF-8 JSON bytes. Each user message must contain 1 to 16384 UTF-16 code units after joining blocks with newlines. */
+	/** Send events to start, resume, follow up, or interrupt: a user.interrupt stops the running turn, and a user.message with scheduled_for waits until that time. Send up to 8 events and 802816 UTF-8 JSON bytes. Each user message must contain 1 to 16384 UTF-16 code units after joining blocks with newlines. */
 	send(
 		sessionId: PathParam<"sessions", "sendEvents", "session_id">,
 		params: RequestBody<"sessions", "sendEvents">,
@@ -9920,7 +9921,7 @@ export class EffectSessionsRunsResource {
 		this.#runtime = runtime
 	}
 
-	/** Send a prompt to the session and return the run that answers it. With wait, the request is held until the run settles or the wait times out. Repeating the request with the same Idempotency-Key returns the same run. */
+	/** Send a prompt to the session and return the run that answers it. With wait, the request is held until the run settles or the wait times out. With verify, a command runs in the session's machine after the final reply, and its result is the run's verification. Repeating the request with the same Idempotency-Key returns the same run. */
 	create(
 		sessionId: PathParam<"sessions", "createRun", "session_id">,
 		params: RequestBody<"sessions", "createRun">,

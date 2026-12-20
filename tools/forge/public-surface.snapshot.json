@@ -287,7 +287,8 @@
 							"runner_key",
 							"type",
 							"updated_at",
-							"version"
+							"version",
+							"warnings"
 						],
 						"requiredFields": [
 							"archived_at",
@@ -301,7 +302,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "bc384c55dd8cc412ff94211a65a5c3684d8e0c9ee44368587d9b89c4130293eb"
+						"schemaHash": "79a82ff6c675dc6c498fee008e30c59efd6cadce5a7e2a4ebcfdb5b3d5a315d9"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -1366,7 +1367,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "bed554ba3660deb4bce3c28bf8e53101800b12d5cf86b62b0f6923f7cfb4bba5"
+						"schemaHash": "d836efbbadebcbbb2c9dd46ca6bdf0ddc40b7e254420323c074d40a29bf329cf"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -1446,7 +1447,8 @@
 							"turn_timeout_seconds",
 							"type",
 							"updated_at",
-							"version"
+							"version",
+							"warnings"
 						],
 						"requiredFields": [
 							"archived_at",
@@ -1464,7 +1466,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "edf786efe551b2852298406342efcc6918f6cc8baa2b6e7184cd4cc2bb7dc989"
+						"schemaHash": "b9316fa8e1f1e4572b9ecb919ebb888eeba785ac2b91176a83dbccbb93e779f5"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -1527,7 +1529,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "7419e2999132a18df48df15f8a9ac3974909e47f2446fb01cb2580d6205d7b3b"
+						"schemaHash": "13120732d5fe7a599283c111c5a68e9706f8998147ed069ce7119ccac3b29740"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -3797,7 +3799,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "64f3a51151295629c2f3489c3e04e6e87ce7de7ce734b3c2f35e42801e2c9f6b"
+						"schemaHash": "8bcb6ff91f5f96c57656f63c0159241096152c28b6418aa975602f033dac963e"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -3857,7 +3859,8 @@
 							"runner_key",
 							"type",
 							"updated_at",
-							"version"
+							"version",
+							"warnings"
 						],
 						"requiredFields": [
 							"archived_at",
@@ -3871,7 +3874,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "bc384c55dd8cc412ff94211a65a5c3684d8e0c9ee44368587d9b89c4130293eb"
+						"schemaHash": "79a82ff6c675dc6c498fee008e30c59efd6cadce5a7e2a4ebcfdb5b3d5a315d9"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -6081,6 +6084,12 @@
 						"name": "group_by",
 						"required": false,
 						"schemaHash": "537fbf3f6fd8de03faff10a2405411acafc2b3e764120c56cbd4bab2ca85cc5b"
+					},
+					{
+						"in": "query",
+						"name": "handed_off",
+						"required": false,
+						"schemaHash": "0f7f8954a95005c4bfbc53d1c9d649bd453eae9160976187f4ea881dd479f13a"
 					},
 					{
 						"in": "query",
@@ -8598,7 +8607,8 @@
 							"turn_timeout_seconds",
 							"type",
 							"updated_at",
-							"version"
+							"version",
+							"warnings"
 						],
 						"requiredFields": [
 							"archived_at",
@@ -8616,7 +8626,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "edf786efe551b2852298406342efcc6918f6cc8baa2b6e7184cd4cc2bb7dc989"
+						"schemaHash": "b9316fa8e1f1e4572b9ecb919ebb888eeba785ac2b91176a83dbccbb93e779f5"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -8726,7 +8736,8 @@
 							"turn_timeout_seconds",
 							"type",
 							"updated_at",
-							"version"
+							"version",
+							"warnings"
 						],
 						"requiredFields": [
 							"archived_at",
@@ -8744,7 +8755,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "edf786efe551b2852298406342efcc6918f6cc8baa2b6e7184cd4cc2bb7dc989"
+						"schemaHash": "b9316fa8e1f1e4572b9ecb919ebb888eeba785ac2b91176a83dbccbb93e779f5"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -8832,7 +8843,8 @@
 							"turn_timeout_seconds",
 							"type",
 							"updated_at",
-							"version"
+							"version",
+							"warnings"
 						],
 						"requiredFields": [
 							"archived_at",
@@ -8850,7 +8862,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "edf786efe551b2852298406342efcc6918f6cc8baa2b6e7184cd4cc2bb7dc989"
+						"schemaHash": "b9316fa8e1f1e4572b9ecb919ebb888eeba785ac2b91176a83dbccbb93e779f5"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11336,7 +11348,8 @@
 							"runner_key",
 							"type",
 							"updated_at",
-							"version"
+							"version",
+							"warnings"
 						],
 						"requiredFields": [
 							"archived_at",
@@ -11350,7 +11363,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "bc384c55dd8cc412ff94211a65a5c3684d8e0c9ee44368587d9b89c4130293eb"
+						"schemaHash": "79a82ff6c675dc6c498fee008e30c59efd6cadce5a7e2a4ebcfdb5b3d5a315d9"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11425,7 +11438,8 @@
 							"runner_key",
 							"type",
 							"updated_at",
-							"version"
+							"version",
+							"warnings"
 						],
 						"requiredFields": [
 							"archived_at",
@@ -11439,7 +11453,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "bc384c55dd8cc412ff94211a65a5c3684d8e0c9ee44368587d9b89c4130293eb"
+						"schemaHash": "79a82ff6c675dc6c498fee008e30c59efd6cadce5a7e2a4ebcfdb5b3d5a315d9"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11513,7 +11527,8 @@
 							"runner_key",
 							"type",
 							"updated_at",
-							"version"
+							"version",
+							"warnings"
 						],
 						"requiredFields": [
 							"archived_at",
@@ -11527,7 +11542,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "bc384c55dd8cc412ff94211a65a5c3684d8e0c9ee44368587d9b89c4130293eb"
+						"schemaHash": "79a82ff6c675dc6c498fee008e30c59efd6cadce5a7e2a4ebcfdb5b3d5a315d9"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -18445,6 +18460,7 @@
 					"finished_at",
 					"first_token_ms",
 					"first_tool_ms",
+					"handed_off",
 					"id",
 					"input_tokens",
 					"output_tokens",
@@ -18476,7 +18492,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "180500164f200806990b544231e37bb0f7d187c0c749f36ddbcf0b305f3cf41b"
+				"schemaHash": "e9da7926e19f4c8b3e7d1b7f432bd087a5a409baaa4fcbb7336c09aca034a798"
 			},
 			"SendSessionEventReceipt": {
 				"fields": [
@@ -19641,6 +19657,7 @@
 					"RequestValidation",
 					"RESERVED_TOOL_NAMES",
 					"ResetSessionContextBody",
+					"ResourceWarning",
 					"RestoreAutomationDraftBody",
 					"RestoreSessionWorkspaceBody",
 					"RewrapCustodyBody",
@@ -19865,6 +19882,7 @@
 					"ReplaySessionTurnBody",
 					"RequestId",
 					"ResetSessionContextBody",
+					"ResourceWarning",
 					"RestoreAutomationDraftBody",
 					"RestoreSessionWorkspaceBody",
 					"RewrapCustodyBody",
@@ -20114,6 +20132,7 @@
 					"RequestValidation",
 					"RESERVED_TOOL_NAMES",
 					"ResetSessionContextBody",
+					"ResourceWarning",
 					"RestoreAutomationDraftBody",
 					"RestoreSessionWorkspaceBody",
 					"RewrapCustodyBody",
@@ -20338,6 +20357,7 @@
 					"ReplaySessionTurnBody",
 					"RequestId",
 					"ResetSessionContextBody",
+					"ResourceWarning",
 					"RestoreAutomationDraftBody",
 					"RestoreSessionWorkspaceBody",
 					"RewrapCustodyBody",
@@ -28535,6 +28555,12 @@
 				},
 				{
 					"name": "group-by",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
+				},
+				{
+					"name": "handed-off",
 					"aliases": [],
 					"required": false,
 					"type": "choice"

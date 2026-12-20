@@ -3140,6 +3140,7 @@ export class RunsResource {
 					"stop_reason",
 					"error_type",
 					"actor",
+					"handed_off",
 					"group_by",
 					"limit",
 					"page",
@@ -3216,7 +3217,7 @@ export class SessionsEventsResource {
 		)
 	}
 
-	/** Send events to start, resume, follow up, or interrupt. Send up to 8 events and 802816 UTF-8 JSON bytes. Each user message must contain 1 to 16384 UTF-16 code units after joining blocks with newlines. */
+	/** Send events to start, resume, follow up, or interrupt: a user.interrupt stops the running turn, and a user.message with scheduled_for waits until that time. Send up to 8 events and 802816 UTF-8 JSON bytes. Each user message must contain 1 to 16384 UTF-16 code units after joining blocks with newlines. */
 	send(
 		sessionId: PromiseOperationTypes["sessions.events.send"]["path"]["session_id"],
 		params: PromiseOperationTypes["sessions.events.send"]["body"],
@@ -3482,7 +3483,7 @@ export class SessionsRunsResource {
 		this.#runtime = runtime
 	}
 
-	/** Send a prompt to the session and return the run that answers it. With wait, the request is held until the run settles or the wait times out. Repeating the request with the same Idempotency-Key returns the same run. */
+	/** Send a prompt to the session and return the run that answers it. With wait, the request is held until the run settles or the wait times out. With verify, a command runs in the session's machine after the final reply, and its result is the run's verification. Repeating the request with the same Idempotency-Key returns the same run. */
 	create(
 		sessionId: PromiseOperationTypes["sessions.runs.create"]["path"]["session_id"],
 		params: PromiseOperationTypes["sessions.runs.create"]["body"],
@@ -5084,6 +5085,7 @@ export type JsonAgentMemoryStore =
 	  }
 	| { readonly type: "default"; readonly access?: "read_write" | "read_only" }
 export type JsonResourceMetadata = { readonly [key: string]: string }
+export type JsonResourceWarning = { readonly type: "browser_disabled"; readonly message: string }
 export type JsonConnectorPermissionPolicyInput = "always_allow" | "always_ask" | "allow_read_only"
 export type JsonOpenApiMethodInput =
 	| "get"
@@ -8548,6 +8550,7 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
+			readonly warnings?: ReadonlyArray<JsonResourceWarning>
 		}
 	}
 	"agents.create": {
@@ -8580,6 +8583,7 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
+			readonly warnings?: ReadonlyArray<JsonResourceWarning>
 		}
 	}
 	"agents.list": {
@@ -8619,6 +8623,7 @@ export interface PromiseOperationTypes {
 				readonly created_at: string
 				readonly updated_at: string
 				readonly archived_at: string | null
+				readonly warnings?: ReadonlyArray<JsonResourceWarning>
 			}>
 			readonly next_page: string | null
 		}
@@ -8659,6 +8664,7 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
+			readonly warnings?: ReadonlyArray<JsonResourceWarning>
 		}
 	}
 	"agents.update": {
@@ -8691,6 +8697,7 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
+			readonly warnings?: ReadonlyArray<JsonResourceWarning>
 		}
 	}
 	"agents.versions.list": {
@@ -8724,6 +8731,7 @@ export interface PromiseOperationTypes {
 				readonly created_at: string
 				readonly updated_at: string
 				readonly archived_at: string | null
+				readonly warnings?: ReadonlyArray<JsonResourceWarning>
 			}>
 			readonly next_page: string | null
 		}
@@ -10602,6 +10610,7 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
+			readonly warnings?: ReadonlyArray<JsonResourceWarning>
 		}
 	}
 	"environments.create": {
@@ -10620,6 +10629,7 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
+			readonly warnings?: ReadonlyArray<JsonResourceWarning>
 		}
 	}
 	"environments.createRunnerKey": {
@@ -10655,6 +10665,7 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
+			readonly warnings?: ReadonlyArray<JsonResourceWarning>
 		}
 	}
 	"environments.importDockerfile": {
@@ -10686,6 +10697,7 @@ export interface PromiseOperationTypes {
 				readonly created_at: string
 				readonly updated_at: string
 				readonly archived_at: string | null
+				readonly warnings?: ReadonlyArray<JsonResourceWarning>
 			}>
 			readonly next_page: string | null
 		}
@@ -10706,6 +10718,7 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
+			readonly warnings?: ReadonlyArray<JsonResourceWarning>
 		}
 	}
 	"environments.update": {
@@ -10724,6 +10737,7 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
+			readonly warnings?: ReadonlyArray<JsonResourceWarning>
 		}
 	}
 	"evalRuns.compare": {
@@ -12030,6 +12044,7 @@ export interface PromiseOperationTypes {
 			readonly stop_reason?: string | undefined
 			readonly error_type?: string | undefined
 			readonly actor?: string | undefined
+			readonly handed_off?: boolean | undefined
 			readonly group_by?: "agent" | "version" | "status" | "error_type" | "day" | undefined
 			readonly limit?: number | undefined
 			readonly page?: string | undefined
@@ -12055,6 +12070,7 @@ export interface PromiseOperationTypes {
 				readonly finished_at: string
 				readonly first_token_ms: number | null
 				readonly first_tool_ms: number | null
+				readonly handed_off: boolean
 			}>
 			readonly next_page: string | null
 			readonly groups?: ReadonlyArray<JsonRunIndexGroup>

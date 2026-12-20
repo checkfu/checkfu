@@ -25,7 +25,7 @@ import { makeTenantResourceStore } from "./TenantResourceStore.ts"
 import type { TenantAgentVersionRecord, TenantEnvironmentRecord } from "./TenantResourceStore.ts"
 import { makeTenantFailureIssues } from "./TenantFailureIssues.ts"
 import { makeTenantRunIndex } from "./TenantRunIndex.ts"
-import type { TenantRunIndexRow } from "./TenantRunIndex.ts"
+import type { TenantRunIndexRecord } from "./TenantRunIndex.ts"
 import { makeTenantVaultStore } from "./TenantVaultStore.ts"
 
 export * from "./TenantControlPlaneStore.ts"
@@ -1823,9 +1823,8 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		recordUsageSettlement,
 		listUsageLedgerRows,
 		recordMachineUsage,
-		recordRunIndex: (row: TenantRunIndexRow, nowMs: number) => {
-			runIndex.recordRunIndex(row)
-			failureIssues.noteFailedRun(row, nowMs)
+		recordRunIndex: (row: TenantRunIndexRecord, nowMs: number) => {
+			failureIssues.noteFailedRun(runIndex.recordRunIndex(row), nowMs)
 		},
 		listFailureIssues: failureIssues.listFailureIssues,
 		getFailureIssue: failureIssues.getFailureIssue,

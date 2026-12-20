@@ -1024,7 +1024,7 @@ const RepliesOnlyInput = Schema.optionalKey(
 	}),
 )
 
-const HANDOFF_TOOLS_DESCRIPTION = `Tool names, custom tools included, that hand the work to a person. A run whose last successful tool call is one of them is marked handed_off. Up to ${MAX_HANDOFF_TOOLS}. Defaults to none.`
+const HANDOFF_TOOLS_DESCRIPTION = `Tool names, custom tools included, that hand the work to a person. A run whose last successful tool call is one of them is marked handed_off. A name that is no platform, browser or custom tool of the agent is refused, unless the agent has MCP servers or OpenAPI toolsets, whose tool names are not known ahead. Up to ${MAX_HANDOFF_TOOLS}. Defaults to none.`
 const REQUIRES_ACTION_TIMEOUT_DESCRIPTION = `How long a call may wait for a tool confirmation or a custom tool result, in seconds (${MIN_REQUIRES_ACTION_TIMEOUT_SECONDS} to ${MAX_REQUIRES_ACTION_TIMEOUT_SECONDS}). When it passes, the call does not run (a custom tool returns an error), the model is told nobody answered, and the turn goes on. A later answer is refused. Defaults to no limit.`
 
 /** Request body schema for creating a new agent. */
@@ -1739,7 +1739,7 @@ export type CreateSessionRunBody = typeof CreateSessionRunBody.Type
 export const CreateStatelessRunBody = Schema.Struct({
 	agent: CreateSessionBody.fields.agent,
 	environment_id: CreateSessionBody.fields.environment_id,
-	model_spend_limit_micro_usd: CreateSessionBody.fields.model_spend_limit_micro_usd,
+	model_spend_limit_micro_usd: CreateSessionRunBody.fields.model_spend_limit_micro_usd,
 	prompt: CreateSessionRunBody.fields.prompt,
 	output_schema: CreateSessionRunBody.fields.output_schema,
 	output_schema_retries: CreateSessionRunBody.fields.output_schema_retries,
@@ -1899,6 +1899,10 @@ export const RunIndexItem = Schema.Struct({
 	first_tool_ms: Schema.NullOr(NonNegativeInt).annotate({
 		description:
 			"Milliseconds from the run's start to its first tool call. Null when it made none.",
+	}),
+	handed_off: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))).annotate({
+		description:
+			"Whether the run completed with its last successful tool call to one of its agent version's handoff_tools, handing the work to a person.",
 	}),
 }).annotate({ identifier: "RunIndexItem" })
 /** A decoded run in the workspace's run index. */
@@ -2877,9 +2881,28 @@ export const SendSessionEventsBody = Schema.Struct({
 /** Decoded request body type for submitting session events. */
 export type SendSessionEventsBody = typeof SendSessionEventsBody.Type
 
+/** Something in a saved definition that this deployment cannot give its sessions. */
+export const ResourceWarning = Schema.Struct({
+	type: Schema.Literal("browser_disabled").annotate({
+		description:
+			"browser_disabled: the definition asks for a browser, and this deployment gives sessions none (GET /health answers browser: disabled).",
+	}),
+	message: Schema.String,
+})
+/** Decoded type of one warning on a saved definition. */
+export type ResourceWarning = typeof ResourceWarning.Type
+
+const resourceWarnings = Schema.optionalKey(
+	Schema.Array(ResourceWarning).annotate({
+		description:
+			"What this deployment cannot give the definition's sessions, left out when nothing. The definition is saved as sent, so it still works on a deployment that can.",
+	}),
+)
+
 /** Response schema for an agent resource returned by the API. */
 export const AgentResource = Schema.Struct({
 	...Struct.omit(AgentSnapshot.fields, ["current_version_id"]),
+	warnings: resourceWarnings,
 	skills: AgentSnapshot.fields.skills.pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
 	subagents: AgentSnapshot.fields.subagents.pipe(
 		Schema.withDecodingDefaultKey(Effect.succeed(null)),
@@ -2890,6 +2913,7 @@ export type Agent = typeof AgentResource.Type
 
 const EnvironmentResource = Schema.Struct({
 	...EnvironmentSnapshot.fields,
+	warnings: resourceWarnings,
 	runner_key: EnvironmentSnapshot.fields.runner_key.pipe(
 		Schema.withDecodingDefaultKey(Effect.succeed(null)),
 	),
@@ -7689,7 +7713,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Create a session run")
 			.annotate(
 				OpenApi.Description,
-				"Send a prompt to the session and return the run that answers it. With wait, the request is held until the run settles or the wait times out. Repeating the request with the same Idempotency-Key returns the same run.",
+				"Send a prompt to the session and return the run that answers it. With wait, the request is held until the run settles or the wait times out. With verify, a command runs in the session's machine after the final reply, and its result is the run's verification. Repeating the request with the same Idempotency-Key returns the same run.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions.runs",
@@ -7962,6 +7986,11 @@ const Sessions = HttpApiGroup.make("sessions")
 				stop_reason: Schema.optionalKey(Schema.String),
 				error_type: Schema.optionalKey(Schema.String),
 				actor: Schema.optionalKey(Schema.String),
+				handed_off: Schema.optionalKey(
+					booleanQuery(
+						"true lists only the runs handed to a person through one of their agent version's handoff_tools; false only the others.",
+					),
+				),
 				group_by: Schema.optionalKey(
 					RunIndexGroupBy.annotate({
 						description:
@@ -8470,7 +8499,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Send session events")
 			.annotate(
 				OpenApi.Description,
-				`Send events to start, resume, follow up, or interrupt. Send up to ${MAX_SESSION_EVENTS_PER_BATCH} events and ${MAX_EVENTS_BODY_BYTES} UTF-8 JSON bytes. Each user message must contain 1 to ${MAX_MESSAGE_TEXT_LENGTH} UTF-16 code units after joining blocks with newlines.`,
+				`Send events to start, resume, follow up, or interrupt: a user.interrupt stops the running turn, and a user.message with scheduled_for waits until that time. Send up to ${MAX_SESSION_EVENTS_PER_BATCH} events and ${MAX_EVENTS_BODY_BYTES} UTF-8 JSON bytes. Each user message must contain 1 to ${MAX_MESSAGE_TEXT_LENGTH} UTF-16 code units after joining blocks with newlines.`,
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions.events",

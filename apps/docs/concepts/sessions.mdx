@@ -59,6 +59,18 @@ Sending a `user.message` starts a turn. Every turn finishes with either `session
 
 Every event carries a monotonic `seq` for [resuming streams](/guides/resume-a-stream). See [Events](/reference/events) for the full event catalog.
 
+### Schedule a message
+
+A `user.message` with `scheduled_for` (an RFC 3339 time up to 30 days ahead, such as `2026-12-20T09:00:00Z`) waits instead of starting a turn. At that time it is sent as if it had just arrived. Its receipt carries `scheduled_for`. `GET /v1/sessions/{id}/inputs` lists the scheduled messages, soonest first, after any messages waiting behind the running turn. `DELETE /v1/sessions/{id}/inputs/{input_id}` cancels one before it is sent. A Session holds at most 32 scheduled messages.
+
+### Import a conversation
+
+`POST /v1/sessions/{id}/import-history` brings a conversation from elsewhere into a Session that has no turn yet. Each message has a `role` (`user` or `assistant`), text `content`, and an optional `at` time no earlier than the message before it. The messages are written as `user.message` and `agent.message` events marked imported, and the agent's next turn continues from them.
+
+- Up to 1,000 messages a call. Start with `append: false`, then send each next batch with `append: true` and the `cursor` the previous call returned.
+- `summary` (with `append: false`) tells the agent what the conversation was about, ahead of the newest imported messages it keeps in context.
+- Repeating a call returns its first answer without importing twice. A call that contradicts what was imported, or comes after the Session's first turn, answers `409`.
+
 ## Keys and idempotency
 
 Pass your own `key` (1–255 characters, no leading/trailing spaces) to map one Session to a customer, ticket, or chat thread:

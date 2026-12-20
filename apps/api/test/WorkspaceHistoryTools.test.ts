@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
-import { SESSION_STATE_DIRECTORY, diffOfCommits } from "../src/Repo/CommitDiff.ts"
+import { diffOfCommits } from "../src/Repo/CommitDiff.ts"
+import { SESSION_STATE_DIRECTORY } from "../src/Workspace/WorkspacePolicy.ts"
 import { PROCESS_DIRECTORY } from "../src/Workspace/ProcessTools.ts"
 import { toolResultFilePath } from "@checkfu/pi/workspace"
 import type { DiffEntry } from "../src/Repo/RepoStore.ts"

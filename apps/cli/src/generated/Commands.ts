@@ -348,7 +348,7 @@ const agentsCreateCommand = CommandMake(
 		handoffTools: FlagString("handoff-tools").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Tool names, custom tools included, that hand the work to a person. A run whose last successful tool call is one of them is marked handed_off. Up to 32. Defaults to none. (JSON, YAML, or @file)",
+				"Tool names, custom tools included, that hand the work to a person. A run whose last successful tool call is one of them is marked handed_off. A name that is no platform, browser or custom tool of the agent is refused, unless the agent has MCP servers or OpenAPI toolsets, whose tool names are not known ahead. Up to 32. Defaults to none. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -874,7 +874,7 @@ const agentsUpdateCommand = CommandMake(
 		handoffTools: FlagString("handoff-tools").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Replacement list. Tool names, custom tools included, that hand the work to a person. A run whose last successful tool call is one of them is marked handed_off. Up to 32. Defaults to none. (JSON, YAML, or @file)",
+				"Replacement list. Tool names, custom tools included, that hand the work to a person. A run whose last successful tool call is one of them is marked handed_off. A name that is no platform, browser or custom tool of the agent is refused, unless the agent has MCP servers or OpenAPI toolsets, whose tool names are not known ahead. Up to 32. Defaults to none. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -9302,7 +9302,7 @@ const runsCreateCommand = CommandMake(
 		modelSpendLimitMicroUsd: FlagInt("model-spend-limit-micro-usd").pipe(
 			FlagWithMetavar("INT"),
 			FlagWithDescription(
-				"Model spend limit in millionths of a US dollar. Checkfu checks confirmed spend before another managed model request; a request already in flight may exceed the limit.",
+				"The most this run may spend on models, in millionths of a US dollar, beside any limit of its session. Before each model request Checkfu adds what the run has spent, its requests in flight at their most, and this request at its most (its input plus its largest output at the saved price). When that would pass the limit, the request is not sent and the run ends with stop reason budget_reached. A request with no known price is not sent under a run limit (budget_unavailable). The limit holds for this run only; the next run on the session starts afresh.",
 			),
 			FlagOptional,
 		),
@@ -9418,6 +9418,14 @@ const runsListCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "handedOff",
+			flagName: "handed-off",
+			wireName: "handed_off",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
 			propName: "groupBy",
 			flagName: "group-by",
 			wireName: "group_by",
@@ -9493,6 +9501,12 @@ const runsListCommand = CommandMake(
 			FlagOptional,
 		),
 		actor: FlagString("actor").pipe(FlagWithDescription("Query parameter actor"), FlagOptional),
+		handedOff: FlagLiterals("handed-off", ["true", "false"]).pipe(
+			FlagWithDescription(
+				"true lists only the runs handed to a person through one of their agent version's handoff_tools; false only the others.",
+			),
+			FlagOptional,
+		),
 		groupBy: FlagLiterals("group-by", ["agent", "version", "status", "error_type", "day"]).pipe(
 			FlagWithDescription(
 				'Also return runs per "agent", "version", "status", "error_type" or "day".',
@@ -10811,7 +10825,7 @@ const sessionsEventsSendCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsEventsSendCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Send events to start, resume, follow up, or interrupt. Send up to 8 events and 802816 UTF-8 JSON bytes. Each user message must contain 1 to 16384 UTF-16 code units after joining blocks with newlines. (accepts flags and/or JSON/YAML on stdin)",
+		"Send events to start, resume, follow up, or interrupt: a user.interrupt stops the running turn, and a user.message with scheduled_for waits until that time. Send up to 8 events and 802816 UTF-8 JSON bytes. Each user message must contain 1 to 16384 UTF-16 code units after joining blocks with newlines. (accepts flags and/or JSON/YAML on stdin)",
 	),
 	CommandWithExamples([
 		{
@@ -11507,7 +11521,7 @@ const sessionsRunsCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsRunsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Send a prompt to the session and return the run that answers it. With wait, the request is held until the run settles or the wait times out. Repeating the request with the same Idempotency-Key returns the same run. (accepts flags and/or JSON/YAML on stdin)",
+		"Send a prompt to the session and return the run that answers it. With wait, the request is held until the run settles or the wait times out. With verify, a command runs in the session's machine after the final reply, and its result is the run's verification. Repeating the request with the same Idempotency-Key returns the same run. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 

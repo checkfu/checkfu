@@ -27,6 +27,7 @@ import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantEnvironmentRecord, TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
 import { importDockerfile } from "../Workspace/DockerfileImport.ts"
 import { setupNetworkingProblem } from "../Workspace/MachineSetup.ts"
+import { browserEnabled, browserWarnings } from "../Pi/PiBrowserBindings.ts"
 import { CheckfuApi } from "./Api.ts"
 import { checkAutomationArchiveConflict } from "./ArchiveInventory.ts"
 import { handled, recordedAt, reject, reusedKey, rejectArchived } from "./HttpHelpers.ts"
@@ -88,7 +89,7 @@ const environmentListingRow = (
 	session_requires_action: null,
 })
 
-const environmentResource = (record: TenantEnvironmentRecord) => {
+const environmentResource = (browser: boolean) => (record: TenantEnvironmentRecord) => {
 	const config = Option.getOrNull(decodeEnvironmentConfig(record.config_json))
 	if (config === null) {
 		return reject(500, "Failed to decode environment configuration.")
@@ -100,6 +101,7 @@ const environmentResource = (record: TenantEnvironmentRecord) => {
 		name: record.name,
 		description: record.description,
 		config,
+		...browserWarnings(browser, config.browser !== undefined),
 		runner_key:
 			record.runner_key_digest === "" || record.runner_key_created_at === null
 				? null
@@ -116,6 +118,8 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 		const tenants = yield* TenantClient
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
+		const browser = yield* browserEnabled
+		const render = environmentResource(browser)
 		const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
 
 		const publishEvent = (input: {
@@ -207,7 +211,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 							workspace_id: workspaceId,
 							occurred_at: created.environment.created_at,
 						})
-						return yield* environmentResource(created.environment)
+						return yield* render(created.environment)
 					}
 					const reused = created.environment
 					if (reused.status === "deleted") {
@@ -220,6 +224,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 								name: payload.name,
 								description,
 								config,
+								...browserWarnings(browser, config.browser !== undefined),
 								runner_key: null,
 								...metadataFields,
 								created_at: createdAt,
@@ -230,7 +235,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 						return yield* reject(404, `Environment ${id} was deleted after creation committed.`)
 					}
 					if (reused.version === 1 && reused.archived_at === null) {
-						return yield* environmentResource(reused)
+						return yield* render(reused)
 					}
 					const createdAt = recordedAt(reused.created_at)
 					return {
@@ -240,6 +245,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 						name: payload.name,
 						description,
 						config,
+						...browserWarnings(browser, config.browser !== undefined),
 						runner_key: null,
 						...metadataFields,
 						created_at: createdAt,
@@ -262,7 +268,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 						limit: query.limit ?? 50,
 					}
 					const page = yield* tenant.listEnvironmentsV2(listOptions)
-					const rendered = yield* Effect.forEach(page.data, environmentResource)
+					const rendered = yield* Effect.forEach(page.data, render)
 					let bytes = 0
 					let fitCount = rendered.length
 					for (const [index, resource] of rendered.entries()) {
@@ -276,7 +282,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					}
 					if (fitCount < rendered.length) {
 						const capped = yield* tenant.listEnvironmentsV2({ ...listOptions, limit: fitCount })
-						const cappedRendered = yield* Effect.forEach(capped.data, environmentResource)
+						const cappedRendered = yield* Effect.forEach(capped.data, render)
 						return listPage(cappedRendered, capped.next_cursor)
 					}
 					return listPage(rendered, page.next_cursor)
@@ -294,7 +300,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					) {
 						return yield* reject(404, `Environment ${id} not found.`, { resource_id: id })
 					}
-					return yield* environmentResource(record)
+					return yield* render(record)
 				}).pipe(handled),
 			)
 			.handle("update", ({ params, payload }) =>
@@ -408,7 +414,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 						workspace_id: workspaceId,
 						occurred_at: updated.environment.updated_at,
 					})
-					return yield* environmentResource(updated.environment)
+					return yield* render(updated.environment)
 				}).pipe(handled),
 			)
 			.handle("delete", ({ params }) =>
@@ -445,7 +451,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 						return yield* reject(404, "Environment does not exist.", { resource_id: id })
 					}
 					if (head.status === "archived") {
-						return yield* environmentResource(head)
+						return yield* render(head)
 					}
 					if (version !== undefined && head.version !== version) {
 						return yield* reject(409, "Environment version does not match.")
@@ -490,7 +496,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 						workspace_id: workspaceId,
 						occurred_at: archived.environment.archived_at ?? archived.environment.updated_at,
 					})
-					return yield* environmentResource(archived.environment)
+					return yield* render(archived.environment)
 				}).pipe(handled),
 			)
 			.handle("createRunnerKey", ({ params }) =>
@@ -554,7 +560,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 						return yield* reject(400, "Only a self_hosted environment has a runner key.")
 					}
 					if (current.runner_key_digest === "") {
-						return yield* environmentResource(current)
+						return yield* render(current)
 					}
 					const updated = yield* tenant.setEnvironmentRunnerKey({
 						id,
@@ -573,7 +579,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					if (updated.status !== "ok") {
 						return yield* reject(500, "Failed to revoke the runner key.")
 					}
-					return yield* environmentResource(updated.environment)
+					return yield* render(updated.environment)
 				}).pipe(handled),
 			)
 	}),
