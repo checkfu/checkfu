@@ -245,6 +245,24 @@ An inline path reads the delivery, outputs produced before the fork, and outputs
 
 An `if` or `decide` can repeat an earlier section. Wire an exit back to a node that always precedes it, then set `repeat` with `exit`, `max_attempts`, and `exhausted`. For example, `repeat: { exit: "case_1", max_attempts: 3, exhausted: "review" }` redirects the third match to `review`. Each visit counts toward the run's step limit. When a wait or approval recurs, use the `visit` from the current wait when answering it.
 
+### Ask a decision without an Automation
+
+`POST /v1/decisions` asks the same decision model a `decide` node uses, with no Session and no Automation. Send 1 to 20 decisions, each with its own `input` (at most 64 KiB) and a `question` written as a `decide` node writes it. `model` and `provider_credential_id` are optional, as they are on the node.
+
+```ts
+const { decisions } = await client.decisions.create({
+	decisions: [
+		{
+			input: "Refund my order, it arrived broken.",
+			question: { type: "yes_no", ask: "Is this a refund request?" },
+		},
+	],
+})
+// decisions[0]: { answer: "yes", probability: 0.96, probabilities: { yes: 0.96, no: 0.04 }, input_tokens: 30 }
+```
+
+Each answer holds the values a `decide` node exposes: `answer` is the exit it would take, including `unsure` below the question's `sure_at`, and `probability` is `{{nodes.<id>.probability}}`. Each question counts as one model request in workspace usage, by the tokens it reads, and is held to the workspace's blocking budgets. A spent budget returns `429`. A model or credential that cannot answer returns `400` with `decision_model_unavailable`, the same check a `decide` node gets when you save it. The CLI command is `checkfu decisions create`. From a code-mode script, find it with `search` and call it with `execute_write`.
+
 An `http` response that exceeds the 256 KiB workflow limit takes `then.error` with `http_result_too_large`. The trace records the error without retaining the oversized body.
 
 A `tool` node uses a vault credential for a public HTTPS target. Give an MCP target's `url` and tool `name`, or an OpenAPI target's `url` and normalized `operation`. `arguments` accepts templates anywhere in its JSON object. A value that is exactly one reference keeps its type. `then.out` exposes the result under `{{nodes.<id>.output}}`. Missing tools, credential refusals and call failures take `then.error`.
