@@ -692,6 +692,18 @@ describe("agent revision navigation", () => {
 		])
 	})
 
+	it("compares the current version with an older one on the live agent, which keeps Edit and Archive", async () => {
+		const latest = { ...head, version: 3, system: "Latest instructions" }
+		const view = await openRoute(agentPath, latest, [head, revision])
+		await click(await view.findByRole("button", { name: "Version history" }, routeRenderWait))
+		await view.findByRole("link", { name: "Version 2" }, routeRenderWait)
+		await choose(view.getByLabelText<HTMLSelectElement>("Compare version 3 with"), "2")
+		await waitFor(() => expect(view.location().url).toBe(`${agentPath}?compare=2`))
+		await view.findByRole("button", { name: "Edit" }, routeRenderWait)
+		expect(view.getByRole("button", { name: "Archive" })).toBeDefined()
+		expect(view.queryByText("Read-only revision")).toBeNull()
+	})
+
 	it("opens the version list on demand and fetches individual revisions when selected", async () => {
 		const latest = { ...head, version: 3, system: "Latest instructions" }
 		const view = await openRoute(agentPath, latest, [head, revision])
@@ -709,7 +721,7 @@ describe("agent revision navigation", () => {
 		const previous = await view.findByRole("link", { name: "Version 2" }, routeRenderWait)
 		expect(previous.getAttribute("href")).toBe(`${agentPath}?version=2&view=versions`)
 		const latestSaved = view.getByRole("link", { name: "Version 3 (current)" })
-		expect(latestSaved.getAttribute("href")).toBe(`${agentPath}?version=3&view=versions`)
+		expect(latestSaved.getAttribute("href")).toBe(`${agentPath}?view=versions`)
 		expect(latestSaved.getAttribute("aria-current")).toBe("page")
 		expect(view.agentRequests()).toEqual([agentApiPath, `${agentApiPath}/versions?limit=10`])
 		await view.followLink(previous)
