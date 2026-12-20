@@ -38,14 +38,14 @@ curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/budgets" \
 
 </CodeGroup>
 
-| Field         | Values                                                                                                                                                  |
-| :------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `scope_kind`  | `workspace` (default), `agent`, or `session` (`scope_resource_id` required for `agent`/`session`).                                                      |
-| `metric`      | `total_spend_micro_usd` (default; 1 micro-USD = $0.000001), `total_tokens`, or `machine_ms` (milliseconds Sessions' machines spent running tool calls). |
-| `window_kind` | `daily` or `monthly` (default, UTC boundaries), or `lifetime`.                                                                                          |
-| `hard_limit`  | Limit in the metric's units.                                                                                                                            |
-| `soft_limit`  | Alert threshold (defaults to 80% of `hard_limit`).                                                                                                      |
-| `action`      | `alert` (default, notifies only) or `block` (also stops new model requests at `hard_limit`).                                                            |
+| Field         | Values                                                                                                                                                                                                           |
+| :------------ | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `scope_kind`  | `workspace` (default), `agent`, or `session` (`scope_resource_id` required for `agent`/`session`).                                                                                                               |
+| `metric`      | `total_spend_micro_usd` (default; 1 micro-USD = $0.000001), `total_tokens`, `machine_ms` (milliseconds Sessions' machines spent running tool calls), or `agent_ms` (milliseconds Sessions' turns spent running). |
+| `window_kind` | `daily` or `monthly` (default, UTC boundaries), or `lifetime`.                                                                                                                                                   |
+| `hard_limit`  | Limit in the metric's units.                                                                                                                                                                                     |
+| `soft_limit`  | Alert threshold (defaults to 80% of `hard_limit`).                                                                                                                                                               |
+| `action`      | `alert` (default, notifies only) or `block` (also stops new model requests at `hard_limit`).                                                                                                                     |
 
 Reaching `soft_limit` or `hard_limit` emits `budget.threshold_reached` or `budget.exceeded` [webhooks](/concepts/webhooks) once per window (`period_key`, e.g. `2026-12`).
 
