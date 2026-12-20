@@ -68,6 +68,7 @@ import {
 } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
+import * as Data from "effect/Data"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
@@ -217,7 +218,29 @@ const readTurnImages = (
 
 const RECORD_RETRY_CAP = "10 seconds"
 
-const withRetry = <A>(call: Effect.Effect<A, HarnessCallFailed>) =>
+/** The session's machine could not be started while its workspace was prepared; the turn retries it, then fails with the reason. */
+class MachineUnavailable extends Data.TaggedError("MachineUnavailable")<{
+	readonly message: string
+}> {}
+
+type MachineUnavailablePreparation = Extract<
+	WorkspacePreparation,
+	{ readonly machine_unavailable: true }
+>
+
+const machineStarted = (
+	preparation: WorkspacePreparation,
+): preparation is Exclude<WorkspacePreparation, MachineUnavailablePreparation> =>
+	!("machine_unavailable" in preparation)
+
+const machineUnavailable = (preparation: WorkspacePreparation): MachineUnavailable =>
+	new MachineUnavailable({
+		message: machineStarted(preparation)
+			? "The session's machine could not be started."
+			: preparation.message,
+	})
+
+const withRetry = <A, E>(call: Effect.Effect<A, E>) =>
 	Effect.gen(function* () {
 		const { attempts, baseDelay } = yield* HarnessLimits
 		return yield* Effect.retry(call, {
@@ -1266,19 +1289,35 @@ export const SessionHarnessLive = boundedHarness(
 					const prepared: WorkspacePreparation = skipWorkspace
 						? { ok: true, environment_config: null, machine_credentials: [] }
 						: yield* withRetry(
-								workspaces.prepareWorkspace(
-									args.session_id,
-									token,
-									repositories,
-									environmentConfig,
-									args.environment_id,
-									gitIdentity,
-								),
+								workspaces
+									.prepareWorkspace(
+										args.session_id,
+										token,
+										repositories,
+										environmentConfig,
+										args.environment_id,
+										gitIdentity,
+									)
+									.pipe(Effect.filterOrFail(machineStarted, machineUnavailable)),
 							).pipe(
 								Effect.tapError((error) =>
-									Effect.logError("Workspace unreachable", args.session_id, error.cause),
+									Effect.logError(
+										"Workspace unreachable",
+										args.session_id,
+										error._tag === "HarnessCallFailed" ? error.cause : error.message,
+									),
 								),
-								Effect.mapError((): HarnessUnavailable => ({ _tag: "HarnessUnavailable" })),
+								Effect.catchTags({
+									MachineUnavailable: ({ message }) =>
+										Effect.fail<TurnFailed>({
+											_tag: "TurnFailed",
+											error_type: "machine_unavailable",
+											message,
+											terminal: false,
+										}),
+									HarnessCallFailed: () =>
+										Effect.fail<HarnessUnavailable>({ _tag: "HarnessUnavailable" }),
+								}),
 							)
 					if (!prepared.ok && "interrupted" in prepared) {
 						return yield* Effect.fail<TurnInterrupted>({ _tag: "TurnInterrupted" })

@@ -88,7 +88,7 @@ import { machineSetupOf, runSetup } from "./MachineSetup.ts"
 import type { MachineSetupPlan, SetupOutcome } from "./MachineSetup.ts"
 import { buildLayer, layerBuildKey, layerStoreOf, provisionFromLayer } from "./EnvironmentLayers.ts"
 import { storeInParts } from "./PartUpload.ts"
-import { AGENT_COMMIT, makeWorkspaceMachine } from "./WorkspaceMachine.ts"
+import { AGENT_COMMIT, isMachineStartFailed, makeWorkspaceMachine } from "./WorkspaceMachine.ts"
 import type { StoredFiles } from "./WorkspaceMachine.ts"
 import { restoreWorkspace } from "./WorkspaceRestore.ts"
 import { copyMountedFile } from "./WorkspaceInput.ts"
@@ -1152,10 +1152,16 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							if (signal.aborted) {
 								return null
 							}
+							if (isMachineStartFailed(error)) {
+								return error
+							}
 							throw error
 						})
 						if (cloned === null || signal.aborted) {
 							return INTERRUPTED
+						}
+						if (isMachineStartFailed(cloned)) {
+							return { ok: false, machine_unavailable: true, message: cloned.message }
 						}
 						if (cloned.isError) {
 							unavailable.push({

@@ -375,6 +375,14 @@ const MACHINE_UNREACHABLE =
 const REOPEN_DELAYS_MS = [1000, 2000, 4000, 8000, 15_000]
 const KILLED_EXIT_CODE = 137
 
+/** A session's machine could not be started; the message is the platform's reason. */
+export class MachineStartFailed extends Data.TaggedError("MachineStartFailed")<{
+	readonly message: string
+}> {}
+
+export const isMachineStartFailed = (error: unknown): error is MachineStartFailed =>
+	Predicate.isTagged(error, "MachineStartFailed")
+
 /** The error a call gets when its machine may not start because the workspace is paused. */
 const MACHINE_START_PAUSED =
 	"workspace_paused: the workspace is paused and is not starting new work."
@@ -486,7 +494,13 @@ export const makeWorkspaceMachine = (options: {
 			starting()
 		}
 		try {
-			const sandbox = await run(options.sandboxes.open(options.key), signal)
+			const sandbox = await run(options.sandboxes.open(options.key), signal).catch(
+				(error: unknown) => {
+					throw signal?.aborted === true
+						? error
+						: new MachineStartFailed({ message: errorMessage(error) })
+				},
+			)
 			const fresh = sandbox.incarnation !== before.incarnation
 			if (fresh) {
 				previousLost = before.incarnation !== ""

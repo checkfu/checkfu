@@ -113,7 +113,9 @@ const lifecycle = (
 					: outcome.result.exit_code === 0
 						? Effect.void
 						: Effect.fail(
-								failed(`The runner could not ${op} the machine: ${outcome.result.stderr.trim()}`),
+								failed(
+									`The self-hosted runner could not ${op} the machine: ${outcome.result.stderr.trim()}`,
+								),
 							),
 	)
 

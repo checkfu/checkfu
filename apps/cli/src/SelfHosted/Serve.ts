@@ -41,6 +41,24 @@ const tail = (bytes: Uint8Array) =>
 		? bytes
 		: bytes.subarray(bytes.byteLength - STDERR_KEPT_BYTES)
 
+/**
+ * Why a machine's start failed, from its result: the runner's error, or docker's message without
+ * its usage hint; undefined when it started.
+ */
+export const machineFailure = (result: RunnerWorkResult): string | undefined => {
+	if ("error" in result) {
+		return result.error
+	}
+	if (result.exit_code === 0) {
+		return undefined
+	}
+	const lines = result.stderr
+		.split("\n")
+		.map((line) => line.trim())
+		.filter((line) => line !== "" && !/^(?:Run|See) 'docker /u.test(line))
+	return lines.length === 0 ? `docker exited with ${result.exit_code}` : lines.join(" / ")
+}
+
 export const serve = (options: ServeOptions): Effect.Effect<void, CliFailure> =>
 	Effect.gen(function* () {
 		const { work, machines, log } = options
@@ -105,8 +123,17 @@ export const serve = (options: ServeOptions): Effect.Effect<void, CliFailure> =>
 				Effect.catch((error) => log(`Could not report work ${item.id}: ${error.message}`)),
 			)
 
+		const tell = (item: RunnerWorkItem, result: RunnerWorkResult) => {
+			const failure = item.op === "start" ? machineFailure(result) : undefined
+			return failure === undefined
+				? Effect.void
+				: log(`Could not start the machine of session ${item.session_id}: ${failure}`)
+		}
+
 		const handle = (item: RunnerWorkItem) =>
-			Effect.flatMap(perform(item), (result) => report(item, result)).pipe(
+			Effect.flatMap(perform(item), (result) =>
+				Effect.andThen(tell(item, result), report(item, result)),
+			).pipe(
 				Effect.onInterrupt(() => (stopping ? report(item, { error: STOPPED }) : Effect.void)),
 				Effect.ensuring(
 					Effect.sync(() => {

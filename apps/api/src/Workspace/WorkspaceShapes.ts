@@ -46,6 +46,11 @@ export const WorkspacePreparation = Schema.Union([
 	Schema.Struct({ ok: Schema.Literal(false), resource_id: Schema.String, message: Schema.String }),
 	Schema.Struct({ ok: Schema.Literal(false), interrupted: Schema.Literal(true) }),
 	Schema.Struct({ ok: Schema.Literal(false), credentials_unavailable: Schema.Literal(true) }),
+	Schema.Struct({
+		ok: Schema.Literal(false),
+		machine_unavailable: Schema.Literal(true),
+		message: Schema.String,
+	}),
 ])
 export type WorkspacePreparation = typeof WorkspacePreparation.Type
 

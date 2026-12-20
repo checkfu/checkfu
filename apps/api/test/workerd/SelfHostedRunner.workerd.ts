@@ -60,7 +60,7 @@ describe("a self_hosted environment runs its sessions' machines on `checkfu runn
 		environmentId: () => environmentId,
 	})
 
-	const startRunner = () => {
+	const startRunner = (machineImage = image) => {
 		const child = installed.startCli(
 			[
 				"--base-url",
@@ -69,7 +69,7 @@ describe("a self_hosted environment runs its sessions' machines on `checkfu runn
 				"--environment",
 				environmentId,
 				"--image",
-				image,
+				machineImage,
 				"--runner-id",
 				RUNNER_ID,
 			],
@@ -269,6 +269,48 @@ describe("a self_hosted environment runs its sessions' machines on `checkfu runn
 			running.kill("SIGINT")
 			expect(await exited(running)).toBe(0)
 			expect(runnerLogs.join("")).not.toContain(TEST_GITHUB_TOKEN)
+		},
+	)
+
+	it(
+		"names the runner's reason in the session's error when it cannot start the machine, and prints it",
+		{
+			timeout: 600_000,
+			tags: ["acceptance"],
+		},
+		async () => {
+			const missing = "checkfu-machines/missing:none"
+			const running = startRunner(missing)
+			const session = await helpers.createResource<{ readonly id: string }>("/v1/sessions", {
+				agent: agentId,
+				environment_id: environmentId,
+				resources: [
+					{
+						type: "github_repository",
+						url: "https://github.com/acme/api",
+						authorization_token: TEST_GITHUB_TOKEN,
+					},
+				],
+			})
+			const fromLog = runnerLogs.length
+			await turn(session.id, 1, "Use a machine that cannot start.", [
+				{ kind: "tool_call", name: "bash", arguments: { command: "echo never" } },
+			])
+			const errors = (await helpers.listAllEvents(session.id)).flatMap((event) =>
+				event.type === "session.error" ? [event.error] : [],
+			)
+			const last = errors.at(-1)
+			expect(last?.type).toBe("machine_unavailable")
+			expect(last?.message).toMatch(
+				new RegExp(`^The self-hosted runner could not start the machine: .*${missing}`, "su"),
+			)
+			expect(runnerLogs.slice(fromLog).join("")).toContain(
+				`Could not start the machine of session ${session.id}:`,
+			)
+			running.kill("SIGINT")
+			running.kill("SIGINT")
+			expect(await exited(running)).toBe(0)
+			expect(containers()).toEqual([])
 		},
 	)
 })

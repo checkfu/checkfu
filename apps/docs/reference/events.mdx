@@ -127,6 +127,7 @@ Receipts preserve exact text-block boundaries; the model reads blocks joined wit
 | `images_too_large`                | Combined images in the request exceeded the provider/runtime limit.                                                                      |
 | `image_input_unsupported`         | Target model rejected image input.                                                                                                       |
 | `repository_unavailable`          | Mounted GitHub repository could not be cloned.                                                                                           |
+| `machine_unavailable`             | The session's machine could not be started; the message keeps the reason, such as a self-hosted runner's `docker run` error.             |
 | `mcp_connection_failed_error`     | MCP server unreachable or timed out (`mcp_server_name` set).                                                                             |
 | `mcp_authentication_failed_error` | MCP credential missing, refused, or locked (`mcp_server_name` set).                                                                      |
 | `recovery_exhausted`              | Session crash-recovery retries were exhausted.                                                                                           |
