@@ -2479,8 +2479,8 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			params.push(options.path_prefix)
 		}
 		if (options.direct_children_only) {
-			conditions.push("instr(substr(path, ?), '/') = 0")
-			params.push([...options.path_prefix].length + 1)
+			conditions.push("instr(substr(path, length(?) + 1), '/') = 0")
+			params.push(options.path_prefix)
 		}
 		const rows = sqlAll(
 			sql,
