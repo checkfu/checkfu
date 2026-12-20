@@ -179,6 +179,7 @@ const EXPECTED_BOUNDARIES = {
 		"delete.tenant_directory",
 		"delete.repo_refs",
 		"delete.r2",
+		"delete.outbox",
 	],
 } satisfies Record<Operation, ReadonlyArray<string>>
 
