@@ -23,7 +23,46 @@ import {
 	workflowOutputBranches,
 	workflowRecoveryPoint,
 } from "../src/Automation/Graph.ts"
+import { workflowRunDeadlineSeconds } from "../src/Automation/AutomationRunDeadline.ts"
 import { sessionAutomationGraphProblems } from "../src/Automation/SessionAutomationGraph.ts"
+
+it("adds one longest wait including default child timeouts to the workflow budget", () => {
+	const day = 86_400
+	const deadline = (step: unknown) =>
+		workflowRunDeadlineSeconds(
+			JSON.stringify({ start: "step", nodes: { step, done: { type: "end" } } }),
+			day,
+		)
+	const child = { automation_id: "auto_child" }
+	const then = { out: "done", error: null }
+	expect(deadline({ type: "end" })).toBe(day)
+	expect(deadline({ type: "run", ...child, then })).toBe(day * 2)
+	expect(
+		deadline({
+			type: "each",
+			items: "{{trigger.body.items}}",
+			do: { type: "run", ...child },
+			then,
+		}),
+	).toBe(day * 2)
+	expect(
+		deadline({ type: "parallel", branches: { a: child, b: { ...child, timeout: 1 } }, then }),
+	).toBe(day * 2)
+	expect(
+		deadline({
+			type: "parallel",
+			branches: { a: child, b: { ...child, timeout: day * 30 } },
+			then,
+		}),
+	).toBe(day * 31)
+	expect(
+		deadline({
+			type: "wait",
+			until: { signal: "go", timeout: 60 },
+			then: { out: "done", timed_out: null },
+		}),
+	).toBe(day + 60)
+})
 
 describe("Session-created workflows", () => {
 	const sessionId = "sess_follow_up"

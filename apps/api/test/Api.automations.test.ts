@@ -183,7 +183,10 @@ const atTime = <A, E, R>(
 type Hosted = Layer.Success<ReturnType<typeof makePiDurableTestLayer>["layer"]>
 
 const run = async <A>(
-	body: (apiFetch: ApiFetch) => Effect.Effect<A, never, Hosted | Scope.Scope>,
+	body: (
+		apiFetch: ApiFetch,
+		fireRunAlarm: ReturnType<typeof makePiDurableTestLayer>["automationClient"]["fireRunAlarm"],
+	) => Effect.Effect<A, never, Hosted | Scope.Scope>,
 	now: () => number = () => Date.parse(NOW),
 	systemOneNetwork?: typeof fetch,
 	automationHttpNetwork?: typeof fetch,
@@ -196,7 +199,7 @@ const run = async <A>(
 		readonly respond?: Parameters<typeof makePiDurableTestLayer>[0]
 	} = {},
 ): Promise<A> => {
-	const { layer, closeAll } = makePiDurableTestLayer(respond, {
+	const { layer, closeAll, automationClient } = makePiDurableTestLayer(respond, {
 		...(mcpTools === undefined ? {} : { mcpTools }),
 		...(automationHttpNetwork === undefined ? {} : { automationHttpNetwork }),
 		...(systemOneNetwork === undefined
@@ -218,7 +221,7 @@ const run = async <A>(
 		return await Effect.runPromise(
 			Effect.gen(function* () {
 				const { fetch: apiFetch } = yield* makeApiHandler
-				return yield* body(apiFetch)
+				return yield* body(apiFetch, automationClient.fireRunAlarm)
 			}).pipe(
 				(eff) =>
 					deadlineSeconds === undefined
@@ -3846,6 +3849,65 @@ it(
 	},
 )
 
+for (const timeout of [2, 86_400, undefined]) {
+	it(
+		`follows the timed_out exit after an unanswered approval with timeout ${timeout ?? "default"}`,
+		{ timeout: 30_000 },
+		() => {
+			let now = Date.parse(NOW)
+			return run(
+				(apiFetch, fireRunAlarm) =>
+					Effect.gen(function* () {
+						const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+							name: "Approval deadline",
+							start: "review",
+							nodes: {
+								review: {
+									type: "approve",
+									message: "Publish?",
+									...(timeout === undefined ? {} : { timeout }),
+									then: { approved: null, declined: null, timed_out: "hold" },
+								},
+								hold: { type: "end", result: "held" },
+							},
+						})
+						expect(saved.status).toBe(201)
+						const queued = yield* call<RunBody>(
+							apiFetch,
+							"POST",
+							`/v1/automations/${saved.body.id}/run`,
+						)
+						const path = `/v1/automation_runs/${queued.body.id}`
+						const waiting = yield* readSettledRun(call<RunBody>(apiFetch, "GET", path))
+						const expiry = now + (timeout ?? 86_400) * 1000
+						expect(waiting.body).toMatchObject({
+							status: "waiting",
+							wait: { node: "review", expires_at: DateTime.formatIso(DateTime.makeUnsafe(expiry)) },
+						})
+						now = expiry + 1
+						yield* Effect.promise(() => fireRunAlarm(queued.body.id, now))
+						const ended = yield* call<RunBody>(apiFetch, "GET", path).pipe(
+							Effect.repeat({
+								until: ({ body }) => body.status === "succeeded" || body.status === "failed",
+								schedule: Schedule.spaced("100 millis"),
+								times: 40,
+							}),
+						)
+						expect(ended.body).toMatchObject({
+							status: "succeeded",
+							result: "held",
+							steps: [{ node: "review", exit: "timed_out" }, { node: "hold" }],
+						})
+					}),
+				() => now,
+				undefined,
+				undefined,
+				timeout === 2 ? 2 : undefined,
+			)
+		},
+	)
+}
+
 it("expires the entire run while it is waiting for a signal", { timeout: 60_000 }, () => {
 	let now = Date.parse(NOW)
 	return run(
@@ -3932,7 +3994,18 @@ it("expires the entire run while it is waiting for a signal", { timeout: 60_000 
 						times: 30,
 					}),
 				)
-				expect(ended.body).toMatchObject({ status: "failed", error: { type: "workflow_deadline" } })
+				expect(ended.body).toMatchObject({
+					status: "failed",
+					error: { type: "workflow_deadline" },
+					steps: [
+						{
+							node: "await_input",
+							type: "wait",
+							exit: "error",
+							error: { type: "workflow_deadline" },
+						},
+					],
+				})
 				expect((yield* call(apiFetch, "GET", `${path}/signal_token`)).status).toBe(409)
 				expect((yield* call(apiFetch, "POST", `${path}/resume`, secret.body)).status).toBe(409)
 				expect((yield* call(apiFetch, "POST", `${path}/cancel`)).status).toBe(409)
