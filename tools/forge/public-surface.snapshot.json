@@ -18683,7 +18683,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "931e94a1b2e255431f9de8067e448afffedad53751e01e8d64957da41b9c55cb"
+				"schemaHash": "a520dc7eb3ce108942f2a2a2a9128e66a1ca765aaf0c359e7284e0e18ed48a45"
 			},
 			"SessionEventPreview": {
 				"fields": ["delta", "event", "event_id", "type"],
@@ -18977,7 +18977,7 @@
 					"tool_use_id",
 					"type"
 				],
-				"schemaHash": "3e394a47fa6a678ad91de62a5711704e95c378e88c3d98297d2e1bb3daa2319d"
+				"schemaHash": "59881e28b7f1cb2b5d4488d8b46e7bfc275b7619a7b0d77b1f5762e55b6d08aa"
 			},
 			"agent.tool_use": {
 				"fields": [
