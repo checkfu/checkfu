@@ -194267,6 +194267,11 @@
 						"minimum": 0,
 						"maximum": 9007199254740991
 					},
+					"unpriced_requests": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991
+					},
 					"p50_duration_ms": {
 						"anyOf": [
 							{
@@ -194387,7 +194392,12 @@
 						"type": "integer",
 						"minimum": 0,
 						"maximum": 9007199254740991,
-						"description": "What the run's model requests cost, in millionths of a US dollar."
+						"description": "What the run's priced model requests cost, in millionths of a US dollar. Requests with no known price are left out and counted in unpriced_requests."
+					},
+					"unpriced_requests": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991
 					},
 					"input_tokens": {
 						"type": "integer",

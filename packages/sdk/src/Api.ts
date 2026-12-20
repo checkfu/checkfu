@@ -1922,8 +1922,15 @@ export const RunIndexItem = Schema.Struct({
 		description: "Who the run acted for. Null until sessions record an actor.",
 	}),
 	cost_micro_usd: NonNegativeInt.annotate({
-		description: "What the run's model requests cost, in millionths of a US dollar.",
+		description:
+			"What the run's priced model requests cost, in millionths of a US dollar. Requests with no known price are left out and counted in unpriced_requests.",
 	}),
+	unpriced_requests: NonNegativeInt.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))).annotate(
+		{
+			description:
+				"The run's model requests with no known price. When it is above 0, cost_micro_usd is not the run's whole cost.",
+		},
+	),
 	input_tokens: NonNegativeInt,
 	output_tokens: NonNegativeInt,
 	tool_calls: NonNegativeInt,
@@ -1959,6 +1966,12 @@ export const RunIndexGroup = Schema.Struct({
 	completed: NonNegativeInt,
 	failed: NonNegativeInt,
 	cost_micro_usd: NonNegativeInt,
+	unpriced_requests: NonNegativeInt.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))).annotate(
+		{
+			description:
+				"Model requests of these runs with no known price, which cost_micro_usd leaves out.",
+		},
+	),
 	p50_duration_ms: Schema.NullOr(NonNegativeInt),
 	p90_duration_ms: Schema.NullOr(NonNegativeInt),
 	p90_first_token_ms: Schema.NullOr(NonNegativeInt),

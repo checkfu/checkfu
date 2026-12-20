@@ -212,6 +212,60 @@ describe("run summaries", () => {
 		}
 	})
 
+	it("counts the run's model requests that have no price beside the cost of the priced ones", async () => {
+		const { sql, close } = makeTestDoSql()
+		let clock = 1000
+		try {
+			const store = makeSessionStore(sql, { now: () => (clock += 10) })
+			store.initSession({
+				sessionId: "sess_unpriced",
+				tenantId: "ws_runs",
+				agentId: "agnt_runs",
+				agentVersion: 1,
+				environmentId: "env_runs",
+				harness: "pi",
+				model: "fake/fake-1",
+			})
+			const settle = (requestId: string, priced: boolean) => {
+				store.beginModelRequest({
+					request_id: requestId,
+					turn: 1,
+					provider: "fake",
+					model: "fake/fake-1",
+				})
+				store.settleModelRequest({
+					request_id: requestId,
+					status: "settled",
+					input_tokens: 10,
+					output_tokens: 5,
+					total_tokens: 15,
+					cost_micro_usd: priced ? 70 : 0,
+					priced,
+				})
+			}
+			await store.appendEvent({
+				eventId: "run_1",
+				turn: 1,
+				type: "session.status_running",
+				payload: { type: "session.status_running", turn: 1 },
+			})
+			settle("req_priced", true)
+			settle("req_unpriced_a", false)
+			settle("req_unpriced_b", false)
+			await store.appendEvent({
+				eventId: "idle_1",
+				turn: 1,
+				type: "session.status_idle",
+				payload: { type: "session.status_idle", turn: 1, stop_reason: { type: "end_turn" } },
+			})
+			expect(await settledRuns(store, clock + 1)).toEqual([
+				expect.objectContaining({ costMicroUsd: 70, unpricedRequests: 2 }),
+			])
+		} finally {
+			close()
+		}
+	})
+
 	it("sends no run for a session ended before its first turn, and lists none an older build recorded", async () => {
 		const { sql, close } = makeTestDoSql()
 		try {
@@ -310,6 +364,7 @@ describe("run summaries", () => {
 				error_type: "tool_error",
 				started_at: start - 4997,
 				first_token_ms: 900,
+				unpriced_requests: 2,
 			})
 			run("r4", { finished_at: day + 5, agent_id: "agnt_b" })
 			run("other", { finished_at: start + 4, workspace_id: "ws_2" })
@@ -335,6 +390,16 @@ describe("run summaries", () => {
 					),
 				),
 			).toEqual(["r3"])
+			expect(
+				tenant
+					.listRunIndex({ workspace_id: "ws_1" }, null, 10)
+					.data.map((row) => [row.id, row.unpriced_requests]),
+			).toEqual([
+				["r3", 2],
+				["r2", 0],
+				["r1", 0],
+				["r4", 0],
+			])
 
 			expect(
 				tenant.groupRunIndex({ workspace_id: "ws_1", finished_after_ms: start }, "agent"),
@@ -345,6 +410,7 @@ describe("run summaries", () => {
 					completed: 1,
 					failed: 1,
 					cost_micro_usd: 20,
+					unpriced_requests: 2,
 					p50_duration_ms: 5000,
 					p90_duration_ms: 5000,
 					p90_first_token_ms: 900,
@@ -355,6 +421,7 @@ describe("run summaries", () => {
 					completed: 1,
 					failed: 0,
 					cost_micro_usd: 10,
+					unpriced_requests: 0,
 					p50_duration_ms: 3000,
 					p90_duration_ms: 3000,
 					p90_first_token_ms: 100,

@@ -7724,6 +7724,7 @@ export type JsonRunIndexGroup = {
 	readonly completed: number
 	readonly failed: number
 	readonly cost_micro_usd: number
+	readonly unpriced_requests: number
 	readonly p50_duration_ms: number | null
 	readonly p90_duration_ms: number | null
 	readonly p90_first_token_ms: number | null
@@ -12131,6 +12132,7 @@ export interface PromiseOperationTypes {
 				readonly error_type: string | null
 				readonly actor: string | null
 				readonly cost_micro_usd: number
+				readonly unpriced_requests: number
 				readonly input_tokens: number
 				readonly output_tokens: number
 				readonly tool_calls: number

@@ -1281,6 +1281,9 @@ export const makeSessionObjectController = (
 						error_type: run.errorType,
 						actor: null,
 						cost_micro_usd: run.costMicroUsd,
+						...(run.unpricedRequests === undefined
+							? {}
+							: { unpriced_requests: run.unpricedRequests }),
 						input_tokens: run.inputTokens,
 						output_tokens: run.outputTokens,
 						tool_calls: run.toolCalls,

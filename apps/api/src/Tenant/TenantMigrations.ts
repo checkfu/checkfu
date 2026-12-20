@@ -423,4 +423,9 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 		name: "runs_index_handed_off",
 		statements: ["ALTER TABLE runs_index ADD COLUMN handed_off INTEGER NOT NULL DEFAULT 0"],
 	},
+	{
+		version: 39,
+		name: "runs_index_unpriced_requests",
+		statements: ["ALTER TABLE runs_index ADD COLUMN unpriced_requests INTEGER NOT NULL DEFAULT 0"],
+	},
 ]
