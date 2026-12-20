@@ -152,6 +152,7 @@ const nodeLabel: Record<AutomationRunStep["type"], string> = {
 	if: "Condition",
 	decide: "Decision",
 	model: "Model",
+	consolidate: "Consolidate notes",
 	http: "HTTP request",
 	tool: "Tool call",
 	code: "Script",
@@ -175,6 +176,9 @@ export const workflowModelUse = (node: typeof AutomationNode.Encoded): string =>
 	}
 	if (node.type === "model") {
 		return "One model call"
+	}
+	if (node.type === "consolidate") {
+		return "One model call per chunk of Session transcripts"
 	}
 	if (node.type === "decide") {
 		return "Model judgment"

@@ -1,0 +1,327 @@
+import { createHash } from "node:crypto"
+import { DEFAULT_WORKSPACE_ID, MAX_MEMORIES_PER_STORE } from "@checkfu/sdk/Schemas"
+import type { AutomationRunStep } from "@checkfu/sdk/Schemas"
+import * as Clock from "effect/Clock"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Schedule from "effect/Schedule"
+import { expect, it } from "vitest"
+import { ProviderCredentialRegistry } from "../src/Connection/ProviderCredentialRegistry.ts"
+import { makeApiHandler } from "../src/Http/Router.ts"
+import {
+	AUTH_HEADERS,
+	makeAssistantReply,
+	makePiDurableTestLayer,
+	sendAndSettle,
+	sendRequest,
+} from "./helpers/ApiHarness.ts"
+import { makeProviderCredentialTestStore } from "./helpers/ProviderCredentialTestStore.ts"
+
+interface RunBody {
+	readonly id: string
+	readonly status: string
+	readonly result?: string
+	readonly steps?: ReadonlyArray<AutomationRunStep>
+}
+
+const sha256 = (text: string) => createHash("sha256").update(text, "utf8").digest("hex")
+const between = (text: string, open: string, close: string) =>
+	text.slice(text.indexOf(open) + open.length, text.indexOf(close)).trim()
+const factsIn = (text: string) => text.match(/fact [a-z0-9]+/g) ?? []
+
+it(
+	"folds two weeks of sessions into notes a chunk at a time within the budget, reads no transcript twice, and keeps a note written by hand during the run",
+	{ timeout: 120_000 },
+	async () => {
+		const prompts: Array<string> = []
+		// What the test writes into the notes file by hand while the next model call is out.
+		const handEdits: Array<(notes: string) => string> = []
+		let writeByHand: (content: string) => void = () => {}
+		const notesNow = { read: (): string => "" }
+		const { layer, closeAll, tenantClient } = makePiDurableTestLayer(
+			async (model) => makeAssistantReply(model, null, "Noted.", 1, 1),
+			{
+				workflowModelDispatch: (_workspace, _credential, body) =>
+					Effect.sync(() => {
+						const prompt = (JSON.parse(body) as { messages: [{ content: string }] }).messages[0]
+							.content
+						prompts.push(prompt)
+						const edit = handEdits.shift()
+						if (edit !== undefined) {
+							writeByHand(edit(notesNow.read()))
+						}
+						let reply: string
+						if (prompt.includes("<sessions>")) {
+							const notes = between(prompt, "<notes>", "</notes>")
+							const learned = factsIn(between(prompt, "<sessions>", "</sessions>")).map(
+								(fact) => `- ${fact}`,
+							)
+							reply = [notes === "" ? "# Notes" : notes, ...learned].join("\n")
+						} else {
+							const person = between(prompt, "<edit by a person>", "</edit by a person>")
+							const job = between(
+								prompt,
+								"<edit by the consolidation job>",
+								"</edit by the consolidation job>",
+							)
+							const kept = person.split("\n")
+							reply = [...kept, ...job.split("\n").filter((line) => !kept.includes(line))].join(
+								"\n",
+							)
+						}
+						return {
+							status: 200,
+							text: JSON.stringify({
+								choices: [{ finish_reason: "stop", message: { content: reply } }],
+								usage: { prompt_tokens: 100, completion_tokens: 20, cost: 0.001, is_byok: false },
+							}),
+						}
+					}),
+			},
+		)
+		const credentials = makeProviderCredentialTestStore()
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					let keys = 0
+					const call = <A>(method: string, path: string, body?: unknown) =>
+						Effect.gen(function* () {
+							const response = yield* sendRequest(apiFetch, {
+								method,
+								path,
+								headers: { ...AUTH_HEADERS, "idempotency-key": `fold-${++keys}` },
+								...(body === undefined ? {} : { body }),
+							})
+							return {
+								status: response.status,
+								body: (yield* Effect.promise(() => response.json())) as A,
+							}
+						})
+					const runOnce = (automationId: string) =>
+						Effect.gen(function* () {
+							const queued = yield* call<RunBody>("POST", `/v1/automations/${automationId}/run`)
+							expect(queued.status).toBe(201)
+							const settled = yield* call<RunBody>(
+								"GET",
+								`/v1/automation_runs/${queued.body.id}`,
+							).pipe(
+								Effect.repeat({
+									while: ({ body }) => body.status === "queued" || body.status === "running",
+									schedule: Schedule.spaced("50 millis"),
+									times: 100,
+								}),
+							)
+							return settled.body
+						})
+					const foldStep = (run: RunBody) => run.steps?.find(({ node }) => node === "fold")
+
+					const credential = yield* call<{ readonly id: string }>(
+						"POST",
+						"/v1/provider_credentials",
+						{ provider: "openrouter", display_name: "Notes model", key: "sk-or-fixture" },
+					)
+					expect(credential.status).toBe(201)
+					const agent = yield* call<{ readonly id: string }>("POST", "/v1/agents", {
+						name: "Support",
+						model: "gpt-4o-mini",
+					})
+					const environment = yield* call<{ readonly id: string }>("POST", "/v1/environments", {
+						name: "Env",
+					})
+					const store = yield* call<{ readonly id: string }>("POST", "/v1/memory_stores", {
+						name: "Support notes",
+					})
+					expect(store.status).toBe(201)
+					const tenant = tenantClient.storeFor(DEFAULT_WORKSPACE_ID)
+					notesNow.read = () => tenant.getMemoryByPathV2(store.body.id, "/notes.md")?.content ?? ""
+					writeByHand = (content) => {
+						const current = tenant.getMemoryByPathV2(store.body.id, "/notes.md")
+						expect(
+							tenant.writeMemoryV2({
+								id: current?.id ?? "mem_by_hand",
+								workspace_id: DEFAULT_WORKSPACE_ID,
+								memory_store_id: store.body.id,
+								path: "/notes.md",
+								content,
+								content_sha256: sha256(content),
+								content_size_bytes: Buffer.byteLength(content),
+								precondition: { type: "none" },
+								max_memories: MAX_MEMORIES_PER_STORE,
+							}).status,
+						).toBe("written")
+					}
+
+					// A later turn, and the idle status a Session object sends its workspace when the turn
+					// ends: the in-memory Session of this test sends none, so the test records it.
+					let synced = yield* Clock.currentTimeMillis
+					const laterTurn = (session: string, text: string) =>
+						Effect.gen(function* () {
+							yield* sendAndSettle(apiFetch, session, [text], 2)
+							synced += 1000
+							tenant.recordListingRows(
+								[
+									{
+										kind: "session",
+										id: session,
+										workspace_id: DEFAULT_WORKSPACE_ID,
+										created_at: synced,
+										agent_id: null,
+										status: 0,
+										resource_created_at: null,
+										resource_name_search: null,
+										resource_name_version: null,
+										session_agent_version: null,
+										session_title_search: null,
+										file_name_search: null,
+										file_session_id: null,
+										deployment_id: null,
+										run_trigger: null,
+										run_has_error: null,
+										run_status: null,
+										session_status: "idle",
+										session_status_seq: synced,
+										session_requires_action: 0,
+									},
+								],
+								[],
+							)
+						})
+
+					// Two weeks, two sessions a day, each with something to remember.
+					const sessions: Array<string> = []
+					for (let day = 1; day <= 14; day++) {
+						for (const part of ["a", "b"]) {
+							const session = yield* call<{ readonly id: string }>("POST", "/v1/sessions", {
+								agent: agent.body.id,
+								environment_id: environment.body.id,
+							})
+							yield* sendAndSettle(
+								apiFetch,
+								session.body.id,
+								[`Day ${day}: fact d${day}${part}`],
+								1,
+							)
+							sessions.push(session.body.id)
+						}
+					}
+
+					const automation = yield* call<{ readonly id: string }>("POST", "/v1/automations", {
+						name: "Fold support notes",
+						start: "fold",
+						nodes: {
+							fold: {
+								type: "consolidate",
+								agent_id: agent.body.id,
+								memory_store_id: store.body.id,
+								path: "/notes.md",
+								model: "lab/small",
+								provider_credential_id: credential.body.id,
+								max_cost_micro_usd: 1000,
+								then: { out: "done", none: "idle", conflict: "clash", error: null },
+							},
+							done: { type: "end", result: "folded" },
+							idle: { type: "end", result: "nothing new" },
+							clash: { type: "end", result: "conflict" },
+						},
+					})
+					expect(automation.status).toBe(201)
+
+					// The budget stops the first run after its first chunk of twenty sessions commits.
+					const first = yield* runOnce(automation.body.id)
+					expect(first).toMatchObject({ status: "succeeded", result: "folded" })
+					expect(foldStep(first)).toMatchObject({
+						exit: "out",
+						output: { chunks: 1, sessions: 20, cost_micro_usd: 1000, stopped: "budget" },
+						input_tokens: 100,
+						output_tokens: 20,
+					})
+					const second = yield* runOnce(automation.body.id)
+					expect(foldStep(second)).toMatchObject({
+						exit: "out",
+						output: { chunks: 1, sessions: 8, stopped: "budget" },
+					})
+					const third = yield* runOnce(automation.body.id)
+					expect(third).toMatchObject({ result: "nothing new" })
+					expect(foldStep(third)).toMatchObject({ exit: "none", output: { chunks: 0 } })
+
+					// Every fact went to the model once, and the notes hold all 28.
+					expect(prompts).toHaveLength(2)
+					const asked = prompts.flatMap((prompt) =>
+						factsIn(between(prompt, "<sessions>", "</sessions>")),
+					)
+					expect(asked.toSorted()).toEqual(
+						Array.from({ length: 14 }, (_, day) => [`fact d${day + 1}a`, `fact d${day + 1}b`])
+							.flat()
+							.toSorted(),
+					)
+					expect(factsIn(notesNow.read())).toHaveLength(28)
+
+					// A new turn in the first session is read alone: its earlier message is not sent again.
+					yield* laterTurn(sessions[0] ?? "", "Later: fact late")
+					// While the model works, a person adds a note at the top of the file.
+					handEdits.push((notes) =>
+						notes.replace("# Notes", "# Notes\n- by hand: ask before deploys"),
+					)
+					const fourth = yield* runOnce(automation.body.id)
+					expect(foldStep(fourth)).toMatchObject({
+						exit: "out",
+						output: { chunks: 1, sessions: 1 },
+					})
+					expect(factsIn(between(prompts[2] ?? "", "<sessions>", "</sessions>"))).toEqual([
+						"fact late",
+					])
+					expect(prompts).toHaveLength(3)
+					const merged = notesNow.read()
+					expect(merged).toContain("- by hand: ask before deploys")
+					expect(merged).toContain("- fact late")
+					expect(factsIn(merged)).toHaveLength(29)
+
+					// A note added at the same place the job adds its own goes to the model once more.
+					yield* laterTurn(sessions[1] ?? "", "Later: fact clash")
+					handEdits.push((notes) => `${notes}\n- by hand: the office closes at six`)
+					const fifth = yield* runOnce(automation.body.id)
+					expect(foldStep(fifth)).toMatchObject({ exit: "out", output: { chunks: 1 } })
+					expect(prompts).toHaveLength(5)
+					expect(prompts[4]).toContain("<edit by a person>")
+					const remerged = notesNow.read()
+					expect(remerged).toContain("- by hand: the office closes at six")
+					expect(remerged).toContain("- fact clash")
+
+					// When the file changes again under that merge, the step reports a conflict and keeps
+					// its place, so the next run reads the same message again.
+					yield* laterTurn(sessions[2] ?? "", "Later: fact again")
+					handEdits.push(
+						(notes) => `${notes}\n- by hand: one`,
+						(notes) => `${notes}\n- by hand: two`,
+					)
+					const sixth = yield* runOnce(automation.body.id)
+					expect(sixth).toMatchObject({ result: "conflict" })
+					expect(foldStep(sixth)).toMatchObject({
+						exit: "conflict",
+						output: { stopped: "conflict" },
+					})
+					expect(notesNow.read()).toContain("- by hand: two")
+					expect(notesNow.read()).not.toContain("- fact again")
+					const seventh = yield* runOnce(automation.body.id)
+					expect(foldStep(seventh)).toMatchObject({ exit: "out", output: { sessions: 1 } })
+					expect(factsIn(between(prompts.at(-1) ?? "", "<sessions>", "</sessions>"))).toEqual([
+						"fact again",
+					])
+					expect(notesNow.read()).toContain("- by hand: two")
+					expect(notesNow.read()).toContain("- fact again")
+				}).pipe(
+					Effect.scoped,
+					Effect.provide(
+						layer.pipe(
+							Layer.provideMerge(Layer.succeed(ProviderCredentialRegistry, credentials.registry)),
+						),
+					),
+				),
+			)
+		} finally {
+			credentials.close()
+			await closeAll()
+		}
+	},
+)

@@ -5632,6 +5632,7 @@ export type JsonAutomationRunStep = {
 		| "sessions"
 		| "message"
 		| "model"
+		| "consolidate"
 	readonly exit: string | null
 	readonly started_at?: number
 	readonly finished_at?: number
@@ -5741,6 +5742,21 @@ export type JsonAutomationModelNode = {
 	readonly prompt: string
 	readonly output_schema?: { readonly [key: string]: JsonValue }
 	readonly then: { readonly out: JsonAutomationTarget; readonly error: JsonAutomationTarget }
+}
+export type JsonAutomationConsolidateNode = {
+	readonly type: "consolidate"
+	readonly agent_id: string
+	readonly memory_store_id: string
+	readonly path: string
+	readonly model: string
+	readonly provider_credential_id: string
+	readonly max_cost_micro_usd?: number
+	readonly then: {
+		readonly out: JsonAutomationTarget
+		readonly none: JsonAutomationTarget
+		readonly conflict: JsonAutomationTarget
+		readonly error: JsonAutomationTarget
+	}
 }
 export type JsonAutomationAgentNode = {
 	readonly type: "agent"
@@ -5892,6 +5908,7 @@ export type JsonAutomationQuestion =
 	  }
 export type JsonAutomationNode =
 	| JsonAutomationModelNode
+	| JsonAutomationConsolidateNode
 	| JsonAutomationAgentNode
 	| JsonAutomationHttpNode
 	| JsonAutomationToolNode
@@ -6316,6 +6333,21 @@ export type JsonAutomationModelNodeInput = {
 		readonly error: JsonAutomationTargetInput
 	}
 }
+export type JsonAutomationConsolidateNodeInput = {
+	readonly type: "consolidate"
+	readonly agent_id: string
+	readonly memory_store_id: string
+	readonly path: string
+	readonly model: string
+	readonly provider_credential_id: string
+	readonly max_cost_micro_usd?: number | undefined
+	readonly then: {
+		readonly out: JsonAutomationTargetInput
+		readonly none: JsonAutomationTargetInput
+		readonly conflict: JsonAutomationTargetInput
+		readonly error: JsonAutomationTargetInput
+	}
+}
 export type JsonAutomationSessionResourceInput =
 	| JsonAutomationRepositoryParamsInput
 	| JsonMemoryStoreParamsInput
@@ -6501,6 +6533,7 @@ export type JsonAutomationQuestionInput =
 	  }
 export type JsonAutomationNodeInput =
 	| JsonAutomationModelNodeInput
+	| JsonAutomationConsolidateNodeInput
 	| JsonAutomationAgentNodeInput
 	| JsonAutomationHttpNodeInput
 	| JsonAutomationToolNodeInput

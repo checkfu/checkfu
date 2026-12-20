@@ -663,6 +663,9 @@ const templatesOf = (node: AutomationNode | ActionNode): ReadonlyArray<string> =
 	if (node.type === "model") {
 		return [node.prompt]
 	}
+	if (node.type === "consolidate") {
+		return []
+	}
 	if (node.type === "run") {
 		return argumentTemplates(node.input ?? null)
 	}
@@ -1587,6 +1590,18 @@ export interface AutomationEffects<R> {
 		request: WorkflowModelRequest,
 	) => Effect.Effect<
 		WorkflowActionResult & Pick<AutomationRunStep, "input_tokens" | "output_tokens">,
+		JudgmentFailure,
+		R
+	>
+	/** Folds what an Agent's Sessions said since the last run into a notes file. */
+	readonly consolidate?: (
+		id: string,
+		node: Extract<AutomationNode, { readonly type: "consolidate" }>,
+	) => Effect.Effect<
+		WorkflowActionResult &
+			Pick<AutomationRunStep, "input_tokens" | "output_tokens"> & {
+				readonly exit: "out" | "none" | "conflict"
+			},
 		JudgmentFailure,
 		R
 	>
@@ -2643,6 +2658,40 @@ export const walkGraph = <R>(
 					yield* append({
 						node: id,
 						type: "model",
+						exit: "error",
+						error: { type: failure.error_type, message: failure.message },
+					})
+					if (node.then.error === null) {
+						return { kind: "failed", steps, ...failure } satisfies GraphOutcome
+					}
+					at = node.then.error
+				}
+				continue
+			}
+			if (node.type === "consolidate") {
+				if (effects?.consolidate === undefined) {
+					yield* append({ node: id, type: "consolidate", exit: null })
+					return { kind: "waiting", steps } satisfies GraphOutcome
+				}
+				const result = yield* Effect.result(effects.consolidate(activity, node))
+				if (Result.isSuccess(result)) {
+					const { input_tokens, output_tokens, exit, ...output } = result.success
+					yield* appendOutput(
+						{
+							node: id,
+							type: "consolidate",
+							exit,
+							...(input_tokens === undefined ? {} : { input_tokens }),
+							...(output_tokens === undefined ? {} : { output_tokens }),
+						},
+						output,
+					)
+					at = node.then[exit]
+				} else {
+					const failure = result.failure
+					yield* append({
+						node: id,
+						type: "consolidate",
 						exit: "error",
 						error: { type: failure.error_type, message: failure.message },
 					})
