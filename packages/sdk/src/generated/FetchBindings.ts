@@ -8924,6 +8924,7 @@ export type JsonUserToolConfirmationSessionEvent = {
 	readonly type: "user.tool_confirmation"
 	readonly created_at: string
 	readonly processed_at: string | null
+	readonly actor?: string
 	readonly tool_use_id: string
 	readonly result: JsonToolConfirmationResult
 	readonly deny_message?: string
@@ -14152,6 +14153,7 @@ export interface PromiseOperationTypes {
 						readonly type: "user.tool_confirmation"
 						readonly created_at: string
 						readonly processed_at: string | null
+						readonly actor?: string
 						readonly tool_use_id: string
 						readonly result: JsonToolConfirmationResult
 						readonly deny_message?: string
@@ -14385,6 +14387,7 @@ export interface PromiseOperationTypes {
 						readonly processed_at: string | null
 				  }
 				| {
+						readonly actor?: string
 						readonly type: "user.tool_confirmation"
 						readonly id: string
 						readonly processed_at: string | null
@@ -15045,7 +15048,7 @@ export interface PromiseOperationTypes {
 			readonly automation_id?: string | undefined
 			readonly limit?: number | undefined
 			readonly page?: string | undefined
-			readonly group_by?: "agent" | "model" | "session" | undefined
+			readonly group_by?: "agent" | "model" | "session" | "actor" | undefined
 		}
 		readonly body: never
 		readonly result: {

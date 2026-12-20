@@ -39,6 +39,11 @@ describe("Durable Object SQLite outbox crash recovery under workerd", () => {
 					expect(res.status, raw).toBe(200)
 					return parseResponseJson<{
 						readonly pendingOutbox: number
+						readonly actors: ReadonlyArray<{
+							readonly key: string
+							readonly requests: number
+							readonly cost_micro_usd: number
+						}>
 						readonly ledgerRows: ReadonlyArray<{
 							readonly id: string
 							readonly input_tokens: number
@@ -55,6 +60,7 @@ describe("Durable Object SQLite outbox crash recovery under workerd", () => {
 
 				const delivered = await readStatus()
 				expect(delivered.ledgerRows).toHaveLength(1)
+				expect(delivered.actors).toMatchObject([{ key: "alice", requests: 1, cost_micro_usd: 320 }])
 				expect(delivered.ledgerRows[0]).toMatchObject({
 					id: "req_outbox_crash_1",
 					input_tokens: 120,

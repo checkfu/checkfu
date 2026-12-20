@@ -187,6 +187,9 @@ describe("actors", () => {
 						"/v1/runs?actor=alice",
 					)
 					expect(alices.body.data.map(({ turn }) => turn)).toEqual([4])
+					const sessions = yield* call(apiFetch, "GET", "/v1/sessions?actor=alice")
+					expect(sessions.status).toBe(400)
+					expect(JSON.stringify(sessions.body)).toContain("/v1/runs?actor")
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

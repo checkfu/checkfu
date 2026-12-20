@@ -201,6 +201,7 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 					const tenants = yield* TenantClient
 					const settlement = {
 						id: "mreq_1",
+						actor: "alice",
 						workspace_id: wsA,
 						session_id: SessionId.make(sessAId),
 						agent_id: AgentId.make(agentAId),
@@ -404,6 +405,17 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 						},
 					})
 
+					expect(
+						yield* call("GET", "/v1/usage?group_by=actor", undefined, wsAHeaders),
+					).toMatchObject({
+						status: 200,
+						body: {
+							groups: [
+								{ key: null, requests: 1, cost_micro_usd: 2500 },
+								{ key: "alice", requests: 1, cost_micro_usd: 1200 },
+							],
+						},
+					})
 					const byAgent = yield* call("GET", "/v1/usage?group_by=agent", undefined, wsAHeaders)
 					expect(byAgent).toMatchObject({
 						status: 200,

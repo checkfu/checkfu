@@ -491,4 +491,13 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 		name: "named_api_key_scopes",
 		statements: ["ALTER TABLE named_api_keys ADD COLUMN scopes TEXT"],
 	},
+	{
+		version: 49,
+		name: "usage_by_actor",
+		statements: [
+			"ALTER TABLE usage_ledger ADD COLUMN actor TEXT",
+			"CREATE TABLE usage_actor_day_totals (workspace_id TEXT NOT NULL, day_start_ms INTEGER NOT NULL, agent_id TEXT NOT NULL, session_id TEXT NOT NULL, automation_id TEXT NOT NULL, actor TEXT NOT NULL, requests INTEGER NOT NULL, unpriced_requests INTEGER NOT NULL, input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, total_tokens INTEGER NOT NULL, cost_micro_usd INTEGER NOT NULL, PRIMARY KEY (workspace_id, day_start_ms, agent_id, session_id, automation_id, actor))",
+			"CREATE INDEX usage_actor_day_totals_by_day ON usage_actor_day_totals (day_start_ms)",
+		],
+	},
 ]

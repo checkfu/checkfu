@@ -327,6 +327,7 @@ export interface SessionRunnerService {
 		readonly session_id: SessionId
 		readonly workspace_id: WorkspaceId
 		readonly tool_use_id: string
+		readonly actor?: string
 		readonly allow: boolean
 		readonly deny_message?: string | null
 		readonly event_id?: string
@@ -3220,6 +3221,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 						type: "user.tool_confirmation",
 						payload: {
 							type: "user.tool_confirmation",
+							...(input.actor === undefined ? {} : { actor: input.actor }),
 							tool_use_id: input.tool_use_id,
 							result: input.allow ? "allow" : "deny",
 							...(input.deny_message === undefined ||

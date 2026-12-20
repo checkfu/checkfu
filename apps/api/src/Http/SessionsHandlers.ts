@@ -355,6 +355,7 @@ type PreparedEvent =
 	| { readonly type: "system.message"; readonly content: ReadonlyArray<TextBlock> }
 	| {
 			readonly type: "user.tool_confirmation"
+			readonly actor?: string
 			readonly tool_use_id: string
 			readonly result: "allow" | "deny"
 			readonly deny_message: string
@@ -435,7 +436,12 @@ const eventFields = (item: PreparedEvent) => {
 		case "system.message":
 			return { content: item.content }
 		case "user.tool_confirmation":
-			return { tool_use_id: item.tool_use_id, result: item.result, deny_message: item.deny_message }
+			return {
+				...(item.actor === undefined ? {} : { actor: item.actor }),
+				tool_use_id: item.tool_use_id,
+				result: item.result,
+				deny_message: item.deny_message,
+			}
 		case "user.custom_tool_result":
 			return {
 				custom_tool_use_id: item.custom_tool_use_id,
@@ -1144,6 +1150,7 @@ const storedEventOf = (
 				...base,
 				type,
 				tool_use_id: normalizedToolUseId,
+				...(typeof parsed.actor === "string" ? { actor: parsed.actor } : {}),
 				result: parsed.result === "deny" ? ("deny" as const) : ("allow" as const),
 				...(typeof parsed.deny_message === "string" && parsed.deny_message !== ""
 					? { deny_message: parsed.deny_message }
@@ -3005,8 +3012,14 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			.handle("create", ({ payload, headers }) =>
 				createSession(payload, headers["idempotency-key"]).pipe(handled),
 			)
-			.handle("list", ({ query }) =>
+			.handle("list", ({ query, request }) =>
 				Effect.gen(function* () {
+					if (Option.getOrUndefined(HttpServerRequest.toURL(request))?.searchParams.has("actor")) {
+						return yield* reject(
+							400,
+							"A session can have several actors. Use /v1/runs?actor= to list one person's runs.",
+						)
+					}
 					const workspaceId = yield* CurrentWorkspace
 					if (query.agent_version !== undefined && query.agent_id === undefined) {
 						return yield* reject(400, "Specify agent_id when filtering by agent_version.")
@@ -3679,6 +3692,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							prepared.push({
 								type: "user.tool_confirmation",
 								eventId: event.id,
+								...(event.actor === undefined ? {} : { actor: event.actor }),
 								commandId,
 								tool_use_id: yield* readToolUseId(id, event.tool_use_id),
 								result: event.result,
@@ -3897,6 +3911,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 
 							if (item.type === "user.tool_confirmation") {
 								const res = yield* runner.answerToolConfirmation({
+									...(item.actor === undefined ? {} : { actor: item.actor }),
 									session_id: id,
 									workspace_id: workspaceId,
 									tool_use_id: item.tool_use_id,
@@ -3915,6 +3930,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								}
 								return yield* persistReceipt({
 									type: "user.tool_confirmation" as const,
+									...(item.actor === undefined ? {} : { actor: item.actor }),
 									id: eventId,
 									processed_at: DateTime.makeUnsafe(res.event.createdAt),
 									tool_use_id: toolUseEventId(id, item.tool_use_id),

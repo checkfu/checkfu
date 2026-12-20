@@ -89,6 +89,16 @@ export default OutboxCrashWorker.make(
 						model: "openai/gpt-5.4-mini",
 					})
 					yield* session.applyAction({ type: "start_turn", runId: "run_crash_1" })
+					yield* session.appendEvent({
+						eventId: "evt_opening",
+						turn: 1,
+						type: "user.message",
+						payload: {
+							type: "user.message",
+							actor: "alice",
+							content: [{ type: "text", text: "Hello" }],
+						},
+					})
 					yield* session.admitModelRequest({
 						request_id: REQUEST_ID,
 						turn: 1,
@@ -116,7 +126,10 @@ export default OutboxCrashWorker.make(
 					const session = sessions.forSession(SESSION_ID)
 					const tenant = tenants.forTenant(WORKSPACE_ID)
 					const pendingOutbox = yield* session.pendingOutboxCount()
-					const ledger = yield* tenant.listUsageLedgerRows({ workspace_id: WORKSPACE_ID })
+					const ledger = yield* tenant.listUsageLedgerRows(
+						{ workspace_id: WORKSPACE_ID },
+						{ group_by: "actor" },
+					)
 					const runningRows = yield* tenant.pageListingRows(
 						{
 							kind: "session",
@@ -132,6 +145,7 @@ export default OutboxCrashWorker.make(
 					return HttpServerResponse.jsonUnsafe({
 						pendingOutbox,
 						ledgerRows: ledger.entries,
+						actors: ledger.groups,
 						runningSessionIds: runningRows.map((row) => row.id),
 					})
 				}

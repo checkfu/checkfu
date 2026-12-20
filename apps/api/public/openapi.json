@@ -13232,8 +13232,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"enum": ["agent", "model", "session"],
-							"description": "Also return totals per \"agent\", \"model\" or \"session\"."
+							"enum": ["agent", "model", "session", "actor"],
+							"description": "Also return totals per \"agent\", \"model\", \"session\" or \"actor\". Actor is the person named by the opening message of the turn. Requests without a recorded actor share the null group."
 						},
 						"required": false
 					}
@@ -202742,6 +202742,12 @@
 									}
 								]
 							},
+							"actor": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 200,
+								"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
+							},
 							"tool_use_id": {
 								"type": "string",
 								"minLength": 1,
@@ -204088,6 +204094,12 @@
 					{
 						"type": "object",
 						"properties": {
+							"actor": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 200,
+								"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
+							},
 							"type": {
 								"type": "string",
 								"enum": ["user.tool_confirmation"]

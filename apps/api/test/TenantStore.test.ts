@@ -405,6 +405,7 @@ describe("TenantDO SQLite store", () => {
 		const row = (id: string, at: number, agent_id: string, model: string, session_id: string) => ({
 			id,
 			workspace_id: "ws_roll",
+			actor: id === "r3" ? "alice" : id === "r4" ? "bob" : null,
 			session_id,
 			agent_id,
 			model,
@@ -429,6 +430,18 @@ describe("TenantDO SQLite store", () => {
 				...sql.exec("SELECT COUNT(*) AS n, SUM(requests) AS r FROM usage_day_totals"),
 			]).toEqual([{ n: 3, r: 4 }])
 
+			const byActor = (from_ms?: number) =>
+				store.listUsageLedgerRows(
+					{ workspace_id: "ws_roll", ...(from_ms === undefined ? {} : { from_ms }) },
+					{ group_by: "actor" },
+				).groups
+			const actors = byActor()
+			expect(actors).toMatchObject([
+				{ key: "", requests: 2, cost_micro_usd: 1000 },
+				{ key: "alice", requests: 1, cost_micro_usd: 100 },
+				{ key: "bob", requests: 1, cost_micro_usd: 100 },
+			])
+			expect(byActor(today + 2000)).toMatchObject([{ key: "bob", requests: 1 }])
 			const all = store.listUsageLedgerRows({ workspace_id: "ws_roll" }, { group_by: "agent" })
 			expect(all.totals).toMatchObject({ requests: 4, cost_micro_usd: 1200, total_tokens: 60 })
 			expect(all.groups).toEqual([
@@ -504,6 +517,7 @@ describe("TenantDO SQLite store", () => {
 			expect(pruned.entries).toEqual([])
 			expect(pruned.totals).toEqual(all.totals)
 			expect(pruned.groups).toEqual(all.groups)
+			expect(byActor()).toEqual(actors)
 			// A range edge inside a pruned day widens to the whole day.
 			expect(
 				store.listUsageLedgerRows({
@@ -521,7 +535,11 @@ describe("TenantDO SQLite store", () => {
 			).toBe(2)
 
 			nowMs = today + (USAGE_DAILY_RETENTION_DAYS + 1) * DAY
-			expect(store.pruneExpiredRetentionData(nowMs).usage_daily_pruned).toBe(3)
+			expect(store.pruneExpiredRetentionData(nowMs)).toMatchObject({
+				usage_daily_pruned: 3,
+				usage_actor_daily_pruned: 2,
+			})
+			expect(byActor()).toEqual([])
 			expect(store.listUsageLedgerRows({ workspace_id: "ws_roll" }).totals.requests).toBe(0)
 		} finally {
 			close()
