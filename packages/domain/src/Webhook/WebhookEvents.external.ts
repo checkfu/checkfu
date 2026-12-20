@@ -4,6 +4,7 @@ import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
+import type { WebhookEventSubjects } from "./WebhookTypes.ts"
 
 export const WebhookResourceType = Schema.Literals([
 	"agent",
@@ -34,6 +35,8 @@ export interface WebhookEventPublication {
 	readonly workspace_id?: WorkspaceId
 	readonly vault_id?: string
 	readonly automation_id?: string
+	readonly agent_id?: string
+	readonly session_id?: string
 	readonly data?: Readonly<Record<string, Schema.Json>>
 }
 
@@ -46,8 +49,24 @@ export interface CustomWebhookEventPublication {
 	readonly workspace_id?: WorkspaceId
 	readonly vault_id?: string
 	readonly automation_id?: string
+	readonly agent_id?: string
+	readonly session_id?: string
 	readonly data?: Readonly<Record<string, Schema.Json>>
 }
+
+/** The agent, session and automation an event is about, from what it names and what its resource is. */
+export const webhookEventSubjects = (
+	event: Pick<
+		CustomWebhookEventPublication,
+		"resource_type" | "resource_id" | "agent_id" | "session_id" | "automation_id"
+	>,
+): WebhookEventSubjects => ({
+	agent_id: event.agent_id ?? (event.resource_type === "agent" ? event.resource_id : undefined),
+	session_id:
+		event.session_id ?? (event.resource_type === "session" ? event.resource_id : undefined),
+	automation_id:
+		event.automation_id ?? (event.resource_type === "automation" ? event.resource_id : undefined),
+})
 
 export interface WebhookEventsService {
 	readonly publish: (event: WebhookEventPublication) => Effect.Effect<void>

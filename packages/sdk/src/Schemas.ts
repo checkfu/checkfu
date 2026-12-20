@@ -2889,6 +2889,27 @@ export const WebhookEventSubscription = Schema.Union([
 ])
 export type WebhookEventSubscription = typeof WebhookEventSubscription.Type
 
+export const MAX_WEBHOOK_FILTER_IDS = 50
+
+const webhookFilterIds = <S extends Schema.Top>(id: S, what: string) =>
+	Schema.Array(id)
+		.check(Schema.isMaxLength(MAX_WEBHOOK_FILTER_IDS))
+		.annotate({
+			description: `Only events of these ${what} reach the endpoint (at most ${MAX_WEBHOOK_FILTER_IDS}). Left out or empty, ${what} do not limit it.`,
+		})
+
+/**
+ * Limits an endpoint to the events of some agents, sessions and automations. An event must match every list that
+ * is set: an agent's own events, and the events of its sessions, match its id in agent_ids; an event that has no
+ * agent, session or automation does not match a list of them.
+ */
+export const WebhookFilters = Schema.Struct({
+	agent_ids: Schema.optionalKey(webhookFilterIds(AgentId, "agents")),
+	session_ids: Schema.optionalKey(webhookFilterIds(SessionId, "sessions")),
+	automation_ids: Schema.optionalKey(webhookFilterIds(AutomationId, "automations")),
+})
+export type WebhookFilters = typeof WebhookFilters.Type
+
 export const WebhookEndpointStatus = Schema.Literals([
 	"active",
 	"paused",

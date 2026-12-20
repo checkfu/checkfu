@@ -6,7 +6,11 @@ export {
 	skipDelivery,
 } from "./Webhook/WebhookDeliveryLifecycle.ts"
 export type { AttemptResult, DeliveryLifecycle } from "./Webhook/WebhookDeliveryLifecycle.ts"
-export { WebhookEvents, WebhookEventsNoop } from "./Webhook/WebhookEvents.external.ts"
+export {
+	WebhookEvents,
+	WebhookEventsNoop,
+	webhookEventSubjects,
+} from "./Webhook/WebhookEvents.external.ts"
 export type {
 	CustomWebhookEventPublication,
 	WebhookEventPublication,
@@ -18,7 +22,10 @@ export {
 	WebhookEndpointState,
 	WebhookOutcomeKind,
 	decodeWebhookEventTypes,
+	decodeWebhookFilters,
 	encodeWebhookEventTypes,
+	encodeWebhookFilters,
+	matchesWebhookFilters,
 	matchesWebhookSubscription,
 } from "./Webhook/WebhookTypes.ts"
 export { parsePublicHttpsWebhookUrl } from "./Webhook/WebhookUrl.ts"

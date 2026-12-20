@@ -1,7 +1,10 @@
 import {
 	WebhookEvents,
 	decodeWebhookEventTypes,
+	decodeWebhookFilters,
+	matchesWebhookFilters,
 	matchesWebhookSubscription,
+	webhookEventSubjects,
 } from "@checkfu/domain/Webhook"
 import type {
 	CustomWebhookEventPublication,
@@ -119,6 +122,9 @@ export const readTenantWebhookPage = (
 		}),
 	)
 
+const filtersByAgent = (encoded: string): boolean =>
+	(decodeWebhookFilters(encoded).agent_ids?.length ?? 0) > 0
+
 export const enqueueWebhookSubscriber = (
 	event: AnyWebhookEventPublication,
 	webhookId: WebhookId,
@@ -146,6 +152,24 @@ export const enqueueWebhookSubscriber = (
 		if (
 			!matchesWebhookSubscription(subscribed, event.event_type) ||
 			!matchesWebhookSubscription(endpoint.event_types, event.event_type)
+		) {
+			return
+		}
+		const named = webhookEventSubjects(event)
+		// A session's events name the session; the agent is read from the listing only for an endpoint that filters by agent.
+		const subjects =
+			named.agent_id === undefined &&
+			named.session_id !== undefined &&
+			[endpoint.filters, subscription.filters].some(filtersByAgent)
+				? {
+						...named,
+						agent_id:
+							(yield* tenant.getListingAgentId(named.session_id, eventWorkspace)) ?? undefined,
+					}
+				: named
+		if (
+			!matchesWebhookFilters(endpoint.filters, subjects) ||
+			!matchesWebhookFilters(subscription.filters, subjects)
 		) {
 			return
 		}

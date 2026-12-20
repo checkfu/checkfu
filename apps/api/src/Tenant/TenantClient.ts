@@ -242,6 +242,8 @@ const makeTenantClientLayer = <E, R>(
 						call("pageListingRows", (s) => s.pageListingRows(filter, after, limit)),
 					getListingRow: (kind, id, wsId) =>
 						call("getListingRow", (s) => s.getListingRow(kind, id, wsId)),
+					getListingAgentId: (id, wsId) =>
+						call("getListingAgentId", (s) => s.getListingAgentId(id, wsId)),
 					insertAuditChainRow: (row) =>
 						call("insertAuditChainRow", (s) => s.insertAuditChainRow(row)),
 					listAuditChainRows: (wsId, options) =>
@@ -614,6 +616,7 @@ export const makeTenantClientFromStores = (
 			pageListingRows: (filter, after, limit) =>
 				Effect.sync(() => s().pageListingRows(filter, after, limit)),
 			getListingRow: (kind, id, wsId) => Effect.sync(() => s().getListingRow(kind, id, wsId)),
+			getListingAgentId: (id, wsId) => Effect.sync(() => s().getListingAgentId(id, wsId)),
 			insertAuditChainRow: (row) => Effect.sync(() => s().insertAuditChainRow(row)),
 			listAuditChainRows: (wsId, options) =>
 				Effect.sync(() => s().listAuditChainRows(wsId, options)),

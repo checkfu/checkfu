@@ -13443,6 +13443,14 @@ const webhooksCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "filters",
+			flagName: "filters",
+			wireName: "filters",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "idempotencyKey",
 			flagName: "idempotency-key",
 			wireName: "idempotency-key",
@@ -13470,6 +13478,13 @@ const webhooksCreateCommand = CommandMake(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
 				'Subscribed event types (or ["*"] for all event types). Scheduled runs emit started at the trigger, then succeeded or failed when the session opening is recorded. Manual runs do not send run notifications. session.status_idled is sent when a turn ends or pauses for input, including tool approval. (JSON, YAML, or @file)',
+			),
+			FlagOptional,
+		),
+		filters: FlagString("filters").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Limit the endpoint to the events of some agents, sessions and automations. An event must match every list that is set. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -13800,6 +13815,14 @@ const webhooksUpdateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "filters",
+			flagName: "filters",
+			wireName: "filters",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "reactivate",
 			flagName: "reactivate",
 			wireName: "reactivate",
@@ -13829,6 +13852,13 @@ const webhooksUpdateCommand = CommandMake(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
 				'Subscribed event types (or ["*"] for all event types). Scheduled runs emit started at the trigger, then succeeded or failed when the session opening is recorded. Manual runs do not send run notifications. session.status_idled is sent when a turn ends or pauses for input, including tool approval. (JSON, YAML, or @file)',
+			),
+			FlagOptional,
+		),
+		filters: FlagString("filters").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Replace the limits on the endpoint (an empty object clears them) to the events of some agents, sessions and automations. An event must match every list that is set. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),

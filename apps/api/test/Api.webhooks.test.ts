@@ -24,6 +24,7 @@ interface WebhookJson {
 	readonly url: string
 	readonly description: string
 	readonly event_types: ReadonlyArray<string>
+	readonly filters: { readonly agent_ids?: ReadonlyArray<string> }
 	readonly definition_revision: number
 	readonly secret_revision: number
 	readonly previous_secret_expires_at: string | null
@@ -545,6 +546,99 @@ describe("Webhooks HTTP API", () => {
 						)
 						expect(valid).toBe(true)
 					}
+				}).pipe(Effect.scoped, Effect.provide(harness.layer)),
+			)
+		} finally {
+			await harness.closeAll()
+		}
+	})
+
+	it("limits a webhook to the agents, sessions and automations its filters name, and clears them when they are updated to none", async () => {
+		const harness = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "Hello webhook!", 8, 4),
+		)
+		const make = (name: string) =>
+			sendRequest(apiFetch, {
+				method: "POST",
+				path: "/v1/agents",
+				headers: AUTH_HEADERS,
+				body: { name, model: "gpt-4o-mini" },
+			})
+		let apiFetch!: Parameters<typeof sendRequest>[0]
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					apiFetch = (yield* makeApiHandler).fetch
+					const json = <A>(res: Response) => Effect.promise(() => res.json() as Promise<A>)
+					const agentA = yield* json<{ id: string }>(yield* make("Scoped A"))
+					const agentB = yield* json<{ id: string }>(yield* make("Scoped B"))
+					const env = yield* json<{ id: string }>(
+						yield* sendRequest(apiFetch, {
+							method: "POST",
+							path: "/v1/environments",
+							headers: AUTH_HEADERS,
+							body: { name: "Scoped Env" },
+						}),
+					)
+					const create = (filters: unknown) =>
+						sendRequest(apiFetch, {
+							method: "POST",
+							path: "/v1/webhooks",
+							headers: AUTH_HEADERS,
+							body: { url: "https://hooks.example.com/x", event_types: ["*"], filters },
+						}).pipe(Effect.flatMap((res) => json<WebhookJson>(res)))
+					const wildcard = yield* create(undefined)
+					const scoped = yield* create({ agent_ids: [agentA.id] })
+					expect(scoped.filters).toEqual({ agent_ids: [agentA.id] })
+					expect(wildcard.filters).toEqual({})
+					const startSession = (agent: string) =>
+						sendRequest(apiFetch, {
+							method: "POST",
+							path: "/v1/sessions",
+							headers: AUTH_HEADERS,
+							body: { agent, environment_id: env.id },
+						}).pipe(Effect.flatMap((res) => json<{ id: string }>(res)))
+					const sessionA = yield* startSession(agentA.id)
+					const sessionB = yield* startSession(agentB.id)
+					yield* sendAndSettle(apiFetch, sessionA.id, ["ping"], 1)
+					yield* sendAndSettle(apiFetch, sessionB.id, ["ping"], 1)
+					const deliveries = (webhook: WebhookJson) =>
+						sendRequest(apiFetch, {
+							method: "GET",
+							path: `/v1/webhooks/${webhook.id}/deliveries`,
+							headers: AUTH_HEADERS,
+						}).pipe(
+							Effect.flatMap((res) =>
+								json<{ readonly data: ReadonlyArray<WebhookDeliveryJson> }>(res),
+							),
+							Effect.map(({ data }) => data.map((d) => `${d.event_type} ${d.event_id}`)),
+						)
+					const idledFor = (sessionId: string) => (events: ReadonlyArray<string>) =>
+						events.some(
+							(event) =>
+								event.startsWith("session.status_idled") && event.includes(`_${sessionId}_`),
+						)
+					let all: ReadonlyArray<string> = []
+					for (let attempt = 0; attempt < 100; attempt++) {
+						all = yield* deliveries(wildcard)
+						if (idledFor(sessionA.id)(all) && idledFor(sessionB.id)(all)) {
+							break
+						}
+						yield* Effect.sleep("10 millis")
+					}
+					expect(idledFor(sessionB.id)(all)).toBe(true)
+					const onlyA = yield* deliveries(scoped)
+					expect(idledFor(sessionA.id)(onlyA)).toBe(true)
+					expect(onlyA.filter((event) => event.includes(sessionB.id))).toEqual([])
+					expect(onlyA.some((event) => event.startsWith("environment."))).toBe(false)
+
+					const cleared = yield* sendRequest(apiFetch, {
+						method: "POST",
+						path: `/v1/webhooks/${scoped.id}`,
+						headers: AUTH_HEADERS,
+						body: { filters: {} },
+					}).pipe(Effect.flatMap((res) => json<WebhookJson>(res)))
+					expect(cleared.filters).toEqual({})
 				}).pipe(Effect.scoped, Effect.provide(harness.layer)),
 			)
 		} finally {

@@ -473,4 +473,12 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 		name: "eval_run_system_override",
 		statements: ["ALTER TABLE eval_runs ADD COLUMN system_override TEXT"],
 	},
+	{
+		version: 46,
+		name: "webhook_filters",
+		statements: [
+			"ALTER TABLE webhook_endpoints ADD COLUMN filters TEXT NOT NULL DEFAULT ''",
+			"ALTER TABLE webhook_subscription_history ADD COLUMN filters TEXT NOT NULL DEFAULT ''",
+		],
+	},
 ]
