@@ -1337,6 +1337,41 @@ describe("Spend hard guards on a running in-DO turn", () => {
 		)
 	})
 
+	it("names the machine_ms budget a call was refused at for the turn's own unrecorded tool time", async () => {
+		const sessionId = SessionId.make("sesn_spend_guard_machine")
+		await runWithHeldTurns(
+			sessionId,
+			({ runner, controller, tenants, startTurn, finishTurn, failTurnWith }) =>
+				Effect.gen(function* () {
+					const created = yield* tenants.forTenant(WORKSPACE_ID).createWorkspaceBudget({
+						...workspaceBudget(1000),
+						id: "bdg_machine",
+						name: "Machine time",
+						scope_kind: "session",
+						scope_resource_id: sessionId,
+						metric: "machine_ms",
+					})
+					expect(created.ok).toBe(true)
+					const turn = yield* startTurn("run a long tool call")
+					expect(
+						yield* runner.beginModelUsage({
+							...request(sessionId, "req_after_tool", turn),
+							turn_machine_ms: 1004,
+						}),
+					).toEqual({ allowed: false, reason: "budget_reached" })
+					failTurnWith(billingFailure)
+					yield* finishTurn
+					expect(yield* lastBudgetStop(controller)).toEqual([
+						{ type: "budget_reached" },
+						{
+							reason: "limit_reached",
+							budget: { id: "bdg_machine", name: "Machine time", scope_kind: "session" },
+						},
+					])
+				}),
+		)
+	})
+
 	it("refuses a new call after an unpriced request while only a workspace budget applies", async () => {
 		const sessionId = SessionId.make("sesn_spend_guard_unpriced")
 		await runWithHeldTurns(
