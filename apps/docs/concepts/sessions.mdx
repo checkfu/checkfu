@@ -214,6 +214,10 @@ Reading the same turn again gives the same trace and span ids. To place a turn i
 
 `POST /v1/sessions/{session_id}/compact` summarizes the older part of the model's context now and returns once the summary is in place. Pass optional `instructions` to say what the summary keeps. `POST /v1/sessions/{session_id}/reset-context` starts the context over, from an optional `summary`. Both answer `409` while a turn runs or waits for an action. Every event stays readable.
 
+### Replay a turn
+
+`POST /v1/sessions/{session_id}/replay` with `{ "turn": N }` forks the session just before turn N's message and sends that message again, so the model answers anew while no tool runs. Each tool call gets the result the same call (same name and arguments) got in the recorded turn, and a call the recording does not hold gets an error result. The fork carries `replay_of_session_id` and `replay_of_turn` in its metadata. Only an ended turn that started from its own message can be replayed, and only its text is sent again.
+
 ## Session tokens
 
 Mint short-lived `ses_tok_` tokens so browsers or untrusted clients can interact with a single Session without holding an API key:
@@ -321,6 +325,14 @@ For GitHub repositories, see [Work on a GitHub repository](/guides/work-on-a-git
 
 - **Outputs**: When a turn finishes with `end_turn`, `budget_reached`, `budget_unavailable`, or `refusal`, files in `/mnt/session/outputs` are captured as [Files](/concepts/files#files-from-session-outputs). Read them with `client.sessions.outputs.retrieve(session.id)`.
 - **Usage & spend limits**: Per-turn tokens appear on `session.status_idle`. Inspect cumulative usage and per-request receipts at `GET /v1/sessions/{session_id}/usage` and `/usage/requests`. Set `model_spend_limit_micro_usd` on create or update (`null` clears it) to cap one Session; see [Budgets](/concepts/budgets) for workspace-wide budgets and spend enforcement.
+
+## Failure issues
+
+When three runs of one agent version fail with the same error type within a day, the workspace opens an issue for that version and error type. An issue counts its failed runs, keeps when the first and last happened, and links the newest failed runs as examples.
+
+- `GET /v1/issues` (`checkfu issues list`) lists issues, newest failure first, filtered by `agent_id`, `agent_version` and `status`.
+- `GET /v1/issues/{issue_id}` reads one issue.
+- `POST /v1/issues/{issue_id}` sets `status` to `open`, `resolved` or `ignored`, with an optional `resolution_note`. A resolved issue opens again at its next failure. An ignored one stays ignored.
 
 ## Archive and delete
 

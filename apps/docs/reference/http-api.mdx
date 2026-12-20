@@ -89,7 +89,7 @@ Pass `next_page` unchanged as `page` until `next_page` is `null`. Pages can cont
 | `order`            | `asc` or `desc`, by creation | `desc`     |
 | `include_archived` | `true` or `false`            | `false`    |
 
-Agent versions and Webhook deliveries return newest first. Memories sort by path. Session events, output captures, and model usage requests return oldest first by default.
+Agent versions and Webhook deliveries return newest first. `GET /v1/runs` lists the workspace's settled runs across sessions, newest finished first (it takes no `order`); with `group_by` (`agent`, `version`, `status`, `error_type` or `day`) it also returns run counts, cost and p50/p90 duration per group. A run is listed within seconds of its turn's end and kept for 90 days. Memories sort by path. Session events, output captures, and model usage requests return oldest first by default.
 
 `GET /v1/sessions/{session_id}/resources` accepts `page` and a `limit` from 1 to 1000. Omit `limit` to return all remaining resources. When `next_page` has a value, pass it unchanged as `page`.
 
