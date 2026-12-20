@@ -427,6 +427,22 @@ export interface TenantMemoryStorePage {
 }
 
 /** Path-cursor paginated page of memory entries within a memory store. */
+/** What a memory listing shows of one memory: no content. */
+export interface TenantMemoryIndexEntry {
+	readonly id: string
+	readonly path: string
+	readonly content_sha256: string
+	readonly content_size_bytes: number
+	readonly created_at: number
+	readonly updated_at: number
+}
+
+/** A page of a store's memories in path order, and whether more follow it. */
+export interface TenantMemoryIndexPage {
+	readonly data: ReadonlyArray<TenantMemoryIndexEntry>
+	readonly has_more: boolean
+}
+
 export interface TenantMemoryPage {
 	readonly data: ReadonlyArray<TenantMemoryRecord>
 	readonly next_after_path: string | null
@@ -2446,6 +2462,45 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		}
 	}
 
+	// One page of a store's index, in path order: a page's rows are read and no more, with no content.
+	const pageMemoryIndex = (options: {
+		readonly memory_store_id: string
+		readonly path_prefix: string
+		readonly direct_children_only: boolean
+		readonly after_path: string
+		readonly limit: number
+	}): TenantMemoryIndexPage => {
+		const limit = Math.max(1, Math.min(options.limit, 1000))
+		const conditions = ["memory_store_id = ?", "status = 'present'", "path > ?"]
+		const params: Array<string | number> = [options.memory_store_id, options.after_path]
+		if (options.path_prefix !== "") {
+			conditions.push("instr(path, ?) = 1")
+			params.push(options.path_prefix)
+		}
+		if (options.direct_children_only) {
+			conditions.push("instr(substr(path, ?), '/') = 0")
+			params.push([...options.path_prefix].length + 1)
+		}
+		const rows = sqlAll(
+			sql,
+			`SELECT id, path, content_sha256, content_size_bytes, created_at, updated_at FROM memories_v2
+			 WHERE ${conditions.join(" AND ")} ORDER BY path ASC LIMIT ?`,
+			...params,
+			limit + 1,
+		)
+		return {
+			data: rows.slice(0, limit).map((row) => ({
+				id: rowString(row, "id"),
+				path: rowString(row, "path"),
+				content_sha256: rowString(row, "content_sha256"),
+				content_size_bytes: rowNumber(row, "content_size_bytes"),
+				created_at: rowNumber(row, "created_at"),
+				updated_at: rowNumber(row, "updated_at"),
+			})),
+			has_more: rows.length > limit,
+		}
+	}
+
 	const claimAutomationResourceRefs = (input: {
 		readonly automation_id: string
 		readonly workspace_id: string
@@ -2586,6 +2641,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		commitConsolidation,
 		deleteMemoryV2,
 		listMemoriesV2,
+		pageMemoryIndex,
 		// Automation resource references
 		claimAutomationResourceRefs,
 		clearAutomationResourceRefs,

@@ -73,6 +73,7 @@ import type {
 	TenantMcpEventLease,
 	TenantMcpEventSubscriptionRecord,
 	TenantMemoryDeleteResult,
+	TenantMemoryIndexPage,
 	TenantMemoryPage,
 	TenantMemoryRecord,
 	TenantMemoryStoreCreateResult,
@@ -1044,6 +1045,13 @@ export type TenantObjectShape = {
 		readonly after_path?: string
 		readonly limit?: number
 	}) => Effect.Effect<TenantMemoryPage>
+	readonly pageMemoryIndex: (options: {
+		readonly memory_store_id: string
+		readonly path_prefix: string
+		readonly direct_children_only: boolean
+		readonly after_path: string
+		readonly limit: number
+	}) => Effect.Effect<TenantMemoryIndexPage>
 	readonly claimAutomationResourceRefs: (input: {
 		readonly automation_id: string
 		readonly workspace_id: string
@@ -1681,6 +1689,7 @@ export const TenantDOLive = TenantDO.make(
 						store().deleteMemoryV2({ ...input, now_ms: nowMs }),
 					),
 				listMemoriesV2: (options) => Effect.sync(() => store().listMemoriesV2(options)),
+				pageMemoryIndex: (options) => Effect.sync(() => store().pageMemoryIndex(options)),
 				claimAutomationResourceRefs: (input) =>
 					Effect.sync(() => store().claimAutomationResourceRefs(input)),
 				clearAutomationResourceRefs: (automationId) =>
