@@ -12,6 +12,7 @@ import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import type * as Duration from "effect/Duration"
+import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Base64Url from "effect/encoding/Base64Url"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
@@ -41,9 +42,6 @@ export const MemoryReadWaitTimeout = Context.Reference<Duration.Input>(
 	"@checkfu/api/MemoryReadWaitTimeout",
 	{ defaultValue: () => "5 seconds" },
 )
-
-const isDirectChild = (path: string, prefix: string): boolean =>
-	!path.slice(prefix.length).includes("/")
 
 const memoryPageCursor = Schema.decodeUnknownOption(
 	Schema.fromJsonString(Schema.Struct({ scope: Schema.String, after: MemoryPath })),
@@ -370,29 +368,27 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 						}
 						after = cursor.after
 					}
-					const { entries } = yield* access
-						.currentIndex(storeId, [], workspaceId)
-						.pipe(
-							Effect.catchTag("MemoryViewLagging", () =>
-								reject(503, "Timed out waiting for view consistency."),
-							),
-						)
-					const page = entries
-						.filter(
-							(entry) =>
-								entry.path > after &&
-								entry.path.startsWith(prefix) &&
-								(depth !== "1" || isDirectChild(entry.path, prefix)),
-						)
-						.toSorted((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
-						.slice(0, limit + 1)
-					const more = page.length > limit
-					if (more) {
-						page.pop()
-					}
+					const { data: page, has_more: more } = yield* tenants
+						.forTenant(workspaceId)
+						.pageMemoryIndex({
+							memory_store_id: storeId,
+							path_prefix: prefix,
+							direct_children_only: depth === "1",
+							after_path: after,
+							limit,
+						})
 					const last = page.at(-1)
 					return listPage(
-						page.map((entry) => ({ ...entry, type: "memory" as const, memory_store_id: storeId })),
+						page.map((entry) => ({
+							id: MemoryId.make(entry.id),
+							path: entry.path,
+							content_sha256: entry.content_sha256,
+							content_size_bytes: entry.content_size_bytes,
+							created_at: DateTime.makeUnsafe(entry.created_at),
+							updated_at: DateTime.makeUnsafe(entry.updated_at),
+							type: "memory" as const,
+							memory_store_id: storeId,
+						})),
 						more && last !== undefined
 							? Base64Url.encode(JSON.stringify({ scope, after: last.path }))
 							: null,

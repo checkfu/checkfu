@@ -878,6 +878,99 @@ describe("TenantDO SQLite store", () => {
 		}
 	})
 
+	it("pages a store's memory index from the table, reading one page of rows and no more", () => {
+		const { sql, close } = makeTestDoSql()
+		const at = Date.UTC(2026, 11, 11, 15)
+		let rowsRead = 0
+		const counted: typeof sql = {
+			transaction: sql.transaction,
+			exec: (query, ...bindings) => {
+				const rows = Array.from(sql.exec(query, ...bindings))
+				if (query.includes("FROM memories_v2")) {
+					rowsRead += rows.length
+				}
+				return rows
+			},
+		}
+		try {
+			const store = makeTenantStore(counted, () => at)
+			store.createWorkspace({
+				id: "ws_mem",
+				name: "Mem",
+				description: "",
+				metadata_json: "{}",
+				now_ms: at,
+			})
+			store.createMemoryStoreV2({
+				id: "memstore_big",
+				workspace_id: "ws_mem",
+				name: "Big",
+				description: "",
+				metadata_json: "{}",
+				now_ms: at,
+			})
+			const write = (path: string) =>
+				store.writeMemoryV2({
+					id: `mem_${path}`,
+					workspace_id: "ws_mem",
+					memory_store_id: "memstore_big",
+					path,
+					content: "x",
+					content_sha256: "1".repeat(64),
+					content_size_bytes: 1,
+					precondition: { type: "none" },
+					max_memories: 10_000,
+					now_ms: at,
+				})
+			for (let n = 0; n < 1200; n += 1) {
+				write(`/notes/n${String(n).padStart(4, "0")}.md`)
+			}
+			write("/notes2/other.md")
+			write("/notes/sub/deep.md")
+			const page = (extra: Partial<Parameters<typeof store.pageMemoryIndex>[0]> = {}) => {
+				rowsRead = 0
+				const answer = store.pageMemoryIndex({
+					memory_store_id: "memstore_big",
+					path_prefix: "/",
+					direct_children_only: false,
+					after_path: "",
+					limit: 50,
+					...extra,
+				})
+				return { answer, rowsRead }
+			}
+			const first = page()
+			expect(first.answer.data).toHaveLength(50)
+			expect(first.answer.has_more).toBe(true)
+			expect(first.rowsRead).toBe(51)
+			expect(first.answer.data[0]).toMatchObject({ path: "/notes/n0000.md", content_size_bytes: 1 })
+			expect(first.answer.data[0]).not.toHaveProperty("content")
+
+			const next = page({ after_path: first.answer.data.at(-1)?.path ?? "" })
+			expect(next.answer.data[0]?.path).toBe("/notes/n0050.md")
+			expect(next.rowsRead).toBe(51)
+
+			const tail = "/notes/n1199.md"
+			expect(
+				page({ path_prefix: "/notes/", after_path: tail }).answer.data.map(({ path }) => path),
+			).toEqual(["/notes/sub/deep.md"])
+			expect(
+				page({ path_prefix: "/notes", after_path: tail }).answer.data.map(({ path }) => path),
+			).toEqual(["/notes/sub/deep.md", "/notes2/other.md"])
+			expect(
+				page({ path_prefix: "/notes/", direct_children_only: true, after_path: tail }).answer.data,
+			).toEqual([])
+			expect(
+				page({ path_prefix: "/notes/", direct_children_only: true, limit: 1000 }).answer.data,
+			).toHaveLength(1000)
+			const top = page({ direct_children_only: true })
+			expect(top.answer.data).toEqual([])
+			expect(top.rowsRead).toBe(0)
+		} finally {
+			close()
+		}
+	})
+
 	it("sets a storage budget to the stored bytes at each daily count and alerts once for each window and limit, carried by the workspace's next settlement", () => {
 		const { sql, close } = makeTestDoSql()
 		const day = 86_400_000
