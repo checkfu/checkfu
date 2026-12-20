@@ -17,6 +17,7 @@ const webhook = {
 	status: "paused",
 	url: "https://hooks.example.test/private-path?key=private-query",
 	event_types: ["*"],
+	filters: {},
 	definition_revision: 2,
 	secret_revision: 1,
 	previous_secret_expires_at: null,
