@@ -68,6 +68,29 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 	"environments.archive": { object: { runner_key: { default: null } } },
 	"environments.create": { object: { runner_key: { default: null } } },
 	"environments.deleteRunnerKey": { object: { runner_key: { default: null } } },
+	"environments.importDockerfile": {
+		object: {
+			config: {
+				plan: {
+					object: {
+						networking: {
+							plan: {
+								union: "type",
+								members: {
+									limited: {
+										object: {
+											allow_mcp_servers: { default: false },
+											allow_package_managers: { default: false },
+										},
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	},
 	"environments.list": {
 		object: { data: { plan: { array: { object: { runner_key: { default: null } } } } } },
 	},
