@@ -144,20 +144,20 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 				return view === null ? `${childId}: gone` : `${childId}: ${view.status}, turn ${view.turn}`
 			})
 
+		const tenants = Option.getOrUndefined(yield* Effect.serviceOption(TenantClient))
+		const tenant = tenants?.forTenant(workspaceId)
+		const { meta } = parentSnapshot
+		const own =
+			tenant === undefined ? null : yield* tenant.getAgentVersionV2(meta.agentId, meta.agentVersion)
+		const subagents = own === null ? null : decodeAgentSubagents(own.subagents)
+
 		// A listed agent runs as its own active, pinned version; a copy of the parent's agent otherwise.
 		const startedAgent = (name: string | undefined) =>
 			Effect.gen(function* () {
-				const { meta } = parentSnapshot
 				if (name === undefined) {
 					return sameAgentAs(meta)
 				}
-				const tenants = Option.getOrUndefined(yield* Effect.serviceOption(TenantClient))
-				const tenant = tenants?.forTenant(workspaceId)
-				const own =
-					tenant === undefined
-						? null
-						: yield* tenant.getAgentVersionV2(meta.agentId, meta.agentVersion)
-				const listed = own === null ? [] : (decodeAgentSubagents(own.subagents)?.agents ?? [])
+				const listed = subagents?.agents ?? []
 				const names: Array<string> = []
 				for (const entry of listed) {
 					const head = tenant === undefined ? null : yield* tenant.getAgentV2(entry.agent_id)
@@ -206,15 +206,31 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 					`subagent:${sessionId}:${turn}:${taskId}`,
 					workspaceId,
 				)
-				if (childOf(childId) === undefined && children.length >= MAX_SUBAGENT_SESSIONS) {
-					return failed(`A session starts at most ${MAX_SUBAGENT_SESSIONS} subagents.`)
+				if (childOf(childId) === undefined) {
+					if (children.length >= MAX_SUBAGENT_SESSIONS) {
+						return failed(`A session starts at most ${MAX_SUBAGENT_SESSIONS} subagents.`)
+					}
+					const limit = subagents?.max_concurrent
+					const running =
+						limit === undefined
+							? 0
+							: (yield* Effect.forEach(
+									children,
+									(child) => runner.getSession(child.sessionId, workspaceId),
+									{ concurrency: 8 },
+								)).filter((view) => view?.status === "running").length
+					if (limit !== undefined && running >= limit) {
+						return failed(
+							`At most ${limit} subagents run at once. Wait for one with subagent_wait or stop one with subagent_stop, then start another.`,
+						)
+					}
 				}
 				yield* parent.recordSubagentSession(childId, turn)
 				const existing = yield* runner.getSession(childId, workspaceId)
 				let startedWith = COPIED_WORKSPACE
 				let headCommitId: string | undefined
 				if (existing === null) {
-					const { meta, details } = parentSnapshot
+					const { details } = parentSnapshot
 					const ext = decodeSessionExtendedContext(details.system_context_json)
 					const refName = `refs/heads/subagent/${childId}`
 					const repos = Option.getOrUndefined(yield* Effect.serviceOption(RepoClient))
