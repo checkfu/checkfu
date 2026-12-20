@@ -169,7 +169,7 @@ const collectRequestParts = (
 		const params: Record<string, string> = {}
 		const query: RequestParts["query"] = {}
 		const headers: Record<string, string> = {}
-		let body: StructuredRecord | undefined
+		let body: StructuredRecord | undefined = spec.hasBody ? {} : undefined
 
 		const idempotencyKey = spec.flags.find(
 			(flag) => flag.location === "header" && flag.wireName === "idempotency-key",
@@ -183,60 +183,6 @@ const collectRequestParts = (
 
 		const maxBytes = spec.maxInputBytes === undefined ? undefined : inputBudget(spec.maxInputBytes)
 		const repeatFlag = spec.flags.find((fl) => fl.kind === "repeat-structured")
-		if (spec.hasBody) {
-			if (repeatFlag !== undefined) {
-				const rawList = rawFlags[repeatFlag.propName]
-				const items = Array.isArray(rawList) ? rawList : []
-				const stdinVal = yield* readPipedStdin(maxBytes)
-				if (items.length > 0 && Option.isSome(stdinVal)) {
-					return yield* usageError(
-						`Provide ${repeatFlag.wireName} via either --${repeatFlag.flagName} or stdin, not both.`,
-					)
-				}
-				if (items.length > 0) {
-					const parsed: Array<StructuredValue> = []
-					for (const [index, entry] of items.entries()) {
-						parsed.push(
-							yield* resolveStructuredInput(
-								String(entry),
-								`--${repeatFlag.flagName}[${index}]`,
-								maxBytes,
-							),
-						)
-					}
-					body = { [repeatFlag.wireName]: parsed }
-				} else if (Option.isSome(stdinVal)) {
-					const val = stdinVal.value
-					if (Array.isArray(val)) {
-						body = { [repeatFlag.wireName]: val }
-					} else if (isPlainRecord(val)) {
-						// The payload can declare fields that are accepted only through stdin.
-						const fields =
-							payloadSchema === undefined
-								? []
-								: payloadFieldNames(SchemaAST.toEncoded(payloadSchema.ast))
-						const keys = Object.keys(val)
-						body =
-							keys.length === 0 || keys.some((key) => fields.includes(key))
-								? Object.fromEntries(Object.entries(val))
-								: { [repeatFlag.wireName]: [val] }
-					} else {
-						return yield* usageError(
-							`Expected stdin to be { ${repeatFlag.wireName}: [...] }, an array, or a single item object.`,
-						)
-					}
-				} else if (repeatFlag.required) {
-					return yield* usageError(
-						`Provide at least one item via --${repeatFlag.flagName} or stdin.`,
-					)
-				} else {
-					body = {}
-				}
-			} else {
-				body = { ...(yield* readPipedStdinRecord(spec.cliLabel, maxBytes)) }
-			}
-		}
-
 		for (const fl of spec.flags) {
 			if (fl.kind === "repeat-structured") {
 				continue
@@ -297,6 +243,68 @@ const collectRequestParts = (
 			}
 		}
 
+		if (body !== undefined) {
+			const flags = body
+			const complete =
+				Object.keys(flags).length > 0 &&
+				(payloadSchema === undefined ||
+					(yield* Effect.isSuccess(decodeWithTop(payloadSchema, flags, spec.cliLabel))))
+			if (repeatFlag !== undefined) {
+				const rawList = rawFlags[repeatFlag.propName]
+				const items = Array.isArray(rawList) ? rawList : []
+				const stdinVal = yield* readPipedStdin(
+					items.length > 0 || complete ? "probe" : "wait",
+					maxBytes,
+				)
+				if (items.length > 0 && Option.isSome(stdinVal)) {
+					return yield* usageError(
+						`Provide ${repeatFlag.wireName} via either --${repeatFlag.flagName} or stdin, not both.`,
+					)
+				}
+				if (items.length > 0) {
+					const parsed: Array<StructuredValue> = []
+					for (const [index, entry] of items.entries()) {
+						parsed.push(
+							yield* resolveStructuredInput(
+								String(entry),
+								`--${repeatFlag.flagName}[${index}]`,
+								maxBytes,
+							),
+						)
+					}
+					body = { [repeatFlag.wireName]: parsed }
+				} else if (Option.isSome(stdinVal)) {
+					const val = stdinVal.value
+					if (Array.isArray(val)) {
+						body = { [repeatFlag.wireName]: val }
+					} else if (isPlainRecord(val)) {
+						// The payload can declare fields that are accepted only through stdin.
+						const fields =
+							payloadSchema === undefined
+								? []
+								: payloadFieldNames(SchemaAST.toEncoded(payloadSchema.ast))
+						const keys = Object.keys(val)
+						body =
+							keys.length === 0 || keys.some((key) => fields.includes(key))
+								? Object.fromEntries(Object.entries(val))
+								: { [repeatFlag.wireName]: [val] }
+					} else {
+						return yield* usageError(
+							`Expected stdin to be { ${repeatFlag.wireName}: [...] }, an array, or a single item object.`,
+						)
+					}
+				} else if (repeatFlag.required) {
+					return yield* usageError(
+						`Provide at least one item via --${repeatFlag.flagName} or stdin.`,
+					)
+				} else {
+					body = {}
+				}
+			} else {
+				body = yield* readPipedStdinRecord(complete ? "probe" : "wait", spec.cliLabel, maxBytes)
+			}
+			body = { ...body, ...flags }
+		}
 		return { params, query, headers, body }
 	})
 
