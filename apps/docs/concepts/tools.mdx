@@ -155,7 +155,9 @@ The model sees each tool on an Agent's MCP server as `mcp__<server>__<tool>`. Ch
 
 ### A server that asks the person for input
 
-An MCP server can stop a call to ask for input (elicitation). The turn then pauses with `requires_action` on an `agent.custom_tool_use` event that carries `mcp_server_name`. Its `input.input_requests` holds what the server asked, keyed as the server keyed it. Answer with a `user.custom_tool_result` whose text is the JSON elicitation result:
+An MCP server can stop a call to ask for input (elicitation). The turn then pauses with `requires_action` on an `agent.custom_tool_use` event that carries `mcp_server_name`. Its `input.input_requests` holds what the server asked, keyed as the server keyed it. In the dashboard, review the server name and its questions before choosing **Accept** or **Decline**. Accept sends the answers together. Decline sends no field values. The dashboard supports text, numbers, booleans, and lists of string choices. If it cannot display a request, you can decline it or answer through the API.
+
+In the API, answer with a `user.custom_tool_result` whose text is the JSON elicitation result:
 
 ```ts
 await client.sessions.events.send(sessionId, {

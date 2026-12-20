@@ -80,6 +80,31 @@ const waitingOnCustomCall = [
 	waitingOnACall[2],
 ]
 
+const seat = {
+	method: "elicitation/create",
+	params: {
+		mode: "form",
+		message: "Which seat?",
+		requestedSchema: {
+			type: "object",
+			properties: { seat: { type: "string", title: "Seat" } },
+			required: ["seat"],
+		},
+	},
+}
+const waitingOnServer = (requests: unknown) => [
+	waitingOnACall[0],
+	{
+		...envelope(2),
+		type: "agent.custom_tool_use",
+		tool_use_id: "tu_1",
+		name: "book",
+		mcp_server_name: "air",
+		input: { input_requests: requests },
+	},
+	waitingOnACall[2],
+]
+
 const waitingOnAQuestion = [
 	waitingOnACall[0],
 	{
@@ -809,6 +834,116 @@ describe("sending a message from a session's page", () => {
 			expect(page.messages()).toHaveLength(1)
 			expect(page.messages()[0]?.body).toMatchObject({
 				events: [{ type: "user.custom_tool_result", custom_tool_use_id: "tu_1" }],
+			})
+		} finally {
+			await page.unmount()
+		}
+	})
+
+	it("answers a server form with the requested fields and no application result controls", async () => {
+		const page = await open(waitingOnServer({ seat }))
+		try {
+			const field = await within(page.container).findByLabelText<HTMLInputElement>("Seat")
+			expect(page.container.textContent).toContain("Which seat?")
+			expect(page.container.textContent).toContain("on air")
+			expect(page.container.textContent).not.toContain("in your application")
+			expect(page.container.textContent).not.toContain("input_requests")
+			expect(within(page.container).queryByLabelText("Result")).toBeNull()
+			expect(button(page.container, "Accept").disabled).toBe(true)
+			fireEvent.input(field, { target: { value: "12A" } })
+			await waitFor(() => expect(button(page.container, "Accept").disabled).toBe(false))
+			button(page.container, "Accept").click()
+			await waitFor(() => expect(page.messages()).toHaveLength(1))
+			expect(page.messages()[0]?.body).toEqual({
+				events: [
+					{
+						type: "user.custom_tool_result",
+						custom_tool_use_id: "tu_1",
+						content: [
+							{
+								type: "text",
+								text: JSON.stringify({ action: "accept", content: { seat: "12A" } }),
+							},
+						],
+					},
+				],
+			})
+		} finally {
+			await page.unmount()
+		}
+	})
+	it("keys answers to multiple server requests and keeps number and boolean values", async () => {
+		const extra = {
+			method: "elicitation/create",
+			params: {
+				message: "Add luggage?",
+				requestedSchema: {
+					type: "object",
+					properties: {
+						bags: { type: "integer", minimum: 1 },
+						insured: { type: "boolean" },
+						note: { type: "string" },
+					},
+					required: ["bags", "insured"],
+				},
+			},
+		}
+		const page = await open(waitingOnServer({ place: seat, extra }))
+		try {
+			const screen = within(page.container)
+			fireEvent.input(await screen.findByLabelText("Seat"), { target: { value: "8B" } })
+			fireEvent.input(screen.getByLabelText("bags"), { target: { value: "0" } })
+			fireEvent.change(screen.getByLabelText("insured"), { target: { value: "false" } })
+			await drain()
+			expect(button(page.container, "Accept").disabled).toBe(true)
+			fireEvent.input(screen.getByLabelText("bags"), { target: { value: "2" } })
+			await waitFor(() => expect(button(page.container, "Accept").disabled).toBe(false))
+			button(page.container, "Accept").click()
+			await waitFor(() => expect(page.messages()).toHaveLength(1))
+			expect(page.messages()[0]?.body).toMatchObject({
+				events: [
+					{
+						content: [
+							{
+								text: JSON.stringify({
+									place: { action: "accept", content: { seat: "8B" } },
+									extra: { action: "accept", content: { bags: 2, insured: false } },
+								}),
+							},
+						],
+					},
+				],
+			})
+		} finally {
+			await page.unmount()
+		}
+	})
+	it("declines a server form without submitting the draft", async () => {
+		const page = await open(waitingOnServer({ seat }))
+		try {
+			const field = await within(page.container).findByLabelText("Seat")
+			fireEvent.input(field, { target: { value: "12A" } })
+			await waitFor(() => expect(button(page.container, "Accept").disabled).toBe(false))
+			button(page.container, "Decline").click()
+			await waitFor(() => expect(page.messages()).toHaveLength(1))
+			expect(page.messages()[0]?.body).toMatchObject({
+				events: [{ content: [{ text: JSON.stringify({ action: "decline" }) }] }],
+			})
+		} finally {
+			await page.unmount()
+		}
+	})
+	it("declines unsupported server requests without inventing a result", async () => {
+		const page = await open(
+			waitingOnServer({ one: { method: "elicitation/create", params: { mode: "url" } } }),
+		)
+		try {
+			await waitFor(() => expect(page.container.textContent).toContain("Decline"))
+			expect(within(page.container).queryByRole("button", { name: "Accept" })).toBeNull()
+			button(page.container, "Decline").click()
+			await waitFor(() => expect(page.messages()).toHaveLength(1))
+			expect(page.messages()[0]?.body).toMatchObject({
+				events: [{ content: [{ text: JSON.stringify({ action: "decline" }) }] }],
 			})
 		} finally {
 			await page.unmount()

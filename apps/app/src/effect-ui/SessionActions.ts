@@ -13,7 +13,14 @@ export function submission(previous: Submission | null, body: string): Submissio
 	return previous?.body === body ? previous : { body, key: newIdempotencyKey() }
 }
 
-export const AnswerKind = Schema.Literals(["allow", "deny", "result", "answer"])
+export const AnswerKind = Schema.Literals([
+	"allow",
+	"deny",
+	"result",
+	"answer",
+	"accept",
+	"decline",
+])
 export type AnswerKind = typeof AnswerKind.Type
 
 export const answerEvent = (
@@ -28,6 +35,9 @@ export const answerEvent = (
 			return allowEvent(id)
 		case "deny":
 			return denyEvent(id, value)
+		case "accept":
+		case "decline":
+			return customResultEvent(id, value, false)
 		case "result":
 			return customResultEvent(id, value, failed)
 		case "answer":

@@ -20,6 +20,7 @@ import {
 import { denialLengthError, lengthError, MAX_RESULT_LENGTH } from "../session-errors.ts"
 import { captureTurnOf } from "../session-capture.ts"
 import { sessionTitle } from "../session-summary.ts"
+import { serverForms, serverReply } from "../mcp-elicitation.ts"
 import { answerKindOf, askUserQuestion, pickedSelection, sessionCallsOf } from "../tool-calls.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
@@ -216,6 +217,7 @@ const styles = stylex.create({
 })
 
 const Answer = Schema.Struct({
+	fields: Schema.Record(Schema.String, Schema.String),
 	draft: Schema.String,
 	failed: Schema.Boolean,
 	selection: Schema.Array(Schema.String),
@@ -225,6 +227,7 @@ const Answer = Schema.Struct({
 })
 type Answer = typeof Answer.Type
 const emptyAnswer: Answer = {
+	fields: {},
 	draft: "",
 	failed: false,
 	selection: [],
@@ -239,6 +242,7 @@ const draftedAnswer = (answers: Readonly<Record<string, Answer>>) =>
 		([, answer]) =>
 			answer.state !== "locked" &&
 			(answer.draft !== "" ||
+				Object.values(answer.fields).some((value) => value !== "") ||
 				answer.failed ||
 				answer.selection.length > 0 ||
 				answer.submission !== null),
@@ -276,6 +280,7 @@ const Message = UiSchema.TaggedEnum({
 	ReviewArchive: {},
 	CancelArchive: {},
 	ConfirmArchive: {},
+	EditedField: { id: Schema.String, field: Schema.String, value: Schema.String },
 	EditAnswer: { id: Schema.String, text: Schema.String },
 	MarkFailed: { id: Schema.String, checked: Schema.Boolean },
 	PickOption: { id: Schema.String, value: Schema.String, picked: Schema.Boolean },
@@ -770,6 +775,7 @@ export const SessionDetail = Html.component({
 					return session === undefined || session.archived_at !== null || model.archive !== "review"
 						? model
 						: $.evolve({ archive: "pending" }).run(write(SessionWrite.Archive()))
+				case "EditedField":
 				case "EditAnswer":
 				case "MarkFailed": {
 					const answer = answerOf(model.answers, message.id)
@@ -777,9 +783,11 @@ export const SessionDetail = Html.component({
 						return model
 					}
 					const next =
-						message._tag === "EditAnswer"
-							? { ...answer, draft: message.text }
-							: { ...answer, failed: message.checked }
+						message._tag === "EditedField"
+							? { ...answer, fields: { ...answer.fields, [message.field]: message.value } }
+							: message._tag === "EditAnswer"
+								? { ...answer, draft: message.text }
+								: { ...answer, failed: message.checked }
 					return $.evolve({ answers: { ...model.answers, [message.id]: next } })
 				}
 				case "PickOption": {
@@ -823,9 +831,19 @@ export const SessionDetail = Html.component({
 					) {
 						return model
 					}
+					const value =
+						kind === "accept" || kind === "decline"
+							? serverReply(serverForms(call), answer.fields, kind)
+							: answer.draft
+					if (
+						value === undefined ||
+						((kind === "accept" || kind === "decline") && value.length > MAX_RESULT_LENGTH)
+					) {
+						return model
+					}
 					const intent = submission(
 						answer.submission,
-						JSON.stringify(answerEvent(id, kind, answer.draft, answer.failed, answer.selection)),
+						JSON.stringify(answerEvent(id, kind, value, answer.failed, answer.selection)),
 					)
 					return $.evolve({
 						toolReview: model.toolReview?.id === id ? null : model.toolReview,
@@ -838,7 +856,7 @@ export const SessionDetail = Html.component({
 							SessionWrite.Answer({
 								id,
 								kind,
-								value: answer.draft,
+								value,
 								failed: answer.failed,
 								selection: answer.selection,
 								key: intent.key,
@@ -1091,6 +1109,8 @@ export const SessionDetail = Html.component({
 				const state = answerOf(model.answers, id)
 				return {
 					draft: state.draft,
+					fields: state.fields,
+					editedField: (field: string, value: string) => Message.EditedField({ id, field, value }),
 					failed: state.failed,
 					selection: state.selection,
 					error: state.error,

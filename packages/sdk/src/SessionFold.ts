@@ -259,7 +259,7 @@ export const foldSessionEvents = (
 								? "custom"
 								: "tool",
 					name: event.name,
-					server: event.type === "agent.mcp_tool_use" ? event.mcp_server_name : undefined,
+					server: "mcp_server_name" in event ? event.mcp_server_name : undefined,
 					title: event.type === "agent.mcp_tool_use" ? event.tool_title : undefined,
 					annotations: event.type === "agent.mcp_tool_use" ? event.tool_annotations : undefined,
 					permissionSource:

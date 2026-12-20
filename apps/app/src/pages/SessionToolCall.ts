@@ -1,7 +1,7 @@
 import { CopyButton } from "@checkfu/ui/clipboard"
 import type { Tone } from "@checkfu/ui/chip-styles"
 import { Chip } from "@checkfu/ui/collection"
-import { Button, Callout, Input, Textarea } from "@checkfu/ui/controls"
+import { Button, Callout, Input, Select, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
@@ -14,6 +14,7 @@ import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { AnswerKind } from "../effect-ui/SessionActions.ts"
 import { quoteServerText, showArguments, showScript } from "../approval-text.ts"
 import { denialLengthError, MAX_RESULT_LENGTH } from "../session-errors.ts"
+import { asksForInput, fieldHint, serverForms, serverReply } from "../mcp-elicitation.ts"
 import { askUserQuestion, takesText, TOOL_REJECTIONS } from "../tool-calls.ts"
 import type { AskUserQuestion, ToolCall, ToolCallStatus } from "../tool-calls.ts"
 import type { AnswerView } from "./SessionTranscript.ts"
@@ -164,8 +165,96 @@ function questionForm<M>(
 		)
 }
 
+function serverForm<M>(
+	h: Html.H<M>,
+	call: ToolCall,
+	answer: AnswerView<M>,
+	problem: View.Content<M> | null,
+): View.Content<M> {
+	const forms = serverForms(call)
+	const result = serverReply(forms, answer.fields, "accept")
+	const tooLong = result !== undefined && result.length > MAX_RESULT_LENGTH
+	return h.form
+		.attrs(sx(styles.answerForm))
+		.on("submit", answer.send("accept"))
+		.children(
+			forms === undefined
+				? Callout(h, "error", [
+						"This server request cannot be displayed as a form. You can decline it.",
+					])
+				: forms.map((form) =>
+						h.div
+							.key(form.key)
+							.attrs(sx(styles.answerForm))
+							.children(
+								h.strong.children(quoteServerText(form.message).text),
+								form.fields.map(({ id, name, schema, required }) => {
+									const label = quoteServerText(schema.title || name).text
+									const hint = fieldHint(schema)
+									const options = schema.type === "boolean" ? ["true", "false"] : schema.enum
+									const value = answer.fields[id] ?? ""
+									return h.label
+										.key(id)
+										.attrs(sx(styles.stack))
+										.children(
+											h.span.children(label, required ? "" : " (optional)"),
+											options === undefined
+												? Input(h)
+														.attr("type", schema.type === "string" ? "text" : "number")
+														.attr("step", schema.type === "number" ? "any" : undefined)
+														.attrs({ "aria-label": label, autocomplete: "off" })
+														.disabled(answer.disabled)
+														.value(value)
+														.on("input", ({ value }) => answer.editedField(id, value))
+												: Select(h)
+														.attr("aria-label", label)
+														.disabled(answer.disabled)
+														.value(value)
+														.on("change", ({ value }) => answer.editedField(id, value))
+														.children(
+															h.option.attr("value", "").children("Choose…"),
+															options.map((option) =>
+																h.option
+																	.key(option)
+																	.attr("value", option)
+																	.children(quoteServerText(option).text),
+															),
+														),
+											hint === "" ? null : h.span.attrs(sx(ui.controlHint)).children(hint),
+											schema.description === undefined
+												? null
+												: h.span
+														.attrs(sx(ui.controlHint))
+														.children(quoteServerText(schema.description).text),
+										)
+								}),
+							),
+					),
+			tooLong
+				? h.p
+						.attrs(sx(ui.controlError))
+						.children("Your answers are too long to send. Shorten them and try again.")
+				: null,
+			h.div.attrs(sx(styles.row)).children(
+				forms === undefined
+					? null
+					: Button(h, { size: "sm", type: "submit" })
+							.disabled(answer.disabled || result === undefined || tooLong)
+							.children("Accept"),
+				Button(h, { size: "sm", variant: "outline", type: "button" })
+					.disabled(answer.disabled)
+					.on("click", answer.send("decline"))
+					.children("Decline"),
+			),
+			problem,
+		)
+}
+
 function answerForm<M>(h: Html.H<M>, call: ToolCall, answer: AnswerView<M>): View.Content<M> {
 	const problem = answer.error === null ? null : Callout(h, "error", [answer.error])
+	if (asksForInput(call)) {
+		return serverForm(h, call, answer, problem)
+	}
 	const question = askUserQuestion(call)
 	if (question !== undefined) {
 		return questionForm(h, question, answer, problem)
@@ -281,14 +370,16 @@ function toolCard<M>(
 			? { label: "Outcome unconfirmed", tone: "yellow" as const }
 			: statusOf[call.status]
 	const waiting = call.status === "waiting"
+	const elicitation = asksForInput(call)
 	const script =
 		call.name === "codemode" && typeof call.input["code"] === "string"
 			? call.input["code"]
 			: undefined
 	const shownInput = script === undefined ? showArguments(call.input) : showScript(script)
 	const outcome = call.outcome
-	const elapsedLabel =
-		call.kind === "custom"
+	const elapsedLabel = elicitation
+		? "Elapsed, including your response"
+		: call.kind === "custom"
 			? "Elapsed, including application response"
 			: call.askedFirst
 				? "Elapsed, including approval"
@@ -329,7 +420,7 @@ function toolCard<M>(
 						: h.span
 								.attrs(sx(ui.muted))
 								.children(call.server === "builtin" ? "in the workspace" : `on ${call.server}`),
-					call.kind === "custom" && askUserQuestion(call) === undefined
+					call.kind === "custom" && !elicitation && askUserQuestion(call) === undefined
 						? h.span.attrs(sx(ui.muted)).children("in your application")
 						: null,
 					h.span
@@ -346,13 +437,20 @@ function toolCard<M>(
 								.children(`${elapsedLabel}: ${(elapsed / 1000).toLocaleString()} s`),
 					serverHints(h, call),
 					permissionReason(h, call, waiting),
-					block(h, script === undefined ? "Input" : "Script", shownInput.text, call.inputTruncated),
-					waiting && shownInput.changed
+					waiting && elicitation
+						? null
+						: block(
+								h,
+								script === undefined ? "Input" : "Script",
+								shownInput.text,
+								call.inputTruncated,
+							),
+					waiting && !elicitation && shownInput.changed
 						? h.p
 								.attrs(sx(ui.controlHint))
 								.children(String.raw`Hidden or invisible characters are shown as \u escapes.`)
 						: null,
-					waiting && call.inputTruncated
+					waiting && !elicitation && call.inputTruncated
 						? Callout(h, "error", [
 								"The log keeps only part of this input. Allowing it runs the whole call, including what is not shown.",
 							])
@@ -370,7 +468,9 @@ function toolCard<M>(
 								.children(`This call did not run: ${TOOL_REJECTIONS[outcome.rejected]}.`),
 					waiting && answer !== undefined
 						? answerForm(h, call, answer)
-						: answerReceipt(h, call.answer),
+						: elicitation && call.answer?.kind === "result"
+							? block(h, "Your response", call.answer.text)
+							: answerReceipt(h, call.answer),
 					outcome === undefined
 						? null
 						: block(
@@ -399,6 +499,7 @@ const Tool = Schema.declare<ToolCall>(
 )
 
 const Answer = Schema.Struct({
+	fields: Schema.Record(Schema.String, Schema.String),
 	draft: Schema.String,
 	failed: Schema.Boolean,
 	selection: Schema.Array(Schema.String),
@@ -407,6 +508,7 @@ const Answer = Schema.Struct({
 })
 
 const Interaction = UiSchema.TaggedEnum({
+	EditedField: { field: Schema.String, value: Schema.String },
 	Edited: { value: Schema.String },
 	Marked: { checked: Schema.Boolean },
 	Picked: { value: Schema.String, picked: Schema.Boolean },
@@ -449,6 +551,7 @@ export const SessionToolCall = Html.component({
 				? undefined
 				: {
 						...h.props.answer,
+						editedField: (field, value) => Interaction.EditedField({ field, value }),
 						changed: (value) => Interaction.Edited({ value }),
 						markedFailed: (checked) => Interaction.Marked({ checked }),
 						picked: (value, picked) => Interaction.Picked({ value, picked }),
