@@ -21,7 +21,7 @@ import type {
 	WorkspaceCredential,
 	WorkspaceCredentialCheck,
 } from "../Connection/WorkspaceCredentials.ts"
-import type { WorkspaceId } from "@checkfu/sdk/Schemas"
+import type { ProviderCredentialId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { cloudflareDecisionModel, isDecisionCredentialProvider } from "@checkfu/sdk/Schemas"
 import { reject } from "./HttpHelpers.ts"
 
@@ -168,6 +168,19 @@ export const requireJudgment = (graph: AutomationGraph, workspaceId: WorkspaceId
 						},
 					]
 		})
+		yield* requireDecisionModels(decisions, workspaceId)
+	})
+
+/** Refuses with decision_model_unavailable a decision whose model or credential cannot answer. */
+export const requireDecisionModels = (
+	decisions: ReadonlyArray<{
+		readonly id: string
+		readonly credential: ProviderCredentialId | undefined
+		readonly gatewayModel: string | undefined
+	}>,
+	workspaceId: WorkspaceId,
+) =>
+	Effect.gen(function* () {
 		if (decisions.length === 0) {
 			return
 		}

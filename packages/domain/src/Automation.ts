@@ -59,6 +59,7 @@ export {
 	AutomationDelivery,
 	DEFAULT_DECIDE_MODEL,
 	DEFAULT_GRAPH,
+	answerDecision,
 	MAX_AUTOMATION_DELIVERY_BODY_LENGTH,
 	WORKFLOW_PARKED,
 	answerCount,
@@ -101,7 +102,12 @@ export {
 	NotionPageId,
 	incomingEventText,
 } from "./Automation/IncomingAutomationEvent.ts"
-export { JUDGMENT_UNAVAILABLE, Judgment, JudgmentRefused } from "./Automation/Judgment.external.ts"
+export {
+	JUDGMENT_UNAVAILABLE,
+	Judgment,
+	JudgmentRefused,
+	JudgmentUnresolved,
+} from "./Automation/Judgment.external.ts"
 export { onceTime } from "./Automation/OnceTime.ts"
 export {
 	PlatformAutomationOrigin,

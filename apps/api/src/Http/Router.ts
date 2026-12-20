@@ -42,6 +42,7 @@ import {
 } from "./Api.ts"
 import { ArtifactsLive } from "./ArtifactsHandlers.ts"
 import { BudgetsLive, UsageLive } from "./BudgetsUsageHandlers.ts"
+import { DecisionsLive } from "./DecisionsHandlers.ts"
 import { FilesLive } from "./FilesHandlers.ts"
 import {
 	InboundBindingsLive,
@@ -158,6 +159,7 @@ export const ProjectHandlersLive = Layer.mergeAll(
 	EnvironmentsLive,
 	SessionsLive,
 	AutomationsLive,
+	DecisionsLive,
 	ArtifactsLive,
 	FilesLive,
 	VaultsLive,

@@ -11317,6 +11317,57 @@
 					}
 				}
 			},
+			"POST /v1/decisions": {
+				"operationId": "decisions.create",
+				"parameters": [],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": ["decisions", "model", "provider_credential_id"],
+					"requiredFields": ["decisions"],
+					"schemaHash": "7d57ac4e10db75ba5d29b101d2c29dd73eba5e35f602ee1d399ca45168287166"
+				},
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "cc996ca4a8167c7991abb87f0243c33d89c47bb178841d5bd4e43e2513685889"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"POST /v1/environments": {
 				"operationId": "environments.create",
 				"parameters": [
@@ -17940,7 +17991,7 @@
 					"type",
 					"until"
 				],
-				"schemaHash": "cb6f18a53929f3d581d17064125c70baf2c41cc582bd82a4be62edd5affab3c3"
+				"schemaHash": "188d1b9f3ed678bc52f3b8fec70244540dddd5279a72f94e1dc6861fcd0db404"
 			},
 			"AutomationNode_1": {
 				"fields": [
@@ -18021,7 +18072,7 @@
 					"type",
 					"until"
 				],
-				"schemaHash": "b3b1e8726376a31a82af78cff2ebe52798ef0600d9e64992c284a612fab8e50d"
+				"schemaHash": "8a098e28e507fb44d49ba38883eaa745f053575b93705a36c1cba126c76b7169"
 			},
 			"AutomationParallelNode": {
 				"fields": ["branches", "then", "type"],
@@ -18039,6 +18090,11 @@
 				"schemaHash": "53ef1bcc166f3659ae9acdbc0b0e35b6cd3092278e5a5bcb78c749ef32711091"
 			},
 			"AutomationQuestion_1": {
+				"fields": ["ask", "levels", "no", "options", "pass_at", "sure_at", "type", "yes"],
+				"required": ["ask", "levels", "options", "pass_at", "type"],
+				"schemaHash": "53ef1bcc166f3659ae9acdbc0b0e35b6cd3092278e5a5bcb78c749ef32711091"
+			},
+			"AutomationQuestion_2": {
 				"fields": ["ask", "levels", "no", "options", "pass_at", "sure_at", "type", "yes"],
 				"required": ["ask", "levels", "options", "pass_at", "type"],
 				"schemaHash": "53ef1bcc166f3659ae9acdbc0b0e35b6cd3092278e5a5bcb78c749ef32711091"
@@ -18271,6 +18327,16 @@
 				"fields": ["categories", "domain", "id", "kinds", "name", "tier", "type"],
 				"required": ["categories", "domain", "id", "kinds", "name", "tier", "type"],
 				"schemaHash": "043ab7226f5b04339137a01d94d25abd98290c104072a315d5649bb19538b66c"
+			},
+			"DecisionAnswer": {
+				"fields": ["answer", "input_tokens", "probabilities", "probability"],
+				"required": ["answer", "input_tokens", "probabilities", "probability"],
+				"schemaHash": "8fe0e3ad0a4d20bcd077e5d518a31c9d6425734862e30d5e148d0bebd90d61e0"
+			},
+			"DecisionsResponse": {
+				"fields": ["decisions", "model", "type"],
+				"required": ["decisions", "model", "type"],
+				"schemaHash": "81f34e81b710159c42220f26622b995c74f07929aa7c033f4e0c8b6cf8907f87"
 			},
 			"EnvironmentVariableVaultCredential": {
 				"fields": [
@@ -19285,6 +19351,7 @@
 					"CheckfuOptions",
 					"CheckfuSdkError",
 					"CustodyRewrapParams",
+					"DecisionCreateParams",
 					"DownloadLimits",
 					"DurationInput",
 					"Environment",
@@ -19545,6 +19612,7 @@
 					"CreateCatalogCredentialBody",
 					"CreateChannelIdentity",
 					"CreateCredentialBody",
+					"CreateDecisionsBody",
 					"CreateEnvironmentBody",
 					"CreateEvalRunBody",
 					"CreateEvalSetBody",
@@ -19801,6 +19869,7 @@
 					"CreateCatalogCredentialBody",
 					"CreateChannelIdentity",
 					"CreateCredentialBody",
+					"CreateDecisionsBody",
 					"CreateEnvironmentBody",
 					"CreateEvalRunBody",
 					"CreateEvalSetBody",
@@ -20020,6 +20089,7 @@
 					"CreateCatalogCredentialBody",
 					"CreateChannelIdentity",
 					"CreateCredentialBody",
+					"CreateDecisionsBody",
 					"CreateEnvironmentBody",
 					"CreateEvalRunBody",
 					"CreateEvalSetBody",
@@ -20276,6 +20346,7 @@
 					"CreateCatalogCredentialBody",
 					"CreateChannelIdentity",
 					"CreateCredentialBody",
+					"CreateDecisionsBody",
 					"CreateEnvironmentBody",
 					"CreateEvalRunBody",
 					"CreateEvalSetBody",
@@ -20652,6 +20723,8 @@
 					"CustomTool",
 					"CustomToolName",
 					"CustomToolUrl",
+					"DecisionAnswer",
+					"DecisionsResponse",
 					"decodeApiErrorEnvelope",
 					"DEFAULT_API_URL",
 					"DEFAULT_AUTOMATION_GRAPH",
@@ -20826,6 +20899,7 @@
 					"MAX_CUSTOM_TOOL_INPUT_SCHEMA_LENGTH",
 					"MAX_CUSTOM_TOOL_RESULT_LENGTH",
 					"MAX_CUSTOM_TOOLS",
+					"MAX_DECISIONS_PER_REQUEST",
 					"MAX_DENY_MESSAGE_LENGTH",
 					"MAX_DOCKERFILE_BYTES",
 					"MAX_ENVIRONMENT_DESCRIPTION_LENGTH",
@@ -21270,6 +21344,9 @@
 					"CredentialSnapshot",
 					"CustodyRewrapParams",
 					"CustomTool",
+					"DecisionAnswer",
+					"DecisionCreateParams",
+					"DecisionsResponse",
 					"DeletedWorkspace",
 					"DockerfileImportResult",
 					"DockerfileUnmappedLine",
@@ -21676,6 +21753,7 @@
 					"CheckfuFetchError",
 					"createFetchClient",
 					"custodyRewrap",
+					"decisionsCreate",
 					"environmentsArchive",
 					"environmentsCreate",
 					"environmentsCreateRunnerKey",
@@ -22164,6 +22242,8 @@
 					"CustomTool",
 					"CustomToolName",
 					"CustomToolUrl",
+					"DecisionAnswer",
+					"DecisionsResponse",
 					"DEFAULT_AUTOMATION_GRAPH",
 					"DEFAULT_AUTOMATION_SCRIPT_CALLS",
 					"DEFAULT_WORKSPACE_ID",
@@ -22312,6 +22392,7 @@
 					"MAX_CUSTOM_TOOL_INPUT_SCHEMA_LENGTH",
 					"MAX_CUSTOM_TOOL_RESULT_LENGTH",
 					"MAX_CUSTOM_TOOLS",
+					"MAX_DECISIONS_PER_REQUEST",
 					"MAX_DENY_MESSAGE_LENGTH",
 					"MAX_DOCKERFILE_BYTES",
 					"MAX_ENVIRONMENT_DESCRIPTION_LENGTH",
@@ -22646,6 +22727,8 @@
 					"CredentialSecret",
 					"CredentialSnapshot",
 					"CustomTool",
+					"DecisionAnswer",
+					"DecisionsResponse",
 					"DeletedWorkspace",
 					"DockerfileImportResult",
 					"DockerfileUnmappedLine",
@@ -23209,6 +23292,11 @@
 			"custody.rewrap": {
 				"httpMethod": "POST",
 				"path": "/v1/custody/rewrap",
+				"kind": "unary"
+			},
+			"decisions.create": {
+				"httpMethod": "POST",
+				"path": "/v1/decisions",
 				"kind": "unary"
 			},
 			"environments.archive": {
@@ -26301,6 +26389,35 @@
 					"aliases": [],
 					"required": false,
 					"type": "choice"
+				}
+			]
+		},
+		"checkfu decisions": {
+			"command": "checkfu decisions",
+			"args": [],
+			"flags": []
+		},
+		"checkfu decisions create": {
+			"command": "checkfu decisions create",
+			"args": [],
+			"flags": [
+				{
+					"name": "decisions",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "model",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "provider-credential-id",
+					"aliases": [],
+					"required": false,
+					"type": "ID"
 				}
 			]
 		},
@@ -31200,6 +31317,13 @@
 				"readOnly": true,
 				"idempotent": true,
 				"destructive": false
+			},
+			"decisions_createDecisions": {
+				"method": "POST",
+				"path": "/v1/decisions",
+				"readOnly": false,
+				"idempotent": false,
+				"destructive": true
 			},
 			"environments_archiveEnvironment": {
 				"method": "POST",

@@ -625,6 +625,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: false,
 	},
 	{
+		name: "decisions_createDecisions",
+		title: "Ask the decision model",
+		description:
+			"Answer yes/no, multiple-choice or score questions with the decision model a decide node uses, without a session or an automation. Each question is counted as a model request in the workspace's usage and held to its budgets.",
+		method: "POST",
+		path: "/v1/decisions",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
+	},
+	{
 		name: "environments_archiveEnvironment",
 		title: "Archive an environment",
 		description: "Archive an environment",

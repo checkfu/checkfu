@@ -2360,6 +2360,33 @@ export const AutomationQuestion = Schema.Union([
 ]).annotate({ identifier: "AutomationQuestion" })
 export type AutomationQuestion = typeof AutomationQuestion.Type
 
+/** Most questions one decisions request may ask. */
+export const MAX_DECISIONS_PER_REQUEST = 20
+
+export const DecisionAnswer = Schema.Struct({
+	answer: Schema.String.annotate({
+		description:
+			'The answer: "yes" or "no", an option name, "pass" or "fail", or "unsure" when no answer reaches the question\'s sure_at.',
+	}),
+	probability: Schema.Finite.annotate({
+		description: "How likely the answer is, from 0 to 1, as a decide node's probability.",
+	}),
+	probabilities: Schema.Record(Schema.String, Schema.Finite).annotate({
+		description: "The probability of each possible answer.",
+	}),
+	input_tokens: Schema.NullOr(NonNegativeInt).annotate({
+		description: "Tokens the decision model read, or null when it did not say.",
+	}),
+}).annotate({ identifier: "DecisionAnswer" })
+export type DecisionAnswer = typeof DecisionAnswer.Type
+
+export const DecisionsResponse = Schema.Struct({
+	type: Schema.Literal("decision_list"),
+	model: Schema.String,
+	decisions: Schema.Array(DecisionAnswer),
+}).annotate({ identifier: "DecisionsResponse" })
+export type DecisionsResponse = typeof DecisionsResponse.Type
+
 export const AutomationComparison = Schema.Struct({
 	value: AutomationTemplate,
 	op: Schema.Literals(["equals", "not_equals", "contains", "exists", "gt", "gte", "lt", "lte"]),
@@ -3938,11 +3965,12 @@ export const UsageEntry = Schema.Struct({
 	type: Schema.Literal("usage_entry"),
 	workspace_id: WorkspaceId,
 	session_id: Schema.NullOr(SessionId).annotate({
-		description: "The session that made the request; null for a request made by an automation run.",
+		description:
+			"The session that made the request; null for a request made by an automation run or POST /v1/decisions.",
 	}),
 	agent_id: Schema.NullOr(AgentId).annotate({
 		description:
-			"The agent of the session that made the request; null for a request made by an automation run.",
+			"The agent of the session that made the request; null for a request made by an automation run or POST /v1/decisions.",
 	}),
 	automation_id: Schema.NullOr(AutomationId).annotate({
 		description: "The automation whose run made the request; null for a session's request.",

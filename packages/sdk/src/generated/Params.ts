@@ -99,6 +99,8 @@ export type CatalogEntryOpenapiDocumentRetrieveParams =
 	PromiseOperationTypes["catalogEntries.openapiDocument.retrieve"]["query"]
 /** Parameters for `custody.rewrap`. */
 export type CustodyRewrapParams = PromiseOperationTypes["custody.rewrap"]["body"]
+/** Parameters for `decisions.create`. */
+export type DecisionCreateParams = PromiseOperationTypes["decisions.create"]["body"]
 /** Parameters for `environments.archive`. */
 export type EnvironmentArchiveParams = PromiseOperationTypes["environments.archive"]["query"]
 /** Parameters for `environments.create`. */
@@ -394,6 +396,7 @@ export interface ParamsByOperation {
 	readonly "catalogEntries.list": CatalogEntryListParams
 	readonly "catalogEntries.openapiDocument.retrieve": CatalogEntryOpenapiDocumentRetrieveParams
 	readonly "custody.rewrap": CustodyRewrapParams
+	readonly "decisions.create": DecisionCreateParams
 	readonly "environments.archive": EnvironmentArchiveParams
 	readonly "environments.create": EnvironmentCreateParams
 	readonly "environments.importDockerfile": EnvironmentImportDockerfileParams

@@ -427,6 +427,7 @@ describe("Cloudflare Forge pipeline", () => {
 				path: "/v1/catalog_entries/{catalog_entry_id}/openapi_document",
 			},
 			{ group: "custody", name: "rewrap", httpMethod: "POST", path: "/v1/custody/rewrap" },
+			{ group: "decisions", name: "create", httpMethod: "POST", path: "/v1/decisions" },
 			{
 				group: "environments",
 				name: "archive",
