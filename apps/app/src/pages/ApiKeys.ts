@@ -9,7 +9,7 @@ import { color, radius, space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, Query, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
-import { Effect, Option, Redacted, Schema } from "effect"
+import { Clock, Effect, Option, Redacted, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { ApiError, apiRequest, errorMessage, isSignedOut, withSignal } from "../api.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
@@ -56,9 +56,16 @@ const Key = Schema.Struct({
 	id: Schema.String,
 	name: Schema.String,
 	hint: Schema.String,
-	active: Schema.Boolean,
+	state: Schema.Literals(["active", "expired", "archived"]),
 	created: Schema.String,
+	expires: Schema.NullOr(Schema.String),
+	lastUsed: Schema.NullOr(Schema.String),
 })
+const STATE_CHIP = {
+	active: ["Active", "green"],
+	expired: ["Expired", "red"],
+	archived: ["Archived", "gray"],
+} as const
 const Receipt = Schema.Struct({ name: Schema.String, secret: Schema.Redacted(Schema.String) })
 const validName = (name: string) =>
 	name !== "" && Array.from(name).length <= MAX_API_KEY_NAME_LENGTH
@@ -81,31 +88,46 @@ class ListApiKeys extends Query.InfiniteService<ListApiKeys>()("dashboard/ListAp
 	staleTime: 0,
 }) {
 	static readonly layer = this.toLayer(({ includeArchived }, cursor) =>
-		Effect.tryPromise({
-			try: async (signal) => {
-				const page = await apiRequest(apiKeysList, {
-					query: {
-						limit: 100,
-						order: "desc",
-						...(includeArchived ? { include_archived: true } : {}),
-						...Option.match(cursor, { onNone: () => ({}), onSome: (page) => ({ page }) }),
-					},
-					...withSignal(signal),
-				})
-				return {
-					rows: page.data.map((key) => ({
-						id: key.id,
-						name: key.name,
-						hint: key.hint,
-						active: key.status === "active",
-						created: key.created_at,
-					})),
-					next: page.next_page,
-					cursor: Option.getOrNull(cursor),
-				}
-			},
-			catch: failure,
-		}),
+		Effect.flatMap(Clock.currentTimeMillis, (now) =>
+			Effect.tryPromise({
+				try: async (signal) => {
+					const page = await apiRequest(apiKeysList, {
+						query: {
+							limit: 100,
+							order: "desc",
+							...(includeArchived ? { include_archived: true } : {}),
+							...Option.match(cursor, { onNone: () => ({}), onSome: (page) => ({ page }) }),
+						},
+						...withSignal(signal),
+					})
+					return {
+						rows: page.data.map((key) => {
+							// The fetch client fills no answer defaults, and an older server sends neither field.
+							const expires = typeof key.expires_at === "string" ? key.expires_at : null
+							const lastUsed = typeof key.last_used_at === "string" ? key.last_used_at : null
+							return {
+								id: key.id,
+								name: key.name,
+								hint: key.hint,
+								// A key past its expiry is refused, though the API still answers it as active.
+								state:
+									key.status === "archived"
+										? ("archived" as const)
+										: expires !== null && Date.parse(expires) <= now
+											? ("expired" as const)
+											: ("active" as const),
+								created: key.created_at,
+								expires,
+								lastUsed,
+							}
+						}),
+						next: page.next_page,
+						cursor: Option.getOrNull(cursor),
+					}
+				},
+				catch: failure,
+			}),
+		),
 	)
 }
 
@@ -302,6 +324,8 @@ export const ApiKeys = Html.component({
 			FailedArchive: ($, { message }) => $.evolve({ archiving: false, archiveError: message }),
 		},
 		view: (h, model) => {
+			const time = (iso: string) =>
+				h.time.attr("datetime", iso).children(new Date(iso).toLocaleString())
 			const { creation, name, createError, receipt, archiveTarget, archiving, archiveError } = model
 			const includeArchived = h.props.include_archived === "true"
 			const result = h.queries.keys
@@ -448,21 +472,31 @@ export const ApiKeys = Html.component({
 								{
 									key: "status",
 									heading: "Status",
-									cell: ({ active }) =>
-										active ? Chip(h, "Active", "green") : Chip(h, "Archived", "gray"),
+									cell: ({ state }) => Chip(h, STATE_CHIP[state][0], STATE_CHIP[state][1]),
 								},
 								{
 									key: "created",
 									heading: "Created",
 									style: ui.muted,
-									cell: ({ created }) =>
-										h.time.attr("datetime", created).children(new Date(created).toLocaleString()),
+									cell: ({ created }) => time(created),
+								},
+								{
+									key: "expires",
+									heading: "Expires",
+									style: ui.muted,
+									cell: ({ expires }) => (expires === null ? "Never" : time(expires)),
+								},
+								{
+									key: "lastUsed",
+									heading: "Last used",
+									style: ui.muted,
+									cell: ({ lastUsed }) => (lastUsed === null ? "Never" : time(lastUsed)),
 								},
 								{
 									key: "archive",
 									heading: "Actions",
-									cell: ({ id, name, active }) =>
-										active
+									cell: ({ id, name, state }) =>
+										state !== "archived"
 											? Button(h, { variant: "ghost", size: "sm" })
 													.ref(ArchiveTrigger.at(id))
 													.attr("aria-label", `Archive ${name}`)
