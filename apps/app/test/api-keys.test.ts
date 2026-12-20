@@ -111,3 +111,35 @@ it("reads a key past its expiry as Expired, and shows each key's expiry and last
 	expect(fresh?.querySelector('time[datetime="2999-01-01T00:00:00.000Z"]')).not.toBeNull()
 	expect(page.getByRole("button", { name: "Archive Lapsed bot" })).toBeTruthy()
 })
+
+it("creates a key limited to the scopes typed, and shows each key's scopes (KIR-880)", async () => {
+	const keys = [
+		{ ...key("key_0005", "Reporter"), scopes: ["sessions:read"] },
+		key("key_0006", "Ops"),
+	]
+	const sent = stubApi(({ method, path, body }) => {
+		if (method === "GET" && path.startsWith("/v1/api_keys?")) {
+			return { body: { data: keys, next_page: null } }
+		}
+		if (method === "POST" && path === "/v1/api_keys") {
+			const { name, scopes } = body as { name: string; scopes: ReadonlyArray<string> }
+			return { status: 201, body: { ...key("key_0007", name), scopes, secret: "cfu_scoped" } }
+		}
+		throw new Error(`Unexpected request ${method} ${path}`)
+	})
+	const page = await mountView("/api-keys", (container) =>
+		BrowserHost.mountEffect(ApiKeys, Effect.succeed({}), container),
+	)
+	expect((await page.findByText("Reporter")).closest("tr")?.textContent).toContain("sessions:read")
+	expect(page.getByText("Ops").closest("tr")?.textContent).toContain("All")
+
+	await click(page.getByRole("button", { name: "Create API key" }))
+	const name = page.getByLabelText<HTMLInputElement>("Name")
+	await type(name, "Watcher")
+	await type(page.getByLabelText<HTMLInputElement>("Scopes"), "sessions:read, agents:read")
+	await submit(name.closest("form"))
+	await page.findByText("cfu_scoped")
+	expect(sent.filter(({ method }) => method === "POST").map(({ body }) => body)).toEqual([
+		{ name: "Watcher", scopes: ["sessions:read", "agents:read"] },
+	])
+})
