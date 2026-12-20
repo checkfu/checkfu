@@ -157,6 +157,17 @@ it.live(
 			expect(
 				(yield* call("POST", "/v1/issues/iss_000000000000000000000000", { status: "open" })).status,
 			).toBe(404)
+			yield* say(other, "break the bill again")
+			yield* say(other, "break the bill a third time")
+			const first = yield* call<IssueList>("GET", "/v1/issues?limit=1")
+			expect(first.body.next_page).toMatch(/^[A-Za-z0-9._~:-]+$/u)
+			const second = yield* call<IssueList>(
+				"GET",
+				`/v1/issues?limit=1&page=${first.body.next_page ?? ""}`,
+			)
+			expect(
+				[...first.body.data, ...second.body.data].map((one) => one.agent_id).toSorted(),
+			).toEqual([billing, support].toSorted())
 			expect((yield* call("GET", "/v1/issues?page=nonsense")).status).toBe(400)
 		}).pipe(Effect.scoped, Effect.provide(layer), Effect.ensuring(Effect.promise(closeAll)))
 	},
