@@ -58,9 +58,7 @@ export type { BuiltinToolConfig } from "../Protocol/BuiltinTools.ts"
 export {
 	MAX_CONCURRENT_SUBAGENTS,
 	MAX_SUBAGENT_AGENTS,
-	MAX_SUBAGENT_TOOL_ROUNDS,
 	SUBAGENT_SESSION_TOOLS,
-	SUBAGENT_TOOL_NAME,
 	SubagentAgent,
 	Subagents,
 	subagentCredentialConflict,

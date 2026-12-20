@@ -99,18 +99,10 @@ export type TurnTimingLog = ReturnType<typeof turnTimingLog>
  * Decorates a model registry so the first text, thinking or tool-argument delta of a turn's own request is noted, or
  * its whole reply when the provider sent it in one piece.
  */
-export const notingFirstDelta = <M extends Models>(
-	models: M,
-	noted: () => void,
-	/** Model requests of subagents, which are not the turn's own. */
-	skipped: (providerSessionId: string | undefined) => boolean,
-): M => ({
+export const notingFirstDelta = <M extends Models>(models: M, noted: () => void): M => ({
 	...models,
 	streamSimple: (model, context, options) => {
 		const source = models.streamSimple(model, context, options)
-		if (skipped(options?.sessionId)) {
-			return source
-		}
 		const original = source[Symbol.asyncIterator].bind(source)
 		source[Symbol.asyncIterator] = async function* () {
 			let seen = false
