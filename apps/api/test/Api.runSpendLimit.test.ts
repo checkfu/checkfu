@@ -274,3 +274,67 @@ it("stops the next model request once a tool call's machine time crosses a block
 		await world.closeAll()
 	}
 })
+
+it("stops a turn's next model request once its own tool calls' machine time, not yet recorded, crosses a blocking machine_ms budget", async () => {
+	const entered = Promise.withResolvers<void>()
+	const resume = Promise.withResolvers<void>()
+	const world = makePiDurableTestLayer(
+		async (model) => makeAssistantReply(model, null, "Done", 1, 1),
+		{
+			beforePrepare: () =>
+				Effect.promise(async () => {
+					entered.resolve()
+					await resume.promise
+				}),
+		},
+	)
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const session = yield* createIdleSession(fetch)
+				const session_id = SessionId.make(session.id)
+				const created = yield* sendRequest(fetch, {
+					method: "POST",
+					path: "/v1/budgets",
+					headers: AUTH_HEADERS,
+					body: {
+						name: "Machine time",
+						scope_kind: "session",
+						scope_resource_id: session_id,
+						metric: "machine_ms",
+						window_kind: "lifetime",
+						hard_limit: 1000,
+						action: "block",
+					},
+				})
+				expect(created.status).toBe(201)
+				const started = yield* sendRequest(fetch, {
+					method: "POST",
+					path: `/v1/sessions/${session_id}/runs`,
+					headers: AUTH_HEADERS,
+					body: { prompt: "Again" },
+				})
+				expect(started.status).toBe(201)
+				yield* Effect.promise(() => entered.promise)
+				// The harness's own request, as the session object admits it.
+				expect(
+					yield* (yield* SessionClient).forSession(session_id).runnerBeginModelUsage({
+						session_id,
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						request_id: "after_tool",
+						turn: 1,
+						provider: "openai",
+						model: "gpt-4o-mini",
+						pricing_json: '{"type":"unknown"}',
+						turn_machine_ms: 1004,
+					}),
+				).toMatchObject({ allowed: false, reason: "budget_reached" })
+				resume.resolve()
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		resume.resolve()
+		await world.closeAll()
+	}
+})

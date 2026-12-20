@@ -292,6 +292,8 @@ export const workspaceBudgetAdmission = (input: {
 	readonly agentId: string
 	readonly sessionId: string
 	readonly nowMs: number
+	/** Machine time spent but not recorded yet, counted against blocking machine_ms budgets. */
+	readonly pendingMachineMs?: number
 }): Effect.Effect<WorkspaceBudgetAdmission | "unavailable"> =>
 	Effect.gen(function* () {
 		const tenants = Option.getOrUndefined(yield* Effect.serviceOption(TenantClient))
@@ -303,6 +305,9 @@ export const workspaceBudgetAdmission = (input: {
 			agent_id: input.agentId,
 			session_id: input.sessionId,
 			now_ms: input.nowMs,
+			...(input.pendingMachineMs === undefined
+				? {}
+				: { pending_machine_ms: input.pendingMachineMs }),
 		})
 	}).pipe(
 		Effect.catchDefect(() => Effect.succeed("unavailable" as const)),
