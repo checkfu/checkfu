@@ -1496,6 +1496,7 @@ export const SessionHarnessLive = boundedHarness(
 						...(version.stream_idle_timeout_seconds === undefined
 							? {}
 							: { streamIdleTimeoutSeconds: version.stream_idle_timeout_seconds }),
+						...(gracefulBudgetMs === null ? {} : { scriptsEndAtMs: startedAt + gracefulBudgetMs }),
 						...(version.max_identical_tool_calls === undefined
 							? {}
 							: { maxIdenticalToolCalls: version.max_identical_tool_calls }),

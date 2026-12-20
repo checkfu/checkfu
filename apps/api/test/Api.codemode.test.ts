@@ -9,10 +9,12 @@ import * as Effect from "effect/Effect"
 import type * as Schema from "effect/Schema"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
+	SCRIPT_DEADLINE,
 	SCRIPT_LIMITS,
 	STORAGE_ROW_BYTES,
 	actionsExtension,
 	createPiTestRegistry,
+	deadlineBeforeTurnEnds,
 	loadWebTools,
 	webExtension,
 	loadToolSurface,
@@ -85,7 +87,7 @@ const withToolSurface = await loadToolSurface()
 
 const withSandbox = (
 	extensions: ReadonlyArray<Extension>,
-	deadline?: ScriptDeadline,
+	deadline?: ScriptDeadline | (() => ScriptDeadline),
 	failWrites = false,
 	limits: ScriptLimits = SCRIPT_LIMITS,
 ) => {
@@ -551,5 +553,42 @@ describe("Code mode and tool search", () => {
 		expect(events[1]).toMatchObject({ is_error: true })
 		expect(resultText(events[1])).toContain("timed out")
 		expect(events[2]).toMatchObject({ content: [{ type: "text", text: "Done." }] })
+	})
+
+	it("ends a script that asks for fifteen minutes when its turn has only a moment left", async () => {
+		const turnEndsAt = Date.now() + 300
+		const events = await runTurn(
+			(model, context) =>
+				toolResults(context).length === 0
+					? call(model, "codemode", {
+							code: '// @options: {"timeout_ms": 900000}\nawait tools.stall({});',
+						})
+					: makeAssistantReply(model, null, "Done.", 5, 4),
+			withSandbox([lookup], () => deadlineBeforeTurnEnds(SCRIPT_DEADLINE, turnEndsAt, Date.now())),
+		)
+
+		expect(events[1]).toMatchObject({ is_error: true })
+		expect(resultText(events[1])).toContain("timed out")
+	})
+})
+
+describe("a script's deadline", () => {
+	it("is five minutes by default and up to fifteen minutes when the turn lasts that long", () => {
+		const now = 1_000_000
+		expect(SCRIPT_DEADLINE).toEqual({ defaultMs: 300_000, maxMs: 900_000 })
+		expect(deadlineBeforeTurnEnds(SCRIPT_DEADLINE, undefined, now)).toEqual(SCRIPT_DEADLINE)
+		expect(deadlineBeforeTurnEnds(SCRIPT_DEADLINE, now + 3_600_000, now)).toEqual(SCRIPT_DEADLINE)
+	})
+
+	it("never runs past the end of its turn", () => {
+		const now = 1_000_000
+		expect(deadlineBeforeTurnEnds(SCRIPT_DEADLINE, now + 60_000, now)).toEqual({
+			defaultMs: 60_000,
+			maxMs: 60_000,
+		})
+		expect(deadlineBeforeTurnEnds(SCRIPT_DEADLINE, now - 5, now)).toEqual({
+			defaultMs: 1000,
+			maxMs: 1000,
+		})
 	})
 })

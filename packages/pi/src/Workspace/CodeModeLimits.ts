@@ -1,4 +1,21 @@
-export const SCRIPT_DEADLINE = { defaultMs: 120_000, maxMs: 300_000 } as const
+/** A script runs for up to 15 minutes of active time, and never past the end of the turn that ran it. */
+export const SCRIPT_DEADLINE = { defaultMs: 300_000, maxMs: 900_000 } as const
+
+/** The shortest deadline a script gets, however little of its turn is left. */
+const MIN_SCRIPT_DEADLINE_MS = 1000
+
+/** The deadline limited to the time left before `endsAtMs`, the end of the turn, when the turn has one. */
+export const deadlineBeforeTurnEnds = (
+	deadline: ScriptDeadline,
+	endsAtMs: number | undefined,
+	nowMs: number,
+): ScriptDeadline => {
+	if (endsAtMs === undefined) {
+		return deadline
+	}
+	const left = Math.max(MIN_SCRIPT_DEADLINE_MS, endsAtMs - nowMs)
+	return { defaultMs: Math.min(deadline.defaultMs, left), maxMs: Math.min(deadline.maxMs, left) }
+}
 
 export const SCRIPT_LIMITS = {
 	callArgumentBytes: 512 * 1024,

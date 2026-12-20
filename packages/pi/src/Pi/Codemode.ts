@@ -248,7 +248,8 @@ const withScriptMachineTime = async (
 }
 
 interface ScriptSurfaceOptions {
-	readonly deadline?: ScriptDeadline
+	/** Read at each script, so a script gets what is left of its turn. */
+	readonly deadline?: ScriptDeadline | (() => ScriptDeadline)
 	readonly limits?: ScriptLimits
 }
 
@@ -268,7 +269,12 @@ const scriptOptionsExtension = (
 					const code = call.arguments["code"]
 					const clamped =
 						typeof code === "string"
-							? clampScriptOptions(source, code, deadline, limits.maxOutputTokens)
+							? clampScriptOptions(
+									source,
+									code,
+									typeof deadline === "function" ? deadline() : deadline,
+									limits.maxOutputTokens,
+								)
 							: undefined
 					return clamped === undefined
 						? undefined
