@@ -794,20 +794,19 @@ describe("Sandbox mount materialization and memory write-back", () => {
 })
 
 describe("a memory store left over a limit", () => {
-	it("saves no change to that store, names the limit, and still saves the other stores", async () => {
+	it("saves no change to that store, names the limit, still saves the other stores, and the next command finds the store's folder as the note says", async () => {
 		const { sandbox, files } = makeFakeSandbox({})
-		const snapshot = await Effect.runPromise(
-			materializeSandboxMounts(sandbox, {
-				memoryStores: [
-					{
-						name: "big",
-						access: "read_write",
-						files: [{ relativePath: "keep.md", content: "v3\n" }],
-					},
-					{ name: "small", access: "read_write", files: [] },
-				],
-			}),
-		)
+		const plan = {
+			memoryStores: [
+				{
+					name: "big",
+					access: "read_write" as const,
+					files: [{ relativePath: "keep.md", content: "v3\n" }],
+				},
+				{ name: "small", access: "read_write" as const, files: [] },
+			],
+		}
+		const snapshot = await Effect.runPromise(materializeSandboxMounts(sandbox, plan))
 		files.set(`${MEMORY_MOUNT_ROOT}/big/keep.md`, encoder.encode("v4\n"))
 		for (let i = 1; i <= MAX_MEMORIES_PER_STORE + 5; i++) {
 			files.set(`${MEMORY_MOUNT_ROOT}/big/many/f${i}.md`, encoder.encode(`${i}\n`))
@@ -830,10 +829,14 @@ describe("a memory store left over a limit", () => {
 
 		expect(written).toEqual(["small/new.md"])
 		expect(report.notSaved).toEqual([
-			`Memory store 'big' holds more than ${MAX_MEMORIES_PER_STORE} files, so none of this command's changes to it were saved. Remove files until it holds at most ${MAX_MEMORIES_PER_STORE}, and the next command saves it.`,
+			`Memory store 'big' holds more than ${MAX_MEMORIES_PER_STORE} files, so none of this command's changes to it were saved, and the next command finds the folder as the store holds it. Keep it to at most ${MAX_MEMORIES_PER_STORE} files.`,
 		])
 		const big = report.nextSnapshot.memoryStores.find((store) => store.name === "big")
 		expect(big).toEqual(snapshot.memoryStores.find((store) => store.name === "big"))
+
+		await Effect.runPromise(materializeSandboxMounts(sandbox, { ...plan, cleanMissing: true }))
+		expect(files.has(`${MEMORY_MOUNT_ROOT}/big/many/f1.md`)).toBe(false)
+		expect(files.has(`${MEMORY_MOUNT_ROOT}/big/keep.md`)).toBe(true)
 	})
 })
 
