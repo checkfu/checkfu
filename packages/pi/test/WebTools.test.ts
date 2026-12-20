@@ -34,9 +34,18 @@ describe("web tools are opt-in", () => {
 			"web_fetch",
 			"web_extract",
 			"web_search",
+			"history_search",
+			"history_read",
 			"ask_user",
 		])
-		expect(disabledBuiltinTools({})).toEqual(["web_fetch", "web_extract", "web_search", "ask_user"])
+		expect(disabledBuiltinTools({})).toEqual([
+			"web_fetch",
+			"web_extract",
+			"web_search",
+			"history_search",
+			"history_read",
+			"ask_user",
+		])
 	})
 
 	it("turns on when a named config says enabled: true, with its permission policy", () => {
@@ -55,13 +64,15 @@ describe("web tools are opt-in", () => {
 			tool: "web_fetch",
 			permission: "ask",
 		})
-		expect(disabledBuiltinTools(config)).toEqual(["ask_user"])
+		expect(disabledBuiltinTools(config)).toEqual(["history_search", "history_read", "ask_user"])
 	})
 
 	it("never removes a name an agent's custom tool already uses", () => {
 		expect(disabledBuiltinTools(undefined, ["web_search"])).toEqual([
 			"web_fetch",
 			"web_extract",
+			"history_search",
+			"history_read",
 			"ask_user",
 		])
 		expect(webExtension(undefined, ["web_search"]).tools?.map(({ name }) => name)).toEqual([

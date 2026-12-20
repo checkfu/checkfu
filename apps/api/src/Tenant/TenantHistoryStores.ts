@@ -1,4 +1,4 @@
-import { HistoryStoreConfig } from "@checkfu/sdk/Schemas"
+import { HistoryStoreConfig } from "@checkfu/sdk/HistoryStore"
 import * as Schema from "effect/Schema"
 import { rowString, sqlOne, sqlAll } from "../Sqlite/SqlStorage.ts"
 import type { DoSql } from "../Sqlite/SqlStorage.ts"

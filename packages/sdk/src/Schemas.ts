@@ -8,6 +8,10 @@ import { secretText } from "./Secret.ts"
 import { SessionStatusIdle, SessionStatusRunning } from "./SessionEventNames.ts"
 import { WEBHOOK_EVENT_TYPES } from "./WebhookEventTypes.ts"
 import {
+	AgentId,
+	SessionId,
+	Actor,
+	SinglePathSegmentCheck,
 	MAX_IDENTIFIER_LENGTH,
 	NonNegativeInt,
 	PositiveInt,
@@ -19,7 +23,12 @@ import {
 	AutomationScriptToolName,
 } from "./AutomationRuns.ts"
 import { AutomationCredential, InboundBindingId } from "./AutomationTriggers.ts"
+export { HistoryStoreConfig } from "./HistoryStore.ts"
 export {
+	AgentId,
+	SessionId,
+	Actor,
+	SinglePathSegmentCheck,
 	MAX_IDENTIFIER_LENGTH,
 	MAX_ERROR_TYPE_LENGTH,
 	MAX_ERROR_MESSAGE_LENGTH,
@@ -113,7 +122,6 @@ import {
 	MAX_ARTIFACT_MOUNT_NAME_CODE_POINTS,
 	MAX_FILE_MOUNT_RELATIVE_LENGTH,
 	MAX_MOUNT_PATH_LENGTH,
-	SINGLE_PATH_SEGMENT_MESSAGE,
 	isRelativeFileMountPath,
 	mountSegment,
 } from "./PathSegment.ts"
@@ -130,20 +138,11 @@ export { ARTIFACT_MOUNT_ROOT, FILE_MOUNT_ROOT, MAX_MOUNT_PATH_LENGTH } from "./P
 
 export { SINGLE_PATH_SEGMENT_MESSAGE, isSinglePathSegment } from "./PathSegment.ts"
 
-export const SinglePathSegmentCheck = Schema.isPattern(/^(?!\.\.?$)[^/\\]+$/, {
-	message: SINGLE_PATH_SEGMENT_MESSAGE,
-})
-
 export const ResourceListCursor = Schema.String.check(
 	Schema.isPattern(/^\d{1,15}:[^/\\]+$/u, { expected: "a page token from this list's next_page" }),
 ).annotate({
 	description: "Opaque page token from the previous response's next_page.",
 })
-
-export const AgentId = Schema.String.check(Schema.isMinLength(1), SinglePathSegmentCheck).pipe(
-	Schema.brand("AgentId"),
-)
-export type AgentId = typeof AgentId.Type
 
 export const AgentVersionId = Schema.String.check(
 	Schema.isMinLength(1),
@@ -156,13 +155,6 @@ export const EnvironmentId = Schema.String.check(
 	SinglePathSegmentCheck,
 ).pipe(Schema.brand("EnvironmentId"))
 export type EnvironmentId = typeof EnvironmentId.Type
-
-export const SessionId = Schema.String.check(
-	Schema.isMinLength(1),
-	Schema.isMaxLength(MAX_IDENTIFIER_LENGTH),
-	SinglePathSegmentCheck,
-).pipe(Schema.brand("SessionId"))
-export type SessionId = typeof SessionId.Type
 
 export const AutomationId = Schema.String.check(
 	Schema.isMinLength(1),
@@ -1582,36 +1574,6 @@ export const ToolConfirmationResult = Schema.Literals(["allow", "deny"])
 export type ToolConfirmationResult = typeof ToolConfirmationResult.Type
 
 export const DenyMessage = Schema.String.check(Schema.isMaxLength(MAX_DENY_MESSAGE_LENGTH))
-
-/** The person an input is for, in the caller's own words, such as a user ID or an email. */
-export const Actor = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)).annotate({
-	description:
-		"The person this is for, in your own words: a user ID, an email or a name, up to 200 characters.",
-})
-export type Actor = typeof Actor.Type
-
-/** Sources a workspace explicitly grants to one reader session for one actor. */
-export const HistoryStoreConfig = Schema.Struct({
-	name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
-		description: "History store name.",
-	}),
-	description: Schema.optionalKey(
-		Schema.String.check(Schema.isMaxLength(500)).annotate({
-			description: "What this store shares.",
-		}),
-	),
-	actor: Actor,
-	members: Schema.Array(
-		Schema.Union([
-			Schema.Struct({ type: Schema.Literal("session"), id: SessionId }),
-			Schema.Struct({ type: Schema.Literal("agent"), id: AgentId }),
-		]),
-	)
-		.check(Schema.isMinLength(1), Schema.isMaxLength(50))
-		.annotate({ description: "One to 50 sources, each with a type (agent or session) and id." }),
-})
-/** Settings of an actor-scoped history store. */
-export type HistoryStoreConfig = typeof HistoryStoreConfig.Type
 
 /** A W3C trace context parent: the caller's trace and span this input belongs to. */
 export const TraceParent = Schema.String.check(

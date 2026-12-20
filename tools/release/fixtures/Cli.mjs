@@ -662,6 +662,27 @@ const singleRun = await run([
 	"Quick CLI run",
 ])
 assert.equal(singleRun.type, "session_run")
+const historyId = ["--history-store-id", session.id]
+const historyConfig = {
+	name: "Earlier messages",
+	actor: "reader",
+	members: [{ type: "session", id: forkedSession.id }],
+}
+const grant = await run(["history-stores", "set", ...historyId], historyConfig)
+assert.equal(grant.id, session.id)
+assert.deepEqual(await run(["history-stores", "retrieve", ...historyId]), grant)
+const found = await run(["history-stores", "search", ...historyId, "--query", "Quick"])
+assert.deepEqual(found.matches, [])
+assert.deepEqual(found.skipped, [forkedSession.id])
+await fails(
+	["history-stores", "read", ...historyId, "--session-id", forkedSession.id, "--seq", "1"],
+	4,
+	/404/,
+)
+assert.deepEqual(await run(["history-stores", "delete", ...historyId]), {
+	id: session.id,
+	deleted: true,
+})
 const statelessRun = await run([
 	"runs",
 	"create",
