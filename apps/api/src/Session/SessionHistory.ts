@@ -55,6 +55,7 @@ const READ_SQL = [
 /** Events one indexing step reads; a search indexes what is new in steps of this size. */
 const INDEX_PAGE = 500
 
+// Older servers indexed history answers, so also exclude them before limiting hits.
 const HISTORY_RESULT = `e.type = 'agent.tool_result' AND (
 SELECT json_extract(call.payload_json, '$.name') FROM events AS call
 WHERE call.turn = e.turn AND call.seq < e.seq AND call.type = 'agent.tool_use'
@@ -155,6 +156,7 @@ export const searchHistory = (
 		"e.turn > ?",
 		"e.turn < ?",
 		"(e.type <> 'user.message' OR e.turn <> ?)",
+		`(${HISTORY_RESULT}) IS NOT TRUE`,
 	].join(" AND ")
 	const bounds = [
 		input.beforeSeq ?? Number.MAX_SAFE_INTEGER,

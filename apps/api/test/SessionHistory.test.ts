@@ -1,6 +1,3 @@
-import { applyMigrations } from "../src/Sqlite/Migrations.ts"
-import { SESSION_MIGRATIONS } from "../src/Session/SessionMigrations.ts"
-import { searchHistory } from "../src/Session/SessionHistory.ts"
 import {
 	HISTORY_READ_CHARS,
 	HISTORY_SCAN_EVENTS,
@@ -44,36 +41,25 @@ const openStore = () => {
 	}
 	const message = (turn: number, type: "user.message" | "agent.message", ...texts: Array<string>) =>
 		append(turn, type, { content: texts.map((text) => ({ type: "text", text })) })
-	return { store, append, message, close }
+	return { store, append, message, close, sql }
 }
 
 describe("session history", () => {
-	it("rebuilds a pre-upgrade index from the original events", () => {
-		const { sql, close } = makeTestDoSql()
+	it("filters old indexed answers before applying the search limit", async () => {
+		const { sql, store, append, message, close } = openStore()
 		try {
-			applyMigrations(sql, SESSION_MIGRATIONS.slice(0, 19), 1)
+			await message(1, "user.message", "zebra")
+			await append(2, "agent.tool_use", { name: "search_history", tool_use_id: "call" })
+			await append(2, "agent.tool_result", {
+				tool_use_id: "call",
+				content: [{ type: "text", text: "zebra" }],
+			})
 			sql.exec("CREATE VIRTUAL TABLE history_index USING fts5(body, content='')")
 			sql.exec("INSERT INTO history_index_state (id,indexed_seq) VALUES (1,3)")
-			for (const [seq, type, fields] of [
-				[1, "user.message", { content: [{ type: "text", text: "zebra" }] }],
-				[2, "agent.tool_use", { name: "search_history", tool_use_id: "call" }],
-				[
-					3,
-					"agent.tool_result",
-					{ tool_use_id: "call", content: [{ type: "text", text: "zebra" }] },
-				],
-			] as const) {
-				sql.exec(
-					"INSERT INTO events (seq,event_id,turn,type,payload_json,bytes,created_at) VALUES (?,?,1,?,?,0,1)",
-					seq,
-					`evt_${seq}`,
-					type,
-					JSON.stringify(fields),
-				)
-			}
 			sql.exec("INSERT INTO history_index (rowid, body) VALUES (1,'zebra'),(3,'zebra')")
-			applyMigrations(sql, SESSION_MIGRATIONS, 2)
-			expect(searchHistory(sql, { terms: ["zebra"] }).matches.map((hit) => hit.seq)).toEqual([1])
+			expect(
+				store.searchHistory({ terms: ["zebra"], limit: 1 }).matches.map((hit) => hit.seq),
+			).toEqual([1])
 		} finally {
 			close()
 		}
