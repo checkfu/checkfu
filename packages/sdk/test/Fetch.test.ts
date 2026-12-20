@@ -443,6 +443,7 @@ describe("the fetch client", () => {
 			),
 		).toEqual([
 			["artifacts.versions.file", ["file"]],
+			["evalRuns.compare", ["with"]],
 			["sessions.workspace.readFile", ["path"]],
 			["sessions.workspace.search", ["query"]],
 		])

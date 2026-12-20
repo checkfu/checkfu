@@ -110,6 +110,18 @@ export type EnvironmentImportDockerfileParams =
 export type EnvironmentListParams = PromiseOperationTypes["environments.list"]["query"]
 /** Parameters for `environments.update`. */
 export type EnvironmentUpdateParams = PromiseOperationTypes["environments.update"]["body"]
+/** Parameters for `evalRuns.compare`. */
+export type EvalRunCompareParams = PromiseOperationTypes["evalRuns.compare"]["query"]
+/** Parameters for `evalRuns.create`. */
+export type EvalRunCreateParams = PromiseOperationTypes["evalRuns.create"]["body"]
+/** Parameters for `evalSets.create`. */
+export type EvalSetCreateParams = PromiseOperationTypes["evalSets.create"]["body"]
+/** Parameters for `evalSets.list`. */
+export type EvalSetListParams = PromiseOperationTypes["evalSets.list"]["query"]
+/** Parameters for `evalSets.retrieve`. */
+export type EvalSetRetrieveParams = PromiseOperationTypes["evalSets.retrieve"]["query"]
+/** Parameters for `evalSets.update`. */
+export type EvalSetUpdateParams = PromiseOperationTypes["evalSets.update"]["body"]
 /** Parameters for `files.completeUpload`. */
 export type FileCompleteUploadParams = PromiseOperationTypes["files.completeUpload"]["body"]
 /** Parameters for `files.createUpload`. */
@@ -381,6 +393,12 @@ export interface ParamsByOperation {
 	readonly "environments.importDockerfile": EnvironmentImportDockerfileParams
 	readonly "environments.list": EnvironmentListParams
 	readonly "environments.update": EnvironmentUpdateParams
+	readonly "evalRuns.compare": EvalRunCompareParams
+	readonly "evalRuns.create": EvalRunCreateParams
+	readonly "evalSets.create": EvalSetCreateParams
+	readonly "evalSets.list": EvalSetListParams
+	readonly "evalSets.retrieve": EvalSetRetrieveParams
+	readonly "evalSets.update": EvalSetUpdateParams
 	readonly "files.completeUpload": FileCompleteUploadParams
 	readonly "files.createUpload": FileCreateUploadParams
 	readonly "files.list": FileListParams

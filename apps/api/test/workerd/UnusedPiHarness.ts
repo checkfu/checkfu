@@ -44,6 +44,7 @@ export const unusedPiHarnessRoutes = {
 	toolEvents: unavailable,
 	answerCall: unavailable,
 	customToolFaults: unavailable,
+	gradeJsonReply: unavailable,
 	importOpenApi: unavailable,
 	prepareWorkspace: unavailable,
 	storeRepositoryToken: unavailable,

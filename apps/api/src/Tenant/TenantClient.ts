@@ -319,6 +319,15 @@ const makeTenantClientLayer = <E, R>(
 						call("releaseRunningClaim", (s) => s.releaseRunningClaim(input)),
 					leaveAdmissionQueue: (sessionId) =>
 						call("leaveAdmissionQueue", (s) => s.leaveAdmissionQueue(sessionId)),
+					createEvalSet: (...args) => call("createEvalSet", (s) => s.createEvalSet(...args)),
+					getEvalSet: (...args) => call("getEvalSet", (s) => s.getEvalSet(...args)),
+					updateEvalSet: (...args) => call("updateEvalSet", (s) => s.updateEvalSet(...args)),
+					listEvalSets: (...args) => call("listEvalSets", (s) => s.listEvalSets(...args)),
+					createEvalRun: (...args) => call("createEvalRun", (s) => s.createEvalRun(...args)),
+					getEvalRun: (...args) => call("getEvalRun", (s) => s.getEvalRun(...args)),
+					completeEvalRun: (...args) => call("completeEvalRun", (s) => s.completeEvalRun(...args)),
+					keepEvalCaseGrades: (...args) =>
+						call("keepEvalCaseGrades", (s) => s.keepEvalCaseGrades(...args)),
 					registerWebhookDirectory: (webhookId, wsId) =>
 						call("registerWebhookDirectory", (s) => s.registerWebhookDirectory(webhookId, wsId)),
 					lookupWebhookWorkspace: (webhookId) =>
@@ -688,6 +697,14 @@ export const makeTenantClientFromStores = (
 				),
 			releaseRunningClaim: (input) => Effect.sync(() => s().releaseRunningClaim(input)),
 			leaveAdmissionQueue: (sessionId) => Effect.sync(() => s().leaveAdmissionQueue(sessionId)),
+			createEvalSet: (...args) => Effect.sync(() => s().createEvalSet(...args)),
+			getEvalSet: (...args) => Effect.sync(() => s().getEvalSet(...args)),
+			updateEvalSet: (...args) => Effect.sync(() => s().updateEvalSet(...args)),
+			listEvalSets: (...args) => Effect.sync(() => s().listEvalSets(...args)),
+			createEvalRun: (...args) => Effect.sync(() => s().createEvalRun(...args)),
+			getEvalRun: (...args) => Effect.sync(() => s().getEvalRun(...args)),
+			completeEvalRun: (...args) => Effect.sync(() => s().completeEvalRun(...args)),
+			keepEvalCaseGrades: (...args) => Effect.sync(() => s().keepEvalCaseGrades(...args)),
 			registerWebhookDirectory: (webhookId, wsId) =>
 				Effect.sync(() => s().registerWebhookDirectory(webhookId, wsId)),
 			lookupWebhookWorkspace: (webhookId) =>

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs"
 import { ArtifactBytesLive } from "../../src/Artifacts/ArtifactBytesLive.ts"
 import { CUSTOM_PROVIDERS_ENV, parseCustomProvidersManifest } from "@checkfu/pi/providers"
-import { customToolFaults } from "@checkfu/pi/openapi"
+import { customToolFaults, gradeReply } from "@checkfu/pi/openapi"
 import {
 	AbortGrace,
 	abortPiDurableTurn,
@@ -65,7 +65,7 @@ import type { ListingChange } from "@checkfu/domain/Listing"
 import type { AgentToolInput, CheckfuHttpApiClient } from "@checkfu/sdk/Api"
 import { makeCheckfuClientWith } from "../../src/Http/Api.ts"
 import { checkCatalogProviderCredentials } from "../../src/Pi/PiCatalog.ts"
-import { CustomToolFaults, OpenApiImporter } from "../../src/Http/ToolSchemas.ts"
+import { CustomToolFaults, JsonReplyGrader, OpenApiImporter } from "../../src/Http/ToolSchemas.ts"
 import { CustodyRewrapper } from "../../src/Connection/CustodyRewrapper.ts"
 import { ModelImageSupport } from "../../src/Http/ModelImageSupport.ts"
 import { makePiModelImageSupport } from "../../src/Pi/PiModelImageSupport.ts"
@@ -1304,6 +1304,14 @@ export const makePiDurableTestLayer = (
 		Effect.succeed(customToolFaults(tools, taken)),
 	)
 	const OpenApiImporterLive = Layer.succeed(OpenApiImporter, importOpenApi)
+	const JsonReplyGraderLive = Layer.succeed(JsonReplyGrader, (reply, schema) => {
+		const grade = gradeReply(reply, schema)
+		return Effect.succeed(
+			grade.status === "valid"
+				? { status: "valid" as const }
+				: { status: "invalid" as const, errors: grade.errors },
+		)
+	})
 	const { layer: CustodyRewrapperLive, rewraps: custodyRewraps } = recordingCustodyRewrapper()
 	const base = Layer.mergeAll(
 		listingStore,
@@ -1325,6 +1333,7 @@ export const makePiDurableTestLayer = (
 		FileBytesRuntimeLive,
 		HarnessLive,
 		CustomToolFaultsLive,
+		JsonReplyGraderLive,
 		CustodyRewrapperLive,
 		Layer.effect(ModelImageSupport, makePiModelImageSupport),
 		OpenApiImporterLive,

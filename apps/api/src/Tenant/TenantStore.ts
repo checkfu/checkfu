@@ -15,6 +15,7 @@ import {
 	WEBHOOK_OUTCOME_DEDUP_RETENTION_MS,
 	makeTenantControlPlaneStore,
 } from "./TenantControlPlaneStore.ts"
+import { makeTenantEvalStore } from "./TenantEvalStore.ts"
 import type {
 	TenantSettleWorkspaceBudgetsResult,
 	TenantWebhookPage,
@@ -26,6 +27,7 @@ import { makeTenantRunIndex } from "./TenantRunIndex.ts"
 import { makeTenantVaultStore } from "./TenantVaultStore.ts"
 
 export * from "./TenantControlPlaneStore.ts"
+export type { EvalRunRow, EvalSetRow, EvalSetSummaryRow } from "./TenantEvalStore.ts"
 export * from "./TenantResourceStore.ts"
 export * from "./TenantVaultStore.ts"
 
@@ -1602,6 +1604,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 	const controlPlane = makeTenantControlPlaneStore(sql, now)
 	const vaults = makeTenantVaultStore(sql, now)
 	const resources = makeTenantResourceStore(sql, now)
+	const evals = makeTenantEvalStore(sql, now)
 
 	const runningClaims = new Map<string, PendingRunningClaim>()
 
@@ -1797,6 +1800,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		...controlPlane,
 		...vaults,
 		...resources,
+		...evals,
 		readTurnContext,
 		releaseRunningClaim,
 		leaveAdmissionQueue,

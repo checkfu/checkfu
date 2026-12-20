@@ -702,6 +702,62 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"environments", "update">,
 		EndpointJsonBody<"environments", "update">
 	>
+	readonly "evalRuns.compare": OperationShape<
+		EndpointParams<"sessions", "compareEvalRuns">,
+		RelaxOptionalProps<EndpointQuery<"sessions", "compareEvalRuns">>,
+		RequestBody<"sessions", "compareEvalRuns">,
+		EndpointSuccess<"sessions", "compareEvalRuns">,
+		EndpointJsonSuccess<"sessions", "compareEvalRuns">,
+		EndpointJsonBody<"sessions", "compareEvalRuns">
+	>
+	readonly "evalRuns.create": OperationShape<
+		EndpointParams<"sessions", "createEvalRun">,
+		EndpointQuery<"sessions", "createEvalRun">,
+		RequestBody<"sessions", "createEvalRun">,
+		EndpointSuccess<"sessions", "createEvalRun">,
+		EndpointJsonSuccess<"sessions", "createEvalRun">,
+		EndpointJsonBody<"sessions", "createEvalRun">
+	>
+	readonly "evalRuns.retrieve": OperationShape<
+		EndpointParams<"sessions", "getEvalRun">,
+		EndpointQuery<"sessions", "getEvalRun">,
+		RequestBody<"sessions", "getEvalRun">,
+		EndpointSuccess<"sessions", "getEvalRun">,
+		EndpointJsonSuccess<"sessions", "getEvalRun">,
+		EndpointJsonBody<"sessions", "getEvalRun">
+	>
+	readonly "evalSets.create": OperationShape<
+		EndpointParams<"sessions", "createEvalSet">,
+		EndpointQuery<"sessions", "createEvalSet">,
+		RequestBody<"sessions", "createEvalSet">,
+		EndpointSuccess<"sessions", "createEvalSet">,
+		EndpointJsonSuccess<"sessions", "createEvalSet">,
+		EndpointJsonBody<"sessions", "createEvalSet">
+	>
+	readonly "evalSets.list": OperationShape<
+		EndpointParams<"sessions", "listEvalSets">,
+		RelaxOptionalProps<EndpointQuery<"sessions", "listEvalSets">>,
+		RequestBody<"sessions", "listEvalSets">,
+		EndpointSuccess<"sessions", "listEvalSets">,
+		EndpointJsonSuccess<"sessions", "listEvalSets">,
+		EndpointJsonBody<"sessions", "listEvalSets">
+	>
+	readonly "evalSets.retrieve": OperationShape<
+		EndpointParams<"sessions", "getEvalSet">,
+		RelaxOptionalProps<EndpointQuery<"sessions", "getEvalSet">>,
+		RequestBody<"sessions", "getEvalSet">,
+		EndpointSuccess<"sessions", "getEvalSet">,
+		EndpointJsonSuccess<"sessions", "getEvalSet">,
+		EndpointJsonBody<"sessions", "getEvalSet">
+	>
+	readonly "evalSets.update": OperationShape<
+		EndpointParams<"sessions", "updateEvalSet">,
+		EndpointQuery<"sessions", "updateEvalSet">,
+		RequestBody<"sessions", "updateEvalSet">,
+		EndpointSuccess<"sessions", "updateEvalSet">,
+		EndpointJsonSuccess<"sessions", "updateEvalSet">,
+		EndpointJsonBody<"sessions", "updateEvalSet">
+	>
 	readonly "files.completeUpload": OperationShape<
 		EndpointParams<"files", "completeUpload">,
 		EndpointQuery<"files", "completeUpload">,
@@ -5570,6 +5626,335 @@ export class EffectEnvironmentsResource {
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "environments", endpoint: "update" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+}
+
+export class EffectEvalRunsResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Put two runs of the same eval set side by side: their totals, each case's verdict in both, and which passed more cases. */
+	compare(
+		evalRunId: PathParam<"sessions", "compareEvalRuns", "eval_run_id">,
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "compareEvalRuns">>,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "compareEvalRuns">>, CheckfuSdkError>
+	compare(
+		evalRunId: PathParam<"sessions", "compareEvalRuns", "eval_run_id">,
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "compareEvalRuns">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "compareEvalRuns">, CheckfuSdkError>
+	compare(
+		evalRunId: PathParam<"sessions", "compareEvalRuns", "eval_run_id">,
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "compareEvalRuns">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "compareEvalRuns">
+		| WithResponse<EndpointSuccess<"sessions", "compareEvalRuns">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "compareEvalRuns", { eval_run_id: evalRunId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("evalRuns.compare", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.evalRuns.compare",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.compareEvalRuns({
+									params: pathParams,
+									query: {
+										with: params["with"],
+									},
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. */
+	create(
+		params: RequestBody<"sessions", "createEvalRun">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "createEvalRun">>, CheckfuSdkError>
+	create(
+		params: RequestBody<"sessions", "createEvalRun">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "createEvalRun">, CheckfuSdkError>
+	create(
+		params: RequestBody<"sessions", "createEvalRun">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "createEvalRun">
+		| WithResponse<EndpointSuccess<"sessions", "createEvalRun">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("evalRuns.create", options), () =>
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.evalRuns.create",
+					"pre-commit-only",
+					options,
+					() =>
+						this.#runtime.raw.sessions.createEvalRun({
+							payload: requestPayload("sessions", "createEvalRun", params),
+							responseMode: "decoded-and-response",
+						}),
+					decodeResponse(CheckfuApi, { group: "sessions", endpoint: "createEvalRun" }),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Read an eval run: each case's grades, reply, latency and cost, and the run's totals. A case is graded once its run stops. */
+	retrieve(
+		evalRunId: PathParam<"sessions", "getEvalRun", "eval_run_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "getEvalRun">>, CheckfuSdkError>
+	retrieve(
+		evalRunId: PathParam<"sessions", "getEvalRun", "eval_run_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "getEvalRun">, CheckfuSdkError>
+	retrieve(
+		evalRunId: PathParam<"sessions", "getEvalRun", "eval_run_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "getEvalRun">
+		| WithResponse<EndpointSuccess<"sessions", "getEvalRun">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "getEvalRun", { eval_run_id: evalRunId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("evalRuns.retrieve", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.evalRuns.retrieve",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.getEvalRun({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+}
+
+export class EffectEvalSetsResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Create a set of cases to run against an agent version, with the graders each reply is checked by. The set starts at version 1. */
+	create(
+		params: RequestBody<"sessions", "createEvalSet">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "createEvalSet">>, CheckfuSdkError>
+	create(
+		params: RequestBody<"sessions", "createEvalSet">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "createEvalSet">, CheckfuSdkError>
+	create(
+		params: RequestBody<"sessions", "createEvalSet">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "createEvalSet">
+		| WithResponse<EndpointSuccess<"sessions", "createEvalSet">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("evalSets.create", options), () =>
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.evalSets.create",
+					"pre-commit-only",
+					options,
+					() =>
+						this.#runtime.raw.sessions.createEvalSet({
+							payload: requestPayload("sessions", "createEvalSet", params),
+							responseMode: "decoded-and-response",
+						}),
+					decodeResponse(CheckfuApi, { group: "sessions", endpoint: "createEvalSet" }),
+				),
+			),
+			options,
+		)
+	}
+
+	/** List the workspace's eval sets, newest first. Continue with next_page until it is null. */
+	list(
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "listEvalSets">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "listEvalSets">>, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listEvalSets">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "listEvalSets">, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listEvalSets">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "listEvalSets">
+		| WithResponse<EndpointSuccess<"sessions", "listEvalSets">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("evalSets.list", options), () =>
+				executeWithRetries(this.#runtime, "checkfu.evalSets.list", "idempotent", options, () =>
+					this.#runtime.raw.sessions.listEvalSets({
+						query: {
+							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
+							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+						},
+						responseMode: "decoded-and-response",
+					}),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Auto-paginate pages for List the workspace's eval sets, newest first. Continue with next_page until it is null. */
+	listPages(
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listEvalSets">>,
+		options?: RequestOptions<never>,
+	): Stream<EndpointSuccess<"sessions", "listEvalSets">, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedPagesEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
+	}
+
+	/** Auto-paginate items for List the workspace's eval sets, newest first. Continue with next_page until it is null. */
+	listStream(
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listEvalSets">>,
+		options?: RequestOptions<never>,
+	): Stream<ItemOf<EndpointSuccess<"sessions", "listEvalSets">>, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedStreamEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
+	}
+
+	/** Read an eval set's cases and graders, at its latest version or the one asked. */
+	retrieve(
+		evalSetId: PathParam<"sessions", "getEvalSet", "eval_set_id">,
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "getEvalSet">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "getEvalSet">>, CheckfuSdkError>
+	retrieve(
+		evalSetId: PathParam<"sessions", "getEvalSet", "eval_set_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "getEvalSet">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "getEvalSet">, CheckfuSdkError>
+	retrieve(
+		evalSetId: PathParam<"sessions", "getEvalSet", "eval_set_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "getEvalSet">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "getEvalSet">
+		| WithResponse<EndpointSuccess<"sessions", "getEvalSet">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "getEvalSet", { eval_set_id: evalSetId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("evalSets.retrieve", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.evalSets.retrieve",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.getEvalSet({
+									params: pathParams,
+									query: params?.["version"] === undefined ? {} : { version: params?.["version"] },
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Rename an eval set, or give it new cases or graders, which makes its next version. Runs keep the version they ran. */
+	update(
+		evalSetId: PathParam<"sessions", "updateEvalSet", "eval_set_id">,
+		params: RequestBody<"sessions", "updateEvalSet">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "updateEvalSet">>, CheckfuSdkError>
+	update(
+		evalSetId: PathParam<"sessions", "updateEvalSet", "eval_set_id">,
+		params: RequestBody<"sessions", "updateEvalSet">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "updateEvalSet">, CheckfuSdkError>
+	update(
+		evalSetId: PathParam<"sessions", "updateEvalSet", "eval_set_id">,
+		params: RequestBody<"sessions", "updateEvalSet">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "updateEvalSet">
+		| WithResponse<EndpointSuccess<"sessions", "updateEvalSet">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "updateEvalSet", { eval_set_id: evalSetId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("evalSets.update", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.evalSets.update",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.sessions.updateEvalSet({
+									params: pathParams,
+									payload: requestPayload("sessions", "updateEvalSet", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "updateEvalSet" }),
 						),
 					),
 			),
@@ -12395,6 +12780,8 @@ export class EffectResources {
 	readonly catalogEntries: EffectCatalogEntriesResource
 	readonly custody: EffectCustodyResource
 	readonly environments: EffectEnvironmentsResource
+	readonly evalRuns: EffectEvalRunsResource
+	readonly evalSets: EffectEvalSetsResource
 	readonly files: EffectFilesResource
 	readonly inboundBindings: EffectInboundBindingsResource
 	readonly inboundChannels: EffectInboundChannelsResource
@@ -12420,6 +12807,8 @@ export class EffectResources {
 		this.catalogEntries = new EffectCatalogEntriesResource(runtime)
 		this.custody = new EffectCustodyResource(runtime)
 		this.environments = new EffectEnvironmentsResource(runtime)
+		this.evalRuns = new EffectEvalRunsResource(runtime)
+		this.evalSets = new EffectEvalSetsResource(runtime)
 		this.files = new EffectFilesResource(runtime)
 		this.inboundBindings = new EffectInboundBindingsResource(runtime)
 		this.inboundChannels = new EffectInboundChannelsResource(runtime)

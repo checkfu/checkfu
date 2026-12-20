@@ -5413,6 +5413,386 @@ const environmentsUpdateCommand = CommandMake(
 	),
 )
 
+const evalRunsCompareCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "eval-runs compare",
+	apiGroup: "sessions",
+	apiEndpoint: "compareEvalRuns",
+	hasBody: false,
+	flags: [
+		{
+			propName: "evalRunId",
+			flagName: "eval-run-id",
+			wireName: "eval_run_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "with",
+			flagName: "with",
+			wireName: "with",
+			location: "query",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const evalRunsCompareCommand = CommandMake(
+	"compare",
+	{
+		evalRunId: FlagString("eval-run-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Eval run ID"),
+		),
+		with: FlagString("with").pipe(FlagWithDescription("The other run of the same eval set.")),
+	},
+	(flags) => invokeGeneratedOperation(evalRunsCompareCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Put two runs of the same eval set side by side: their totals, each case's verdict in both, and which passed more cases.",
+	),
+)
+
+const evalRunsCreateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "eval-runs create",
+	apiGroup: "sessions",
+	apiEndpoint: "createEvalRun",
+	hasBody: true,
+	flags: [
+		{
+			propName: "evalSetId",
+			flagName: "eval-set-id",
+			wireName: "eval_set_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "evalSetVersion",
+			flagName: "eval-set-version",
+			wireName: "eval_set_version",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "agentId",
+			flagName: "agent-id",
+			wireName: "agent_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "agentVersion",
+			flagName: "agent-version",
+			wireName: "agent_version",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "environmentId",
+			flagName: "environment-id",
+			wireName: "environment_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const evalRunsCreateCommand = CommandMake(
+	"create",
+	{
+		evalSetId: FlagString("eval-set-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Eval set ID"),
+			FlagOptional,
+		),
+		evalSetVersion: FlagInt("eval-set-version").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("The version of the set to run (default its latest)."),
+			FlagOptional,
+		),
+		agentId: FlagString("agent-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("The agent to run the cases against."),
+			FlagOptional,
+		),
+		agentVersion: FlagInt("agent-version").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("The agent version to run (default its latest)."),
+			FlagOptional,
+		),
+		environmentId: FlagString("environment-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription(
+				"Environment ID for the session. Defaults to the workspace's default environment when omitted.",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(evalRunsCreateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
+const evalRunsRetrieveCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "eval-runs retrieve",
+	apiGroup: "sessions",
+	apiEndpoint: "getEvalRun",
+	hasBody: false,
+	flags: [
+		{
+			propName: "evalRunId",
+			flagName: "eval-run-id",
+			wireName: "eval_run_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const evalRunsRetrieveCommand = CommandMake(
+	"retrieve",
+	{
+		evalRunId: FlagString("eval-run-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Eval run ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(evalRunsRetrieveCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Read an eval run: each case's grades, reply, latency and cost, and the run's totals. A case is graded once its run stops.",
+	),
+)
+
+const evalSetsCreateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "eval-sets create",
+	apiGroup: "sessions",
+	apiEndpoint: "createEvalSet",
+	hasBody: true,
+	flags: [
+		{
+			propName: "name",
+			flagName: "name",
+			wireName: "name",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "cases",
+			flagName: "cases",
+			wireName: "cases",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "graders",
+			flagName: "graders",
+			wireName: "graders",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+	],
+}
+
+const evalSetsCreateCommand = CommandMake(
+	"create",
+	{
+		name: FlagString("name").pipe(FlagWithDescription("The set's name."), FlagOptional),
+		cases: FlagString("cases").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("The set's cases, 1 to 100, each id used once. (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+		graders: FlagString("graders").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"How each reply is graded, 1 to 5 graders; a case passes when all do. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(evalSetsCreateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Create a set of cases to run against an agent version, with the graders each reply is checked by. The set starts at version 1. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
+const evalSetsListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "eval-sets list",
+	apiGroup: "sessions",
+	apiEndpoint: "listEvalSets",
+	hasBody: false,
+	flags: [
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "int",
+			required: false,
+			min: 1,
+			max: 100,
+		},
+	],
+}
+
+const evalSetsListCommand = CommandMake(
+	"list",
+	{
+		page: FlagString("page").pipe(
+			FlagWithDescription("Opaque page token from the previous response's next_page."),
+			FlagOptional,
+		),
+		limit: FlagInt("limit").pipe(
+			FlagWithMetavar("N"),
+			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(evalSetsListCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List the workspace's eval sets, newest first. Continue with next_page until it is null.",
+	),
+)
+
+const evalSetsRetrieveCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "eval-sets retrieve",
+	apiGroup: "sessions",
+	apiEndpoint: "getEvalSet",
+	hasBody: false,
+	flags: [
+		{
+			propName: "evalSetId",
+			flagName: "eval-set-id",
+			wireName: "eval_set_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "version",
+			flagName: "at-version",
+			wireName: "version",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const evalSetsRetrieveCommand = CommandMake(
+	"retrieve",
+	{
+		evalSetId: FlagString("eval-set-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Eval set ID"),
+		),
+		version: FlagString("at-version").pipe(
+			FlagWithDescription("The version to read (default the latest)."),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(evalSetsRetrieveCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Read an eval set's cases and graders, at its latest version or the one asked.",
+	),
+)
+
+const evalSetsUpdateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "eval-sets update",
+	apiGroup: "sessions",
+	apiEndpoint: "updateEvalSet",
+	hasBody: true,
+	flags: [
+		{
+			propName: "evalSetId",
+			flagName: "eval-set-id",
+			wireName: "eval_set_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "name",
+			flagName: "name",
+			wireName: "name",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "cases",
+			flagName: "cases",
+			wireName: "cases",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "graders",
+			flagName: "graders",
+			wireName: "graders",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+	],
+}
+
+const evalSetsUpdateCommand = CommandMake(
+	"update",
+	{
+		evalSetId: FlagString("eval-set-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Eval set ID"),
+		),
+		name: FlagString("name").pipe(
+			FlagWithDescription("A new name; the version stays."),
+			FlagOptional,
+		),
+		cases: FlagString("cases").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("The set's cases, 1 to 100, each id used once. (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+		graders: FlagString("graders").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"How each reply is graded, 1 to 5 graders; a case passes when all do. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(evalSetsUpdateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Rename an eval set, or give it new cases or graders, which makes its next version. Runs keep the version they ran. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const filesCompleteUploadCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "files complete-upload",
 	apiGroup: "files",
@@ -13562,6 +13942,8 @@ export const buildGeneratedResourceCommands = <
 	const CatalogEntriesOpenapiDocumentExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const CustodyExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const EnvironmentsExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const EvalRunsExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const EvalSetsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const FilesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const InboundBindingsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const InboundChannelsExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -13605,6 +13987,8 @@ export const buildGeneratedResourceCommands = <
 	readonly "catalog-entries:openapi-document"?: CatalogEntriesOpenapiDocumentExtras
 	readonly custody?: CustodyExtras
 	readonly environments?: EnvironmentsExtras
+	readonly "eval-runs"?: EvalRunsExtras
+	readonly "eval-sets"?: EvalSetsExtras
 	readonly files?: FilesExtras
 	readonly "inbound-bindings"?: InboundBindingsExtras
 	readonly "inbound-channels"?: InboundChannelsExtras
@@ -13796,6 +14180,25 @@ export const buildGeneratedResourceCommands = <
 				environmentsRetrieveCommand,
 				environmentsUpdateCommand,
 				...(extras?.["environments"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("eval-runs").pipe(
+			CommandWithDescription("Runs of an eval set against an agent version"),
+			CommandWithSubcommands([
+				evalRunsCompareCommand,
+				evalRunsCreateCommand,
+				evalRunsRetrieveCommand,
+				...(extras?.["eval-runs"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("eval-sets").pipe(
+			CommandWithDescription("Sets of cases to test an agent version with"),
+			CommandWithSubcommands([
+				evalSetsCreateCommand,
+				evalSetsListCommand,
+				evalSetsRetrieveCommand,
+				evalSetsUpdateCommand,
+				...(extras?.["eval-sets"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("files").pipe(

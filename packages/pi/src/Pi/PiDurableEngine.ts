@@ -101,7 +101,8 @@ import type {
 	HarnessTurnRequest,
 } from "../Harness/TurnContract.ts"
 import { hasImages, imageRefusal, userInput } from "./PiImages.ts"
-import { contractOf, correctionsSent, gradeReply, outputInstruction } from "./PiOutputSchema.ts"
+import { contractOf, correctionsSent, outputInstruction } from "./PiOutputSchema.ts"
+import { gradeReply } from "./ReplyGrade.ts"
 import type { TurnOutput } from "../Protocol/TurnOutput.ts"
 import {
 	SUBAGENT_SESSION_TOOLS,

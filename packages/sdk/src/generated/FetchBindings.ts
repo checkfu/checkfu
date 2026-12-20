@@ -1698,6 +1698,147 @@ export class EnvironmentsResource {
 	}
 }
 
+export class EvalRunsResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Put two runs of the same eval set side by side: their totals, each case's verdict in both, and which passed more cases. */
+	compare(
+		evalRunId: PromiseOperationTypes["evalRuns.compare"]["path"]["eval_run_id"],
+		params: PromiseOperationTypes["evalRuns.compare"]["query"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["evalRuns.compare"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "evalRuns.compare",
+				method: "GET",
+				path: "/v1/eval_runs/{eval_run_id}/compare",
+				safety: "idempotent",
+				query: ["with"],
+			},
+			{ path: { eval_run_id: evalRunId }, query: params },
+			options,
+		)
+	}
+
+	/** Run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. */
+	create(
+		params: PromiseOperationTypes["evalRuns.create"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["evalRuns.create"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{ id: "evalRuns.create", method: "POST", path: "/v1/eval_runs", safety: "pre-commit-only" },
+			{ body: params },
+			options,
+		)
+	}
+
+	/** Read an eval run: each case's grades, reply, latency and cost, and the run's totals. A case is graded once its run stops. */
+	retrieve(
+		evalRunId: PromiseOperationTypes["evalRuns.retrieve"]["path"]["eval_run_id"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["evalRuns.retrieve"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "evalRuns.retrieve",
+				method: "GET",
+				path: "/v1/eval_runs/{eval_run_id}",
+				safety: "idempotent",
+			},
+			{ path: { eval_run_id: evalRunId } },
+			options,
+		)
+	}
+}
+
+export class EvalSetsResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Create a set of cases to run against an agent version, with the graders each reply is checked by. The set starts at version 1. */
+	create(
+		params: PromiseOperationTypes["evalSets.create"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["evalSets.create"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{ id: "evalSets.create", method: "POST", path: "/v1/eval_sets", safety: "pre-commit-only" },
+			{ body: params },
+			options,
+		)
+	}
+
+	/** List the workspace's eval sets, newest first. Continue with next_page until it is null. */
+	list(
+		params?: PromiseOperationTypes["evalSets.list"]["query"],
+		options?: PromiseRequestOptions<never>,
+	): PagePromise<
+		CursorPage<ItemOf<PromiseOperationTypes["evalSets.list"]["result"]>>,
+		ItemOf<PromiseOperationTypes["evalSets.list"]["result"]>
+	> {
+		return listOperation(
+			this.#runtime,
+			{
+				id: "evalSets.list",
+				method: "GET",
+				path: "/v1/eval_sets",
+				safety: "idempotent",
+				query: ["page", "limit"],
+			},
+			{ query: params },
+			options,
+		)
+	}
+
+	/** Read an eval set's cases and graders, at its latest version or the one asked. */
+	retrieve(
+		evalSetId: PromiseOperationTypes["evalSets.retrieve"]["path"]["eval_set_id"],
+		params?: PromiseOperationTypes["evalSets.retrieve"]["query"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["evalSets.retrieve"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "evalSets.retrieve",
+				method: "GET",
+				path: "/v1/eval_sets/{eval_set_id}",
+				safety: "idempotent",
+				query: ["version"],
+			},
+			{ path: { eval_set_id: evalSetId }, query: params },
+			options,
+		)
+	}
+
+	/** Rename an eval set, or give it new cases or graders, which makes its next version. Runs keep the version they ran. */
+	update(
+		evalSetId: PromiseOperationTypes["evalSets.update"]["path"]["eval_set_id"],
+		params: PromiseOperationTypes["evalSets.update"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["evalSets.update"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "evalSets.update",
+				method: "POST",
+				path: "/v1/eval_sets/{eval_set_id}",
+				safety: "pre-commit-only",
+			},
+			{ path: { eval_set_id: evalSetId }, body: params },
+			options,
+		)
+	}
+}
+
 export class FilesResource {
 	readonly #runtime: PromiseSdkRuntime
 
@@ -4602,6 +4743,8 @@ export class PromiseResources {
 	readonly catalogEntries: CatalogEntriesResource
 	readonly custody: CustodyResource
 	readonly environments: EnvironmentsResource
+	readonly evalRuns: EvalRunsResource
+	readonly evalSets: EvalSetsResource
 	readonly files: FilesResource
 	readonly inboundBindings: InboundBindingsResource
 	readonly inboundChannels: InboundChannelsResource
@@ -4627,6 +4770,8 @@ export class PromiseResources {
 		this.catalogEntries = new CatalogEntriesResource(runtime)
 		this.custody = new CustodyResource(runtime)
 		this.environments = new EnvironmentsResource(runtime)
+		this.evalRuns = new EvalRunsResource(runtime)
+		this.evalSets = new EvalSetsResource(runtime)
 		this.files = new FilesResource(runtime)
 		this.inboundBindings = new InboundBindingsResource(runtime)
 		this.inboundChannels = new InboundChannelsResource(runtime)
@@ -7053,6 +7198,120 @@ export type JsonUpdateEnvironmentBodyInput = {
 		  }
 		| undefined
 }
+export type JsonEvalRunSummary = {
+	readonly cases: number
+	readonly settled: number
+	readonly passed: number
+	readonly failed: number
+	readonly pass_rate: number | null
+	readonly input_tokens: number
+	readonly output_tokens: number
+	readonly cost_micro_usd: number
+	readonly p50_latency_ms: number | null
+	readonly p90_latency_ms: number | null
+}
+export type JsonEvalRunComparison = {
+	readonly type: "eval_run_comparison"
+	readonly eval_set_id: string
+	readonly base: {
+		readonly eval_run_id: string
+		readonly agent_version: number
+		readonly summary: JsonEvalRunSummary
+	}
+	readonly other: {
+		readonly eval_run_id: string
+		readonly agent_version: number
+		readonly summary: JsonEvalRunSummary
+	}
+	readonly better: "base" | "other" | "tie" | "undecided"
+	readonly cases: ReadonlyArray<{
+		readonly case_id: string
+		readonly base_passed: boolean | null
+		readonly other_passed: boolean | null
+	}>
+}
+export type JsonCreateEvalRunBodyInput = {
+	readonly eval_set_id: string
+	readonly eval_set_version?: number | undefined
+	readonly agent_id: string
+	readonly agent_version?: number | undefined
+	readonly environment_id?: string | undefined
+}
+export type JsonEvalGrade = {
+	readonly type: "exact_match" | "contains" | "json_schema" | "rubric" | "code" | "run"
+	readonly passed: boolean
+	readonly reason: string | null
+}
+export type JsonModelUsage = {
+	readonly input_tokens: number
+	readonly output_tokens: number
+	readonly cache_read_input_tokens?: number
+	readonly cache_creation_input_tokens?: number
+	readonly cache_creation?: {
+		readonly ephemeral_5m_input_tokens: number
+		readonly ephemeral_1h_input_tokens: number
+	}
+}
+export type JsonEvalCaseResult = {
+	readonly case_id: string
+	readonly session_id: string | null
+	readonly run_status:
+		| "queued"
+		| "running"
+		| "requires_action"
+		| "completed"
+		| "stopped"
+		| "failed"
+		| null
+	readonly passed: boolean | null
+	readonly grades: ReadonlyArray<JsonEvalGrade>
+	readonly text: string | null
+	readonly latency_ms: number | null
+	readonly usage: JsonModelUsage | null
+	readonly cost_micro_usd: number | null
+}
+export type JsonEvalCaseInput = {
+	readonly id: string
+	readonly input: string
+	readonly expected?: string | undefined
+}
+export type JsonEvalGraderInput =
+	| { readonly type: "exact_match"; readonly case_sensitive?: boolean | undefined }
+	| { readonly type: "contains"; readonly case_sensitive?: boolean | undefined }
+	| { readonly type: "json_schema"; readonly schema: { readonly [key: string]: JsonValue } }
+	| {
+			readonly type: "rubric"
+			readonly rubric: string
+			readonly model?: string | undefined
+			readonly provider_credential_id?: string | undefined
+	  }
+	| { readonly type: "code"; readonly script: string; readonly timeout?: number | undefined }
+export type JsonCreateEvalSetBodyInput = {
+	readonly name: string
+	readonly cases: ReadonlyArray<JsonEvalCaseInput>
+	readonly graders: ReadonlyArray<JsonEvalGraderInput>
+}
+export type JsonEvalCase = {
+	readonly id: string
+	readonly input: string
+	readonly expected?: string
+}
+export type JsonEvalGrader =
+	| { readonly type: "exact_match"; readonly case_sensitive?: boolean }
+	| { readonly type: "contains"; readonly case_sensitive?: boolean }
+	| { readonly type: "json_schema"; readonly schema: { readonly [key: string]: JsonValue } }
+	| {
+			readonly type: "rubric"
+			readonly rubric: string
+			readonly model?: string
+			readonly provider_credential_id?: string
+	  }
+	| { readonly type: "code"; readonly script: string; readonly timeout?: number }
+export type JsonUpdateEvalSetBodyInput = {
+	readonly name?: string | undefined
+	readonly cases?: ReadonlyArray<JsonEvalCaseInput> | undefined
+	readonly graders?: ReadonlyArray<JsonEvalGraderInput> | undefined
+}
 export type JsonCompleteFileUploadBodyInput = { readonly sha256: string }
 export type JsonFileOrigin =
 	| { readonly type: "upload" }
@@ -7204,16 +7463,6 @@ export type JsonStopReason = {
 export type JsonRequiresActionStopReason = {
 	readonly type: "requires_action"
 	readonly event_ids: ReadonlyArray<string>
-}
-export type JsonModelUsage = {
-	readonly input_tokens: number
-	readonly output_tokens: number
-	readonly cache_read_input_tokens?: number
-	readonly cache_creation_input_tokens?: number
-	readonly cache_creation?: {
-		readonly ephemeral_5m_input_tokens: number
-		readonly ephemeral_1h_input_tokens: number
-	}
 }
 export type JsonSessionRunToolCall = {
 	readonly id: string
@@ -10385,6 +10634,110 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
+		}
+	}
+	"evalRuns.compare": {
+		readonly path: { readonly eval_run_id: string }
+		readonly query: { readonly with: string }
+		readonly body: never
+		readonly result: JsonEvalRunComparison
+	}
+	"evalRuns.create": {
+		readonly path: never
+		readonly query: never
+		readonly body: JsonCreateEvalRunBodyInput
+		readonly result: {
+			readonly type: "eval_run"
+			readonly id: string
+			readonly eval_set_id: string
+			readonly eval_set_version: number
+			readonly agent_id: string
+			readonly agent_version: number
+			readonly status: "running" | "completed"
+			readonly summary: JsonEvalRunSummary
+			readonly results: ReadonlyArray<JsonEvalCaseResult>
+			readonly created_at: string
+			readonly completed_at: string | null
+		}
+	}
+	"evalRuns.retrieve": {
+		readonly path: { readonly eval_run_id: string }
+		readonly query: never
+		readonly body: never
+		readonly result: {
+			readonly type: "eval_run"
+			readonly id: string
+			readonly eval_set_id: string
+			readonly eval_set_version: number
+			readonly agent_id: string
+			readonly agent_version: number
+			readonly status: "running" | "completed"
+			readonly summary: JsonEvalRunSummary
+			readonly results: ReadonlyArray<JsonEvalCaseResult>
+			readonly created_at: string
+			readonly completed_at: string | null
+		}
+	}
+	"evalSets.create": {
+		readonly path: never
+		readonly query: never
+		readonly body: JsonCreateEvalSetBodyInput
+		readonly result: {
+			readonly type: "eval_set"
+			readonly id: string
+			readonly name: string
+			readonly version: number
+			readonly cases: ReadonlyArray<JsonEvalCase>
+			readonly graders: ReadonlyArray<JsonEvalGrader>
+			readonly created_at: string
+			readonly updated_at: string
+		}
+	}
+	"evalSets.list": {
+		readonly path: never
+		readonly query: { readonly page?: string | undefined; readonly limit?: number | undefined }
+		readonly body: never
+		readonly result: {
+			readonly data: ReadonlyArray<{
+				readonly type: "eval_set_summary"
+				readonly id: string
+				readonly name: string
+				readonly version: number
+				readonly case_count: number
+				readonly created_at: string
+				readonly updated_at: string
+			}>
+			readonly next_page: string | null
+		}
+	}
+	"evalSets.retrieve": {
+		readonly path: { readonly eval_set_id: string }
+		readonly query: { readonly version?: number | undefined }
+		readonly body: never
+		readonly result: {
+			readonly type: "eval_set"
+			readonly id: string
+			readonly name: string
+			readonly version: number
+			readonly cases: ReadonlyArray<JsonEvalCase>
+			readonly graders: ReadonlyArray<JsonEvalGrader>
+			readonly created_at: string
+			readonly updated_at: string
+		}
+	}
+	"evalSets.update": {
+		readonly path: { readonly eval_set_id: string }
+		readonly query: never
+		readonly body: JsonUpdateEvalSetBodyInput
+		readonly result: {
+			readonly type: "eval_set"
+			readonly id: string
+			readonly name: string
+			readonly version: number
+			readonly cases: ReadonlyArray<JsonEvalCase>
+			readonly graders: ReadonlyArray<JsonEvalGrader>
+			readonly created_at: string
+			readonly updated_at: string
 		}
 	}
 	"files.completeUpload": {

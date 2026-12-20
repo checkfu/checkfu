@@ -9,7 +9,7 @@ import { harnessCall } from "../HarnessCall.ts"
 import { ModelImageSupport } from "../Http/ModelImageSupport.ts"
 import { SessionBrowserSource } from "../Http/SessionBrowserSource.ts"
 import { SessionPreviewSource } from "../Http/SessionPreviewSource.ts"
-import { CustomToolFaults, OpenApiImporter } from "../Http/ToolSchemas.ts"
+import { CustomToolFaults, JsonReplyGrader, OpenApiImporter } from "../Http/ToolSchemas.ts"
 import { CloudflareDecisionGateway } from "../Judgment/CloudflareDecisionGateway.ts"
 import { SkillReader } from "../Skills/SkillReader.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
@@ -220,6 +220,18 @@ export const CustomToolFaultsLive = Layer.effect(
 			harnessCall(Effect.suspend(() => harness.customToolFaults(tools, taken))).pipe(
 				Effect.mapError(() => ({ _tag: "CustomToolsUncheckable" as const })),
 				Effect.withSpan("PiHarness.customToolFaults"),
+			)
+	}),
+)
+
+export const JsonReplyGraderLive = Layer.effect(
+	JsonReplyGrader,
+	Effect.gen(function* () {
+		const harness = yield* Workers.bindWorker(SessionHostWorker)
+		return (reply, schema) =>
+			harnessCall(Effect.suspend(() => harness.gradeJsonReply(reply, schema))).pipe(
+				Effect.mapError(() => ({ _tag: "JsonReplyUngradable" as const })),
+				Effect.withSpan("PiHarness.gradeJsonReply"),
 			)
 	}),
 )

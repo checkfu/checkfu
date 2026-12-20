@@ -1,0 +1,461 @@
+import { describe, expect, it } from "@effect/vitest"
+import * as Clock from "effect/Clock"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Schema from "effect/Schema"
+import { WorkflowCode } from "@checkfu/domain/Automation"
+import { AgentId, DEFAULT_WORKSPACE_ID, SessionId } from "@checkfu/sdk/Schemas"
+import { makeApiHandler } from "../src/Http/Router.ts"
+import {
+	AUTH_HEADERS,
+	extractLastUserText,
+	extractSystemText,
+	makeAssistantReply,
+	makePiDurableTestLayer,
+	sendRequest,
+	TEST_API_KEY,
+} from "./helpers/ApiHarness.ts"
+
+type ApiFetch = Parameters<typeof sendRequest>[0]
+
+const call = <A>(apiFetch: ApiFetch, method: "GET" | "POST", path: string, body?: unknown) =>
+	Effect.gen(function* () {
+		const res = yield* sendRequest(apiFetch, {
+			method,
+			path,
+			headers: AUTH_HEADERS,
+			...(body === undefined ? {} : { body }),
+		})
+		return { status: res.status, body: (yield* Effect.promise(() => res.json())) as A }
+	})
+
+interface EvalRun {
+	readonly id: string
+	readonly status: string
+	readonly agent_version: number
+	readonly summary: {
+		readonly cases: number
+		readonly settled: number
+		readonly passed: number
+		readonly failed: number
+		readonly pass_rate: number | null
+		readonly input_tokens: number
+		readonly cost_micro_usd: number
+		readonly p50_latency_ms: number | null
+	}
+	readonly results: ReadonlyArray<{
+		readonly case_id: string
+		readonly session_id: string | null
+		readonly passed: boolean | null
+		readonly grades: ReadonlyArray<{ readonly type: string; readonly passed: boolean }>
+		readonly text: string | null
+		readonly cost_micro_usd: number | null
+	}>
+}
+
+const settledRun = (apiFetch: ApiFetch, id: string) =>
+	Effect.gen(function* () {
+		for (let attempt = 0; attempt < 200; attempt++) {
+			const run = yield* call<EvalRun>(apiFetch, "GET", `/v1/eval_runs/${id}`)
+			if (run.body.status === "completed") {
+				return run.body
+			}
+			yield* Effect.sleep("25 millis")
+		}
+		return yield* Effect.die(new Error(`Eval run ${id} did not settle.`))
+	})
+
+// The careful version adds every sum right; the first one gets the odd ones wrong.
+const addingModel = (system: string, prompt: string): string => {
+	const n = Number(/What is (\d+) plus \1\?/.exec(prompt)?.[1] ?? "0")
+	return system.includes("Add carefully.") || n % 2 === 0 ? `${n + n}` : `${n + n + 1}`
+}
+
+describe("Evals", () => {
+	it("runs twenty cases against two agent versions and says which did better and what each cost", async () => {
+		const { layer, closeAll, usageStore } = makePiDurableTestLayer((model, context) =>
+			Promise.resolve(
+				makeAssistantReply(
+					model,
+					null,
+					addingModel(extractSystemText(context), extractLastUserText(context)),
+					20,
+					3,
+				),
+			),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const agent = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/agents", {
+						name: "Adder",
+						model: "gpt-4o-mini",
+						replies_only: true,
+					})
+					const careful = yield* call<{ readonly version: number }>(
+						apiFetch,
+						"POST",
+						`/v1/agents/${agent.body.id}`,
+						{ version: 1, system: "Add carefully." },
+					)
+					expect(careful.body.version).toBe(2)
+
+					const cases = Array.from({ length: 20 }, (_, i) => ({
+						id: `sum-${i + 1}`,
+						input: `What is ${i + 1} plus ${i + 1}?`,
+						expected: `${2 * (i + 1)}`,
+					}))
+					const set = yield* call<{ readonly id: string; readonly version: number }>(
+						apiFetch,
+						"POST",
+						"/v1/eval_sets",
+						{ name: "Doubling", cases, graders: [{ type: "exact_match" }] },
+					)
+					expect(set.status).toBe(201)
+					expect(set.body.version).toBe(1)
+
+					const first = yield* call<EvalRun>(apiFetch, "POST", "/v1/eval_runs", {
+						eval_set_id: set.body.id,
+						agent_id: agent.body.id,
+						agent_version: 1,
+					})
+					expect(first.status).toBe(201)
+					expect(first.body.summary.cases).toBe(20)
+					const second = yield* call<EvalRun>(apiFetch, "POST", "/v1/eval_runs", {
+						eval_set_id: set.body.id,
+						agent_id: agent.body.id,
+					})
+					expect(second.body.agent_version).toBe(2)
+
+					const one = yield* settledRun(apiFetch, first.body.id)
+					const two = yield* settledRun(apiFetch, second.body.id)
+					expect(one.summary).toMatchObject({
+						cases: 20,
+						settled: 20,
+						passed: 10,
+						failed: 10,
+						pass_rate: 0.5,
+					})
+					expect(two.summary).toMatchObject({
+						cases: 20,
+						settled: 20,
+						passed: 20,
+						failed: 0,
+						pass_rate: 1,
+					})
+					expect(one.results.find((result) => result.case_id === "sum-3")).toMatchObject({
+						passed: false,
+						text: "7",
+						grades: [{ type: "exact_match", passed: false }],
+					})
+					expect(two.summary.input_tokens).toBe(20 * 20)
+					expect(two.summary.p50_latency_ms).not.toBeNull()
+					// The harness keeps no usage ledger of its own, so each case's model spend is recorded here.
+					for (const [index, result] of two.results.entries()) {
+						yield* usageStore.service.record({
+							id: `req_${index}`,
+							workspace_id: DEFAULT_WORKSPACE_ID,
+							session_id: SessionId.make(result.session_id ?? ""),
+							agent_id: AgentId.make(agent.body.id),
+							automation_id: null,
+							automation_run_id: null,
+							model: "gpt-4o-mini",
+							input_tokens: 20,
+							output_tokens: 3,
+							total_tokens: 23,
+							cost_micro_usd: 100 + index,
+							occurred_at_ms: yield* Clock.currentTimeMillis,
+						})
+					}
+					const costed = yield* call<EvalRun>(apiFetch, "GET", `/v1/eval_runs/${two.id}`)
+					expect(costed.body.results[3]?.cost_micro_usd).toBe(103)
+					expect(costed.body.summary.cost_micro_usd).toBe(20 * 100 + (19 * 20) / 2)
+					expect(one.summary.cost_micro_usd).toBe(0)
+
+					const caseSession = two.results[0]?.session_id
+					const session = yield* call<{ readonly metadata: Record<string, string> }>(
+						apiFetch,
+						"GET",
+						`/v1/sessions/${caseSession}`,
+					)
+					expect(session.body.metadata).toEqual({ eval_run_id: two.id, eval_case_id: "sum-1" })
+
+					const compared = yield* call<{
+						readonly better: string
+						readonly cases: ReadonlyArray<{
+							readonly case_id: string
+							readonly base_passed: boolean | null
+							readonly other_passed: boolean | null
+						}>
+					}>(apiFetch, "GET", `/v1/eval_runs/${one.id}/compare?with=${two.id}`)
+					expect(compared.status).toBe(200)
+					expect(compared.body.better).toBe("other")
+					expect(compared.body.cases).toHaveLength(20)
+					expect(compared.body.cases.find((row) => row.case_id === "sum-3")).toEqual({
+						case_id: "sum-3",
+						base_passed: false,
+						other_passed: true,
+					})
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
+	it("keeps each set version, grades JSON replies against a schema, and refuses what it cannot run", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer((model, context) =>
+			Promise.resolve(
+				makeAssistantReply(
+					model,
+					null,
+					extractLastUserText(context).includes("cat") ? '{"kind":"cat"}' : "not json",
+					5,
+					2,
+				),
+			),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const agent = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/agents", {
+						name: "Labeler",
+						model: "gpt-4o-mini",
+						replies_only: true,
+					})
+					const schema = {
+						type: "object",
+						properties: { kind: { type: "string" } },
+						required: ["kind"],
+					}
+					const set = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/eval_sets", {
+						name: "Labels",
+						cases: [{ id: "cat", input: "Label the cat." }],
+						graders: [{ type: "json_schema", schema }],
+					})
+					const renamed = yield* call<{ readonly version: number; readonly name: string }>(
+						apiFetch,
+						"POST",
+						`/v1/eval_sets/${set.body.id}`,
+						{ name: "Animal labels" },
+					)
+					expect(renamed.body).toMatchObject({ version: 1, name: "Animal labels" })
+					const grown = yield* call<{ readonly version: number }>(
+						apiFetch,
+						"POST",
+						`/v1/eval_sets/${set.body.id}`,
+						{
+							cases: [
+								{ id: "cat", input: "Label the cat." },
+								{ id: "dog", input: "Label the dog." },
+							],
+						},
+					)
+					expect(grown.body.version).toBe(2)
+					const v1 = yield* call<{ readonly cases: ReadonlyArray<unknown> }>(
+						apiFetch,
+						"GET",
+						`/v1/eval_sets/${set.body.id}?version=1`,
+					)
+					expect(v1.body.cases).toHaveLength(1)
+					const listed = yield* call<{
+						readonly data: ReadonlyArray<{ readonly id: string; readonly case_count: number }>
+					}>(apiFetch, "GET", "/v1/eval_sets")
+					expect(listed.body.data).toEqual([
+						expect.objectContaining({ id: set.body.id, case_count: 2 }),
+					])
+
+					const run = yield* call<EvalRun>(apiFetch, "POST", "/v1/eval_runs", {
+						eval_set_id: set.body.id,
+						agent_id: agent.body.id,
+					})
+					const settled = yield* settledRun(apiFetch, run.body.id)
+					expect(settled.results.map((result) => [result.case_id, result.passed])).toEqual([
+						["cat", true],
+						["dog", false],
+					])
+					expect(settled.results[1]?.grades).toEqual([
+						{ type: "json_schema", passed: false, reason: "The reply is not valid JSON." },
+					])
+
+					const unusable = yield* call<{ readonly error: { readonly message: string } }>(
+						apiFetch,
+						"POST",
+						"/v1/eval_sets",
+						{
+							name: "Broken",
+							cases: [{ id: "a", input: "x" }],
+							graders: [{ type: "json_schema", schema: { $ref: "#/missing" } }],
+						},
+					)
+					expect(unusable.status).toBe(400)
+					const twice = yield* call(apiFetch, "POST", "/v1/eval_sets", {
+						name: "Twice",
+						cases: [
+							{ id: "a", input: "x" },
+							{ id: "a", input: "y" },
+						],
+						graders: [{ type: "exact_match" }],
+					})
+					expect(twice.status).toBe(400)
+					const missingAgent = yield* call(apiFetch, "POST", "/v1/eval_runs", {
+						eval_set_id: set.body.id,
+						agent_id: "agent_missing",
+					})
+					expect(missingAgent.status).toBe(404)
+					const missingVersion = yield* call(apiFetch, "POST", "/v1/eval_runs", {
+						eval_set_id: set.body.id,
+						agent_id: agent.body.id,
+						agent_version: 9,
+					})
+					expect(missingVersion.status).toBe(404)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
+	it("grades with a rubric the decision model answers and a script, each once, and asks a busy model again", async () => {
+		const judged: Array<{ readonly reply: string }> = []
+		let busy = 1
+		const network: typeof fetch = async (input, init) => {
+			const request = new Request(input, init)
+			const body = Schema.decodeUnknownSync(Schema.Struct({ state: Schema.String }))(
+				await request.json(),
+			)
+			const state = Schema.decodeSync(
+				Schema.fromJsonString(Schema.Struct({ reply: Schema.String })),
+			)(body.state)
+			if (state.reply.includes("busy") && busy > 0) {
+				busy -= 1
+				return new Response(null, { status: 503 })
+			}
+			judged.push(state)
+			return Response.json({
+				answers: { answer: { type: "noul", noul: state.reply.includes("please") ? 0.9 : 0.1 } },
+				usage: { input_tokens: 9 },
+			})
+		}
+		const scripts: Array<unknown> = []
+		const sandbox = Layer.succeed(WorkflowCode, {
+			run: ({ request }) =>
+				Effect.sync(() => {
+					scripts.push(request.input)
+					const reply = String(
+						(request.input["trigger"] as { readonly reply?: unknown } | undefined)?.reply,
+					)
+					return {
+						output: reply.length <= 40 ? true : { passed: false, reason: "Too long." },
+					}
+				}),
+		})
+		const { layer, closeAll } = makePiDurableTestLayer(
+			(model, context) => {
+				const prompt = extractLastUserText(context)
+				return Promise.resolve(
+					makeAssistantReply(
+						model,
+						null,
+						prompt.includes("polite")
+							? "Pass the salt, please."
+							: prompt.includes("busy")
+								? "A busy but polite reply, please, that runs on for far too long."
+								: "Salt.",
+						5,
+						2,
+					),
+				)
+			},
+			{
+				systemOneNetwork: network,
+				env: {
+					CHECKFU_API_KEY: TEST_API_KEY,
+					OPENAI_API_KEY: "sk-openai-test",
+					TYPESAFE_API_KEY: "eval-fixture",
+				},
+			},
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const agent = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/agents", {
+						name: "Diner",
+						model: "gpt-4o-mini",
+						replies_only: true,
+					})
+					const set = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/eval_sets", {
+						name: "Manners",
+						cases: [
+							{ id: "polite", input: "Ask for the salt, polite." },
+							{ id: "curt", input: "Ask for the salt." },
+							{ id: "busy", input: "Ask for the salt while busy." },
+						],
+						graders: [
+							{ type: "rubric", rubric: "Does the reply ask politely?" },
+							{ type: "code", script: "return trigger.reply.length <= 40" },
+						],
+					})
+					expect(set.status).toBe(201)
+					const run = yield* call<EvalRun>(apiFetch, "POST", "/v1/eval_runs", {
+						eval_set_id: set.body.id,
+						agent_id: agent.body.id,
+					})
+					const settled = yield* settledRun(apiFetch, run.body.id)
+					expect(
+						settled.results.map((result) => [result.case_id, result.passed, result.grades]),
+					).toEqual([
+						[
+							"polite",
+							true,
+							[
+								{ type: "rubric", passed: true, reason: null },
+								{ type: "code", passed: true, reason: null },
+							],
+						],
+						[
+							"curt",
+							false,
+							[
+								{
+									type: "rubric",
+									passed: false,
+									reason: "The decision model answered no (yes at 0.10).",
+								},
+								{ type: "code", passed: true, reason: null },
+							],
+						],
+						[
+							"busy",
+							false,
+							[
+								{ type: "rubric", passed: true, reason: null },
+								{ type: "code", passed: false, reason: "Too long." },
+							],
+						],
+					])
+					expect(busy).toBe(0)
+					expect(scripts).toContainEqual({
+						trigger: {
+							input: "Ask for the salt, polite.",
+							expected: null,
+							reply: "Pass the salt, please.",
+						},
+						nodes: {},
+					})
+					const asked = judged.length
+					const ran = scripts.length
+					yield* call<EvalRun>(apiFetch, "GET", `/v1/eval_runs/${run.body.id}`)
+					expect(judged).toHaveLength(asked)
+					expect(scripts).toHaveLength(ran)
+					expect(asked).toBe(3)
+				}).pipe(Effect.scoped, Effect.provide(Layer.merge(layer, sandbox))),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+})
