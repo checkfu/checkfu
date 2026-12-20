@@ -6,7 +6,10 @@ import { CodemodeSandbox } from "@earendil-works/pi-codemode"
 import type { Extension } from "@earendil-works/pi-durable"
 import { afterEach, describe, expect, it, vi } from "@effect/vitest"
 import * as Effect from "effect/Effect"
+import type * as Duration from "effect/Duration"
+import * as Layer from "effect/Layer"
 import type * as Schema from "effect/Schema"
+import { HarnessTurnDeadlineMargin, HarnessTurnTimeout } from "../src/Harness/SessionHarness.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	SCRIPT_DEADLINE,
@@ -134,6 +137,7 @@ const runTurn = async (
 	handler: (model: Model<Api>, context: TranscriptContext) => AssistantMessage,
 	surface: ReturnType<typeof withSandbox>,
 	agentFields?: { readonly tools?: ReadonlyArray<AgentToolInput> },
+	turnLimit?: Duration.Input,
 ): Promise<ReadonlyArray<Schema.JsonObject>> => {
 	const { layer, closeAll } = makePiDurableTestLayer(
 		(model, context) => Promise.resolve(handler(model, context)),
@@ -165,7 +169,17 @@ const runTurn = async (
 					token = body.next_page
 				}
 				return events.filter((event) => String(event["type"]).startsWith("agent."))
-			}).pipe(Effect.scoped, Effect.provide(layer)),
+			}).pipe(
+				Effect.scoped,
+				Effect.provide(
+					turnLimit === undefined
+						? layer
+						: Layer.mergeAll(
+								Layer.succeed(HarnessTurnTimeout, turnLimit),
+								Layer.succeed(HarnessTurnDeadlineMargin, "0 millis"),
+							).pipe(Layer.provideMerge(layer)),
+				),
+			),
 		)
 	} finally {
 		await closeAll()
@@ -570,6 +584,26 @@ describe("Code mode and tool search", () => {
 		expect(events[1]).toMatchObject({ is_error: true })
 		expect(resultText(events[1])).toContain("timed out")
 	})
+
+	it("ends a script its turn's time limit cuts short early enough for the turn to answer", async () => {
+		// Past the turn's abort at three seconds: only the time kept for the answer stops the script first.
+		const turnEndsAt = Date.now() + 5000
+		const events = await runTurn(
+			(model, context) =>
+				toolResults(context).length === 0
+					? call(model, "codemode", {
+							code: '// @options: {"timeout_ms": 900000}\nawait tools.stall({});',
+						})
+					: makeAssistantReply(model, null, "Done.", 5, 4),
+			withSandbox([lookup], () => deadlineBeforeTurnEnds(SCRIPT_DEADLINE, turnEndsAt, Date.now())),
+			undefined,
+			"3 seconds",
+		)
+
+		expect(events[1]).toMatchObject({ is_error: true })
+		expect(resultText(events[1])).toContain("Script timed out")
+		expect(events[2]).toMatchObject({ content: [{ type: "text", text: "Done." }] })
+	})
 })
 
 describe("a script's deadline", () => {
@@ -582,9 +616,18 @@ describe("a script's deadline", () => {
 
 	it("never runs past the end of its turn", () => {
 		const now = 1_000_000
+		// A quarter of the turn's last minute is kept for the model to answer after the script.
 		expect(deadlineBeforeTurnEnds(SCRIPT_DEADLINE, now + 60_000, now)).toEqual({
-			defaultMs: 60_000,
-			maxMs: 60_000,
+			defaultMs: 45_000,
+			maxMs: 45_000,
+		})
+		expect(deadlineBeforeTurnEnds(SCRIPT_DEADLINE, now + 600_000, now)).toEqual({
+			defaultMs: 300_000,
+			maxMs: 540_000,
+		})
+		expect(deadlineBeforeTurnEnds(SCRIPT_DEADLINE, now + 8000, now)).toEqual({
+			defaultMs: 3000,
+			maxMs: 3000,
 		})
 		expect(deadlineBeforeTurnEnds(SCRIPT_DEADLINE, now - 5, now)).toEqual({
 			defaultMs: 1000,
