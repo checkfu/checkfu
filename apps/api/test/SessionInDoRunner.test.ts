@@ -1359,6 +1359,90 @@ describe("Model usage a harness reports to the session's own object", () => {
 })
 
 describe("Messages scheduled for later", () => {
+	it("ends a turn waiting on a confirmation when a scheduled message comes due, and starts the message's turn", async () => {
+		const db = new DatabaseSync(":memory:")
+		let clockMs = 1_700_950_000_000
+		const tenantMem = makeTenantClientMemory(() => clockMs)
+		const repoMem = makeRepoClientMemory(() => clockMs)
+		const sessionId = SessionId.make("sesn_in_do_scheduled_paused")
+		const asked: Array<string> = []
+		const controller: ReturnType<typeof makeSessionObjectController> = makeSessionObjectController({
+			sql: wrapNodeSqlite(db),
+			alarmPlatform: NOOP_ALARM,
+			now: () => clockMs,
+			tenants: tenantMem.service,
+			repos: repoMem.service,
+			harness: {
+				...makeStubHarness(() => Effect.succeed(makeReply("unused"))),
+				runTurn: (args) =>
+					Effect.gen(function* () {
+						asked.push(args.input.join(" | "))
+						if (args.turn > 1) {
+							return makeReply("stretching")
+						}
+						yield* controller.putToolConfirmation({
+							id: toolConfirmationId(sessionId, "call_1"),
+							turn: args.turn,
+							tool_use_id: "call_1",
+							tool_name: "deploy",
+							input_json: "{}",
+							kind: "confirmation",
+							expires_at: clockMs + 3_600_000,
+						})
+						return yield* Effect.fail({
+							_tag: "TurnPaused" as const,
+							model_usage: { input_tokens: 0, output_tokens: 0 },
+						})
+					}),
+			},
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const scope = yield* Scope.make()
+					const rpc = makeSimulatedDoRpcClient(() => controller)
+					const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, scope)
+					try {
+						yield* runner.openSession(makeOpenSessionInput(sessionId))
+						yield* runner.sendUserMessage({
+							session_id: sessionId,
+							workspace_id: WORKSPACE_ID,
+							text: "deploy",
+						})
+						yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
+						expect((yield* controller.getState()).status).toBe("paused")
+						const due = clockMs + 15_000
+						expect(
+							yield* controller.scheduleUserMessage({
+								input_id: "evt_reminder",
+								text: "Remind me to stretch.",
+								blocks: [{ type: "text", text: "Remind me to stretch." }],
+								images: [],
+								scheduled_for_ms: due,
+							}),
+						).toEqual({ status: "scheduled", turn: 2 })
+
+						clockMs = due
+						yield* Effect.promise(() => controller.fireAlarm(clockMs))
+						const settled = yield* runner.waitForTurnSettlement(sessionId, 2, "2 seconds")
+						expect(settled.snapshot?.status).toBe("idle")
+						expect(asked).toEqual(["deploy", "Remind me to stretch."])
+						expect(
+							(yield* controller.getToolConfirmation(toolConfirmationId(sessionId, "call_1")))
+								?.status,
+						).not.toBe("pending")
+					} finally {
+						yield* Scope.close(scope, Exit.void)
+					}
+				}),
+			)
+		} finally {
+			db.close()
+			tenantMem.close()
+			repoMem.close()
+		}
+	})
+
 	it("holds a message until its time, then starts a turn with it from the object's alarm, and never sends a cancelled one", async () => {
 		const db = new DatabaseSync(":memory:")
 		let clockMs = 1_700_900_000_000
