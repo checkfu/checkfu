@@ -9,10 +9,12 @@ interface RestoredCommit {
 /**
  * Puts a session's saved workspace back to an earlier commit. The machine is put to sleep first,
  * which saves its files, so the restore is a commit on top of them and the next machine starts
- * from it.
+ * from it. It waits for the work that ends a turn, such as saving its outputs, and refuses only
+ * while the machine still runs a command after that.
  */
 export const restoreWorkspace = async (steps: {
 	readonly saves: () => Promise<boolean>
+	readonly turnWorkEnded: () => Promise<void>
 	readonly busy: () => boolean
 	readonly sleep: () => Promise<boolean>
 	readonly restore: () => Promise<RestoredCommit | null>
@@ -22,6 +24,7 @@ export const restoreWorkspace = async (steps: {
 	if (!(await steps.saves())) {
 		return { status: "unknown_commit" }
 	}
+	await steps.turnWorkEnded()
 	if (steps.busy()) {
 		return { status: "busy" }
 	}

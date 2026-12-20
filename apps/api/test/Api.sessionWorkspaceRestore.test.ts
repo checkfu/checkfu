@@ -31,6 +31,7 @@ describe("Session workspace restore", () => {
 		const calls: Array<string> = []
 		const steps = (over: Partial<Parameters<typeof restoreWorkspace>[0]> = {}) => ({
 			saves: async () => true,
+			turnWorkEnded: async () => {},
 			busy: () => false,
 			sleep: async () => {
 				calls.push("sleep")
@@ -64,6 +65,20 @@ describe("Session workspace restore", () => {
 			status: "unknown_commit",
 		})
 		expect(calls).toEqual(["sleep"])
+
+		calls.length = 0
+		let saving = true
+		expect(
+			await restoreWorkspace(
+				steps({
+					turnWorkEnded: async () => {
+						saving = false
+					},
+					busy: () => saving,
+				}),
+			),
+		).toMatchObject({ status: "restored" })
+		expect(calls).toEqual(["sleep", "restore", "adopt c2", "record c2"])
 	})
 
 	it("restores an idle session's workspace to an earlier commit and refuses while a run is going", async () => {
