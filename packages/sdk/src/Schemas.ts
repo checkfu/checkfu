@@ -956,22 +956,23 @@ export const EnvironmentDescription = Schema.String.check(
 const ALLOWED_HOSTS_DESCRIPTION =
 	"Hosts the machine may reach. Each is matched exactly, ignoring case: a host name or IP address, with its port when it is not the default, and no scheme, path or wildcard."
 
-const environmentNetworking = <Host extends Schema.Top>(host: Host) =>
+const environmentNetworking = <Host extends Schema.Top, Switch extends Schema.Top>(
+	host: Host,
+	networkSwitch: Switch,
+) =>
 	Schema.Union([
 		Schema.Struct({
 			type: Schema.Literal("unrestricted"),
 		}),
 		Schema.Struct({
 			type: Schema.Literal("limited"),
-			allow_mcp_servers: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
-			allow_package_managers: Schema.Boolean.pipe(
-				Schema.withDecodingDefaultKey(Effect.succeed(false)),
-			),
+			allow_mcp_servers: networkSwitch,
+			allow_package_managers: networkSwitch,
 			allowed_hosts: Schema.Array(host).annotate({ description: ALLOWED_HOSTS_DESCRIPTION }),
 		}),
 	])
 
-export const EnvironmentNetworking = environmentNetworking(NonEmptyString)
+export const EnvironmentNetworking = environmentNetworking(NonEmptyString, Schema.Boolean)
 export type EnvironmentNetworking = typeof EnvironmentNetworking.Type
 
 const AllowedHostInput = Schema.String.check(
@@ -989,8 +990,14 @@ const AllowedHostInput = Schema.String.check(
 	}),
 )
 
-/** Networking as a request sends it: each allowed host is checked and lowercased. */
-export const EnvironmentNetworkingInput = environmentNetworking(AllowedHostInput)
+/**
+ * Networking as a request sends it: each allowed host is checked and lowercased, and a switch
+ * left out is off.
+ */
+export const EnvironmentNetworkingInput = environmentNetworking(
+	AllowedHostInput,
+	Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+)
 
 export const MAX_SETUP_PACKAGES = 64
 export const MAX_SETUP_SCRIPT_LENGTH = 16_384

@@ -65,78 +65,9 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 	"automations.update": {
 		object: { start: { default: "agent" }, nodes: { default: { agent: { type: "agent" } } } },
 	},
-	"environments.archive": {
-		object: {
-			config: {
-				plan: {
-					object: {
-						networking: {
-							plan: {
-								union: "type",
-								members: {
-									limited: {
-										object: {
-											allow_mcp_servers: { default: false },
-											allow_package_managers: { default: false },
-										},
-									},
-								},
-							},
-						},
-					},
-				},
-			},
-			runner_key: { default: null },
-		},
-	},
-	"environments.create": {
-		object: {
-			config: {
-				plan: {
-					object: {
-						networking: {
-							plan: {
-								union: "type",
-								members: {
-									limited: {
-										object: {
-											allow_mcp_servers: { default: false },
-											allow_package_managers: { default: false },
-										},
-									},
-								},
-							},
-						},
-					},
-				},
-			},
-			runner_key: { default: null },
-		},
-	},
-	"environments.deleteRunnerKey": {
-		object: {
-			config: {
-				plan: {
-					object: {
-						networking: {
-							plan: {
-								union: "type",
-								members: {
-									limited: {
-										object: {
-											allow_mcp_servers: { default: false },
-											allow_package_managers: { default: false },
-										},
-									},
-								},
-							},
-						},
-					},
-				},
-			},
-			runner_key: { default: null },
-		},
-	},
+	"environments.archive": { object: { runner_key: { default: null } } },
+	"environments.create": { object: { runner_key: { default: null } } },
+	"environments.deleteRunnerKey": { object: { runner_key: { default: null } } },
 	"environments.importDockerfile": {
 		object: {
 			config: {
@@ -161,85 +92,10 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 		},
 	},
 	"environments.list": {
-		object: {
-			data: {
-				plan: {
-					array: {
-						object: {
-							config: {
-								plan: {
-									object: {
-										networking: {
-											plan: {
-												union: "type",
-												members: {
-													limited: {
-														object: {
-															allow_mcp_servers: { default: false },
-															allow_package_managers: { default: false },
-														},
-													},
-												},
-											},
-										},
-									},
-								},
-							},
-							runner_key: { default: null },
-						},
-					},
-				},
-			},
-		},
+		object: { data: { plan: { array: { object: { runner_key: { default: null } } } } } },
 	},
-	"environments.retrieve": {
-		object: {
-			config: {
-				plan: {
-					object: {
-						networking: {
-							plan: {
-								union: "type",
-								members: {
-									limited: {
-										object: {
-											allow_mcp_servers: { default: false },
-											allow_package_managers: { default: false },
-										},
-									},
-								},
-							},
-						},
-					},
-				},
-			},
-			runner_key: { default: null },
-		},
-	},
-	"environments.update": {
-		object: {
-			config: {
-				plan: {
-					object: {
-						networking: {
-							plan: {
-								union: "type",
-								members: {
-									limited: {
-										object: {
-											allow_mcp_servers: { default: false },
-											allow_package_managers: { default: false },
-										},
-									},
-								},
-							},
-						},
-					},
-				},
-			},
-			runner_key: { default: null },
-		},
-	},
+	"environments.retrieve": { object: { runner_key: { default: null } } },
+	"environments.update": { object: { runner_key: { default: null } } },
 	"files.completeUpload": { object: { expires_at: { default: null } } },
 	"files.list": {
 		object: { data: { plan: { array: { object: { expires_at: { default: null } } } } } },
