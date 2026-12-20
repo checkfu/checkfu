@@ -1070,10 +1070,7 @@ export const Webhooks = Html.component({
 														: details.eventTypes.join(", "),
 												),
 												...(details.limits.length === 0
-													? [
-															h.dt.children("From"),
-															h.dd.children("The whole workspace"),
-														]
+													? [h.dt.children("From"), h.dd.children("The whole workspace")]
 													: details.limits.flatMap(({ label, ids }) => [
 															h.dt.children(label),
 															h.dd.children(ids.join(", ")),
