@@ -1,8 +1,10 @@
-import { CheckfuApi } from "@checkfu/sdk/Api"
+import { CheckfuApi, SessionTokenAccess, endpointAccess } from "@checkfu/sdk/Api"
 import { WebhookEventEnvelope } from "@checkfu/sdk/WebhookVerification"
-import type * as HttpApi from "effect/http-api/HttpApi"
+import * as HttpApi from "effect/http-api/HttpApi"
 import type * as HttpApiGroup from "effect/http-api/HttpApiGroup"
+import * as Context from "effect/Context"
 import * as OpenApi from "effect/http-api/OpenApi"
+import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 
 const includeAnnotationKey = (key: string): boolean =>
@@ -57,10 +59,54 @@ const withWebhooks = (spec: OpenApi.OpenAPISpec) => {
 	}
 }
 
+/** Every operation says who may call it, as x-checkfu-access; an endpoint that declares nobody stops the export. */
+export const withAccess = <Id extends string, Groups extends HttpApiGroup.Constraint>(
+	api: HttpApi.HttpApi<Id, Groups>,
+	spec: OpenApi.OpenAPISpec,
+): OpenApi.OpenAPISpec => {
+	const paths: OpenApi.OpenAPISpecPaths = { ...spec.paths }
+	HttpApi.reflect(api, {
+		onGroup: () => undefined,
+		onEndpoint: ({ group, endpoint }) => {
+			const principals = endpointAccess(endpoint)
+			if (principals === undefined) {
+				throw new Error(
+					`${group.identifier}.${endpoint.identifier} declares no access. Annotate its group with ApiAccess in packages/sdk/src/Api.ts.`,
+				)
+			}
+			const path = endpoint.path.replaceAll(/:(\w+)/gu, "{$1}")
+			const method = endpoint.method.toLowerCase()
+			const item = paths[path]
+			const operation =
+				method === "get" ||
+				method === "post" ||
+				method === "put" ||
+				method === "patch" ||
+				method === "delete"
+					? item?.[method]
+					: undefined
+			if (item === undefined || operation === undefined) {
+				throw new Error(`${endpoint.method} ${path} is not in the OpenAPI document.`)
+			}
+			const scopes = Context.getOption(endpoint.annotations, SessionTokenAccess)
+			paths[path] = {
+				...item,
+				[method]: Object.assign({}, operation, {
+					"x-checkfu-access": {
+						principals,
+						...(Option.isSome(scopes) ? { session_token_scopes: scopes.value } : {}),
+					},
+				}),
+			}
+		},
+	})
+	return { ...spec, paths }
+}
+
 const buildOpenApiJson = <Id extends string, Groups extends HttpApiGroup.Constraint>(
 	api?: HttpApi.HttpApi<Id, Groups>,
 ): string =>
-	`${JSON.stringify(api === undefined ? withWebhooks(OpenApi.fromApi(CheckfuApi, { includeAnnotationKey })) : OpenApi.fromApi(api, { includeAnnotationKey }), null, 2)}\n`
+	`${JSON.stringify(api === undefined ? withWebhooks(withAccess(CheckfuApi, OpenApi.fromApi(CheckfuApi, { includeAnnotationKey }))) : OpenApi.fromApi(api, { includeAnnotationKey }), null, 2)}\n`
 
 export const exportDeterministicOpenApiJson = <
 	Id extends string,

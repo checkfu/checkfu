@@ -26,6 +26,12 @@ const OpenApiPaths = Schema.fromJsonString(
 				Schema.Struct({
 					summary: Schema.optionalKey(Schema.String),
 					"x-checkfu-mcp": Schema.optionalKey(Schema.Unknown),
+					"x-checkfu-access": Schema.optionalKey(
+						Schema.Struct({
+							principals: Schema.Array(Schema.String),
+							session_token_scopes: Schema.optionalKey(Schema.Array(Schema.String)),
+						}),
+					),
 					parameters: Schema.optionalKey(
 						Schema.Array(
 							Schema.Struct({
@@ -107,6 +113,35 @@ export const generateDocsTables = (
 						),
 					)
 					.sort(([, left = ""], [, right = ""]) => left.localeCompare(right)),
+			),
+		},
+		{
+			path: "api-access.mdx",
+			content: table(
+				["Method", "Endpoint", "Callers", "Session token scopes"],
+				Object.entries(openApi.paths)
+					.flatMap(([path, methods]) =>
+						Object.entries(methods).flatMap(([method, operation]) => {
+							const access = operation["x-checkfu-access"]
+							if (access === undefined) {
+								throw new Error(`${method.toUpperCase()} ${path} has no x-checkfu-access.`)
+							}
+							return [
+								[
+									code([method.toUpperCase()]),
+									code([path]),
+									code(access.principals),
+									access.session_token_scopes === undefined
+										? ""
+										: code(access.session_token_scopes),
+								],
+							]
+						}),
+					)
+					.sort(
+						([leftMethod = "", left = ""], [rightMethod = "", right = ""]) =>
+							left.localeCompare(right) || leftMethod.localeCompare(rightMethod),
+					),
 			),
 		},
 		{

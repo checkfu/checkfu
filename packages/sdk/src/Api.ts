@@ -1583,6 +1583,38 @@ export class SessionTokenAccess extends Context.Service<
 	ReadonlyArray<SessionTokenScope>
 >()("@checkfu/api/SessionTokenAccess") {}
 
+/** Who may call an operation: the credential a request presents, or none for an operation anyone may call. */
+export const ApiPrincipal = Schema.Literals([
+	"root_key",
+	"named_key",
+	"session_token",
+	"runner_key",
+	"callback_token",
+	"vendor_signature",
+	"connect_link",
+	"anyone",
+])
+/** One kind of caller an operation accepts. */
+export type ApiPrincipal = typeof ApiPrincipal.Type
+
+/** Endpoint annotation: the callers it accepts besides session tokens, which SessionTokenAccess admits. */
+export class ApiAccess extends Context.Service<
+	ApiAccess,
+	ReadonlyArray<Exclude<ApiPrincipal, "session_token">>
+>()("@checkfu/api/ApiAccess") {}
+
+/** Every caller an endpoint accepts, or none when it declares no access. */
+export const endpointAccess = (
+	endpoint: HttpApiEndpoint.Top,
+): ReadonlyArray<ApiPrincipal> | undefined =>
+	Option.match(Context.getOption(endpoint.annotations, ApiAccess), {
+		onNone: () => undefined,
+		onSome: (principals) =>
+			Option.isSome(Context.getOption(endpoint.annotations, SessionTokenAccess))
+				? [...principals, "session_token"]
+				: principals,
+	})
+
 /** Request body schema for minting a scoped session token. */
 export const CreateSessionTokenBody = Schema.Struct({
 	scopes: Schema.optionalKey(
@@ -12084,41 +12116,44 @@ type CheckfuApiGroup =
 	| typeof MemoryStores
 	| typeof Runner
 
-/** Complete Checkfu HTTP API definition aggregating all endpoint groups and middleware. */
+const apiKeys = ["root_key", "named_key"] as const
+const rootKey = ["root_key"] as const
+
+/** Complete Checkfu HTTP API definition aggregating all endpoint groups and middleware; each group says who may call it. */
 export const CheckfuApi: HttpApi.HttpApi<
 	"checkfu",
 	HttpApiGroup.AddMiddleware<CheckfuApiGroup, RequestValidation>
 > = HttpApi.make("checkfu")
 	.add(
-		Health,
-		CallerKeys,
-		ToolCallbacks,
-		Auth,
-		Workspaces,
-		ApiKeys,
-		Custody,
-		Budgets,
-		Usage,
-		Decisions,
-		Audit,
-		Agents,
-		Models,
-		CatalogEntries,
-		ProviderCredentials,
-		OAuthClients,
-		InboundBindings,
-		InboundChannels,
-		InboundDeliveries,
-		Environments,
-		Sessions,
-		Automations,
-		Artifacts,
-		Files,
-		Vaults,
-		ConnectPages,
-		Webhooks,
-		MemoryStores,
-		Runner,
+		Health.annotateEndpoints(ApiAccess, ["anyone"]),
+		CallerKeys.annotateEndpoints(ApiAccess, ["anyone"]),
+		ToolCallbacks.annotateEndpoints(ApiAccess, ["callback_token"]),
+		Auth.annotateEndpoints(ApiAccess, apiKeys),
+		Workspaces.annotateEndpoints(ApiAccess, apiKeys),
+		ApiKeys.annotateEndpoints(ApiAccess, rootKey),
+		Custody.annotateEndpoints(ApiAccess, rootKey),
+		Budgets.annotateEndpoints(ApiAccess, apiKeys),
+		Usage.annotateEndpoints(ApiAccess, apiKeys),
+		Decisions.annotateEndpoints(ApiAccess, apiKeys),
+		Audit.annotateEndpoints(ApiAccess, apiKeys),
+		Agents.annotateEndpoints(ApiAccess, apiKeys),
+		Models.annotateEndpoints(ApiAccess, apiKeys),
+		CatalogEntries.annotateEndpoints(ApiAccess, apiKeys),
+		ProviderCredentials.annotateEndpoints(ApiAccess, apiKeys),
+		OAuthClients.annotateEndpoints(ApiAccess, apiKeys),
+		InboundBindings.annotateEndpoints(ApiAccess, apiKeys),
+		InboundChannels.annotateEndpoints(ApiAccess, apiKeys),
+		InboundDeliveries.annotateEndpoints(ApiAccess, ["vendor_signature"]),
+		Environments.annotateEndpoints(ApiAccess, apiKeys),
+		Sessions.annotateEndpoints(ApiAccess, apiKeys),
+		Automations.annotateEndpoints(ApiAccess, apiKeys),
+		Artifacts.annotateEndpoints(ApiAccess, apiKeys),
+		Files.annotateEndpoints(ApiAccess, apiKeys),
+		Vaults.annotateEndpoints(ApiAccess, apiKeys),
+		ConnectPages.annotateEndpoints(ApiAccess, ["connect_link"]),
+		Webhooks.annotateEndpoints(ApiAccess, apiKeys),
+		MemoryStores.annotateEndpoints(ApiAccess, apiKeys),
+		Runner.annotateEndpoints(ApiAccess, ["runner_key"]),
 	)
 	.annotate(OpenApi.Title, "Checkfu API")
 	.annotate(OpenApi.Version, RELEASE_VERSION)

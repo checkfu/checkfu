@@ -138,7 +138,10 @@
 					}
 				},
 				"summary": "Health check",
-				"x-forge-skip": true
+				"x-forge-skip": true,
+				"x-checkfu-access": {
+					"principals": ["anyone"]
+				}
 			}
 		},
 		"/.well-known/jwks.json": {
@@ -293,7 +296,10 @@
 				},
 				"description": "Public keys that verify the X-Checkfu-Caller token sent with tool calls that ask for one.",
 				"summary": "Caller token keys",
-				"x-forge-skip": true
+				"x-forge-skip": true,
+				"x-checkfu-access": {
+					"principals": ["anyone"]
+				}
 			}
 		},
 		"/v1/sessions/{session_id}/tool_callbacks/{custom_tool_use_id}": {
@@ -833,7 +839,10 @@
 					},
 					"required": true
 				},
-				"x-forge-skip": true
+				"x-forge-skip": true,
+				"x-checkfu-access": {
+					"principals": ["callback_token"]
+				}
 			}
 		},
 		"/v1/auth/verify": {
@@ -1263,7 +1272,10 @@
 				},
 				"description": "Succeeds when the request's API key is accepted. Reads no stored data.",
 				"summary": "Verify a credential",
-				"x-forge-skip": true
+				"x-forge-skip": true,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			}
 		},
 		"/v1/workspaces": {
@@ -2026,6 +2038,9 @@
 				"x-checkfu-mcp": {
 					"name": "workspaces_createWorkspace",
 					"destructive": false
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"get": {
@@ -2709,6 +2724,9 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -3326,6 +3344,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "workspaces_getWorkspace"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"post": {
@@ -4158,6 +4179,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "workspaces_updateWorkspace"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"delete": {
@@ -4611,6 +4635,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "workspaces_deleteWorkspace"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -5229,7 +5256,10 @@
 				"x-checkfu-mcp": {
 					"name": "workspaces_archiveWorkspace"
 				},
-				"x-checkfu-idempotent": true
+				"x-checkfu-idempotent": true,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			}
 		},
 		"/v1/workspaces/{workspace_id}/restore": {
@@ -5847,7 +5877,10 @@
 				"x-checkfu-mcp": {
 					"name": "workspaces_restoreWorkspace"
 				},
-				"x-checkfu-idempotent": true
+				"x-checkfu-idempotent": true,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			}
 		},
 		"/v1/api_keys": {
@@ -6484,7 +6517,10 @@
 					"group": "api_keys",
 					"endpoint": "create"
 				},
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": false,
+				"x-checkfu-access": {
+					"principals": ["root_key"]
+				}
 			},
 			"get": {
 				"tags": ["api_keys"],
@@ -7078,6 +7114,9 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key"]
 				}
 			}
 		},
@@ -7597,7 +7636,10 @@
 					"group": "api_keys",
 					"endpoint": "get"
 				},
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": false,
+				"x-checkfu-access": {
+					"principals": ["root_key"]
+				}
 			}
 		},
 		"/v1/api_keys/{api_key_id}/archive": {
@@ -8117,7 +8159,10 @@
 					"endpoint": "archive"
 				},
 				"x-checkfu-mcp": false,
-				"x-checkfu-idempotent": true
+				"x-checkfu-idempotent": true,
+				"x-checkfu-access": {
+					"principals": ["root_key"]
+				}
 			}
 		},
 		"/v1/custody/rewrap": {
@@ -8704,7 +8749,10 @@
 					"group": "custody",
 					"endpoint": "rewrap"
 				},
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": false,
+				"x-checkfu-access": {
+					"principals": ["root_key"]
+				}
 			}
 		},
 		"/v1/budgets": {
@@ -9425,7 +9473,10 @@
 					"group": "budgets",
 					"endpoint": "create"
 				},
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": false,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			},
 			"get": {
 				"tags": ["budgets"],
@@ -10046,6 +10097,9 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -10611,6 +10665,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "budgets_getBudget"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"post": {
@@ -11304,7 +11361,10 @@
 					"group": "budgets",
 					"endpoint": "update"
 				},
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": false,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			}
 		},
 		"/v1/budgets/{budget_id}/pause": {
@@ -11868,7 +11928,10 @@
 					"endpoint": "pause"
 				},
 				"x-checkfu-mcp": false,
-				"x-checkfu-idempotent": true
+				"x-checkfu-idempotent": true,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			}
 		},
 		"/v1/budgets/{budget_id}/resume": {
@@ -12432,7 +12495,10 @@
 					"endpoint": "resume"
 				},
 				"x-checkfu-mcp": false,
-				"x-checkfu-idempotent": true
+				"x-checkfu-idempotent": true,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			}
 		},
 		"/v1/budgets/{budget_id}/archive": {
@@ -12996,7 +13062,10 @@
 					"endpoint": "archive"
 				},
 				"x-checkfu-mcp": false,
-				"x-checkfu-idempotent": true
+				"x-checkfu-idempotent": true,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			}
 		},
 		"/v1/usage": {
@@ -13827,6 +13896,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "usage_listUsage"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -14533,6 +14605,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "usage_getUsageSeries"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -15011,6 +15086,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "decisions_createDecisions"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -15560,6 +15638,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "audit_listAuditRecords"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -16045,6 +16126,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "audit_verifyAuditChain"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -16578,7 +16662,10 @@
 					"group": "audit",
 					"endpoint": "export"
 				},
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": false,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			}
 		},
 		"/v1/agents": {
@@ -19769,6 +19856,9 @@
 							"description": "Create an agent from YAML on stdin"
 						}
 					]
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"get": {
@@ -21498,6 +21588,9 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -23150,6 +23243,9 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"post": {
@@ -26391,6 +26487,9 @@
 				"x-checkfu-cli": {
 					"fileFields": ["system", "description"],
 					"textOrObjectFields": ["model"]
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -28105,6 +28204,9 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -29813,6 +29915,9 @@
 						}
 					},
 					"versionFlag": "current-version"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -30523,6 +30628,9 @@
 							"max": 100
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -31160,6 +31268,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "models_getModel"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -31670,6 +31781,9 @@
 							"max": 100
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -32112,6 +32226,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "catalogEntries_getCatalogEntry"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -32578,6 +32695,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "catalogEntries_getOpenApiDocument"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -33226,7 +33346,10 @@
 					"group": "provider_credentials",
 					"endpoint": "create"
 				},
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": false,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			},
 			"get": {
 				"tags": ["provider_credentials"],
@@ -33705,6 +33828,9 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -34146,6 +34272,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "providerCredentials_getProviderCredential"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"post": {
@@ -34735,7 +34864,10 @@
 					"group": "provider_credentials",
 					"endpoint": "update"
 				},
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": false,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			},
 			"delete": {
 				"tags": ["provider_credentials"],
@@ -35186,6 +35318,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "providerCredentials_deleteProviderCredential"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -35829,7 +35964,10 @@
 					"group": "oauth_clients",
 					"endpoint": "create"
 				},
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": false,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			},
 			"get": {
 				"tags": ["oauth_clients"],
@@ -36318,6 +36456,9 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -36759,6 +36900,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "oauthClients_getOAuthClient"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"post": {
@@ -37403,7 +37547,10 @@
 					"group": "oauth_clients",
 					"endpoint": "update"
 				},
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": false,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			},
 			"delete": {
 				"tags": ["oauth_clients"],
@@ -37854,6 +38001,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "oauthClients_deleteOAuthClient"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -38406,6 +38556,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "inbound_bindings_listBindings"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"post": {
@@ -39262,7 +39415,10 @@
 					"group": "inbound_bindings",
 					"endpoint": "create"
 				},
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": false,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			}
 		},
 		"/v1/inbound_bindings/{binding_id}": {
@@ -39791,6 +39947,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "inbound_bindings_getBinding"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"post": {
@@ -40452,7 +40611,10 @@
 					"group": "inbound_bindings",
 					"endpoint": "update"
 				},
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": false,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			},
 			"delete": {
 				"tags": ["inbound_bindings"],
@@ -40903,7 +41065,10 @@
 					"group": "inbound_bindings",
 					"endpoint": "revoke"
 				},
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": false,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			}
 		},
 		"/v1/inbound_bindings/{binding_id}/setup": {
@@ -41353,7 +41518,10 @@
 					"group": "inbound_bindings",
 					"endpoint": "setup"
 				},
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": false,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			}
 		},
 		"/v1/inbound_bindings/{binding_id}/confirm": {
@@ -41996,7 +42164,10 @@
 					"group": "inbound_bindings",
 					"endpoint": "confirm"
 				},
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": false,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			}
 		},
 		"/v1/inbound_bindings/{binding_id}/signing_secret": {
@@ -42640,7 +42811,10 @@
 					"endpoint": "set_signing_secret"
 				},
 				"x-checkfu-idempotent": false,
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": false,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			}
 		},
 		"/v1/inbound_bindings/mcp_events/profiles": {
@@ -43154,6 +43328,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "inbound_bindings_listMcpEventProfiles"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -43726,6 +43903,9 @@
 				"x-checkfu-mcp": {
 					"name": "inbound_bindings_discoverMcpEvents",
 					"readOnly": true
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -44222,6 +44402,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "inbound_bindings_listMcpEventSubscriptions"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"post": {
@@ -44857,6 +45040,9 @@
 				"x-checkfu-mcp": {
 					"name": "inbound_bindings_createMcpEventSubscription",
 					"destructive": false
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -45341,6 +45527,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "inbound_bindings_getMcpEventSubscription"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"delete": {
@@ -45823,6 +46012,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "inbound_bindings_revokeMcpEventSubscription"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -46512,7 +46704,10 @@
 					"group": "inbound_bindings",
 					"endpoint": "register_subscription"
 				},
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": false,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			}
 		},
 		"/v1/inbound_channels": {
@@ -47689,7 +47884,10 @@
 					"group": "inbound_channels",
 					"endpoint": "create"
 				},
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": false,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			},
 			"get": {
 				"tags": ["inbound_channels"],
@@ -48371,6 +48569,9 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -49014,6 +49215,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "inboundChannels_getInboundChannel"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"post": {
@@ -49854,7 +50058,10 @@
 					"group": "inbound_channels",
 					"endpoint": "update"
 				},
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": false,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			},
 			"delete": {
 				"tags": ["inbound_channels"],
@@ -50301,7 +50508,10 @@
 					"group": "inbound_channels",
 					"endpoint": "revoke"
 				},
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": false,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			}
 		},
 		"/v1/inbound_channels/{channel_id}/conversations": {
@@ -50846,6 +51056,9 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -51387,6 +51600,9 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -51947,7 +52163,10 @@
 					"group": "inbound_channels",
 					"endpoint": "test"
 				},
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": false,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			}
 		},
 		"/v1/inbound_channels/{channel_id}/conversations/{conversation_id}/messages": {
@@ -52529,7 +52748,10 @@
 					"group": "inbound_channels",
 					"endpoint": "send_message"
 				},
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": false,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			}
 		},
 		"/v1/inbound_channels/{channel_id}/identities": {
@@ -53125,6 +53347,9 @@
 				"x-checkfu-mcp": false,
 				"x-checkfu-cli": {
 					"groupDescription": "Link channel senders to the vaults that hold their accounts"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"get": {
@@ -53649,6 +53874,9 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -54127,6 +54355,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "inboundChannels_getIdentity"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"delete": {
@@ -54584,7 +54815,10 @@
 					"group": "inbound_channels",
 					"endpoint": "delete_identity"
 				},
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": false,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			}
 		},
 		"/v1/incoming/{binding_id}/{kind}/{nonce}": {
@@ -55035,7 +55269,10 @@
 					}
 				},
 				"summary": "Receive a managed resource subscription callback",
-				"x-forge-skip": true
+				"x-forge-skip": true,
+				"x-checkfu-access": {
+					"principals": ["vendor_signature"]
+				}
 			}
 		},
 		"/v1/incoming/{binding_id}": {
@@ -55376,7 +55613,10 @@
 					}
 				},
 				"summary": "Verify an incoming registration callback",
-				"x-forge-skip": true
+				"x-forge-skip": true,
+				"x-checkfu-access": {
+					"principals": ["vendor_signature"]
+				}
 			},
 			"post": {
 				"tags": ["inbound_deliveries"],
@@ -55716,6 +55956,9 @@
 							}
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["vendor_signature"]
 				}
 			}
 		},
@@ -56884,6 +57127,9 @@
 							"description": "Create a cloud environment"
 						}
 					]
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"get": {
@@ -57742,6 +57988,9 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -58581,6 +58830,9 @@
 							"description": "Print the environment config a Dockerfile makes"
 						}
 					]
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -59365,6 +59617,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "environments_getEnvironment"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"post": {
@@ -60532,6 +60787,9 @@
 				},
 				"x-checkfu-cli": {
 					"fileFields": ["description"]
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"delete": {
@@ -60982,6 +61240,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "environments_deleteEnvironment"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -61840,6 +62101,9 @@
 						}
 					},
 					"versionFlag": "current-version"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -62306,6 +62570,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "environments_createRunnerKey"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"delete": {
@@ -63088,6 +63355,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "environments_deleteRunnerKey"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -67905,6 +68175,9 @@
 							"description": "Mount an uploaded file, a pinned Skill, and a read-only public repository"
 						}
 					]
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"get": {
@@ -71151,6 +71424,9 @@
 							"flag": "metadata"
 						}
 					]
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -74133,6 +74409,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "sessions_getSession"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"post": {
@@ -78497,6 +78776,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "sessions_updateSession"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"delete": {
@@ -78948,6 +79230,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "sessions_deleteSession"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -82065,6 +82350,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "sessions_selectRuntime"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -82659,6 +82947,9 @@
 				"x-checkfu-mcp": {
 					"name": "sessions_createToken",
 					"destructive": false
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -83118,6 +83409,9 @@
 				"x-checkfu-mcp": {
 					"name": "sessions_revokeTokens",
 					"destructive": true
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -83579,6 +83873,9 @@
 				"x-checkfu-mcp": {
 					"name": "sessions_createBrowserLiveView",
 					"destructive": false
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -84226,6 +84523,10 @@
 				},
 				"x-checkfu-cli": {
 					"groupDescription": "Create, retrieve, and list session runs"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key", "session_token"],
+					"session_token_scopes": ["events:write"]
 				}
 			},
 			"get": {
@@ -84735,6 +85036,10 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key", "session_token"],
+					"session_token_scopes": ["events:read"]
 				}
 			}
 		},
@@ -86594,6 +86899,9 @@
 				},
 				"x-checkfu-cli": {
 					"groupDescription": "Run a prompt without keeping a session"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"get": {
@@ -87179,6 +87487,9 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -87786,6 +88097,9 @@
 				"x-checkfu-mcp": {
 					"name": "sessions_importHistory",
 					"destructive": false
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -88361,6 +88675,9 @@
 				"x-checkfu-mcp": {
 					"name": "agents_message",
 					"destructive": false
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -89047,6 +89364,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "agents_suggestEvalCases"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -89903,6 +90223,9 @@
 				},
 				"x-checkfu-cli": {
 					"groupDescription": "Sets of cases to test an agent version with"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"get": {
@@ -90421,6 +90744,9 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -91039,6 +91365,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "evalSets_retrieve"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"post": {
@@ -91899,6 +92228,9 @@
 				"x-checkfu-mcp": {
 					"name": "evalSets_update",
 					"destructive": false
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -92829,6 +93161,9 @@
 				},
 				"x-checkfu-cli": {
 					"groupDescription": "Runs of an eval set against an agent version"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -93487,6 +93822,9 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -94281,6 +94619,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "evalRuns_retrieve"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -95013,6 +95354,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "evalRuns_compare"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -95522,6 +95866,9 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -95962,6 +96309,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "issues_retrieve"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"post": {
@@ -96528,6 +96878,9 @@
 				"x-checkfu-mcp": {
 					"name": "issues_update",
 					"destructive": false
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -97076,6 +97429,10 @@
 				},
 				"x-checkfu-cli": {
 					"groupDescription": "List the messages waiting behind a session's turn"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key", "session_token"],
+					"session_token_scopes": ["events:read"]
 				}
 			}
 		},
@@ -97539,6 +97896,9 @@
 				"x-checkfu-mcp": {
 					"name": "sessions_cancelInput",
 					"destructive": true
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -97990,6 +98350,10 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "sessions_getRun"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key", "session_token"],
+					"session_token_scopes": ["events:read"]
 				}
 			}
 		},
@@ -98441,6 +98805,10 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "sessions_getRunDiff"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key", "session_token"],
+					"session_token_scopes": ["events:read"]
 				}
 			}
 		},
@@ -98942,6 +99310,9 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"post": {
@@ -99537,6 +99908,9 @@
 				"x-checkfu-mcp": {
 					"name": "sessions_writeWorkspaceFile",
 					"destructive": true
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -99999,6 +100373,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "sessions_getWorkspaceFile"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -100486,6 +100863,9 @@
 				"x-checkfu-endpoint": {
 					"group": "sessions",
 					"endpoint": "downloadWorkspaceFile"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -100967,6 +101347,9 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -101458,6 +101841,9 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -102017,6 +102403,9 @@
 				"x-checkfu-mcp": {
 					"name": "sessions_restoreWorkspace",
 					"destructive": true
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -105139,6 +105528,9 @@
 				"x-checkfu-mcp": {
 					"name": "sessions_forkSession",
 					"destructive": false
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -108238,6 +108630,9 @@
 				"x-checkfu-mcp": {
 					"name": "sessions_replayTurn",
 					"destructive": false
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -108815,6 +109210,9 @@
 				"x-checkfu-mcp": {
 					"name": "sessions_compact",
 					"destructive": false
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -109392,6 +109790,9 @@
 				"x-checkfu-mcp": {
 					"name": "sessions_resetContext",
 					"destructive": true
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -112375,7 +112776,10 @@
 				"x-checkfu-mcp": {
 					"name": "sessions_archiveSession"
 				},
-				"x-checkfu-idempotent": true
+				"x-checkfu-idempotent": true,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			}
 		},
 		"/v1/sessions/{session_id}/events": {
@@ -113323,6 +113727,10 @@
 							"description": "Interrupt an active session turn"
 						}
 					]
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key", "session_token"],
+					"session_token_scopes": ["events:write", "actions:respond"]
 				}
 			},
 			"get": {
@@ -113893,6 +114301,10 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key", "session_token"],
+					"session_token_scopes": ["events:read"]
 				}
 			}
 		},
@@ -114469,6 +114881,10 @@
 							"description": "Resume after sequence 5 and extract message text"
 						}
 					]
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key", "session_token"],
+					"session_token_scopes": ["events:read"]
 				}
 			}
 		},
@@ -115111,6 +115527,9 @@
 							"description": "Download the first file after the Session saves its outputs"
 						}
 					]
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -115672,6 +116091,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "sessions_getUsage"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -116470,6 +116892,9 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -117151,6 +117576,9 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -117988,6 +118416,9 @@
 				},
 				"x-checkfu-cli": {
 					"groupDescription": "List, add and remove session resources and rotate repository tokens"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"post": {
@@ -118919,6 +119350,9 @@
 				"x-checkfu-mcp": {
 					"name": "sessions_addResource",
 					"destructive": false
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -119384,7 +119818,10 @@
 				"x-checkfu-mcp": {
 					"name": "sessions_deleteResource"
 				},
-				"x-checkfu-idempotent": false
+				"x-checkfu-idempotent": false,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			},
 			"get": {
 				"tags": ["sessions"],
@@ -120185,6 +120622,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "sessions_getResource"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"post": {
@@ -121106,7 +121546,10 @@
 					"group": "sessions",
 					"endpoint": "updateResource"
 				},
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": false,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			}
 		},
 		"/v1/automations/test": {
@@ -121747,6 +122190,9 @@
 				"x-checkfu-mcp": {
 					"name": "automations_testAutomation",
 					"readOnly": true
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -122309,6 +122755,9 @@
 				"x-checkfu-mcp": {
 					"name": "automations_testTools",
 					"readOnly": true
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -124316,6 +124765,9 @@
 							"description": "Run an agent at 09:00 New York time on weekdays"
 						}
 					]
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"get": {
@@ -125683,6 +126135,9 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -126965,6 +127420,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "automations_getAutomation"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"post": {
@@ -128997,6 +129455,9 @@
 						"flag": "initial-event",
 						"description": "The user message later runs start with, as JSON, YAML, or @file"
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -129450,6 +129911,9 @@
 				"x-checkfu-mcp": {
 					"name": "automations_getAutomationVersion",
 					"readOnly": true
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -129893,6 +130357,9 @@
 				"x-checkfu-mcp": {
 					"name": "automations_retrieveSample",
 					"readOnly": true
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"put": {
@@ -130462,6 +130929,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "automations_updateSample"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -130905,6 +131375,9 @@
 				"x-checkfu-mcp": {
 					"name": "automations_retrieveDraft",
 					"readOnly": true
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"put": {
@@ -131472,7 +131945,10 @@
 					"name": "automations_saveDraft",
 					"destructive": false
 				},
-				"x-checkfu-idempotent": false
+				"x-checkfu-idempotent": false,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			}
 		},
 		"/v1/automations/{automation_id}/draft/discard": {
@@ -132030,6 +132506,9 @@
 				"x-checkfu-mcp": {
 					"name": "automations_discardDraft",
 					"destructive": true
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -132601,6 +133080,9 @@
 				"x-checkfu-mcp": {
 					"name": "automations_restoreDraft",
 					"destructive": false
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -133179,6 +133661,9 @@
 				"x-checkfu-mcp": {
 					"name": "automations_publishDraft",
 					"destructive": true
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -133633,6 +134118,9 @@
 				"x-checkfu-mcp": {
 					"name": "automations_retrieveState",
 					"readOnly": true
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"delete": {
@@ -134082,6 +134570,9 @@
 				"x-checkfu-mcp": {
 					"name": "automations_resetState",
 					"destructive": true
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -135364,6 +135855,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "automations_pauseAutomation"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -136646,6 +137140,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "automations_unpauseAutomation"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -137947,6 +138444,9 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -138468,6 +138968,9 @@
 							"description": "Run with a saved retry key and check whether its Session opened"
 						}
 					]
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -139094,6 +139597,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "automations_runWithInput"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -140085,6 +140591,9 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -140985,6 +141494,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "automations_getRun"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -141892,6 +142404,9 @@
 							"description": "Find the saved outputs for a run whose status is started"
 						}
 					]
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -142358,6 +142873,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "automationRuns_stepOutput"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -142799,6 +143317,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "automationRuns_delivery"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"delete": {
@@ -143246,6 +143767,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "automationRuns_deleteDelivery"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -143768,6 +144292,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "automationRuns_rerun"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -144280,6 +144807,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "automationRuns_recover"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -144867,6 +145397,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "automationRuns_resolveApproval"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -145453,6 +145986,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "automationRuns_labelDecision"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -145904,6 +146440,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "automations_calibration"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -146362,6 +146901,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "automations_clearDecisionLabels"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -146829,7 +147371,10 @@
 					"group": "automations",
 					"endpoint": "getSignalToken"
 				},
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": false,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			}
 		},
 		"/v1/automation_runs/{automation_run_id}/resume": {
@@ -147417,7 +147962,10 @@
 					"group": "automations",
 					"endpoint": "resumeRun"
 				},
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": false,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			}
 		},
 		"/v1/automation_runs/{automation_run_id}/cancel": {
@@ -147901,6 +148449,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "automationRuns_cancel"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -148950,6 +149501,9 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -149708,6 +150262,9 @@
 							"description": "Create a one-page artifact"
 						}
 					]
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"get": {
@@ -150279,6 +150836,9 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -150820,6 +151380,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "artifacts_getArtifact"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"delete": {
@@ -151270,6 +151833,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "artifacts_deleteArtifact"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -151763,6 +152329,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "artifacts_inspectSkill"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -152529,6 +153098,9 @@
 						"flag": "file",
 						"description": "File as JSON, YAML, or @file: path with content (and optional encoding), path with file_id, or path with the sha256 of a file to keep from the version being replaced; content_type is optional (repeatable)"
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"get": {
@@ -153082,6 +153654,9 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -153623,6 +154198,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "artifacts_getArtifactVersion"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -154127,6 +154705,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "artifacts_getArtifactFile"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -154615,6 +155196,9 @@
 				"x-checkfu-endpoint": {
 					"group": "artifacts",
 					"endpoint": "getFileContent"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -155332,6 +155916,9 @@
 				"x-checkfu-endpoint": {
 					"group": "files",
 					"endpoint": "upload"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"get": {
@@ -155956,6 +156543,9 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -156514,6 +157104,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "files_getFile"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"delete": {
@@ -156964,6 +157557,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "files_deleteFile"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -157430,6 +158026,9 @@
 				"x-checkfu-endpoint": {
 					"group": "files",
 					"endpoint": "content"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -158057,6 +158656,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "files_createUpload"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -158559,6 +159161,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "files_getUpload"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -159172,6 +159777,9 @@
 				"x-checkfu-endpoint": {
 					"group": "files",
 					"endpoint": "uploadPart"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -159843,6 +160451,9 @@
 				"x-checkfu-idempotent": true,
 				"x-checkfu-mcp": {
 					"name": "files_completeUpload"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -160419,6 +161030,9 @@
 				"x-checkfu-mcp": {
 					"name": "vaults_createVault",
 					"destructive": false
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"get": {
@@ -160918,6 +161532,9 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -161359,6 +161976,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "vaults_getVault"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"post": {
@@ -161963,6 +162583,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "vaults_updateVault"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"delete": {
@@ -162413,6 +163036,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "vaults_deleteVault"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -162865,7 +163491,10 @@
 				"x-checkfu-mcp": {
 					"name": "vaults_archiveVault"
 				},
-				"x-checkfu-idempotent": true
+				"x-checkfu-idempotent": true,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			}
 		},
 		"/v1/vaults/{vault_id}/credentials": {
@@ -164316,7 +164945,10 @@
 					"group": "vaults",
 					"endpoint": "createCredential"
 				},
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": false,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			},
 			"get": {
 				"tags": ["vaults"],
@@ -164829,6 +165461,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "vaults_listCredentials"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -165463,7 +166098,10 @@
 					"group": "vaults",
 					"endpoint": "createCatalogCredential"
 				},
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": false,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			}
 		},
 		"/v1/vaults/{vault_id}/connect_sessions": {
@@ -166039,7 +166677,10 @@
 					"name": "vaults_createConnectSession",
 					"destructive": false
 				},
-				"x-checkfu-idempotent": true
+				"x-checkfu-idempotent": true,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			}
 		},
 		"/v1/vaults/{vault_id}/credentials/{credential_id}": {
@@ -166503,6 +167144,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "vaults_getCredential"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"post": {
@@ -167177,7 +167821,10 @@
 					"group": "vaults",
 					"endpoint": "updateCredential"
 				},
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": false,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			},
 			"delete": {
 				"tags": ["vaults"],
@@ -167637,6 +168284,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "vaults_deleteCredential"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -168102,7 +168752,10 @@
 				"x-checkfu-mcp": {
 					"name": "vaults_archiveCredential"
 				},
-				"x-checkfu-idempotent": true
+				"x-checkfu-idempotent": true,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			}
 		},
 		"/connect/{token}": {
@@ -168183,7 +168836,10 @@
 				},
 				"summary": "Show a connect session's page",
 				"x-forge-skip": true,
-				"description": "The page an end user opens. The token in the path is the only authorization. It lists the services the link allows, or shows one service's form. The page has no scripts."
+				"description": "The page an end user opens. The token in the path is the only authorization. It lists the services the link allows, or shows one service's form. The page has no scripts.",
+				"x-checkfu-access": {
+					"principals": ["connect_link"]
+				}
 			},
 			"post": {
 				"tags": ["connect_pages"],
@@ -168301,6 +168957,9 @@
 							}
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["connect_link"]
 				}
 			}
 		},
@@ -168376,7 +169035,10 @@
 				},
 				"summary": "Finish a connect page sign-in",
 				"x-forge-skip": true,
-				"description": "Where a service sends the end user back after OAuth sign-in. The path names the authorization server. The signed state, bound to the connect link, its vault, the service and a single-use attempt, is the only authorization. The code is exchanged with the OAuth client's secret and the tokens are saved in the link's vault as an api_oauth credential."
+				"description": "Where a service sends the end user back after OAuth sign-in. The path names the authorization server. The signed state, bound to the connect link, its vault, the service and a single-use attempt, is the only authorization. The code is exchanged with the OAuth client's secret and the tokens are saved in the link's vault as an api_oauth credential.",
+				"x-checkfu-access": {
+					"principals": ["connect_link"]
+				}
 			}
 		},
 		"/v1/webhooks": {
@@ -169177,6 +169839,9 @@
 							"description": "Create a webhook subscribed to session and automation events"
 						}
 					]
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"get": {
@@ -169804,6 +170469,9 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -170373,6 +171041,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "webhooks_getWebhook"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"post": {
@@ -171158,6 +171829,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "webhooks_updateWebhook"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"delete": {
@@ -171611,6 +172285,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "webhooks_deleteWebhook"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -172181,7 +172858,10 @@
 				"x-checkfu-mcp": {
 					"name": "webhooks_pauseWebhook"
 				},
-				"x-checkfu-idempotent": true
+				"x-checkfu-idempotent": true,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			}
 		},
 		"/v1/webhooks/{webhook_id}/resume": {
@@ -172751,7 +173431,10 @@
 				"x-checkfu-mcp": {
 					"name": "webhooks_resumeWebhook"
 				},
-				"x-checkfu-idempotent": true
+				"x-checkfu-idempotent": true,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			}
 		},
 		"/v1/webhooks/{webhook_id}/rotate_secret": {
@@ -173336,7 +174019,10 @@
 					"group": "webhooks",
 					"endpoint": "rotateSecret"
 				},
-				"x-checkfu-mcp": false
+				"x-checkfu-mcp": false,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			}
 		},
 		"/v1/webhooks/{webhook_id}/test": {
@@ -173912,6 +174598,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "webhooks_testWebhook"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -174539,6 +175228,9 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -175126,6 +175818,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "webhooks_getDelivery"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -175713,6 +176408,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "webhooks_redeliver"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -176360,6 +177058,9 @@
 							"description": "Create a memory store"
 						}
 					]
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"get": {
@@ -176918,6 +177619,9 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -177419,6 +178123,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "memoryStores_getMemoryStore"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"post": {
@@ -178084,6 +178791,9 @@
 				},
 				"x-checkfu-cli": {
 					"fileFields": ["description"]
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"delete": {
@@ -178535,6 +179245,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "memoryStores_deleteMemoryStore"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -179047,6 +179760,9 @@
 				"x-checkfu-idempotent": true,
 				"x-checkfu-mcp": {
 					"name": "memoryStores_archiveMemoryStore"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -179674,6 +180390,9 @@
 				"x-checkfu-cli": {
 					"groupDescription": "Read and edit the memories in a store",
 					"fileFields": ["content"]
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"get": {
@@ -180238,6 +180957,9 @@
 							"metavar": "N"
 						}
 					}
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			}
 		},
@@ -180750,6 +181472,9 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "memoryStores_getMemory"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"post": {
@@ -181394,6 +182119,9 @@
 				},
 				"x-checkfu-cli": {
 					"fileFields": ["content"]
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
 				}
 			},
 			"delete": {
@@ -181867,7 +182595,10 @@
 				"x-checkfu-mcp": {
 					"name": "memoryStores_deleteMemory"
 				},
-				"x-checkfu-idempotent": false
+				"x-checkfu-idempotent": false,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"]
+				}
 			}
 		},
 		"/v1/environments/{environment_id}/work/lease": {
@@ -182434,6 +183165,9 @@
 				"x-checkfu-endpoint": {
 					"group": "runner",
 					"endpoint": "leaseWork"
+				},
+				"x-checkfu-access": {
+					"principals": ["runner_key"]
 				}
 			}
 		},
@@ -182918,6 +183652,9 @@
 				"x-checkfu-endpoint": {
 					"group": "runner",
 					"endpoint": "heartbeatWork"
+				},
+				"x-checkfu-access": {
+					"principals": ["runner_key"]
 				}
 			}
 		},
@@ -183501,6 +184238,9 @@
 				"x-checkfu-endpoint": {
 					"group": "runner",
 					"endpoint": "reportWork"
+				},
+				"x-checkfu-access": {
+					"principals": ["runner_key"]
 				}
 			}
 		},
@@ -183945,6 +184685,9 @@
 				"x-checkfu-endpoint": {
 					"group": "runner",
 					"endpoint": "workInput"
+				},
+				"x-checkfu-access": {
+					"principals": ["runner_key"]
 				}
 			}
 		},
@@ -184419,6 +185162,9 @@
 				"x-checkfu-endpoint": {
 					"group": "runner",
 					"endpoint": "workOutput"
+				},
+				"x-checkfu-access": {
+					"principals": ["runner_key"]
 				}
 			}
 		},
@@ -184898,6 +185644,9 @@
 				"x-checkfu-endpoint": {
 					"group": "runner",
 					"endpoint": "relayEgress"
+				},
+				"x-checkfu-access": {
+					"principals": ["runner_key"]
 				}
 			}
 		}

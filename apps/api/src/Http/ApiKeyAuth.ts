@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import type * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint"
 import type * as HttpRouter from "effect/http/HttpRouter"
+import * as OpenApi from "effect/http-api/OpenApi"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
@@ -17,9 +18,9 @@ import { optionalSecret } from "../Secrets.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { parseTenantApiKey } from "../Tenant/TenantStore.ts"
 import { SESSION_TOKEN_PREFIX } from "../Session/SessionToken.ts"
-import { ApiCaller, Authentication } from "./Api.ts"
+import { ApiCaller, Authentication, endpointAccess } from "./Api.ts"
 import type { ERRORS } from "./Api.ts"
-import { handled, reject } from "./HttpHelpers.ts"
+import { reject } from "./HttpHelpers.ts"
 import { makeSessionTokenVerifier, SessionTokenGrant } from "./SessionTokenAuth.ts"
 
 export const NAMED_KEY_PREFIX = "cfk_"
@@ -144,6 +145,24 @@ const presentedCredential = (own: string) =>
 		return ""
 	})
 
+/** Refuses an API key the endpoint does not name, before its handler runs. */
+const admit = (endpoint: HttpApiEndpoint.Top, key: "root_key" | "named_key") => {
+	const accepted = endpointAccess(endpoint) ?? []
+	if (accepted.includes(key)) {
+		return Effect.void
+	}
+	const summary = Context.getOption(endpoint.annotations, OpenApi.Summary).pipe(
+		Option.map((text) => `${text.charAt(0).toLowerCase()}${text.slice(1)}`),
+		Option.getOrElse(() => "call this endpoint"),
+	)
+	return reject(
+		403,
+		accepted.includes("root_key")
+			? `Only the deployment's root API key can ${summary}.`
+			: "An API key cannot call this endpoint.",
+	)
+}
+
 const authenticationLayer = <R>(
 	loadFallback: Effect.Effect<(presented: string) => Effect.Effect<NamedAuthResult>, never, R>,
 ) =>
@@ -192,6 +211,7 @@ const authenticationLayer = <R>(
 						.verify(root.key, root.tag, utf8.encode(presented))
 						.pipe(Effect.orDie)
 					if (isRoot) {
+						yield* admit(endpoint, "root_key")
 						return yield* handler.pipe(
 							Effect.provideService(ApiCaller, "root"),
 							Effect.provideService(AuthenticatedApiKeyWorkspace, null),
@@ -209,6 +229,7 @@ const authenticationLayer = <R>(
 							{ code: ERROR_CODES.apiKeyExpired },
 						)
 					}
+					yield* admit(endpoint, "named_key")
 					return yield* handler.pipe(
 						Effect.provideService(ApiCaller, named.caller),
 						Effect.provideService(AuthenticatedApiKeyWorkspace, named.workspaceId),
@@ -261,11 +282,3 @@ export const makeApiKeyWorkspaceVerifier = Effect.gen(function* () {
 })
 
 export const AuthenticationLive = authenticationLayer(loadNamedCaller)
-
-export const rootOnly = <A, E, R>(effect: Effect.Effect<A, E, R>, action = "manage API keys") =>
-	Effect.gen(function* () {
-		if ((yield* ApiCaller) !== "root") {
-			return yield* reject(403, `Only the deployment's root API key can ${action}.`)
-		}
-		return yield* handled(effect)
-	})

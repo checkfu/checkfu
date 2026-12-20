@@ -10,8 +10,7 @@ import { CALLER_SIGNING_KEYS } from "../Connection/CallerSigning.ts"
 import { OAUTH_CLIENT_REGISTRY } from "../Connection/OAuthClientRegistry.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { CheckfuApi } from "./Api.ts"
-import { rootOnly } from "./ApiKeyAuth.ts"
-import { reject } from "./HttpHelpers.ts"
+import { handled, reject } from "./HttpHelpers.ts"
 
 const PAGE = 25
 
@@ -44,7 +43,7 @@ export const CustodyLive = HttpApiBuilder.group(CheckfuApi, "custody", (handlers
 		const rewrapper = yield* CustodyRewrapper
 
 		return handlers.handle("rewrap", ({ payload }) =>
-			rootOnly(
+			handled(
 				Effect.gen(function* () {
 					const phase = phaseOf(payload.cursor)
 					if (phase === null) {
@@ -91,7 +90,6 @@ export const CustodyLive = HttpApiBuilder.group(CheckfuApi, "custody", (handlers
 					}
 					return { type: "custody_rewrap" as const, ...result, next_cursor: next }
 				}),
-				"rewrap stored secrets",
 			),
 		)
 	}),

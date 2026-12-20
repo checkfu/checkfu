@@ -12,8 +12,8 @@ import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantNamedApiKeyRecord } from "../Tenant/TenantStore.ts"
 import { CheckfuApi } from "./Api.ts"
-import { NAMED_KEY_PREFIX, apiKeyIdOf, hashApiKey, rootOnly } from "./ApiKeyAuth.ts"
-import { reject } from "./HttpHelpers.ts"
+import { NAMED_KEY_PREFIX, apiKeyIdOf, hashApiKey } from "./ApiKeyAuth.ts"
+import { handled, reject } from "./HttpHelpers.ts"
 
 const apiKeyResource = (record: TenantNamedApiKeyRecord): ApiKeyResource => ({
 	id: ApiKeyId.make(record.id),
@@ -46,7 +46,7 @@ export const ApiKeysLive = HttpApiBuilder.group(CheckfuApi, "api_keys", (handler
 
 		return handlers
 			.handle("create", ({ payload }) =>
-				rootOnly(
+				handled(
 					Effect.gen(function* () {
 						const name = payload.name.trim()
 						const expires =
@@ -96,7 +96,7 @@ export const ApiKeysLive = HttpApiBuilder.group(CheckfuApi, "api_keys", (handler
 				),
 			)
 			.handle("list", ({ query }) =>
-				rootOnly(
+				handled(
 					Effect.gen(function* () {
 						const page = yield* directory.listNamedApiKeys({
 							order: query.order ?? "desc",
@@ -112,9 +112,9 @@ export const ApiKeysLive = HttpApiBuilder.group(CheckfuApi, "api_keys", (handler
 					}),
 				),
 			)
-			.handle("get", ({ params }) => rootOnly(retrieve(params.api_key_id)))
+			.handle("get", ({ params }) => handled(retrieve(params.api_key_id)))
 			.handle("archive", ({ params }) =>
-				rootOnly(
+				handled(
 					Effect.gen(function* () {
 						const before = yield* directory.getNamedApiKey(params.api_key_id)
 						const archived = yield* directory.archiveNamedApiKey(params.api_key_id)
