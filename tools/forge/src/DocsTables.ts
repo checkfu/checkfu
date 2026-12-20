@@ -8,6 +8,7 @@ const handWrittenCliCommands = {
 	artifacts: ["download"],
 	files: ["upload", "download"],
 	sessions: ["connect"],
+	"sessions:workspace": ["download-file"],
 }
 
 const code = (values: Iterable<string>): string =>
