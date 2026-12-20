@@ -145,7 +145,13 @@ it.live(
 			expect((yield* issues(`?agent_id=${support}&agent_version=1`)).map((one) => one.id)).toEqual([
 				id,
 			])
-			expect(yield* issues("?agent_version=2")).toEqual([])
+			expect(yield* issues(`?agent_id=${support}&agent_version=2`)).toEqual([])
+			const unscoped = yield* call<{ readonly error: { readonly message: string } }>(
+				"GET",
+				"/v1/issues?agent_version=1",
+			)
+			expect(unscoped.status).toBe(400)
+			expect(unscoped.body.error.message).toBe("Specify agent_id when filtering by agent_version.")
 			expect(yield* issues(`?agent_id=${billing}`)).toEqual([])
 			expect((yield* call("GET", "/v1/issues/iss_000000000000000000000000")).status).toBe(404)
 			expect(
