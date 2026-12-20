@@ -27469,6 +27469,24 @@
 				}
 			]
 		},
+		"checkfu export": {
+			"command": "checkfu export",
+			"args": [],
+			"flags": [
+				{
+					"name": "include",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "path",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				}
+			]
+		},
 		"checkfu files": {
 			"command": "checkfu files",
 			"args": [],
