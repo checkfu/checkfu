@@ -2013,7 +2013,10 @@ export const IssueResource = Schema.Struct({
 	error_type: Schema.String,
 	title: Schema.String,
 	status: IssueStatus,
-	resolution_note: Schema.NullOr(Schema.String),
+	resolution_note: Schema.NullOr(Schema.String).annotate({
+		description:
+			"The note of the last change of status that gave one. Kept when a resolved issue opens again at a new failure, so the open issue shows what was tried.",
+	}),
 	occurrences: NonNegativeInt.annotate({
 		description: "Failed runs of this error type in this version still in the run index (90 days).",
 	}),

@@ -195175,7 +195175,8 @@
 							{
 								"type": "null"
 							}
-						]
+						],
+						"description": "The note of the last change of status that gave one. Kept when a resolved issue opens again at a new failure, so the open issue shows what was tried."
 					},
 					"occurrences": {
 						"type": "integer",
