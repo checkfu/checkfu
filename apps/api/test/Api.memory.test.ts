@@ -1274,7 +1274,7 @@ describe("Memory stores in a session", () => {
 					written = await outcome(files.write(`${MOUNT}/new.md`, "Written after the delete."))
 				})
 				yield* sendAndSettle(apiFetch, early.id, ["Read it again."], 2)
-				expect([seen, read, written]).toEqual([[], null, "EROFS"])
+				expect([seen, read, written]).toEqual([[], null, "ENOENT"])
 				expect(systems[1]).not.toContain(MOUNT)
 				expect(systems[1]).toContain("No attached memory stores are currently available.")
 				expect((yield* request(apiFetch, "GET", `/v1/memory_stores/${store.id}`)).status).toBe(404)
@@ -1520,6 +1520,27 @@ describe("Memory stores in a session", () => {
 
 				yield* request(apiFetch, "POST", `/v1/memory_stores/${store.id}/archive`)
 				expect((yield* createSession([mount])).status).toBe(409)
+			}),
+		))
+
+	it("tells a session writing to a store deleted under it that the store no longer exists", () =>
+		withSessions((apiFetch) =>
+			Effect.gen(function* () {
+				const { store, createSession } = yield* setUp(apiFetch, {})
+				const session = yield* json<{ id: string }>(
+					yield* createSession([
+						{ type: "memory_store", memory_store_id: store.id, access: "read_write" },
+					]),
+				)
+				const access = yield* SessionMemoryAccess
+				expect((yield* request(apiFetch, "DELETE", `/v1/memory_stores/${store.id}`)).status).toBe(
+					200,
+				)
+				expect(yield* access.memoryWrite(session.id, "team-notes", "/b.md", "v1", true)).toEqual({
+					ok: false,
+					code: "ENOENT",
+					message: "The memory store no longer exists.",
+				})
 			}),
 		))
 
