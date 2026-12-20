@@ -18,6 +18,8 @@ import {
 	SubagentToolArguments,
 } from "../Workspace/SubagentTools.ts"
 
+/** The metadata key naming the session whose turn started a subagent session. Only Checkfu writes it. */
+export const SUBAGENT_PARENT_KEY = "parent_session_id"
 const MAX_READ_EVENTS = 50
 const MAX_ANSWER_LENGTH = 16_384
 const MAX_EVENT_TEXT_LENGTH = 2000
@@ -236,7 +238,7 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 						agent_default_model_spend_limit_micro_usd: null,
 						title: clip(request.task.split("\n")[0] ?? "", 120),
 						// GET /v1/sessions?metadata=parent_session_id=<id> lists a session's subagents.
-						metadata_json: JSON.stringify({ parent_session_id: sessionId }),
+						metadata_json: JSON.stringify({ [SUBAGENT_PARENT_KEY]: sessionId }),
 						overrides_json: details.overrides_json,
 						resources: decodeSessionResourcesJson(details.resources_json),
 						mcp_server_credentials: ext.mcp_server_credentials,
