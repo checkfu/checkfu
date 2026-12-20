@@ -75,7 +75,7 @@ export const CODE_MODE_TOOLS: ReadonlyArray<CodeModeToolDefinition> = [
 			"Execute Checkfu API calls that may create, update, or delete resources. Every call MUST match an explicit { method, path } entry declared in `endpoints`, which is displayed for human approval and enforced at runtime.",
 		readOnly: false,
 		idempotent: false,
-		destructive: false,
+		destructive: true,
 		inputSchema: {
 			type: "object",
 			additionalProperties: false,
