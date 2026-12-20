@@ -31,3 +31,10 @@ it("describes scheduled messages, history imports, handoff tools and messaging a
 	expect(agents).toContain("## Message an agent")
 	expect(agents).toContain("`POST /v1/agents/{agent_id}/message")
 })
+
+it("says a subagent Session's parent link is Checkfu's alone and that it is archived with its parent", async () => {
+	const agents = await page("concepts/agents.mdx")
+	expect(agents).toContain("`GET /v1/sessions?metadata=parent_session_id=<id>`")
+	expect(agents).toContain("Checkfu alone writes that key")
+	expect(agents).toContain("Archiving or deleting the parent archives its subagent Sessions")
+})
