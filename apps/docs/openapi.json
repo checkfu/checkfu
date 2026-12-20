@@ -88951,7 +88951,7 @@
 					"destructive": false
 				},
 				"x-checkfu-cli": {
-					"groupDescription": "Run a prompt without keeping a session"
+					"groupDescription": "List workspace runs or run a prompt without keeping a session"
 				},
 				"x-checkfu-access": {
 					"principals": ["root_key", "named_key"],

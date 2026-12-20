@@ -15424,7 +15424,7 @@ export const buildGeneratedResourceCommands = <
 			]),
 		),
 		CommandMake("runs").pipe(
-			CommandWithDescription("Run a prompt without keeping a session"),
+			CommandWithDescription("List workspace runs or run a prompt without keeping a session"),
 			CommandWithSubcommands([
 				runsCreateCommand,
 				runsListCommand,
