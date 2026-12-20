@@ -50,10 +50,8 @@ import {
 	MachineTime,
 	askUserAnswerFault,
 	conversationName,
-	subagentCredentialConflict,
 } from "@checkfu/pi/session-protocol"
-import type { ContextChange, SubagentAgent } from "@checkfu/pi/session-protocol"
-import { subagentAgentOf } from "../Harness/Subagents.ts"
+import type { ContextChange } from "@checkfu/pi/session-protocol"
 import { relativeFileMountPath } from "@checkfu/sdk/PathSegment"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import {
@@ -1927,33 +1925,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					)
 				}
 				const credentialId = agent.model.provider_credential_id
-				if (selectedHarness === "pi" && agent.subagents !== null) {
-					const listed = yield* Effect.forEach(
-						agent.subagents.agents ?? [],
-						(entry) => resolvePinnedAgent(entry.agent_id, entry.version ?? 0, workspaceId),
-						{ concurrency: 8 },
-					)
-					const roster: Array<SubagentAgent> = []
-					for (const version of listed) {
-						const subagent = subagentAgentOf(
-							version,
-							yield* providersForModel(version.model.id, customProviders, workspaceId),
-						)
-						if (subagent !== null) {
-							roster.push(subagent)
-						}
-					}
-					const subagentConflict = subagentCredentialConflict(
-						{
-							provider: resolved.provider,
-							...(credentialId === "" ? {} : { modelCredentialId: credentialId }),
-						},
-						{ maxConcurrent: agent.subagents.max_concurrent, agents: roster },
-					)
-					if (subagentConflict !== undefined) {
-						return yield* reject(400, subagentConflict)
-					}
-				}
 				if (credentialId !== "") {
 					const registry = yield* ProviderCredentialRegistry
 					const credential =

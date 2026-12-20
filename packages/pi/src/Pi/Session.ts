@@ -499,13 +499,7 @@ export const makePiSession = (
 		const modelCredentials = options.modelCredentials
 		const managedProviderFetch = (provider: string): typeof fetch | undefined => {
 			const execution = admittedExecution()
-			const listed = execution?.subagents?.agents?.find(
-				(agent) => agent.provider === provider && agent.modelCredentialId !== undefined,
-			)?.modelCredentialId
-			const binding =
-				execution?.modelCredential?.provider !== provider && listed !== undefined
-					? { id: listed, provider }
-					: execution?.modelCredential
+			const binding = execution?.modelCredential
 			if (execution === undefined || binding === undefined) {
 				return undefined
 			}

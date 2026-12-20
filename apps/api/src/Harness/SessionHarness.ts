@@ -592,7 +592,6 @@ export const SessionHarnessLive = boundedHarness(
 
 		const rosterOf = Effect.fn("TurnExecutor.rosterOf")(function* (
 			config: AgentSubagents,
-			workspaceId: WorkspaceId,
 			knownWorkspaceId?: WorkspaceId,
 		) {
 			const agents = yield* Effect.forEach(
@@ -605,19 +604,7 @@ export const SessionHarnessLive = boundedHarness(
 							"pi",
 							knownWorkspaceId,
 						)
-						const agent = subagentAgentOf(
-							listed,
-							yield* providersForModel(listed.model.id, customProviders, workspaceId),
-						)
-						if (agent === null) {
-							return yield* Effect.fail<TurnFailed>({
-								_tag: "TurnFailed",
-								error_type: "unknown_model_error",
-								message: `The subagent ${entry.agent_id} uses an unsupported model "${listed.model.id}".`,
-								terminal: true,
-							})
-						}
-						return agent
+						return subagentAgentOf(listed)
 					}),
 				{ concurrency: 8 },
 			)
@@ -1491,11 +1478,7 @@ export const SessionHarnessLive = boundedHarness(
 					const subagents =
 						harness !== "pi" || repliesOnly || version.subagents === null
 							? undefined
-							: yield* rosterOf(
-									version.subagents,
-									sessionView?.workspace_id ?? DEFAULT_WORKSPACE_ID,
-									workspaceId,
-								)
+							: yield* rosterOf(version.subagents, workspaceId)
 
 					const request: HarnessTurnRequest = {
 						...(harness === "pi" ? {} : { harness }),

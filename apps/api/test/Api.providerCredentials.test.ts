@@ -440,7 +440,7 @@ describe("Provider credentials", () => {
 						subagents,
 					})
 					expect(coordinator).toMatchObject({ status: 201, body: { subagents } })
-					// One provider's models share one credential within a turn.
+					// A listed subagent runs as a session of its own, so its parent may use another key of the provider.
 					const second = yield* call("POST", path, {
 						provider: "acme",
 						display_name: "Second",
@@ -448,7 +448,7 @@ describe("Provider credentials", () => {
 						definition,
 					})
 					expect(second.status).toBe(201)
-					const conflict = yield* call("POST", "/v1/agents", {
+					const otherKey = yield* call("POST", "/v1/agents", {
 						name: "Coordinator on another key",
 						model: {
 							id: "acme/any-model-the-vendor-names",
@@ -456,8 +456,7 @@ describe("Provider credentials", () => {
 						},
 						subagents,
 					})
-					expect(conflict.status).toBe(400)
-					expect(JSON.stringify(conflict.body)).toContain("Use one credential per provider.")
+					expect(otherKey.status).toBe(201)
 					expect(
 						(yield* call("POST", "/v1/agents", {
 							name: "No such provider",

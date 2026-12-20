@@ -714,7 +714,7 @@ describe("PiSession KV read efficiency and cache consistency", () => {
 		}
 	})
 
-	it("keeps the address saved with a listed subagent's credential before the turn's first request", async () => {
+	it("looks up only the turn's own credential: a listed subagent runs as a session of its own and resolves its own", async () => {
 		const fakeDo = createFakeDurableObjectState("sess_subagent_address")
 		const models = makeScriptedPiModels(async (model) =>
 			makeAssistantReply(model, null, "delegation ready", 12, 4),
@@ -749,13 +749,6 @@ describe("PiSession KV read efficiency and cache consistency", () => {
 				},
 			}),
 		)
-		const agent = (name: string, provider: string, modelCredentialId: string) => ({
-			name,
-			system: null,
-			provider,
-			modelId: "small-one",
-			modelCredentialId,
-		})
 		try {
 			const turn = await Effect.runPromise(
 				session.runTurn({
@@ -770,21 +763,13 @@ describe("PiSession KV read efficiency and cache consistency", () => {
 					tools: "[]",
 					subagents: {
 						maxConcurrent: 2,
-						agents: [
-							agent("reader", "acme", "pcred_2"),
-							agent("writer", "acme", "pcred_2"),
-							agent("checker", "openai", "pcred_1"),
-						],
+						agents: [{ name: "reader" }, { name: "writer" }, { name: "checker" }],
 					},
 				}),
 			)
 			expect(turn.ok).toBe(true)
-			expect(found).toEqual([
-				["pcred_1", "openai"],
-				["pcred_2", "acme"],
-			])
-			expect(fakeDo.kvStore.get("stored-providers")).toEqual({ acme })
-			expect(storedProviderCounts.at(-1)).toBe(1)
+			expect(found).toEqual([["pcred_1", "openai"]])
+			expect(fakeDo.kvStore.get("stored-providers")).toBeUndefined()
 		} finally {
 			fakeDo.close()
 		}
