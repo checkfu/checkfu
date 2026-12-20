@@ -86997,7 +86997,8 @@
 						"name": "actor",
 						"in": "query",
 						"schema": {
-							"type": "string"
+							"type": "string",
+							"description": "Only the runs for this person: the actor their opening message named."
 						},
 						"required": false
 					},
@@ -87016,8 +87017,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"enum": ["agent", "version", "status", "error_type", "day"],
-							"description": "Also return runs per \"agent\", \"version\", \"status\", \"error_type\" or \"day\"."
+							"enum": ["agent", "version", "status", "error_type", "actor", "day"],
+							"description": "Also return runs per \"agent\", \"version\", \"status\", \"error_type\", \"actor\" or \"day\". Grouped by actor, the groups are each person's runs and model cost."
 						},
 						"required": false
 					},
@@ -199444,7 +199445,7 @@
 								"type": "null"
 							}
 						],
-						"description": "The agent ID, agent_id:version, status, error type, or UTC day (YYYY-MM-DD). Null holds runs with no such value, such as runs that did not fail when grouping by error type."
+						"description": "The agent ID, agent_id:version, status, error type, actor, or UTC day (YYYY-MM-DD). Null holds runs with no such value, such as runs that did not fail when grouping by error type, or runs whose message named no one when grouping by actor."
 					},
 					"runs": {
 						"type": "integer",
@@ -199585,7 +199586,7 @@
 								"type": "null"
 							}
 						],
-						"description": "Who the run acted for. Null until sessions record an actor."
+						"description": "The person the run is for: the actor its opening message named. Null when it named no one."
 					},
 					"cost_micro_usd": {
 						"type": "integer",

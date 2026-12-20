@@ -1195,6 +1195,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 						)
 
 			const inputImages = batch.flatMap((m) => m.images)
+			const actor = yield* sessions.forSession(sessionId).getTurnActor(turn)
 			const systemContext =
 				ext.system_messages !== undefined && ext.system_messages.length > 0
 					? ext.system_messages.join("\n\n")
@@ -1207,6 +1208,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				resources,
 				turn,
 				input: batch.map((m) => m.text),
+				...(actor === null ? {} : { actor }),
 				...(inputImages.length > 0 ? { images: inputImages } : {}),
 				...(systemContext === undefined ? {} : { system_context: systemContext }),
 				...(ext.unattended === undefined ? {} : { unattended: ext.unattended }),

@@ -160,7 +160,7 @@ const session = (options: {
 				...(options.callerToken === true ? { caller_token: true as const } : {}),
 			},
 		],
-		caller: { workspace_id: "wksp_1", agent_id: "agent_1" },
+		caller: { workspace_id: "wksp_1", agent_id: "agent_1", actor: "alice" },
 		networking:
 			options.hosts === undefined
 				? null
@@ -516,6 +516,10 @@ describe("an agent's OpenAPI toolset in a session", () => {
 						agent_id: "agent_1",
 						session_id: "ses_test",
 						tool_use_id: "tu_1_7",
+						call_id: "call_1",
+						// the vaulted tool is set to always allow; the other asks a person first
+						approval: credential === undefined ? "approved" : "allowed",
+						actor: "alice",
 					},
 				],
 			})
