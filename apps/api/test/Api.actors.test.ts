@@ -1,0 +1,172 @@
+import type { AssistantMessage, TranscriptContext } from "@earendil-works/pi-ai"
+import { describe, expect, it } from "@effect/vitest"
+import * as Effect from "effect/Effect"
+import * as Schedule from "effect/Schedule"
+import { makeApiHandler } from "../src/Http/Router.ts"
+import {
+	AUTH_HEADERS,
+	makeAssistantReply,
+	makePiDurableTestLayer,
+	sendRequest,
+} from "./helpers/ApiHarness.ts"
+
+type ApiFetch = Parameters<typeof sendRequest>[0]
+
+interface Event {
+	readonly id: string
+	readonly type: string
+	readonly actor?: string
+	readonly stop_reason?: { readonly type: string }
+}
+
+interface Run {
+	readonly turn: number
+	readonly status: string
+	readonly actor: string | null
+}
+
+const call = <A>(apiFetch: ApiFetch, method: "GET" | "POST", path: string, body?: unknown) =>
+	Effect.gen(function* () {
+		const res = yield* sendRequest(apiFetch, {
+			method,
+			path,
+			headers: AUTH_HEADERS,
+			...(body === undefined ? {} : { body }),
+		})
+		return { status: res.status, body: (yield* Effect.promise(() => res.json())) as A }
+	})
+
+const QUESTION = {
+	question: "Which region?",
+	options: [
+		{ label: "Europe", value: "eu" },
+		{ label: "Asia", value: "asia" },
+	],
+}
+
+const answered = (context: TranscriptContext): boolean =>
+	context.messages.some((message) => message.role === "toolResult")
+
+describe("actors", () => {
+	it("records the actor on a message and its run, and refuses another person's answer to its question (KIR-882)", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(
+			(model, context) => {
+				const first = context.messages.findLast((message) => message.role === "user")
+				const asks =
+					!answered(context) &&
+					first?.role === "user" &&
+					JSON.stringify(first.content).includes("Pick")
+				if (!asks) {
+					return Promise.resolve(makeAssistantReply(model, null, "Done", 3, 2))
+				}
+				const asking: AssistantMessage = {
+					...makeAssistantReply(model, null, "", 3, 2),
+					content: [{ type: "toolCall", id: "ask-1", name: "ask_user", arguments: QUESTION }],
+					stopReason: "toolUse",
+				}
+				return Promise.resolve(asking)
+			},
+			{ mcpTools: [] },
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const agent = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/agents", {
+						name: "Picker",
+						model: "gpt-4o-mini",
+						tools: [{ type: "agent_toolset", configs: [{ name: "ask_user", enabled: true }] }],
+					})
+					const env = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/environments", {
+						name: "Env",
+					})
+					const session = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/sessions", {
+						agent: agent.body.id,
+						environment_id: env.body.id,
+						initial_events: [
+							{ type: "user.message", content: [{ type: "text", text: "Hello" }], actor: "carol" },
+						],
+					})
+					const id = session.body.id
+					const events = () =>
+						Effect.map(
+							call<{ readonly data: ReadonlyArray<Event> }>(
+								apiFetch,
+								"GET",
+								`/v1/sessions/${id}/events`,
+							),
+							({ body }) => body.data,
+						)
+					const runs = () =>
+						Effect.map(
+							call<{ readonly data: ReadonlyArray<Run> }>(
+								apiFetch,
+								"GET",
+								`/v1/sessions/${id}/runs?order=asc`,
+							),
+							({ body }) => body.data,
+						)
+					const settled = (turn: number) =>
+						runs().pipe(
+							Effect.repeat({
+								until: (all) =>
+									all.some(
+										(run) =>
+											run.turn === turn && run.status !== "running" && run.status !== "queued",
+									),
+								schedule: Schedule.spaced("20 millis"),
+								times: 200,
+							}),
+						)
+					const send = (event: unknown) =>
+						call<unknown>(apiFetch, "POST", `/v1/sessions/${id}/events`, { events: [event] })
+
+					expect((yield* settled(1))[0]?.actor).toBe("carol")
+
+					const run = yield* call<Run>(apiFetch, "POST", `/v1/sessions/${id}/runs`, {
+						prompt: "Again",
+						actor: "dave",
+						wait: true,
+					})
+					expect(run.body).toMatchObject({ turn: 2, actor: "dave" })
+
+					yield* send({ type: "user.message", content: [{ type: "text", text: "Plain" }] })
+					expect((yield* settled(3))[2]?.actor).toBeNull()
+
+					yield* send({
+						type: "user.message",
+						content: [{ type: "text", text: "Pick a region" }],
+						actor: "alice",
+					})
+					const paused = yield* events().pipe(
+						Effect.repeat({
+							until: (all) => all.some((event) => event.stop_reason?.type === "requires_action"),
+							schedule: Schedule.spaced("20 millis"),
+							times: 200,
+						}),
+					)
+					expect(paused.findLast((event) => event.type === "user.message")?.actor).toBe("alice")
+					const asked = paused.find((event) => event.type === "agent.custom_tool_use")
+					expect((yield* runs())[3]).toMatchObject({ status: "requires_action", actor: "alice" })
+
+					const answer = { type: "user.answer", question_id: asked?.id, selection: ["eu"] }
+					const refused = yield* send({ ...answer, actor: "bob" })
+					expect(refused).toMatchObject({
+						status: 403,
+						body: {
+							error: {
+								type: "permission_error",
+								message:
+									"events[0] answers for bob, but the turn waiting for it was started for another person.",
+							},
+						},
+					})
+					expect((yield* send({ ...answer, actor: "alice" })).status).toBe(200)
+					expect((yield* settled(4))[3]?.actor).toBe("alice")
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+})

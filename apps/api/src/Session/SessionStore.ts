@@ -391,6 +391,7 @@ const SpilloverMetaFieldsSchema = Schema.Struct({
 	rejected: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
 	unconfirmed: Schema.optionalKey(Schema.UndefinedOr(Schema.Boolean)),
 	machine: Schema.optionalKey(Schema.Unknown),
+	actor: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
 })
 const decodeSpilloverMetaFields = Schema.decodeUnknownOption(SpilloverMetaFieldsSchema)
 
@@ -478,6 +479,8 @@ const SessionRunRecordSchema = Schema.Struct({
 	error: Schema.NullOr(SessionEventRowSchema),
 	toolCalls: Schema.Array(SessionRunToolCallSchema),
 	toolCallCount: Schema.Int,
+	/** The actor of the message that started the turn; absent on runs stored before it was kept. */
+	actor: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	/** The call whose successful result came last; absent on runs stored before it was kept. */
 	lastSucceeded: Schema.optionalKey(Schema.NullOr(SessionRunToolCallSchema)),
 	output: Schema.optionalKey(TurnOutput),
@@ -535,7 +538,8 @@ const TURN_EVENTS_SQL = (() => {
 		`CASE WHEN type IN (${uses}, ${results}) THEN COALESCE(json_extract(payload_json, '$.tool_use_id'), json_extract(payload_json, '$.custom_tool_use_id')) END AS tool_use_id,`,
 		`CASE WHEN type IN (${uses}) THEN json_extract(payload_json, '$.name') END AS name,`,
 		`CASE WHEN type IN (${uses}) THEN json_extract(payload_json, '$.mcp_server_name') END AS server_name,`,
-		`CASE WHEN type IN (${results}) THEN json_extract(payload_json, '$.is_error') END AS is_error`,
+		`CASE WHEN type IN (${results}) THEN json_extract(payload_json, '$.is_error') END AS is_error,`,
+		"CASE WHEN type = 'user.message' THEN json_extract(payload_json, '$.actor') END AS actor",
 		"FROM events WHERE turn = ? ORDER BY seq ASC",
 	].join(" ")
 })()
@@ -1831,13 +1835,16 @@ export const makeSessionStore = (
 		let message: SessionEventRow | null = null
 		let error: SessionEventRow | null = null
 		let lastSucceeded: SessionRunToolCall | null = null
+		let actor: string | null | undefined
 		for (const row of sqlAll(sql, TURN_EVENTS_SQL, turn)) {
 			const seq = rowNumber(row, "seq")
 			const type = rowString(row, "type")
 			const event = rowNullableString(row, "payload_json") === null ? null : decodeEventRow(row)
 			firstSeq ??= seq
 			lastSeq = seq
-			if (type === "session.status_running") {
+			if (type === "user.message") {
+				actor = actor === undefined ? rowNullableString(row, "actor") : actor
+			} else if (type === "session.status_running") {
 				startedAt ??= rowNumber(row, "created_at")
 				settledBy = null
 			} else if (type === "session.status_idle") {
@@ -1883,6 +1890,7 @@ export const makeSessionStore = (
 			error,
 			toolCalls: [...calls.values()].slice(0, MAX_SESSION_RUN_TOOL_CALLS),
 			toolCallCount: calls.size,
+			actor: actor ?? null,
 			lastSucceeded,
 		}
 	}
@@ -2006,6 +2014,11 @@ export const makeSessionStore = (
 		if (firstSeq === null) {
 			return null
 		}
+		const opening = sqlOne(
+			sql,
+			"SELECT json_extract(payload_json, '$.actor') AS actor FROM events WHERE turn = ? AND type = 'user.message' ORDER BY seq ASC LIMIT 1",
+			turn,
+		)
 		const queued: SessionRunRecord = {
 			turn,
 			status: "queued",
@@ -2017,6 +2030,7 @@ export const makeSessionStore = (
 			error: null,
 			toolCalls: [],
 			toolCallCount: 0,
+			actor: opening === undefined ? null : rowNullableString(opening, "actor"),
 		}
 		if (state.status !== "terminated") {
 			return queued

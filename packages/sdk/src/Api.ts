@@ -77,6 +77,7 @@ import {
 import {
 	AgentDescription,
 	AgentEffort,
+	Actor,
 	AgentId,
 	AgentHarness,
 	AgentModel,
@@ -1524,7 +1525,13 @@ export const CreateSessionBody = Schema.Struct({
 	),
 	model_spend_limit_micro_usd: Schema.optionalKey(SessionModelSpendLimit),
 	initial_events: Schema.optionalKey(
-		Schema.Array(Schema.Struct({ type: Schema.Literal("user.message"), content: MessageInput }))
+		Schema.Array(
+			Schema.Struct({
+				type: Schema.Literal("user.message"),
+				content: MessageInput,
+				actor: Schema.optionalKey(Actor),
+			}),
+		)
 			.check(Schema.isMaxLength(MAX_SESSION_INITIAL_EVENTS))
 			.annotate({
 				description: `User messages to send in order when the session is created. Each message keeps its text blocks in order. The agent reads them joined with newlines, as one turn. Each combined message can contain up to ${MAX_MESSAGE_TEXT_LENGTH} UTF-16 code units. The JSON array of text block arrays can contain up to ${MAX_SESSION_INITIAL_MESSAGES_BYTES} UTF-8 bytes. The whole request body can contain up to ${MAX_SESSION_BODY_BYTES} UTF-8 bytes. Images in all initial messages together count against the ${MAX_IMAGE_INPUT_BYTES}-byte limit of one message.`,
@@ -1750,6 +1757,7 @@ export const CreateSessionRunBody = Schema.Struct({
 	).annotate({
 		description: "User prompt to submit to the session.",
 	}),
+	actor: Schema.optionalKey(Actor),
 	wait: Schema.optionalKey(
 		Schema.Boolean.annotate({
 			description:
@@ -1868,6 +1876,12 @@ export const SessionRunResource = Schema.Struct({
 	session_id: SessionId,
 	turn: PositiveInt,
 	status: SessionRunStatus,
+	actor: Schema.NullOr(Actor)
+		.annotate({
+			description:
+				"The person the run is for: the actor of the message that started it. Null when that message named no one.",
+		})
+		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 	stop_reason: Schema.NullOr(Schema.Union([StopReason, RequiresActionStopReason])).annotate({
 		description:
 			"Why the run stopped, as on its session.status_idle event. Null while it is queued or running, and when the session was terminated.",
@@ -3025,6 +3039,12 @@ export const SendSessionEventsBody = Schema.Struct({
 				id: Schema.optionalKey(ClientEventId),
 				type: Schema.Literal("user.message"),
 				content: MessageInput,
+				actor: Schema.optionalKey(
+					Actor.annotate({
+						description:
+							"The person the message is for, in your own words: a user ID, an email or a name, up to 200 characters. The turn the message starts is that person's: an answer to one of its calls that names another person is refused.",
+					}),
+				),
 				while_running: Schema.optionalKey(WhileRunning),
 				admission: Schema.optionalKey(Admission),
 				scheduled_for: Schema.optionalKey(
@@ -3061,6 +3081,12 @@ export const SendSessionEventsBody = Schema.Struct({
 						description: "Why the call was denied. Null is equivalent to omitting the message.",
 					}),
 				),
+				actor: Schema.optionalKey(
+					Actor.annotate({
+						description:
+							"The person answering. Refused with 403 when the turn that waits for the answer was started for another person; an answer that names no one is taken.",
+					}),
+				),
 			}),
 			Schema.Struct({
 				id: Schema.optionalKey(ClientEventId),
@@ -3074,6 +3100,12 @@ export const SendSessionEventsBody = Schema.Struct({
 						description: `The result the model reads: text blocks of at most ${MAX_CUSTOM_TOOL_RESULT_LENGTH} characters in all, and up to ${MAX_MESSAGE_IMAGES} images. Text and images together take at most ${MAX_IMAGE_INPUT_BYTES} bytes as JSON with images in base64.`,
 					}),
 				is_error: Schema.optionalKey(Schema.Boolean),
+				actor: Schema.optionalKey(
+					Actor.annotate({
+						description:
+							"The person answering. Refused with 403 when the turn that waits for the answer was started for another person; an answer that names no one is taken.",
+					}),
+				),
 			}),
 			Schema.Struct({
 				id: Schema.optionalKey(ClientEventId),
@@ -3088,6 +3120,12 @@ export const SendSessionEventsBody = Schema.Struct({
 				text: Schema.optionalKey(
 					Schema.String.check(Schema.isMaxLength(MAX_CUSTOM_TOOL_RESULT_LENGTH - 4096)).annotate({
 						description: "The person's own words, when the question allows text.",
+					}),
+				),
+				actor: Schema.optionalKey(
+					Actor.annotate({
+						description:
+							"The person answering. Refused with 403 when the turn that waits for the answer was started for another person; an answer that names no one is taken.",
 					}),
 				),
 			}),

@@ -195,9 +195,19 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 		},
 	},
 	"inboundChannels.test": {
-		object: { handed_off: { default: false }, verification: { default: null } },
+		object: {
+			actor: { default: null },
+			handed_off: { default: false },
+			verification: { default: null },
+		},
 	},
-	"runs.create": { object: { handed_off: { default: false }, verification: { default: null } } },
+	"runs.create": {
+		object: {
+			actor: { default: null },
+			handed_off: { default: false },
+			verification: { default: null },
+		},
+	},
 	"runs.list": {
 		object: {
 			data: {
@@ -366,19 +376,33 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 		},
 	},
 	"sessions.runs.create": {
-		object: { handed_off: { default: false }, verification: { default: null } },
+		object: {
+			actor: { default: null },
+			handed_off: { default: false },
+			verification: { default: null },
+		},
 	},
 	"sessions.runs.list": {
 		object: {
 			data: {
 				plan: {
-					array: { object: { handed_off: { default: false }, verification: { default: null } } },
+					array: {
+						object: {
+							actor: { default: null },
+							handed_off: { default: false },
+							verification: { default: null },
+						},
+					},
 				},
 			},
 		},
 	},
 	"sessions.runs.retrieve": {
-		object: { handed_off: { default: false }, verification: { default: null } },
+		object: {
+			actor: { default: null },
+			handed_off: { default: false },
+			verification: { default: null },
+		},
 	},
 	"sessions.selectRuntime": {
 		object: {

@@ -74,6 +74,7 @@ export interface RunnerSendInitialMessagesInput {
 		readonly blocks?: ReadonlyArray<TextBlock>
 		readonly images?: ReadonlyArray<MessageImage>
 		readonly incoming_event?: unknown
+		readonly actor?: string
 	}>
 }
 
@@ -93,6 +94,7 @@ export interface RunnerSendUserMessageInput {
 	readonly blocks?: ReadonlyArray<TextBlock>
 	readonly images?: ReadonlyArray<MessageImage>
 	readonly incoming_event?: unknown
+	readonly actor?: string
 	readonly event_id?: string
 	readonly while_running?: "queue" | "steer"
 	readonly admission?: "reject" | "queue"
@@ -252,6 +254,7 @@ export interface ScheduleUserMessageInput {
 	readonly blocks: ReadonlyArray<{ readonly type: "text"; readonly text: string }>
 	readonly images: SessionPendingInputPayload["images"]
 	readonly scheduled_for_ms: number
+	readonly actor?: string
 }
 
 /** RPC surface exposed by a per-session `SessionDO` Durable Object. */

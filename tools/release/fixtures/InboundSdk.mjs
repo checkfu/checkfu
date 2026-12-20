@@ -230,8 +230,8 @@ const channelRun = {
 	output_grade: null,
 	verification: null,
 }
-// The fixture answers as a server from before handed_off; the clients read it as false.
-const readChannelRun = { ...channelRun, handed_off: false }
+// The fixture answers as a server from before handed_off and actor; the clients read them as false and null.
+const readChannelRun = { ...channelRun, handed_off: false, actor: null }
 const decodedRun = {
 	...readChannelRun,
 	started_at: DateTime.makeUnsafe(at),

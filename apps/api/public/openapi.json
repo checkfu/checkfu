@@ -67821,6 +67821,12 @@
 													},
 													"minItems": 1,
 													"description": "Text blocks, and up to 8 PNG, JPEG, GIF or WebP images. A message needs text or at least one image. Text and images together take at most 1500000 bytes as JSON with images in base64; send larger images as Files."
+												},
+												"actor": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 200,
+													"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
 												}
 											},
 											"required": ["type", "content"],
@@ -84429,6 +84435,12 @@
 										"minLength": 1,
 										"maxLength": 16384,
 										"description": "User prompt to submit to the session."
+									},
+									"actor": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 200,
+										"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
 									},
 									"wait": {
 										"type": "boolean",
@@ -115041,6 +115053,12 @@
 															"minItems": 1,
 															"description": "Text blocks, and up to 8 PNG, JPEG, GIF or WebP images. A message needs text or at least one image. Text and images together take at most 1500000 bytes as JSON with images in base64; send larger images as Files."
 														},
+														"actor": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 200,
+															"description": "The person the message is for, in your own words: a user ID, an email or a name, up to 200 characters. The turn the message starts is that person's: an answer to one of its calls that names another person is refused."
+														},
 														"while_running": {
 															"type": "string",
 															"enum": ["queue", "steer"],
@@ -115148,6 +115166,12 @@
 																}
 															],
 															"description": "Why the call was denied. Null is equivalent to omitting the message."
+														},
+														"actor": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 200,
+															"description": "The person answering. Refused with 403 when the turn that waits for the answer was started for another person; an answer that names no one is taken."
 														}
 													},
 													"required": ["type", "tool_use_id", "result"],
@@ -115253,6 +115277,12 @@
 														},
 														"is_error": {
 															"type": "boolean"
+														},
+														"actor": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 200,
+															"description": "The person answering. Refused with 403 when the turn that waits for the answer was started for another person; an answer that names no one is taken."
 														}
 													},
 													"required": ["type", "custom_tool_use_id", "content"],
@@ -115290,6 +115320,12 @@
 															"type": "string",
 															"maxLength": 12288,
 															"description": "The person's own words, when the question allows text."
+														},
+														"actor": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 200,
+															"description": "The person answering. Refused with 403 when the turn that waits for the answer was started for another person; an answer that names no one is taken."
 														}
 													},
 													"required": ["type", "question_id", "selection"],
@@ -197124,6 +197160,12 @@
 								},
 								"minItems": 1
 							},
+							"actor": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 200,
+								"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
+							},
 							"imported": {
 								"type": "boolean",
 								"enum": [true],
@@ -198940,6 +198982,20 @@
 						"type": "string",
 						"enum": ["queued", "running", "requires_action", "completed", "stopped", "failed"],
 						"description": "queued: its messages wait for the running turn to end. running: the agent is working. requires_action: paused until the calls in stop_reason.event_ids are answered. completed: the agent ended its turn or refused. stopped: an interrupt, a spend limit or archiving the session ended it, or the session was archived before it started. A fork stops its copy of a run that had not ended. failed: an error ended it."
+					},
+					"actor": {
+						"anyOf": [
+							{
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 200,
+								"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "The person the run is for: the actor of the message that started it. Null when that message named no one."
 					},
 					"stop_reason": {
 						"anyOf": [

@@ -11693,6 +11693,14 @@ const sessionsRunsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "actor",
+			flagName: "actor",
+			wireName: "actor",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
 			propName: "wait",
 			flagName: "wait",
 			wireName: "wait",
@@ -11776,6 +11784,12 @@ const sessionsRunsCreateCommand = CommandMake(
 		),
 		prompt: FlagString("prompt").pipe(
 			FlagWithDescription("User prompt to submit to the session."),
+			FlagOptional,
+		),
+		actor: FlagString("actor").pipe(
+			FlagWithDescription(
+				"The person this is for, in your own words: a user ID, an email or a name, up to 200 characters.",
+			),
 			FlagOptional,
 		),
 		wait: FlagBoolean("wait").pipe(

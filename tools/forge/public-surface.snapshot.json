@@ -14689,7 +14689,7 @@
 						"vault_ids"
 					],
 					"requiredFields": ["agent"],
-					"schemaHash": "87fc676c9e7a1554cddb8401ad24611305b4b892d52889a236209245811b073e"
+					"schemaHash": "2fe410f7f69292cdc73160c37fa04a8356ad9835aa3faff44af68242e7ad7977"
 				},
 				"responses": {
 					"201": {
@@ -15116,7 +15116,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["events"],
 					"requiredFields": ["events"],
-					"schemaHash": "4845384c5439b0e406a3fc1b9e5b21d08346c0c00ea69e8f48987ed361600336"
+					"schemaHash": "19a865f9ab27f772c7c4ef45e846ce3b1f1bc98bda5a696ecabbaf5936b7f4e1"
 				},
 				"responses": {
 					"200": {
@@ -15751,6 +15751,7 @@
 					"required": true,
 					"contentTypes": ["application/json"],
 					"fields": [
+						"actor",
 						"admission",
 						"model_spend_limit_micro_usd",
 						"output_schema",
@@ -15762,7 +15763,7 @@
 						"while_running"
 					],
 					"requiredFields": ["prompt"],
-					"schemaHash": "df055496225db3442681c88eb0922791fe8cb814dff3e1f82c85f8518a01bf44"
+					"schemaHash": "cba342d67137af753694f85d7ccc77222a9149fe61defcc3ed297a98c6625be6"
 				},
 				"responses": {
 					"201": {
@@ -18965,6 +18966,7 @@
 			},
 			"SessionEvent": {
 				"fields": [
+					"actor",
 					"approval_summary",
 					"budget_stop",
 					"cancelled_event_id",
@@ -19025,7 +19027,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "6e00c1d4ff43e74b626b7f902359fbfd16e4aba8919c5cd6c1c5f5e92efcf69e"
+				"schemaHash": "2d522f1079d1b36def81517f9d51fcb1899e781dcf4e0f18cd6d42f998e20ddf"
 			},
 			"SessionEventPreview": {
 				"fields": ["delta", "event", "event_id", "type"],
@@ -19064,6 +19066,7 @@
 			},
 			"SessionRunResource": {
 				"fields": [
+					"actor",
 					"completed_at",
 					"error",
 					"first_event_seq",
@@ -19103,7 +19106,7 @@
 					"type",
 					"usage"
 				],
-				"schemaHash": "12587a408e5278275392891206137f912e4fb5223a8aa856eeca923f22967b68"
+				"schemaHash": "acd62cefc32eebd469f8f3175b4702df7fd645a5095afc3cdf67a39e291dbcca"
 			},
 			"SessionWorkspaceCommit": {
 				"fields": ["created_at", "id", "message", "type"],
@@ -19446,9 +19449,18 @@
 				"schemaHash": "02f80908f3604e7bdb9031f526dc22490804b0983fab5720d905d0e11520a786"
 			},
 			"user.message": {
-				"fields": ["content", "created_at", "id", "imported", "processed_at", "seq", "type"],
+				"fields": [
+					"actor",
+					"content",
+					"created_at",
+					"id",
+					"imported",
+					"processed_at",
+					"seq",
+					"type"
+				],
 				"required": ["content", "created_at", "id", "processed_at", "seq", "type"],
-				"schemaHash": "3fa5f1974a6a5c94a6842771bc00e092a56fb23b30d036eddeb3ac15b93132bc"
+				"schemaHash": "42ecdde608b435bbcb6167a3918a47cc92354f7f68f3059aa17a5e3cafe0e685"
 			},
 			"user.message_cancelled": {
 				"fields": ["cancelled_event_id", "created_at", "id", "processed_at", "seq", "type"],
@@ -19489,14 +19501,14 @@
 				"schemaHash": "b04aff1507b57ba651ff126418ae414b3edc3bad73e03fb94c29c1be58f6ea31"
 			},
 			"user.answer": {
-				"fields": ["id", "question_id", "selection", "text", "type"],
+				"fields": ["actor", "id", "question_id", "selection", "text", "type"],
 				"required": ["question_id", "selection", "type"],
-				"schemaHash": "02048655cd637f14a768fa51cc8f0aa4a4a3855280f2ba9094cf73bb08dd5c9c"
+				"schemaHash": "9d1b4355b454eae3a10df6afff3452c90f85148f1ba2d68aeb0bc6072f4dbd79"
 			},
 			"user.custom_tool_result": {
-				"fields": ["content", "custom_tool_use_id", "id", "is_error", "type"],
+				"fields": ["actor", "content", "custom_tool_use_id", "id", "is_error", "type"],
 				"required": ["content", "custom_tool_use_id", "type"],
-				"schemaHash": "f1e6357ccd22a7a2846aa0c056d2202fe1a1a1e50b4012007041e340e1c6e9bd"
+				"schemaHash": "3f7a4f8bff1f77f9c6574614dccec6c496874eedd6eed669c7bec306fed78848"
 			},
 			"user.interrupt": {
 				"fields": ["id", "type"],
@@ -19504,14 +19516,14 @@
 				"schemaHash": "ca835664f7ffa6928370880de9795d1ef04430979ae623a7d0d56ddee7100a5f"
 			},
 			"user.message": {
-				"fields": ["admission", "content", "id", "scheduled_for", "type", "while_running"],
+				"fields": ["actor", "admission", "content", "id", "scheduled_for", "type", "while_running"],
 				"required": ["content", "type"],
-				"schemaHash": "255070f01f242f3be4359651c2451f478c98689fe4b8332710e482ed89bfc0ea"
+				"schemaHash": "2e2feeb8976de2d7b92d0fc548b0d2742fd3abfeff2b4a61e30132bb1fab0a18"
 			},
 			"user.tool_confirmation": {
-				"fields": ["deny_message", "id", "result", "tool_use_id", "type"],
+				"fields": ["actor", "deny_message", "id", "result", "tool_use_id", "type"],
 				"required": ["result", "tool_use_id", "type"],
-				"schemaHash": "eacd46eb2391d69cce08a3959fbad5bbfcb143e2584c29333d16835c0d906475"
+				"schemaHash": "0b89ce07268ff031ae301b172e31a1339652f66cb9d07b9678a62e420855831c"
 			}
 		},
 		"webhookEvents": {
@@ -20984,6 +20996,7 @@
 				"values": [
 					"ABSOLUTE_PATH",
 					"accumulateSessionEvent",
+					"Actor",
 					"addModelUsage",
 					"AGENT_EFFORTS",
 					"AGENT_HARNESSES",
@@ -21628,6 +21641,7 @@
 					"WritePrecondition"
 				],
 				"types": [
+					"Actor",
 					"Agent",
 					"AgentArchiveParams",
 					"AgentCreateParams",
@@ -22539,6 +22553,7 @@
 			"./Schemas": {
 				"values": [
 					"ABSOLUTE_PATH",
+					"Actor",
 					"addModelUsage",
 					"AGENT_EFFORTS",
 					"AGENT_HARNESSES",
@@ -23100,6 +23115,7 @@
 					"WritePrecondition"
 				],
 				"types": [
+					"Actor",
 					"AgentGitIdentity",
 					"AgentHarness",
 					"AgentId",
@@ -30128,6 +30144,12 @@
 			"command": "checkfu sessions:runs create",
 			"args": [],
 			"flags": [
+				{
+					"name": "actor",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
 				{
 					"name": "admission",
 					"aliases": [],

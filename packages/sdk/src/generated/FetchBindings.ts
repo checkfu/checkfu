@@ -8049,6 +8049,7 @@ export type JsonCreateSessionBodyInput = {
 		| ReadonlyArray<{
 				readonly type: "user.message"
 				readonly content: ReadonlyArray<JsonInputBlockInput>
+				readonly actor?: string | undefined
 		  }>
 		| undefined
 	readonly environment_id?: string | undefined
@@ -8134,6 +8135,7 @@ export type JsonSendSessionEventsBodyInput = {
 				readonly id?: string | undefined
 				readonly type: "user.message"
 				readonly content: ReadonlyArray<JsonInputBlockInput>
+				readonly actor?: string | undefined
 				readonly while_running?: "queue" | "steer" | undefined
 				readonly admission?: "reject" | "queue" | undefined
 				readonly scheduled_for?: string | undefined
@@ -8150,6 +8152,7 @@ export type JsonSendSessionEventsBodyInput = {
 				readonly tool_use_id: string
 				readonly result: JsonToolConfirmationResultInput
 				readonly deny_message?: string | null | undefined
+				readonly actor?: string | undefined
 		  }
 		| {
 				readonly id?: string | undefined
@@ -8157,6 +8160,7 @@ export type JsonSendSessionEventsBodyInput = {
 				readonly custom_tool_use_id: string
 				readonly content: ReadonlyArray<JsonInputBlockInput>
 				readonly is_error?: boolean | undefined
+				readonly actor?: string | undefined
 		  }
 		| {
 				readonly id?: string | undefined
@@ -8164,6 +8168,7 @@ export type JsonSendSessionEventsBodyInput = {
 				readonly question_id: string
 				readonly selection: ReadonlyArray<string>
 				readonly text?: string | undefined
+				readonly actor?: string | undefined
 		  }
 	>
 }
@@ -8178,6 +8183,7 @@ export type JsonSessionResourceDeleted = {
 export type JsonUpdateSessionResourceBodyInput = { readonly authorization_token: string }
 export type JsonCreateSessionRunBodyInput = {
 	readonly prompt: string
+	readonly actor?: string | undefined
 	readonly wait?: boolean | undefined
 	readonly timeout_ms?: number | undefined
 	readonly while_running?: "queue" | "steer" | undefined
@@ -8448,6 +8454,7 @@ export type JsonUserMessageSessionEvent = {
 	readonly created_at: string
 	readonly processed_at: string | null
 	readonly content: ReadonlyArray<JsonContentBlock>
+	readonly actor?: string
 	readonly imported?: true
 }
 export type JsonUserInterruptSessionEvent = {
@@ -11846,6 +11853,7 @@ export interface PromiseOperationTypes {
 			readonly session_id: string
 			readonly turn: number
 			readonly status: JsonSessionRunStatus
+			readonly actor: string | null
 			readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
@@ -12415,6 +12423,7 @@ export interface PromiseOperationTypes {
 			readonly session_id: string
 			readonly turn: number
 			readonly status: JsonSessionRunStatus
+			readonly actor: string | null
 			readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
@@ -13553,6 +13562,7 @@ export interface PromiseOperationTypes {
 						readonly created_at: string
 						readonly processed_at: string | null
 						readonly content: ReadonlyArray<JsonContentBlock>
+						readonly actor?: string
 						readonly imported?: true
 				  }
 				| {
@@ -14203,6 +14213,7 @@ export interface PromiseOperationTypes {
 			readonly session_id: string
 			readonly turn: number
 			readonly status: JsonSessionRunStatus
+			readonly actor: string | null
 			readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
@@ -14250,6 +14261,7 @@ export interface PromiseOperationTypes {
 				readonly session_id: string
 				readonly turn: number
 				readonly status: JsonSessionRunStatus
+				readonly actor: string | null
 				readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
 				readonly text: string | null
 				readonly usage: JsonModelUsage | null
@@ -14287,6 +14299,7 @@ export interface PromiseOperationTypes {
 			readonly session_id: string
 			readonly turn: number
 			readonly status: JsonSessionRunStatus
+			readonly actor: string | null
 			readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
