@@ -92,6 +92,8 @@ describe("subagent_start", () => {
 			{ sourceCommitId: "commit_saved", newRefName: opened[0]?.ref_name ?? "missing" },
 		])
 		expect(reply.text).toContain("its own copy of the workspace as this session last saved it")
+		// The child names its parent, so GET /v1/sessions?metadata=parent_session_id=<parent> lists the children.
+		expect(JSON.parse(opened[0]?.metadata_json ?? "{}")).toEqual({ parent_session_id: PARENT })
 	})
 
 	it("runs a listed agent's pinned version when the parent names it, and names the listed agents when it names another", async () => {

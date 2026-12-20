@@ -235,7 +235,8 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 						// A subagent session is opened by its parent's turn and takes no default limit of its own.
 						agent_default_model_spend_limit_micro_usd: null,
 						title: clip(request.task.split("\n")[0] ?? "", 120),
-						metadata_json: "{}",
+						// GET /v1/sessions?metadata=parent_session_id=<id> lists a session's subagents.
+						metadata_json: JSON.stringify({ parent_session_id: sessionId }),
 						overrides_json: details.overrides_json,
 						resources: decodeSessionResourcesJson(details.resources_json),
 						mcp_server_credentials: ext.mcp_server_credentials,
