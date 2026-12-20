@@ -206,6 +206,7 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 					`subagent:${sessionId}:${turn}:${taskId}`,
 					workspaceId,
 				)
+				let spendLimit: number | undefined
 				if (childOf(childId) === undefined) {
 					if (children.length >= MAX_SUBAGENT_SESSIONS) {
 						return failed(`A session starts at most ${MAX_SUBAGENT_SESSIONS} subagents.`)
@@ -223,6 +224,29 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 						return failed(
 							`At most ${limit} subagents run at once. Wait for one with subagent_wait or stop one with subagent_stop, then start another.`,
 						)
+					}
+					// A subagent spends from what is left of its parent's model spend limit, its other subagents' spend counted.
+					const parentLimit = parentSnapshot.state.spend.limitMicroUsd
+					if (parentLimit !== undefined) {
+						const childrenSpent = yield* Effect.forEach(
+							children,
+							(child) =>
+								Effect.map(
+									sessions.forSession(child.sessionId).getSnapshot(),
+									(snapshot) => snapshot?.state.spend.settledMicroUsd ?? 0,
+								),
+							{ concurrency: 8 },
+						)
+						const left =
+							parentLimit -
+							parentSnapshot.state.spend.settledMicroUsd -
+							childrenSpent.reduce((sum, spent) => sum + spent, 0)
+						if (left <= 0) {
+							return failed(
+								"This session's model spend limit is spent, its subagents' spend counted, so no subagent starts.",
+							)
+						}
+						spendLimit = left
 					}
 				}
 				yield* parent.recordSubagentSession(childId, turn)
@@ -252,6 +276,7 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 						...agent,
 						// A subagent session is opened by its parent's turn and takes no default limit of its own.
 						agent_default_model_spend_limit_micro_usd: null,
+						...(spendLimit === undefined ? {} : { model_spend_limit_micro_usd: spendLimit }),
 						title: clip(request.task.split("\n")[0] ?? "", 120),
 						// GET /v1/sessions?metadata=parent_session_id=<id> lists a session's subagents.
 						metadata_json: JSON.stringify({ [SUBAGENT_PARENT_KEY]: sessionId }),

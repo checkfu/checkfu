@@ -29,6 +29,12 @@ const startSubagent = async (
 		forTenant: () => ({ getAgentVersionV2: () => Effect.succeed(null) }),
 	} as never),
 	children: Readonly<Record<string, "running" | "idle">> = {},
+	spend?: {
+		readonly limit: number
+		readonly parentSpent: number
+		/** What each existing subagent session has spent. */
+		readonly childSpent: number
+	},
 ) => {
 	const { sql, close } = makeTestDoSql()
 	try {
@@ -43,6 +49,11 @@ const startSubagent = async (
 			model: "openrouter/test",
 		})
 		store.applyAction({ type: "start_turn", runId: "run_1" })
+		if (spend !== undefined) {
+			store.applyAction({ type: "set_spend_limit", limitMicroUsd: spend.limit })
+			store.applyAction({ type: "model_started" })
+			store.applyAction({ type: "model_settled", costMicroUsd: spend.parentSpent })
+		}
 		await store.appendEvent({ eventId: "evt_task", turn: 1, type: "user.message", payload: {} })
 		for (const child of Object.keys(children)) {
 			store.recordSubagentSession(child, 1)
@@ -64,14 +75,22 @@ const startSubagent = async (
 				return Effect.succeed({ ok: true }) as never
 			},
 		}
+		const stores = makeSessionClientFromStores(() => store)
+		const sessionClient: typeof stores = {
+			...stores,
+			forSession: (id) =>
+				id === PARENT || spend === undefined
+					? stores.forSession(id)
+					: ({
+							getSnapshot: () =>
+								Effect.succeed({ state: { spend: { settledMicroUsd: spend.childSpent } } }),
+						} as never),
+		}
 		const reply = await Effect.runPromise(
 			sessionSubagent(PARENT, 1, 0, JSON.stringify({ op: "start", ...start })).pipe(
 				Effect.provide([
 					tenant,
-					Layer.succeed(
-						SessionClient,
-						makeSessionClientFromStores(() => store),
-					),
+					Layer.succeed(SessionClient, sessionClient),
 					Layer.mock(SessionRunner, {
 						getSession: (id) =>
 							Effect.succeed(
@@ -173,6 +192,36 @@ describe("subagent_start", () => {
 		})
 		expect(room.reply.is_error, room.reply.text).toBe(false)
 		expect(room.opened).toHaveLength(1)
+	})
+
+	it("gives a subagent what is left of its parent's model spend limit, and starts none when nothing is", async () => {
+		const room = await startSubagent(
+			[],
+			undefined,
+			undefined,
+			{ sess_childone: "idle" },
+			{
+				limit: 20_000,
+				parentSpent: 4000,
+				childSpent: 10_000,
+			},
+		)
+		expect(room.reply.is_error, room.reply.text).toBe(false)
+		expect(room.opened[0]?.model_spend_limit_micro_usd).toBe(6000)
+		const spent = await startSubagent(
+			[],
+			undefined,
+			undefined,
+			{ sess_childone: "idle", sess_childtwo: "idle" },
+			{ limit: 20_000, parentSpent: 4000, childSpent: 8000 },
+		)
+		expect(spent.reply).toEqual({
+			is_error: true,
+			text: "This session's model spend limit is spent, its subagents' spend counted, so no subagent starts.",
+		})
+		expect(spent.opened).toEqual([])
+		const unlimited = await startSubagent([])
+		expect(unlimited.opened[0]?.model_spend_limit_micro_usd).toBeUndefined()
 	})
 
 	it("says the child starts with an empty workspace when the parent has saved none", async () => {
