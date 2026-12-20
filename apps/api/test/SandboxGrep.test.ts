@@ -67,30 +67,50 @@ const machineFolder = (files: Record<string, string>) => {
 	return { root, grep, fileReads, commands }
 }
 
+const relative = (root: string, found: ReadonlyArray<GrepMatch>) =>
+	found.map(({ path, line, text }) => [path.slice(root.length + 1), line, text])
+
 describe("grep over the machine's files", () => {
-	it("searches a folder of many files in one machine command and reads only the files that match", async () => {
+	it("searches a folder of many files in one machine command and reads none of them on its own", async () => {
 		const files: Record<string, string> = {}
 		for (let index = 0; index < 300; index += 1) {
 			files[`src/file${String(index).padStart(3, "0")}.ts`] =
 				`export const value${index} = ${index}\n`
 		}
 		files["src/file120.ts"] = "const a = 1\nconst needle = 2\n"
-		files["src/file250.ts"] = "needle\nnone\nneedle again\n"
+		files["src/file250.ts"] = "needle\nnone\nneedle again"
 		const { root, grep, fileReads, commands } = machineFolder(files)
 
 		const found = await grep.grep("needle", root, { limit: 10 })
 
-		expect(found.map(({ path, line }) => [path.slice(root.length + 1), line])).toEqual([
-			["src/file120.ts", 2],
-			["src/file250.ts", 1],
-			["src/file250.ts", 3],
+		expect(relative(root, found)).toEqual([
+			["src/file120.ts", 2, "const needle = 2"],
+			["src/file250.ts", 1, "needle"],
+			["src/file250.ts", 3, "needle again"],
 		])
 		expect(commands).toHaveLength(1)
-		expect(fileReads).toEqual([join(root, "src/file120.ts"), join(root, "src/file250.ts")])
+		expect(fileReads).toEqual([])
 	})
 
-	it("pages past the matches an offset skips without reading their files", async () => {
-		const { root, grep, fileReads } = machineFolder({
+	it("answers a page of matches that spans 200 files with one machine command", async () => {
+		const files: Record<string, string> = {}
+		for (let index = 0; index < 6000; index += 1) {
+			files[`g/${String(index).padStart(4, "0")}.txt`] = `line ${index} needle\n`
+		}
+		const { root, grep, fileReads, commands } = machineFolder(files)
+
+		const first = await grep.grep("needle", root, { limit: 200 })
+		const second = await grep.grep("needle", root, { offset: 200, limit: 200 })
+
+		expect(first).toHaveLength(200)
+		expect(relative(root, first).at(-1)).toEqual(["g/0199.txt", 1, "line 199 needle"])
+		expect(relative(root, second)[0]).toEqual(["g/0200.txt", 1, "line 200 needle"])
+		expect(commands).toHaveLength(2)
+		expect(fileReads).toEqual([])
+	}, 60_000)
+
+	it("pages past the matches an offset skips", async () => {
+		const { root, grep } = machineFolder({
 			"a.txt": "hit\nhit\n",
 			"b.txt": "hit\n",
 			"c.txt": "miss\nhit\nhit\n",
@@ -98,24 +118,39 @@ describe("grep over the machine's files", () => {
 
 		const page = await grep.grep("hit", root, { offset: 3, limit: 1 })
 
-		expect(page.map(({ path, line }) => [path.slice(root.length + 1), line])).toEqual([
-			["c.txt", 2],
+		expect(relative(root, page)).toEqual([["c.txt", 2, "hit"]])
+	})
+
+	it("gives the lines around each match as the workspace's grep does", async () => {
+		const { root, grep } = machineFolder({ "a.txt": "one\nhit\nthree\nhit\nfive\n" })
+
+		const [first, second] = await grep.grep("hit", root, { context: 1 })
+
+		expect(first?.context).toEqual([
+			{ line: 1, text: "one", isMatch: false },
+			{ line: 2, text: "hit", isMatch: true },
+			{ line: 3, text: "three", isMatch: false },
 		])
-		expect(fileReads).toEqual([join(root, "c.txt")])
+		expect(second?.context).toEqual([
+			{ line: 3, text: "three", isMatch: false },
+			{ line: 4, text: "hit", isMatch: true },
+			{ line: 5, text: "five", isMatch: false },
+		])
 	})
 
 	it("matches a query as written, or as a regular expression, as the workspace's grep does", async () => {
-		const { root, grep, fileReads } = machineFolder({
+		const { root, grep } = machineFolder({
 			"a.txt": "A.B(\n",
 			"b.txt": "axb(\n",
 			"c.txt": "nodule\n",
 			"d.txt": "a nodule\n",
 		})
 
-		await grep.grep("a.b(", root, { ignoreCase: true })
-		await grep.grep("^n.+e$", root, { regex: true })
+		const literal = await grep.grep("a.b(", root, { ignoreCase: true })
+		const pattern = await grep.grep("^n.+e$", root, { regex: true })
 
-		expect(fileReads).toEqual([join(root, "a.txt"), join(root, "c.txt")])
+		expect(relative(root, literal)).toEqual([["a.txt", 1, "A.B("]])
+		expect(relative(root, pattern)).toEqual([["c.txt", 1, "nodule"]])
 	})
 
 	it("leaves a path outside the machine's folders to the workspace's grep", async () => {
