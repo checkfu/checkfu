@@ -56,6 +56,8 @@ const styles = stylex.create({
 })
 
 export interface AnswerView<M> {
+	readonly fields: Readonly<Record<string, string>>
+	readonly editedField: (field: string, value: string) => M
 	readonly draft: string
 	readonly failed: boolean
 	readonly disabled: boolean
@@ -64,7 +66,7 @@ export interface AnswerView<M> {
 	readonly markedFailed: (checked: boolean) => M
 	readonly selection: ReadonlyArray<string>
 	readonly picked: (value: string, picked: boolean) => M
-	readonly send: (kind: "allow" | "deny" | "result" | "answer") => M
+	readonly send: (kind: "allow" | "deny" | "result" | "answer", reply?: string) => M
 }
 interface ToolReview {
 	readonly id: string
@@ -357,6 +359,7 @@ function entry<M>(
 							? null
 							: {
 									draft: edit.draft,
+									fields: edit.fields,
 									failed: edit.failed,
 									selection: edit.selection,
 									disabled: edit.disabled,
@@ -364,10 +367,11 @@ function entry<M>(
 								},
 				},
 				onEmit: {
+					EditedField: ({ field, value }) => edit?.editedField(field, value),
 					Edited: ({ value }) => edit?.changed(value),
 					Marked: ({ checked }) => edit?.markedFailed(checked),
 					Picked: ({ value, picked }) => edit?.picked(value, picked),
-					Requested: ({ kind }) => edit?.send(kind),
+					Requested: ({ kind, reply }) => edit?.send(kind, reply),
 				},
 				fallback: () => h.p.attrs(sx(ui.controlHint)).children(call.name),
 			})

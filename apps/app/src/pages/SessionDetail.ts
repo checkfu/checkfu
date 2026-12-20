@@ -216,6 +216,7 @@ const styles = stylex.create({
 })
 
 const Answer = Schema.Struct({
+	fields: Schema.Record(Schema.String, Schema.String),
 	draft: Schema.String,
 	failed: Schema.Boolean,
 	selection: Schema.Array(Schema.String),
@@ -225,6 +226,7 @@ const Answer = Schema.Struct({
 })
 type Answer = typeof Answer.Type
 const emptyAnswer: Answer = {
+	fields: {},
 	draft: "",
 	failed: false,
 	selection: [],
@@ -239,6 +241,7 @@ const draftedAnswer = (answers: Readonly<Record<string, Answer>>) =>
 		([, answer]) =>
 			answer.state !== "locked" &&
 			(answer.draft !== "" ||
+				Object.values(answer.fields).some((value) => value !== "") ||
 				answer.failed ||
 				answer.selection.length > 0 ||
 				answer.submission !== null),
@@ -276,10 +279,11 @@ const Message = UiSchema.TaggedEnum({
 	ReviewArchive: {},
 	CancelArchive: {},
 	ConfirmArchive: {},
+	EditedField: { id: Schema.String, field: Schema.String, value: Schema.String },
 	EditAnswer: { id: Schema.String, text: Schema.String },
 	MarkFailed: { id: Schema.String, checked: Schema.Boolean },
 	PickOption: { id: Schema.String, value: Schema.String, picked: Schema.Boolean },
-	Answer: { id: Schema.String, kind: AnswerKind },
+	Answer: { id: Schema.String, kind: AnswerKind, reply: Schema.optionalKey(Schema.String) },
 	Written: { receipt: WriteReceipt },
 })
 type Message = typeof Message.Type
@@ -770,6 +774,7 @@ export const SessionDetail = Html.component({
 					return session === undefined || session.archived_at !== null || model.archive !== "review"
 						? model
 						: $.evolve({ archive: "pending" }).run(write(SessionWrite.Archive()))
+				case "EditedField":
 				case "EditAnswer":
 				case "MarkFailed": {
 					const answer = answerOf(model.answers, message.id)
@@ -777,9 +782,11 @@ export const SessionDetail = Html.component({
 						return model
 					}
 					const next =
-						message._tag === "EditAnswer"
-							? { ...answer, draft: message.text }
-							: { ...answer, failed: message.checked }
+						message._tag === "EditedField"
+							? { ...answer, fields: { ...answer.fields, [message.field]: message.value } }
+							: message._tag === "EditAnswer"
+								? { ...answer, draft: message.text }
+								: { ...answer, failed: message.checked }
 					return $.evolve({ answers: { ...model.answers, [message.id]: next } })
 				}
 				case "PickOption": {
@@ -808,6 +815,7 @@ export const SessionDetail = Html.component({
 					const { id, kind } = message
 					const answer = answerOf(model.answers, id)
 					const call = fold.calls.get(id)
+					const value = message.reply ?? answer.draft
 					if (
 						model.signInRequired ||
 						!open ||
@@ -818,14 +826,14 @@ export const SessionDetail = Html.component({
 						(kind === "answer" &&
 							(answer.draft.length > MAX_RESULT_LENGTH ||
 								(answer.selection.length === 0 && answer.draft.trim() === ""))) ||
-						(kind === "result" && answer.draft.length > MAX_RESULT_LENGTH) ||
+						(kind === "result" && value.length > MAX_RESULT_LENGTH) ||
 						(kind === "deny" && denialLengthError(answer.draft) !== undefined)
 					) {
 						return model
 					}
 					const intent = submission(
 						answer.submission,
-						JSON.stringify(answerEvent(id, kind, answer.draft, answer.failed, answer.selection)),
+						JSON.stringify(answerEvent(id, kind, value, answer.failed, answer.selection)),
 					)
 					return $.evolve({
 						toolReview: model.toolReview?.id === id ? null : model.toolReview,
@@ -838,7 +846,7 @@ export const SessionDetail = Html.component({
 							SessionWrite.Answer({
 								id,
 								kind,
-								value: answer.draft,
+								value,
 								failed: answer.failed,
 								selection: answer.selection,
 								key: intent.key,
@@ -1091,6 +1099,8 @@ export const SessionDetail = Html.component({
 				const state = answerOf(model.answers, id)
 				return {
 					draft: state.draft,
+					fields: state.fields,
+					editedField: (field: string, value: string) => Message.EditedField({ id, field, value }),
 					failed: state.failed,
 					selection: state.selection,
 					error: state.error,
@@ -1098,7 +1108,8 @@ export const SessionDetail = Html.component({
 					changed: (text: string) => Message.EditAnswer({ id, text }),
 					markedFailed: (checked: boolean) => Message.MarkFailed({ id, checked }),
 					picked: (value: string, picked: boolean) => Message.PickOption({ id, value, picked }),
-					send: (kind: AnswerKind) => Message.Answer({ id, kind }),
+					send: (kind: AnswerKind, reply?: string) =>
+						Message.Answer({ id, kind, ...(reply === undefined ? {} : { reply }) }),
 				}
 			}
 			return h.div.attrs(sx(styles.stack)).children(

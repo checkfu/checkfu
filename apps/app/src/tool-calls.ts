@@ -81,7 +81,7 @@ const decodeAskUserQuestion = Schema.decodeUnknownOption(AskUserQuestion)
 
 /** The question an `ask_user` call asks, which the person answers with `user.answer`. */
 export const askUserQuestion = (call: ToolCall): AskUserQuestion | undefined =>
-	call.kind === "custom" && call.name === "ask_user"
+	call.kind === "custom" && call.server === undefined && call.name === "ask_user"
 		? Option.getOrUndefined(decodeAskUserQuestion(call.input))
 		: undefined
 
