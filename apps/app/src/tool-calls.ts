@@ -2,7 +2,6 @@ import type { JsonSessionEvent } from "@checkfu/sdk/client"
 import { emptySessionFold, foldSessionEvents, outstandingCalls } from "@checkfu/sdk/SessionFold"
 import type { SessionFold, ToolCall } from "@checkfu/sdk/SessionFold"
 import { Option, Schema } from "effect"
-import { asksForInput } from "./mcp-elicitation.ts"
 
 export { TOOL_REJECTIONS } from "@checkfu/sdk/SessionFold"
 export type { ToolCall, ToolCallStatus } from "@checkfu/sdk/SessionFold"
@@ -106,14 +105,12 @@ export const pickedSelection = (
 /** The answers a waiting call takes: approval for a server or workspace tool, a result for a custom tool, an answer for a question. */
 export const answerKindOf = (
 	call: ToolCall,
-): ReadonlyArray<"allow" | "deny" | "result" | "answer" | "accept" | "decline"> =>
-	asksForInput(call)
-		? ["accept", "decline"]
-		: askUserQuestion(call) !== undefined
-			? ["answer"]
-			: call.kind === "custom"
-				? ["result"]
-				: ["allow", "deny"]
+): ReadonlyArray<"allow" | "deny" | "result" | "answer"> =>
+	askUserQuestion(call) !== undefined
+		? ["answer"]
+		: call.kind === "custom"
+			? ["result"]
+			: ["allow", "deny"]
 
 export const answerQuestionEvent = (
 	id: string,

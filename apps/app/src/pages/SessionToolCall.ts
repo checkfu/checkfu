@@ -176,7 +176,7 @@ function serverForm<M>(
 	const tooLong = result !== undefined && result.length > MAX_RESULT_LENGTH
 	return h.form
 		.attrs(sx(styles.answerForm))
-		.on("submit", answer.send("accept"))
+		.on("submit", answer.send("result", result))
 		.children(
 			forms === undefined
 				? Callout(h, "error", [
@@ -243,7 +243,7 @@ function serverForm<M>(
 							.children("Accept"),
 				Button(h, { size: "sm", variant: "outline", type: "button" })
 					.disabled(answer.disabled)
-					.on("click", answer.send("decline"))
+					.on("click", answer.send("result", serverReply(forms, answer.fields, "decline")))
 					.children("Decline"),
 			),
 			problem,
@@ -512,7 +512,7 @@ const Interaction = UiSchema.TaggedEnum({
 	Edited: { value: Schema.String },
 	Marked: { checked: Schema.Boolean },
 	Picked: { value: Schema.String, picked: Schema.Boolean },
-	Requested: { kind: AnswerKind },
+	Requested: { kind: AnswerKind, reply: Schema.optionalKey(Schema.String) },
 })
 
 export const SessionToolCall = Html.component({
@@ -535,7 +535,11 @@ export const SessionToolCall = Html.component({
 		if (message._tag !== "Requested") {
 			return $.emit(message)
 		}
-		if ($.props.answer === null || $.props.answer.disabled) {
+		if (
+			$.props.answer === null ||
+			$.props.answer.disabled ||
+			(asksForInput($.props.call) && message.reply === undefined)
+		) {
 			return $.model
 		}
 		return $.set(true)
@@ -555,7 +559,8 @@ export const SessionToolCall = Html.component({
 						changed: (value) => Interaction.Edited({ value }),
 						markedFailed: (checked) => Interaction.Marked({ checked }),
 						picked: (value, picked) => Interaction.Picked({ value, picked }),
-						send: (kind) => Interaction.Requested({ kind }),
+						send: (kind, reply) =>
+							Interaction.Requested({ kind, ...(reply === undefined ? {} : { reply }) }),
 					},
 			h.props.focus === true,
 			h.props.location,

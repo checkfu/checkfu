@@ -20,7 +20,6 @@ import {
 import { denialLengthError, lengthError, MAX_RESULT_LENGTH } from "../session-errors.ts"
 import { captureTurnOf } from "../session-capture.ts"
 import { sessionTitle } from "../session-summary.ts"
-import { serverForms, serverReply } from "../mcp-elicitation.ts"
 import { answerKindOf, askUserQuestion, pickedSelection, sessionCallsOf } from "../tool-calls.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
@@ -284,7 +283,7 @@ const Message = UiSchema.TaggedEnum({
 	EditAnswer: { id: Schema.String, text: Schema.String },
 	MarkFailed: { id: Schema.String, checked: Schema.Boolean },
 	PickOption: { id: Schema.String, value: Schema.String, picked: Schema.Boolean },
-	Answer: { id: Schema.String, kind: AnswerKind },
+	Answer: { id: Schema.String, kind: AnswerKind, reply: Schema.optionalKey(Schema.String) },
 	Written: { receipt: WriteReceipt },
 })
 type Message = typeof Message.Type
@@ -816,6 +815,7 @@ export const SessionDetail = Html.component({
 					const { id, kind } = message
 					const answer = answerOf(model.answers, id)
 					const call = fold.calls.get(id)
+					const value = message.reply ?? answer.draft
 					if (
 						model.signInRequired ||
 						!open ||
@@ -826,18 +826,8 @@ export const SessionDetail = Html.component({
 						(kind === "answer" &&
 							(answer.draft.length > MAX_RESULT_LENGTH ||
 								(answer.selection.length === 0 && answer.draft.trim() === ""))) ||
-						(kind === "result" && answer.draft.length > MAX_RESULT_LENGTH) ||
+						(kind === "result" && value.length > MAX_RESULT_LENGTH) ||
 						(kind === "deny" && denialLengthError(answer.draft) !== undefined)
-					) {
-						return model
-					}
-					const value =
-						kind === "accept" || kind === "decline"
-							? serverReply(serverForms(call), answer.fields, kind)
-							: answer.draft
-					if (
-						value === undefined ||
-						((kind === "accept" || kind === "decline") && value.length > MAX_RESULT_LENGTH)
 					) {
 						return model
 					}
@@ -1118,7 +1108,8 @@ export const SessionDetail = Html.component({
 					changed: (text: string) => Message.EditAnswer({ id, text }),
 					markedFailed: (checked: boolean) => Message.MarkFailed({ id, checked }),
 					picked: (value: string, picked: boolean) => Message.PickOption({ id, value, picked }),
-					send: (kind: AnswerKind) => Message.Answer({ id, kind }),
+					send: (kind: AnswerKind, reply?: string) =>
+						Message.Answer({ id, kind, ...(reply === undefined ? {} : { reply }) }),
 				}
 			}
 			return h.div.attrs(sx(styles.stack)).children(
