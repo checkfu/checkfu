@@ -1956,6 +1956,67 @@ describe("custom tools", () => {
 		)
 	}, 30_000)
 
+	it("reads a turn with two tool calls back as one trace, each call a span under the turn (KIR-885)", async () => {
+		await world((call) =>
+			Effect.gen(function* () {
+				const id = yield* session(call)
+				yield* send(call, id, [message("mixed")])
+				const paused = yield* until(call, id, waiting(1), "no pause")
+				const custom = find(paused, "agent.custom_tool_use")
+				const mcp = find(paused, "agent.mcp_tool_use")
+				yield* send(call, id, [
+					{
+						type: "user.custom_tool_result",
+						custom_tool_use_id: custom.id,
+						content: [{ type: "text", text: "shipped" }],
+					},
+				])
+				yield* until(call, id, waiting(2), "no second pause")
+				yield* send(call, id, [confirm(mcp.tool_use_id, "allow")])
+				yield* until(call, id, ended, "turn did not end")
+				const read = yield* call("GET", `/v1/sessions/${id}/turns/1/trace`)
+				expect(read.status).toBe(200)
+				const [resource] = read.body.resourceSpans
+				expect(resource.resource.attributes).toContainEqual({
+					key: "service.name",
+					value: { stringValue: "checkfu" },
+				})
+				const spans: ReadonlyArray<{
+					readonly traceId: string
+					readonly spanId: string
+					readonly parentSpanId?: string
+					readonly name: string
+					readonly kind: number
+					readonly startTimeUnixNano: string
+					readonly endTimeUnixNano: string
+					readonly attributes: ReadonlyArray<{ readonly key: string; readonly value: unknown }>
+					readonly status: { readonly code: number }
+				}> = resource.scopeSpans[0].spans
+				const [turn, ...rest] = spans
+				expect(turn).toMatchObject({ name: "turn 1", kind: 2, status: { code: 1 } })
+				expect(turn?.parentSpanId).toBeUndefined()
+				expect(rest.every((span) => span.parentSpanId === turn?.spanId)).toBe(true)
+				expect(new Set(spans.map((span) => span.traceId)).size).toBe(1)
+				expect(new Set(spans.map((span) => span.spanId)).size).toBe(spans.length)
+				for (const span of spans) {
+					expect(BigInt(span.endTimeUnixNano) >= BigInt(span.startTimeUnixNano)).toBe(true)
+				}
+				const tools = rest.filter((span) => span.name.startsWith("execute_tool "))
+				expect(tools.map((span) => span.name).toSorted()).toEqual([
+					"execute_tool deploy",
+					"execute_tool lookup_order",
+				])
+				expect(tools.every((span) => span.status.code === 1 && span.kind === 3)).toBe(true)
+				// the scripted model is not metered here: PiSession.workerd reads a model request's span
+				expect(rest.every((span) => /^(execute_tool|chat) /u.test(span.name))).toBe(true)
+
+				const again = yield* call("GET", `/v1/sessions/${id}/turns/1/trace`)
+				expect(again.body.resourceSpans[0].scopeSpans[0].spans[0].traceId).toBe(turn?.traceId)
+				expect((yield* call("GET", `/v1/sessions/${id}/turns/9/trace`)).status).toBe(404)
+			}),
+		)
+	}, 30_000)
+
 	it.each<{ readonly blocks: ReadonlyArray<string> }>([
 		{ blocks: ["shipped", "today"] },
 		{ blocks: [] },

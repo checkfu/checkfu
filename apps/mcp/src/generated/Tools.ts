@@ -1529,6 +1529,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: false,
 	},
 	{
+		name: "sessions_getTurnTrace",
+		title: "Retrieve a turn as a trace",
+		description:
+			"One turn as an OpenTelemetry trace in its JSON encoding, ready to send to a collector's /v1/traces. The turn is the root span; each model request is a span with its model, tokens and cost, and each tool call a span from its call to its result. The trace id is the same each time for the same session and turn. A span still open ends at the turn's latest event, with status unset.",
+		method: "GET",
+		path: "/v1/sessions/{session_id}/turns/{turn}/trace",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+	},
+	{
 		name: "sessions_getUsage",
 		title: "Retrieve recorded model usage and cost",
 		description:

@@ -433,6 +433,8 @@ export type SessionObjectShape = {
 		readonly order?: "asc" | "desc"
 		readonly after?: number
 		readonly limit?: number
+		/** only the requests of this turn */
+		readonly turn?: number
 	}) => Effect.Effect<{
 		readonly data: ReadonlyArray<SessionModelRequestPageItem>
 		readonly next_cursor: string | null

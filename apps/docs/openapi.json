@@ -120697,6 +120697,672 @@
 				}
 			}
 		},
+		"/v1/sessions/{session_id}/turns/{turn}/trace": {
+			"get": {
+				"tags": ["sessions"],
+				"operationId": "sessions.getTurnTrace",
+				"parameters": [
+					{
+						"name": "session_id",
+						"in": "path",
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 256,
+							"description": "Session ID"
+						},
+						"required": true
+					},
+					{
+						"name": "turn",
+						"in": "path",
+						"schema": {
+							"type": "string",
+							"pattern": "^[1-9]\\d{0,8}$",
+							"description": "Turn number"
+						},
+						"required": true
+					}
+				],
+				"security": [
+					{
+						"bearer": []
+					},
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"resourceSpans": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"resource": {
+														"type": "object",
+														"properties": {
+															"attributes": {
+																"type": "array",
+																"items": {
+																	"type": "object",
+																	"properties": {
+																		"key": {
+																			"type": "string"
+																		},
+																		"value": {
+																			"anyOf": [
+																				{
+																					"type": "object",
+																					"properties": {
+																						"stringValue": {
+																							"type": "string"
+																						}
+																					},
+																					"required": ["stringValue"],
+																					"additionalProperties": false
+																				},
+																				{
+																					"type": "object",
+																					"properties": {
+																						"intValue": {
+																							"type": "string",
+																							"pattern": "^-?\\d{1,19}$",
+																							"description": "A whole number, as a decimal string"
+																						}
+																					},
+																					"required": ["intValue"],
+																					"additionalProperties": false
+																				},
+																				{
+																					"type": "object",
+																					"properties": {
+																						"boolValue": {
+																							"type": "boolean"
+																						}
+																					},
+																					"required": ["boolValue"],
+																					"additionalProperties": false
+																				}
+																			]
+																		}
+																	},
+																	"required": ["key", "value"],
+																	"additionalProperties": false
+																}
+															}
+														},
+														"required": ["attributes"],
+														"additionalProperties": false
+													},
+													"scopeSpans": {
+														"type": "array",
+														"items": {
+															"type": "object",
+															"properties": {
+																"scope": {
+																	"type": "object",
+																	"properties": {
+																		"name": {
+																			"type": "string"
+																		}
+																	},
+																	"required": ["name"],
+																	"additionalProperties": false
+																},
+																"spans": {
+																	"type": "array",
+																	"items": {
+																		"type": "object",
+																		"properties": {
+																			"traceId": {
+																				"type": "string",
+																				"pattern": "^[0-9a-f]{32}$",
+																				"description": "The trace's id: the same for every span of one turn"
+																			},
+																			"spanId": {
+																				"type": "string",
+																				"pattern": "^[0-9a-f]{16}$",
+																				"description": "The span's id"
+																			},
+																			"parentSpanId": {
+																				"type": "string",
+																				"pattern": "^[0-9a-f]{16}$",
+																				"description": "The span this one is part of"
+																			},
+																			"name": {
+																				"type": "string"
+																			},
+																			"kind": {
+																				"type": "number",
+																				"enum": [1, 2, 3],
+																				"description": "1 internal, 2 server (the turn), 3 client (a model request or a tool call)"
+																			},
+																			"startTimeUnixNano": {
+																				"type": "string",
+																				"pattern": "^\\d{1,20}$",
+																				"description": "Nanoseconds since the Unix epoch, as a decimal string"
+																			},
+																			"endTimeUnixNano": {
+																				"type": "string",
+																				"pattern": "^\\d{1,20}$",
+																				"description": "Nanoseconds since the Unix epoch, as a decimal string"
+																			},
+																			"attributes": {
+																				"type": "array",
+																				"items": {
+																					"type": "object",
+																					"properties": {
+																						"key": {
+																							"type": "string"
+																						},
+																						"value": {
+																							"anyOf": [
+																								{
+																									"type": "object",
+																									"properties": {
+																										"stringValue": {
+																											"type": "string"
+																										}
+																									},
+																									"required": ["stringValue"],
+																									"additionalProperties": false
+																								},
+																								{
+																									"type": "object",
+																									"properties": {
+																										"intValue": {
+																											"type": "string",
+																											"pattern": "^-?\\d{1,19}$",
+																											"description": "A whole number, as a decimal string"
+																										}
+																									},
+																									"required": ["intValue"],
+																									"additionalProperties": false
+																								},
+																								{
+																									"type": "object",
+																									"properties": {
+																										"boolValue": {
+																											"type": "boolean"
+																										}
+																									},
+																									"required": ["boolValue"],
+																									"additionalProperties": false
+																								}
+																							]
+																						}
+																					},
+																					"required": ["key", "value"],
+																					"additionalProperties": false
+																				}
+																			},
+																			"status": {
+																				"type": "object",
+																				"properties": {
+																					"code": {
+																						"type": "number",
+																						"enum": [0, 1, 2],
+																						"description": "0 unset, 1 ok, 2 error"
+																					},
+																					"message": {
+																						"type": "string"
+																					}
+																				},
+																				"required": ["code"],
+																				"additionalProperties": false
+																			}
+																		},
+																		"required": [
+																			"traceId",
+																			"spanId",
+																			"name",
+																			"kind",
+																			"startTimeUnixNano",
+																			"endTimeUnixNano",
+																			"attributes",
+																			"status"
+																		],
+																		"additionalProperties": false
+																	}
+																}
+															},
+															"required": ["scope", "spans"],
+															"additionalProperties": false
+														}
+													}
+												},
+												"required": ["resource", "scopeSpans"],
+												"additionalProperties": false
+											}
+										}
+									},
+									"required": ["resourceSpans"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["invalid_request_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["authentication_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["permission_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["not_found_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["conflict_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["rate_limit_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["internal_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["service_unavailable"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					}
+				},
+				"description": "One turn as an OpenTelemetry trace in its JSON encoding, ready to send to a collector's /v1/traces. The turn is the root span; each model request is a span with its model, tokens and cost, and each tool call a span from its call to its result. The trace id is the same each time for the same session and turn. A span still open ends at the turn's latest event, with status unset.",
+				"summary": "Retrieve a turn as a trace",
+				"x-forge-group-name": "sessions.turns",
+				"x-forge-method-name": "trace",
+				"x-checkfu-endpoint": {
+					"group": "sessions",
+					"endpoint": "getTurnTrace"
+				},
+				"x-checkfu-mcp": {
+					"name": "sessions_getTurnTrace"
+				},
+				"x-checkfu-cli": {
+					"groupDescription": "Read one turn of a session"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key", "session_token"],
+					"key_scope": "sessions:read",
+					"session_token_scopes": ["events:read"]
+				}
+			}
+		},
 		"/v1/sessions/{session_id}/outputs/history": {
 			"get": {
 				"tags": ["sessions"],

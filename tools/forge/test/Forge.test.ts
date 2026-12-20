@@ -1056,6 +1056,12 @@ describe("Cloudflare Forge pipeline", () => {
 				path: "/v1/sessions/{session_id}/runs/{run_id}",
 			},
 			{
+				group: "sessions:turns",
+				name: "trace",
+				httpMethod: "GET",
+				path: "/v1/sessions/{session_id}/turns/{turn}/trace",
+			},
+			{
 				group: "sessions:usage",
 				name: "retrieve",
 				httpMethod: "GET",
@@ -1572,7 +1578,7 @@ describe("Cloudflare Forge pipeline", () => {
 		)
 		expect(sdk?.path).toBe("sdk-resources.mdx")
 		expect(sdk?.content).toContain(
-			"| `sessions` | `browser`, `events`, `inputs`, `outputs`, `resources`, `runs`, `usage`, `usage.requests`, `workspace` |\n",
+			"| `sessions` | `browser`, `events`, `inputs`, `outputs`, `resources`, `runs`, `turns`, `usage`, `usage.requests`, `workspace` |\n",
 		)
 		expect(sdk?.content).toContain("| `environments` |  |\n")
 	})

@@ -12350,6 +12350,47 @@ const sessionsRunsRetrieveCommand = CommandMake(
 	),
 )
 
+const sessionsTurnsTraceCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:turns trace",
+	apiGroup: "sessions",
+	apiEndpoint: "getTurnTrace",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "turn",
+			flagName: "turn",
+			wireName: "turn",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const sessionsTurnsTraceCommand = CommandMake(
+	"trace",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+		turn: FlagString("turn").pipe(FlagWithMetavar("ID"), FlagWithDescription("Turn number")),
+	},
+	(flags) => invokeGeneratedOperation(sessionsTurnsTraceCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"One turn as an OpenTelemetry trace in its JSON encoding, ready to send to a collector's /v1/traces. The turn is the root span; each model request is a span with its model, tokens and cost, and each tool call a span from its call to its result. The trace id is the same each time for the same session and turn. A span still open ends at the turn's latest event, with status unset.",
+	),
+)
+
 const sessionsUsageRetrieveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "sessions:usage retrieve",
 	apiGroup: "sessions",
@@ -14884,6 +14925,7 @@ export const buildGeneratedResourceCommands = <
 	const SessionsOutputsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsResourcesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsRunsExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const SessionsTurnsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsUsageExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsUsageRequestsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsWorkspaceExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -14933,6 +14975,7 @@ export const buildGeneratedResourceCommands = <
 	readonly "sessions:outputs"?: SessionsOutputsExtras
 	readonly "sessions:resources"?: SessionsResourcesExtras
 	readonly "sessions:runs"?: SessionsRunsExtras
+	readonly "sessions:turns"?: SessionsTurnsExtras
 	readonly "sessions:usage"?: SessionsUsageExtras
 	readonly "sessions:usage:requests"?: SessionsUsageRequestsExtras
 	readonly "sessions:workspace"?: SessionsWorkspaceExtras
@@ -15355,6 +15398,13 @@ export const buildGeneratedResourceCommands = <
 				sessionsRunsListCommand,
 				sessionsRunsRetrieveCommand,
 				...(extras?.["sessions:runs"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("sessions:turns").pipe(
+			CommandWithDescription("Read one turn of a session"),
+			CommandWithSubcommands([
+				sessionsTurnsTraceCommand,
+				...(extras?.["sessions:turns"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("sessions:usage").pipe(

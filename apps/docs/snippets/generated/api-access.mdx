@@ -204,6 +204,7 @@
 | `POST`   | `/v1/sessions/{session_id}/token/revoke`                                         | `root_key`, `named_key`                  | `sessions:write`             |                                   |
 | `POST`   | `/v1/sessions/{session_id}/token`                                                | `root_key`, `named_key`                  | `sessions:write`             |                                   |
 | `POST`   | `/v1/sessions/{session_id}/tool_callbacks/{custom_tool_use_id}`                  | `callback_token`                         |                              |                                   |
+| `GET`    | `/v1/sessions/{session_id}/turns/{turn}/trace`                                   | `root_key`, `named_key`, `session_token` | `sessions:read`              | `events:read`                     |
 | `GET`    | `/v1/sessions/{session_id}/usage/requests`                                       | `root_key`, `named_key`                  | `sessions:read`              |                                   |
 | `GET`    | `/v1/sessions/{session_id}/usage`                                                | `root_key`, `named_key`                  | `sessions:read`              |                                   |
 | `GET`    | `/v1/sessions/{session_id}/workspace/commits`                                    | `root_key`, `named_key`                  | `sessions:read`              |                                   |

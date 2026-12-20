@@ -376,6 +376,8 @@ export const sessionsRunsList =
 	"sessions.runs.list GET /v1/sessions/{session_id}/runs 0 page limit order handed_off" as SdkFetchRoute<"sessions.runs.list">
 export const sessionsRunsRetrieve =
 	"sessions.runs.retrieve GET /v1/sessions/{session_id}/runs/{run_id} 0" as SdkFetchRoute<"sessions.runs.retrieve">
+export const sessionsTurnsTrace =
+	"sessions.turns.trace GET /v1/sessions/{session_id}/turns/{turn}/trace 0" as SdkFetchRoute<"sessions.turns.trace">
 export const sessionsUsageRetrieve =
 	"sessions.usage.retrieve GET /v1/sessions/{session_id}/usage 0" as SdkFetchRoute<"sessions.usage.retrieve">
 export const sessionsUsageRequestsList =
