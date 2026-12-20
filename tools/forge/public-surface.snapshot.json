@@ -301,7 +301,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "bc384c55dd8cc412ff94211a65a5c3684d8e0c9ee44368587d9b89c4130293eb"
+						"schemaHash": "9f0abccc608be4ab9b5241a32ff68540349fbcff17b6e6affb62efc53f627356"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -3797,7 +3797,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "64f3a51151295629c2f3489c3e04e6e87ce7de7ce734b3c2f35e42801e2c9f6b"
+						"schemaHash": "792b1425a908041b7e7eae3f7cef0040f93ca79622e36da792b5aa1de64f2a55"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -3871,7 +3871,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "bc384c55dd8cc412ff94211a65a5c3684d8e0c9ee44368587d9b89c4130293eb"
+						"schemaHash": "9f0abccc608be4ab9b5241a32ff68540349fbcff17b6e6affb62efc53f627356"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11194,7 +11194,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["config", "description", "metadata", "name"],
 					"requiredFields": ["name"],
-					"schemaHash": "865789c226c15e33ef135b917865ded203b97441aa1bbd639be7cf52f98b64e5"
+					"schemaHash": "dc7b6efe829f37356144e92709bad83b60f3c4e23e7a7da3ae84265140cc90fc"
 				},
 				"responses": {
 					"201": {
@@ -11224,7 +11224,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "bc384c55dd8cc412ff94211a65a5c3684d8e0c9ee44368587d9b89c4130293eb"
+						"schemaHash": "9f0abccc608be4ab9b5241a32ff68540349fbcff17b6e6affb62efc53f627356"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11283,7 +11283,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["config", "description", "metadata", "name", "version"],
 					"requiredFields": [],
-					"schemaHash": "b96bea2c2b7cbba2d424a8f389240f87debb85133fa5222f6d64d923935883ec"
+					"schemaHash": "0564848e937e68d8e7f66ceb226ea4a547cf388d2590a001d84aa7b376a6606a"
 				},
 				"responses": {
 					"200": {
@@ -11313,7 +11313,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "bc384c55dd8cc412ff94211a65a5c3684d8e0c9ee44368587d9b89c4130293eb"
+						"schemaHash": "9f0abccc608be4ab9b5241a32ff68540349fbcff17b6e6affb62efc53f627356"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11401,7 +11401,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "bc384c55dd8cc412ff94211a65a5c3684d8e0c9ee44368587d9b89c4130293eb"
+						"schemaHash": "9f0abccc608be4ab9b5241a32ff68540349fbcff17b6e6affb62efc53f627356"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11759,7 +11759,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["base_image", "config", "type", "unmapped"],
 						"requiredFields": ["base_image", "config", "type", "unmapped"],
-						"schemaHash": "c2d95ebb45e768faa6bbcb3f5325ea46a3bf6a0d750279a83fa555bc11caf56c"
+						"schemaHash": "946a1ca3d78c3aefe87245e0d98f926ebb640aaf8b5dcd49f5ad55e28d0c970b"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -30368,7 +30368,7 @@
 			"fields": ["$schema", "config", "description", "metadata", "name", "type"],
 			"required": ["name"],
 			"defs": [],
-			"schemaHash": "4a0d4d333c1fa6c19417616d793284b5eff483969cd28fe715bd29fa4ec2ee4e"
+			"schemaHash": "49360a34db74f8fdfb0bd95504749091e2aa6782f33a05d13901a84b235dae0e"
 		},
 		"memory_store": {
 			"fields": ["$schema", "description", "metadata", "name", "type"],

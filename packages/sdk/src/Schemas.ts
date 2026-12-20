@@ -963,8 +963,10 @@ const environmentNetworking = <Host extends Schema.Top>(host: Host) =>
 		}),
 		Schema.Struct({
 			type: Schema.Literal("limited"),
-			allow_mcp_servers: Schema.Boolean,
-			allow_package_managers: Schema.Boolean,
+			allow_mcp_servers: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+			allow_package_managers: Schema.Boolean.pipe(
+				Schema.withDecodingDefaultKey(Effect.succeed(false)),
+			),
 			allowed_hosts: Schema.Array(host).annotate({ description: ALLOWED_HOSTS_DESCRIPTION }),
 		}),
 	])

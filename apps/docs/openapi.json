@@ -54863,12 +54863,7 @@
 																	"description": "Hosts the machine may reach. Each is matched exactly, ignoring case: a host name or IP address, with its port when it is not the default, and no scheme, path or wildcard."
 																}
 															},
-															"required": [
-																"type",
-																"allow_mcp_servers",
-																"allow_package_managers",
-																"allowed_hosts"
-															],
+															"required": ["type", "allowed_hosts"],
 															"additionalProperties": false
 														}
 													]
@@ -55689,12 +55684,7 @@
 																"description": "Hosts the machine may reach. Each is matched exactly, ignoring case: a host name or IP address, with its port when it is not the default, and no scheme, path or wildcard."
 															}
 														},
-														"required": [
-															"type",
-															"allow_mcp_servers",
-															"allow_package_managers",
-															"allowed_hosts"
-														],
+														"required": ["type", "allowed_hosts"],
 														"additionalProperties": false
 													}
 												]
@@ -56059,12 +56049,7 @@
 																				"description": "Hosts the machine may reach. Each is matched exactly, ignoring case: a host name or IP address, with its port when it is not the default, and no scheme, path or wildcard."
 																			}
 																		},
-																		"required": [
-																			"type",
-																			"allow_mcp_servers",
-																			"allow_package_managers",
-																			"allowed_hosts"
-																		],
+																		"required": ["type", "allowed_hosts"],
 																		"additionalProperties": false
 																	}
 																]
@@ -56818,12 +56803,7 @@
 																	"description": "Hosts the machine may reach. Each is matched exactly, ignoring case: a host name or IP address, with its port when it is not the default, and no scheme, path or wildcard."
 																}
 															},
-															"required": [
-																"type",
-																"allow_mcp_servers",
-																"allow_package_managers",
-																"allowed_hosts"
-															],
+															"required": ["type", "allowed_hosts"],
 															"additionalProperties": false
 														}
 													]
@@ -57698,12 +57678,7 @@
 																	"description": "Hosts the machine may reach. Each is matched exactly, ignoring case: a host name or IP address, with its port when it is not the default, and no scheme, path or wildcard."
 																}
 															},
-															"required": [
-																"type",
-																"allow_mcp_servers",
-																"allow_package_managers",
-																"allowed_hosts"
-															],
+															"required": ["type", "allowed_hosts"],
 															"additionalProperties": false
 														}
 													]
@@ -58461,12 +58436,7 @@
 																	"description": "Hosts the machine may reach. Each is matched exactly, ignoring case: a host name or IP address, with its port when it is not the default, and no scheme, path or wildcard."
 																}
 															},
-															"required": [
-																"type",
-																"allow_mcp_servers",
-																"allow_package_managers",
-																"allowed_hosts"
-															],
+															"required": ["type", "allowed_hosts"],
 															"additionalProperties": false
 														}
 													]
@@ -59300,12 +59270,7 @@
 																"description": "Hosts the machine may reach. Each is matched exactly, ignoring case: a host name or IP address, with its port when it is not the default, and no scheme, path or wildcard."
 															}
 														},
-														"required": [
-															"type",
-															"allow_mcp_servers",
-															"allow_package_managers",
-															"allowed_hosts"
-														],
+														"required": ["type", "allowed_hosts"],
 														"additionalProperties": false
 													}
 												]
@@ -60077,12 +60042,7 @@
 																	"description": "Hosts the machine may reach. Each is matched exactly, ignoring case: a host name or IP address, with its port when it is not the default, and no scheme, path or wildcard."
 																}
 															},
-															"required": [
-																"type",
-																"allow_mcp_servers",
-																"allow_package_managers",
-																"allowed_hosts"
-															],
+															"required": ["type", "allowed_hosts"],
 															"additionalProperties": false
 														}
 													]
@@ -61370,12 +61330,7 @@
 																	"description": "Hosts the machine may reach. Each is matched exactly, ignoring case: a host name or IP address, with its port when it is not the default, and no scheme, path or wildcard."
 																}
 															},
-															"required": [
-																"type",
-																"allow_mcp_servers",
-																"allow_package_managers",
-																"allowed_hosts"
-															],
+															"required": ["type", "allowed_hosts"],
 															"additionalProperties": false
 														}
 													]

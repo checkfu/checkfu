@@ -364,9 +364,15 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					const limited = yield* post(updatePath, {
 						version: 1,
 						metadata: { team: "", region: "west" },
-						config: { type: "cloud", networking: network },
+						config: {
+							type: "cloud",
+							networking: { type: "limited", allowed_hosts: ["docs.example.test"] },
+						},
 					})
-					expect(limited.status).toBe(200)
+					expect(
+						limited.status,
+						JSON.stringify(yield* Effect.promise(() => limited.clone().json())),
+					).toBe(200)
 					const retained = yield* post(updatePath, {
 						version: 2,
 						name: "Restricted Cloud",
