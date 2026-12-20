@@ -894,11 +894,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						machineEnvironment(machineCredentials(), placeholderOf),
 					),
 				})
-				// A self-hosted machine has no route to the storage proxy; it keeps saving archives.
-				const agentScope = () => {
-					const scope = resolveWorkspaceStorageScope(storage.kv, sessionId)
-					return scope === null || environmentConfig()?.type === "self_hosted" ? null : scope
-				}
+				const agentScope = () => resolveWorkspaceStorageScope(storage.kv, sessionId)
 				const localFiles: StoredFiles = {
 					readdir: async (path) => (await workspace()).fs.readdir(path),
 					lstat: async (path) => (await workspace()).fs.lstat(path),
@@ -924,6 +920,9 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 									client: (sandbox) => makeWorkspaceAgentClient(sandboxAgentTransport(sandbox)),
 									refName: scope.refName,
 									depCache: {},
+									// A self-hosted runner reaches the storage proxy through its relay, and its image
+									// may run no agent.
+									mayBeAbsent: environmentConfig()?.type === "self_hosted",
 								}
 					},
 					localAhead: localIsAhead,
