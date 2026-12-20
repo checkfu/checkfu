@@ -133,6 +133,7 @@ Receipts preserve exact text-block boundaries; the model reads blocks joined wit
 | `missing_turn_admission`          | Internal turn admission ticket was missing when starting execution.                                                                      |
 | `turn_operation_conflict`         | Conflicting concurrent operation interrupted turn execution.                                                                             |
 | `agent_version_not_found`         | Pinned Agent version could not be loaded (`terminal`).                                                                                   |
+| `unreadable_event`                | A recorded event is in a shape this server no longer reads. It is served in that event's place, with its `id` and `seq` (`retrying`).    |
 | `unknown_model_error`             | Model ID is not recognized by the provider (`terminal`).                                                                                 |
 | `model_retired`                   | The model was retired by its provider; the message names the model to use instead. Switch with `POST /v1/sessions/{session_id}/runtime`. |
 | `unsupported_harness`             | Legacy non-Pi harness is no longer supported (`terminal`).                                                                               |
