@@ -373,6 +373,36 @@ export type TenantMemoryWritePrecondition =
 	| { readonly type: "if_not_exists" }
 	| { readonly type: "content_sha256"; readonly content_sha256: string }
 
+/** A memory entry to write, and the condition it is written on. */
+export interface TenantMemoryWriteInput {
+	readonly id: string
+	readonly workspace_id: string
+	readonly memory_store_id: string
+	readonly path: string
+	readonly content: string
+	readonly content_sha256: string
+	readonly content_size_bytes: number
+	readonly precondition: TenantMemoryWritePrecondition
+	readonly max_memories: number
+	readonly commit_id?: string | null
+	readonly session_id?: string | null
+	readonly now_ms?: number
+}
+
+/** A Session with events a notes file has not folded in yet: past `after_seq`, as of `status_seq`. */
+export interface TenantConsolidationSource {
+	readonly session_id: string
+	readonly status_seq: number
+	readonly after_seq: number
+}
+
+/** How far a notes file has folded in a Session: its events through `event_seq`, all of it as of `status_seq`. */
+export interface TenantConsolidationMark {
+	readonly session_id: string
+	readonly event_seq: number
+	readonly status_seq: number
+}
+
 /** Outcome of writing a memory entry to a tenant memory store. */
 export type TenantMemoryWriteResult =
 	| { readonly status: "written"; readonly memory: TenantMemoryRecord; readonly created: boolean }
@@ -2099,6 +2129,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				id,
 			)
 			sql.exec("DELETE FROM memories_v2 WHERE memory_store_id = ?", id)
+			sql.exec("DELETE FROM memory_consolidation_marks WHERE memory_store_id = ?", id)
 			return getMemoryStoreV2(id)
 		})
 
@@ -2179,108 +2210,142 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		return row === undefined ? null : decodeMemoryRow(row)
 	}
 
-	const writeMemoryV2 = (input: {
-		readonly id: string
-		readonly workspace_id: string
-		readonly memory_store_id: string
-		readonly path: string
-		readonly content: string
-		readonly content_sha256: string
-		readonly content_size_bytes: number
-		readonly precondition: TenantMemoryWritePrecondition
-		readonly max_memories: number
-		readonly commit_id?: string | null
-		readonly session_id?: string | null
-		readonly now_ms?: number
-	}): TenantMemoryWriteResult =>
-		sql.transaction(() => {
-			const store = getMemoryStoreV2(input.memory_store_id)
-			if (store === null || store.status === "deleted") {
-				return { status: "store_not_found" as const }
+	const writeMemoryRows = (input: TenantMemoryWriteInput): TenantMemoryWriteResult => {
+		const store = getMemoryStoreV2(input.memory_store_id)
+		if (store === null || store.status === "deleted") {
+			return { status: "store_not_found" as const }
+		}
+		if (store.status === "archived") {
+			return { status: "store_archived" as const }
+		}
+		const existingRow = sqlOne(
+			sql,
+			"SELECT * FROM memories_v2 WHERE memory_store_id = ? AND path = ?",
+			input.memory_store_id,
+			input.path,
+		)
+		const existing = existingRow === undefined ? null : decodeMemoryRow(existingRow)
+		const isPresent = existing !== null && existing.status === "present"
+		if (input.precondition.type === "if_not_exists" && isPresent) {
+			return { status: "precondition_failed" as const }
+		}
+		if (
+			input.precondition.type === "content_sha256" &&
+			(!isPresent || existing.content_sha256 !== input.precondition.content_sha256)
+		) {
+			return { status: "precondition_failed" as const }
+		}
+		if (!isPresent) {
+			if (store.memory_count >= input.max_memories) {
+				return { status: "limit_reached" as const }
 			}
-			if (store.status === "archived") {
-				return { status: "store_archived" as const }
-			}
-			const existingRow = sqlOne(
+			const livePaths = sqlAll(
 				sql,
-				"SELECT * FROM memories_v2 WHERE memory_store_id = ? AND path = ?",
+				"SELECT path FROM memories_v2 WHERE memory_store_id = ? AND status = 'present'",
+				input.memory_store_id,
+			)
+			for (const row of livePaths) {
+				const other = rowString(row, "path")
+				if (holdsOrIsHeldBy(other, input.path)) {
+					return { status: "path_conflict" as const, conflicts_with: other }
+				}
+			}
+		}
+		const ts = input.now_ms ?? now()
+		const nextVersion = (existing?.version ?? 0) + 1
+		const createdAt = isPresent && existing !== null ? existing.created_at : ts
+		if (existing === null) {
+			sql.exec(
+				"INSERT INTO memories_v2 (id, workspace_id, memory_store_id, path, status, content, content_sha256, content_size_bytes, version, commit_id, session_id, created_at, updated_at) VALUES (?, ?, ?, ?, 'present', ?, ?, ?, ?, ?, ?, ?, ?)",
+				input.id,
+				input.workspace_id,
+				input.memory_store_id,
+				input.path,
+				input.content,
+				input.content_sha256,
+				input.content_size_bytes,
+				nextVersion,
+				input.commit_id ?? null,
+				input.session_id ?? null,
+				createdAt,
+				ts,
+			)
+		} else {
+			sql.exec(
+				"UPDATE memories_v2 SET id = ?, status = 'present', content = ?, content_sha256 = ?, content_size_bytes = ?, version = ?, commit_id = ?, session_id = ?, created_at = ?, updated_at = ? WHERE memory_store_id = ? AND path = ?",
+				input.id,
+				input.content,
+				input.content_sha256,
+				input.content_size_bytes,
+				nextVersion,
+				input.commit_id ?? null,
+				input.session_id ?? null,
+				createdAt,
+				ts,
 				input.memory_store_id,
 				input.path,
 			)
-			const existing = existingRow === undefined ? null : decodeMemoryRow(existingRow)
-			const isPresent = existing !== null && existing.status === "present"
-			if (input.precondition.type === "if_not_exists" && isPresent) {
-				return { status: "precondition_failed" as const }
+		}
+		if (!isPresent) {
+			sql.exec(
+				"UPDATE memory_stores_v2 SET memory_count = memory_count + 1, layout_version = layout_version + 1, updated_at = ? WHERE id = ?",
+				ts,
+				input.memory_store_id,
+			)
+		}
+		const written = getMemoryByPathV2(input.memory_store_id, input.path)
+		if (written === null) {
+			throw new Error(`Failed to read written memory ${input.path}`)
+		}
+		return { status: "written" as const, memory: written, created: !isPresent }
+	}
+
+	const writeMemoryV2 = (input: TenantMemoryWriteInput): TenantMemoryWriteResult =>
+		sql.transaction(() => writeMemoryRows(input))
+
+	const consolidationSources = (input: {
+		readonly workspace_id: string
+		readonly agent_id: string
+		readonly memory_store_id: string
+		readonly path: string
+		readonly limit: number
+	}): ReadonlyArray<TenantConsolidationSource> =>
+		sqlAll(
+			sql,
+			"SELECT l.id AS session_id, l.session_status_seq AS status_seq, COALESCE(m.event_seq, 0) AS after_seq FROM listing l LEFT JOIN memory_consolidation_marks m ON m.memory_store_id = ? AND m.path = ? AND m.session_id = l.id WHERE l.kind = 'session' AND l.status <= 1 AND l.agent_id = ? AND l.workspace_id = ? AND l.session_status IN ('idle', 'terminated') AND l.session_status_seq > COALESCE(m.status_seq, 0) ORDER BY l.created_at, l.id LIMIT ?",
+			input.memory_store_id,
+			input.path,
+			input.agent_id,
+			input.workspace_id,
+			input.limit,
+		).map((row) => ({
+			session_id: rowString(row, "session_id"),
+			status_seq: rowNumber(row, "status_seq"),
+			after_seq: rowNumber(row, "after_seq"),
+		}))
+
+	const commitConsolidation = (input: {
+		readonly memory_store_id: string
+		readonly path: string
+		readonly write: TenantMemoryWriteInput | null
+		readonly marks: ReadonlyArray<TenantConsolidationMark>
+	}): TenantMemoryWriteResult | { readonly status: "marked" } =>
+		sql.transaction(() => {
+			const written = input.write === null ? null : writeMemoryRows(input.write)
+			if (written !== null && written.status !== "written") {
+				return written
 			}
-			if (
-				input.precondition.type === "content_sha256" &&
-				(!isPresent || existing.content_sha256 !== input.precondition.content_sha256)
-			) {
-				return { status: "precondition_failed" as const }
-			}
-			if (!isPresent) {
-				if (store.memory_count >= input.max_memories) {
-					return { status: "limit_reached" as const }
-				}
-				const livePaths = sqlAll(
-					sql,
-					"SELECT path FROM memories_v2 WHERE memory_store_id = ? AND status = 'present'",
-					input.memory_store_id,
-				)
-				for (const row of livePaths) {
-					const other = rowString(row, "path")
-					if (holdsOrIsHeldBy(other, input.path)) {
-						return { status: "path_conflict" as const, conflicts_with: other }
-					}
-				}
-			}
-			const ts = input.now_ms ?? now()
-			const nextVersion = (existing?.version ?? 0) + 1
-			const createdAt = isPresent && existing !== null ? existing.created_at : ts
-			if (existing === null) {
+			for (const mark of input.marks) {
 				sql.exec(
-					"INSERT INTO memories_v2 (id, workspace_id, memory_store_id, path, status, content, content_sha256, content_size_bytes, version, commit_id, session_id, created_at, updated_at) VALUES (?, ?, ?, ?, 'present', ?, ?, ?, ?, ?, ?, ?, ?)",
-					input.id,
-					input.workspace_id,
+					"INSERT INTO memory_consolidation_marks (memory_store_id, path, session_id, event_seq, status_seq) VALUES (?, ?, ?, ?, ?) ON CONFLICT (memory_store_id, path, session_id) DO UPDATE SET event_seq = MAX(event_seq, excluded.event_seq), status_seq = MAX(status_seq, excluded.status_seq)",
 					input.memory_store_id,
 					input.path,
-					input.content,
-					input.content_sha256,
-					input.content_size_bytes,
-					nextVersion,
-					input.commit_id ?? null,
-					input.session_id ?? null,
-					createdAt,
-					ts,
-				)
-			} else {
-				sql.exec(
-					"UPDATE memories_v2 SET id = ?, status = 'present', content = ?, content_sha256 = ?, content_size_bytes = ?, version = ?, commit_id = ?, session_id = ?, created_at = ?, updated_at = ? WHERE memory_store_id = ? AND path = ?",
-					input.id,
-					input.content,
-					input.content_sha256,
-					input.content_size_bytes,
-					nextVersion,
-					input.commit_id ?? null,
-					input.session_id ?? null,
-					createdAt,
-					ts,
-					input.memory_store_id,
-					input.path,
+					mark.session_id,
+					mark.event_seq,
+					mark.status_seq,
 				)
 			}
-			if (!isPresent) {
-				sql.exec(
-					"UPDATE memory_stores_v2 SET memory_count = memory_count + 1, layout_version = layout_version + 1, updated_at = ? WHERE id = ?",
-					ts,
-					input.memory_store_id,
-				)
-			}
-			const written = getMemoryByPathV2(input.memory_store_id, input.path)
-			if (written === null) {
-				throw new Error(`Failed to read written memory ${input.path}`)
-			}
-			return { status: "written" as const, memory: written, created: !isPresent }
+			return written ?? { status: "marked" as const }
 		})
 
 	const deleteMemoryV2 = (input: {
@@ -2517,6 +2582,8 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		getMemoryV2,
 		getMemoryByPathV2,
 		writeMemoryV2,
+		consolidationSources,
+		commitConsolidation,
 		deleteMemoryV2,
 		listMemoriesV2,
 		// Automation resource references

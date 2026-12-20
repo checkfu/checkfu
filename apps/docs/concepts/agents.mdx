@@ -90,7 +90,10 @@ Include `version` to pin a specific Artifact version; without it, Checkfu pins t
 
 ## Subagents
 
-`subagents` exposes a `subagent` tool so the Agent can delegate self-contained tasks in parallel (up to `max_concurrent`, from `1` to `8`). Each subagent shares the Session's `/workspace`, runs with its own context window, and returns its final answer as the tool result.
+`subagents` gives the Agent two ways to delegate:
+
+- The `subagent` tool runs a self-contained task within the turn, in parallel with others in the same response (up to `max_concurrent`, from `1` to `8`). Each one shares the Session's `/workspace`, runs with its own context window, and returns its final answer as the tool result.
+- The `subagent_start` tool starts a subagent as a Session of its own. It uses the same Agent, Environment and resources, on its own copy of the workspace as the parent last saved it, so its changes stay in that copy. It keeps running while the parent works. The parent follows it with `subagent_read` (its events), `subagent_message`, `subagent_wait` (until its turn ends, up to 600 seconds a call), `subagent_stop` and `subagent_list`. A Session starts at most 64 of them, and each appears in `GET /v1/sessions` like any other.
 
 ```ts
 await client.agents.update(agent.id, {

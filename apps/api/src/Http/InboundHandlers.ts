@@ -20,6 +20,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
+import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { channelCreation, channelRegistration, tokenChannel } from "../Incoming/CatalogChannels.ts"
 import { catalogWebhookSetupOptions } from "../Incoming/CatalogWebhookPolicy.ts"
 import { customWebhook } from "../Incoming/CustomWebhook.ts"
@@ -154,9 +155,16 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 							payload,
 							workspaceId,
 						)
-						return binding === null
-							? yield* reject(404, "Active deployment not found.")
-							: resource(binding)
+						if (binding === null) {
+							return yield* reject(404, "Active deployment not found.")
+						}
+						yield* appendWorkspaceAudit({
+							workspace_id: workspaceId,
+							action: "inbound_binding.created",
+							resource_id: binding.id,
+							detail: { type: payload.type, automation_id: payload.automation_id },
+						})
+						return resource(binding)
 					}),
 				)
 				.handle("setup", ({ params }) =>
@@ -199,6 +207,13 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 								400,
 								"Use the signing secret from the settings of the selected webhook endpoint.",
 							)
+						}
+						if (saved !== null) {
+							yield* appendWorkspaceAudit({
+								workspace_id: workspaceId,
+								action: "inbound_binding.signing_secret_set",
+								resource_id: params.binding_id,
+							})
 						}
 						return yield* found(saved)
 					}),
@@ -327,11 +342,19 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 					Effect.gen(function* () {
 						const workspaceId = yield* CurrentWorkspace
 						const inbound = yield* service
-						const revoked = yield* inbound.revoke(params.binding_id, workspaceId)
-						if (revoked === null) {
+						const revocation = yield* inbound.revoke(params.binding_id, workspaceId)
+						if (revocation === null) {
 							return yield* reject(404, "Incoming endpoint not found.")
 						}
-						return { id: params.binding_id, type: "inbound_binding_deleted" as const, ...revoked }
+						const { revoked, ...cleanup } = revocation
+						if (revoked !== "before") {
+							yield* appendWorkspaceAudit({
+								workspace_id: workspaceId,
+								action: "inbound_binding.revoked",
+								resource_id: params.binding_id,
+							})
+						}
+						return { id: params.binding_id, type: "inbound_binding_deleted" as const, ...cleanup }
 					}),
 				)
 		}),

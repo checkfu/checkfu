@@ -994,7 +994,7 @@ describe("CLI sessions:events and sessions connect", () => {
 		)
 	})
 
-	it("starts piped connect at the session's end so stdout holds only the new reply, and --after 0 still replays everything", async () => {
+	it("starts piped connect at the session's end so stdout holds only the new reply, echoing the piped lines on stderr, and --after 0 still replays everything", async () => {
 		await Effect.runPromise(
 			Effect.scoped(
 				Effect.gen(function* () {
@@ -1013,20 +1013,19 @@ describe("CLI sessions:events and sessions connect", () => {
 						stdin: "first\n",
 					})
 					expect(first.exitCode).toBe(0)
-					expect(first.stdout).toBe("[user] first\nReply 1.\n")
+					expect(first.stdout).toBe("Reply 1.\n")
+					expect(first.stderr).toContain("[user] first\n")
 					const second = yield* cli.run(["sessions", "connect", "--session-id", sessionId], {
 						stdin: "second\n",
 					})
 					expect(second.exitCode).toBe(0)
-					expect(second.stdout).toBe("[user] second\nReply 2.\n")
+					expect(second.stdout).toBe("Reply 2.\n")
 					const replay = yield* cli.run(
 						["sessions", "connect", "--session-id", sessionId, "--after", "0"],
 						{ stdin: "third\n" },
 					)
 					expect(replay.exitCode).toBe(0)
-					expect(replay.stdout).toBe(
-						"[user] first\nReply 1.\n[user] second\nReply 2.\n[user] third\nReply 3.\n",
-					)
+					expect(replay.stdout).toBe("Reply 1.\nReply 2.\nReply 3.\n")
 				}),
 			),
 		)
@@ -1052,7 +1051,7 @@ describe("CLI sessions:events and sessions connect", () => {
 						stdin: "first\n",
 					})
 					expect(human.exitCode).toBe(0)
-					expect(human.stdout).toBe("[user] first\nPartial answer.\n")
+					expect(human.stdout).toBe("Partial answer.\n")
 					expect(human.stderr.match(/The agent reply is incomplete\./gu)).toHaveLength(1)
 					const history = yield* cli.run([
 						"sessions:events",
@@ -1714,7 +1713,7 @@ describe("CLI sessions:events and sessions connect", () => {
 					expect(wsResult.exitCode).toBe(0)
 					expect(receivedInputs).toEqual([indented])
 					expect(wsResult.stdout).toContain(`Got:[${indented}]`)
-					expect(wsResult.stdout).toContain(`[user] ${indented}`)
+					expect(wsResult.stderr).toContain(`[user] ${indented}`)
 
 					const turn2Started = yield* Deferred.make<void>()
 					const turn2Interrupted = yield* Deferred.make<void>()
@@ -2118,11 +2117,10 @@ describe("CLI sessions:events and sessions connect", () => {
 					)
 					expect(secondSend.exitCode).toBe(0)
 					expect(secondSend.stdout.trim().split("\n")).toEqual([
-						"[user] same text",
 						"Reply-1:same text",
-						"[user] same text",
 						"Reply-2:same text",
 					])
+					expect(secondSend.stderr.split("[user] same text")).toHaveLength(3)
 
 					let decodeRetryGenerates = 0
 					const decodeRetryCli = yield* makeTestServer({
@@ -3332,7 +3330,7 @@ describe("CLI sessions:events and sessions connect", () => {
 						["sessions", "connect", "--session-id", sharedSessionId],
 						{
 							stdin: "shared hello\n",
-							onStdoutChunk: (chunk) =>
+							onStderrChunk: (chunk) =>
 								chunk.includes("[user] shared hello")
 									? Deferred.succeed(otherMessageRendered, undefined).pipe(Effect.asVoid)
 									: Effect.void,
@@ -3356,7 +3354,7 @@ describe("CLI sessions:events and sessions connect", () => {
 					const otherClientRes = yield* Fiber.join(otherClientFiber)
 					expect(otherClientRes.exitCode).toBe(0)
 					expect(sharedRes.exitCode).toBe(CONFLICT_EXIT_CODE)
-					expect(sharedRes.stdout).toContain("[user] shared hello")
+					expect(sharedRes.stderr).toContain("[user] shared hello")
 					expect(sharedRes.stderr).toContain("409 conflict_error")
 				}),
 			),
@@ -5191,7 +5189,7 @@ print(json.dumps({"rc": p.returncode, "timedOut": timed_out, "output": out.decod
 					expect(replayRes.exitCode).toBe(0)
 					expect(replayRes.stdout).toContain("Turn1:first")
 					expect(replayRes.stdout).toContain("Turn2:second")
-					expect(replayRes.stdout.split("[user] first")).toHaveLength(2)
+					expect(replayRes.stderr.split("[user] first")).toHaveLength(2)
 
 					const lagTurn1Running = yield* Deferred.make<void>()
 					const releaseLagTurn1 = yield* Deferred.make<void>()

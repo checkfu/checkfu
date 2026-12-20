@@ -157,26 +157,29 @@ describe("run summaries", () => {
 		const tenantDb = makeTestDoSql()
 		try {
 			const tenant = makeTenantStore(tenantDb.sql, () => 0)
-			tenant.recordRunIndex({
-				id: "srun_sess_unused_0",
-				workspace_id: "ws_runs",
-				session_id: "sess_unused",
-				agent_id: "agnt_runs",
-				agent_version: 1,
-				turn: 0,
-				status: "stopped",
-				stop_reason: null,
-				error_type: null,
-				actor: null,
-				cost_micro_usd: 0,
-				input_tokens: 0,
-				output_tokens: 0,
-				tool_calls: 0,
-				started_at: null,
-				finished_at: 1000,
-				first_token_ms: null,
-				first_tool_ms: null,
-			})
+			tenant.recordRunIndex(
+				{
+					id: "srun_sess_unused_0",
+					workspace_id: "ws_runs",
+					session_id: "sess_unused",
+					agent_id: "agnt_runs",
+					agent_version: 1,
+					turn: 0,
+					status: "stopped",
+					stop_reason: null,
+					error_type: null,
+					actor: null,
+					cost_micro_usd: 0,
+					input_tokens: 0,
+					output_tokens: 0,
+					tool_calls: 0,
+					started_at: null,
+					finished_at: 1000,
+					first_token_ms: null,
+					first_tool_ms: null,
+				},
+				1000,
+			)
 			expect(tenant.listRunIndex({ workspace_id: "ws_runs" }, null, 50).data).toEqual([])
 		} finally {
 			tenantDb.close()
@@ -192,26 +195,29 @@ describe("run summaries", () => {
 				id: string,
 				fields: Partial<Parameters<typeof tenant.recordRunIndex>[0]> & { finished_at: number },
 			) =>
-				tenant.recordRunIndex({
-					id,
-					workspace_id: "ws_1",
-					session_id: "sess_1",
-					agent_id: "agnt_a",
-					agent_version: 1,
-					turn: 1,
-					status: "completed",
-					stop_reason: "end_turn",
-					error_type: null,
-					actor: null,
-					cost_micro_usd: 10,
-					input_tokens: 1,
-					output_tokens: 1,
-					tool_calls: 0,
-					started_at: fields.finished_at - 1000,
-					first_token_ms: 100,
-					first_tool_ms: null,
-					...fields,
-				})
+				tenant.recordRunIndex(
+					{
+						id,
+						workspace_id: "ws_1",
+						session_id: "sess_1",
+						agent_id: "agnt_a",
+						agent_version: 1,
+						turn: 1,
+						status: "completed",
+						stop_reason: "end_turn",
+						error_type: null,
+						actor: null,
+						cost_micro_usd: 10,
+						input_tokens: 1,
+						output_tokens: 1,
+						tool_calls: 0,
+						started_at: fields.finished_at - 1000,
+						first_token_ms: 100,
+						first_tool_ms: null,
+						...fields,
+					},
+					fields.finished_at,
+				)
 			const start = 400 * day
 			run("r1", { finished_at: start + 1, started_at: start - 999 })
 			run("r2", { finished_at: start + 2, agent_id: "agnt_b", started_at: start - 2998 })

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import type { ExecResult, Sandbox } from "../src/Sandbox/Sandboxes.ts"
 import { machineTime, noteMachineTime, withCallSignal } from "../src/Workspace/CallSignal.ts"
 import { SETUP_DRIVER, SETUP_STATE } from "../src/Workspace/MachineSetup.ts"
+import type { MachineSetupPlan } from "../src/Workspace/MachineSetup.ts"
 import type { Archive, WorkspaceCheckpointStore } from "../src/Workspace/RepoWorkspaceDisk.ts"
 import { CLONE, cloneRepository } from "../src/Workspace/Repositories.ts"
 import { makeSandboxMount } from "../src/Workspace/SandboxMount.ts"
@@ -387,6 +388,20 @@ describe("machine setup", () => {
 		await run(machine, ["true"])
 		await machine.sleep()
 		expect(state.commands.filter(isSetup)).toHaveLength(1)
+		await run(machine, ["true"])
+		expect(state.commands.filter(isSetup)).toHaveLength(2)
+	})
+
+	it("runs setup again on the same machine when an environment update changed it, and not for the same setup", async () => {
+		let setup: MachineSetupPlan = SETUP
+		const { machine, state } = makeMachine(undefined, { setup: () => setup })
+		await run(machine, ["true"])
+		setup = { ...SETUP }
+		await run(machine, ["true"])
+		expect(state.commands.filter(isSetup)).toHaveLength(1)
+		setup = { ...SETUP, packages: { pip: ["six"] } }
+		expect(textOf(await run(machine, ["true"]))).toContain("setup finished")
+		expect(state.commands.filter(isSetup)).toHaveLength(2)
 		await run(machine, ["true"])
 		expect(state.commands.filter(isSetup)).toHaveLength(2)
 	})

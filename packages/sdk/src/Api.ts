@@ -45,6 +45,7 @@ export { ModelRequestUsage, SessionUsage } from "./ModelUsageLedger.ts"
 import {
 	MAX_MODEL_USAGE_PAGE_SIZE,
 	MAX_EVENTS_BODY_BYTES,
+	MAX_ISSUE_NOTE_LENGTH,
 	MAX_MESSAGE_TEXT_LENGTH,
 	MAX_MULTIPART_FILE_BYTES,
 	MAX_FILE_NAME_LENGTH,
@@ -148,6 +149,7 @@ import {
 	ProviderCredentialProvider,
 	ProviderWireFormat,
 	EnvironmentConfigInput,
+	EnvironmentConfigUpdateInput,
 	DockerfileImportResult,
 	ImportDockerfileBody,
 	EnvironmentDescription,
@@ -1228,9 +1230,9 @@ export const UpdateEnvironmentBody = Schema.Struct({
 		}),
 	),
 	config: Schema.optionalKey(
-		EnvironmentConfigInput.annotate({
+		EnvironmentConfigUpdateInput.annotate({
 			description:
-				"The type must match the saved type. Without networking, the saved networking policy is kept and packages, env, files or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup.",
+				"The type, when given, must match the saved type; left out, the saved type is kept. Without networking, the saved networking policy is kept and packages, env, files or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup.",
 		}),
 	),
 })
@@ -1939,6 +1941,74 @@ export const ListRunIndexResponse = Schema.Struct({
 })
 /** A decoded answer of GET /v1/runs. */
 export type ListRunIndexResponse = typeof ListRunIndexResponse.Type
+
+/** A failure issue's ID. */
+export const IssueId = Schema.String.check(
+	Schema.isPattern(/^iss_[0-9a-f]{24}$/, { expected: "an issue ID" }),
+).annotate({ description: "Issue ID" })
+/** A decoded failure issue ID. */
+export type IssueId = typeof IssueId.Type
+
+/** Where a failure issue stands. */
+export const IssueStatus = Schema.Literals(["open", "resolved", "ignored"]).annotate({
+	description:
+		"open: being looked at. resolved: fixed; the next failure reopens it. ignored: set aside; failures still count but never reopen it.",
+})
+/** A decoded failure issue status. */
+export type IssueStatus = typeof IssueStatus.Type
+
+/** One failed run of a failure issue. */
+export const IssueExampleRun = Schema.Struct({
+	run_id: Schema.String,
+	session_id: SessionId,
+	finished_at: Schema.DateTimeUtc,
+}).annotate({ identifier: "IssueExampleRun" })
+
+/** The failed runs of one error type in one agent version. */
+export const IssueResource = Schema.Struct({
+	type: Schema.Literal("issue"),
+	id: IssueId,
+	agent_id: AgentId,
+	agent_version: PositiveInt,
+	error_type: Schema.String,
+	title: Schema.String,
+	status: IssueStatus,
+	resolution_note: Schema.NullOr(Schema.String),
+	occurrences: NonNegativeInt.annotate({
+		description: "Failed runs of this error type in this version still in the run index (90 days).",
+	}),
+	first_seen_at: Schema.DateTimeUtc,
+	last_seen_at: Schema.DateTimeUtc,
+	status_changed_at: Schema.NullOr(Schema.DateTimeUtc),
+	created_at: Schema.DateTimeUtc,
+	example_runs: Schema.Array(IssueExampleRun).annotate({
+		description: "The newest failed runs, at most five.",
+	}),
+}).annotate({ identifier: "IssueResource" })
+/** A decoded failure issue. */
+export type IssueResource = typeof IssueResource.Type
+
+/** Response of GET /v1/issues: issues with the newest failure first. */
+export const ListIssuesResponse = Schema.Struct({
+	data: Schema.Array(IssueResource),
+	next_page: Schema.NullOr(Schema.String).annotate({
+		description: "Token for the next page, or null when there are no more results.",
+	}),
+})
+/** A decoded answer of GET /v1/issues. */
+export type ListIssuesResponse = typeof ListIssuesResponse.Type
+
+/** Request body schema for changing a failure issue's status. */
+export const UpdateIssueBody = Schema.Struct({
+	status: IssueStatus,
+	resolution_note: Schema.optionalKey(
+		Schema.NullOr(Schema.String.check(Schema.isMaxLength(MAX_ISSUE_NOTE_LENGTH))).annotate({
+			description: `What was done, up to ${MAX_ISSUE_NOTE_LENGTH} characters. Left out, the note is kept; null clears it.`,
+		}),
+	),
+})
+/** Decoded request body type for changing a failure issue's status. */
+export type UpdateIssueBody = typeof UpdateIssueBody.Type
 /** Request body schema for sending one message to an agent. */
 export const MessageAgentBody = Schema.Struct({
 	input: MessageText.annotate({ description: "The message to send." }),
@@ -7917,6 +7987,73 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-checkfu-cli": {
 					intQueryParams: { limit: { min: 1, max: 100, metavar: "N" } },
 				},
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("listIssues", "/v1/issues", {
+			query: {
+				agent_id: Schema.optionalKey(AgentId),
+				agent_version: Schema.optionalKey(
+					positiveIntegerFromString("Agent version as a positive integer"),
+				),
+				status: Schema.optionalKey(IssueStatus),
+				limit: Schema.optionalKey(ListLimitFromString),
+				page: Schema.optionalKey(Schema.String),
+			},
+			success: ListIssuesResponse,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List failure issues")
+			.annotate(
+				OpenApi.Description,
+				"List the workspace's failure issues, newest failure first. An issue opens for an agent version and error type once that version's runs fail with that error three times within a day.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "issues",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "listIssues" },
+				"x-checkfu-mcp": { name: "issues_list" },
+				"x-checkfu-cli": {
+					groupDescription: "List failure issues and mark them resolved or ignored",
+					intQueryParams: { limit: { min: 1, max: 100, metavar: "N" } },
+				},
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("retrieveIssue", "/v1/issues/:issue_id", {
+			params: { issue_id: IssueId },
+			success: IssueResource,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Retrieve a failure issue")
+			.annotate(
+				OpenApi.Description,
+				"Retrieve one failure issue with its count, first and last failure, and newest example runs.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "issues",
+				"x-forge-method-name": "retrieve",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "retrieveIssue" },
+				"x-checkfu-mcp": { name: "issues_retrieve" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("updateIssue", "/v1/issues/:issue_id", {
+			params: { issue_id: IssueId },
+			payload: UpdateIssueBody,
+			success: IssueResource,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Update a failure issue")
+			.annotate(
+				OpenApi.Description,
+				"Mark a failure issue open, resolved or ignored, with a resolution note. A resolved issue opens again at its next failure; an ignored one stays ignored.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "issues",
+				"x-forge-method-name": "update",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "updateIssue" },
+				"x-checkfu-mcp": { name: "issues_update", destructive: false },
 			}),
 	)
 	.add(

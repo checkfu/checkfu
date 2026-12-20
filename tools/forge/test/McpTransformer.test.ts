@@ -156,6 +156,7 @@ describe("MCP tool projection", () => {
 			"evalSets_create",
 			"evalSets_update",
 			"inbound_bindings_createMcpEventSubscription",
+			"issues_update",
 			"memoryStores_createMemory",
 			"memoryStores_createMemoryStore",
 			"runs_create",

@@ -5401,7 +5401,7 @@ const environmentsUpdateCommand = CommandMake(
 		config: FlagString("config").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"The type must match the saved type. Without networking, the saved networking policy is kept and packages, env, files or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup. (JSON, YAML, or @file)",
+				"The type, when given, must match the saved type; left out, the saved type is kept. Without networking, the saved networking policy is kept and packages, env, files or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -7727,6 +7727,175 @@ const inboundChannelsIdentitiesRetrieveCommand = CommandMake(
 	},
 	(flags) => invokeGeneratedOperation(inboundChannelsIdentitiesRetrieveCommandSpec, flags),
 ).pipe(CommandWithDescription("Retrieve a channel identity"))
+
+const issuesListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "issues list",
+	apiGroup: "sessions",
+	apiEndpoint: "listIssues",
+	hasBody: false,
+	flags: [
+		{
+			propName: "agentId",
+			flagName: "agent-id",
+			wireName: "agent_id",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "agentVersion",
+			flagName: "agent-version",
+			wireName: "agent_version",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "status",
+			flagName: "status",
+			wireName: "status",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "int",
+			required: false,
+			min: 1,
+			max: 100,
+		},
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const issuesListCommand = CommandMake(
+	"list",
+	{
+		agentId: FlagString("agent-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Query parameter agent_id"),
+			FlagOptional,
+		),
+		agentVersion: FlagString("agent-version").pipe(
+			FlagWithDescription("Agent version as a positive integer"),
+			FlagOptional,
+		),
+		status: FlagLiterals("status", ["open", "resolved", "ignored"]).pipe(
+			FlagWithDescription(
+				"open: being looked at. resolved: fixed; the next failure reopens it. ignored: set aside; failures still count but never reopen it.",
+			),
+			FlagOptional,
+		),
+		limit: FlagInt("limit").pipe(
+			FlagWithMetavar("N"),
+			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
+			FlagOptional,
+		),
+		page: FlagString("page").pipe(FlagWithDescription("Query parameter page"), FlagOptional),
+	},
+	(flags) => invokeGeneratedOperation(issuesListCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List the workspace's failure issues, newest failure first. An issue opens for an agent version and error type once that version's runs fail with that error three times within a day.",
+	),
+)
+
+const issuesRetrieveCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "issues retrieve",
+	apiGroup: "sessions",
+	apiEndpoint: "retrieveIssue",
+	hasBody: false,
+	flags: [
+		{
+			propName: "issueId",
+			flagName: "issue-id",
+			wireName: "issue_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const issuesRetrieveCommand = CommandMake(
+	"retrieve",
+	{
+		issueId: FlagString("issue-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Issue ID")),
+	},
+	(flags) => invokeGeneratedOperation(issuesRetrieveCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Retrieve one failure issue with its count, first and last failure, and newest example runs.",
+	),
+)
+
+const issuesUpdateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "issues update",
+	apiGroup: "sessions",
+	apiEndpoint: "updateIssue",
+	hasBody: true,
+	flags: [
+		{
+			propName: "issueId",
+			flagName: "issue-id",
+			wireName: "issue_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "status",
+			flagName: "status",
+			wireName: "status",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "resolutionNote",
+			flagName: "resolution-note",
+			wireName: "resolution_note",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const issuesUpdateCommand = CommandMake(
+	"update",
+	{
+		issueId: FlagString("issue-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Issue ID")),
+		status: FlagLiterals("status", ["open", "resolved", "ignored"]).pipe(
+			FlagWithDescription(
+				"open: being looked at. resolved: fixed; the next failure reopens it. ignored: set aside; failures still count but never reopen it.",
+			),
+			FlagOptional,
+		),
+		resolutionNote: FlagString("resolution-note").pipe(
+			FlagWithDescription(
+				"What was done, up to 2000 characters. Left out, the note is kept; null clears it.",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(issuesUpdateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Mark a failure issue open, resolved or ignored, with a resolution note. A resolved issue opens again at its next failure; an ignored one stays ignored. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
 
 const memoryStoresArchiveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "memory-stores archive",
@@ -13993,6 +14162,7 @@ export const buildGeneratedResourceCommands = <
 	const InboundBindingsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const InboundChannelsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const InboundChannelsIdentitiesExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const IssuesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const MemoryStoresExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const MemoryStoresMemoriesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const ModelsExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -14038,6 +14208,7 @@ export const buildGeneratedResourceCommands = <
 	readonly "inbound-bindings"?: InboundBindingsExtras
 	readonly "inbound-channels"?: InboundChannelsExtras
 	readonly "inbound-channels:identities"?: InboundChannelsIdentitiesExtras
+	readonly issues?: IssuesExtras
 	readonly "memory-stores"?: MemoryStoresExtras
 	readonly "memory-stores:memories"?: MemoryStoresMemoriesExtras
 	readonly models?: ModelsExtras
@@ -14306,6 +14477,15 @@ export const buildGeneratedResourceCommands = <
 				inboundChannelsIdentitiesListCommand,
 				inboundChannelsIdentitiesRetrieveCommand,
 				...(extras?.["inbound-channels:identities"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("issues").pipe(
+			CommandWithDescription("List failure issues and mark them resolved or ignored"),
+			CommandWithSubcommands([
+				issuesListCommand,
+				issuesRetrieveCommand,
+				issuesUpdateCommand,
+				...(extras?.["issues"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("memory-stores").pipe(

@@ -11,6 +11,13 @@ import type {
 	TenantRunIndexPage,
 	TenantRunIndexRow,
 } from "./TenantRunIndex.ts"
+import type {
+	FailureIssueStatus,
+	FailureIssueUpdate,
+	TenantFailureIssue,
+	TenantFailureIssueFilter,
+	TenantFailureIssuePage,
+} from "./TenantFailureIssues.ts"
 import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import { instrumentDurableObjectSql, readTurnTelemetryReporter } from "../Sqlite/TurnTelemetry.ts"
 import {
@@ -71,6 +78,9 @@ import type {
 	TenantMemoryStoreMutationResult,
 	TenantMemoryStorePage,
 	TenantMemoryStoreRecord,
+	TenantConsolidationMark,
+	TenantConsolidationSource,
+	TenantMemoryWriteInput,
 	TenantMemoryWritePrecondition,
 	TenantMemoryWriteResult,
 	TenantNamedApiKeyPage,
@@ -225,6 +235,22 @@ export type TenantObjectShape = {
 		filter: TenantRunIndexFilter,
 		groupBy: TenantRunIndexGroupBy,
 	) => Effect.Effect<ReadonlyArray<TenantRunIndexGroup>>
+	/** One issue per agent version and error type that failed often enough, newest failure first. */
+	readonly listFailureIssues: (
+		filter: TenantFailureIssueFilter,
+		after: { readonly last_seen_at: number; readonly id: string } | null,
+		limit: number,
+	) => Effect.Effect<TenantFailureIssuePage>
+	readonly getFailureIssue: (
+		workspaceId: string,
+		id: string,
+	) => Effect.Effect<TenantFailureIssue | null>
+	/** Sets an issue's status and resolution note. */
+	readonly updateFailureIssue: (
+		workspaceId: string,
+		id: string,
+		change: { readonly status: FailureIssueStatus; readonly note: string | null },
+	) => Effect.Effect<FailureIssueUpdate>
 	readonly listUsageLedgerRows: (
 		filter: TenantUsageLedgerFilter,
 		options?: TenantUsageListOptions,
@@ -966,6 +992,21 @@ export type TenantObjectShape = {
 		readonly commit_id?: string | null
 		readonly session_id?: string | null
 	}) => Effect.Effect<TenantMemoryWriteResult>
+	/** Sessions of an Agent with events the notes file has not folded in, oldest first. */
+	readonly consolidationSources: (input: {
+		readonly workspace_id: string
+		readonly agent_id: string
+		readonly memory_store_id: string
+		readonly path: string
+		readonly limit: number
+	}) => Effect.Effect<ReadonlyArray<TenantConsolidationSource>>
+	/** Writes the notes file, when given, and moves the Sessions' marks with it, or neither. */
+	readonly commitConsolidation: (input: {
+		readonly memory_store_id: string
+		readonly path: string
+		readonly write: Omit<TenantMemoryWriteInput, "now_ms"> | null
+		readonly marks: ReadonlyArray<TenantConsolidationMark>
+	}) => Effect.Effect<TenantMemoryWriteResult | { readonly status: "marked" }>
 	readonly deleteMemoryV2: (input: {
 		readonly memory_store_id: string
 		readonly path?: string
@@ -1101,10 +1142,20 @@ export const TenantDOLive = TenantDO.make(
 						return settled.alerts
 					}),
 				recordRunIndex: (row) =>
-					Effect.promise(async () => {
-						store().recordRunIndex(row)
-						await ensureRetentionAlarmArmed(row.finished_at)
-					}),
+					Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+						Effect.promise(async () => {
+							store().recordRunIndex(row, nowMs)
+							await ensureRetentionAlarmArmed(row.finished_at)
+						}),
+					),
+				listFailureIssues: (filter, after, limit) =>
+					Effect.sync(() => store().listFailureIssues(filter, after, limit)),
+				getFailureIssue: (workspaceId, id) =>
+					Effect.sync(() => store().getFailureIssue(workspaceId, id)),
+				updateFailureIssue: (workspaceId, id, change) =>
+					Effect.map(Clock.currentTimeMillis, (nowMs) =>
+						store().updateFailureIssue(workspaceId, id, change, nowMs),
+					),
 				listRunIndex: (filter, after, limit) =>
 					Effect.sync(() => store().listRunIndex(filter, after, limit)),
 				groupRunIndex: (filter, groupBy) =>
@@ -1575,6 +1626,14 @@ export const TenantDOLive = TenantDO.make(
 				writeMemoryV2: (input) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) =>
 						store().writeMemoryV2({ ...input, now_ms: nowMs }),
+					),
+				consolidationSources: (input) => Effect.sync(() => store().consolidationSources(input)),
+				commitConsolidation: (input) =>
+					Effect.map(Clock.currentTimeMillis, (nowMs) =>
+						store().commitConsolidation({
+							...input,
+							write: input.write === null ? null : { ...input.write, now_ms: nowMs },
+						}),
 					),
 				deleteMemoryV2: (input) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) =>

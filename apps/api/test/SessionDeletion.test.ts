@@ -959,6 +959,102 @@ describe("Durable session deletion", () => {
 		}
 	})
 
+	it("delivers the usage a session queued to the workspace before its deletion erases it, retrying while the workspace refuses", async () => {
+		let clockMs = 1_700_400_000_000
+		const tenantMem = makeTenantClientMemory(() => clockMs)
+		const repoMem = makeRepoClientMemory(() => clockMs)
+		let refusals = 1
+		const refusingOnce: TenantClientService = {
+			...tenantMem.service,
+			forTenant: (workspaceId) => {
+				const inner = tenantMem.service.forTenant(workspaceId)
+				return {
+					...inner,
+					recordUsageSettlement: (entry) =>
+						refusals-- > 0
+							? Effect.die(new Error("The workspace is unavailable."))
+							: inner.recordUsageSettlement(entry),
+				}
+			},
+		}
+		const sessionMem = makeSessionClientMemory(() => clockMs, {
+			tenants: refusingOnce,
+			repos: repoMem.service,
+			teardown: {
+				interrupt: () => Effect.void,
+				eraseSession: () => Effect.void,
+				discardWorkspace: () => Effect.void,
+			},
+		})
+		const sessionId = SessionId.make("sesn_usage_1")
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const scope = yield* Scope.make()
+					const services = yield* Layer.buildWithScope(
+						SessionRunnerLive.pipe(
+							Layer.provide([
+								sessionMem.layer,
+								tenantMem.layer,
+								repoMem.layer,
+								SessionEventBusLive,
+								Layer.succeed(Harness, makeStubHarness()),
+							]),
+						),
+						scope,
+					)
+					const runner = yield* SessionRunner.pipe(Effect.provide(services))
+					try {
+						yield* runner.openSession({
+							session_id: sessionId,
+							workspace_id: WORKSPACE_ID,
+							agent_id: "agnt_1",
+							agent_version: 1,
+							environment_id: "env_1",
+							harness: "pi",
+							agent_default_model_spend_limit_micro_usd: null,
+							model: "openai/gpt-4o-mini",
+							title: "Usage before delete",
+							metadata_json: "{}",
+							resources: [],
+							mcp_server_credentials: [],
+							machine_credentials: [],
+							vault_ids: [],
+						})
+						sessionMem.storeFor(sessionId).enqueueUsageSettlement({
+							requestId: "req_last",
+							model: "openai/gpt-4o-mini",
+							inputTokens: 10,
+							outputTokens: 5,
+							costMicroUsd: 42,
+							settledAt: clockMs,
+						})
+						expect(yield* runner.deleteSession(sessionId, WORKSPACE_ID)).toBe(true)
+						expect(sessionMem.storeFor(sessionId).getDeletionMarker()).not.toBeNull()
+						clockMs += 60_000
+						expect(yield* sessionMem.service.forSession(sessionId).driveDeletionCleanup()).toBe(
+							true,
+						)
+						const ledger = yield* tenantMem.service
+							.forTenant(WORKSPACE_ID)
+							.listUsageLedgerRows({ workspace_id: WORKSPACE_ID, session_id: sessionId })
+						expect(ledger.totals).toMatchObject({
+							requests: 1,
+							input_tokens: 10,
+							output_tokens: 5,
+							cost_micro_usd: 42,
+						})
+						expect(sessionMem.storeFor(sessionId).getDeletionMarker()).toBeNull()
+					} finally {
+						yield* Scope.close(scope, Exit.void)
+					}
+				}),
+			)
+		} finally {
+			sessionMem.close()
+		}
+	})
+
 	it("SessionRunner.deleteSession succeeds when immediate cleanup hits a transient RepoLineageDO failure and alarm completes cleanup", async () => {
 		let clockMs = 1_700_400_000_000
 		let failRepo = true

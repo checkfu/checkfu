@@ -189,19 +189,20 @@ console.log(result.text, result.stopReason, result.toolRuns)
 
 ## Minimal fetch client (`@checkfu/sdk/fetch`)
 
-For bundle-constrained runtimes that only need typed `fetch` calls without retries or pagination wrappers, import route descriptors and `createFetchClient` from `@checkfu/sdk/fetch`:
+For bundle-constrained runtimes that only need typed `fetch` calls without retries or pagination wrappers, import route descriptors and `createFetchClient` from `@checkfu/sdk/fetch`. Each route is named after its operation, such as `agentsRetrieve` for `agents.retrieve`. The client sends relative paths (`/v1/agents/agent_123`), as a page served by the deployment does. Anywhere else, pass a `fetch` that resolves them against your base URL:
 
-```ts
-import { createFetchClient, getAgent, operationUrl } from "@checkfu/sdk/fetch"
+```ts fetch-client.ts
+import { agentsRetrieve, createFetchClient, operationUrl } from "@checkfu/sdk/fetch"
 
-const api = createFetchClient(process.env.CHECKFU_BASE_URL!, {
+const baseUrl = process.env.CHECKFU_BASE_URL!
+const api = createFetchClient({
 	headers: { authorization: `Bearer ${process.env.CHECKFU_API_KEY}` },
+	fetch: (input, init) => fetch(new URL(String(input), baseUrl), init),
 })
 
-const agent = await api(getAgent, { path: { agent_id: "agent_123" } })
-const url = operationUrl(process.env.CHECKFU_BASE_URL!, getAgent, {
-	path: { agent_id: "agent_123" },
-})
+const agent = await api(agentsRetrieve, { path: { agent_id: "agent_123" } })
+const url = new URL(operationUrl(agentsRetrieve, { path: { agent_id: "agent_123" } }), baseUrl)
+console.log(agent.name, url.href)
 ```
 
 HTTP failures throw `CheckfuFetchError` with `status`, `type`, `code`, `requestId`, `automationId`, `accepted`, `failedIndex`, and `unconfirmedIndex`.

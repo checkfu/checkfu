@@ -72,3 +72,5 @@ export const DEFAULT_WORKSPACE_MAX_RUNNING_SESSIONS = 100
 /** The most settled turns a workspace can keep inline before older ones move to the archive. */
 export const MAX_EVENT_ARCHIVE_AFTER_TURNS = 100_000
 export const MAX_CUSTOM_TOOL_RESULT_LENGTH = 16_384
+/** The longest resolution note a failure issue keeps. */
+export const MAX_ISSUE_NOTE_LENGTH = 2000

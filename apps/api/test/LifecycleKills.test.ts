@@ -507,6 +507,7 @@ describe("lifecycle operations killed at every cross-object boundary", () => {
 			"delete.tenant_directory",
 			"delete.repo_refs",
 			"delete.r2",
+			"delete.outbox",
 		],
 	}
 

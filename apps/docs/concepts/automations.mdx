@@ -5,7 +5,7 @@ description: "Build workflows that run on demand, on a schedule, or in response 
 
 An Automation is a workflow that runs on demand, on a schedule, or when an event arrives. Each step can use the delivery and outputs from earlier steps. A workflow can check a condition, call a service, and return a result without a model call. Add an `agent` node when a step needs to open a [Session](/concepts/sessions).
 
-Use the CLI and SDK that match your deployed server revision. CLI 0.0.3 supports the legacy single-Agent definition in `checkfu apply` and recognizes the `started` and `failed` run statuses. SDK 0.0.3 requires an Agent, Environment and starting message in the Automation response. Update both clients to author workflows and read Automations with unset defaults. See [Update Checkfu](/self-hosting/deploy#update).
+Use the CLI and SDK that match your deployed server revision. CLI 0.0.3 supports the legacy single-Agent definition in `checkfu apply` and recognizes the `started` and `failed` run statuses. SDK 0.0.3 requires an Agent, Environment and starting message in the Automation response. Update both clients to author workflows and read Automations with unset defaults. See [Update Checkfu](/self-hosting/deploy#update-and-roll-back).
 
 Use **Build a workflow** in the Dashboard or supply `start` and `nodes` in the API or a project file. This example checks a report's delivery for a title and returns it. It runs on demand without an Agent or a model call.
 
@@ -122,7 +122,7 @@ Passing an Agent ID pins its latest version. To move to a newer version, update 
 
 Updates replace a resource or credential list when you supply it and retain the list when you omit it. A run that already started keeps its own Session inputs. A missing resource can cause a run to fail with `resource_unavailable`. Repository resources in an Automation cannot include `authorization_token`. To mount a private repository, put a Credential for it in one of the Automation's Vaults and bind it in `machine_credentials`; see [Automations and vault credentials](/guides/work-on-a-github-repo#automations-and-vault-credentials).
 
-By default an Automation refuses custom tool calls. Set `custom_tools: "wait"` if your application will answer them. Read the Session's `session.status_idle` event for `stop_reason.type` equal to `requires_action`, then send `user.custom_tool_result`. [Handle tool calls](/guides/add-an-agent-to-your-app#handle-tool-calls)
+By default an Automation refuses custom tool calls. Set `custom_tools: "wait"` if your application will answer them. Read the Session's `session.status_idle` event for `stop_reason.type` equal to `requires_action`, then send `user.custom_tool_result`. [Handle tool calls](/guides/add-an-agent-to-your-app#handle-tool-calls-reliably)
 
 Tools set to `always_ask`, from an MCP server, an OpenAPI toolset or the built-ins, are refused in Automation Sessions by default: the agent is told nobody will approve the call. Set `approvals: "wait"` to pause the Session with `stop_reason.type` equal to `requires_action` instead, until your application sends `user.tool_confirmation`. A paused run Session waits like one you started yourself.
 
@@ -141,7 +141,7 @@ checkfu sessions create --agent "$AGENT_ID" --environment-id "$ENVIRONMENT_ID" \
 JSON
 ```
 
-This example sets a limit of $0.25. A request already in flight can bring the total above the limit. Set the limit to zero to block new managed requests. See [Session model spend limits](/concepts/sessions#set-a-model-spend-limit) for usage receipts and recovery after a spend stop.
+This example sets a limit of $0.25. A request already in flight can bring the total above the limit. Set the limit to zero to block new managed requests. See [Session model spend limits](/concepts/sessions#outputs-and-usage) for usage receipts and recovery after a spend stop.
 
 ## Schedule a follow-up from a Session
 
@@ -167,7 +167,7 @@ Reference delivery fields with `{{trigger.body.path}}`, earlier decisions with `
 
 An `agent` node can supply its own `prompt`. With `then` exits, the workflow waits for the session's first turn. Use `done` for a normal reply, `needs_action` for a turn that asks for input, and `error` for a refusal, interruption, or timeout. Subsequent nodes can read the reply through `{{nodes.<id>.output.text}}`.
 
-On an agent node, `agent: { type: "agent", id: "…", version: 1 }` pins a different agent. You can also override `environment_id`, `resources`, `vault_ids`, `mcp_server_credentials`, `machine_credentials`, `custom_tools`, and `approvals`. Omitted fields inherit the automation's configuration. The `agent_id` list filter matches the default Agent. To clear the defaults, update `agent`, `environment_id`, or `initial_events` to `null`. Each remaining Agent node must still resolve its inputs. The Automation response returns `null` for each cleared field.
+On an agent node, `agent: { type: "agent", id: "…", version: 1 }` pins a different agent. You can also override `environment_id`, `resources`, `vault_ids`, `mcp_server_credentials`, `machine_credentials`, `custom_tools`, and `approvals`. Omitted fields inherit the automation's configuration. An agent node needs an Environment from the node or the automation's `environment_id`: unlike a Session, an automation does not fall back to the workspace's default Environment. The `agent_id` list filter matches the default Agent. To clear the defaults, update `agent`, `environment_id`, or `initial_events` to `null`. Each remaining Agent node must still resolve its inputs. The Automation response returns `null` for each cleared field.
 
 Use `criteria.checks` to evaluate an agent reply against named yes-or-no questions. All checks share one judgment request per attempt. A failed check sends revision instructions to the same session. Set `on_unsure` to `accept` if an uncertain answer may pass. The workflow takes `not_met` after it uses `max_attempts`, which defaults to three. Run history shows the probabilities for each attempt. Choose a workspace **Decision credential** when setting up a recipe that uses judgments. You can also change the credential under **Output checks** on a saved Agent step.
 
@@ -550,6 +550,6 @@ checkfu sessions retrieve --session-id "$SESSION_ID"
 
 - **Pause** suspends schedules, platform events, and polling and keeps manual runs available.
 - **Unpause** resumes scheduling from the current time. Missed scheduled runs are skipped.
-- **Archive** stops the Automation permanently and frees a live slot. [Automation limits](/reference/limits#vaults-automations-webhooks)
+- **Archive** stops the Automation permanently and frees a live slot. [Automation limits](/reference/limits#vaults-automations-channels-and-webhooks)
 
 An unrecoverable scheduled run error can pause an Automation. Read `pause_reason`, fix the underlying issue, and unpause.

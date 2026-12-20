@@ -285,7 +285,7 @@ For GitHub repositories, see [Work on a GitHub repository](/guides/work-on-a-git
 
 ## Outputs and usage
 
-- **Outputs**: When a turn finishes with `end_turn`, `budget_reached`, `budget_unavailable`, or `refusal`, files in `/mnt/session/outputs` are captured as [Files](/concepts/files#outputs-from-a-session). Read them with `client.sessions.outputs.retrieve(session.id)`.
+- **Outputs**: When a turn finishes with `end_turn`, `budget_reached`, `budget_unavailable`, or `refusal`, files in `/mnt/session/outputs` are captured as [Files](/concepts/files#files-from-session-outputs). Read them with `client.sessions.outputs.retrieve(session.id)`.
 - **Usage & spend limits**: Per-turn tokens appear on `session.status_idle`. Inspect cumulative usage and per-request receipts at `GET /v1/sessions/{session_id}/usage` and `/usage/requests`. Set `model_spend_limit_micro_usd` on create or update (`null` clears it) to cap one Session; see [Budgets](/concepts/budgets) for workspace-wide budgets and spend enforcement.
 
 ## Archive and delete

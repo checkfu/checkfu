@@ -402,4 +402,20 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE INDEX IF NOT EXISTS eval_runs_by_set ON eval_runs (workspace_id, eval_set_id, created_at, id)",
 		],
 	},
+	{
+		version: 36,
+		name: "failure_issues",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS failure_issues (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, agent_id TEXT NOT NULL, agent_version INTEGER NOT NULL, error_type TEXT NOT NULL, status TEXT NOT NULL, resolution_note TEXT, first_seen_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, status_changed_at INTEGER, created_at INTEGER NOT NULL, UNIQUE (workspace_id, agent_id, agent_version, error_type))",
+			"CREATE INDEX IF NOT EXISTS failure_issues_by_last_seen ON failure_issues (workspace_id, last_seen_at, id)",
+			"CREATE INDEX IF NOT EXISTS runs_index_by_error ON runs_index (workspace_id, agent_id, agent_version, error_type, finished_at)",
+		],
+	},
+	{
+		version: 37,
+		name: "memory_consolidation_marks",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS memory_consolidation_marks (memory_store_id TEXT NOT NULL, path TEXT NOT NULL, session_id TEXT NOT NULL, event_seq INTEGER NOT NULL, status_seq INTEGER NOT NULL, PRIMARY KEY (memory_store_id, path, session_id))",
+		],
+	},
 ]

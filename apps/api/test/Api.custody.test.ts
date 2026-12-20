@@ -99,6 +99,21 @@ describe("Custody rewrap", () => {
 						{ holder: "session", id: session.id, direction: "rotate" },
 					])
 
+					const auditResponse = yield* sendRequest(fetch, {
+						method: "GET",
+						path: "/v1/audit?limit=100",
+						headers: { ...AUTH_HEADERS },
+					})
+					const audited = (yield* Effect.promise(() => auditResponse.json())) as {
+						readonly data: ReadonlyArray<{ readonly action: string; readonly resource_id: string }>
+					}
+					expect(
+						audited.data
+							.filter(({ action }) => action === "custody.rewrapped")
+							.map(({ resource_id }) => resource_id)
+							.toReversed(),
+					).toEqual(["start", "signing_keys:", "oauth_clients:", "vault:"])
+
 					const malformed = yield* call("/v1/custody/rewrap", {
 						direction: "rotate",
 						cursor: "agents:x",

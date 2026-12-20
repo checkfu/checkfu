@@ -1,4 +1,4 @@
-import type { SessionEvent } from "@checkfu/sdk/Api"
+import type { SessionRunResource } from "@checkfu/sdk/Api"
 import { AGENT_HARNESSES, DEFAULT_AGENT_HARNESS, isAgentHarness } from "@checkfu/sdk/AgentInput"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import { SessionId } from "@checkfu/sdk/Schemas"
@@ -33,7 +33,7 @@ const AGENT_ID_PREFIX = "agent_"
 const DEFAULT_RUN_TIMEOUT_SECONDS = 60
 const POLL_INTERVAL_MS = 250
 const MAX_AGENT_LIST_PAGES = 20
-const MAX_EVENT_LIST_PAGES = 20
+const MAX_RUN_WAIT_MS = 120_000
 
 const DEFAULT_MODEL_BY_HARNESS = {
 	pi: "claude-sonnet-5-5",
@@ -78,47 +78,37 @@ const runFlags = {
 	),
 }
 
-interface SettledRun {
-	readonly type: "session_run"
-	readonly session_id: SessionId
-	readonly status: "idle" | "paused" | "terminated"
-	readonly text: string | null
-	readonly stop_reason: string | null
-	readonly event_id: string
-	/** The last session.error of the turn, which says why a turn that did not end normally ended. */
-	readonly error: { readonly type: string; readonly message: string } | null
-}
-
 /** How a settled run ends the command: a reply, a wait for an answer, or a turn that did not finish. */
 type RunEnding =
 	| { readonly _tag: "Replied" }
 	| { readonly _tag: "Paused" }
 	| { readonly _tag: "Failed"; readonly message: string; readonly exitCode: number }
 
-const runEnding = (settled: SettledRun): RunEnding => {
-	if (settled.status === "paused") {
-		return { _tag: "Paused" }
+const runEnding = (run: SessionRunResource): RunEnding => {
+	switch (run.status) {
+		case "completed":
+			return { _tag: "Replied" }
+		case "requires_action":
+			return { _tag: "Paused" }
+		default: {
+			const reason = run.stop_reason === null ? "" : ` (${run.stop_reason.type})`
+			return run.error === null
+				? {
+						_tag: "Failed",
+						message: `Session ${run.session_id} run ${run.id} ended ${run.status}${reason}.`,
+						exitCode: FAILURE_EXIT_CODE,
+					}
+				: {
+						_tag: "Failed",
+						message: `Session ${run.session_id} turn failed${reason}: ${run.error.type}: ${run.error.message}`,
+						exitCode:
+							run.error.type === "model_authentication_error" ? AUTH_EXIT_CODE : FAILURE_EXIT_CODE,
+					}
+		}
 	}
-	if (
-		settled.status === "idle" &&
-		(settled.stop_reason === "end_turn" || settled.stop_reason === "refusal")
-	) {
-		return { _tag: "Replied" }
-	}
-	const reason = settled.stop_reason === null ? "" : ` (${settled.stop_reason})`
-	return settled.error === null
-		? {
-				_tag: "Failed",
-				message: `Session ${settled.session_id} settled with status ${settled.status}${reason}.`,
-				exitCode: FAILURE_EXIT_CODE,
-			}
-		: {
-				_tag: "Failed",
-				message: `Session ${settled.session_id} turn failed${reason}: ${settled.error.type}: ${settled.error.message}`,
-				exitCode:
-					settled.error.type === "model_authentication_error" ? AUTH_EXIT_CODE : FAILURE_EXIT_CODE,
-			}
 }
+
+const isSettled = (run: SessionRunResource) => run.status !== "queued" && run.status !== "running"
 
 const optionalTrimmed = (
 	value: Option.Option<string>,
@@ -270,136 +260,45 @@ const maybeSelectRuntime = (
 			.pipe(Effect.mapError(formatClientError))
 	})
 
-/**
- * The outcome of the turn the message started: the first turn that starts after it. A turn that was already running
- * when the message was queued ends after it too, so its reply is not this message's. Undefined while that turn has not
- * started or ended yet.
- */
-const collectTurnOutcomeAfterEvent = (
-	client: CheckfuClient,
-	sessionId: SessionId,
-	runEventId: string,
-	snapshotStatus: "idle" | "terminated",
-): Effect.Effect<SettledRun | undefined, CliFailure> =>
-	Effect.gen(function* () {
-		const collected: Array<SessionEvent> = []
-		let page: string | undefined
-		let foundBoundary = false
-		for (let i = 0; i < MAX_EVENT_LIST_PAGES && !foundBoundary; i++) {
-			const response = yield* client.api.sessions
-				.listEvents({
-					params: { session_id: sessionId },
-					query: {
-						order: "desc",
-						limit: 100,
-						...(page === undefined ? {} : { page }),
-					},
-				})
-				.pipe(
-					Effect.catchIf(isGatewayError, () => Effect.succeed(null)),
-					Effect.mapError(formatClientError),
-				)
-			if (response === null) {
-				return undefined
-			}
-			for (const entry of response.data) {
-				if (entry.id === runEventId) {
-					foundBoundary = true
-					break
-				}
-				collected.push(entry)
-			}
-			if (response.next_page === null) {
-				break
-			}
-			page = response.next_page
-		}
-		let text: string | null = null
-		let stopReason: string | null = null
-		let status: "idle" | "paused" | "terminated" = snapshotStatus
-		let error: SettledRun["error"] = null
-		let started = false
-		let ended = false
-		for (const event of collected.toReversed()) {
-			if (!started) {
-				started = event.type === "session.status_running"
-			} else if (event.type === "session.error") {
-				error = { type: event.error.type, message: event.error.message }
-			} else if (event.type === "agent.message") {
-				text = event.content.map((block) => block.text).join("")
-			} else if (event.type === "session.status_idle") {
-				stopReason = event.stop_reason.type
-				status = stopReason === "requires_action" ? "paused" : "idle"
-				ended = true
-				break
-			}
-			if (event.type === "session.status_terminated") {
-				status = "terminated"
-				ended = true
-				break
-			}
-		}
-		if (!ended && snapshotStatus !== "terminated") {
-			return undefined
-		}
-		return {
-			type: "session_run",
-			session_id: sessionId,
-			status,
-			text,
-			stop_reason: stopReason,
-			event_id: runEventId,
-			error,
-		} satisfies SettledRun
-	})
-
 const executeRun = (
 	client: CheckfuClient,
 	sessionId: SessionId,
 	prompt: string,
 	timeoutSeconds: number,
-): Effect.Effect<SettledRun, CliFailure> =>
+): Effect.Effect<SessionRunResource, CliFailure> =>
 	Effect.gen(function* () {
 		const deadlineMs = (yield* Clock.currentTimeMillis) + timeoutSeconds * 1000
 		const idempotencyKey = yield* client.generateIdempotencyKey
-		const sent = yield* client.api.sessions
-			.sendEvents({
+		let run = yield* client.api.sessions
+			.createRun({
 				params: { session_id: sessionId },
 				headers: { "idempotency-key": idempotencyKey },
-				payload: { events: [{ type: "user.message", content: [{ type: "text", text: prompt }] }] },
+				payload: {
+					prompt,
+					wait: true,
+					timeout_ms: Math.max(100, Math.min(MAX_RUN_WAIT_MS, timeoutSeconds * 1000)),
+				},
 			})
 			.pipe(Effect.mapError(formatClientError))
-		const runEventId = sent.data[0]?.id
-		if (runEventId === undefined) {
-			return yield* networkFailure(`Session ${sessionId} did not accept the prompt.`)
-		}
-
-		while (true) {
-			const snapshot = yield* client.api.sessions.get({ params: { session_id: sessionId } }).pipe(
-				Effect.catchIf(isGatewayError, () => Effect.succeed(null)),
-				Effect.mapError(formatClientError),
-			)
-			if (snapshot !== null && (snapshot.status === "idle" || snapshot.status === "terminated")) {
-				const settled = yield* collectTurnOutcomeAfterEvent(
-					client,
-					sessionId,
-					runEventId,
-					snapshot.status,
-				)
-				if (settled !== undefined) {
-					return settled
-				}
-			}
+		while (!isSettled(run)) {
 			const remainingMs = deadlineMs - (yield* Clock.currentTimeMillis)
 			if (remainingMs <= 0) {
-				break
+				return yield* networkFailure(
+					`Session ${sessionId} did not settle within ${timeoutSeconds} seconds.`,
+				)
 			}
 			yield* Effect.sleep(Duration.millis(Math.min(POLL_INTERVAL_MS, remainingMs)))
+			const polled = yield* client.api.sessions
+				.getRun({ params: { session_id: sessionId, run_id: run.id } })
+				.pipe(
+					Effect.catchIf(isGatewayError, () => Effect.succeed(null)),
+					Effect.mapError(formatClientError),
+				)
+			if (polled !== null) {
+				run = polled
+			}
 		}
-
-		return yield* networkFailure(
-			`Session ${sessionId} did not settle within ${timeoutSeconds} seconds.`,
-		)
+		return run
 	})
 
 export const runCommand = Command.make("run", runFlags, (input) =>

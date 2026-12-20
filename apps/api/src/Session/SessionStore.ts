@@ -2499,6 +2499,15 @@ export const makeSessionStore = (
 		return remRow === undefined ? 0 : rowNumber(remRow, "count")
 	}
 
+	const countDeliverableOutbox = (stuckAttempts: number): number => {
+		const row = sqlOne(
+			sql,
+			"SELECT COUNT(*) AS count FROM tenant_outbox WHERE attempts < ?",
+			stuckAttempts,
+		)
+		return row === undefined ? 0 : rowNumber(row, "count")
+	}
+
 	const flushTenantOutbox = (
 		deliver: (item: SessionOutboxItem) => Promise<void>,
 		nowMs: number = now(),
@@ -2936,7 +2945,8 @@ export const makeSessionStore = (
 		sql.exec("DELETE FROM scheduled_inputs")
 		sql.exec("DELETE FROM history_imports")
 		sql.exec("DELETE FROM steered_inputs")
-		sql.exec("DELETE FROM tenant_outbox")
+		// Usage, machine time and run summaries stay until deletion delivers them to the workspace.
+		sql.exec("DELETE FROM tenant_outbox WHERE kind = 'status_sync'")
 		sql.exec("DELETE FROM subagent_sessions")
 		sql.exec("DELETE FROM session_meta")
 	}
@@ -3075,6 +3085,7 @@ export const makeSessionStore = (
 	const eraseAll = (): void => {
 		sql.transaction(() => {
 			eraseSessionDataInTx()
+			sql.exec("DELETE FROM tenant_outbox")
 			sql.exec("DELETE FROM session_deletion")
 			sql.exec("DELETE FROM alarm_jobs")
 		})
@@ -3142,6 +3153,7 @@ export const makeSessionStore = (
 		enqueueUsageSettlement,
 		countPendingOutbox,
 		flushTenantOutbox,
+		countDeliverableOutbox,
 		getDeletionMarker,
 		recordDeletionMarker,
 		clearDeletionMarker,

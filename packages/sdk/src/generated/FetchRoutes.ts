@@ -241,6 +241,12 @@ export const inboundChannelsIdentitiesList =
 	"inboundChannels.identities.list GET /v1/inbound_channels/{channel_id}/identities 0 page limit" as SdkFetchRoute<"inboundChannels.identities.list">
 export const inboundChannelsIdentitiesRetrieve =
 	"inboundChannels.identities.retrieve GET /v1/inbound_channels/{channel_id}/identities/{identity_id} 0" as SdkFetchRoute<"inboundChannels.identities.retrieve">
+export const issuesList =
+	"issues.list GET /v1/issues 0 agent_id agent_version status limit page" as SdkFetchRoute<"issues.list">
+export const issuesRetrieve =
+	"issues.retrieve GET /v1/issues/{issue_id} 0" as SdkFetchRoute<"issues.retrieve">
+export const issuesUpdate =
+	"issues.update POST /v1/issues/{issue_id} 24" as SdkFetchRoute<"issues.update">
 export const memoryStoresArchive =
 	"memoryStores.archive POST /v1/memory_stores/{memory_store_id}/archive 0 configuration_sha256" as SdkFetchRoute<"memoryStores.archive">
 export const memoryStoresCreate =

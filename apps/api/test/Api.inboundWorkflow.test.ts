@@ -724,6 +724,36 @@ it(
 			expect(yield* postForm(payload)).toEqual(received)
 			expect(yield* request("DELETE", catalogPath)).toMatchObject({ status: 200 })
 			expect(yield* postForm(payload)).toMatchObject({ status: 404 })
+			const audit = yield* request<{
+				readonly data: ReadonlyArray<{
+					readonly action: string
+					readonly resource_id: string
+					readonly detail: unknown
+				}>
+			}>("GET", "/v1/audit?limit=100")
+			const auditOf = (id: string) =>
+				audit.body.data
+					.filter(({ resource_id }) => resource_id === id)
+					.map(({ action, detail }) => ({ action, detail }))
+					.toReversed()
+			expect(auditOf(binding.id)).toEqual([
+				{
+					action: "inbound_binding.created",
+					detail: { type: "github", automation_id: automation.id },
+				},
+				{ action: "inbound_binding.revoked", detail: {} },
+			])
+			expect(auditOf(second.id).map(({ action }) => action)).toEqual([
+				"inbound_binding.created",
+				"inbound_binding.revoked",
+			])
+			expect(auditOf(catalogBinding.id).map(({ action }) => action)).toEqual([
+				"inbound_binding.created",
+				"inbound_binding.signing_secret_set",
+				"inbound_binding.revoked",
+			])
+			expect(JSON.stringify(audit.body)).not.toContain(formSecret)
+			expect(JSON.stringify(audit.body)).not.toContain(binding.signing_secret)
 
 			const automated = yield* create<{ readonly id: string; readonly path: string }>(
 				"/v1/inbound_bindings",
@@ -1108,7 +1138,7 @@ it("uses the original Vault revision for persisted subscription timers", async (
 		})
 		yield* host.fire
 		expect(sent).toHaveLength(1)
-		expect(yield* inbound.revoke(id)).toEqual({ subscription_cleanup: "removed" })
+		expect(yield* inbound.revoke(id)).toEqual({ revoked: "now", subscription_cleanup: "removed" })
 		expect(sent.map(({ method }) => method)).toEqual(["POST", "DELETE"])
 
 		const interrupted = "inb_000000000000000000000002"
@@ -1137,7 +1167,10 @@ it("uses the original Vault revision for persisted subscription timers", async (
 			at: now + 1,
 			payload: { id: removed, attempt, expiresAt: interruptedExpiry },
 		})
-		expect(yield* inbound.revoke(removed)).toEqual({ subscription_cleanup: "removed" })
+		expect(yield* inbound.revoke(removed)).toEqual({
+			revoked: "now",
+			subscription_cleanup: "removed",
+		})
 		expect(yield* persistedTimer.getStatus(removed)).toBeUndefined()
 		now += 1
 		yield* host.fire
@@ -1155,7 +1188,10 @@ it("uses the original Vault revision for persisted subscription timers", async (
 		holdAuthorization = true
 		const firing = yield* Effect.forkChild(host.fire)
 		yield* Deferred.await(checking)
-		expect(yield* inbound.revoke(revoking)).toEqual({ subscription_cleanup: "removed" })
+		expect(yield* inbound.revoke(revoking)).toEqual({
+			revoked: "now",
+			subscription_cleanup: "removed",
+		})
 		yield* Deferred.succeed(resumeCheck, undefined)
 		yield* Fiber.join(firing)
 		expect(sent.map(({ method }) => method)).toEqual(["POST", "DELETE", "DELETE", "DELETE"])
@@ -1176,7 +1212,10 @@ it("uses the original Vault revision for persisted subscription timers", async (
 				},
 			},
 		})
-		expect(yield* inbound.revoke(staged)).toEqual({ subscription_cleanup: "uncertain" })
+		expect(yield* inbound.revoke(staged)).toEqual({
+			revoked: "now",
+			subscription_cleanup: "uncertain",
+		})
 		expect(yield* inbound.get(staged)).toBeNull()
 		now += 69_999
 		yield* host.fire
@@ -1192,7 +1231,10 @@ it("uses the original Vault revision for persisted subscription timers", async (
 		])
 		expect(host.storage.peek(`subscription-cleanup:${staged}`)).toBe("removed")
 		yield* host.fire
-		expect(yield* inbound.revoke(staged)).toEqual({ subscription_cleanup: "removed" })
+		expect(yield* inbound.revoke(staged)).toEqual({
+			revoked: "before",
+			subscription_cleanup: "removed",
+		})
 		expect(sent).toHaveLength(5)
 	})
 	try {

@@ -79,6 +79,7 @@ export const OAuthClientCalls = {
 		]),
 		result: Schema.Union([
 			Schema.Struct({ status: Schema.Literal("created"), client: StoredOAuthClient }),
+			Schema.Struct({ status: Schema.Literal("replayed"), client: StoredOAuthClient }),
 			Schema.Struct({ status: Schema.Literal("service_taken"), holder: OAuthClientId }),
 			Schema.Struct({ status: Schema.Literal("reused_key") }),
 		]),

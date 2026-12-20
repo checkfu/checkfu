@@ -253,6 +253,12 @@ const makeTenantClientLayer = <E, R>(
 					recordMachineUsage: (entry) =>
 						call("recordMachineUsage", (s) => s.recordMachineUsage(entry)),
 					recordRunIndex: (row) => call("recordRunIndex", (s) => s.recordRunIndex(row)),
+					listFailureIssues: (filter, after, limit) =>
+						call("listFailureIssues", (s) => s.listFailureIssues(filter, after, limit)),
+					getFailureIssue: (workspaceId, id) =>
+						call("getFailureIssue", (s) => s.getFailureIssue(workspaceId, id)),
+					updateFailureIssue: (workspaceId, id, change) =>
+						call("updateFailureIssue", (s) => s.updateFailureIssue(workspaceId, id, change)),
 					listRunIndex: (filter, after, limit) =>
 						call("listRunIndex", (s) => s.listRunIndex(filter, after, limit)),
 					groupRunIndex: (filter, groupBy) =>
@@ -542,6 +548,10 @@ const makeTenantClientLayer = <E, R>(
 					getMemoryByPathV2: (storeId, path) =>
 						call("getMemoryByPathV2", (s) => s.getMemoryByPathV2(storeId, path)),
 					writeMemoryV2: (input) => call("writeMemoryV2", (s) => s.writeMemoryV2(input)),
+					consolidationSources: (input) =>
+						call("consolidationSources", (s) => s.consolidationSources(input)),
+					commitConsolidation: (input) =>
+						call("commitConsolidation", (s) => s.commitConsolidation(input)),
 					deleteMemoryV2: (input) => call("deleteMemoryV2", (s) => s.deleteMemoryV2(input)),
 					listMemoriesV2: (options) => call("listMemoriesV2", (s) => s.listMemoriesV2(options)),
 					claimAutomationResourceRefs: (input) =>
@@ -601,7 +611,17 @@ export const makeTenantClientFromStores = (
 				Effect.sync(() => s().deleteAuditChainRowsByWorkspace(wsId)),
 			recordUsageSettlement: (entry) => Effect.sync(() => s().recordUsageSettlement(entry).alerts),
 			recordMachineUsage: (entry) => Effect.sync(() => s().recordMachineUsage(entry).alerts),
-			recordRunIndex: (row) => Effect.sync(() => s().recordRunIndex(row)),
+			recordRunIndex: (row) =>
+				Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+					Effect.sync(() => s().recordRunIndex(row, nowMs)),
+				),
+			listFailureIssues: (filter, after, limit) =>
+				Effect.sync(() => s().listFailureIssues(filter, after, limit)),
+			getFailureIssue: (workspaceId, id) => Effect.sync(() => s().getFailureIssue(workspaceId, id)),
+			updateFailureIssue: (workspaceId, id, change) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					s().updateFailureIssue(workspaceId, id, change, nowMs),
+				),
 			listRunIndex: (filter, after, limit) =>
 				Effect.sync(() => s().listRunIndex(filter, after, limit)),
 			groupRunIndex: (filter, groupBy) => Effect.sync(() => s().groupRunIndex(filter, groupBy)),
@@ -989,6 +1009,14 @@ export const makeTenantClientFromStores = (
 			writeMemoryV2: (input) =>
 				Effect.map(Clock.currentTimeMillis, (nowMs) =>
 					s().writeMemoryV2({ ...input, now_ms: nowMs }),
+				),
+			consolidationSources: (input) => Effect.sync(() => s().consolidationSources(input)),
+			commitConsolidation: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					s().commitConsolidation({
+						...input,
+						write: input.write === null ? null : { ...input.write, now_ms: nowMs },
+					}),
 				),
 			deleteMemoryV2: (input) =>
 				Effect.map(Clock.currentTimeMillis, (nowMs) =>

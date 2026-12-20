@@ -1,11 +1,19 @@
 import { SessionRunStatus } from "@checkfu/sdk/Api"
-import type { ListRunIndexResponse, RunIndexGroupBy } from "@checkfu/sdk/Api"
+import type {
+	IssueResource,
+	IssueStatus,
+	ListIssuesResponse,
+	ListRunIndexResponse,
+	RunIndexGroupBy,
+	UpdateIssueBody,
+} from "@checkfu/sdk/Api"
 import { AgentId, SessionId } from "@checkfu/sdk/Schemas"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { TenantClient } from "../Tenant/TenantClient.ts"
+import type { TenantFailureIssue } from "../Tenant/TenantFailureIssues.ts"
 import type { TenantRunIndexFilter, TenantRunIndexRow } from "../Tenant/TenantRunIndex.ts"
 import { reject } from "./HttpHelpers.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
@@ -109,3 +117,91 @@ export const makeListRunIndex = Effect.map(
 				} satisfies ListRunIndexResponse
 			}),
 )
+
+const IssueCursor = Schema.fromJsonString(
+	Schema.Struct({ last_seen_at: Schema.Int, id: Schema.String }),
+)
+const decodeIssueCursor = Schema.decodeUnknownOption(IssueCursor)
+const encodeIssueCursor = Schema.encodeSync(IssueCursor)
+
+const issueResource = (issue: TenantFailureIssue): IssueResource => ({
+	type: "issue",
+	id: issue.id,
+	agent_id: AgentId.make(issue.agent_id),
+	agent_version: issue.agent_version,
+	error_type: issue.error_type,
+	title: `${issue.error_type} in version ${issue.agent_version}`,
+	status: issue.status,
+	resolution_note: issue.resolution_note,
+	occurrences: issue.occurrences,
+	first_seen_at: DateTime.makeUnsafe(issue.first_seen_at),
+	last_seen_at: DateTime.makeUnsafe(issue.last_seen_at),
+	status_changed_at:
+		issue.status_changed_at === null ? null : DateTime.makeUnsafe(issue.status_changed_at),
+	created_at: DateTime.makeUnsafe(issue.created_at),
+	example_runs: issue.examples.map((example) => ({
+		run_id: example.run_id,
+		session_id: SessionId.make(example.session_id),
+		finished_at: DateTime.makeUnsafe(example.finished_at),
+	})),
+})
+
+/** Lists, reads and updates the workspace's failure issues. */
+export const makeIssueHandlers = Effect.map(TenantClient, (tenants) => ({
+	list: (query: {
+		readonly agent_id?: string
+		readonly agent_version?: number
+		readonly status?: IssueStatus
+		readonly limit?: number
+		readonly page?: string
+	}) =>
+		Effect.gen(function* () {
+			const workspaceId = yield* CurrentWorkspace
+			const after =
+				query.page === undefined ? null : Option.getOrUndefined(decodeIssueCursor(query.page))
+			if (after === undefined) {
+				return yield* reject(400, "Use the next_page of an earlier answer as page.")
+			}
+			const page = yield* tenants.forTenant(workspaceId).listFailureIssues(
+				{
+					workspace_id: workspaceId,
+					...(query.agent_id === undefined ? {} : { agent_id: query.agent_id }),
+					...(query.agent_version === undefined ? {} : { agent_version: query.agent_version }),
+					...(query.status === undefined ? {} : { status: query.status }),
+				},
+				after,
+				query.limit ?? 50,
+			)
+			return {
+				data: page.data.map(issueResource),
+				next_page: page.next === null ? null : encodeIssueCursor(page.next),
+			} satisfies ListIssuesResponse
+		}),
+	retrieve: (id: string) =>
+		Effect.gen(function* () {
+			const workspaceId = yield* CurrentWorkspace
+			const issue = yield* tenants.forTenant(workspaceId).getFailureIssue(workspaceId, id)
+			return issue === null
+				? yield* reject(404, `Issue ${id} not found.`, { resource_id: id })
+				: issueResource(issue)
+		}),
+	update: (id: string, body: UpdateIssueBody) =>
+		Effect.gen(function* () {
+			const workspaceId = yield* CurrentWorkspace
+			const tenant = tenants.forTenant(workspaceId)
+			const current = yield* tenant.getFailureIssue(workspaceId, id)
+			if (current === null) {
+				return yield* reject(404, `Issue ${id} not found.`, { resource_id: id })
+			}
+			const updated = yield* tenant.updateFailureIssue(workspaceId, id, {
+				status: body.status,
+				note: body.resolution_note === undefined ? current.resolution_note : body.resolution_note,
+			})
+			switch (updated.type) {
+				case "updated":
+					return issueResource(updated.issue)
+				case "not_found":
+					return yield* reject(404, `Issue ${id} not found.`, { resource_id: id })
+			}
+		}),
+}))
