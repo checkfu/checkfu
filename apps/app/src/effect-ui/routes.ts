@@ -25,6 +25,11 @@ export const RunIndexSearch = Schema.Struct({
 	agent_id: optionalTextKey,
 	error_type: optionalTextKey,
 })
+export const IssueSearch = Schema.Struct({
+	status: Schema.optionalKey(Schema.Literals(["open", "resolved", "ignored"])),
+	agent_id: optionalTextKey,
+	agent_version: optionalTextKey,
+})
 const runHistorySearch = { runs: optionalTextKey, page: optionalTextKey, from: optionalTextKey }
 export const SessionHistorySearch = Schema.Struct({
 	page,
@@ -95,6 +100,7 @@ export const DashboardRoute = Route.union({
 	Automations: Route.make("/automations", { search: catalogSearch }),
 	WorkflowApprovals: Route.make("/automations/approvals"),
 	Runs: Route.make("/runs", { search: RunIndexSearch.fields }),
+	Issues: Route.make("/issues", { search: IssueSearch.fields }),
 	WorkspaceWorkflowRuns: Route.make("/automations/runs", {
 		search: WorkspaceRunHistorySearch.fields,
 	}),
