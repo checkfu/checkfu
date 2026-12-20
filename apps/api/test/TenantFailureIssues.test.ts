@@ -1,0 +1,88 @@
+import { describe, expect, it } from "vitest"
+import type { TenantRunIndexRow } from "../src/Tenant/TenantRunIndex.ts"
+import { makeTenantStore } from "../src/Tenant/TenantStore.ts"
+import { makeTestDoSql } from "./helpers/DoSqlite.ts"
+
+const hour = 60 * 60 * 1000
+
+const failed = (id: string, finishedAt: number, fields: Partial<TenantRunIndexRow> = {}) => ({
+	id,
+	workspace_id: "ws_1",
+	session_id: `sess_${id}`,
+	agent_id: "agnt_a",
+	agent_version: 1,
+	turn: 1,
+	status: "failed",
+	stop_reason: "retries_exhausted",
+	error_type: "model_overloaded_error",
+	actor: null,
+	cost_micro_usd: 0,
+	input_tokens: 0,
+	output_tokens: 0,
+	tool_calls: 0,
+	started_at: finishedAt - 1000,
+	finished_at: finishedAt,
+	first_token_ms: null,
+	first_tool_ms: null,
+	...fields,
+})
+
+describe("Failure issues", () => {
+	it("open on the third failure within a day, per agent version and error type, and not for failures further apart", () => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			const tenant = makeTenantStore(sql, () => 0)
+			const list = () => tenant.listFailureIssues({ workspace_id: "ws_1" }, null, 10).data
+			const start = 100 * 24 * hour
+			tenant.recordRunIndex(failed("r1", start), start)
+			tenant.recordRunIndex(failed("r2", start + 20 * hour), start + 20 * hour)
+			tenant.recordRunIndex(failed("r3", start + 30 * hour), start + 30 * hour)
+			expect(list()).toEqual([])
+
+			tenant.recordRunIndex(failed("v2", start + 31 * hour, { agent_version: 2 }), start)
+			tenant.recordRunIndex(failed("other", start + 31 * hour, { error_type: "tool_error" }), start)
+			tenant.recordRunIndex(failed("ok", start + 31 * hour, { status: "completed" }), start)
+			expect(list()).toEqual([])
+
+			tenant.recordRunIndex(failed("r4", start + 32 * hour), start + 32 * hour)
+			expect(list()).toMatchObject([
+				{
+					agent_version: 1,
+					error_type: "model_overloaded_error",
+					status: "open",
+					occurrences: 4,
+					first_seen_at: start + 20 * hour,
+					last_seen_at: start + 32 * hour,
+					examples: [{ run_id: "r4" }, { run_id: "r3" }, { run_id: "r2" }, { run_id: "r1" }],
+				},
+			])
+		} finally {
+			close()
+		}
+	})
+
+	it("reopen a resolved issue only for a failure after it was resolved", () => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			const tenant = makeTenantStore(sql, () => 0)
+			for (const n of [1, 2, 3]) {
+				tenant.recordRunIndex(failed(`r${n}`, n * hour), n * hour)
+			}
+			const [issue] = tenant.listFailureIssues({ workspace_id: "ws_1" }, null, 10).data
+			const id = issue?.id ?? ""
+			tenant.updateFailureIssue("ws_1", id, { status: "resolved", note: "Fixed." }, 10 * hour)
+			tenant.recordRunIndex(failed("late_delivery", 5 * hour), 11 * hour)
+			expect(tenant.getFailureIssue("ws_1", id)).toMatchObject({ status: "resolved" })
+			tenant.recordRunIndex(failed("after", 12 * hour), 12 * hour)
+			expect(tenant.getFailureIssue("ws_1", id)).toMatchObject({
+				status: "open",
+				resolution_note: "Fixed.",
+				status_changed_at: 12 * hour,
+			})
+			tenant.deleteUsageLedgerRowsByWorkspace("ws_1")
+			expect(tenant.getFailureIssue("ws_1", id)).toBeNull()
+		} finally {
+			close()
+		}
+	})
+})

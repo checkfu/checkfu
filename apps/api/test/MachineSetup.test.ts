@@ -31,6 +31,7 @@ import {
 	setupCommand,
 	setupNetworkingProblem,
 	setupNotice,
+	setupPlanDigest,
 } from "../src/Workspace/MachineSetup.ts"
 
 const decodeConfig = Schema.decodeUnknownResult(EnvironmentConfig)
@@ -298,6 +299,7 @@ describe("the setup command", () => {
 			setupCommand(
 				{ packages: { apt: ["ripgrep", "jq"], pip: ["httpie==3.2.4"] }, script: "echo" },
 				"/tmp/s.sh",
+				"digest",
 			),
 		).toEqual([
 			"bash",
@@ -310,6 +312,7 @@ describe("the setup command", () => {
 			SETUP_DRIVER,
 			"bash",
 			SETUP_STATE,
+			"digest",
 			"2",
 			"ripgrep",
 			"jq",
@@ -563,6 +566,7 @@ describe("the setup driver, run by bash", () => {
 			return setupCommand(
 				setup,
 				scriptPath,
+				JSON.stringify([setup, script ?? null]),
 				options.state ?? join(directory, "state"),
 				options.lock ?? join(directory, "lock"),
 			)
@@ -723,6 +727,36 @@ describe("the setup driver, run by bash", () => {
 		expect(first.calls).toEqual(again.calls)
 		expect(readSetupResult(again, 0)).toEqual(readSetupResult(first, 0))
 		expect(readSetupResult(again, 0)).toMatchObject({ ok: false, step: "npm" })
+	})
+
+	it("keys a setup by its packages, script and variables", async () => {
+		const plan = { packages: { npm: ["typescript"] }, script: "x", env: { A: "1", B: "2" } }
+		const digest = await setupPlanDigest(plan)
+		expect(await setupPlanDigest({ ...plan, env: { B: "2", A: "1" } })).toBe(digest)
+		expect(await setupPlanDigest({ ...plan, env: { A: "1", B: "3" } })).not.toBe(digest)
+		expect(await setupPlanDigest({ ...plan, script: "y" })).not.toBe(digest)
+		expect(await setupPlanDigest({ ...plan, packages: { pip: ["typescript"] } })).not.toBe(digest)
+		expect(await setupPlanDigest({ env: { A: "1" } })).toBe("")
+	})
+
+	it("runs again on the same machine when the packages or the script changed", () => {
+		const { command, exec, driverOnly } = stubbed()
+		const first = exec(driverOnly(command({ packages: { npm: ["typescript"] } }, undefined)))
+		const replayed = exec(driverOnly(command({ packages: { npm: ["typescript"] } }, undefined)))
+		expect(replayed.calls).toEqual(first.calls)
+		const changed = exec(
+			driverOnly(command({ packages: { npm: ["typescript", "tsx"] } }, undefined)),
+		)
+		expect(changed.calls.slice(first.calls.length)).toEqual([
+			"npm|install|-g|--no-fund|--no-audit|--|typescript|tsx",
+		])
+		const scripted = exec(
+			driverOnly(
+				command({ packages: { npm: ["typescript", "tsx"] }, script: "x" }, 'echo "$0" >> "$LOG"'),
+			),
+		)
+		expect(scripted.calls.length).toBeGreaterThan(changed.calls.length + 1)
+		expect(readSetupResult(scripted, 0)).toMatchObject({ ok: true })
 	})
 
 	it.each([

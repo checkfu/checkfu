@@ -1006,6 +1006,39 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: true,
 	},
 	{
+		name: "issues_list",
+		title: "List failure issues",
+		description:
+			"List the workspace's failure issues, newest failure first. An issue opens for an agent version and error type once that version's runs fail with that error three times within a day.",
+		method: "GET",
+		path: "/v1/issues",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+	},
+	{
+		name: "issues_retrieve",
+		title: "Retrieve a failure issue",
+		description:
+			"Retrieve one failure issue with its count, first and last failure, and newest example runs.",
+		method: "GET",
+		path: "/v1/issues/{issue_id}",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+	},
+	{
+		name: "issues_update",
+		title: "Update a failure issue",
+		description:
+			"Mark a failure issue open, resolved or ignored, with a resolution note. A resolved issue opens again at its next failure; an ignored one stays ignored.",
+		method: "POST",
+		path: "/v1/issues/{issue_id}",
+		readOnly: false,
+		idempotent: false,
+		destructive: false,
+	},
+	{
 		name: "memoryStores_archiveMemoryStore",
 		title: "Archive a memory store",
 		description: "Make a memory store read-only and stop new sessions from attaching it",

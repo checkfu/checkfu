@@ -210,6 +210,27 @@ describe("Session tokens", () => {
 						mintSessionToken({ ...claims, iat: nowSec, exp: nowSec + 60 }, "another-secret"),
 					)
 					expect((yield* call(apiFetch, forged, "GET", `${base}/events`)).status).toBe(401)
+
+					// A stream it opened ends when it expires, long before the stream's own limits.
+					const openedAt = yield* Clock.currentTimeMillis
+					const shortLived = yield* Effect.promise(() =>
+						mintSessionToken(
+							{ ...claims, iat: Math.floor(openedAt / 1000), exp: Math.floor(openedAt / 1000) + 2 },
+							SECRET,
+						),
+					)
+					const stream = yield* sendRequest(apiFetch, {
+						method: "GET",
+						path: `${base}/events/stream`,
+						headers: bearer(shortLived),
+					})
+					expect(stream.status).toBe(200)
+					const ended = yield* Effect.promise(() => stream.text()).pipe(
+						Effect.as("ended"),
+						Effect.timeoutOrElse({ duration: "8 seconds", orElse: () => Effect.succeed("open") }),
+					)
+					expect(ended).toBe("ended")
+					expect((yield* Clock.currentTimeMillis) - openedAt).toBeLessThan(4000)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

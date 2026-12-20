@@ -1,4 +1,8 @@
-import { MAX_SUBAGENT_TOOL_ROUNDS, SUBAGENT_TOOL_NAME } from "../Protocol/Subagents.ts"
+import {
+	MAX_SUBAGENT_TOOL_ROUNDS,
+	SUBAGENT_SESSION_TOOLS,
+	SUBAGENT_TOOL_NAME,
+} from "../Protocol/Subagents.ts"
 import type { SubagentAgent, Subagents } from "../Protocol/Subagents.ts"
 
 export { MAX_SUBAGENT_TOOL_ROUNDS, SUBAGENT_TOOL_NAME }
@@ -25,10 +29,12 @@ export const withSubagentNote = (instructions: string | null | undefined): strin
 export const rosterSection = (config: Subagents): string => {
 	const agents = config.agents ?? []
 	const lines = [
-		`Delegate self-contained tasks with the ${SUBAGENT_TOOL_NAME} tool. Subagents share your workspace. Calls in one response run in parallel, at most ${config.maxConcurrent} at once; you get each subagent's final answer as the tool result.`,
+		"You can delegate in two ways.",
+		`- The ${SUBAGENT_TOOL_NAME} tool runs a self-contained task within this turn and returns the subagent's final answer as the tool result. These subagents share your workspace. Calls in one response run in parallel, at most ${config.maxConcurrent} at once.`,
+		`- ${SUBAGENT_SESSION_TOOLS[0]} starts a subagent as a session of its own, with your agent, on its own copy of the workspace as you last saved it. Its changes stay in its copy. It keeps running while you work: follow it with ${SUBAGENT_SESSION_TOOLS.slice(1).join(", ")}.`,
 		agents.length === 0
-			? "Every subagent is a copy of you."
-			: "Leave out agent for a copy of you, or name one of these agents:",
+			? `Every ${SUBAGENT_TOOL_NAME} subagent is a copy of you.`
+			: `For the ${SUBAGENT_TOOL_NAME} tool, leave out agent for a copy of you, or name one of these agents:`,
 		...agents.map(({ name, description }) =>
 			description === undefined || description.length === 0
 				? `- ${name}`

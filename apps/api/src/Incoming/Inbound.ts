@@ -34,7 +34,11 @@ export type InboundRegistrationResult =
 	| "refused"
 	| "unavailable"
 	| "uncertain"
-export type InboundRevocation = { readonly subscription_cleanup?: "removed" | "uncertain" }
+export type InboundRevocation = {
+	/** Whether this call revoked the binding or found it revoked; an object of an older release leaves it out. */
+	readonly revoked?: "now" | "before"
+	readonly subscription_cleanup?: "removed" | "uncertain"
+}
 
 export const INBOUND_REGISTRATION_ORIGIN_ENV = "CHECKFU_INBOUND_REGISTRATION_ORIGIN"
 

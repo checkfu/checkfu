@@ -1357,7 +1357,7 @@ it("names the Agent node that cannot resolve its defaults", () => {
 		),
 	).toEqual([
 		"delegate: choose an Agent for this node or set a default Agent.",
-		"delegate: choose an Environment for this node or set a default Environment.",
+		"delegate: choose an Environment for this node, or set the automation's default Environment (environment_id). An automation does not use the workspace's default Environment.",
 		"delegate: write a prompt for this node or set a default prompt.",
 	])
 	expect(

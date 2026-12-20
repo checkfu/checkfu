@@ -1157,7 +1157,9 @@ const agentDefaultProblems = (
 					: []),
 				...(node.environment_id === undefined &&
 				(defaults.environment_id === null || defaults.environment_id === "")
-					? [`${id}: choose an Environment for this node or set a default Environment.`]
+					? [
+							`${id}: choose an Environment for this node, or set the automation's default Environment (environment_id). An automation does not use the workspace's default Environment.`,
+						]
 					: []),
 				...(node.prompt === undefined && (startingMessage === undefined || startingMessage === "")
 					? [`${id}: write a prompt for this node or set a default prompt.`]

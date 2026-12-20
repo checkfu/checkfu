@@ -149,6 +149,13 @@ it.live(
 			expect(pageTwo.body.data.map((run) => run.id)).toEqual([`srun_${first}_1`])
 			expect(pageTwo.body.next_page).toBeNull()
 			expect((yield* call("GET", "/v1/runs?page=nonsense")).status).toBe(400)
+			expect(yield* call("GET", "/v1/runs?agent_version=1")).toMatchObject({
+				status: 400,
+				body: { error: { message: "Specify agent_id when filtering by agent_version." } },
+			})
+			expect(
+				yield* call("GET", "/v1/runs?from=2026-12-20T00:00:00Z&to=2026-12-19T00:00:00Z"),
+			).toMatchObject({ status: 400, body: { error: { message: "from must not be after to." } } })
 			const later = yield* call<RunList>(
 				"GET",
 				`/v1/runs?from=${encodeURIComponent(all.body.data[0]?.finished_at ?? "")}`,
