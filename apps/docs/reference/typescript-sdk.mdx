@@ -22,8 +22,7 @@ const agent = await client.agents.create({
 	name: "Assistant",
 	model: process.env.CHECKFU_MODEL_ID!,
 })
-const environment = await client.environments.create({ name: "default" })
-const session = await client.sessions.create({ agent: agent.id, environment_id: environment.id })
+const session = await client.sessions.create({ agent: agent.id })
 
 await client.sessions.events.send(session.id, {
 	events: [

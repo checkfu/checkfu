@@ -30,15 +30,14 @@ You need Node.js 22.18+ (or Node 24 / 26+), a Cloudflare Workers Paid account wi
 
   </Step>
 
-  <Step title="Create an Agent and an Environment">
-    An [Agent](/concepts/agents) holds the model and instructions. An [Environment](/concepts/environments) defines the sandbox and egress policy. Export `CHECKFU_MODEL_ID` (for example `anthropic/claude-sonnet-5-5` or `openai/gpt-5.4`) so both the CLI and TypeScript examples use it.
+  <Step title="Create an Agent">
+    An [Agent](/concepts/agents) holds the model and instructions. Export `CHECKFU_MODEL_ID` (for example `anthropic/claude-sonnet-5-5` or `openai/gpt-5.4`) so both the CLI and TypeScript examples use it.
 
     ```sh
     AGENT_ID=$(checkfu agents create --name Assistant --model "$CHECKFU_MODEL_ID" --transform id -r)
-    ENVIRONMENT_ID=$(checkfu environments create --name default --transform id -r)
     ```
 
-    `--transform id -r` prints only the created ID.
+    `--transform id -r` prints only the created ID. Every workspace already has a default [Environment](/concepts/environments), named `default`, which defines the sandbox and egress policy; a Session that names no `environment_id` uses it.
 
   </Step>
 
@@ -46,7 +45,7 @@ You need Node.js 22.18+ (or Node 24 / 26+), a Cloudflare Workers Paid account wi
     A [Session](/concepts/sessions) keeps its conversation log and `/workspace` files across turns.
 
     ```sh
-    SESSION_ID=$(checkfu sessions create --agent "$AGENT_ID" --environment-id "$ENVIRONMENT_ID" --transform id -r)
+    SESSION_ID=$(checkfu sessions create --agent "$AGENT_ID" --transform id -r)
     checkfu sessions connect "$SESSION_ID"
     ```
 
@@ -74,11 +73,7 @@ You need Node.js 22.18+ (or Node 24 / 26+), a Cloudflare Workers Paid account wi
       name: "Assistant",
       model: process.env.CHECKFU_MODEL_ID!,
     })
-    const environment = await client.environments.create({ name: "default" })
-    const session = await client.sessions.create({
-      agent: agent.id,
-      environment_id: environment.id,
-    })
+    const session = await client.sessions.create({ agent: agent.id })
 
     await client.sessions.events.send(session.id, {
       events: [{ type: "user.message", content: [{ type: "text", text: "Write a short status report." }] }],
