@@ -96,6 +96,35 @@ const create = (apiFetch: ApiFetch, path: string, body: unknown) =>
 	)
 
 describe("List endpoints", () => {
+	it("refuses a query parameter close to a declared one, naming the one it meant, and ignores names far from any", () =>
+		run((apiFetch) =>
+			Effect.gen(function* () {
+				for (const [path, sent, meant] of [
+					["/v1/sessions?agent=agent_x", "agent", "agent_id"],
+					["/v1/agents?nme=zz", "nme", "name"],
+					["/v1/sessions?metadata[team]=x", "metadata[team]", "metadata"],
+					["/v1/sessions?statuss=idle", "statuss", "statuses"],
+				] as const) {
+					const refused = yield* call<{ readonly error: { readonly message: string } }>(
+						apiFetch,
+						"GET",
+						path,
+					)
+					expect(refused.status).toBe(400)
+					expect(refused.body.error.message).toBe(
+						`Unknown query parameter ${sent}; did you mean ${meant}?`,
+					)
+				}
+				expect(
+					(yield* call<ListBody>(apiFetch, "GET", "/v1/sessions?statuses[]=idle")).status,
+				).toBe(200)
+				expect(yield* call<ListBody>(apiFetch, "GET", "/v1/agents?cache_buster=1")).toEqual({
+					status: 200,
+					body: { data: [], next_page: null },
+				})
+			}),
+		))
+
 	it("lists agents newest first by default, a page at a time in either order, without archived ones by default", () =>
 		run((apiFetch) =>
 			Effect.gen(function* () {

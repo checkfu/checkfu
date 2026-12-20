@@ -25,7 +25,7 @@ import type * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Hex from "effect/encoding/Hex"
-import * as HttpApiMiddleware from "effect/http-api/HttpApiMiddleware"
+import * as HttpApiError from "effect/http-api/HttpApiError"
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage"
 import * as HttpServerError from "effect/http/HttpServerError"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
@@ -35,9 +35,11 @@ import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
 import * as References from "effect/References"
 import * as Schema from "effect/Schema"
+import type { unhandled } from "effect/Types"
 import * as SchemaAST from "effect/SchemaAST"
 import { MAX_ARTIFACT_BODY_BYTES } from "../Artifacts/ArtifactFiles.ts"
 import { Metrics, commandRejectionOf } from "../Metrics.ts"
+import { nearMissQueryName } from "./QueryNames.ts"
 import {
 	AgentBodyLimit,
 	FileBodyLimit,
@@ -449,17 +451,36 @@ export const FileBodyLimitLive = Layer.succeed(FileBodyLimit, (httpEffect) =>
 	),
 )
 
-export const RequestValidationLive = HttpApiMiddleware.layerSchemaErrorTransform(
-	RequestValidation,
-	(error) => {
-		if (error.kind === "Body" || error.kind === "ResponseHeaders") {
-			return Effect.andThen(
-				Effect.logError("Response encoding failed", error.cause),
-				reject(500, "Internal server error."),
-			)
-		}
-		return reject(400, error.cause.message)
-	},
+const answerSchemaError = (error: HttpApiError.HttpApiSchemaError) => {
+	if (error.kind === "Body" || error.kind === "ResponseHeaders") {
+		return Effect.andThen(
+			Effect.logError("Response encoding failed", error.cause),
+			reject(500, "Internal server error."),
+		)
+	}
+	return reject(400, error.cause.message)
+}
+
+// The endpoint's own failures pass through; a request or answer that does not fit its schema becomes a 400 or 500.
+const answerFailure = (
+	error: unhandled,
+): Effect.Effect<
+	HttpServerResponse.HttpServerResponse,
+	unhandled | Effect.Error<ReturnType<typeof answerSchemaError>>
+> => (HttpApiError.HttpApiSchemaError.is(error) ? answerSchemaError(error) : Effect.fail(error))
+
+const sentQueryNames = (request: HttpServerRequest.HttpServerRequest): ReadonlyArray<string> => {
+	const url = HttpServerRequest.toURL(request)
+	return Option.isSome(url) ? [...new Set(url.value.searchParams.keys())] : []
+}
+
+export const RequestValidationLive = Layer.succeed(RequestValidation, (httpEffect, options) =>
+	Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) => {
+		const nearMiss = nearMissQueryName(options.endpoint, sentQueryNames(request))
+		return nearMiss === undefined
+			? httpEffect.pipe(Effect.catch(answerFailure))
+			: reject(400, `Unknown query parameter ${nearMiss.sent}; did you mean ${nearMiss.meant}?`)
+	}),
 )
 
 export const errorResponse = (error: ApiError) =>
