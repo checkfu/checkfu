@@ -53,6 +53,29 @@ criteria:
     revision_prompt: Update draft.md in the report Artifact to address the checks below.
 ```
 
+### `batch`
+
+Spreads a list of up to 5,000 items over Sessions of their own, a few at a time. `items` renders the list; `prompt` is each item's first message, with `{{trigger.item}}` and `{{trigger.index}}` naming the item as in an `each` step. `agent` and `environment_id` default to the workflow's.
+
+```yaml
+file:
+  type: batch
+  items: "{{trigger.body.tickets}}"
+  prompt: "File {{trigger.item}} as number {{trigger.index}}."
+  concurrency: 20
+  item_spend_limit_micro_usd: 50000
+  then: { out: summary, error: null }
+```
+
+| Field                        | Meaning                                                                                                                                                                                                              |
+| :--------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `concurrency`                | Items whose Sessions run at once, 10 by default and 50 at most. The next item starts as one finishes. The workspace's running-session limit also applies: an item it refuses is tried again on the step's next pass. |
+| `max_items`                  | A lower cap than 5,000 on the list's length.                                                                                                                                                                         |
+| `timeout`                    | Seconds an item's turn may run before it is interrupted and the item fails with `workflow_agent_timeout`.                                                                                                            |
+| `item_spend_limit_micro_usd` | The `model_spend_limit_micro_usd` each item's Session starts with, in place of the agent's default.                                                                                                                  |
+
+Each item ends `done`, with its reply (up to 2,048 characters), or `failed`, with an error. The step takes `out` once every item has an outcome, failed ones included, with `{ items, done, failed }` as its output. It takes `error` only when the list does not render or a Session cannot be opened at all (for example, the environment is archived). The run keeps every item's state, so a run stopped partway goes on from the items not yet finished and never sends an item's message twice. An item whose turn the restart cut short ends `failed` with the error type `interrupted`. Cancelling the run interrupts the items still running.
+
 ### `model`
 
 Runs a single tool-free prompt against any workspace-saved provider serving Chat Completions (`openai-completions`, curated, indexed, or custom-described) using `<provider>/<model>` and `provider_credential_id`:

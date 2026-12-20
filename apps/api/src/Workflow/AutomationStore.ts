@@ -372,6 +372,35 @@ export interface RunForkBranchRecord {
 	readonly finishedAt: number | null
 }
 
+/** One item of a batch step: its Session running, or the outcome it ended with. */
+export type RunBatchItemState =
+	| {
+			readonly type: "running"
+			readonly sessionId: string
+			readonly turn: number
+			readonly since: number
+	  }
+	| { readonly type: "done"; readonly sessionId: string; readonly output: string }
+	| {
+			readonly type: "failed"
+			readonly sessionId: string | null
+			readonly errorType: string
+			readonly message: string
+	  }
+
+export interface RunBatchItem {
+	readonly index: number
+	readonly state: RunBatchItemState
+}
+
+/** How many of a batch step's items have started, and how many of those still run. */
+export interface RunBatchCounts {
+	readonly started: number
+	readonly running: number
+	readonly done: number
+	readonly failed: number
+}
+
 export interface RunStepRecord {
 	readonly stepSeq: number
 	readonly nodeId: string
@@ -397,6 +426,38 @@ const decodeWaitRow = (row: SqlRow): RunWaitRecord => {
 		signalPayloadJson: rowNullableString(row, "signal_payload_json"),
 		createdAt: rowNumber(row, "created_at"),
 		resolvedAt: rowNullableNumber(row, "resolved_at"),
+	}
+}
+
+const batchItemRow = (row: SqlRow): RunBatchItem => {
+	const index = rowNumber(row, "idx")
+	const sessionId = rowNullableString(row, "session_id")
+	const status = rowString(row, "status")
+	if (status === "running" && sessionId !== null) {
+		return {
+			index,
+			state: {
+				type: "running",
+				sessionId,
+				turn: rowNumber(row, "turn"),
+				since: rowNumber(row, "since"),
+			},
+		}
+	}
+	if (status === "done" && sessionId !== null) {
+		return {
+			index,
+			state: { type: "done", sessionId, output: rowNullableString(row, "output") ?? "" },
+		}
+	}
+	return {
+		index,
+		state: {
+			type: "failed",
+			sessionId,
+			errorType: rowNullableString(row, "error_type") ?? "workflow_batch_item_unreadable",
+			message: rowNullableString(row, "error_message") ?? "This item's outcome could not be read.",
+		},
 	}
 }
 
@@ -798,12 +859,67 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 
 	const runRuntimeStore = makeAutomationRunRuntimeStore(sql)
 
+	/** Keeps one item's state; an item that already has an outcome keeps it. */
+	const putBatchItem = (node: string, visit: number, item: RunBatchItem): void => {
+		const { state } = item
+		sql.exec(
+			"INSERT INTO run_batch_items (node_id, visit, idx, status, session_id, turn, since, output, error_type, error_message, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (node_id, visit, idx) DO UPDATE SET status = excluded.status, session_id = excluded.session_id, turn = excluded.turn, since = excluded.since, output = excluded.output, error_type = excluded.error_type, error_message = excluded.error_message, updated_at = excluded.updated_at WHERE run_batch_items.status = 'running'",
+			node,
+			visit,
+			item.index,
+			state.type,
+			state.sessionId,
+			state.type === "running" ? state.turn : null,
+			state.type === "running" ? state.since : null,
+			state.type === "done" ? state.output : null,
+			state.type === "failed" ? state.errorType : null,
+			state.type === "failed" ? state.message : null,
+			now(),
+		)
+	}
+
+	const listBatchItems = (input: {
+		readonly node: string
+		readonly visit: number
+		readonly status?: RunBatchItemState["type"]
+		readonly afterIndex?: number
+		readonly limit: number
+	}): ReadonlyArray<RunBatchItem> =>
+		sqlAll(
+			sql,
+			input.status === undefined
+				? "SELECT idx, status, session_id, turn, since, output, error_type, error_message FROM run_batch_items WHERE node_id = ? AND visit = ? AND idx > ? ORDER BY idx LIMIT ?"
+				: "SELECT idx, status, session_id, turn, since, output, error_type, error_message FROM run_batch_items WHERE node_id = ? AND visit = ? AND idx > ? AND status = ? ORDER BY idx LIMIT ?",
+			...(input.status === undefined
+				? [input.node, input.visit, input.afterIndex ?? -1, input.limit]
+				: [input.node, input.visit, input.afterIndex ?? -1, input.status, input.limit]),
+		).map(batchItemRow)
+
+	const countBatchItems = (node: string, visit: number): RunBatchCounts => {
+		const counts = { started: 0, running: 0, done: 0, failed: 0 }
+		for (const row of sqlAll(
+			sql,
+			"SELECT status, COUNT(*) AS count FROM run_batch_items WHERE node_id = ? AND visit = ? GROUP BY status",
+			node,
+			visit,
+		)) {
+			const count = rowNumber(row, "count")
+			const status = rowString(row, "status")
+			counts.started += count
+			if (status === "running" || status === "done" || status === "failed") {
+				counts[status] += count
+			}
+		}
+		return counts
+	}
+
 	const eraseAll = (): void => {
 		sql.transaction(() => {
 			runRuntimeStore.eraseRuntimeTables()
 			sql.exec("DELETE FROM run_steps")
 			sql.exec("DELETE FROM run_waits")
 			sql.exec("DELETE FROM run_branches")
+			sql.exec("DELETE FROM run_batch_items")
 			sql.exec("DELETE FROM run_dispatch_claims")
 			sql.exec("DELETE FROM run_model_requests")
 			sql.exec("DELETE FROM alarm_jobs")
@@ -824,6 +940,9 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 		openForkBranch,
 		settleForkBranch,
 		listForkBranches,
+		putBatchItem,
+		listBatchItems,
+		countBatchItems,
 		recordRecoveryStrike,
 		claimDispatch,
 		isDispatchClaimed,

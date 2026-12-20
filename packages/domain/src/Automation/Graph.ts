@@ -9,6 +9,7 @@ import {
 	MAX_AUTOMATION_CHOICES,
 	MAX_AUTOMATION_CODE_TIMEOUT_SECONDS,
 	MAX_AUTOMATION_DECISION_INPUT_BYTES,
+	MAX_AUTOMATION_BATCH_ITEMS,
 	MAX_AUTOMATION_EACH_ITEMS,
 	LEGACY_AUTOMATION_EACH_OUTPUT_BYTES,
 	MAX_AUTOMATION_EACH_OUTPUT_BYTES,
@@ -291,6 +292,11 @@ export const renderStartingMessage = (
 	const text = template.includes(OPEN)
 		? textOf(resolveTemplate(template, context(), steps, true))
 		: template
+	return startingMessage(text)
+}
+
+/** A rendered starting message, or why a Session cannot start with it. */
+export const startingMessage = (text: string) => {
 	if (text.length === 0) {
 		return {
 			ok: false as const,
@@ -665,6 +671,9 @@ const templatesOf = (node: AutomationNode | ActionNode): ReadonlyArray<string> =
 	}
 	if (node.type === "consolidate") {
 		return []
+	}
+	if (node.type === "batch") {
+		return [node.items, node.prompt]
 	}
 	if (node.type === "run") {
 		return argumentTemplates(node.input ?? null)
@@ -1165,7 +1174,7 @@ const agentDefaultProblems = (
 	defaults: DefaultResources,
 	startingMessage: string | undefined,
 ): ReadonlyArray<string> =>
-	node.type !== "agent"
+	node.type !== "agent" && node.type !== "batch"
 		? []
 		: [
 				...(node.agent === undefined && (defaults.agent_id === null || defaults.agent_id === "")
@@ -1435,6 +1444,18 @@ export interface RenderedAutomationChild {
 	readonly timeout: number
 }
 
+/** How a batch step ended: every item's outcome counted, or why it could not go on. */
+export type AutomationBatchResult =
+	| {
+			readonly exit: "out"
+			readonly output: {
+				readonly items: number
+				readonly done: number
+				readonly failed: number
+			}
+	  }
+	| { readonly exit: "error"; readonly error: { readonly type: string; readonly message: string } }
+
 export interface AutomationAgentResult {
 	readonly exit: "done" | "needs_action" | "error" | "not_met"
 	readonly session_id?: SessionId
@@ -1616,6 +1637,15 @@ export interface AutomationEffects<R> {
 		startedAt: number,
 		step: AutomationRunStep,
 	) => Effect.Effect<AutomationRunStep, never, R>
+	/** Spreads items over Sessions; parked while some still run, and driven again from this step. */
+	readonly batch?: (
+		id: string,
+		node: Extract<AutomationNode, { readonly type: "batch" }>,
+		items: ReadonlyArray<Json>,
+		prompt: (index: number) => string,
+		steps: ReadonlyArray<AutomationRunStep>,
+		visit: number,
+	) => Effect.Effect<AutomationBatchResult | WorkflowParked, never, R>
 	/** Parked while its turn runs on, when the run is driven again from this step. */
 	readonly agent: (
 		id: string,
@@ -2700,6 +2730,56 @@ export const walkGraph = <R>(
 					}
 					at = node.then.error
 				}
+				continue
+			}
+			if (node.type === "batch") {
+				if (effects?.batch === undefined) {
+					yield* append({ node: id, type: "batch", exit: null })
+					return { kind: "waiting", steps } satisfies GraphOutcome
+				}
+				const listed = listedItems(
+					node.items,
+					resolveTemplate(node.items, context(), inputs),
+					node.max_items ?? MAX_AUTOMATION_BATCH_ITEMS,
+				)
+				const items = Result.getOrElse(listed, (): ReadonlyArray<Json> => [])
+				const result = Result.isFailure(listed)
+					? ({
+							exit: "error",
+							error: { type: "workflow_batch_items_invalid", message: listed.failure },
+						} satisfies AutomationBatchResult)
+					: yield* effects.batch(
+							id,
+							node,
+							items,
+							(index) =>
+								renderTemplate(
+									node.prompt,
+									{ ...context(), item: items[index] ?? null, index },
+									inputs,
+								),
+							inputs,
+							visit,
+						)
+				if (isWorkflowParked(result)) {
+					return { kind: "waiting", steps } satisfies GraphOutcome
+				}
+				if (result.exit === "out") {
+					yield* append({ node: id, type: "batch", exit: "out", output: result.output })
+					at = node.then.out
+					continue
+				}
+				yield* append({ node: id, type: "batch", exit: "error", error: result.error })
+				if (node.then.error === null) {
+					return {
+						kind: "failed",
+						steps,
+						error_type: result.error.type,
+						message: result.error.message,
+						unrecoverable: false,
+					} satisfies GraphOutcome
+				}
+				at = node.then.error
 				continue
 			}
 			if (node.type === "agent") {

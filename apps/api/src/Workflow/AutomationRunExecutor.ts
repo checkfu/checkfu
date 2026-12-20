@@ -43,6 +43,7 @@ import {
 	nextPlatformAutomationOrigin,
 	overrideAutomationSessionInputs,
 	renderStartingMessage,
+	startingMessage,
 	retryWorkflowAction,
 	sessionIdOfNextRun,
 	triggerContext,
@@ -54,6 +55,7 @@ import {
 	workflowToolOutcomeUnconfirmed,
 } from "@checkfu/domain/Automation"
 import type {
+	AutomationBatchResult,
 	AutomationGraph,
 	AutomationGuardSnapshot,
 	AutomationSessionPosition,
@@ -72,6 +74,9 @@ import {
 	MAX_AUTOMATION_CHILD_DEPTH,
 	MAX_AUTOMATION_CRITERIA_ATTEMPTS,
 	MAX_AUTOMATION_DECISION_INPUT_BYTES,
+	DEFAULT_AUTOMATION_BATCH_CONCURRENCY,
+	MAX_AUTOMATION_BATCH_CONCURRENCY,
+	MAX_WORKFLOW_AGENT_OUTPUT_LENGTH,
 	MAX_AUTOMATION_INLINE_OUTPUT_BYTES,
 	MAX_AUTOMATION_RUN_STEPS,
 	MAX_AUTOMATION_STORED_OUTPUT_BYTES,
@@ -148,14 +153,16 @@ const whenRunningSlotFrees = <A>(
 	limited: (result: A) => boolean,
 	timeoutSeconds: number,
 ) =>
-	start.pipe(
-		Effect.repeat({
-			schedule: Schedule.spaced(RUNNING_SLOT_POLL).pipe(
-				Schedule.upTo({ duration: Duration.seconds(timeoutSeconds) }),
-			),
-			while: limited,
-		}),
-	)
+	timeoutSeconds <= 0
+		? start
+		: start.pipe(
+				Effect.repeat({
+					schedule: Schedule.spaced(RUNNING_SLOT_POLL).pipe(
+						Schedule.upTo({ duration: Duration.seconds(timeoutSeconds) }),
+					),
+					while: limited,
+				}),
+			)
 
 const utf8 = new TextEncoder()
 const MAX_STATE_KEYS = 32
@@ -394,6 +401,9 @@ export const StoredRunPositionSchema = Schema.Struct({
 			}),
 		),
 	),
+	active_batch: Schema.optionalKey(
+		Schema.NullOr(Schema.Struct({ node: Schema.String, visit: Schema.Finite })),
+	),
 	session_cursors: Schema.optionalKey(
 		Schema.Record(Schema.String, AutomationSessionPositionSchema),
 	),
@@ -593,6 +603,8 @@ export interface StoredRunPosition {
 		/** When the turn was sent, which its step's timeout counts from. */
 		readonly since?: number
 	} | null
+	/** The batch step whose items' Sessions run; any drive takes it up from its kept items. */
+	readonly active_batch?: { readonly node: string; readonly visit: number } | null
 	readonly session_cursors?: Readonly<Record<string, AutomationSessionPosition>>
 	/**
 	 * The node whose action was last sent; a run re-driven after a Worker crash resumes here.
@@ -1394,6 +1406,10 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		readonly node: Extract<AutomationNode, { readonly type: "agent" }> | undefined
 		readonly steps: ReadonlyArray<AutomationRunStep>
 		readonly candidateSessionId: SessionId
+		/** A batch item's message, already rendered: its Session is its own, whatever the automation reuses. */
+		readonly itemPrompt?: string
+		/** The model spend limit each batch item's Session starts with, in place of the Agent's default. */
+		readonly itemSpendLimit?: number
 	}): Effect.fn.Return<
 		| {
 				readonly opened: true
@@ -1437,7 +1453,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				unrecoverable: false,
 			}
 		}
-		const promptText = params.node?.prompt ?? (params.details.text || null)
+		const promptText = params.itemPrompt ?? params.node?.prompt ?? (params.details.text || null)
 		if (promptText === null) {
 			return {
 				opened: false as const,
@@ -1452,8 +1468,14 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				scheduled_at: params.trigger.scheduled_at,
 				...(params.trigger.delivery === undefined ? {} : { delivery: params.trigger.delivery }),
 			})
-		const rendered = renderStartingMessage(promptText, context, params.steps)
-		const incomingEvent = Option.getOrUndefined(decodeIncomingEvent(params.trigger.trigger_payload))
+		const rendered =
+			params.itemPrompt === undefined
+				? renderStartingMessage(promptText, context, params.steps)
+				: startingMessage(params.itemPrompt)
+		const incomingEvent =
+			params.itemPrompt === undefined
+				? Option.getOrUndefined(decodeIncomingEvent(params.trigger.trigger_payload))
+				: undefined
 		if (!rendered.ok) {
 			return {
 				opened: false as const,
@@ -1462,10 +1484,13 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				unrecoverable: false,
 			}
 		}
-		const slotTimeoutSeconds = params.node?.timeout ?? 3600
+		// a batch item asks for a running slot once: its step tries again at its next pass
+		const slotTimeoutSeconds = params.itemPrompt === undefined ? (params.node?.timeout ?? 3600) : 0
 
 		const sessionKey =
-			params.config.reuseKey === null || params.config.reuseKey === ""
+			params.itemPrompt !== undefined ||
+			params.config.reuseKey === null ||
+			params.config.reuseKey === ""
 				? undefined
 				: params.config.reuseKey
 		const sessionId =
@@ -1581,6 +1606,9 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						title: params.automationName,
 						inputs,
 						...(sessionKey === undefined ? {} : { key: sessionKey }),
+						...(params.itemSpendLimit === undefined
+							? {}
+							: { model_spend_limit_micro_usd: params.itemSpendLimit }),
 					}),
 				),
 			)
@@ -1660,6 +1688,9 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			model: agentVer?.model_id ?? agentHead.model_id,
 			agent_default_model_spend_limit_micro_usd: (agentVer ?? agentHead)
 				.default_model_spend_limit_micro_usd,
+			...(params.itemSpendLimit === undefined
+				? {}
+				: { model_spend_limit_micro_usd: params.itemSpendLimit }),
 			title: params.automationName,
 			metadata_json: "{}",
 			resources: [],
@@ -2465,6 +2496,167 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								} satisfies StoredRunProgress),
 							})
 							return completed
+						}),
+					batch: (id, node, items, prompt, steps, visit) =>
+						Effect.gen(function* () {
+							yield* markInFlight
+							const concurrency = node.concurrency ?? DEFAULT_AUTOMATION_BATCH_CONCURRENCY
+							const timeoutSeconds = node.timeout ?? 3600
+							const pieced = (yield* LocalAutomationRun)?.runId === params.runId
+							const sessionPrefix = params.isInlineBranch
+								? `sess_${params.runId}`
+								: params.trigger.session_id
+							const agentNode = {
+								type: "agent" as const,
+								...(node.agent === undefined ? {} : { agent: node.agent }),
+								...(node.environment_id === undefined
+									? {}
+									: { environment_id: node.environment_id }),
+								...(node.timeout === undefined ? {} : { timeout: node.timeout }),
+							}
+							const agent = node.agent ?? {
+								id: params.details.agent_id,
+								version: params.details.agent_version,
+							}
+							yield* patchPosition((cur) => ({ ...cur, active_batch: { node: id, visit } }))
+							const settle = (result: AutomationBatchResult) =>
+								Effect.as(
+									patchPosition((cur) => ({ ...cur, active_batch: null })),
+									result,
+								)
+							for (;;) {
+								// Each pass settles the items whose turns have ended, then starts the next ones.
+								const running = yield* runStub.listBatchItems({
+									node: id,
+									visit,
+									status: "running",
+									limit: concurrency,
+								})
+								let oldest: number | undefined
+								for (const item of running) {
+									if (item.state.type !== "running") {
+										continue
+									}
+									const { sessionId, turn, since } = item.state
+									const nowMs = yield* Clock.currentTimeMillis
+									const reply = yield* readSettledAgentTurn(
+										SessionId.make(sessionId),
+										turn,
+										agent,
+										timeoutSeconds,
+										params.workspaceId,
+										pieced ? { overdue: nowMs - since >= timeoutSeconds * 1000 } : undefined,
+									)
+									if (reply === undefined) {
+										oldest = Math.min(oldest ?? since, since)
+										continue
+									}
+									yield* runStub.putBatchItem(id, visit, {
+										index: item.index,
+										state:
+											reply.exit === "done"
+												? {
+														type: "done",
+														sessionId,
+														output: (reply.output ?? "").slice(0, MAX_WORKFLOW_AGENT_OUTPUT_LENGTH),
+													}
+												: {
+														type: "failed",
+														sessionId,
+														errorType:
+															reply.exit === "needs_action"
+																? "workflow_batch_item_needs_action"
+																: (reply.error?.type ?? "workflow_agent_error"),
+														message:
+															reply.exit === "needs_action"
+																? "The item's Session stopped to wait for an action."
+																: (reply.error?.message ?? "The agent did not finish the turn."),
+													},
+									})
+								}
+								const counts = yield* runStub.countBatchItems(id, visit)
+								if (counts.started >= items.length && counts.running === 0) {
+									return yield* settle({
+										exit: "out",
+										output: { items: items.length, done: counts.done, failed: counts.failed },
+									})
+								}
+								const room = Math.max(0, concurrency - counts.running)
+								const last = Math.min(items.length, counts.started + room)
+								let limited = false
+								for (let index = counts.started; index < last; index++) {
+									const sessionId = SessionId.make(
+										`${sessionPrefix}${visit === 1 ? "" : `_${visit}`}_${id}_${index}`,
+									)
+									// a piece cut after it sent an item's turn, and before it kept it, finds that turn here
+									const sent = yield* sessionRunner.getSession(sessionId, params.workspaceId)
+									if (sent !== null && sent.turn >= 1) {
+										const since = yield* Clock.currentTimeMillis
+										yield* runStub.putBatchItem(id, visit, {
+											index,
+											state: { type: "running", sessionId, turn: 1, since },
+										})
+										oldest = Math.min(oldest ?? since, since)
+										continue
+									}
+									const opened = yield* openAgentSession({
+										workspaceId: params.workspaceId,
+										automationId: params.automationId,
+										runId: params.runId,
+										rootRunId: params.rootRunId,
+										...(params.isInlineBranch ? { branchId: params.runId } : {}),
+										automationName: params.config.name,
+										config: params.config,
+										details: params.details,
+										trigger: params.trigger,
+										nodeId: id,
+										node: agentNode,
+										steps,
+										candidateSessionId: sessionId,
+										itemPrompt: prompt(index),
+										...(node.item_spend_limit_micro_usd === undefined
+											? {}
+											: { itemSpendLimit: node.item_spend_limit_micro_usd }),
+									})
+									if (
+										!opened.opened &&
+										opened.error_type === ERROR_CODES.workspaceConcurrencyLimited
+									) {
+										limited = true
+										break
+									}
+									if (!opened.opened && opened.unrecoverable) {
+										return yield* settle({
+											exit: "error",
+											error: { type: opened.error_type, message: opened.message },
+										})
+									}
+									const since = yield* Clock.currentTimeMillis
+									yield* runStub.putBatchItem(id, visit, {
+										index,
+										state: opened.opened
+											? { type: "running", sessionId: opened.session_id, turn: opened.turn, since }
+											: {
+													type: "failed",
+													sessionId: null,
+													errorType: opened.error_type,
+													message: opened.message,
+												},
+									})
+									if (opened.opened) {
+										oldest = Math.min(oldest ?? since, since)
+									}
+								}
+								if (pieced && (oldest !== undefined || limited)) {
+									const nowMs = yield* Clock.currentTimeMillis
+									yield* runStub.armDrive(agentTurnRingMs(nowMs - (oldest ?? nowMs)))
+									parkedForWait = true
+									return { [WORKFLOW_PARKED]: true } satisfies WorkflowParked
+								}
+								if (limited && oldest === undefined) {
+									yield* Effect.sleep(RUNNING_SLOT_POLL)
+								}
+							}
 						}),
 					agent: (id, node, steps, visit) =>
 						Effect.gen(function* () {
@@ -4922,7 +5114,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				details.cancel_requested ||
 				(inFlight === undefined
 					? begun || !how.fresh
-					: !how.recovering && !(sent?.node === inFlight.node && sent.visit === inFlight.visit)) ||
+					: !how.recovering &&
+						!(sent?.node === inFlight.node && sent.visit === inFlight.visit) &&
+						!(
+							position.active_batch?.node === inFlight.node &&
+							position.active_batch.visit === inFlight.visit
+						)) ||
 				(position.active_wait !== undefined && position.active_wait !== null) ||
 				(position.pending_join !== undefined && position.pending_join !== null) ||
 				progress.steps.some(
@@ -5028,6 +5225,27 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					})
 					.pipe(Effect.ignore)
 			}
+			if (pos.active_batch !== undefined && pos.active_batch !== null) {
+				const items = yield* runStub.listBatchItems({
+					node: pos.active_batch.node,
+					visit: pos.active_batch.visit,
+					status: "running",
+					limit: MAX_AUTOMATION_BATCH_CONCURRENCY,
+				})
+				yield* Effect.forEach(
+					items,
+					({ state }) =>
+						state.type === "running"
+							? sessionRunner
+									.sendUserInterrupt({
+										session_id: SessionId.make(state.sessionId),
+										workspace_id: WorkspaceId.make(meta.tenantId),
+									})
+									.pipe(Effect.ignore)
+							: Effect.void,
+					{ discard: true },
+				)
+			}
 			const childIds = new Set<string>(pos.branch_ids ?? [])
 			if (pos.pending_join !== undefined && pos.pending_join !== null) {
 				if (pos.pending_join.kind === "child" || pos.pending_join.kind === "each_child") {
@@ -5058,6 +5276,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					active_wait: null,
 					pending_join: null,
 					active_session: null,
+					active_batch: null,
 					public_status: "cancelled",
 				} satisfies StoredRunPosition),
 			})

@@ -701,6 +701,9 @@ export const SessionInputsLive = SessionInputs.toLayer(
 						model: agentRecord?.model_id ?? agentHead.model_id,
 						agent_default_model_spend_limit_micro_usd: (agentRecord ?? agentHead)
 							.default_model_spend_limit_micro_usd,
+						...(args.model_spend_limit_micro_usd === undefined
+							? {}
+							: { model_spend_limit_micro_usd: args.model_spend_limit_micro_usd }),
 						title: args.title,
 						metadata_json: "{}",
 						resources: given.resources,

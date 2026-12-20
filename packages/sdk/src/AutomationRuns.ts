@@ -93,6 +93,7 @@ export const AutomationRunStep = Schema.Struct({
 		"message",
 		"model",
 		"consolidate",
+		"batch",
 	]),
 	exit: Schema.NullOr(Schema.String),
 	started_at: Schema.optionalKey(NonNegativeInt),

@@ -22,6 +22,9 @@ import type {
 	AutomationRunDetailsRecord,
 	AutomationRunMeta,
 	AutomationRunStore,
+	RunBatchCounts,
+	RunBatchItem,
+	RunBatchItemState,
 	RunForkBranchRecord,
 	RunModelSpend,
 	RunModelUsage,
@@ -172,6 +175,16 @@ export type AutomationRunObjectShape = {
 	readonly listForkBranches: (
 		forkNodeId: string,
 	) => Effect.Effect<ReadonlyArray<RunForkBranchRecord>>
+	/** Keeps a batch step's item; an item that already has an outcome keeps it. */
+	readonly putBatchItem: (node: string, visit: number, item: RunBatchItem) => Effect.Effect<void>
+	readonly listBatchItems: (input: {
+		readonly node: string
+		readonly visit: number
+		readonly status?: RunBatchItemState["type"]
+		readonly afterIndex?: number
+		readonly limit: number
+	}) => Effect.Effect<ReadonlyArray<RunBatchItem>>
+	readonly countBatchItems: (node: string, visit: number) => Effect.Effect<RunBatchCounts>
 	/** Claims a non-idempotent action before it is sent; false when an earlier attempt claimed it. */
 	readonly claimDispatch: (marker: string) => Effect.Effect<boolean>
 	readonly isDispatchClaimed: (marker: string) => Effect.Effect<boolean>
@@ -522,6 +535,9 @@ export const makeAutomationRunObjectController = (
 		settleForkBranch: (branchId, status, outputJson) =>
 			Effect.sync(() => store().settleForkBranch(branchId, status, outputJson)),
 		listForkBranches: (forkNodeId) => Effect.sync(() => store().listForkBranches(forkNodeId)),
+		putBatchItem: (node, visit, item) => Effect.sync(() => store().putBatchItem(node, visit, item)),
+		listBatchItems: (input) => Effect.sync(() => store().listBatchItems(input)),
+		countBatchItems: (node, visit) => Effect.sync(() => store().countBatchItems(node, visit)),
 		claimDispatch: (marker) => Effect.sync(() => store().claimDispatch(marker)),
 		isDispatchClaimed: (marker) => Effect.sync(() => store().isDispatchClaimed(marker)),
 		recordModelUsage: (usage, priced) =>
@@ -637,6 +653,9 @@ export const AutomationRunDOLive = AutomationRunDO.make(
 					openForkBranch: controller.openForkBranch,
 					settleForkBranch: controller.settleForkBranch,
 					listForkBranches: controller.listForkBranches,
+					putBatchItem: controller.putBatchItem,
+					listBatchItems: controller.listBatchItems,
+					countBatchItems: controller.countBatchItems,
 					claimDispatch: controller.claimDispatch,
 					isDispatchClaimed: controller.isDispatchClaimed,
 					recordModelUsage: controller.recordModelUsage,

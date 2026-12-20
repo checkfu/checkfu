@@ -192501,7 +192501,8 @@
 							"sessions",
 							"message",
 							"model",
-							"consolidate"
+							"consolidate",
+							"batch"
 						]
 					},
 					"exit": {
@@ -192894,7 +192895,8 @@
 							"sessions",
 							"message",
 							"model",
-							"consolidate"
+							"consolidate",
+							"batch"
 						]
 					},
 					"exit": {
@@ -193867,6 +193869,9 @@
 					},
 					{
 						"$ref": "#/components/schemas/AutomationEachNode_1"
+					},
+					{
+						"$ref": "#/components/schemas/AutomationBatchNode"
 					},
 					{
 						"$ref": "#/components/schemas/AutomationTransformNode_1"
@@ -195300,6 +195305,107 @@
 				"required": ["type", "items", "operation", "then"],
 				"additionalProperties": false,
 				"description": "Map fields or filter items in an input list without running a model or an action."
+			},
+			"AutomationBatchNode": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"enum": ["batch"]
+					},
+					"items": {
+						"type": "string",
+						"maxLength": 4096,
+						"description": "A template that renders a JSON list. Each item gets a Session of its own."
+					},
+					"max_items": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 5000
+					},
+					"agent": {
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["agent"]
+							},
+							"id": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256
+							},
+							"version": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 9007199254740991
+							}
+						},
+						"required": ["type", "id", "version"],
+						"additionalProperties": false
+					},
+					"environment_id": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 256
+					},
+					"prompt": {
+						"type": "string",
+						"maxLength": 4096,
+						"description": "The message each item's Session starts with. {{trigger.item}} and {{trigger.index}} name the item, as in an each step."
+					},
+					"concurrency": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 50,
+						"description": "How many items' Sessions run at once; 10 when absent. The next item starts as one finishes."
+					},
+					"timeout": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 86400
+					},
+					"item_spend_limit_micro_usd": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 999999999999999,
+						"description": "The model_spend_limit_micro_usd each item's Session starts with, in place of the Agent's default. Each item is held to it as a Session is to its own limit, so the batch's spend is bounded by about this times its items."
+					},
+					"then": {
+						"type": "object",
+						"properties": {
+							"out": {
+								"anyOf": [
+									{
+										"type": "string",
+										"pattern": "^[a-z][a-z0-9_]*$",
+										"maxLength": 40
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"error": {
+								"anyOf": [
+									{
+										"type": "string",
+										"pattern": "^[a-z][a-z0-9_]*$",
+										"maxLength": 40
+									},
+									{
+										"type": "null"
+									}
+								]
+							}
+						},
+						"required": ["out", "error"],
+						"additionalProperties": false
+					}
+				},
+				"required": ["type", "items", "prompt", "then"],
+				"additionalProperties": false,
+				"description": "Spreads a list of up to 5,000 items over Sessions, a few at a time, and keeps each item's outcome. A run stopped partway goes on from the items not yet finished. The out exit is taken once every item has an outcome, failed ones included."
 			},
 			"AutomationEachNode_1": {
 				"type": "object",
@@ -197712,6 +197818,9 @@
 					},
 					{
 						"$ref": "#/components/schemas/AutomationEachNode"
+					},
+					{
+						"$ref": "#/components/schemas/AutomationBatchNode"
 					},
 					{
 						"$ref": "#/components/schemas/AutomationTransformNode"
