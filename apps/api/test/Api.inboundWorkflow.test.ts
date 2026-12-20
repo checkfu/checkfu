@@ -1,3 +1,4 @@
+import { signedWebhookHeaders } from "./workerd/AutomationTriggerFixtures.ts"
 import { createHmac, generateKeyPairSync, sign } from "node:crypto"
 import quickbooks from "@checkfu/integrations/services/quickbooks"
 import googleChat from "@checkfu/integrations/services/google-chat"
@@ -1037,6 +1038,45 @@ it(
 				yield* request("POST", tokenBinding.path, tokenBody, replacementHeaders),
 			).toMatchObject({
 				status: 404,
+			})
+			const manual = yield* create<{
+				readonly id: string
+				readonly path: string
+				readonly signing_secret: string
+			}>("/v1/inbound_bindings", { type: "webhook", automation_id: automation.id }, "plain-webhook")
+			const manualBody = { text: "New item" }
+			const deliver = (id: string) =>
+				Effect.gen(function* () {
+					const timestamp = Math.floor((yield* Clock.currentTimeMillis) / 1000)
+					return yield* request(
+						"POST",
+						manual.path,
+						manualBody,
+						signedWebhookHeaders(manual.signing_secret, id, timestamp, JSON.stringify(manualBody)),
+					)
+				})
+			const target = `/v1/automations/${automation.id}`
+			const endpoint = `/v1/inbound_bindings/${manual.id}`
+			expect((yield* request("POST", target + "/pause")).status).toBe(200)
+			expect((yield* request("POST", manual.path, manualBody)).status).toBe(401)
+			expect(yield* deliver("first")).toMatchObject({
+				status: 409,
+				body: { error: "This automation is paused." },
+			})
+			expect((yield* request("GET", endpoint)).body).toMatchObject({ automation_status: "paused" })
+			expect((yield* request("POST", target + "/unpause")).status).toBe(200)
+			const resumed = yield* deliver("first")
+			expect(resumed.status).toBe(200)
+			expect(yield* deliver("first")).toEqual(resumed)
+			expect((yield* request("POST", target + "/archive")).status).toBe(200)
+			expect((yield* deliver("second")).status).toBe(404)
+			expect((yield* request("GET", endpoint)).body).toMatchObject({
+				automation_status: "archived",
+			})
+			expect((yield* request("GET", "/v1/inbound_bindings")).body).toMatchObject({
+				data: expect.arrayContaining([
+					expect.objectContaining({ id: manual.id, automation_status: "archived" }),
+				]),
 			})
 		})
 		try {

@@ -19,6 +19,7 @@ export const InboundEndpoint = Schema.Struct({
 })
 const Summary = Schema.Struct({
 	...InboundEndpoint.fields,
+	automation_status: Schema.optionalKey(Schema.Literals(["active", "paused", "archived"])),
 	event: Schema.optional(Schema.String),
 	source_account: Schema.optional(Schema.String),
 	needs_signing_secret: Schema.optional(Schema.Boolean),

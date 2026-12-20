@@ -778,6 +778,7 @@ export const Integrations = Html.component({
 					revokeError === null ? null : Callout(h, "error", [revokeError]),
 					endpoints?.map((binding) => {
 						const provider = setupProvider(binding)
+						const archived = binding.automation_status === "archived"
 						return h.div
 							.key(binding.id)
 							.attrs({ id: binding.id, ...sx(styles.card, styles.stack) })
@@ -799,13 +800,25 @@ export const Integrations = Html.component({
 										.on("click", Message.RequestedRevoke({ id: binding.id }))
 										.children("Revoke"),
 								),
-								displayUrl(binding, `${binding.id}-endpoint-url`),
+								archived
+									? h.p
+											.attrs(sx(ui.hint))
+											.children(
+												"Inactive · Automation archived. This endpoint no longer starts runs.",
+											)
+									: binding.automation_status === "paused"
+										? h.p
+												.attrs(sx(ui.hint))
+												.children("Automation paused · Resume it to accept deliveries.")
+										: null,
+								archived ? null : displayUrl(binding, `${binding.id}-endpoint-url`),
 								binding.source_account === undefined
 									? null
 									: h.p
 											.attrs(sx(ui.codeSmall, ui.breakAnywhere, ui.muted))
 											.children(binding.source_account),
-								url === undefined ||
+								archived ||
+									url === undefined ||
 									!registrationEnabled(binding.catalog_source ?? binding.type) ||
 									reveal?.id === binding.id
 									? null
@@ -826,7 +839,8 @@ export const Integrations = Html.component({
 													: { subscription: binding.subscription }),
 											},
 										}),
-								provider !== undefined &&
+								!archived &&
+									provider !== undefined &&
 									binding.subscription === undefined &&
 									((binding.catalog_source === undefined &&
 										binding.verification_kind === undefined) ||
