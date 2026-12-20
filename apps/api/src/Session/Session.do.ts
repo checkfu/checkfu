@@ -589,6 +589,11 @@ export const makeSessionObjectController = (
 				),
 			)
 			await runTeardown(lifecycleBoundary("delete.tenant_directory", sessionId))
+			await runTeardown(
+				options.tenants
+					.forTenant(marker.workspace_id)
+					.writeHistoryStore(marker.workspace_id, marker.session_id, null),
+			)
 			await runTeardown(options.tenants.directory.deleteSessionDirectory(marker.session_id))
 		}
 		if (options.repos !== undefined && marker.lineage_id.length > 0) {
@@ -1825,6 +1830,31 @@ export const makeSessionObjectController = (
 		listEvents: (opts) => Effect.promise(() => store().readEvents(opts)),
 		archiveTurns: (keepTurns) => Effect.promise(() => store().archiveTurns(keepTurns)),
 		getLatestSeq: () => Effect.sync(() => store().getLatestSeq()),
+		historyPassages: (input) => Effect.sync(() => store().historyPassages(input)),
+		historyScope: (turn) =>
+			Effect.gen(function* () {
+				const snapshot = store().getSnapshot()
+				if (
+					!options.tenants ||
+					!snapshot ||
+					snapshot.state.status !== "running" ||
+					snapshot.state.turn !== turn
+				) {
+					return null
+				}
+				const actor = store().getTurnActor(turn)
+				if (actor === null) {
+					return null
+				}
+				const { tenantId: workspace, sessionId } = snapshot.meta
+				const scope = yield* options.tenants
+					.forTenant(workspace)
+					.getHistoryStore(workspace, sessionId)
+				if (scope === null || scope.store.actor !== actor) {
+					return null
+				}
+				return { workspace, actor, ids: scope.ids, skipped: scope.skipped, more: scope.more }
+			}),
 		searchHistory: (input) => Effect.sync(() => store().searchHistory(input)),
 		readHistory: (input) => Effect.sync(() => store().readHistory(input)),
 		getRun: (turn) => Effect.sync(() => store().getRun(turn)),
@@ -2320,6 +2350,8 @@ export const SessionDOLive = SessionDO.make(
 					listEvents: controller.listEvents,
 					archiveTurns: controller.archiveTurns,
 					getLatestSeq: controller.getLatestSeq,
+					historyPassages: controller.historyPassages,
+					historyScope: controller.historyScope,
 					searchHistory: controller.searchHistory,
 					readHistory: controller.readHistory,
 					getRun: controller.getRun,

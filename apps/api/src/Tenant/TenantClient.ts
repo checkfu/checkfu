@@ -264,6 +264,9 @@ const makeTenantClientLayer = <E, R>(
 						call("getFailureIssue", (s) => s.getFailureIssue(workspaceId, id)),
 					updateFailureIssue: (workspaceId, id, change) =>
 						call("updateFailureIssue", (s) => s.updateFailureIssue(workspaceId, id, change)),
+					writeHistoryStore: (...args) =>
+						call("writeHistoryStore", (s) => s.writeHistoryStore(...args)),
+					getHistoryStore: (...args) => call("getHistoryStore", (s) => s.getHistoryStore(...args)),
 					listRunIndex: (filter, after, limit) =>
 						call("listRunIndex", (s) => s.listRunIndex(filter, after, limit)),
 					groupRunIndex: (filter, groupBy) =>
@@ -639,6 +642,8 @@ export const makeTenantClientFromStores = (
 				Effect.map(Clock.currentTimeMillis, (nowMs) =>
 					s().updateFailureIssue(workspaceId, id, change, nowMs),
 				),
+			writeHistoryStore: (...args) => Effect.sync(() => s().writeHistoryStore(...args)),
+			getHistoryStore: (...args) => Effect.sync(() => s().getHistoryStore(...args)),
 			listRunIndex: (filter, after, limit) =>
 				Effect.sync(() => s().listRunIndex(filter, after, limit)),
 			groupRunIndex: (filter, groupBy) => Effect.sync(() => s().groupRunIndex(filter, groupBy)),

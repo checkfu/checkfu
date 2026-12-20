@@ -80,6 +80,7 @@ import {
 	AgentDescription,
 	AgentEffort,
 	Actor,
+	HistoryStoreConfig,
 	TraceParent,
 	AgentId,
 	AgentHarness,
@@ -11222,6 +11223,145 @@ const Vaults = HttpApiGroup.make("vaults")
 	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
+const historyStoreParams = {
+	history_store_id: SessionId.annotate({
+		description: "The reader session ID, also the ID of its history store.",
+	}),
+}
+const HistoryStoreResource = Schema.Struct({
+	id: SessionId,
+	type: Schema.Literal("history_store"),
+	...HistoryStoreConfig.fields,
+})
+const HistoryPassage = Schema.Struct({
+	session_id: Schema.String,
+	seq: PositiveInt,
+	turn: PositiveInt,
+	author: Schema.Literals(["user", "agent"]),
+	text: Schema.String,
+	truncated: Schema.Boolean,
+})
+const HistoryStores = HttpApiGroup.make("history_stores")
+	.add(
+		HttpApiEndpoint.put("set", "/v1/history_stores/:history_store_id", {
+			params: historyStoreParams,
+			payload: HistoryStoreConfig,
+			success: HistoryStoreResource,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Set a history store")
+			.annotate(
+				OpenApi.Description,
+				"Grant one reader session access to earlier messages for one actor. Use the reader session ID as the store ID. Replaces the previous grant. Enable history_search and history_read explicitly on the reader agent.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "historyStores",
+				"x-forge-method-name": "set",
+				"x-checkfu-endpoint": { group: "history_stores", endpoint: "set" },
+				"x-checkfu-mcp": false,
+				"x-checkfu-cli": {
+					groupDescription: "Grant a session access to earlier messages and search them",
+				},
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("retrieve", "/v1/history_stores/:history_store_id", {
+			params: historyStoreParams,
+			success: HistoryStoreResource,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Retrieve a history store")
+			.annotate(
+				OpenApi.Description,
+				"Read the actor and source membership granted to the reader session.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "historyStores",
+				"x-forge-method-name": "retrieve",
+				"x-checkfu-endpoint": { group: "history_stores", endpoint: "retrieve" },
+				"x-checkfu-mcp": false,
+				"x-checkfu-cli": {
+					groupDescription: "Grant a session access to earlier messages and search them",
+				},
+			}),
+	)
+	.add(
+		HttpApiEndpoint.delete("delete", "/v1/history_stores/:history_store_id", {
+			params: historyStoreParams,
+			success: Schema.Struct({ id: SessionId, deleted: Schema.Boolean }),
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Delete a history store")
+			.annotate(OpenApi.Description, "Revoke access without deleting the original sessions.")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "historyStores",
+				"x-forge-method-name": "delete",
+				"x-checkfu-endpoint": { group: "history_stores", endpoint: "delete" },
+				"x-checkfu-mcp": false,
+				"x-checkfu-cli": {
+					groupDescription: "Grant a session access to earlier messages and search them",
+				},
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("search", "/v1/history_stores/:history_store_id/search", {
+			params: historyStoreParams,
+			payload: Schema.Struct({
+				query: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)).annotate({
+					description: "Words to search for.",
+				}),
+			}),
+			success: Schema.Struct({
+				matches: Schema.Array(HistoryPassage),
+				skipped: Schema.Array(Schema.String),
+				more: Schema.Boolean,
+			}),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Search a history store")
+			.annotate(
+				OpenApi.Description,
+				"Search up to 50 recent member sessions with settled runs for the configured actor. Return ranked passages and the sessions skipped.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "historyStores",
+				"x-forge-method-name": "search",
+				"x-checkfu-endpoint": { group: "history_stores", endpoint: "search" },
+				"x-checkfu-mcp": false,
+				"x-checkfu-cli": {
+					groupDescription: "Grant a session access to earlier messages and search them",
+				},
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("read", "/v1/history_stores/:history_store_id/read", {
+			params: historyStoreParams,
+			payload: Schema.Struct({
+				session_id: SessionId.annotate({ description: "The session ID returned by search." }),
+				seq: PositiveInt.annotate({ description: "Event sequence returned by search." }),
+			}),
+			success: HistoryPassage,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Read a history passage")
+			.annotate(
+				OpenApi.Description,
+				"Read one matching user or agent message by session and event sequence. Membership is checked again on every read.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "historyStores",
+				"x-forge-method-name": "read",
+				"x-checkfu-endpoint": { group: "history_stores", endpoint: "read" },
+				"x-checkfu-mcp": false,
+				"x-checkfu-cli": {
+					groupDescription: "Grant a session access to earlier messages and search them",
+				},
+			}),
+	)
+	.annotate(OpenApi.Description, "Share selected earlier sessions with one reader session.")
+	.middleware(WorkspaceScope)
+	.middleware(Authentication)
+
 const MemoryStores = HttpApiGroup.make("memory_stores")
 	.add(
 		HttpApiEndpoint.post("create", "/v1/memory_stores", {
@@ -12707,6 +12847,7 @@ type CheckfuApiGroup =
 	| typeof ConnectPages
 	| typeof Webhooks
 	| typeof MemoryStores
+	| typeof HistoryStores
 	| typeof Runner
 
 const apiKeys = ["root_key", "named_key"] as const
@@ -12746,6 +12887,7 @@ export const CheckfuApi: HttpApi.HttpApi<
 		ConnectPages.annotateEndpoints(ApiAccess, ["connect_link"]),
 		Webhooks.annotateEndpoints(ApiAccess, apiKeys),
 		MemoryStores.annotateEndpoints(ApiAccess, apiKeys),
+		HistoryStores.annotateEndpoints(ApiAccess, rootKey),
 		Runner.annotateEndpoints(ApiAccess, ["runner_key"]),
 	)
 	.annotate(OpenApi.Title, "Checkfu API")

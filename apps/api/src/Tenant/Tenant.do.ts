@@ -233,6 +233,14 @@ export type TenantObjectShape = {
 	) => Effect.Effect<ReadonlyArray<TenantBudgetAlert>>
 	/** Keeps a settled run in the workspace's run index, replacing an older copy of it. */
 	readonly recordRunIndex: (row: TenantRunIndexRecord) => Effect.Effect<void>
+	/** Set or revoke the workspace history grant for one reader. */
+	readonly writeHistoryStore: (
+		...args: Parameters<TenantStore["writeHistoryStore"]>
+	) => Effect.Effect<ReturnType<TenantStore["writeHistoryStore"]>>
+	/** Access the workspace history grant for one reader. */
+	readonly getHistoryStore: (
+		...args: Parameters<TenantStore["getHistoryStore"]>
+	) => Effect.Effect<ReturnType<TenantStore["getHistoryStore"]>>
 	/** The runs that pass the filter, newest first. */
 	readonly listRunIndex: (
 		filter: TenantRunIndexFilter,
@@ -1212,6 +1220,8 @@ export const TenantDOLive = TenantDO.make(
 					Effect.map(Clock.currentTimeMillis, (nowMs) =>
 						store().updateFailureIssue(workspaceId, id, change, nowMs),
 					),
+				writeHistoryStore: (...args) => Effect.sync(() => store().writeHistoryStore(...args)),
+				getHistoryStore: (...args) => Effect.sync(() => store().getHistoryStore(...args)),
 				listRunIndex: (filter, after, limit) =>
 					Effect.sync(() => store().listRunIndex(filter, after, limit)),
 				groupRunIndex: (filter, groupBy) =>

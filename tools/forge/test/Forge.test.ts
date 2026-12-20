@@ -573,6 +573,36 @@ describe("Cloudflare Forge pipeline", () => {
 				path: "/v1/files/{file_id}/upload",
 			},
 			{
+				group: "history-stores",
+				name: "delete",
+				httpMethod: "DELETE",
+				path: "/v1/history_stores/{history_store_id}",
+			},
+			{
+				group: "history-stores",
+				name: "read",
+				httpMethod: "POST",
+				path: "/v1/history_stores/{history_store_id}/read",
+			},
+			{
+				group: "history-stores",
+				name: "retrieve",
+				httpMethod: "GET",
+				path: "/v1/history_stores/{history_store_id}",
+			},
+			{
+				group: "history-stores",
+				name: "search",
+				httpMethod: "POST",
+				path: "/v1/history_stores/{history_store_id}/search",
+			},
+			{
+				group: "history-stores",
+				name: "set",
+				httpMethod: "PUT",
+				path: "/v1/history_stores/{history_store_id}",
+			},
+			{
 				group: "inbound-bindings",
 				name: "confirm",
 				httpMethod: "POST",

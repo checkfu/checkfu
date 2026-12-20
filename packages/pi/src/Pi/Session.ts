@@ -138,7 +138,7 @@ export interface PiSessionOptions {
 	/** The Workers AI binding for `web_fetch` and `web_search`. Without it they report they are unavailable. */
 	readonly web?: PiWebBindings
 	/** The session's event log, for `search_history` and `read_history`. Without it they are not offered. */
-	readonly history?: (sessionId: string) => PiHistory
+	readonly history?: (sessionId: string, turn: () => number) => PiHistory
 	readonly createMcp?: (
 		sessionId: string,
 		turn: () => number,
@@ -433,7 +433,7 @@ export const makePiSession = (
 				: yield* Effect.promise(() =>
 						loadWebTools(webBindings, () => admittedExecution()?.networking),
 					)
-		const sessionHistory = options.history?.(sessionId)
+		const sessionHistory = options.history?.(sessionId, admittedTurn)
 		const currentOperationId = (): string | null => admittedExecution()?.operationId ?? null
 		const toolLimit = toolLimitLog(rawCtx.storage.kv)
 		const repeatedCalls = toolLimitLog(rawCtx.storage.kv, REPEATED_CALLS_KEY)

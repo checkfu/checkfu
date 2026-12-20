@@ -862,6 +862,46 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"files", "getUpload">,
 		EndpointJsonBody<"files", "getUpload">
 	>
+	readonly "historyStores.delete": OperationShape<
+		EndpointParams<"history_stores", "delete">,
+		EndpointQuery<"history_stores", "delete">,
+		RequestBody<"history_stores", "delete">,
+		EndpointSuccess<"history_stores", "delete">,
+		EndpointJsonSuccess<"history_stores", "delete">,
+		EndpointJsonBody<"history_stores", "delete">
+	>
+	readonly "historyStores.read": OperationShape<
+		EndpointParams<"history_stores", "read">,
+		EndpointQuery<"history_stores", "read">,
+		RequestBody<"history_stores", "read">,
+		EndpointSuccess<"history_stores", "read">,
+		EndpointJsonSuccess<"history_stores", "read">,
+		EndpointJsonBody<"history_stores", "read">
+	>
+	readonly "historyStores.retrieve": OperationShape<
+		EndpointParams<"history_stores", "retrieve">,
+		EndpointQuery<"history_stores", "retrieve">,
+		RequestBody<"history_stores", "retrieve">,
+		EndpointSuccess<"history_stores", "retrieve">,
+		EndpointJsonSuccess<"history_stores", "retrieve">,
+		EndpointJsonBody<"history_stores", "retrieve">
+	>
+	readonly "historyStores.search": OperationShape<
+		EndpointParams<"history_stores", "search">,
+		EndpointQuery<"history_stores", "search">,
+		RequestBody<"history_stores", "search">,
+		EndpointSuccess<"history_stores", "search">,
+		EndpointJsonSuccess<"history_stores", "search">,
+		EndpointJsonBody<"history_stores", "search">
+	>
+	readonly "historyStores.set": OperationShape<
+		EndpointParams<"history_stores", "set">,
+		EndpointQuery<"history_stores", "set">,
+		RequestBody<"history_stores", "set">,
+		EndpointSuccess<"history_stores", "set">,
+		EndpointJsonSuccess<"history_stores", "set">,
+		EndpointJsonBody<"history_stores", "set">
+	>
 	readonly "inboundBindings.confirm": OperationShape<
 		EndpointParams<"inbound_bindings", "confirm">,
 		EndpointQuery<"inbound_bindings", "confirm">,
@@ -6768,6 +6808,229 @@ export class EffectFilesResource {
 							}),
 					),
 				),
+			),
+			options,
+		)
+	}
+}
+
+export class EffectHistoryStoresResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Revoke access without deleting the original sessions. */
+	delete(
+		historyStoreId: PathParam<"history_stores", "delete", "history_store_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"history_stores", "delete">>, CheckfuSdkError>
+	delete(
+		historyStoreId: PathParam<"history_stores", "delete", "history_store_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"history_stores", "delete">, CheckfuSdkError>
+	delete(
+		historyStoreId: PathParam<"history_stores", "delete", "history_store_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"history_stores", "delete">
+		| WithResponse<EndpointSuccess<"history_stores", "delete">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("history_stores", "delete", { history_store_id: historyStoreId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("historyStores.delete", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.historyStores.delete",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.history_stores.delete({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Read one matching user or agent message by session and event sequence. Membership is checked again on every read. */
+	read(
+		historyStoreId: PathParam<"history_stores", "read", "history_store_id">,
+		params: RequestBody<"history_stores", "read">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"history_stores", "read">>, CheckfuSdkError>
+	read(
+		historyStoreId: PathParam<"history_stores", "read", "history_store_id">,
+		params: RequestBody<"history_stores", "read">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"history_stores", "read">, CheckfuSdkError>
+	read(
+		historyStoreId: PathParam<"history_stores", "read", "history_store_id">,
+		params: RequestBody<"history_stores", "read">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"history_stores", "read">
+		| WithResponse<EndpointSuccess<"history_stores", "read">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("history_stores", "read", { history_store_id: historyStoreId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("historyStores.read", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.historyStores.read",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.history_stores.read({
+									params: pathParams,
+									payload: requestPayload("history_stores", "read", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "history_stores", endpoint: "read" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Read the actor and source membership granted to the reader session. */
+	retrieve(
+		historyStoreId: PathParam<"history_stores", "retrieve", "history_store_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"history_stores", "retrieve">>, CheckfuSdkError>
+	retrieve(
+		historyStoreId: PathParam<"history_stores", "retrieve", "history_store_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"history_stores", "retrieve">, CheckfuSdkError>
+	retrieve(
+		historyStoreId: PathParam<"history_stores", "retrieve", "history_store_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"history_stores", "retrieve">
+		| WithResponse<EndpointSuccess<"history_stores", "retrieve">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("history_stores", "retrieve", { history_store_id: historyStoreId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("historyStores.retrieve", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.historyStores.retrieve",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.history_stores.retrieve({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Search up to 50 recent member sessions with settled runs for the configured actor. Return ranked passages and the sessions skipped. */
+	search(
+		historyStoreId: PathParam<"history_stores", "search", "history_store_id">,
+		params: RequestBody<"history_stores", "search">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"history_stores", "search">>, CheckfuSdkError>
+	search(
+		historyStoreId: PathParam<"history_stores", "search", "history_store_id">,
+		params: RequestBody<"history_stores", "search">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"history_stores", "search">, CheckfuSdkError>
+	search(
+		historyStoreId: PathParam<"history_stores", "search", "history_store_id">,
+		params: RequestBody<"history_stores", "search">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"history_stores", "search">
+		| WithResponse<EndpointSuccess<"history_stores", "search">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("history_stores", "search", { history_store_id: historyStoreId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("historyStores.search", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.historyStores.search",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.history_stores.search({
+									params: pathParams,
+									payload: requestPayload("history_stores", "search", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "history_stores", endpoint: "search" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Grant one reader session access to earlier messages for one actor. Use the reader session ID as the store ID. Replaces the previous grant. Enable history_search and history_read explicitly on the reader agent. */
+	set(
+		historyStoreId: PathParam<"history_stores", "set", "history_store_id">,
+		params: RequestBody<"history_stores", "set">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"history_stores", "set">>, CheckfuSdkError>
+	set(
+		historyStoreId: PathParam<"history_stores", "set", "history_store_id">,
+		params: RequestBody<"history_stores", "set">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"history_stores", "set">, CheckfuSdkError>
+	set(
+		historyStoreId: PathParam<"history_stores", "set", "history_store_id">,
+		params: RequestBody<"history_stores", "set">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"history_stores", "set">
+		| WithResponse<EndpointSuccess<"history_stores", "set">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("history_stores", "set", { history_store_id: historyStoreId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("historyStores.set", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.historyStores.set",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.history_stores.set({
+									params: pathParams,
+									payload: requestPayload("history_stores", "set", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "history_stores", endpoint: "set" }),
+						),
+					),
 			),
 			options,
 		)
@@ -13856,6 +14119,7 @@ export class EffectResources {
 	readonly evalRuns: EffectEvalRunsResource
 	readonly evalSets: EffectEvalSetsResource
 	readonly files: EffectFilesResource
+	readonly historyStores: EffectHistoryStoresResource
 	readonly inboundBindings: EffectInboundBindingsResource
 	readonly inboundChannels: EffectInboundChannelsResource
 	readonly issues: EffectIssuesResource
@@ -13885,6 +14149,7 @@ export class EffectResources {
 		this.evalRuns = new EffectEvalRunsResource(runtime)
 		this.evalSets = new EffectEvalSetsResource(runtime)
 		this.files = new EffectFilesResource(runtime)
+		this.historyStores = new EffectHistoryStoresResource(runtime)
 		this.inboundBindings = new EffectInboundBindingsResource(runtime)
 		this.inboundChannels = new EffectInboundChannelsResource(runtime)
 		this.issues = new EffectIssuesResource(runtime)

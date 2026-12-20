@@ -70,6 +70,9 @@ export interface HistoryTurnPage {
 
 /** One session's event log, read by the history tools. */
 export interface PiHistory {
+	readonly shared?: (
+		request: { readonly query: string } | { readonly session: string; readonly seq: number },
+	) => Promise<string | null>
 	readonly search: (input: HistorySearchInput) => Promise<HistorySearchPage>
 	readonly read: (input: HistoryReadInput) => Promise<HistoryTurnPage>
 }

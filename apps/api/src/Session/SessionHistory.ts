@@ -61,7 +61,7 @@ SELECT json_extract(call.payload_json, '$.name') FROM events AS call
 WHERE call.turn = e.turn AND call.seq < e.seq AND call.type = 'agent.tool_use'
 AND json_extract(call.payload_json, '$.tool_use_id') = json_extract(e.payload_json, '$.tool_use_id')
 ORDER BY call.seq DESC LIMIT 1
-) IN ('search_history', 'read_history')`
+) IN ('search_history', 'read_history','history_search','history_read')`
 
 const INDEX_SQL = `SELECT e.seq, CASE WHEN ${HISTORY_RESULT} THEN NULL ELSE ${bodyOf("e")} END AS body FROM events AS e WHERE e.seq > ? ORDER BY e.seq ASC LIMIT ?`
 
@@ -249,4 +249,61 @@ export const readHistory = (sql: DoSql, input: HistoryReadInput): HistoryTurnPag
 				? { seq: rowNumber(last, "seq") + 1, offset: 0 }
 				: null,
 	}
+}
+
+/** Search and exact reads use the same actor boundary, including for guessed sequence numbers. */
+export type PassageRequest = { readonly workspace: string; readonly actor: string } & (
+	| { readonly terms: ReadonlyArray<string> }
+	| { readonly seq: number }
+)
+
+/** The passage exposed to a reader, never a tool result or the raw event payload. */
+export interface HistoryPassage {
+	readonly seq: number
+	readonly turn: number
+	readonly author: "user" | "agent"
+	readonly text: string
+	readonly truncated: boolean
+}
+
+/** Only completed turns in which every user message was for the granted actor can be shared. */
+export const historyPassages = (
+	sql: DoSql,
+	input: PassageRequest,
+): ReadonlyArray<HistoryPassage> => {
+	const search = "terms" in input
+	const query = search ? matchQuery(input.terms) : undefined
+	if (search) {
+		if (query === undefined) {
+			return []
+		}
+		indexHistory(sql)
+	}
+	const size = search ? HISTORY_SNIPPET_CHARS : HISTORY_READ_CHARS
+	const rows = sqlAll(
+		sql,
+		`SELECT e.seq,e.turn,e.type,${bodyOf("e")} AS body FROM events AS e
+${search ? "JOIN history_index ON history_index.rowid=e.seq WHERE history_index MATCH ?" : "WHERE e.seq=?"}
+AND e.type IN (${MESSAGE_TYPES}) AND e.spillover_r2_key IS NULL
+AND e.turn IN (SELECT turn FROM runs WHERE finished_at IS NOT NULL)
+AND (SELECT MIN(json_extract(u.payload_json,'$.actor') IS ?) FROM events u WHERE u.turn=e.turn AND u.type='user.message')=1
+${search ? "ORDER BY bm25(history_index),e.seq DESC LIMIT ?" : ""}`,
+		...(search ? [query ?? "", input.actor, HISTORY_SEARCH_MATCHES] : [input.seq, input.actor]),
+	)
+	return rows.flatMap((row) => {
+		const body = rowNullableString(row, "body")
+		if (!body) {
+			return []
+		}
+		const start = search ? snippetStart(body, input.terms) : 0
+		return [
+			{
+				seq: rowNumber(row, "seq"),
+				turn: rowNumber(row, "turn"),
+				author: rowString(row, "type") === "user.message" ? ("user" as const) : ("agent" as const),
+				text: body.slice(start, start + size),
+				truncated: start > 0 || body.length > size,
+			},
+		]
+	})
 }

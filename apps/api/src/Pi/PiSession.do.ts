@@ -29,6 +29,7 @@ import {
 	traceRpcEffect,
 } from "../Sqlite/TurnTelemetry.ts"
 import type { TurnTelemetryReporter } from "../Sqlite/TurnTelemetry.ts"
+import { sharedHistoryTool } from "../Session/SharedHistory.ts"
 import { SessionDO } from "../Session/SessionDoDef.ts"
 import type { SessionObjectShape } from "../Session/SessionDoDef.ts"
 import {
@@ -322,7 +323,15 @@ export const PiSessionLive = PiSession.make(
 								),
 						}
 					},
-					history: (session) => ({
+					history: (session, turn) => ({
+						shared: (request) =>
+							run(
+								sharedHistoryTool(
+									sessionObject(session).historyScope(turn()),
+									request,
+									(id, input) => sessionObject(id).historyPassages(input),
+								),
+							),
 						search: (input) =>
 							run(
 								traceRpcEffect(

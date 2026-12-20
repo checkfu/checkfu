@@ -6532,6 +6532,245 @@ const filesRetrieveUploadCommand = CommandMake(
 	),
 )
 
+const historyStoresDeleteCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "history-stores delete",
+	apiGroup: "history_stores",
+	apiEndpoint: "delete",
+	hasBody: false,
+	flags: [
+		{
+			propName: "historyStoreId",
+			flagName: "history-store-id",
+			wireName: "history_store_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const historyStoresDeleteCommand = CommandMake(
+	"delete",
+	{
+		historyStoreId: FlagString("history-store-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("The reader session ID, also the ID of its history store."),
+		),
+	},
+	(flags) => invokeGeneratedOperation(historyStoresDeleteCommandSpec, flags),
+).pipe(CommandWithDescription("Revoke access without deleting the original sessions."))
+
+const historyStoresReadCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "history-stores read",
+	apiGroup: "history_stores",
+	apiEndpoint: "read",
+	hasBody: true,
+	flags: [
+		{
+			propName: "historyStoreId",
+			flagName: "history-store-id",
+			wireName: "history_store_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "seq",
+			flagName: "seq",
+			wireName: "seq",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+	],
+}
+
+const historyStoresReadCommand = CommandMake(
+	"read",
+	{
+		historyStoreId: FlagString("history-store-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("The reader session ID, also the ID of its history store."),
+		),
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("The session ID returned by search."),
+			FlagOptional,
+		),
+		seq: FlagInt("seq").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Event sequence returned by search."),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(historyStoresReadCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Read one matching user or agent message by session and event sequence. Membership is checked again on every read. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
+const historyStoresRetrieveCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "history-stores retrieve",
+	apiGroup: "history_stores",
+	apiEndpoint: "retrieve",
+	hasBody: false,
+	flags: [
+		{
+			propName: "historyStoreId",
+			flagName: "history-store-id",
+			wireName: "history_store_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const historyStoresRetrieveCommand = CommandMake(
+	"retrieve",
+	{
+		historyStoreId: FlagString("history-store-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("The reader session ID, also the ID of its history store."),
+		),
+	},
+	(flags) => invokeGeneratedOperation(historyStoresRetrieveCommandSpec, flags),
+).pipe(
+	CommandWithDescription("Read the actor and source membership granted to the reader session."),
+)
+
+const historyStoresSearchCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "history-stores search",
+	apiGroup: "history_stores",
+	apiEndpoint: "search",
+	hasBody: true,
+	flags: [
+		{
+			propName: "historyStoreId",
+			flagName: "history-store-id",
+			wireName: "history_store_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "query",
+			flagName: "query",
+			wireName: "query",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const historyStoresSearchCommand = CommandMake(
+	"search",
+	{
+		historyStoreId: FlagString("history-store-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("The reader session ID, also the ID of its history store."),
+		),
+		query: FlagString("query").pipe(FlagWithDescription("Words to search for."), FlagOptional),
+	},
+	(flags) => invokeGeneratedOperation(historyStoresSearchCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Search up to 50 recent member sessions with settled runs for the configured actor. Return ranked passages and the sessions skipped. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
+const historyStoresSetCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "history-stores set",
+	apiGroup: "history_stores",
+	apiEndpoint: "set",
+	hasBody: true,
+	flags: [
+		{
+			propName: "historyStoreId",
+			flagName: "history-store-id",
+			wireName: "history_store_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "name",
+			flagName: "name",
+			wireName: "name",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "description",
+			flagName: "description",
+			wireName: "description",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "actor",
+			flagName: "actor",
+			wireName: "actor",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "members",
+			flagName: "members",
+			wireName: "members",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+	],
+}
+
+const historyStoresSetCommand = CommandMake(
+	"set",
+	{
+		historyStoreId: FlagString("history-store-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("The reader session ID, also the ID of its history store."),
+		),
+		name: FlagString("name").pipe(FlagWithDescription("History store name."), FlagOptional),
+		description: FlagString("description").pipe(
+			FlagWithDescription("What this store shares."),
+			FlagOptional,
+		),
+		actor: FlagString("actor").pipe(
+			FlagWithDescription(
+				"The person this is for, in your own words: a user ID, an email or a name, up to 200 characters.",
+			),
+			FlagOptional,
+		),
+		members: FlagString("members").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"One to 50 sources, each with a type (agent or session) and id. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(historyStoresSetCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Grant one reader session access to earlier messages for one actor. Use the reader session ID as the store ID. Replaces the previous grant. Enable history_search and history_read explicitly on the reader agent. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const inboundBindingsConfirmCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "inbound-bindings confirm",
 	apiGroup: "inbound_bindings",
@@ -15012,6 +15251,7 @@ export const buildGeneratedResourceCommands = <
 	const EvalSetsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const EvalSetsRunsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const FilesExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const HistoryStoresExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const InboundBindingsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const InboundChannelsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const InboundChannelsIdentitiesExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -15062,6 +15302,7 @@ export const buildGeneratedResourceCommands = <
 	readonly "eval-sets"?: EvalSetsExtras
 	readonly "eval-sets:runs"?: EvalSetsRunsExtras
 	readonly files?: FilesExtras
+	readonly "history-stores"?: HistoryStoresExtras
 	readonly "inbound-bindings"?: InboundBindingsExtras
 	readonly "inbound-channels"?: InboundChannelsExtras
 	readonly "inbound-channels:identities"?: InboundChannelsIdentitiesExtras
@@ -15302,6 +15543,17 @@ export const buildGeneratedResourceCommands = <
 				filesRetrieveCommand,
 				filesRetrieveUploadCommand,
 				...(extras?.["files"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("history-stores").pipe(
+			CommandWithDescription("Grant a session access to earlier messages and search them"),
+			CommandWithSubcommands([
+				historyStoresDeleteCommand,
+				historyStoresReadCommand,
+				historyStoresRetrieveCommand,
+				historyStoresSearchCommand,
+				historyStoresSetCommand,
+				...(extras?.["history-stores"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("inbound-bindings").pipe(

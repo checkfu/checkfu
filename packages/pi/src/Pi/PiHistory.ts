@@ -80,6 +80,46 @@ const failed = (name: string, error: unknown): ToolExecutionResult =>
 		true,
 	)
 
+const sharedTools = (lookup: NonNullable<PiHistory["shared"]>) => {
+	const read = async (input: Parameters<typeof lookup>[0]) => {
+		try {
+			const result = await lookup(input)
+			return result === null
+				? text("No history grant or matching passage for this session and actor.", true)
+				: text(result)
+		} catch {
+			return text("Shared history is unavailable.", true)
+		}
+	}
+	return [
+		defineTool({
+			name: "history_search",
+			description:
+				"Search the earlier sessions shared with this session for the current person. Use history_read with a returned session_id and seq to read the passage.",
+			parameters: obj({
+				query: str({
+					description: "Words to find.",
+					minLength: 1,
+					maxLength: HISTORY_MAX_QUERY_CHARS,
+				}),
+			}),
+			replay: "safe",
+			execute: async (args) =>
+				args.query.trim() ? read({ query: args.query }) : text("Enter words to search for.", true),
+		}),
+		defineTool({
+			name: "history_read",
+			description: "Read a passage found by history_search.",
+			parameters: obj({
+				session: str({ description: "The session_id from history_search.", minLength: 1 }),
+				seq: int({ description: "The event sequence from history_search.", minimum: 1 }),
+			}),
+			replay: "safe",
+			execute: (args) => read({ session: args.session, seq: args.seq }),
+		}),
+	]
+}
+
 /** `search_history` and `read_history` over one session's event log. */
 export const historyExtension = (history: PiHistory): Extension =>
 	defineExtension({
@@ -162,5 +202,6 @@ export const historyExtension = (history: PiHistory): Extension =>
 					}
 				},
 			}),
+			...(history.shared === undefined ? [] : sharedTools(history.shared)),
 		],
 	})

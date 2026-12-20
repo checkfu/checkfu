@@ -651,6 +651,8 @@ export const BUILTIN_TOOL_NAMES = [
 	"web_fetch",
 	"web_extract",
 	"web_search",
+	"history_search",
+	"history_read",
 	"search_history",
 	"read_history",
 	"ask_user",
@@ -1587,6 +1589,29 @@ export const Actor = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLeng
 		"The person this is for, in your own words: a user ID, an email or a name, up to 200 characters.",
 })
 export type Actor = typeof Actor.Type
+
+/** Sources a workspace explicitly grants to one reader session for one actor. */
+export const HistoryStoreConfig = Schema.Struct({
+	name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
+		description: "History store name.",
+	}),
+	description: Schema.optionalKey(
+		Schema.String.check(Schema.isMaxLength(500)).annotate({
+			description: "What this store shares.",
+		}),
+	),
+	actor: Actor,
+	members: Schema.Array(
+		Schema.Union([
+			Schema.Struct({ type: Schema.Literal("session"), id: SessionId }),
+			Schema.Struct({ type: Schema.Literal("agent"), id: AgentId }),
+		]),
+	)
+		.check(Schema.isMinLength(1), Schema.isMaxLength(50))
+		.annotate({ description: "One to 50 sources, each with a type (agent or session) and id." }),
+})
+/** Settings of an actor-scoped history store. */
+export type HistoryStoreConfig = typeof HistoryStoreConfig.Type
 
 /** A W3C trace context parent: the caller's trace and span this input belongs to. */
 export const TraceParent = Schema.String.check(

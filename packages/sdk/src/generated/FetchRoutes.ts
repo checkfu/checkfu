@@ -199,6 +199,16 @@ export const filesRetrieve =
 	"files.retrieve GET /v1/files/{file_id} 0" as SdkFetchRoute<"files.retrieve">
 export const filesRetrieveUpload =
 	"files.retrieveUpload GET /v1/files/{file_id}/upload 0" as SdkFetchRoute<"files.retrieveUpload">
+export const historyStoresDelete =
+	"historyStores.delete DELETE /v1/history_stores/{history_store_id} 0" as SdkFetchRoute<"historyStores.delete">
+export const historyStoresRead =
+	"historyStores.read POST /v1/history_stores/{history_store_id}/read 24" as SdkFetchRoute<"historyStores.read">
+export const historyStoresRetrieve =
+	"historyStores.retrieve GET /v1/history_stores/{history_store_id} 0" as SdkFetchRoute<"historyStores.retrieve">
+export const historyStoresSearch =
+	"historyStores.search POST /v1/history_stores/{history_store_id}/search 24" as SdkFetchRoute<"historyStores.search">
+export const historyStoresSet =
+	"historyStores.set PUT /v1/history_stores/{history_store_id} 24" as SdkFetchRoute<"historyStores.set">
 export const inboundBindingsConfirm =
 	"inboundBindings.confirm POST /v1/inbound_bindings/{binding_id}/confirm 24" as SdkFetchRoute<"inboundBindings.confirm">
 export const inboundBindingsCreate =
