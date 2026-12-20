@@ -13,8 +13,8 @@ const escapeHtml = (text: string) =>
 		.replaceAll('"', "&quot;")
 		.replaceAll("'", "&#39;")
 
-const page = (title: string, body: string) =>
-	`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title><style>${CONNECT_PAGE_STYLE}</style></head><body><h1>${escapeHtml(title)}</h1>${body}</body></html>`
+const page = (title: string, body: string) => (back: string | null) =>
+	`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title><style>${CONNECT_PAGE_STYLE}</style></head><body><h1>${escapeHtml(title)}</h1>${body}${back === null ? "" : `<p><a href="${escapeHtml(back)}">Back to the app</a></p>`}</body></html>`
 
 export const messagePage = (title: string, text: string) =>
 	page(title, `<p>${escapeHtml(text)}</p>`)

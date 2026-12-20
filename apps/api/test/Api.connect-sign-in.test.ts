@@ -376,6 +376,47 @@ describe("Connect page OAuth sign-in", () => {
 		)
 	})
 
+	it("returns a denied sign-in once to the app without exchanging a code", async () => {
+		await world((send, _vendor, sent) =>
+			Effect.gen(function* () {
+				yield* registerClient(send)
+				const { vault, path } = yield* setup(
+					send,
+					["github", "stripe"],
+					"https://app.example.com/done?step=2&credential_id=old&service=old",
+				)
+				const authorization = yield* signIn(send, path)
+				const callback = new URL(authorization.searchParams.get("redirect_uri") ?? "")
+				const state = authorization.searchParams.get("state") ?? ""
+				const denied = `${callback.pathname}?${new URLSearchParams({ state, error: "access_denied", error_description: "not for forwarding", return_url: "https://other.example.com/" })}`
+				expect(yield* html(send, "GET", denied)).toMatchObject({
+					status: 303,
+					location: `https://app.example.com/done?step=2&status=cancelled&service=github&vault_id=${vault}`,
+				})
+				expect(yield* html(send, "GET", denied)).toMatchObject({ status: 400, location: null })
+				const retry = yield* signIn(send, path)
+				const failure = new URLSearchParams({
+					state: retry.searchParams.get("state") ?? "",
+					error: "temporarily_unavailable",
+				})
+				expect(yield* html(send, "GET", `${callback.pathname}?${failure}`)).toMatchObject({
+					status: 303,
+					location: `https://app.example.com/done?step=2&status=failed&service=github&vault_id=${vault}`,
+				})
+				expect(sent).toEqual([])
+				expect(yield* credentialsOf(send, vault)).toEqual([])
+				const list = yield* html(send, "GET", path)
+				expect(list.body).toContain(
+					'<a href="https://app.example.com/done?step=2&amp;status=cancelled">Back to the app</a>',
+				)
+				const form = yield* html(send, "GET", path + "?service=github")
+				expect(form.body).toContain(
+					'step=2&amp;status=cancelled&amp;service=github">Back to the app',
+				)
+			}),
+		)
+	})
+
 	it("refuses forged state, a provider error, and a callback that does not match the sign-in", async () => {
 		await world((send, vendor, sent) =>
 			Effect.gen(function* () {
@@ -504,6 +545,15 @@ describe("Connect page OAuth sign-in", () => {
 					exp: now - 1,
 				}
 				const expired = yield* minted(claims)
+				const expiredWithReturn = yield* minted({
+					...claims,
+					return_url: "https://app.example.com/done",
+				})
+				const lapsedPage = yield* html(send, "GET", `/connect/${expiredWithReturn}`)
+				expect(lapsedPage.status).toBe(410)
+				expect(lapsedPage.body).toContain(
+					'https://app.example.com/done?status=expired">Back to the app',
+				)
 				const form = { service: "github", intent: "sign_in" }
 				expect((yield* html(send, "GET", `/connect/${expired}`)).status).toBe(410)
 				expect((yield* html(send, "POST", `/connect/${expired}`, form)).status).toBe(410)
