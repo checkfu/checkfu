@@ -2569,10 +2569,10 @@ export const makeSessionStore = (
 		return remRow === undefined ? 0 : rowNumber(remRow, "count")
 	}
 
-	const countDeliverableMachineUsage = (stuckAttempts: number): number => {
+	const countDeliverableTimeUsage = (stuckAttempts: number): number => {
 		const row = sqlOne(
 			sql,
-			"SELECT COUNT(*) AS count FROM tenant_outbox WHERE kind = 'machine_usage' AND attempts < ?",
+			"SELECT COUNT(*) AS count FROM tenant_outbox WHERE kind IN ('time_usage', 'machine_usage') AND attempts < ?",
 			stuckAttempts,
 		)
 		return row === undefined ? 0 : rowNumber(row, "count")
@@ -3233,7 +3233,7 @@ export const makeSessionStore = (
 		countPendingOutbox,
 		flushTenantOutbox,
 		countDeliverableOutbox,
-		countDeliverableMachineUsage,
+		countDeliverableTimeUsage,
 		getDeletionMarker,
 		recordDeletionMarker,
 		clearDeletionMarker,

@@ -4,23 +4,23 @@
 		"plain_turn": {
 			"objects": {
 				"SessionDO": {
-					"rowsRead": 93,
-					"rowsWritten": 64,
-					"statements": 66,
+					"rowsRead": 104,
+					"rowsWritten": 71,
+					"statements": 74,
 					"kvReads": 0,
 					"kvWrites": 0
 				},
 				"PiSession": {
-					"rowsRead": 578,
-					"rowsWritten": 220,
+					"rowsRead": 585,
+					"rowsWritten": 221,
 					"statements": 201,
-					"kvReads": 17,
-					"kvWrites": 7
+					"kvReads": 19,
+					"kvWrites": 10
 				},
 				"TenantDO": {
-					"rowsRead": 6,
+					"rowsRead": 7,
 					"rowsWritten": 0,
-					"statements": 10,
+					"statements": 12,
 					"kvReads": 0,
 					"kvWrites": 0
 				}
@@ -53,23 +53,23 @@
 		"tool_call_turn": {
 			"objects": {
 				"SessionDO": {
-					"rowsRead": 120,
-					"rowsWritten": 83,
-					"statements": 82,
+					"rowsRead": 137,
+					"rowsWritten": 91,
+					"statements": 92,
 					"kvReads": 0,
 					"kvWrites": 0
 				},
 				"PiSession": {
-					"rowsRead": 746,
-					"rowsWritten": 314,
-					"statements": 253,
-					"kvReads": 24,
-					"kvWrites": 11
+					"rowsRead": 765,
+					"rowsWritten": 322,
+					"statements": 258,
+					"kvReads": 28,
+					"kvWrites": 15
 				},
 				"TenantDO": {
-					"rowsRead": 10,
+					"rowsRead": 11,
 					"rowsWritten": 0,
-					"statements": 13,
+					"statements": 15,
 					"kvReads": 0,
 					"kvWrites": 0
 				}
@@ -106,9 +106,9 @@
 		"turn_50": {
 			"objects": {
 				"SessionDO": {
-					"rowsRead": 92,
-					"rowsWritten": 64,
-					"statements": 64,
+					"rowsRead": 103,
+					"rowsWritten": 71,
+					"statements": 72,
 					"kvReads": 0,
 					"kvWrites": 0
 				},
@@ -116,13 +116,13 @@
 					"rowsRead": 224,
 					"rowsWritten": 90,
 					"statements": 104,
-					"kvReads": 13,
-					"kvWrites": 6
+					"kvReads": 14,
+					"kvWrites": 9
 				},
 				"TenantDO": {
-					"rowsRead": 6,
+					"rowsRead": 7,
 					"rowsWritten": 0,
-					"statements": 10,
+					"statements": 12,
 					"kvReads": 0,
 					"kvWrites": 0
 				}
@@ -155,9 +155,9 @@
 		"turn_50_evicted": {
 			"objects": {
 				"SessionDO": {
-					"rowsRead": 96,
-					"rowsWritten": 64,
-					"statements": 67,
+					"rowsRead": 107,
+					"rowsWritten": 71,
+					"statements": 75,
 					"kvReads": 0,
 					"kvWrites": 0
 				},
@@ -165,13 +165,13 @@
 					"rowsRead": 374,
 					"rowsWritten": 91,
 					"statements": 157,
-					"kvReads": 17,
-					"kvWrites": 6
+					"kvReads": 19,
+					"kvWrites": 9
 				},
 				"TenantDO": {
-					"rowsRead": 9,
+					"rowsRead": 10,
 					"rowsWritten": 0,
-					"statements": 10,
+					"statements": 12,
 					"kvReads": 0,
 					"kvWrites": 0
 				}
