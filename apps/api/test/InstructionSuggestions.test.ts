@@ -14,6 +14,7 @@ const summary = (passed: number) => ({
 	input_tokens: 0,
 	output_tokens: 0,
 	cost_micro_usd: 0,
+	unpriced_requests: 0,
 	p50_latency_ms: null,
 	p90_latency_ms: null,
 })
