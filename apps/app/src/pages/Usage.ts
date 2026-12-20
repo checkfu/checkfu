@@ -11,7 +11,7 @@ import { Clock, Effect, Schema } from "effect"
 import { apiRequest, errorMessage, withSignal } from "../api.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
-import { usd } from "../session-usage-format.ts"
+import { runCost } from "../session-usage-format.ts"
 import {
 	USAGE_WINDOWS,
 	countLabel,
@@ -43,11 +43,22 @@ const styles = stylex.create({
 	section: { display: "flex", flexDirection: "column", gap: space.md },
 })
 
+const modelUsage = (usage: {
+	readonly requests: number
+	readonly total_tokens: number
+	readonly cost_micro_usd: number
+	readonly unpriced_requests?: number
+}) => ({
+	requests: usage.requests,
+	tokens: usage.total_tokens,
+	cost: runCost(usage.cost_micro_usd, usage.unpriced_requests ?? 0),
+})
+
 const Day = Schema.Struct({
 	day: Schema.String,
 	requests: Schema.Int,
 	tokens: Schema.Int,
-	cost: Schema.Int,
+	cost: Schema.String,
 	machineMs: Schema.Int,
 	agentMs: Schema.Int,
 })
@@ -55,13 +66,13 @@ const Agent = Schema.Struct({
 	agent: Schema.NullOr(Schema.String),
 	requests: Schema.Int,
 	tokens: Schema.Int,
-	cost: Schema.Int,
+	cost: Schema.String,
 })
 const WorkspaceUsage = Schema.Struct({
 	from: Schema.String,
 	requests: Schema.Int,
 	tokens: Schema.Int,
-	cost: Schema.Int,
+	cost: Schema.String,
 	machineMs: Schema.Int,
 	agentMs: Schema.Int,
 	days: Schema.Array(Day),
@@ -91,26 +102,20 @@ class ReadUsage extends Query.Service<ReadUsage>()("dashboard/ReadWorkspaceUsage
 					])
 					return {
 						from,
-						requests: listed.totals.requests,
-						tokens: listed.totals.total_tokens,
-						cost: listed.totals.cost_micro_usd,
+						...modelUsage(listed.totals),
 						machineMs: listed.machine.duration_ms,
 						agentMs: listed.agent.duration_ms,
 						days: series.buckets
 							.map((bucket) => ({
 								day: bucket.bucket_start,
-								requests: bucket.requests,
-								tokens: bucket.total_tokens,
-								cost: bucket.cost_micro_usd,
+								...modelUsage(bucket),
 								machineMs: bucket.machine.duration_ms,
 								agentMs: bucket.agent.duration_ms,
 							}))
 							.toReversed(),
 						agents: (listed.groups ?? []).map((group) => ({
 							agent: group.key,
-							requests: group.requests,
-							tokens: group.total_tokens,
-							cost: group.cost_micro_usd,
+							...modelUsage(group),
 						})),
 					}
 				},
@@ -196,7 +201,7 @@ export const Usage = Html.component({
 							h.dl
 								.attrs({ "aria-label": "Totals", ...sx(styles.totals) })
 								.children(
-									total("Model cost", usd(usage.cost)),
+									total("Model cost", usage.cost),
 									total("Tokens", countLabel(usage.tokens)),
 									total("Model requests", countLabel(usage.requests)),
 									total("Machine time", durationLabel(usage.machineMs)),
@@ -223,7 +228,7 @@ export const Usage = Html.component({
 											heading: "Day",
 											cell: ({ day }) => h.time.attr("datetime", day).children(dayLabel(day)),
 										},
-										{ key: "cost", heading: "Cost", cell: ({ cost }) => usd(cost) },
+										{ key: "cost", heading: "Cost", cell: ({ cost }) => cost },
 										{ key: "tokens", heading: "Tokens", cell: ({ tokens }) => countLabel(tokens) },
 										{
 											key: "requests",
@@ -262,7 +267,7 @@ export const Usage = Html.component({
 															.attr("href", `/agents/${encodeURIComponent(agent)}`)
 															.children(h.code.attrs(sx(ui.codeMuted)).children(agent)),
 										},
-										{ key: "cost", heading: "Cost", cell: ({ cost }) => usd(cost) },
+										{ key: "cost", heading: "Cost", cell: ({ cost }) => cost },
 										{ key: "tokens", heading: "Tokens", cell: ({ tokens }) => countLabel(tokens) },
 										{
 											key: "requests",
