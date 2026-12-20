@@ -13513,7 +13513,7 @@ export interface PromiseOperationTypes {
 						readonly type: "user.message"
 						readonly id: string
 						readonly processed_at: string | null
-						readonly turn: number
+						readonly turn: number | null
 						readonly queued: boolean
 						readonly content: ReadonlyArray<JsonContentBlock>
 						readonly scheduled_for: string | null
@@ -13565,7 +13565,7 @@ export interface PromiseOperationTypes {
 			readonly data: ReadonlyArray<{
 				readonly type: "session_input"
 				readonly id: string
-				readonly turn: number
+				readonly turn: number | null
 				readonly queued_at: string
 				readonly content: ReadonlyArray<JsonContentBlock>
 				readonly scheduled_for: string | null

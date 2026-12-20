@@ -4176,7 +4176,10 @@ export const UserMessageEventReceipt = Schema.Struct({
 	type: Schema.Literal("user.message"),
 	id: Schema.String,
 	processed_at: Schema.NullOr(Schema.DateTimeUtc),
-	turn: PositiveInt,
+	turn: Schema.NullOr(PositiveInt).annotate({
+		description:
+			"The turn the message starts or joins. Null for a scheduled message: it runs as whatever turn comes next when its time arrives.",
+	}),
 	queued: Schema.Boolean,
 	content: SessionEventFields["user.message"].content,
 	scheduled_for: Schema.NullOr(Schema.DateTimeUtc)
@@ -4190,7 +4193,10 @@ export type UserMessageEventReceipt = typeof UserMessageEventReceipt.Type
 export const SessionQueuedInput = Schema.Struct({
 	type: Schema.Literal("session_input"),
 	id: Schema.String.annotate({ description: "The ID of the message's user.message event." }),
-	turn: PositiveInt.annotate({ description: "The turn the message joins when it starts." }),
+	turn: Schema.NullOr(PositiveInt).annotate({
+		description:
+			"The turn the message joins when it starts. Null for a scheduled message: its turn is known once it is sent.",
+	}),
 	queued_at: Schema.DateTimeUtc,
 	content: SessionEventFields["user.message"].content,
 	scheduled_for: Schema.NullOr(Schema.DateTimeUtc)
