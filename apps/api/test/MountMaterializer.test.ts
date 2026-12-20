@@ -27,6 +27,7 @@ import {
 	loadSessionMountPlan,
 	materializeSandboxMounts,
 	syncMemoryMountsBack,
+	withNotSavedMemory,
 } from "../src/Workspace/MountMaterializer.ts"
 import type { SessionArtifacts } from "../src/Workspace/SessionArtifacts.ts"
 import type { SessionMemory } from "../src/Workspace/SessionMemory.ts"
@@ -672,20 +673,21 @@ describe("Sandbox mount materialization and memory write-back", () => {
 
 		const written: Array<{ readonly path: string; readonly content: string }> = []
 		const removed: Array<string> = []
-		await expect(
-			Effect.runPromise(
-				syncMemoryMountsBack(sandbox, snapshot, {
-					write: (_store, path, content) => {
-						written.push({ path, content })
-						return Effect.void
-					},
-					remove: (_store, path) => {
-						removed.push(path)
-						return Effect.void
-					},
-				}),
-			),
-		).rejects.toThrow(new RegExp(`exceeds ${MAX_MEMORY_CONTENT_BYTES} bytes`))
+		const oversized = await Effect.runPromise(
+			syncMemoryMountsBack(sandbox, snapshot, {
+				write: (_store, path, content) => {
+					written.push({ path, content })
+					return Effect.void
+				},
+				remove: (_store, path) => {
+					removed.push(path)
+					return Effect.void
+				},
+			}),
+		)
+		expect(oversized.notSaved).toEqual([
+			`Memory file 'notes/huge.md' exceeds ${MAX_MEMORY_CONTENT_BYTES} bytes.`,
+		])
 		expect(stats().maxTransferBytes).toBeLessThan(MAX_MEMORY_CONTENT_BYTES)
 		expect(stats().readFileCalls).toBe(0)
 		expect(written).toEqual([])
@@ -729,5 +731,63 @@ describe("Sandbox mount materialization and memory write-back", () => {
 		expect(stats().maxTransferBytes).toBeLessThan(900_000)
 		expect(execRecords.every((entry) => entry.user === "agent")).toBe(true)
 		expect(report.written.toSorted()).toEqual([1, 2, 3, 4, 5, 6].map((i) => `notes/sub/f${i}.md`))
+	})
+
+	it("saves a command's valid memory writes beside one it cannot save, and names that one", async () => {
+		const { sandbox, files } = makeFakeSandbox({})
+		const snapshot = await Effect.runPromise(
+			materializeSandboxMounts(sandbox, {
+				memoryStores: [
+					{
+						name: "notes",
+						access: "read_write",
+						files: [{ relativePath: "kept.md", content: "kept\n" }],
+					},
+				],
+			}),
+		)
+		files.set(`${MEMORY_MOUNT_ROOT}/notes/a.md`, encoder.encode("a\n"))
+		files.set(
+			`${MEMORY_MOUNT_ROOT}/notes/m.md`,
+			new Uint8Array(MAX_MEMORY_CONTENT_BYTES + 50_000).fill(0x7a),
+		)
+		files.set(`${MEMORY_MOUNT_ROOT}/notes/bin.md`, new Uint8Array([0xff, 0xfe, 0x20, 0x62]))
+		files.set(`${MEMORY_MOUNT_ROOT}/notes/kept.md`, new Uint8Array([0xff, 0xfe]))
+		files.set(`${MEMORY_MOUNT_ROOT}/notes/z.md`, encoder.encode("z\n"))
+
+		const written: Array<string> = []
+		const removed: Array<string> = []
+		const report = await Effect.runPromise(
+			syncMemoryMountsBack(sandbox, snapshot, {
+				write: (_store, path) => {
+					written.push(path)
+					return Effect.void
+				},
+				remove: (_store, path) => {
+					removed.push(path)
+					return Effect.void
+				},
+			}),
+		)
+
+		expect(written.toSorted()).toEqual(["a.md", "z.md"])
+		expect(removed).toEqual([])
+		expect(report.notSaved.toSorted()).toEqual([
+			"Memory file 'notes/bin.md' is not valid UTF-8 text.",
+			"Memory file 'notes/kept.md' is not valid UTF-8 text.",
+			`Memory file 'notes/m.md' exceeds ${MAX_MEMORY_CONTENT_BYTES} bytes.`,
+		])
+		const notes = report.nextSnapshot.memoryStores.find((store) => store.name === "notes")
+		expect(notes?.hashes.get("kept.md")).toBe(snapshot.memoryStores[0]?.hashes.get("kept.md"))
+		expect(notes?.hashes.has("m.md")).toBe(false)
+
+		const result = withNotSavedMemory(
+			{ content: [{ type: "text", text: "done" }], isError: false },
+			report.notSaved,
+		)
+		expect(result.content.map((part) => ("text" in part ? part.text : ""))).toEqual([
+			"done",
+			expect.stringContaining("m.md"),
+		])
 	})
 })
