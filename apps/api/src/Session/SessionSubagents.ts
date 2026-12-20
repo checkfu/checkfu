@@ -179,13 +179,13 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 					if (version.replies_only) {
 						return failed(`The agent ${name} only replies, so it cannot run as a subagent.`)
 					}
-					return {
-						agent_id: entry.agent_id,
-						agent_version: version.version,
-						environment_id: meta.environmentId,
-						harness: version.harness,
+					return sameAgentAs({
+						...version,
+						agentId: entry.agent_id,
+						agentVersion: version.version,
+						environmentId: meta.environmentId,
 						model: version.model_id,
-					}
+					})
 				}
 				return failed(
 					names.length === 0
