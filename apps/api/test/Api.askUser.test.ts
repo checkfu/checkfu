@@ -160,6 +160,73 @@ describe("ask_user", () => {
 		}
 	})
 
+	it("refuses a question whose options repeat a value, as a tool error the model reads", async () => {
+		const seen: Array<ReadonlyArray<string>> = []
+		const { layer, closeAll } = makePiDurableTestLayer(
+			(model, context) => {
+				const results = toolResults(context)
+				seen.push(results)
+				if (results.length > 0) {
+					return Promise.resolve(makeAssistantReply(model, null, "Asked again", 3, 2))
+				}
+				const asking: AssistantMessage = {
+					...makeAssistantReply(model, null, "", 3, 2),
+					content: [
+						{
+							type: "toolCall",
+							id: "ask-dup",
+							name: "ask_user",
+							arguments: {
+								question: "Which one?",
+								options: [
+									{ label: "A", value: "a" },
+									{ label: "A2", value: "a" },
+								],
+							},
+						},
+					],
+					stopReason: "toolUse",
+				}
+				return Promise.resolve(asking)
+			},
+			{ mcpTools: [] },
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const agent = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/agents", {
+						name: "Asker",
+						model: "gpt-4o-mini",
+						tools: [{ type: "agent_toolset", configs: [{ name: "ask_user", enabled: true }] }],
+					})
+					const env = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/environments", {
+						name: "Env",
+					})
+					const session = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/sessions", {
+						agent: agent.body.id,
+						environment_id: env.body.id,
+					})
+					const run = yield* call<{ readonly stop_reason?: { readonly type: string } }>(
+						apiFetch,
+						"POST",
+						`/v1/sessions/${session.body.id}/runs`,
+						{ prompt: "Ask me", wait: true, timeout_ms: 10_000 },
+					)
+					expect(run.status).toBe(201)
+					expect(run.body.stop_reason?.type).not.toBe("requires_action")
+					expect(seen.at(-1)).toEqual([
+						expect.stringContaining(
+							'Tool call blocked: The question offers the value "a" twice: give each option its own value.',
+						),
+					])
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	it("is not offered unless the agent turns it on", async () => {
 		const offered: Array<ReadonlyArray<string>> = []
 		const { layer, closeAll } = makePiDurableTestLayer(

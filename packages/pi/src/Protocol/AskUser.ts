@@ -21,6 +21,18 @@ export const AskUserInput = Schema.Struct({
 })
 export type AskUserInput = typeof AskUserInput.Type
 
+/** Why a question cannot be asked as the model gave it, or `undefined` when it can. */
+export const askUserQuestionFault = (input: AskUserInput): string | undefined => {
+	const seen = new Set<string>()
+	for (const { value } of input.options ?? []) {
+		if (seen.has(value)) {
+			return `The question offers the value ${JSON.stringify(value)} twice: give each option its own value.`
+		}
+		seen.add(value)
+	}
+	return undefined
+}
+
 /** What the person answered: the values they picked, and their own words when the question allows them. */
 export const AskUserAnswer = Schema.Struct({
 	selection: Schema.Array(Schema.String),
