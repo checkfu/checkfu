@@ -1,5 +1,5 @@
 import * as Option from "effect/Option"
-import { SESSION_STATE_DIRECTORY } from "../Repo/CommitDiff.ts"
+import { SESSION_STATE_DIRECTORY, SESSION_STATE_IGNORE } from "./WorkspacePolicy.ts"
 import * as Schema from "effect/Schema"
 import type { WorkspaceTool, WorkspaceToolResult } from "./WorkspaceTools.ts"
 import { toolParameters } from "./WorkspaceTools.ts"
@@ -112,7 +112,7 @@ const dir = PROCESS_DIRECTORY
 
 // setsid gives the process its own group, so the command that started it can end without it, and stop reaches
 // what it started. Descriptor 3 holds the input pipe open, so the process sees no end of input until it stops.
-const START = `set -e; id=$1; cwd=$2; cmd=$3; d=${dir}; mkdir -p "$d"; cd "$cwd" 2>/dev/null || { echo "$cwd is not a directory"; exit 0; }
+const START = `set -e; id=$1; cwd=$2; cmd=$3; d=${dir}; mkdir -p "$d"; [ -e "${SESSION_STATE_IGNORE.path}" ] || printf '%s' '${SESSION_STATE_IGNORE.content}' 2>/dev/null >"${SESSION_STATE_IGNORE.path}" || true; cd "$cwd" 2>/dev/null || { echo "$cwd is not a directory"; exit 0; }
 mkfifo "$d/$id.in"; printf '%s' "$cmd" >"$d/$id.cmd"; : >"$d/$id.log"
 setsid bash -c 'exec 3<>"$4"; bash -c "$1" <&3 >"$2" 2>&1; echo $? >"$3"' _ "$cmd" "$d/$id.log" "$d/$id.exit" "$d/$id.in" </dev/null >/dev/null 2>&1 &
 echo $! >"$d/$id.pid"; echo started`

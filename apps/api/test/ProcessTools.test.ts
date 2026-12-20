@@ -1,4 +1,4 @@
-import { execFile, spawn } from "node:child_process"
+import { execFile, execFileSync, spawn } from "node:child_process"
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -9,6 +9,7 @@ import {
 	PROCESS_TOOL_NAMES,
 	runProcessTool,
 } from "../src/Workspace/ProcessTools.ts"
+import { SESSION_STATE_DIRECTORY } from "../src/Workspace/WorkspacePolicy.ts"
 import type { MachineScript } from "../src/Workspace/ProcessTools.ts"
 
 const textOf = (result: { readonly content: ReadonlyArray<{ readonly type: string }> }) =>
@@ -113,6 +114,48 @@ describe("background process tools", () => {
 		} finally {
 			sleeper.kill("SIGKILL")
 			rmSync(folder, { recursive: true, force: true })
+		}
+	})
+
+	it("keeps a process's files out of a repository made at the workspace", async () => {
+		const workspace = mkdtempSync(join(tmpdir(), "checkfu-workspace-"))
+		const run: MachineScript = (script, args) =>
+			new Promise((resolve) => {
+				execFile(
+					"bash",
+					[
+						"-c",
+						script.replaceAll(SESSION_STATE_DIRECTORY, join(workspace, ".checkfu")),
+						"bash",
+						...args,
+					],
+					(error, stdout) => {
+						resolve({ ok: error === null, output: stdout })
+					},
+				)
+			})
+		try {
+			execFileSync("git", ["init", "-q", "."], { cwd: workspace })
+			const started = await runProcessTool(
+				"process_start",
+				{ command: "echo hi", cwd: workspace },
+				run,
+				options,
+				new AbortController().signal,
+			)
+			expect(textOf(started)).toContain(options.newId())
+			expect(existsSync(join(workspace, ".checkfu", "processes", `${options.newId()}.log`))).toBe(
+				true,
+			)
+			writeFileSync(join(workspace, "notes.txt"), "mine\n")
+			expect(
+				execFileSync("git", ["status", "--porcelain", "--untracked-files=all"], {
+					cwd: workspace,
+					encoding: "utf8",
+				}),
+			).toBe("?? notes.txt\n")
+		} finally {
+			rmSync(workspace, { recursive: true, force: true })
 		}
 	})
 

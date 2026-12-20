@@ -3,6 +3,18 @@ import { MAX_OUTPUT_FILES } from "@checkfu/domain/Outputs"
 export { MAX_OUTPUT_FILES }
 
 export const WORKING_DIRECTORY = "/workspace"
+
+/**
+ * The session's own files in its workspace: background processes' output and exit codes, and saved
+ * tool results. They are saved with the workspace but are no one's edit, so a diff leaves them out.
+ */
+export const SESSION_STATE_DIRECTORY = `${WORKING_DIRECTORY}/.checkfu`
+
+/** Keeps the session's own files out of a repository made at /workspace: git ignores everything beside it, itself too. */
+export const SESSION_STATE_IGNORE = {
+	path: `${SESSION_STATE_DIRECTORY}/.gitignore`,
+	content: "*\n",
+} as const
 export const SESSION_OUTPUTS_PATH = "/mnt/session/outputs"
 
 export const DEFAULT_GIT_IDENTITY = {

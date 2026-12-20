@@ -1,7 +1,7 @@
 import { READ_ONLY_WORKSPACE_TOOLS, toolResultFilePath } from "@checkfu/pi/workspace"
 import type { RunVerification, RunVerifyStep } from "@checkfu/pi/session-protocol"
 import { isToolResultFileName } from "./ToolResultFileName.ts"
-import { SCRIPT_OUTPUT, WORKING_DIRECTORY } from "./WorkspacePolicy.ts"
+import { SCRIPT_OUTPUT, SESSION_STATE_IGNORE, WORKING_DIRECTORY } from "./WorkspacePolicy.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { AgentGitIdentity } from "@checkfu/sdk/Schemas"
 import type { EnvironmentConfig } from "@checkfu/sdk/Schemas"
@@ -1372,7 +1372,10 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				): Promise<WorkspaceToolResult> => {
 					const path = toolResultFilePath(turn, taskId, `${tool}.txt`)
 					noteLocalWrite()
-					await onActive((on) => writeFileIn(on.fs, path, text))
+					await onActive(async (on) => {
+						await writeFileIn(on.fs, path, text)
+						await writeFileIn(on.fs, SESSION_STATE_IGNORE.path, SESSION_STATE_IGNORE.content)
+					})
 					return savedWorkspaceResult(tool, text, path)
 				}
 
@@ -1804,6 +1807,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								}
 								await writeFileIn(fs, toolResultFilePath(token.turn, taskId, name), content)
 							}
+							await writeFileIn(fs, SESSION_STATE_IGNORE.path, SESSION_STATE_IGNORE.content)
 						}).pipe(Effect.map((error) => error === undefined)),
 					listOutputs: (turn: number): Effect.Effect<OutputsListing | null> =>
 						Effect.promise(async () =>
