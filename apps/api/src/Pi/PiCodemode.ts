@@ -7,7 +7,7 @@ import type {
 } from "@earendil-works/pi-codemode/portable"
 import type * as Effect from "effect/Effect"
 import type * as Schema from "effect/Schema"
-import { COMPATIBILITY_DATE, TRACE_SAMPLING_RATE } from "../Compatibility.ts"
+import { COMPATIBILITY_DATE, runsFromSource, TRACE_SAMPLING_RATE } from "../Compatibility.ts"
 import { hostOf } from "../WorkerHost.ts"
 
 /** Request payload sent to `CodemodeSandbox.executeWorkflow` for workflow code steps. */
@@ -43,7 +43,7 @@ export type SandboxWorkflowResult = (
 ) & { readonly script_tools_supported?: true; readonly automation_state_supported?: true }
 
 const SANDBOX_CLASS = "CodemodeSandbox"
-const sandboxWorkerEntry = import.meta.url.endsWith(".ts")
+const sandboxWorkerEntry = runsFromSource(import.meta.url)
 	? "./PiCodemodeSandboxWorker.ts"
 	: "./PiCodemodeSandboxWorker.js"
 

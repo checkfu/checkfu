@@ -3,9 +3,9 @@ import type * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { ApiWorker } from "./Api.ts"
-import { TURN_WORKER_PROPS } from "./Compatibility.ts"
+import { runsFromSource, TURN_WORKER_PROPS } from "./Compatibility.ts"
 
-const apiPublicDir = import.meta.url.endsWith(".ts") ? "../public" : "../../public"
+const apiPublicDir = runsFromSource(import.meta.url) ? "../public" : "../../public"
 
 export const API_WORKER_PROPS = {
 	...TURN_WORKER_PROPS,

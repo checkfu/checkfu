@@ -4,6 +4,13 @@ export const COMPATIBILITY_DATE = "2026-11-17"
 
 export const TRACE_SAMPLING_RATE = 1
 
+/**
+ * Whether a module runs from its TypeScript source rather than the built package. The dev loader
+ * reloads a stack by adding a query to every module URL, so only the path is compared.
+ */
+export const runsFromSource = (moduleUrl: string): boolean =>
+	new URL(moduleUrl).pathname.endsWith(".ts")
+
 export const TURN_CODE_UPDATE_STRATEGY = {
 	mode: "deferred",
 	maxDelay: "24 hours",

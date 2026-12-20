@@ -1,5 +1,7 @@
+import { spawnSync } from "node:child_process"
 import { readdirSync, readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
+import { runsFromSource } from "../src/Compatibility.ts"
 
 // A Worker's compatibility date and flags decide how the runtime behaves, so production and the
 // fixtures that stand in for it must agree: the date comes from Compatibility.ts alone, and every
@@ -73,5 +75,27 @@ describe("Worker compatibility", () => {
 			'Fixture.ts sets its date to "2026-12-01", not COMPATIBILITY_DATE.',
 			"Fixture.ts sets nodejs_compat, a flag production does not.",
 		])
+	})
+})
+
+describe("a module that runs from source", () => {
+	it("is told apart from the built package by its path, whatever query the dev loader adds", () => {
+		expect(
+			runsFromSource(
+				"file:///repo/apps/api/src/ApiWorker.ts?alchemy-import-namespace=67050c3a-49ab-4806",
+			),
+		).toBe(true)
+		expect(runsFromSource("file:///repo/node_modules/@checkfu/api/dist/src/ApiWorker.js")).toBe(
+			false,
+		)
+	})
+
+	it("is decided only through runsFromSource", () => {
+		const raw = spawnSync(
+			"git",
+			["grep", "-l", "-F", `import.meta.url.${"endsWith"}(`, "--", "apps", "packages", "tools"],
+			{ cwd: repo, encoding: "utf8" },
+		).stdout.trim()
+		expect(raw).toBe("")
 	})
 })
