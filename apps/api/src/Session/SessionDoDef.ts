@@ -324,6 +324,8 @@ export type SessionObjectShape = {
 	readonly readHistory: (input: HistoryReadInput) => Effect.Effect<HistoryTurnPage>
 	readonly getRun: (turn: number) => Effect.Effect<SessionRunRecord | null>
 	readonly getRunForEvent: (eventId: string) => Effect.Effect<SessionRunRecord | null>
+	/** The actor the turn's first message named, or null. */
+	readonly getTurnActor: (turn: number) => Effect.Effect<string | null>
 	readonly readTurnEvents: (turn: number) => Effect.Effect<ReadonlyArray<SessionEventRow>>
 	readonly getRunCommits: (turn: number) => Effect.Effect<SessionRunCommits>
 	readonly listRuns: (options?: {

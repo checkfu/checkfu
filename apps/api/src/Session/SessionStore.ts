@@ -538,8 +538,7 @@ const TURN_EVENTS_SQL = (() => {
 		`CASE WHEN type IN (${uses}, ${results}) THEN COALESCE(json_extract(payload_json, '$.tool_use_id'), json_extract(payload_json, '$.custom_tool_use_id')) END AS tool_use_id,`,
 		`CASE WHEN type IN (${uses}) THEN json_extract(payload_json, '$.name') END AS name,`,
 		`CASE WHEN type IN (${uses}) THEN json_extract(payload_json, '$.mcp_server_name') END AS server_name,`,
-		`CASE WHEN type IN (${results}) THEN json_extract(payload_json, '$.is_error') END AS is_error,`,
-		"CASE WHEN type = 'user.message' THEN json_extract(payload_json, '$.actor') END AS actor",
+		`CASE WHEN type IN (${results}) THEN json_extract(payload_json, '$.is_error') END AS is_error`,
 		"FROM events WHERE turn = ? ORDER BY seq ASC",
 	].join(" ")
 })()
@@ -1835,16 +1834,13 @@ export const makeSessionStore = (
 		let message: SessionEventRow | null = null
 		let error: SessionEventRow | null = null
 		let lastSucceeded: SessionRunToolCall | null = null
-		let actor: string | null | undefined
 		for (const row of sqlAll(sql, TURN_EVENTS_SQL, turn)) {
 			const seq = rowNumber(row, "seq")
 			const type = rowString(row, "type")
 			const event = rowNullableString(row, "payload_json") === null ? null : decodeEventRow(row)
 			firstSeq ??= seq
 			lastSeq = seq
-			if (type === "user.message") {
-				actor = actor === undefined ? rowNullableString(row, "actor") : actor
-			} else if (type === "session.status_running") {
+			if (type === "session.status_running") {
 				startedAt ??= rowNumber(row, "created_at")
 				settledBy = null
 			} else if (type === "session.status_idle") {
@@ -1890,7 +1886,7 @@ export const makeSessionStore = (
 			error,
 			toolCalls: [...calls.values()].slice(0, MAX_SESSION_RUN_TOOL_CALLS),
 			toolCallCount: calls.size,
-			actor: actor ?? null,
+			actor: getTurnActor(turn),
 			lastSucceeded,
 		}
 	}
@@ -2004,6 +2000,16 @@ export const makeSessionStore = (
 		}
 	}
 
+	// The actor of the turn's first message, without reading the rest of the turn.
+	const getTurnActor = (turn: number): string | null => {
+		const opening = sqlOne(
+			sql,
+			"SELECT json_extract(payload_json, '$.actor') AS actor FROM events WHERE turn = ? AND type = 'user.message' ORDER BY seq ASC LIMIT 1",
+			turn,
+		)
+		return opening === undefined ? null : rowNullableString(opening, "actor")
+	}
+
 	const queuedRun = (turn: number, state: SessionCoreState): SessionRunRecord | null => {
 		const bounds = sqlOne(
 			sql,
@@ -2014,11 +2020,6 @@ export const makeSessionStore = (
 		if (firstSeq === null) {
 			return null
 		}
-		const opening = sqlOne(
-			sql,
-			"SELECT json_extract(payload_json, '$.actor') AS actor FROM events WHERE turn = ? AND type = 'user.message' ORDER BY seq ASC LIMIT 1",
-			turn,
-		)
 		const queued: SessionRunRecord = {
 			turn,
 			status: "queued",
@@ -2030,7 +2031,7 @@ export const makeSessionStore = (
 			error: null,
 			toolCalls: [],
 			toolCallCount: 0,
-			actor: opening === undefined ? null : rowNullableString(opening, "actor"),
+			actor: getTurnActor(turn),
 		}
 		if (state.status !== "terminated") {
 			return queued
@@ -3239,6 +3240,7 @@ export const makeSessionStore = (
 		readHistory: (input: Parameters<typeof readHistory>[1]) => readHistory(sql, input),
 		getRun,
 		getRunForEvent,
+		getTurnActor,
 		readTurnEvents,
 		getRunCommits,
 		listRuns,
