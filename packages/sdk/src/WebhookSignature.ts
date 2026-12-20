@@ -22,6 +22,9 @@ const isWebhookEventType = (value: string): value is WebhookEventType =>
 const isNonEmptyText = (value: unknown): value is string =>
 	typeof value === "string" && value.length > 0
 
+const isIndex = (value: unknown): value is number =>
+	typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+
 const isJson = (value: unknown): value is WebhookJson => {
 	if (value === null || typeof value === "string" || typeof value === "boolean") {
 		return true
@@ -69,12 +72,35 @@ const decodeEvent = (json: unknown): WebhookEvent | undefined => {
 			? { ...envelope, data: { type, id: data["id"], reason, ...conversation } }
 			: undefined
 	}
+	const id = data["id"]
+	if (type === "workspace.checkpoint") {
+		const turn = data["turn"]
+		return isIndex(turn) ? { ...envelope, data: { type, id, turn } } : undefined
+	}
+	if (type === "workspace.restored") {
+		const commit_id = data["commit_id"]
+		const restored_from = data["restored_from"]
+		return isNonEmptyText(commit_id) && isNonEmptyText(restored_from)
+			? { ...envelope, data: { type, id, commit_id, restored_from } }
+			: undefined
+	}
+	if (type === "session.forked") {
+		const forked_from_session_id = data["forked_from_session_id"]
+		const at_seq = data["at_seq"]
+		if (!isNonEmptyText(forked_from_session_id) || (at_seq !== undefined && !isIndex(at_seq))) {
+			return undefined
+		}
+		return {
+			...envelope,
+			data: { type, id, forked_from_session_id, ...(at_seq === undefined ? {} : { at_seq }) },
+		}
+	}
 	const vault = optionalText(data, "vault_id")
 	const automation = optionalText(data, "automation_id")
 	if (vault === undefined || automation === undefined) {
 		return undefined
 	}
-	return { ...envelope, data: { type, id: data["id"], ...vault, ...automation } }
+	return { ...envelope, data: { type, id, ...vault, ...automation } }
 }
 
 const utf8 = new TextEncoder()
@@ -183,17 +209,37 @@ export type WebhookJson =
 	| ReadonlyArray<WebhookJson>
 	| { readonly [key: string]: WebhookJson }
 
+type WorkspaceEventData =
+	| { readonly type: "workspace.checkpoint"; readonly turn: number }
+	| {
+			readonly type: "workspace.restored"
+			readonly commit_id: string
+			readonly restored_from: string
+	  }
+	| {
+			readonly type: "session.forked"
+			readonly forked_from_session_id: string
+			readonly at_seq?: number
+	  }
+
 /** The body of a delivery whose event type this SDK version knows. */
 export interface KnownWebhookEvent {
 	readonly type: "event"
 	readonly id: string
 	readonly created_at: string
 	readonly data: {
-		readonly type: Exclude<WebhookEventType, typeof CHANNEL_DELIVERY_FAILED>
 		readonly id: string
 		readonly vault_id?: string
 		readonly automation_id?: string
-	}
+	} & (
+		| WorkspaceEventData
+		| {
+				readonly type: Exclude<
+					WebhookEventType,
+					typeof CHANNEL_DELIVERY_FAILED | WorkspaceEventData["type"]
+				>
+		  }
+	)
 }
 
 /** The body of a delivery saying an inbound channel dropped a message or could not send a reply. */

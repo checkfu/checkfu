@@ -6,6 +6,11 @@ export * from "./WebhookSignature.ts"
 export const WebhookEventData = Schema.Struct({
 	type: WebhookEventType,
 	id: Schema.String.annotate({ description: "ID of the resource the event is about" }),
+	turn: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+	commit_id: Schema.optionalKey(Schema.String),
+	restored_from: Schema.optionalKey(Schema.String),
+	forked_from_session_id: Schema.optionalKey(Schema.String),
+	at_seq: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
 	vault_id: Schema.optionalKey(
 		Schema.String.annotate({ description: "Parent Vault, on vault_credential events" }),
 	),
