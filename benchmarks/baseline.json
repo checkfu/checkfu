@@ -77,7 +77,7 @@
 		"in_memory_store_doubles": 7,
 		"openapi_json_copies": 3,
 		"pi_own_test_lines": 1865,
-		"api_workerd_test_line_share": 0.3106
+		"api_workerd_test_line_share": 0.3005
 	},
 	"live_stage": null
 }
