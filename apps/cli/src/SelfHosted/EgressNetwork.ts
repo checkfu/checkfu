@@ -4,13 +4,13 @@ import * as ChildProcess from "effect/process/ChildProcess"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 import * as Stream from "effect/Stream"
 
-/** The name session containers reach the runner's egress proxy by, on the runner's own network. */
+/** The name session containers reach the runner's egress proxy by, on each session's own network. */
 export const EGRESS_ALIAS = "checkfu-egress"
 
 /**
  * Forwards each connection on a port to a host and port, the runner's host where the egress
- * proxy listens. It runs in a container on both the default bridge and the runner's internal
- * network, which is the only way out of that network.
+ * proxy listens. It runs in a container on the default bridge and on each session's internal
+ * network, and is the only way out of those networks.
  */
 export const FORWARD_SCRIPT = `const net = require("node:net")
 const [host, port, listen] = [process.argv[1], Number(process.argv[2]), Number(process.argv[3])]
@@ -37,21 +37,23 @@ export interface EgressNetworkOptions {
 	readonly proxyPort: number
 }
 
-/** The Docker network session containers run on, and the forwarder that is its only way out. */
+/**
+ * The forwarder that is the only way out of each session's network, and the networks
+ * themselves: one for each session, so a session reaches no other session's container.
+ */
 export interface EgressNetwork {
-	readonly network: string
 	readonly forwarder: string
+	/** Makes the session's own internal network with the forwarder on it, and answers its name. */
+	readonly join: (session: string) => Effect.Effect<string, EgressNetworkFailed>
+	/** Removes the session's network once its container is gone. */
+	readonly leave: (session: string) => Effect.Effect<void>
 }
 
-const egressNetworkNames = (runnerId: string): EgressNetwork => ({
-	network: `checkfu-runner-${safeName(runnerId)}`,
-	forwarder: `checkfu-runner-${safeName(runnerId)}-egress`,
-})
-
 /**
- * Makes an internal Docker network, which has no route out, and a forwarder to the runner's
- * egress proxy on it, so a session's process that ignores the proxy settings reaches nothing.
- * Both are removed when the scope closes.
+ * Starts a forwarder to the runner's egress proxy, and makes each session an internal Docker
+ * network, which has no route out, with that forwarder as the only other thing on it. A session's
+ * process that ignores the proxy settings reaches nothing, another session's container included.
+ * The forwarder and every network are removed when the scope closes.
  */
 export const scopedEgressNetwork = (options: EgressNetworkOptions) =>
 	Effect.gen(function* () {
@@ -64,45 +66,56 @@ export const scopedEgressNetwork = (options: EgressNetworkOptions) =>
 							extendEnv: true,
 							env: { CHECKFU_RUNNER_KEY: undefined, CHECKFU_API_KEY: undefined },
 							stdin: "ignore",
-							stdout: "ignore",
+							stdout: "pipe",
 							stderr: "pipe",
 						}),
 					)
-					const [stderr, exitCode] = yield* Effect.all(
-						[Stream.mkString(Stream.decodeText(handle.stderr)), handle.exitCode],
+					const [stdout, stderr, exitCode] = yield* Effect.all(
+						[
+							Stream.mkString(Stream.decodeText(handle.stdout)),
+							Stream.mkString(Stream.decodeText(handle.stderr)),
+							handle.exitCode,
+						],
 						{ concurrency: "unbounded" },
 					)
-					return { exitCode: Number(exitCode), stderr: stderr.trim() }
+					return { exitCode: Number(exitCode), stdout, stderr: stderr.trim() }
 				}),
-			).pipe(Effect.catch((error) => Effect.succeed({ exitCode: -1, stderr: error.message })))
+			).pipe(
+				Effect.catch((error) =>
+					Effect.succeed({ exitCode: -1, stdout: "", stderr: error.message }),
+				),
+			)
 		const required = (step: string, args: ReadonlyArray<string>) =>
 			Effect.flatMap(docker(args), (ran) =>
 				ran.exitCode === 0
 					? Effect.void
 					: Effect.fail(new EgressNetworkFailed({ message: `${step}: ${ran.stderr}` })),
 			)
-		const names = egressNetworkNames(options.runnerId)
+		const prefix = `checkfu-runner-${safeName(options.runnerId)}`
+		const forwarder = `${prefix}-egress`
 		const label = `checkfu.runner-egress=${options.runnerId}`
-		const removeBoth = Effect.andThen(
-			docker(["rm", "-f", names.forwarder]),
-			docker(["network", "rm", names.network]),
-		)
-		return yield* Effect.acquireRelease(
+		const networkOf = (session: string) => `${prefix}-session-${safeName(session)}`
+		const removeNetwork = (network: string) =>
+			Effect.andThen(
+				docker(["network", "disconnect", "-f", network, forwarder]),
+				docker(["network", "rm", network]),
+			)
+		const removeAll = Effect.gen(function* () {
+			yield* docker(["rm", "-f", forwarder])
+			const listed = yield* docker(["network", "ls", "-q", "--filter", `label=${label}`])
+			const ids = listed.stdout.split(/\s+/u).filter((id) => id !== "")
+			if (listed.exitCode === 0 && ids.length > 0) {
+				yield* docker(["network", "rm", ...ids])
+			}
+		})
+		yield* Effect.acquireRelease(
 			Effect.gen(function* () {
-				yield* removeBoth
-				yield* required("Could not make the runner's internal Docker network", [
-					"network",
-					"create",
-					"--internal",
-					"--label",
-					label,
-					names.network,
-				])
+				yield* removeAll
 				yield* required("Could not start the runner's egress forwarder", [
 					"run",
 					"-d",
 					"--name",
-					names.forwarder,
+					forwarder,
 					"--label",
 					label,
 					"--add-host",
@@ -122,17 +135,35 @@ export const scopedEgressNetwork = (options: EgressNetworkOptions) =>
 					options.proxyHost,
 					String(options.proxyPort),
 					String(options.proxyPort),
-				]).pipe(Effect.tapError(() => removeBoth))
-				yield* required("Could not join the egress forwarder to the runner's network", [
+				]).pipe(Effect.tapError(() => removeAll))
+			}),
+			() => removeAll,
+		)
+		const join = (session: string) =>
+			Effect.gen(function* () {
+				const network = networkOf(session)
+				yield* removeNetwork(network)
+				yield* required("Could not make the session's internal Docker network", [
+					"network",
+					"create",
+					"--internal",
+					"--label",
+					label,
+					network,
+				])
+				yield* required("Could not join the egress forwarder to the session's network", [
 					"network",
 					"connect",
 					"--alias",
 					EGRESS_ALIAS,
-					names.network,
-					names.forwarder,
-				]).pipe(Effect.tapError(() => removeBoth))
-				return names
-			}),
-			() => Effect.asVoid(removeBoth),
-		)
+					network,
+					forwarder,
+				]).pipe(Effect.tapError(() => docker(["network", "rm", network])))
+				return network
+			})
+		return {
+			forwarder,
+			join,
+			leave: (session) => Effect.asVoid(removeNetwork(networkOf(session))),
+		} satisfies EgressNetwork
 	})

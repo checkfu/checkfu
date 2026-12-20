@@ -331,7 +331,7 @@ describe("self-hosted runner egress and relay proxy", () => {
 					proxy: {
 						url: "http://host.docker.internal:41234",
 						noProxy: "localhost,127.0.0.1",
-						network: "checkfu-isolated",
+						network: { type: "shared", name: "checkfu-isolated" },
 					},
 				}).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, fakeSpawner))
 
