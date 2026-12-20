@@ -197,11 +197,22 @@ class ListWebhooks extends Query.InfiniteService<ListWebhooks>()("dashboard/List
 	)
 }
 
+const Limit = Schema.Struct({ label: Schema.String, ids: Schema.Array(Schema.String) })
+
+const limitsOf = ({ filters }: JsonWebhook): ReadonlyArray<typeof Limit.Type> =>
+	[
+		{ label: "Agents", ids: filters.agent_ids ?? [] },
+		{ label: "Sessions", ids: filters.session_ids ?? [] },
+		{ label: "Automations", ids: filters.automation_ids ?? [] },
+	].filter(({ ids }) => ids.length > 0)
+
 class ReadWebhook extends Query.Service<ReadWebhook>()("dashboard/ReadWebhook", {
 	args: { endpoint: Schema.String },
 	success: Schema.Struct({
 		...Endpoint.fields,
 		url: Schema.String,
+		eventTypes: Schema.Array(Schema.String),
+		limits: Schema.Array(Limit),
 		previousExpiresAt: Schema.NullOr(Schema.String),
 		rotationScope: Schema.NullOr(Schema.String),
 	}),
@@ -214,6 +225,8 @@ class ReadWebhook extends Query.Service<ReadWebhook>()("dashboard/ReadWebhook", 
 				readWebhookDetails(endpoint, signal).then(({ webhook, scope }) => ({
 					...endpointOf(webhook),
 					url: webhook.url,
+					eventTypes: webhook.event_types,
+					limits: limitsOf(webhook),
 					previousExpiresAt: webhook.previous_secret_expires_at,
 					rotationScope: scope,
 				})),
@@ -1042,6 +1055,31 @@ export const Webhooks = Html.component({
 														.children("Cancel"),
 												),
 											),
+								h.section
+									.key("receives")
+									.attrs({ "aria-label": "Receives", ...sx(styles.section) })
+									.children(
+										h.h2.attrs(sx(ui.medium)).children("Receives"),
+										h.dl
+											.attrs(sx(styles.facts, ui.body))
+											.children(
+												h.dt.children("Events"),
+												h.dd.children(
+													details.eventTypes.includes("*")
+														? "Every event"
+														: details.eventTypes.join(", "),
+												),
+												...(details.limits.length === 0
+													? [
+															h.dt.children("From"),
+															h.dd.children("The whole workspace"),
+														]
+													: details.limits.flatMap(({ label, ids }) => [
+															h.dt.children(label),
+															h.dd.children(ids.join(", ")),
+														])),
+											),
+									),
 								deliveryActionError === null ? null : Callout(h, "error", [deliveryActionError]),
 								testUnconfirmed
 									? Callout(h, "error", [
