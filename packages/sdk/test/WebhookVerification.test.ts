@@ -3,12 +3,14 @@ import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Layer from "effect/Layer"
+import * as Schema from "effect/Schema"
 import { afterEach, vi } from "vitest"
 import { Checkfu } from "../src/Checkfu.ts"
 import { CheckfuClient } from "../src/Client.ts"
 import type { CheckfuClientService } from "../src/Client.ts"
 import { CheckfuConfigError } from "../src/Errors.ts"
 import {
+	WebhookEventEnvelope,
 	WebhookVerificationError,
 	unwrapWebhookEvent,
 	verifyWebhookSignature,
@@ -54,6 +56,46 @@ const SECRET_A = `whsec_${btoa("checkfu-webhook-test-secret-alpha-01")}`
 const SECRET_B = `whsec_${btoa("checkfu-webhook-test-secret-beta-002")}`
 
 describe("SDK WebhookVerification", () => {
+	it("preserves session and workspace details in verified deliveries", async () => {
+		const now = 1_770_000_000
+		const unwrap = async (data: unknown) => {
+			const payload = {
+				type: "event",
+				id: "evt_session",
+				created_at: "2026-02-02T00:00:00.000Z",
+				data,
+			}
+			const body = JSON.stringify(payload)
+			return unwrapWebhookEvent(
+				body,
+				{
+					"webhook-id": payload.id,
+					"webhook-timestamp": String(now),
+					"webhook-signature": await sign(SECRET_A, payload.id, now, body),
+				},
+				{ secret: SECRET_A, nowSeconds: now },
+			)
+		}
+		const fork = { type: "session.forked", id: "sess_copy", forked_from_session_id: "sess_source" }
+		for (const data of [
+			{ type: "workspace.checkpoint", id: "sess_1", turn: 3 },
+			{ type: "workspace.restored", id: "sess_1", commit_id: "new", restored_from: "old" },
+			fork,
+			{ ...fork, at_seq: 0 },
+		]) {
+			const event = await unwrap({ ...data, extra: "ignored" })
+			expect(event.data).toStrictEqual(data)
+			expect(Schema.decodeUnknownSync(WebhookEventEnvelope)(event).data).toStrictEqual(data)
+		}
+		for (const data of [
+			{ type: "workspace.checkpoint", id: "sess_1", turn: "3" },
+			{ type: "workspace.restored", id: "sess_1", commit_id: "new" },
+			{ ...fork, at_seq: -1 },
+		]) {
+			await expect(unwrap(data)).rejects.toBeInstanceOf(WebhookVerificationError)
+		}
+	})
+
 	it("returns a signed event of a type this SDK does not know, with its data as sent", async () => {
 		const now = 1_770_000_000
 		const future = {

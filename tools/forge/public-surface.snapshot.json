@@ -19722,7 +19722,7 @@
 			"WebhookEventEnvelope": {
 				"fields": ["created_at", "data", "id", "type"],
 				"required": ["created_at", "data", "id", "type"],
-				"schemaHash": "ae267d9f0a7b0adc42b6d3f590f6775e65a0ec67c4bb7fdbeb5a124ea75f93df"
+				"schemaHash": "ce44bad2208240a71271dac09b24e2572ee40e8c80b0064c99254de88f8400f1"
 			}
 		}
 	},
@@ -20119,7 +20119,7 @@
 				"workspace.checkpoint",
 				"workspace.restored"
 			],
-			"schemaHash": "ae267d9f0a7b0adc42b6d3f590f6775e65a0ec67c4bb7fdbeb5a124ea75f93df"
+			"schemaHash": "ce44bad2208240a71271dac09b24e2572ee40e8c80b0064c99254de88f8400f1"
 		}
 	},
 	"sdk": {
