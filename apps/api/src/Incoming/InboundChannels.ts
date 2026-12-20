@@ -1370,11 +1370,8 @@ const channelObject = Effect.gen(function* () {
 
 			const sessionFor = Effect.fnUntraced(function* (
 				owned: Binding,
-				job: Pick<DeliveryJob, "thread" | "kind" | "sender">,
-				named: { readonly title: string; readonly metadata: Readonly<Record<string, string>> } = {
-					title: "",
-					metadata: {},
-				},
+				job: Pick<DeliveryJob, "thread" | "kind" | "sender" | "address">,
+				test?: { readonly title: string; readonly metadata: Readonly<Record<string, string>> },
 			) {
 				// A shared conversation never runs with one member's vaults.
 				const identity =
@@ -1457,6 +1454,13 @@ const channelObject = Effect.gen(function* () {
 					job.kind === undefined
 						? undefined
 						: yield* conversationIdOf(digest, owned.channel.id, job.thread)
+				const named = test ?? {
+					title: `${owned.channel.type} · ${job.address?.space ?? job.thread}`,
+					metadata: {
+						inbound_channel_id: owned.channel.id,
+						...(conversation === undefined ? {} : { channel_conversation_id: conversation }),
+					},
+				}
 				const opened = yield* sessionRunner
 					.openSession({
 						session_id: session,
@@ -1468,7 +1472,7 @@ const channelObject = Effect.gen(function* () {
 						model: agentVersion?.model_id ?? agentHead.model_id,
 						agent_default_model_spend_limit_micro_usd: (agentVersion ?? agentHead)
 							.default_model_spend_limit_micro_usd,
-						title: named.title === "" ? null : named.title,
+						title: named.title,
 						metadata_json: JSON.stringify(named.metadata),
 						resources: prepared.success.resources,
 						mcp_server_credentials: mcpServerCredentials,
