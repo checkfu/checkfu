@@ -626,6 +626,9 @@ const AgentDetail = Html.component({
 								: active
 									? Chip(h, "Active", "green")
 									: Chip(h, "Archived", "gray"),
+							active && !readOnly && agent.draft !== null
+								? Chip(h, "Unpublished draft", "gray")
+								: null,
 							agent.replies_only === true ? Chip(h, "Replies only", "gray") : null,
 						],
 						actions,

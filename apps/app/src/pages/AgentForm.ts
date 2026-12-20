@@ -77,6 +77,8 @@ const DraftSnapshot = Schema.Struct({
 })
 export type AgentCreateDraft = typeof DraftSnapshot.Type
 export type AgentCreateSubmission = typeof Submission.Type
+const SaveAction = Schema.Literals(["save", "test", "draft", "publish"])
+export type AgentSaveAction = typeof SaveAction.Type
 const Editable = Schema.Literals(["name", "model", "description", "system"])
 const Harness = Schema.Literals(AGENT_HARNESSES)
 const EditState = { dirty: Schema.Boolean, pending: Schema.Boolean }
@@ -116,7 +118,7 @@ const Message = UiSchema.TaggedEnum({
 	RefreshModelKeys: {},
 	ChangedEdit: EditState,
 	ReviewNavigation: { attempt: Router.Attempt },
-	Submit: { test: Schema.Boolean },
+	Submit: { action: SaveAction },
 	Authenticated: {},
 	Cancel: {},
 	Rebase: {},
@@ -220,6 +222,7 @@ class ParseYaml extends Command.Service<ParseYaml>()("dashboard/ParseAgentFormYa
 
 class WriteAgent extends Command.Service<WriteAgent>()("dashboard/WriteAgent", {
 	args: {
+		action: SaveAction,
 		base: Schema.NullOr(Agent),
 		draft: Draft,
 		text: Schema.NullOr(Schema.String),
@@ -361,6 +364,19 @@ const BindingSetup = Schema.Struct({
 	testAccounts: AgentTestAccounts,
 })
 
+const edited = ({ base, source, draft }: FormModel) =>
+	base !== null && (source?.touched === true || !same(draft, draftOf(base)))
+
+const canPublish = (model: FormModel, current: Agent | null) =>
+	model.base !== null &&
+	model.base.draft !== null &&
+	current !== null &&
+	!model.pending &&
+	!model.scopeChanged &&
+	!needsReview(model, current) &&
+	!edited(model) &&
+	same(model.base.draft, current.draft)
+
 const canSubmit = (model: FormModel, current: Agent | null, problems: DraftProblems) => {
 	const { draft, source, showYaml } = model
 	return (
@@ -450,11 +466,12 @@ export const AgentForm = Html.component({
 			}
 			return openingDraft ? $.set(initial).run(OpenCreateDraft.make()) : initial
 		},
-		subscriptions: ({ model: { base, draft, source, pending, saved } }) => {
+		subscriptions: ({ model }) => {
+			const { base, pending, saved } = model
 			if (base === null) {
 				return []
 			}
-			const dirty = source?.touched === true || !same(draft, draftOf(base))
+			const dirty = edited(model)
 			return [
 				!saved &&
 					(dirty || pending) &&
@@ -629,19 +646,27 @@ export const AgentForm = Html.component({
 					),
 				})
 			},
-			Submit: ($, { test }) => {
+			Submit: ($, { action }) => {
 				const { base, draft, source, showYaml, submission, scope, draftTicket } = $.model
-				if (!canSubmit($.model, $.props.current, problemsOf(draft))) {
+				if (
+					action === "publish"
+						? !canPublish($.model, $.props.current)
+						: !canSubmit($.model, $.props.current, problemsOf(draft))
+				) {
 					return $.model
 				}
 
-				const text = showYaml || source?.touched === true ? (source?.text ?? null) : null
+				const text =
+					action !== "publish" && (showYaml || source?.touched === true)
+						? (source?.text ?? null)
+						: null
 				const saving = $.evolve({
 					pending: true,
 					error: null,
-					testRun: test ? findTestAccounts($.model) : null,
+					testRun: action === "test" ? findTestAccounts($.model) : null,
 				}).run(
 					WriteAgent.make({
+						action,
 						base,
 						draft,
 						text,
@@ -774,12 +799,45 @@ export const AgentForm = Html.component({
 						)
 			return editor
 				.attrs(sx(styles.form))
-				.on("submit", ({ fields }) => Message.Submit({ test: fields.save_action === "test" }))
+				.on("submit", ({ fields }) =>
+					Message.Submit({ action: fields.save_action === "test" ? "test" : "save" }),
+				)
 				.children(
 					h.fieldset
 						.attrs(sx(styles.fields))
 						.disabled(blocked)
 						.children(
+							base === null || base.draft === null
+								? null
+								: h.div.attrs(sx(styles.fields)).children(
+										h.h2.attrs(sx(styles.sectionTitle)).children("Unpublished draft"),
+										h.p
+											.attrs(sx(ui.hint))
+											.children(
+												`Draft based on version ${base.draft.base_version}. Publishing applies these changes to version ${base.version}. The form below shows the published version. Save draft adds your edits to the draft.`,
+											),
+										...Object.entries(base.draft.changes).map(([field, value]) =>
+											h.div.children(
+												h.strong.children(field.replaceAll("_", " ")),
+												h.pre
+													.attrs(sx(styles.preformatted))
+													.children(
+														value === null
+															? "Clear"
+															: typeof value === "string"
+																? value
+																: JSON.stringify(value, null, 2),
+													),
+											),
+										),
+										!same(base.draft, h.props.current?.draft)
+											? Callout(h, "info", ["The draft changed. Reopen the editor to review it."])
+											: null,
+										Button(h, { type: "button" })
+											.disabled(!canPublish(model, h.props.current))
+											.on("click", Message.Submit({ action: "publish" }))
+											.children("Publish"),
+									),
 							model.draftRestored
 								? h.p.attr("role", "status").attrs(sx(ui.hint)).children("Draft restored.")
 								: null,
@@ -1078,6 +1136,12 @@ export const AgentForm = Html.component({
 									.disabled(blocked)
 									.on("click", Message.Cancel())
 									.children(base === null && hasDraft ? "Keep draft and close" : "Cancel"),
+								base === null
+									? null
+									: Button(h, { type: "button", variant: "outline" })
+											.disabled(!edited(model) || !canSubmit(model, h.props.current, problems))
+											.on("click", Message.Submit({ action: "draft" }))
+											.children("Save draft"),
 								Button(h, { type: "submit" })
 									.ref(SaveButton)
 									.disabled(!canSubmit(model, h.props.current, problems))
