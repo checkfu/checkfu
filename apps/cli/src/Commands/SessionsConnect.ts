@@ -401,6 +401,7 @@ const renderConnectEvent = (
 	stopConnectDeferred: Deferred.Deferred<void>,
 	expectArchivedEvent: boolean,
 	rawStructuredMode: boolean,
+	inputIsPiped: boolean,
 ): Effect.Effect<void, CliFailure, Command.CommandContext<"checkfu"> | Stdio.Stdio> =>
 	Effect.gen(function* () {
 		const eventSeq = event.seq
@@ -422,9 +423,8 @@ const renderConnectEvent = (
 					.flatMap((block) => (block.type === "text" ? [block.text] : []))
 					.join("\n")
 				if (!rawStructuredMode && text.length > 0) {
-					yield* writeStdoutLine(
-						`[${event.type === "system.message" ? "system" : "user"}] ${escapeTerminalControlCharacters(text)}`,
-					)
+					const line = `[${event.type === "system.message" ? "system" : "user"}] ${escapeTerminalControlCharacters(text)}`
+					yield* inputIsPiped ? writeStderrLine(line) : writeStdoutLine(line)
 				}
 				break
 			}
@@ -1008,6 +1008,7 @@ export const sessionsConnectCommand = Command.make(
 							stopConnectDeferred,
 							expectArchivedEvent,
 							rawStructuredMode,
+							!isInteractiveTty,
 						),
 					),
 					Effect.catch((error) =>
