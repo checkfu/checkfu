@@ -1885,6 +1885,10 @@ export const makeSessionStore = (
 		verification?: RunVerification,
 		timing?: HarnessTurnTiming,
 	): void => {
+		// A session ended before its first turn ran none.
+		if (turn < 1) {
+			return
+		}
 		const run = summarizeTurn(turn)
 		if (run.status === "settled") {
 			enqueueRunSummary(run, timing)

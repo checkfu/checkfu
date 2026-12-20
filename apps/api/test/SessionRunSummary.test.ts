@@ -131,6 +131,58 @@ describe("run summaries", () => {
 		}
 	})
 
+	it("sends no run for a session ended before its first turn, and lists none an older build recorded", async () => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			const store = makeSessionStore(sql, { now: () => 1000 })
+			store.initSession({
+				sessionId: "sess_unused",
+				tenantId: "ws_runs",
+				agentId: "agnt_runs",
+				agentVersion: 1,
+				environmentId: "env_runs",
+				harness: "pi",
+				model: "openai/gpt-4o-mini",
+			})
+			await store.appendEvent({
+				eventId: "ended_0",
+				turn: 0,
+				type: "session.status_terminated",
+				payload: { type: "session.status_terminated", turn: 0 },
+			})
+			expect(await settledRuns(store, 2000)).toEqual([])
+		} finally {
+			close()
+		}
+		const tenantDb = makeTestDoSql()
+		try {
+			const tenant = makeTenantStore(tenantDb.sql, () => 0)
+			tenant.recordRunIndex({
+				id: "srun_sess_unused_0",
+				workspace_id: "ws_runs",
+				session_id: "sess_unused",
+				agent_id: "agnt_runs",
+				agent_version: 1,
+				turn: 0,
+				status: "stopped",
+				stop_reason: null,
+				error_type: null,
+				actor: null,
+				cost_micro_usd: 0,
+				input_tokens: 0,
+				output_tokens: 0,
+				tool_calls: 0,
+				started_at: null,
+				finished_at: 1000,
+				first_token_ms: null,
+				first_tool_ms: null,
+			})
+			expect(tenant.listRunIndex({ workspace_id: "ws_runs" }, null, 50).data).toEqual([])
+		} finally {
+			tenantDb.close()
+		}
+	})
+
 	it("keeps the newest copy of a run, lists by filter a page at a time, groups with latency, and forgets old runs", () => {
 		const { sql, close } = makeTestDoSql()
 		try {

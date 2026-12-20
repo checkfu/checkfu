@@ -100,7 +100,8 @@ const decodeRow = (row: SqlRow): TenantRunIndexRow => ({
 })
 
 const whereOf = (filter: TenantRunIndexFilter) => {
-	const clauses = ["workspace_id = ?"]
+	// Older builds recorded a turn-0 row for a session ended before its first turn; it is no run.
+	const clauses = ["workspace_id = ?", "turn >= 1"]
 	const bindings: Array<string | number> = [filter.workspace_id]
 	const equal = (column: string, value: string | number | undefined) => {
 		if (value !== undefined) {
