@@ -251,7 +251,8 @@ it(
 						}>
 					}>(sent)
 					const [held] = receipt.data
-					expect(held).toMatchObject({ queued: true, scheduled_for: later })
+					// Its turn is known once it is sent: whatever runs before then takes the next turn.
+					expect(held).toMatchObject({ queued: true, turn: null, scheduled_for: later })
 
 					const view = yield* json<{ readonly status: string }>(
 						yield* sendRequest(fetch, {
@@ -283,7 +284,7 @@ it(
 						}),
 					)
 					expect(listed.data).toEqual([
-						expect.objectContaining({ id: held?.id, scheduled_for: later }),
+						expect.objectContaining({ id: held?.id, turn: null, scheduled_for: later }),
 					])
 
 					const cancelled = yield* sendRequest(fetch, {

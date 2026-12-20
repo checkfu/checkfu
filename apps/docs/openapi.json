@@ -94335,10 +94335,17 @@
 														"description": "The ID of the message's user.message event."
 													},
 													"turn": {
-														"type": "integer",
-														"minimum": 1,
-														"maximum": 9007199254740991,
-														"description": "The turn the message joins when it starts."
+														"anyOf": [
+															{
+																"type": "integer",
+																"minimum": 1,
+																"maximum": 9007199254740991
+															},
+															{
+																"type": "null"
+															}
+														],
+														"description": "The turn the message joins when it starts. Null for a scheduled message: its turn is known once it is sent."
 													},
 													"queued_at": {
 														"type": "string"
@@ -193346,9 +193353,17 @@
 								]
 							},
 							"turn": {
-								"type": "integer",
-								"minimum": 1,
-								"maximum": 9007199254740991
+								"anyOf": [
+									{
+										"type": "integer",
+										"minimum": 1,
+										"maximum": 9007199254740991
+									},
+									{
+										"type": "null"
+									}
+								],
+								"description": "The turn the message starts or joins. Null for a scheduled message: it runs as whatever turn comes next when its time arrives."
 							},
 							"queued": {
 								"type": "boolean"

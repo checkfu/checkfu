@@ -3698,7 +3698,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									type: "user.message" as const,
 									id: eventId,
 									processed_at: null,
-									turn: held.turn,
+									turn: null,
 									queued: true,
 									content: messageBlocks(item.content, item.images),
 									scheduled_for: DateTime.makeUnsafe(item.scheduled_for),
@@ -4374,7 +4374,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					) => ({
 						type: "session_input" as const,
 						id: payload.event_id,
-						turn: payload.turn,
+						turn: scheduledFor === null ? payload.turn : null,
 						queued_at: DateTime.makeUnsafe(createdAt),
 						content: messageBlocks(
 							[{ type: "text" as const, text: payload.text }],
