@@ -20,6 +20,7 @@ const MISSING = 44
 const WRONG_KIND = 45
 const EXISTS = 46
 const READ_CHANGED = 47
+const LINK = 48
 
 const STAT = `[ -e "$1" ] || exit ${MISSING}; stat -L -c '%f %s %Y' -- "$1"`
 const READDIR = `[ -d "$1" ] || { [ -e "$1" ] && exit ${WRONG_KIND}; exit ${MISSING}; }
@@ -96,6 +97,7 @@ const RM = `[ -e "$1" ] || [ -L "$1" ] || exit ${MISSING}
 rm -f -- "$1" 2>/dev/null && exit 0
 [ -d "$1" ] && [ ! -L "$1" ] && exit ${WRONG_KIND}
 rm -f -- "$1"`
+const KIND = `[ -L "$1" ] && exit ${LINK}; [ -d "$1" ] && exit ${WRONG_KIND}; [ -e "$1" ] || exit ${MISSING}`
 const RENAME = `[ -e "$1" ] || [ -L "$1" ] || exit ${MISSING}; mv -T -- "$1" "$2"`
 
 const FILE_KIND = 8
@@ -196,6 +198,31 @@ const command =
 			["sh", "-c", script, "sh", ...args],
 			stdin === undefined ? AS_AGENT : { ...AS_AGENT, stdin },
 		)
+
+/**
+ * What is at `path` in the machine, without following a symbolic link there: a mount's own `stat`
+ * follows links, and the workspace answers `lstat` of a mounted path with it.
+ */
+export const lstatInSandbox = async (
+	inSandbox: InSandbox,
+	path: string,
+): Promise<{ readonly isDirectory: boolean; readonly isSymbolicLink: boolean }> => {
+	const signal = callSignal(undefined)
+	signal?.throwIfAborted()
+	const { exitCode, stderr } = await inSandbox(command(KIND, [path]), signal)
+	switch (exitCode) {
+		case 0:
+			return { isDirectory: false, isSymbolicLink: false }
+		case WRONG_KIND:
+			return { isDirectory: true, isSymbolicLink: false }
+		case LINK:
+			return { isDirectory: false, isSymbolicLink: true }
+		case MISSING:
+			throw failure("ENOENT", `No such file or directory: ${path}`)
+		default:
+			throw failure("EIO", stderr.trim() || `exit code ${exitCode}`)
+	}
+}
 
 export const makeSandboxMount = (root: string, inSandbox: InSandbox): PassthroughMount => {
 	const at = (rel: string): string => (rel === "" ? root : `${root}/${rel}`)
