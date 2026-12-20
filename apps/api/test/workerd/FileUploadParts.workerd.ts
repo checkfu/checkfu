@@ -59,6 +59,7 @@ it(
 			expect(done.status, JSON.stringify(done.body)).toBe(201)
 			expect(done.body).toMatchObject({ size: data.byteLength, sha256: sha256Hex(data) })
 			const content = await apiFetch(`/v1/files/${id}/content`)
+			expect(content.headers.get("content-length")).toBe(String(data.byteLength))
 			expect(new Uint8Array(await content.arrayBuffer())).toEqual(data)
 			expect((await apiFetch(`/v1/files/${id}/upload`)).status).toBe(404)
 

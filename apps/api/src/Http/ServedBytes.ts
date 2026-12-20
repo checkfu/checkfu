@@ -1,8 +1,29 @@
 import * as Effect from "effect/Effect"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
-import type * as Stream from "effect/Stream"
+import * as Stream from "effect/Stream"
 import { attachmentNamed, contentRange, matchesETag, requestedRange } from "../Files/ByteRange.ts"
 import type { ByteRange } from "../Files/ByteRange.ts"
+
+// The Workers runtime sends a body stream of unknown length chunked, without its Content-Length
+// header; piped through a FixedLengthStream it keeps the length. Other runtimes keep the header.
+declare global {
+	var FixedLengthStream:
+		| (new (length: number) => TransformStream<Uint8Array, Uint8Array>)
+		| undefined
+}
+
+const sized = (
+	body: Stream.Stream<Uint8Array, unknown>,
+	options: HttpServerResponse.Options & { readonly contentLength: number },
+): HttpServerResponse.HttpServerResponse =>
+	globalThis.FixedLengthStream === undefined
+		? HttpServerResponse.stream(body, options)
+		: HttpServerResponse.raw(
+				Stream.toReadableStream(body).pipeThrough(
+					new globalThis.FixedLengthStream(options.contentLength),
+				),
+				options,
+			)
 
 /** Stored bytes to download: what they are, and how to read them whole or by one range. */
 export interface ServedBytes<E, R> {
@@ -66,7 +87,7 @@ export const serveBytes = <E, R>(
 		)
 	}
 	return Effect.map(bytes.read(range), (body) =>
-		HttpServerResponse.stream(body, {
+		sized(body, {
 			status: range === undefined ? 200 : 206,
 			contentType: bytes.contentType,
 			contentLength: range?.length ?? bytes.size,
