@@ -7663,7 +7663,6 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-checkfu-endpoint": { group: "sessions", endpoint: "importHistory" },
 				"x-checkfu-mcp": { name: "sessions_importHistory", destructive: false },
 			})
-			.annotate(SessionTokenAccess, ["events:write"])
 			.middleware(SessionBodyLimit),
 	)
 	.add(
