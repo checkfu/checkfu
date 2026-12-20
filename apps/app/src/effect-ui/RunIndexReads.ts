@@ -19,6 +19,7 @@ export const RunIndexRow = Schema.Struct({
 	stop_reason: Schema.NullOr(Schema.String),
 	error_type: Schema.NullOr(Schema.String),
 	cost_micro_usd: Schema.Finite,
+	unpriced_requests: Schema.Finite.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
 	input_tokens: Schema.Finite,
 	output_tokens: Schema.Finite,
 	tool_calls: Schema.Finite,
@@ -38,6 +39,7 @@ export const RunFailureGroup = Schema.Struct({
 	key: Schema.NullOr(Schema.String),
 	runs: Schema.Finite,
 	cost_micro_usd: Schema.Finite,
+	unpriced_requests: Schema.Finite.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
 	p90_duration_ms: nullableNumber,
 })
 export type RunFailureGroup = typeof RunFailureGroup.Type

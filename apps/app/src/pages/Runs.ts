@@ -15,7 +15,7 @@ import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { RunIndexSearch } from "../effect-ui/routes.ts"
 import { ListRunFailures, ListRunIndex, RefreshRunIndex } from "../effect-ui/RunIndexReads.ts"
 import type { RunFailureGroup, RunIndexRow } from "../effect-ui/RunIndexReads.ts"
-import { usd } from "../session-usage-format.ts"
+import { runCost } from "../session-usage-format.ts"
 import { sessionPath } from "../session-navigation.ts"
 
 const styles = stylex.create({
@@ -144,7 +144,11 @@ export const Runs = Html.component({
 										},
 									},
 									{ key: "runs", heading: "Failed runs", cell: ({ runs }) => String(runs) },
-									{ key: "cost", heading: "Cost", cell: (group) => usd(group.cost_micro_usd) },
+									{
+										key: "cost",
+										heading: "Cost",
+										cell: (group) => runCost(group.cost_micro_usd, group.unpriced_requests),
+									},
 									{
 										key: "p90",
 										heading: "p90 duration",
@@ -209,7 +213,11 @@ export const Runs = Html.component({
 										style: [ui.muted, styles.wrap],
 										cell: (row) => row.error_type ?? row.stop_reason ?? "—",
 									},
-									{ key: "cost", heading: "Cost", cell: (row) => usd(row.cost_micro_usd) },
+									{
+										key: "cost",
+										heading: "Cost",
+										cell: (row) => runCost(row.cost_micro_usd, row.unpriced_requests),
+									},
 									{
 										key: "first",
 										heading: "First token",
