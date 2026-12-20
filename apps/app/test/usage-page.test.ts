@@ -29,13 +29,14 @@ it("shows the workspace's model, machine and agent usage for the window, by day 
 				body: {
 					workspace_id: "wrk_1",
 					granularity: "day",
-					totals: totals(3, 1500, 4_200_000),
+					totals: { ...totals(3, 1500, 3_000_000), unpriced_requests: 1 },
 					machine: { duration_ms: 125_000 },
 					agent: { duration_ms: 7_380_000 },
 					buckets: [
 						{
 							bucket_start: "2026-12-18T00:00:00.000Z",
-							...totals(1, 500, 1_200_000),
+							...totals(1, 500, 0),
+							unpriced_requests: 1,
 							machine: { duration_ms: 5000 },
 							agent: { duration_ms: 0 },
 						},
@@ -53,11 +54,11 @@ it("shows the workspace's model, machine and agent usage for the window, by day 
 			return {
 				body: {
 					workspace_id: "wrk_1",
-					totals: totals(3, 1500, 4_200_000),
+					totals: { ...totals(3, 1500, 3_000_000), unpriced_requests: 1 },
 					machine: { duration_ms: 125_000 },
 					agent: { duration_ms: 7_380_000 },
 					groups: [
-						{ key: "agent_release", ...totals(2, 1200, 4_000_000) },
+						{ key: "agent_release", ...totals(2, 1200, 2_800_000), unpriced_requests: 1 },
 						{ key: null, ...totals(1, 300, 200_000) },
 					],
 					data: [],
@@ -71,7 +72,7 @@ it("shows the workspace's model, machine and agent usage for the window, by day 
 		BrowserHost.mountEffect(Usage, Effect.succeed({}), container),
 	)
 	const shown = (await page.findByText("Agent time", { selector: "dt" })).closest("dl")
-	expect(shown?.textContent).toContain("$4.20")
+	expect(shown?.textContent).toContain("$3.00 + 1 unpriced")
 	expect(shown?.textContent).toContain("1,500")
 	expect(shown?.textContent).toContain("2 min 5 s")
 	expect(shown?.textContent).toContain("2 h 3 min")
@@ -84,8 +85,12 @@ it("shows the workspace's model, machine and agent usage for the window, by day 
 	const rows = [...days.querySelectorAll("tbody tr")].map((row) => row.textContent)
 	expect(rows[0]).toContain("$3.00")
 	expect(rows[1]).toContain("5 s")
+	expect(rows[1]).toContain("1 unpriced")
+	expect(rows[1]).not.toContain("$0.00")
 	const agents = page.getByRole("table", { name: "Model usage by agent" })
 	expect(agents.textContent).toContain("agent_release")
+	expect(agents.textContent).toContain("$2.80 + 1 unpriced")
+	expect(agents.textContent).toContain("$0.20")
 	expect(agents.textContent).toContain("No agent")
 
 	await click(page.getByRole("button", { name: "Last 30 days" }))
