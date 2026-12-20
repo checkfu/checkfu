@@ -131,6 +131,87 @@ describe("run summaries", () => {
 		}
 	})
 
+	it("sends no run when a fork that ran nothing is ended, and one for a turn the end closes", async () => {
+		const { sql, close } = makeTestDoSql()
+		let clock = 1000
+		try {
+			const open = (sessionId: string) => {
+				const store = makeSessionStore(sql, { now: () => (clock += 10) })
+				store.initSession({
+					sessionId,
+					tenantId: "ws_runs",
+					agentId: "agnt_runs",
+					agentVersion: 1,
+					environmentId: "env_runs",
+					harness: "pi",
+					model: "openai/gpt-4o-mini",
+				})
+				return store
+			}
+			const status = (turn: number, eventId: string, type: string, stop?: string) => ({
+				eventId,
+				turn,
+				type,
+				payload: { type, turn, ...(stop === undefined ? {} : { stop_reason: { type: stop } }) },
+			})
+			const fork = open("sess_fork")
+			const copied = (seq: number, event: ReturnType<typeof status>) => ({
+				seq,
+				eventId: event.eventId,
+				turn: event.turn,
+				type: event.type,
+				payloadJson: JSON.stringify(event.payload),
+				spilloverR2Key: null,
+				bytes: 0,
+				commitId: null,
+				createdAt: 500,
+			})
+			await fork.importForkEvents(
+				[
+					copied(1, status(1, "parent_run_1", "session.status_running")),
+					copied(2, status(1, "parent_idle_1", "session.status_idle", "end_turn")),
+				],
+				null,
+			)
+			await fork.appendEvent(status(1, "fork_ended", "session.status_terminated"))
+			expect(await settledRuns(fork, clock + 1)).toEqual([])
+		} finally {
+			close()
+		}
+		const ran = makeTestDoSql()
+		try {
+			const store = makeSessionStore(ran.sql, { now: () => (clock += 10) })
+			store.initSession({
+				sessionId: "sess_ran",
+				tenantId: "ws_runs",
+				agentId: "agnt_runs",
+				agentVersion: 1,
+				environmentId: "env_runs",
+				harness: "pi",
+				model: "openai/gpt-4o-mini",
+			})
+			const append = (turn: number, eventId: string, type: string, stop?: string) =>
+				store.appendEvent({
+					eventId,
+					turn,
+					type,
+					payload: { type, turn, ...(stop === undefined ? {} : { stop_reason: { type: stop } }) },
+				})
+			await append(1, "run_1", "session.status_running")
+			await append(1, "idle_1", "session.status_idle", "end_turn")
+			expect((await settledRuns(store, clock + 1)).map(({ runId }) => runId)).toEqual([
+				"srun_sess_ran_1",
+			])
+			await append(2, "run_2", "session.status_running")
+			await append(2, "ended_2", "session.status_terminated")
+			expect((await settledRuns(store, clock + 1)).map(({ runId }) => runId)).toEqual([
+				"srun_sess_ran_2",
+			])
+		} finally {
+			ran.close()
+		}
+	})
+
 	it("sends no run for a session ended before its first turn, and lists none an older build recorded", async () => {
 		const { sql, close } = makeTestDoSql()
 		try {

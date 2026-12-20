@@ -1567,7 +1567,10 @@ export const makeSessionStore = (
 			ts,
 		)
 		if (inserted !== undefined) {
-			if (input.type === "session.status_idle" || input.type === "session.status_terminated") {
+			if (
+				input.type === "session.status_idle" ||
+				(input.type === "session.status_terminated" && turnOpenBefore(rowNumber(inserted, "seq")))
+			) {
 				storeSettledRun(input.turn, input.runOutput, input.runVerification, input.runTiming)
 			}
 			const machine = decodeEventMachineTime(input.payload)
@@ -1917,6 +1920,21 @@ export const makeSessionStore = (
 				}),
 			)
 		}
+	}
+
+	// Ending a session settles a run only when its turn was still open: a turn that had ended (in this
+	// session, or in the session a fork copied it from) was settled then, or never ran here.
+	const turnOpenBefore = (seq: number): boolean => {
+		const status = sqlOne(
+			sql,
+			"SELECT type, json_extract(payload_json, '$.stop_reason.type') AS stop_reason FROM events WHERE seq < ? AND type IN ('session.status_running', 'session.status_idle', 'session.status_terminated') ORDER BY seq DESC LIMIT 1",
+			seq,
+		)
+		return (
+			status !== undefined &&
+			(rowString(status, "type") === "session.status_running" ||
+				rowNullableString(status, "stop_reason") === "requires_action")
+		)
 	}
 
 	// A turn a fork copied before it ended never runs in the fork, so its run is stored as stopped.
