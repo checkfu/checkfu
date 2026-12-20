@@ -664,6 +664,13 @@ const AgentDetail = Html.component({
 							},
 							fallback: (result) => deferred(result, h, "Loading draft review…"),
 						}),
+				(agent.warnings ?? []).length === 0
+					? null
+					: Callout(
+							h,
+							"info",
+							(agent.warnings ?? []).map(({ type, message }) => h.p.key(type).children(message)),
+						),
 				archiveError === null
 					? null
 					: archiveFailureNotice(h, archiveError, "Agent", (href) => Message.Link({ href })),

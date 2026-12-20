@@ -2,6 +2,7 @@ import { catalogOrigin } from "../catalog-navigation.ts"
 import { environmentWrites } from "../resource-writes-api.ts"
 import { Chip, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
+import { ResourceWarnings } from "../effect-ui/AgentReads.ts"
 import { timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -146,6 +147,8 @@ const Environment = Schema.Struct({
 	created_at: Schema.String,
 	updated_at: Schema.String,
 	archived_at: Schema.NullOr(Schema.String),
+	/** What this deployment cannot give the environment's sessions, such as the browser it asks for. */
+	warnings: Schema.optionalKey(ResourceWarnings),
 })
 type Environment = typeof Environment.Type
 const EnvironmentKey = Schema.Struct({ id: Schema.String })
@@ -704,6 +707,13 @@ export const EnvironmentPage = Html.component({
 								],
 							}),
 				}),
+				(current.warnings ?? []).length === 0
+					? null
+					: Callout(
+							h,
+							"info",
+							(current.warnings ?? []).map(({ type, message }) => h.p.key(type).children(message)),
+						),
 				archiveOpen
 					? ConfirmAction(h, {
 							id: archiveConfirmationId,
