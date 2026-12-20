@@ -101,6 +101,12 @@ export const DashboardRoute = Route.union({
 	WorkflowApprovals: Route.make("/automations/approvals"),
 	Runs: Route.make("/runs", { search: RunIndexSearch.fields }),
 	Issues: Route.make("/issues", { search: IssueSearch.fields }),
+	Evals: Route.make("/evals"),
+	EvalSet: Route.make("/evals/:id", { params: idParams }),
+	EvalRun: Route.make("/evals/:id/runs/:run", {
+		params: { id: Schema.String, run: Schema.String },
+		search: { with: optionalTextKey },
+	}),
 	WorkspaceWorkflowRuns: Route.make("/automations/runs", {
 		search: WorkspaceRunHistorySearch.fields,
 	}),

@@ -19,6 +19,7 @@ export const screenModules = {
 	sessions: () => import("../pages/Sessions.ts"),
 	runs: () => import("../pages/Runs.ts"),
 	issues: () => import("../pages/Issues.ts"),
+	evals: () => import("../pages/Evals.ts"),
 	catalog: () => import("./NativeCatalog.ts"),
 	files: () => import("../pages/FileLibrary.ts"),
 	vaults: () => import("../pages/VaultsIndex.ts"),
@@ -60,6 +61,7 @@ const WorkflowApprovals = Component.lazy("WorkflowApprovals", () =>
 const AutomationRun = Component.lazy("AutomationRun", () =>
 	import("../pages/AutomationRun.ts").then(({ AutomationRun }) => AutomationRun),
 )
+const Evals = Component.lazy("Evals", () => screenModules.evals().then(({ Evals }) => Evals))
 const Catalog = Component.lazy("Catalog", () =>
 	screenModules.catalog().then(({ NativeCatalog }) => NativeCatalog),
 )
@@ -125,33 +127,44 @@ export interface SidebarGroup {
 	readonly entries: ReadonlyArray<SidebarEntry>
 }
 
-const sidebar: ReadonlyArray<SidebarEntry> = [
-	{ href: "/sessions", title: "Sessions" },
-	{ href: "/agents", title: "Agents" },
-	{ href: "/environments", title: "Environments" },
-	{ href: "/automations", title: "Automations" },
-	{ href: "/runs", title: "Runs" },
-	{ href: "/issues", title: "Issues" },
-	{ href: "/files", title: "Files" },
-	{ href: "/artifacts", title: "Artifacts" },
-	{ href: "/memory-stores", title: "Memory" },
-	{ href: "/vaults", title: "Vaults" },
+export const coreSidebarGroups: ReadonlyArray<SidebarGroup> = [
 	{
-		href: "/integrations",
-		destination: hrefWith("/integrations", { view: "catalog" }),
-		title: "Integrations",
+		label: "Work",
+		entries: [
+			{ href: "/sessions", title: "Sessions" },
+			{ href: "/agents", title: "Agents" },
+			{ href: "/environments", title: "Environments" },
+			{ href: "/automations", title: "Automations" },
+			{ href: "/runs", title: "Runs" },
+			{ href: "/issues", title: "Issues" },
+			{ href: "/evals", title: "Evals" },
+		],
 	},
-	{ href: "/api-keys", title: "API keys" },
-	{ href: "/webhooks", title: "Webhooks" },
-	{ href: "/usage", title: "Usage" },
+	{
+		label: "Resources",
+		entries: [
+			{ href: "/files", title: "Files" },
+			{ href: "/artifacts", title: "Artifacts" },
+			{ href: "/memory-stores", title: "Memory" },
+			{ href: "/vaults", title: "Vaults" },
+		],
+	},
+	{
+		label: "Connections",
+		entries: [
+			{
+				href: "/integrations",
+				destination: hrefWith("/integrations", { view: "catalog" }),
+				title: "Integrations",
+			},
+			{ href: "/api-keys", title: "API keys" },
+			{ href: "/webhooks", title: "Webhooks" },
+		],
+	},
+	{ label: "Workspace", entries: [{ href: "/usage", title: "Usage" }] },
 ]
 
-export const coreSidebarGroups: ReadonlyArray<SidebarGroup> = [
-	{ label: "Work", entries: sidebar.slice(0, 6) },
-	{ label: "Resources", entries: sidebar.slice(6, 10) },
-	{ label: "Connections", entries: sidebar.slice(10, 13) },
-	{ label: "Workspace", entries: sidebar.slice(13) },
-]
+const sidebar = coreSidebarGroups.flatMap(({ entries }) => entries)
 
 export const coreSectionFor = (path: string): SidebarEntry | undefined =>
 	sidebar.find(({ href }) => path === href || path.startsWith(`${href}/`))
@@ -351,6 +364,20 @@ export const renderCoreRoute = <M>(
 			return WorkspaceWorkflowRuns(h, { props: route.search, fallback })
 		case "WorkflowApprovals":
 			return WorkflowApprovals(h, { fallback })
+		case "Evals":
+			return Evals(h, { key: "sets", props: { _tag: "Sets" }, fallback })
+		case "EvalSet":
+			return Evals(h, {
+				key: route.params.id,
+				props: { _tag: "Set", id: route.params.id },
+				fallback,
+			})
+		case "EvalRun":
+			return Evals(h, {
+				key: `${route.params.run}/${route.search.with ?? ""}`,
+				props: { _tag: "Run", ...route.params, with: route.search.with ?? null },
+				fallback,
+			})
 		case "AutomationRun":
 			return AutomationRun(h, {
 				key: JSON.stringify(route.params),
