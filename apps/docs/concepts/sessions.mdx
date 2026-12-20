@@ -205,7 +205,7 @@ const { token, expires_at } = await client.sessions.createToken(session.id, {
 | `events:write`    | Send `user.message` and `user.interrupt`; create runs, though not a run with `verify`, which needs an API key. |
 | `actions:respond` | Answer `requires_action` with `user.tool_confirmation` and `user.custom_tool_result`.                          |
 
-Send the token as `Authorization: Bearer` or `x-api-key`. Calls to other Sessions, outside scopes, or `system.message` return `403`. Tokens cannot be revoked early, so keep TTLs short.
+Send the token as `Authorization: Bearer` or `x-api-key`. Calls to other Sessions, outside scopes, or `system.message` return `403`. To end every token of a Session before it expires, call `POST /v1/sessions/{session_id}/token/revoke` with an API key: each token minted before the call answers `401`, and one minted after it works. A caller that holds only a token cannot revoke.
 
 A page on any origin can call the routes a session token reaches. They answer the browser's preflight and allow every origin, without cookies, so the token is the only credential. Stream events from a page with `fetch`, because `EventSource` cannot send an `Authorization` header.
 
