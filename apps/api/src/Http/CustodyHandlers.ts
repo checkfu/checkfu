@@ -81,12 +81,14 @@ export const CustodyLive = HttpApiBuilder.group(CheckfuApi, "custody", (handlers
 									? "session:"
 									: null
 					}
-					yield* appendWorkspaceAudit({
-						workspace_id: DEFAULT_WORKSPACE_ID,
-						action: "custody.rewrapped",
-						resource_id: payload.cursor ?? "start",
-						detail: { direction: payload.direction, ...result },
-					})
+					if (result.updated > 0 || result.locked > 0) {
+						yield* appendWorkspaceAudit({
+							workspace_id: DEFAULT_WORKSPACE_ID,
+							action: "custody.rewrapped",
+							resource_id: payload.cursor ?? "start",
+							detail: { direction: payload.direction, ...result },
+						})
+					}
 					return { type: "custody_rewrap" as const, ...result, next_cursor: next }
 				}),
 				"rewrap stored secrets",

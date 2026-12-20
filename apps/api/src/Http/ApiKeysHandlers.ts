@@ -98,11 +98,15 @@ export const ApiKeysLive = HttpApiBuilder.group(CheckfuApi, "api_keys", (handler
 			.handle("archive", ({ params }) =>
 				rootOnly(
 					Effect.gen(function* () {
+						const before = yield* directory.getNamedApiKey(params.api_key_id)
 						const archived = yield* directory.archiveNamedApiKey(params.api_key_id)
 						if (archived === null) {
 							return yield* reject(404, `API key ${params.api_key_id} not found.`, {
 								resource_id: params.api_key_id,
 							})
+						}
+						if (before?.status === "archived") {
+							return apiKeyResource(archived)
 						}
 						yield* appendWorkspaceAudit({
 							workspace_id:

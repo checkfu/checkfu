@@ -120,6 +120,7 @@ describe("Named API keys", () => {
 				)
 				expect((yield* call("DELETE", `/v1/vaults/${vault.id}`, undefined, asKey)).status).toBe(200)
 				expect((yield* call("POST", `/v1/api_keys/${key.id}/archive`)).status).toBe(200)
+				expect((yield* call("POST", `/v1/api_keys/${key.id}/archive`)).status).toBe(200)
 
 				const audit = (yield* call("GET", "/v1/audit?limit=100")).body as {
 					readonly data: ReadonlyArray<{
