@@ -1274,7 +1274,8 @@
 				"summary": "Verify a credential",
 				"x-forge-skip": true,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "auth:read"
 				}
 			}
 		},
@@ -2040,7 +2041,8 @@
 					"destructive": false
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "workspaces:write"
 				}
 			},
 			"get": {
@@ -2726,7 +2728,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "workspaces:read"
 				}
 			}
 		},
@@ -3346,7 +3349,8 @@
 					"name": "workspaces_getWorkspace"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "workspaces:read"
 				}
 			},
 			"post": {
@@ -4181,7 +4185,8 @@
 					"name": "workspaces_updateWorkspace"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "workspaces:write"
 				}
 			},
 			"delete": {
@@ -4637,7 +4642,8 @@
 					"name": "workspaces_deleteWorkspace"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "workspaces:write"
 				}
 			}
 		},
@@ -5258,7 +5264,8 @@
 				},
 				"x-checkfu-idempotent": true,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "workspaces:write"
 				}
 			}
 		},
@@ -5879,7 +5886,8 @@
 				},
 				"x-checkfu-idempotent": true,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "workspaces:write"
 				}
 			}
 		},
@@ -5973,6 +5981,21 @@
 												}
 											],
 											"description": "When the key stops working: a request with it is refused with `api_key_expired`. Null when it does not expire"
+										},
+										"scopes": {
+											"anyOf": [
+												{
+													"type": "array",
+													"items": {
+														"type": "string",
+														"pattern": "^[a-z_]+:(?:read|write)$"
+													}
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "The scopes the key may use; a request outside them is refused with 403. Null when the key may use every scope"
 										},
 										"secret": {
 											"type": "string",
@@ -6499,6 +6522,16 @@
 										"type": "string",
 										"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d+)?)?(?:Z|[+-]\\d{2}:\\d{2})$",
 										"description": "When the key stops working: an RFC 3339 time in the future. Omit for a key that does not expire."
+									},
+									"scopes": {
+										"type": "array",
+										"items": {
+											"type": "string",
+											"pattern": "^[a-z_]+:(?:read|write)$"
+										},
+										"minItems": 1,
+										"maxItems": 128,
+										"description": "What the key may do: <group>:read for the group's GET operations and <group>:write for the rest, such as sessions:read or agents:write. Omit for a key that may do everything its workspace can."
 									}
 								},
 								"required": ["name"],
@@ -6668,6 +6701,21 @@
 															}
 														],
 														"description": "When the key stops working: a request with it is refused with `api_key_expired`. Null when it does not expire"
+													},
+													"scopes": {
+														"anyOf": [
+															{
+																"type": "array",
+																"items": {
+																	"type": "string",
+																	"pattern": "^[a-z_]+:(?:read|write)$"
+																}
+															},
+															{
+																"type": "null"
+															}
+														],
+														"description": "The scopes the key may use; a request outside them is refused with 403. Null when the key may use every scope"
 													},
 													"secret": {
 														"type": "string",
@@ -7223,6 +7271,21 @@
 											],
 											"description": "When the key stops working: a request with it is refused with `api_key_expired`. Null when it does not expire"
 										},
+										"scopes": {
+											"anyOf": [
+												{
+													"type": "array",
+													"items": {
+														"type": "string",
+														"pattern": "^[a-z_]+:(?:read|write)$"
+													}
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "The scopes the key may use; a request outside them is refused with 403. Null when the key may use every scope"
+										},
 										"secret": {
 											"type": "string",
 											"description": "The key itself. Returned only by the create call; store it now",
@@ -7744,6 +7807,21 @@
 												}
 											],
 											"description": "When the key stops working: a request with it is refused with `api_key_expired`. Null when it does not expire"
+										},
+										"scopes": {
+											"anyOf": [
+												{
+													"type": "array",
+													"items": {
+														"type": "string",
+														"pattern": "^[a-z_]+:(?:read|write)$"
+													}
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "The scopes the key may use; a request outside them is refused with 403. Null when the key may use every scope"
 										},
 										"secret": {
 											"type": "string",
@@ -9475,7 +9553,8 @@
 				},
 				"x-checkfu-mcp": false,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "budgets:write"
 				}
 			},
 			"get": {
@@ -10099,7 +10178,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "budgets:read"
 				}
 			}
 		},
@@ -10667,7 +10747,8 @@
 					"name": "budgets_getBudget"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "budgets:read"
 				}
 			},
 			"post": {
@@ -11363,7 +11444,8 @@
 				},
 				"x-checkfu-mcp": false,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "budgets:write"
 				}
 			}
 		},
@@ -11930,7 +12012,8 @@
 				"x-checkfu-mcp": false,
 				"x-checkfu-idempotent": true,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "budgets:write"
 				}
 			}
 		},
@@ -12497,7 +12580,8 @@
 				"x-checkfu-mcp": false,
 				"x-checkfu-idempotent": true,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "budgets:write"
 				}
 			}
 		},
@@ -13064,7 +13148,8 @@
 				"x-checkfu-mcp": false,
 				"x-checkfu-idempotent": true,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "budgets:write"
 				}
 			}
 		},
@@ -13899,7 +13984,8 @@
 					"name": "usage_listUsage"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "usage:read"
 				}
 			}
 		},
@@ -14608,7 +14694,8 @@
 					"name": "usage_getUsageSeries"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "usage:read"
 				}
 			}
 		},
@@ -15089,7 +15176,8 @@
 					"name": "decisions_createDecisions"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "decisions:write"
 				}
 			}
 		},
@@ -15642,7 +15730,8 @@
 					"name": "audit_listAuditRecords"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "audit:read"
 				}
 			}
 		},
@@ -16130,7 +16219,8 @@
 					"name": "audit_verifyAuditChain"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "audit:read"
 				}
 			}
 		},
@@ -16666,7 +16756,8 @@
 				},
 				"x-checkfu-mcp": false,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "audit:read"
 				}
 			}
 		},
@@ -19875,7 +19966,8 @@
 					]
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "agents:write"
 				}
 			},
 			"get": {
@@ -21622,7 +21714,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "agents:read"
 				}
 			}
 		},
@@ -23292,7 +23385,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "agents:read"
 				}
 			},
 			"post": {
@@ -26556,7 +26650,8 @@
 					"textOrObjectFields": ["model"]
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "agents:write"
 				}
 			}
 		},
@@ -28288,7 +28383,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "agents:read"
 				}
 			}
 		},
@@ -30055,7 +30151,8 @@
 					"name": "agents_publishAgent"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "agents:write"
 				}
 			}
 		},
@@ -31781,7 +31878,8 @@
 					"versionFlag": "current-version"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "agents:write"
 				}
 			}
 		},
@@ -32496,7 +32594,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "models:read"
 				}
 			}
 		},
@@ -33136,7 +33235,8 @@
 					"name": "models_getModel"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "models:read"
 				}
 			}
 		},
@@ -33651,7 +33751,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "catalog_entries:read"
 				}
 			}
 		},
@@ -34096,7 +34197,8 @@
 					"name": "catalogEntries_getCatalogEntry"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "catalog_entries:read"
 				}
 			}
 		},
@@ -34565,7 +34667,8 @@
 					"name": "catalogEntries_getOpenApiDocument"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "catalog_entries:read"
 				}
 			}
 		},
@@ -35216,7 +35319,8 @@
 				},
 				"x-checkfu-mcp": false,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "provider_credentials:write"
 				}
 			},
 			"get": {
@@ -35698,7 +35802,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "provider_credentials:read"
 				}
 			}
 		},
@@ -36142,7 +36247,8 @@
 					"name": "providerCredentials_getProviderCredential"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "provider_credentials:read"
 				}
 			},
 			"post": {
@@ -36734,7 +36840,8 @@
 				},
 				"x-checkfu-mcp": false,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "provider_credentials:write"
 				}
 			},
 			"delete": {
@@ -37188,7 +37295,8 @@
 					"name": "providerCredentials_deleteProviderCredential"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "provider_credentials:write"
 				}
 			}
 		},
@@ -37834,7 +37942,8 @@
 				},
 				"x-checkfu-mcp": false,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "oauth_clients:write"
 				}
 			},
 			"get": {
@@ -38326,7 +38435,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "oauth_clients:read"
 				}
 			}
 		},
@@ -38770,7 +38880,8 @@
 					"name": "oauthClients_getOAuthClient"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "oauth_clients:read"
 				}
 			},
 			"post": {
@@ -39417,7 +39528,8 @@
 				},
 				"x-checkfu-mcp": false,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "oauth_clients:write"
 				}
 			},
 			"delete": {
@@ -39871,7 +39983,8 @@
 					"name": "oauthClients_deleteOAuthClient"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "oauth_clients:write"
 				}
 			}
 		},
@@ -40427,7 +40540,8 @@
 					"name": "inbound_bindings_listBindings"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "inbound_bindings:read"
 				}
 			},
 			"post": {
@@ -41286,7 +41400,8 @@
 				},
 				"x-checkfu-mcp": false,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "inbound_bindings:write"
 				}
 			}
 		},
@@ -41818,7 +41933,8 @@
 					"name": "inbound_bindings_getBinding"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "inbound_bindings:read"
 				}
 			},
 			"post": {
@@ -42482,7 +42598,8 @@
 				},
 				"x-checkfu-mcp": false,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "inbound_bindings:write"
 				}
 			},
 			"delete": {
@@ -42936,7 +43053,8 @@
 				},
 				"x-checkfu-mcp": false,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "inbound_bindings:write"
 				}
 			}
 		},
@@ -43389,7 +43507,8 @@
 				},
 				"x-checkfu-mcp": false,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "inbound_bindings:read"
 				}
 			}
 		},
@@ -44035,7 +44154,8 @@
 				},
 				"x-checkfu-mcp": false,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "inbound_bindings:write"
 				}
 			}
 		},
@@ -44682,7 +44802,8 @@
 				"x-checkfu-idempotent": false,
 				"x-checkfu-mcp": false,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "inbound_bindings:write"
 				}
 			}
 		},
@@ -45199,7 +45320,8 @@
 					"name": "inbound_bindings_listMcpEventProfiles"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "inbound_bindings:read"
 				}
 			}
 		},
@@ -45774,7 +45896,8 @@
 					"readOnly": true
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "inbound_bindings:write"
 				}
 			}
 		},
@@ -46274,7 +46397,8 @@
 					"name": "inbound_bindings_listMcpEventSubscriptions"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "inbound_bindings:read"
 				}
 			},
 			"post": {
@@ -46912,7 +47036,8 @@
 					"destructive": false
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "inbound_bindings:write"
 				}
 			}
 		},
@@ -47399,7 +47524,8 @@
 					"name": "inbound_bindings_getMcpEventSubscription"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "inbound_bindings:read"
 				}
 			},
 			"delete": {
@@ -47884,7 +48010,8 @@
 					"name": "inbound_bindings_revokeMcpEventSubscription"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "inbound_bindings:write"
 				}
 			}
 		},
@@ -48576,7 +48703,8 @@
 				},
 				"x-checkfu-mcp": false,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "inbound_bindings:write"
 				}
 			}
 		},
@@ -49756,7 +49884,8 @@
 				},
 				"x-checkfu-mcp": false,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "inbound_channels:write"
 				}
 			},
 			"get": {
@@ -50442,7 +50571,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "inbound_channels:read"
 				}
 			}
 		},
@@ -51088,7 +51218,8 @@
 					"name": "inboundChannels_getInboundChannel"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "inbound_channels:read"
 				}
 			},
 			"post": {
@@ -51931,7 +52062,8 @@
 				},
 				"x-checkfu-mcp": false,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "inbound_channels:write"
 				}
 			},
 			"delete": {
@@ -52381,7 +52513,8 @@
 				},
 				"x-checkfu-mcp": false,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "inbound_channels:write"
 				}
 			}
 		},
@@ -52930,7 +53063,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "inbound_channels:read"
 				}
 			}
 		},
@@ -53475,7 +53609,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "inbound_channels:read"
 				}
 			}
 		},
@@ -54038,7 +54173,8 @@
 				},
 				"x-checkfu-mcp": false,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "inbound_channels:write"
 				}
 			}
 		},
@@ -54623,7 +54759,8 @@
 				},
 				"x-checkfu-mcp": false,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "inbound_channels:write"
 				}
 			}
 		},
@@ -55222,7 +55359,8 @@
 					"groupDescription": "Link channel senders to the vaults that hold their accounts"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "inbound_channels:write"
 				}
 			},
 			"get": {
@@ -55750,7 +55888,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "inbound_channels:read"
 				}
 			}
 		},
@@ -56231,7 +56370,8 @@
 					"name": "inboundChannels_getIdentity"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "inbound_channels:read"
 				}
 			},
 			"delete": {
@@ -56691,7 +56831,8 @@
 				},
 				"x-checkfu-mcp": false,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "inbound_channels:write"
 				}
 			}
 		},
@@ -59003,7 +59144,8 @@
 					]
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "environments:write"
 				}
 			},
 			"get": {
@@ -59864,7 +60006,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "environments:read"
 				}
 			}
 		},
@@ -60706,7 +60849,8 @@
 					]
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "environments:write"
 				}
 			}
 		},
@@ -61493,7 +61637,8 @@
 					"name": "environments_getEnvironment"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "environments:read"
 				}
 			},
 			"post": {
@@ -62663,7 +62808,8 @@
 					"fileFields": ["description"]
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "environments:write"
 				}
 			},
 			"delete": {
@@ -63116,7 +63262,8 @@
 					"name": "environments_deleteEnvironment"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "environments:write"
 				}
 			}
 		},
@@ -63977,7 +64124,8 @@
 					"versionFlag": "current-version"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "environments:write"
 				}
 			}
 		},
@@ -64446,7 +64594,8 @@
 					"name": "environments_createRunnerKey"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "environments:write"
 				}
 			},
 			"delete": {
@@ -65231,7 +65380,8 @@
 					"name": "environments_deleteRunnerKey"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "environments:write"
 				}
 			}
 		},
@@ -70057,7 +70207,8 @@
 					]
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:write"
 				}
 			},
 			"get": {
@@ -73306,7 +73457,8 @@
 					]
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:read"
 				}
 			}
 		},
@@ -76291,7 +76443,8 @@
 					"name": "sessions_getSession"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:read"
 				}
 			},
 			"post": {
@@ -80658,7 +80811,8 @@
 					"name": "sessions_updateSession"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:write"
 				}
 			},
 			"delete": {
@@ -81112,7 +81266,8 @@
 					"name": "sessions_deleteSession"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:write"
 				}
 			}
 		},
@@ -84232,7 +84387,8 @@
 					"name": "sessions_selectRuntime"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:write"
 				}
 			}
 		},
@@ -84829,7 +84985,8 @@
 					"destructive": false
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:write"
 				}
 			}
 		},
@@ -85291,7 +85448,8 @@
 					"destructive": true
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:write"
 				}
 			}
 		},
@@ -85755,7 +85913,8 @@
 					"destructive": false
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:write"
 				}
 			}
 		},
@@ -86412,6 +86571,7 @@
 				},
 				"x-checkfu-access": {
 					"principals": ["root_key", "named_key", "session_token"],
+					"key_scope": "sessions:write",
 					"session_token_scopes": ["events:write"]
 				}
 			},
@@ -86926,6 +87086,7 @@
 				},
 				"x-checkfu-access": {
 					"principals": ["root_key", "named_key", "session_token"],
+					"key_scope": "sessions:read",
 					"session_token_scopes": ["events:read"]
 				}
 			}
@@ -88788,7 +88949,8 @@
 					"groupDescription": "Run a prompt without keeping a session"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:write"
 				}
 			},
 			"get": {
@@ -89382,7 +89544,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:read"
 				}
 			}
 		},
@@ -89992,7 +90155,8 @@
 					"destructive": false
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:write"
 				}
 			}
 		},
@@ -90570,7 +90734,8 @@
 					"destructive": false
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:write"
 				}
 			}
 		},
@@ -91259,7 +91424,8 @@
 					"name": "agents_suggestEvalCases"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:read"
 				}
 			}
 		},
@@ -92019,7 +92185,8 @@
 					"name": "agents_suggestInstructions"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:read"
 				}
 			}
 		},
@@ -92891,7 +93058,8 @@
 					"destructive": false
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:write"
 				}
 			}
 		},
@@ -93750,7 +93918,8 @@
 					"groupDescription": "Sets of cases to test an agent version with"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:write"
 				}
 			},
 			"get": {
@@ -94271,7 +94440,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:read"
 				}
 			}
 		},
@@ -94892,7 +95062,8 @@
 					"name": "evalSets_retrieve"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:read"
 				}
 			},
 			"post": {
@@ -95755,7 +95926,8 @@
 					"destructive": false
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:write"
 				}
 			}
 		},
@@ -96700,7 +96872,8 @@
 					"groupDescription": "Runs of an eval set against an agent version"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:write"
 				}
 			}
 		},
@@ -97367,7 +97540,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:read"
 				}
 			}
 		},
@@ -98176,7 +98350,8 @@
 					"name": "evalRuns_retrieve"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:read"
 				}
 			}
 		},
@@ -98923,7 +99098,8 @@
 					"name": "evalRuns_compare"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:read"
 				}
 			}
 		},
@@ -99437,7 +99613,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:read"
 				}
 			}
 		},
@@ -99880,7 +100057,8 @@
 					"name": "issues_retrieve"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:read"
 				}
 			},
 			"post": {
@@ -100449,7 +100627,8 @@
 					"destructive": false
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:write"
 				}
 			}
 		},
@@ -101001,6 +101180,7 @@
 				},
 				"x-checkfu-access": {
 					"principals": ["root_key", "named_key", "session_token"],
+					"key_scope": "sessions:read",
 					"session_token_scopes": ["events:read"]
 				}
 			}
@@ -101467,7 +101647,8 @@
 					"destructive": true
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:write"
 				}
 			}
 		},
@@ -101922,6 +102103,7 @@
 				},
 				"x-checkfu-access": {
 					"principals": ["root_key", "named_key", "session_token"],
+					"key_scope": "sessions:read",
 					"session_token_scopes": ["events:read"]
 				}
 			}
@@ -102377,6 +102559,7 @@
 				},
 				"x-checkfu-access": {
 					"principals": ["root_key", "named_key", "session_token"],
+					"key_scope": "sessions:read",
 					"session_token_scopes": ["events:read"]
 				}
 			}
@@ -102881,7 +103064,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:read"
 				}
 			},
 			"post": {
@@ -103479,7 +103663,8 @@
 					"destructive": true
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:write"
 				}
 			}
 		},
@@ -103944,7 +104129,8 @@
 					"name": "sessions_getWorkspaceFile"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:read"
 				}
 			}
 		},
@@ -104434,7 +104620,8 @@
 					"endpoint": "downloadWorkspaceFile"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:read"
 				}
 			}
 		},
@@ -104918,7 +105105,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:read"
 				}
 			}
 		},
@@ -105412,7 +105600,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:read"
 				}
 			}
 		},
@@ -105974,7 +106163,8 @@
 					"destructive": true
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:write"
 				}
 			}
 		},
@@ -109099,7 +109289,8 @@
 					"destructive": false
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:write"
 				}
 			}
 		},
@@ -112201,7 +112392,8 @@
 					"destructive": false
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:write"
 				}
 			}
 		},
@@ -112781,7 +112973,8 @@
 					"destructive": false
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:write"
 				}
 			}
 		},
@@ -113361,7 +113554,8 @@
 					"destructive": true
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:write"
 				}
 			}
 		},
@@ -116347,7 +116541,8 @@
 				},
 				"x-checkfu-idempotent": true,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:write"
 				}
 			}
 		},
@@ -117323,6 +117518,7 @@
 				},
 				"x-checkfu-access": {
 					"principals": ["root_key", "named_key", "session_token"],
+					"key_scope": "sessions:write",
 					"session_token_scopes": ["events:write", "actions:respond"]
 				}
 			},
@@ -117901,6 +118097,7 @@
 				},
 				"x-checkfu-access": {
 					"principals": ["root_key", "named_key", "session_token"],
+					"key_scope": "sessions:read",
 					"session_token_scopes": ["events:read"]
 				}
 			}
@@ -118481,6 +118678,7 @@
 				},
 				"x-checkfu-access": {
 					"principals": ["root_key", "named_key", "session_token"],
+					"key_scope": "sessions:read",
 					"session_token_scopes": ["events:read"]
 				}
 			}
@@ -119126,7 +119324,8 @@
 					]
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:read"
 				}
 			}
 		},
@@ -119690,7 +119889,8 @@
 					"name": "sessions_getUsage"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:read"
 				}
 			}
 		},
@@ -120492,7 +120692,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:read"
 				}
 			}
 		},
@@ -121177,7 +121378,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:read"
 				}
 			}
 		},
@@ -122017,7 +122219,8 @@
 					"groupDescription": "List, add and remove session resources and rotate repository tokens"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:read"
 				}
 			},
 			"post": {
@@ -122951,7 +123154,8 @@
 					"destructive": false
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:write"
 				}
 			}
 		},
@@ -123419,7 +123623,8 @@
 				},
 				"x-checkfu-idempotent": false,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:write"
 				}
 			},
 			"get": {
@@ -124223,7 +124428,8 @@
 					"name": "sessions_getResource"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:read"
 				}
 			},
 			"post": {
@@ -125147,7 +125353,8 @@
 				},
 				"x-checkfu-mcp": false,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:write"
 				}
 			}
 		},
@@ -125791,7 +125998,8 @@
 					"readOnly": true
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:write"
 				}
 			}
 		},
@@ -126356,7 +126564,8 @@
 					"readOnly": true
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:write"
 				}
 			}
 		},
@@ -128366,7 +128575,8 @@
 					]
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:write"
 				}
 			},
 			"get": {
@@ -129736,7 +129946,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:read"
 				}
 			}
 		},
@@ -131021,7 +131232,8 @@
 					"name": "automations_getAutomation"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:read"
 				}
 			},
 			"post": {
@@ -133056,7 +133268,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:write"
 				}
 			}
 		},
@@ -133512,7 +133725,8 @@
 					"readOnly": true
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:read"
 				}
 			}
 		},
@@ -133958,7 +134172,8 @@
 					"readOnly": true
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:read"
 				}
 			},
 			"put": {
@@ -134530,7 +134745,8 @@
 					"name": "automations_updateSample"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:write"
 				}
 			}
 		},
@@ -134976,7 +135192,8 @@
 					"readOnly": true
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:read"
 				}
 			},
 			"put": {
@@ -135546,7 +135763,8 @@
 				},
 				"x-checkfu-idempotent": false,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:write"
 				}
 			}
 		},
@@ -136107,7 +136325,8 @@
 					"destructive": true
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:write"
 				}
 			}
 		},
@@ -136681,7 +136900,8 @@
 					"destructive": false
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:write"
 				}
 			}
 		},
@@ -137262,7 +137482,8 @@
 					"destructive": true
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:write"
 				}
 			}
 		},
@@ -137719,7 +137940,8 @@
 					"readOnly": true
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:read"
 				}
 			},
 			"delete": {
@@ -138171,7 +138393,8 @@
 					"destructive": true
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:write"
 				}
 			}
 		},
@@ -139456,7 +139679,8 @@
 					"name": "automations_pauseAutomation"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:write"
 				}
 			}
 		},
@@ -140741,7 +140965,8 @@
 					"name": "automations_unpauseAutomation"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:write"
 				}
 			}
 		},
@@ -142045,7 +142270,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:write"
 				}
 			}
 		},
@@ -142569,7 +142795,8 @@
 					]
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:write"
 				}
 			}
 		},
@@ -143198,7 +143425,8 @@
 					"name": "automations_runWithInput"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:write"
 				}
 			}
 		},
@@ -144193,7 +144421,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:read"
 				}
 			}
 		},
@@ -145096,7 +145325,8 @@
 					"name": "automations_getRun"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:read"
 				}
 			}
 		},
@@ -146007,7 +146237,8 @@
 					]
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:read"
 				}
 			}
 		},
@@ -146477,7 +146708,8 @@
 					"name": "automationRuns_stepOutput"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:read"
 				}
 			}
 		},
@@ -146921,7 +147153,8 @@
 					"name": "automationRuns_delivery"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:read"
 				}
 			},
 			"delete": {
@@ -147371,7 +147604,8 @@
 					"name": "automationRuns_deleteDelivery"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:write"
 				}
 			}
 		},
@@ -147897,7 +148131,8 @@
 					"name": "automationRuns_rerun"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:write"
 				}
 			}
 		},
@@ -148412,7 +148647,8 @@
 					"name": "automationRuns_recover"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:write"
 				}
 			}
 		},
@@ -149002,7 +149238,8 @@
 					"name": "automationRuns_resolveApproval"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:write"
 				}
 			}
 		},
@@ -149591,7 +149828,8 @@
 					"name": "automationRuns_labelDecision"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:write"
 				}
 			}
 		},
@@ -150045,7 +150283,8 @@
 					"name": "automations_calibration"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:read"
 				}
 			}
 		},
@@ -150506,7 +150745,8 @@
 					"name": "automations_clearDecisionLabels"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:write"
 				}
 			}
 		},
@@ -150977,7 +151217,8 @@
 				},
 				"x-checkfu-mcp": false,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:read"
 				}
 			}
 		},
@@ -151568,7 +151809,8 @@
 				},
 				"x-checkfu-mcp": false,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:write"
 				}
 			}
 		},
@@ -152057,7 +152299,8 @@
 					"name": "automationRuns_cancel"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:write"
 				}
 			}
 		},
@@ -153116,7 +153359,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "automations:read"
 				}
 			}
 		},
@@ -153877,7 +154121,8 @@
 					]
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "artifacts:write"
 				}
 			},
 			"get": {
@@ -154451,7 +154696,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "artifacts:read"
 				}
 			}
 		},
@@ -154995,7 +155241,8 @@
 					"name": "artifacts_getArtifact"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "artifacts:read"
 				}
 			},
 			"delete": {
@@ -155448,7 +155695,8 @@
 					"name": "artifacts_deleteArtifact"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "artifacts:write"
 				}
 			}
 		},
@@ -155944,7 +156192,8 @@
 					"name": "artifacts_inspectSkill"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "artifacts:read"
 				}
 			}
 		},
@@ -156713,7 +156962,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "artifacts:write"
 				}
 			},
 			"get": {
@@ -157269,7 +157519,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "artifacts:read"
 				}
 			}
 		},
@@ -157813,7 +158064,8 @@
 					"name": "artifacts_getArtifactVersion"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "artifacts:read"
 				}
 			}
 		},
@@ -158320,7 +158572,8 @@
 					"name": "artifacts_getArtifactFile"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "artifacts:read"
 				}
 			}
 		},
@@ -158811,7 +159064,8 @@
 					"endpoint": "getFileContent"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "artifacts:read"
 				}
 			}
 		},
@@ -159531,7 +159785,8 @@
 					"endpoint": "upload"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "files:write"
 				}
 			},
 			"get": {
@@ -160158,7 +160413,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "files:read"
 				}
 			}
 		},
@@ -160719,7 +160975,8 @@
 					"name": "files_getFile"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "files:read"
 				}
 			},
 			"delete": {
@@ -161172,7 +161429,8 @@
 					"name": "files_deleteFile"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "files:write"
 				}
 			}
 		},
@@ -161641,7 +161899,8 @@
 					"endpoint": "content"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "files:read"
 				}
 			}
 		},
@@ -162271,7 +162530,8 @@
 					"name": "files_createUpload"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "files:write"
 				}
 			}
 		},
@@ -162776,7 +163036,8 @@
 					"name": "files_getUpload"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "files:read"
 				}
 			}
 		},
@@ -163392,7 +163653,8 @@
 					"endpoint": "uploadPart"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "files:write"
 				}
 			}
 		},
@@ -164066,7 +164328,8 @@
 					"name": "files_completeUpload"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "files:write"
 				}
 			}
 		},
@@ -164645,7 +164908,8 @@
 					"destructive": false
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "vaults:write"
 				}
 			},
 			"get": {
@@ -165147,7 +165411,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "vaults:read"
 				}
 			}
 		},
@@ -165591,7 +165856,8 @@
 					"name": "vaults_getVault"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "vaults:read"
 				}
 			},
 			"post": {
@@ -166198,7 +166464,8 @@
 					"name": "vaults_updateVault"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "vaults:write"
 				}
 			},
 			"delete": {
@@ -166651,7 +166918,8 @@
 					"name": "vaults_deleteVault"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "vaults:write"
 				}
 			}
 		},
@@ -167106,7 +167374,8 @@
 				},
 				"x-checkfu-idempotent": true,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "vaults:write"
 				}
 			}
 		},
@@ -168560,7 +168829,8 @@
 				},
 				"x-checkfu-mcp": false,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "vaults:write"
 				}
 			},
 			"get": {
@@ -169076,7 +169346,8 @@
 					"name": "vaults_listCredentials"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "vaults:read"
 				}
 			}
 		},
@@ -169713,7 +169984,8 @@
 				},
 				"x-checkfu-mcp": false,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "vaults:write"
 				}
 			}
 		},
@@ -170292,7 +170564,8 @@
 				},
 				"x-checkfu-idempotent": true,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "vaults:write"
 				}
 			}
 		},
@@ -170759,7 +171032,8 @@
 					"name": "vaults_getCredential"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "vaults:read"
 				}
 			},
 			"post": {
@@ -171436,7 +171710,8 @@
 				},
 				"x-checkfu-mcp": false,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "vaults:write"
 				}
 			},
 			"delete": {
@@ -171899,7 +172174,8 @@
 					"name": "vaults_deleteCredential"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "vaults:write"
 				}
 			}
 		},
@@ -172367,7 +172643,8 @@
 				},
 				"x-checkfu-idempotent": true,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "vaults:write"
 				}
 			}
 		},
@@ -173454,7 +173731,8 @@
 					]
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "webhooks:write"
 				}
 			},
 			"get": {
@@ -174084,7 +174362,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "webhooks:read"
 				}
 			}
 		},
@@ -174656,7 +174935,8 @@
 					"name": "webhooks_getWebhook"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "webhooks:read"
 				}
 			},
 			"post": {
@@ -175444,7 +175724,8 @@
 					"name": "webhooks_updateWebhook"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "webhooks:write"
 				}
 			},
 			"delete": {
@@ -175900,7 +176181,8 @@
 					"name": "webhooks_deleteWebhook"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "webhooks:write"
 				}
 			}
 		},
@@ -176473,7 +176755,8 @@
 				},
 				"x-checkfu-idempotent": true,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "webhooks:write"
 				}
 			}
 		},
@@ -177046,7 +177329,8 @@
 				},
 				"x-checkfu-idempotent": true,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "webhooks:write"
 				}
 			}
 		},
@@ -177634,7 +177918,8 @@
 				},
 				"x-checkfu-mcp": false,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "webhooks:write"
 				}
 			}
 		},
@@ -178213,7 +178498,8 @@
 					"name": "webhooks_testWebhook"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "webhooks:write"
 				}
 			}
 		},
@@ -178843,7 +179129,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "webhooks:read"
 				}
 			}
 		},
@@ -179433,7 +179720,8 @@
 					"name": "webhooks_getDelivery"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "webhooks:read"
 				}
 			}
 		},
@@ -180023,7 +180311,8 @@
 					"name": "webhooks_redeliver"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "webhooks:write"
 				}
 			}
 		},
@@ -180673,7 +180962,8 @@
 					]
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "memory_stores:write"
 				}
 			},
 			"get": {
@@ -181234,7 +181524,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "memory_stores:read"
 				}
 			}
 		},
@@ -181738,7 +182029,8 @@
 					"name": "memoryStores_getMemoryStore"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "memory_stores:read"
 				}
 			},
 			"post": {
@@ -182406,7 +182698,8 @@
 					"fileFields": ["description"]
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "memory_stores:write"
 				}
 			},
 			"delete": {
@@ -182860,7 +183153,8 @@
 					"name": "memoryStores_deleteMemoryStore"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "memory_stores:write"
 				}
 			}
 		},
@@ -183375,7 +183669,8 @@
 					"name": "memoryStores_archiveMemoryStore"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "memory_stores:write"
 				}
 			}
 		},
@@ -184005,7 +184300,8 @@
 					"fileFields": ["content"]
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "memory_stores:write"
 				}
 			},
 			"get": {
@@ -184572,7 +184868,8 @@
 					}
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "memory_stores:read"
 				}
 			}
 		},
@@ -185087,7 +185384,8 @@
 					"name": "memoryStores_getMemory"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "memory_stores:read"
 				}
 			},
 			"post": {
@@ -185734,7 +186032,8 @@
 					"fileFields": ["content"]
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "memory_stores:write"
 				}
 			},
 			"delete": {
@@ -186210,7 +186509,8 @@
 				},
 				"x-checkfu-idempotent": false,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "memory_stores:write"
 				}
 			}
 		},
@@ -186779,7 +187079,8 @@
 					"groupDescription": "List and read the saved versions of a memory"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "memory_stores:read"
 				}
 			}
 		},
@@ -187320,7 +187621,8 @@
 					"name": "memoryStores_getMemoryVersion"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "memory_stores:read"
 				}
 			}
 		},
@@ -187972,7 +188274,8 @@
 					"name": "memoryStores_redactMemory"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"]
+					"principals": ["root_key", "named_key"],
+					"key_scope": "memory_stores:write"
 				}
 			}
 		},

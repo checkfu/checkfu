@@ -1,4 +1,4 @@
-import { CheckfuApi, SessionTokenAccess, endpointAccess } from "@checkfu/sdk/Api"
+import { CheckfuApi, SessionTokenAccess, endpointAccess, operationScope } from "@checkfu/sdk/Api"
 import { WebhookEventEnvelope } from "@checkfu/sdk/WebhookVerification"
 import * as HttpApi from "effect/http-api/HttpApi"
 import type * as HttpApiGroup from "effect/http-api/HttpApiGroup"
@@ -94,6 +94,9 @@ export const withAccess = <Id extends string, Groups extends HttpApiGroup.Constr
 				[method]: Object.assign({}, operation, {
 					"x-checkfu-access": {
 						principals,
+						...(principals.includes("named_key")
+							? { key_scope: operationScope(group, endpoint) }
+							: {}),
 						...(Option.isSome(scopes) ? { session_token_scopes: scopes.value } : {}),
 					},
 				}),
