@@ -414,6 +414,8 @@ const sessionPageToken = (
 const DEFAULT_SESSION_PAGE = 50
 /** How many sessions a metadata-filtered page reads past before it answers with what it found. */
 const METADATA_SCAN_BUDGET = LIST_PAGE_MAX * 4
+const earlierThanBefore = (index: number) =>
+	`messages[${index}].at is earlier than the message before it.`
 
 const sessionPagePosition = (
 	session: { readonly id: string; readonly created_at: DateTime.Utc } | undefined,
@@ -3727,6 +3729,15 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					if (late !== -1) {
 						return yield* reject(400, `messages[${late}].at is in the future.`)
 					}
+					const atsMs = payload.messages.map(({ at }) =>
+						at === undefined ? nowMs : DateTime.toEpochMillis(at),
+					)
+					const backwards = atsMs.findIndex(
+						(atMs, index) => index > 0 && atMs < (atsMs[index - 1] ?? 0),
+					)
+					if (backwards !== -1) {
+						return yield* reject(400, earlierThanBefore(backwards))
+					}
 					const fingerprint = yield* sha256Json(digest, {
 						append: payload.append,
 						cursor,
@@ -3742,7 +3753,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						cursor,
 						fingerprint,
 						summary: payload.summary ?? null,
-						messages: payload.messages.map(({ role, content, at }, index) => ({
+						messages: payload.messages.map(({ role, content }, index) => ({
 							eventId: submittedSessionEventId(params.session_id, `import_${cursor + index}`),
 							role,
 							text: content.map(({ text }) => text).join("\n"),
@@ -3751,7 +3762,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								content,
 								imported: true,
 							}),
-							atMs: at === undefined ? nowMs : DateTime.toEpochMillis(at),
+							atMs: atsMs[index] ?? nowMs,
 						})),
 					})
 					switch (result.status) {
@@ -3769,6 +3780,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								409,
 								"This call differs from the import already taken at its cursor. Start the import in a new session.",
 							)
+						case "before_previous":
+							return yield* reject(400, earlierThanBefore(0))
 						case "out_of_order":
 							return yield* reject(
 								409,

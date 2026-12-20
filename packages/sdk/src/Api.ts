@@ -1602,10 +1602,13 @@ export type Admission = typeof Admission.Type
 /** One message of a conversation brought into a session from elsewhere. */
 export const ImportedMessage = Schema.Struct({
 	role: Schema.Literals(["user", "assistant"]),
-	content: TextBlocks,
+	content: Schema.Array(Schema.Struct({ type: Schema.Literal("text"), text: MessageText })).check(
+		Schema.isMinLength(1),
+	),
 	at: Schema.optionalKey(
 		Schema.DateTimeUtc.annotate({
-			description: "When the message was written. Defaults to the time of the import.",
+			description:
+				"When the message was written, no earlier than the message before it. Defaults to the time of the import.",
 		}),
 	),
 })

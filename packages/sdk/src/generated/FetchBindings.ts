@@ -11908,7 +11908,7 @@ export interface PromiseOperationTypes {
 		readonly body: {
 			readonly messages: ReadonlyArray<{
 				readonly role: "user" | "assistant"
-				readonly content: ReadonlyArray<JsonTextBlockInput>
+				readonly content: ReadonlyArray<{ readonly type: "text"; readonly text: string }>
 				readonly at?: string | undefined
 			}>
 			readonly append: boolean
