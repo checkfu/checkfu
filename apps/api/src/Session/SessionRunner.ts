@@ -381,6 +381,8 @@ export interface SessionRunnerService {
 		readonly model: string
 		readonly pricing_json?: string
 		readonly max_cost_micro_usd?: number
+		/** Machine time of the turn's tool calls that the session has not recorded yet. */
+		readonly turn_machine_ms?: number
 	}) => Effect.Effect<
 		| { readonly allowed: true }
 		| {
@@ -3586,6 +3588,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				agentId,
 				sessionId: input.session_id,
 				nowMs,
+				...(input.turn_machine_ms === undefined ? {} : { pendingMachineMs: input.turn_machine_ms }),
 			})
 			if (budget === "blocked" || budget === "unavailable" || budget === "unpriced") {
 				// Refusing the call ends the turn through its failure; calls already sent finish.

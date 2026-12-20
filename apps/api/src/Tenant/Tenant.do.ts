@@ -378,6 +378,8 @@ export type TenantObjectShape = {
 		readonly agent_id: string
 		readonly session_id: string
 		readonly now_ms?: number
+		/** Machine time spent but not recorded yet, counted against blocking machine_ms budgets. */
+		readonly pending_machine_ms?: number
 	}) => Effect.Effect<WorkspaceBudgetAdmission>
 	/** The blocking budget that stops the session's next model request, and why; null when none does. */
 	readonly blockingWorkspaceBudget: (input: {

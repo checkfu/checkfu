@@ -1445,6 +1445,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			readonly agent_id: string
 			readonly session_id: string
 			readonly now_ms?: number
+			readonly pending_machine_ms?: number
 		},
 		mode: "block" | "runaway",
 	): WorkspaceBudgetAdmission => {
@@ -1489,9 +1490,9 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			priced ||= budget.metric === "total_spend_micro_usd"
 			const currentPeriod = computeBudgetPeriodKey(budget.window_kind, ts)
 			const effectiveSpent =
-				budget.window_kind === "lifetime" || budget.period_key === currentPeriod
+				(budget.window_kind === "lifetime" || budget.period_key === currentPeriod
 					? budget.spent_units
-					: 0
+					: 0) + (budget.metric === "machine_ms" ? (input.pending_machine_ms ?? 0) : 0)
 			const hit =
 				mode === "runaway"
 					? shouldAbortRunaway(effectiveSpent, budget.hard_limit)
@@ -2449,6 +2450,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			readonly agent_id: string
 			readonly session_id: string
 			readonly now_ms?: number
+			readonly pending_machine_ms?: number
 		}) => checkWorkspaceBudgetsThreshold(input, "block"),
 		blockingWorkspaceBudget: (input: {
 			readonly workspace_id: string

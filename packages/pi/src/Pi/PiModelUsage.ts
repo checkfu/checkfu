@@ -21,6 +21,7 @@ import { estimateContextTokens, estimateTextTokens } from "@earendil-works/pi-ai
 import { cancelledRequest, unknownRequest } from "../Harness/ProviderUsageReceipts.ts"
 import type { ProviderUsageRecorder } from "../Harness/ProviderUsageReceipts.ts"
 import { TOOL_LIMIT_MESSAGE } from "../Harness/ToolLimit.ts"
+import { machineTimeIn } from "../Workspace/PiWorkspace.ts"
 
 const MODEL_SPEND_REFUSAL_MESSAGE =
 	"Checkfu blocked this model request under the Session spend limit."
@@ -79,6 +80,21 @@ const failed = (
 	timestamp: Date.now(),
 })
 
+/** The machine time of the tool results since the context's last user message: the turn's tool calls so far. */
+export const turnMachineMs = (context: Context): { readonly turn_machine_ms?: number } => {
+	let total = 0
+	for (const message of context.messages.toReversed()) {
+		if (message.role === "user") {
+			break
+		}
+		if (message.role === "toolResult") {
+			const machine = machineTimeIn(message.details)
+			total += machine === undefined ? 0 : machine.duration_ms + (machine.setup_ms ?? 0)
+		}
+	}
+	return total === 0 ? {} : { turn_machine_ms: total }
+}
+
 const possibleCost = (
 	pricing: ModelPricingSnapshot,
 	context: Context,
@@ -131,6 +147,7 @@ export const recordModelRequests = (
 			model: model.id,
 			pricing_json: JSON.stringify(pricing),
 			...possibleCost(pricing, context, options?.maxTokens ?? model.maxTokens),
+			...turnMachineMs(context),
 		}
 		void (async () => {
 			let admitted = false
