@@ -391,4 +391,15 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"ALTER TABLE agent_versions_v2 ADD COLUMN handoff_tools TEXT NOT NULL DEFAULT '[]'",
 		],
 	},
+	{
+		version: 35,
+		name: "eval_sets",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS eval_sets (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, name TEXT NOT NULL, version INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+			"CREATE INDEX IF NOT EXISTS eval_sets_by_workspace ON eval_sets (workspace_id, created_at, id)",
+			"CREATE TABLE IF NOT EXISTS eval_set_versions (eval_set_id TEXT NOT NULL, version INTEGER NOT NULL, case_count INTEGER NOT NULL, body_json TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (eval_set_id, version))",
+			"CREATE TABLE IF NOT EXISTS eval_runs (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, eval_set_id TEXT NOT NULL, eval_set_version INTEGER NOT NULL, agent_id TEXT NOT NULL, agent_version INTEGER NOT NULL, cases_json TEXT NOT NULL, results_json TEXT, created_at INTEGER NOT NULL, completed_at INTEGER)",
+			"CREATE INDEX IF NOT EXISTS eval_runs_by_set ON eval_runs (workspace_id, eval_set_id, created_at, id)",
+		],
+	},
 ]

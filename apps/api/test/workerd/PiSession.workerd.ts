@@ -64,6 +64,26 @@ const matchedLines = (output: string) =>
 	(
 		JSON.parse(output) as { readonly matches: ReadonlyArray<{ readonly text: string }> }
 	).matches.map(({ text }) => text)
+interface EvalRunState {
+	readonly id: string
+	readonly status: string
+	readonly summary: {
+		readonly cases: number
+		readonly passed: number
+		readonly failed: number
+		readonly input_tokens: number
+		readonly cost_micro_usd: number
+	}
+	readonly results: ReadonlyArray<{
+		readonly case_id: string
+		readonly passed: boolean | null
+		readonly text: string | null
+		readonly session_id: string | null
+		readonly cost_micro_usd: number | null
+		readonly grades: ReadonlyArray<unknown> | null
+	}>
+}
+const carefulAdder = (body: unknown) => JSON.stringify(body).includes("Add carefully.")
 describe("PiSession real Durable Object under workerd", () => {
 	let fakeOpenAI: FakeOpenAIResponsesServer
 	let fakeGitHub: FakeGitHubServer
@@ -571,6 +591,260 @@ describe("PiSession real Durable Object under workerd", () => {
 					outputTokens: 9,
 				}))
 				await apiJson(`/v1/sessions/${session.id}/archive`, { method: "POST" })
+			}
+		},
+	)
+
+	it(
+		"runs an eval set against two agent versions on real sessions, grades each reply, and compares the runs",
+		{ timeout: 120_000, tags: ["acceptance"] },
+		async () => {
+			const agent = await createResource<{ readonly id: string }>("/v1/agents", {
+				name: "Adder",
+				model: "gpt-4o-mini",
+				replies_only: true,
+			})
+			fakeOpenAI.setHandler((request) => {
+				const n = Number(/What is (\d+) plus \1\?/u.exec(request.lastUserText)?.[1] ?? "0")
+				return {
+					kind: "reply",
+					text: `${carefulAdder(request.body) || n % 2 === 0 ? n + n : n + n + 1}`,
+					inputTokens: 20,
+					outputTokens: 3,
+				}
+			})
+			try {
+				const set = await createResource<{ readonly id: string }>("/v1/eval_sets", {
+					name: "Doubling",
+					cases: [1, 2, 3, 4].map((n) => ({
+						id: `sum-${n}`,
+						input: `What is ${n} plus ${n}?`,
+						expected: `${n + n}`,
+					})),
+					graders: [{ type: "exact_match" }],
+				})
+				const evalRun = async () => {
+					const run = await createResource<{ readonly id: string }>("/v1/eval_runs", {
+						eval_set_id: set.id,
+						agent_id: agent.id,
+						environment_id: environmentId,
+					})
+					return pollResourceReady<EvalRunState>(
+						`/v1/eval_runs/${run.id}`,
+						(state) => state.status === "completed",
+						60_000,
+					)
+				}
+				const settled = await evalRun()
+				expect(settled.summary).toMatchObject({ cases: 4, passed: 2, failed: 2, input_tokens: 80 })
+				expect(
+					settled.results.map(({ case_id, passed, text }) => ({ case_id, passed, text })),
+				).toEqual([
+					{ case_id: "sum-1", passed: false, text: "3" },
+					{ case_id: "sum-2", passed: true, text: "4" },
+					{ case_id: "sum-3", passed: false, text: "7" },
+					{ case_id: "sum-4", passed: true, text: "8" },
+				])
+				// Each case's session is priced from the requests it really made, unlike the in-memory harness.
+				const priced = await pollResourceReady<EvalRunState>(
+					`/v1/eval_runs/${settled.id}`,
+					(state) => state.results.every(({ cost_micro_usd }) => (cost_micro_usd ?? 0) > 0),
+					30_000,
+				)
+				expect(priced.summary.cost_micro_usd).toBe(
+					priced.results.reduce((sum, { cost_micro_usd }) => sum + (cost_micro_usd ?? 0), 0),
+				)
+				const caseSession = await apiJson<{ readonly metadata: Record<string, string> }>(
+					`/v1/sessions/${settled.results[0]?.session_id}`,
+				)
+				expect(caseSession.body.metadata).toEqual({
+					eval_run_id: settled.id,
+					eval_case_id: "sum-1",
+				})
+				const revised = await apiJson<{ readonly version: number }>(`/v1/agents/${agent.id}`, {
+					method: "POST",
+					body: { version: 1, system: "Add carefully." },
+				})
+				expect(revised.body.version).toBe(2)
+				const better = await evalRun()
+				expect(better.summary).toMatchObject({ cases: 4, passed: 4, failed: 0 })
+				const compared = await apiJson<{
+					readonly better: string
+					readonly cases: ReadonlyArray<{
+						readonly case_id: string
+						readonly base_passed: boolean | null
+						readonly other_passed: boolean | null
+					}>
+				}>(`/v1/eval_runs/${settled.id}/compare?with=${better.id}`)
+				expect(compared.body.better).toBe("other")
+				expect(compared.body.cases.find(({ case_id }) => case_id === "sum-3")).toEqual({
+					case_id: "sum-3",
+					base_passed: false,
+					other_passed: true,
+				})
+				await Promise.all(
+					[...settled.results, ...better.results].map(({ session_id }) =>
+						apiJson(`/v1/sessions/${session_id}/archive`, { method: "POST" }),
+					),
+				)
+			} finally {
+				fakeOpenAI.setHandler((request) => ({
+					kind: "reply",
+					text: `Echo: ${request.lastUserText}`,
+					inputTokens: 17,
+					outputTokens: 9,
+				}))
+			}
+		},
+	)
+
+	it(
+		"keeps each eval set version in the workspace and grades JSON replies against a schema inside the Worker",
+		{ timeout: 120_000, tags: ["acceptance"] },
+		async () => {
+			const agent = await createResource<{ readonly id: string }>("/v1/agents", {
+				name: "Labeler",
+				model: "gpt-4o-mini",
+				replies_only: true,
+			})
+			fakeOpenAI.setHandler((request) => ({
+				kind: "reply",
+				text: request.lastUserText.includes("cat") ? '{"kind":"cat"}' : "not json",
+			}))
+			try {
+				const set = await createResource<{ readonly id: string }>("/v1/eval_sets", {
+					name: "Labels",
+					cases: [{ id: "cat", input: "Label the cat." }],
+					graders: [
+						{
+							type: "json_schema",
+							schema: {
+								type: "object",
+								properties: { kind: { type: "string" } },
+								required: ["kind"],
+							},
+						},
+					],
+				})
+				const grown = await apiJson<{ readonly version: number }>(`/v1/eval_sets/${set.id}`, {
+					method: "POST",
+					body: {
+						cases: [
+							{ id: "cat", input: "Label the cat." },
+							{ id: "dog", input: "Label the dog." },
+						],
+					},
+				})
+				expect(grown.body.version).toBe(2)
+				const first = await apiJson<{ readonly cases: ReadonlyArray<unknown> }>(
+					`/v1/eval_sets/${set.id}?version=1`,
+				)
+				expect(first.body.cases).toHaveLength(1)
+				const run = await createResource<{ readonly id: string }>("/v1/eval_runs", {
+					eval_set_id: set.id,
+					agent_id: agent.id,
+					environment_id: environmentId,
+				})
+				const settled = await pollResourceReady<EvalRunState>(
+					`/v1/eval_runs/${run.id}`,
+					(state) => state.status === "completed",
+					60_000,
+				)
+				expect(settled.results.map(({ case_id, passed }) => [case_id, passed])).toEqual([
+					["cat", true],
+					["dog", false],
+				])
+				expect(settled.results[1]?.grades).toEqual([
+					{ type: "json_schema", passed: false, reason: "The reply is not valid JSON." },
+				])
+				const unusable = await apiJson("/v1/eval_sets", {
+					method: "POST",
+					body: {
+						name: "Broken",
+						cases: [{ id: "a", input: "x" }],
+						graders: [{ type: "json_schema", schema: { $ref: "#/missing" } }],
+					},
+				})
+				expect(unusable.status).toBe(400)
+				await Promise.all(
+					settled.results.map(({ session_id }) =>
+						apiJson(`/v1/sessions/${session_id}/archive`, { method: "POST" }),
+					),
+				)
+			} finally {
+				fakeOpenAI.setHandler((request) => ({
+					kind: "reply",
+					text: `Echo: ${request.lastUserText}`,
+					inputTokens: 17,
+					outputTokens: 9,
+				}))
+			}
+		},
+	)
+
+	it(
+		"grades eval replies with a script in the workflow code sandbox",
+		{ timeout: 120_000, tags: ["acceptance"] },
+		async () => {
+			const agent = await createResource<{ readonly id: string }>("/v1/agents", {
+				name: "Brief replier",
+				model: "gpt-4o-mini",
+				replies_only: true,
+			})
+			fakeOpenAI.setHandler((request) => ({
+				kind: "reply",
+				text: request.lastUserText.includes("short") ? "Yes." : "Yes, and here is a long story.",
+			}))
+			try {
+				const set = await createResource<{ readonly id: string }>("/v1/eval_sets", {
+					name: "Brevity",
+					cases: [
+						{ id: "short", input: "Answer short." },
+						{ id: "long", input: "Answer any way." },
+					],
+					graders: [
+						{
+							type: "code",
+							script: 'return trigger.reply.length <= 10 || { passed: false, reason: "Too long." }',
+						},
+					],
+				})
+				const run = await createResource<{ readonly id: string }>("/v1/eval_runs", {
+					eval_set_id: set.id,
+					agent_id: agent.id,
+					environment_id: environmentId,
+				})
+				const settled = await pollResourceReady<EvalRunState>(
+					`/v1/eval_runs/${run.id}`,
+					(state) => state.status === "completed",
+					60_000,
+				)
+				expect(
+					settled.results.map(({ case_id, passed, grades }) => ({ case_id, passed, grades })),
+				).toEqual([
+					{
+						case_id: "short",
+						passed: true,
+						grades: [expect.objectContaining({ type: "code", passed: true })],
+					},
+					{
+						case_id: "long",
+						passed: false,
+						grades: [{ type: "code", passed: false, reason: "Too long." }],
+					},
+				])
+				await Promise.all(
+					settled.results.map(({ session_id }) =>
+						apiJson(`/v1/sessions/${session_id}/archive`, { method: "POST" }),
+					),
+				)
+			} finally {
+				fakeOpenAI.setHandler((request) => ({
+					kind: "reply",
+					text: `Echo: ${request.lastUserText}`,
+					inputTokens: 17,
+					outputTokens: 9,
+				}))
 			}
 		},
 	)

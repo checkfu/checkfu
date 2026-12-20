@@ -1,0 +1,243 @@
+import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
+import {
+	rowNullableNumber,
+	rowNullableString,
+	rowNumber,
+	rowString,
+	sqlAll,
+	sqlOne,
+} from "../Sqlite/SqlStorage.ts"
+
+/** One version of an eval set as stored: its cases and graders are JSON the handlers decode. */
+export interface EvalSetRow {
+	readonly id: string
+	readonly name: string
+	readonly version: number
+	readonly case_count: number
+	readonly body_json: string
+	readonly created_at: number
+	readonly updated_at: number
+}
+
+/** An eval set in a list, without its cases. */
+export type EvalSetSummaryRow = Omit<EvalSetRow, "body_json">
+
+/** An eval run as stored: the session each case started in, and its graded results once every case settled. */
+export interface EvalRunRow {
+	readonly id: string
+	readonly eval_set_id: string
+	readonly eval_set_version: number
+	readonly agent_id: string
+	readonly agent_version: number
+	readonly cases_json: string
+	readonly results_json: string | null
+	readonly created_at: number
+	readonly completed_at: number | null
+}
+
+const summaryOf = (row: SqlRow): EvalSetSummaryRow => ({
+	id: rowString(row, "id"),
+	name: rowString(row, "name"),
+	version: rowNumber(row, "version"),
+	case_count: rowNumber(row, "case_count"),
+	created_at: rowNumber(row, "created_at"),
+	updated_at: rowNumber(row, "updated_at"),
+})
+
+const runOf = (row: SqlRow): EvalRunRow => ({
+	id: rowString(row, "id"),
+	eval_set_id: rowString(row, "eval_set_id"),
+	eval_set_version: rowNumber(row, "eval_set_version"),
+	agent_id: rowString(row, "agent_id"),
+	agent_version: rowNumber(row, "agent_version"),
+	cases_json: rowString(row, "cases_json"),
+	results_json: rowNullableString(row, "results_json"),
+	created_at: rowNumber(row, "created_at"),
+	completed_at: rowNullableNumber(row, "completed_at"),
+})
+
+const SET_COLUMNS = "s.id, s.name, v.version, v.case_count, v.body_json, s.created_at, s.updated_at"
+
+/** Eval sets, their versions and eval runs in a workspace's tenant SQLite. */
+export const makeTenantEvalStore = (sql: DoSql, now: () => number) => {
+	const readEvalSet = (workspaceId: string, id: string, version?: number): EvalSetRow | null => {
+		const row = sqlOne(
+			sql,
+			`SELECT ${SET_COLUMNS} FROM eval_sets s JOIN eval_set_versions v ON v.eval_set_id = s.id
+			WHERE s.workspace_id = ? AND s.id = ? AND v.version = COALESCE(?, s.version)`,
+			workspaceId,
+			id,
+			version ?? null,
+		)
+		return row === undefined ? null : { ...summaryOf(row), body_json: rowString(row, "body_json") }
+	}
+
+	const createEvalSet = (input: {
+		readonly workspace_id: string
+		readonly id: string
+		readonly name: string
+		readonly case_count: number
+		readonly body_json: string
+	}): EvalSetRow => {
+		const at = now()
+		sql.exec(
+			"INSERT INTO eval_sets (id, workspace_id, name, version, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)",
+			input.id,
+			input.workspace_id,
+			input.name,
+			at,
+			at,
+		)
+		sql.exec(
+			"INSERT INTO eval_set_versions (eval_set_id, version, case_count, body_json, created_at) VALUES (?, 1, ?, ?, ?)",
+			input.id,
+			input.case_count,
+			input.body_json,
+			at,
+		)
+		return {
+			id: input.id,
+			name: input.name,
+			version: 1,
+			case_count: input.case_count,
+			body_json: input.body_json,
+			created_at: at,
+			updated_at: at,
+		}
+	}
+
+	// A new body makes the next version; a rename alone keeps the version.
+	const updateEvalSet = (input: {
+		readonly workspace_id: string
+		readonly id: string
+		readonly name?: string
+		readonly body?: { readonly case_count: number; readonly body_json: string }
+	}): EvalSetRow | null => {
+		const current = readEvalSet(input.workspace_id, input.id)
+		if (current === null) {
+			return null
+		}
+		const at = now()
+		const version = input.body === undefined ? current.version : current.version + 1
+		if (input.body !== undefined) {
+			sql.exec(
+				"INSERT INTO eval_set_versions (eval_set_id, version, case_count, body_json, created_at) VALUES (?, ?, ?, ?, ?)",
+				input.id,
+				version,
+				input.body.case_count,
+				input.body.body_json,
+				at,
+			)
+		}
+		sql.exec(
+			"UPDATE eval_sets SET name = ?, version = ?, updated_at = ? WHERE workspace_id = ? AND id = ?",
+			input.name ?? current.name,
+			version,
+			at,
+			input.workspace_id,
+			input.id,
+		)
+		return readEvalSet(input.workspace_id, input.id)
+	}
+
+	// Newest first; the page token is the last row's created_at and id.
+	const listEvalSets = (
+		workspaceId: string,
+		options: {
+			readonly after?: { readonly created_at: number; readonly id: string }
+			readonly limit: number
+		},
+	): ReadonlyArray<EvalSetSummaryRow> =>
+		sqlAll(
+			sql,
+			`SELECT s.id, s.name, s.version, v.case_count, s.created_at, s.updated_at
+			FROM eval_sets s JOIN eval_set_versions v ON v.eval_set_id = s.id AND v.version = s.version
+			WHERE s.workspace_id = ? AND (? IS NULL OR s.created_at < ? OR (s.created_at = ? AND s.id < ?))
+			ORDER BY s.created_at DESC, s.id DESC LIMIT ?`,
+			workspaceId,
+			options.after?.created_at ?? null,
+			options.after?.created_at ?? null,
+			options.after?.created_at ?? null,
+			options.after?.id ?? null,
+			options.limit,
+		).map(summaryOf)
+
+	const createEvalRun = (input: {
+		readonly workspace_id: string
+		readonly id: string
+		readonly eval_set_id: string
+		readonly eval_set_version: number
+		readonly agent_id: string
+		readonly agent_version: number
+		readonly cases_json: string
+	}): EvalRunRow => {
+		const at = now()
+		sql.exec(
+			"INSERT INTO eval_runs (id, workspace_id, eval_set_id, eval_set_version, agent_id, agent_version, cases_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+			input.id,
+			input.workspace_id,
+			input.eval_set_id,
+			input.eval_set_version,
+			input.agent_id,
+			input.agent_version,
+			input.cases_json,
+			at,
+		)
+		return { ...input, results_json: null, created_at: at, completed_at: null }
+	}
+
+	const getEvalRun = (workspaceId: string, id: string): EvalRunRow | null => {
+		const row = sqlOne(
+			sql,
+			"SELECT id, eval_set_id, eval_set_version, agent_id, agent_version, cases_json, results_json, created_at, completed_at FROM eval_runs WHERE workspace_id = ? AND id = ?",
+			workspaceId,
+			id,
+		)
+		return row === undefined ? null : runOf(row)
+	}
+
+	// Results are written once, when every case has settled; a later write is ignored.
+	const completeEvalRun = (input: {
+		readonly workspace_id: string
+		readonly id: string
+		readonly results_json: string
+	}): void => {
+		sql.exec(
+			"UPDATE eval_runs SET results_json = ?, completed_at = ? WHERE workspace_id = ? AND id = ? AND completed_at IS NULL",
+			input.results_json,
+			now(),
+			input.workspace_id,
+			input.id,
+		)
+	}
+
+	// The first read to grade a settled case keeps its grades; a read that started from older launches writes nothing.
+	const keepEvalCaseGrades = (input: {
+		readonly workspace_id: string
+		readonly id: string
+		readonly before: string
+		readonly after: string
+	}): void => {
+		sql.exec(
+			"UPDATE eval_runs SET cases_json = ? WHERE workspace_id = ? AND id = ? AND cases_json = ? AND completed_at IS NULL",
+			input.after,
+			input.workspace_id,
+			input.id,
+			input.before,
+		)
+	}
+
+	return {
+		createEvalSet,
+		getEvalSet: readEvalSet,
+		updateEvalSet,
+		listEvalSets,
+		createEvalRun,
+		getEvalRun,
+		completeEvalRun,
+		keepEvalCaseGrades,
+	}
+}
+
+/** The eval set and run operations a workspace's tenant store answers. */
+export type TenantEvalStore = ReturnType<typeof makeTenantEvalStore>

@@ -159,6 +159,20 @@ export const environmentsRetrieve =
 	"environments.retrieve GET /v1/environments/{environment_id} 0" as SdkFetchRoute<"environments.retrieve">
 export const environmentsUpdate =
 	"environments.update POST /v1/environments/{environment_id} 24" as SdkFetchRoute<"environments.update">
+export const evalRunsCompare =
+	"evalRuns.compare GET /v1/eval_runs/{eval_run_id}/compare 0 with!" as SdkFetchRoute<"evalRuns.compare">
+export const evalRunsCreate =
+	"evalRuns.create POST /v1/eval_runs 24" as SdkFetchRoute<"evalRuns.create">
+export const evalRunsRetrieve =
+	"evalRuns.retrieve GET /v1/eval_runs/{eval_run_id} 0" as SdkFetchRoute<"evalRuns.retrieve">
+export const evalSetsCreate =
+	"evalSets.create POST /v1/eval_sets 24" as SdkFetchRoute<"evalSets.create">
+export const evalSetsList =
+	"evalSets.list GET /v1/eval_sets 0 page limit" as SdkFetchRoute<"evalSets.list">
+export const evalSetsRetrieve =
+	"evalSets.retrieve GET /v1/eval_sets/{eval_set_id} 0 version" as SdkFetchRoute<"evalSets.retrieve">
+export const evalSetsUpdate =
+	"evalSets.update POST /v1/eval_sets/{eval_set_id} 24" as SdkFetchRoute<"evalSets.update">
 export const filesCompleteUpload =
 	"files.completeUpload POST /v1/files/{file_id}/complete 24" as SdkFetchRoute<"files.completeUpload">
 export const filesCreateUpload =

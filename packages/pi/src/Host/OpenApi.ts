@@ -27,4 +27,5 @@ export {
 export type { OpenApiImported, OpenApiLimits } from "../OpenApi/OpenApiTypes.ts"
 export { openApiBasePath, publicDocumentHost } from "../OpenApi/OpenApiUrl.ts"
 export { schemaFault } from "../Pi/PiSchemaFault.ts"
+export { gradeReply } from "../Pi/ReplyGrade.ts"
 export { customToolFaults } from "../Pi/PiToolSchema.ts"

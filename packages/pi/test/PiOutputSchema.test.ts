@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect"
 import { describe, expect, it } from "vitest"
 import { runPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
-import { gradeReply } from "../src/Pi/PiOutputSchema.ts"
+import { gradeReply } from "../src/Pi/ReplyGrade.ts"
 import { createInMemoryPiDurableBackend } from "../src/Testing/PiMemory.ts"
 import {
 	extractLastUserText,

@@ -720,6 +720,82 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: true,
 	},
 	{
+		name: "evalRuns_compare",
+		title: "Compare two eval runs",
+		description:
+			"Put two runs of the same eval set side by side: their totals, each case's verdict in both, and which passed more cases.",
+		method: "GET",
+		path: "/v1/eval_runs/{eval_run_id}/compare",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+	},
+	{
+		name: "evalRuns_create",
+		title: "Run an eval set",
+		description:
+			"Run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle.",
+		method: "POST",
+		path: "/v1/eval_runs",
+		readOnly: false,
+		idempotent: false,
+		destructive: false,
+	},
+	{
+		name: "evalRuns_retrieve",
+		title: "Get an eval run",
+		description:
+			"Read an eval run: each case's grades, reply, latency and cost, and the run's totals. A case is graded once its run stops.",
+		method: "GET",
+		path: "/v1/eval_runs/{eval_run_id}",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+	},
+	{
+		name: "evalSets_create",
+		title: "Create an eval set",
+		description:
+			"Create a set of cases to run against an agent version, with the graders each reply is checked by. The set starts at version 1.",
+		method: "POST",
+		path: "/v1/eval_sets",
+		readOnly: false,
+		idempotent: false,
+		destructive: false,
+	},
+	{
+		name: "evalSets_list",
+		title: "List eval sets",
+		description:
+			"List the workspace's eval sets, newest first. Continue with next_page until it is null.",
+		method: "GET",
+		path: "/v1/eval_sets",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+	},
+	{
+		name: "evalSets_retrieve",
+		title: "Get an eval set",
+		description: "Read an eval set's cases and graders, at its latest version or the one asked.",
+		method: "GET",
+		path: "/v1/eval_sets/{eval_set_id}",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+	},
+	{
+		name: "evalSets_update",
+		title: "Change an eval set",
+		description:
+			"Rename an eval set, or give it new cases or graders, which makes its next version. Runs keep the version they ran.",
+		method: "POST",
+		path: "/v1/eval_sets/{eval_set_id}",
+		readOnly: false,
+		idempotent: false,
+		destructive: false,
+	},
+	{
 		name: "files_completeUpload",
 		title: "Complete a file upload",
 		description:

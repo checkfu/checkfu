@@ -620,6 +620,41 @@ const runIndex = await run(["runs", "list", "--group-by", "status", "--limit", "
 assert.ok(Array.isArray(runIndex.data))
 assert.ok(Array.isArray(runIndex.groups))
 await fails(["sessions", "retrieve", "--session-id", statelessRun.session_id], 4, /404/)
+const evalSet = await run(["eval-sets", "create", "--name", "CLI eval"], {
+	cases: [{ id: "one", input: "One CLI eval case", expected: "CLI" }],
+	graders: [{ type: "contains" }],
+})
+assert.equal(evalSet.version, 1)
+const grownSet = await run(["eval-sets", "update", "--eval-set-id", evalSet.id], {
+	cases: [
+		{ id: "one", input: "One CLI eval case", expected: "CLI" },
+		{ id: "two", input: "Two CLI eval cases", expected: "CLI" },
+	],
+})
+assert.equal(grownSet.version, 2)
+assert.equal(
+	(await run(["eval-sets", "retrieve", "--eval-set-id", evalSet.id, "--at-version", "1"])).cases
+		.length,
+	1,
+)
+assert.ok((await run(["eval-sets", "list"])).data.some(({ id }) => id === evalSet.id))
+const evalRun = await run([
+	"eval-runs",
+	"create",
+	"--eval-set-id",
+	evalSet.id,
+	"--agent-id",
+	agent.id,
+	"--environment-id",
+	environment.id,
+])
+assert.equal(evalRun.summary.cases, 2)
+assert.equal((await run(["eval-runs", "retrieve", "--eval-run-id", evalRun.id])).id, evalRun.id)
+assert.equal(
+	(await run(["eval-runs", "compare", "--eval-run-id", evalRun.id, "--with", evalRun.id]))
+		.eval_set_id,
+	evalSet.id,
+)
 // This backend serves sessions without the agent runtime that holds a context, so both reach the API and answer 503.
 await fails(["sessions", "compact", "--session-id", forkedSession.id], 7, /503/)
 await fails(

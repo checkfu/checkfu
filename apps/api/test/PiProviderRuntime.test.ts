@@ -282,6 +282,7 @@ describe("PiProviderRuntime", () => {
 								toolEvents: () => Effect.succeed([]),
 								answerCall: () => Effect.succeed("gone" as const),
 								customToolFaults: () => Effect.succeed([]),
+								gradeJsonReply: () => Effect.die(new Error("Unexpected JSON reply grade")),
 								importOpenApi: () => Effect.die(new Error("Unexpected OpenAPI import")),
 								toolAuthorization: () => Effect.succeed(null),
 								mcpList: () => Effect.die(new Error("Unexpected MCP discovery")),

@@ -3964,6 +3964,270 @@
 					}
 				}
 			},
+			"GET /v1/eval_runs/{eval_run_id}": {
+				"operationId": "sessions.getEvalRun",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "eval_run_id",
+						"required": true,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": [
+							"agent_id",
+							"agent_version",
+							"completed_at",
+							"created_at",
+							"eval_set_id",
+							"eval_set_version",
+							"id",
+							"results",
+							"status",
+							"summary",
+							"type"
+						],
+						"requiredFields": [
+							"agent_id",
+							"agent_version",
+							"completed_at",
+							"created_at",
+							"eval_set_id",
+							"eval_set_version",
+							"id",
+							"results",
+							"status",
+							"summary",
+							"type"
+						],
+						"schemaHash": "2efdf0755b95233e20388b82a7611ae623ce28255c95ba28aa12b5895e40b868"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"GET /v1/eval_runs/{eval_run_id}/compare": {
+				"operationId": "sessions.compareEvalRuns",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "eval_run_id",
+						"required": true,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					},
+					{
+						"in": "query",
+						"name": "with",
+						"required": true,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["base", "better", "cases", "eval_set_id", "other", "type"],
+						"requiredFields": ["base", "better", "cases", "eval_set_id", "other", "type"],
+						"schemaHash": "61738728fe2689ec8913db09f2d5c76d690af31bfe118d867545ff3f16ee52d8"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"GET /v1/eval_sets": {
+				"operationId": "sessions.listEvalSets",
+				"parameters": [
+					{
+						"in": "query",
+						"name": "limit",
+						"required": false,
+						"schemaHash": "3986917f9f24defc9a71f36eba30c8f4b6372366c7d09893c89738ad6068099f"
+					},
+					{
+						"in": "query",
+						"name": "page",
+						"required": false,
+						"schemaHash": "74eb13ad85dbf8d53fe579187c2182378542b1a7b4263439a16a072037785837"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["data", "next_page"],
+						"requiredFields": ["data", "next_page"],
+						"schemaHash": "a28358fef8fbd292cb3a3bb0ca08662fc190bdf02c493bc9120b339407056d6b"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"GET /v1/eval_sets/{eval_set_id}": {
+				"operationId": "sessions.getEvalSet",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "eval_set_id",
+						"required": true,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					},
+					{
+						"in": "query",
+						"name": "version",
+						"required": false,
+						"schemaHash": "947f2a474477cc377662637af2ff56fc364e8337dc21e867ea124f59c5778e44"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": [
+							"cases",
+							"created_at",
+							"graders",
+							"id",
+							"name",
+							"type",
+							"updated_at",
+							"version"
+						],
+						"requiredFields": [
+							"cases",
+							"created_at",
+							"graders",
+							"id",
+							"name",
+							"type",
+							"updated_at",
+							"version"
+						],
+						"schemaHash": "f2d944d952813e19d03e173e1b2e0fc859e284dd7a427f0cf2a44f81e15d0a36"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"GET /v1/files": {
 				"operationId": "files.list",
 				"parameters": [
@@ -11539,6 +11803,256 @@
 					}
 				}
 			},
+			"POST /v1/eval_runs": {
+				"operationId": "sessions.createEvalRun",
+				"parameters": [],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": [
+						"agent_id",
+						"agent_version",
+						"environment_id",
+						"eval_set_id",
+						"eval_set_version"
+					],
+					"requiredFields": ["agent_id", "eval_set_id"],
+					"schemaHash": "82ac7c861c33cdbc45c0db6ecf2384b0dfa9c56fde441cef266efc38ba3f3411"
+				},
+				"responses": {
+					"201": {
+						"contentTypes": ["application/json"],
+						"fields": [
+							"agent_id",
+							"agent_version",
+							"completed_at",
+							"created_at",
+							"eval_set_id",
+							"eval_set_version",
+							"id",
+							"results",
+							"status",
+							"summary",
+							"type"
+						],
+						"requiredFields": [
+							"agent_id",
+							"agent_version",
+							"completed_at",
+							"created_at",
+							"eval_set_id",
+							"eval_set_version",
+							"id",
+							"results",
+							"status",
+							"summary",
+							"type"
+						],
+						"schemaHash": "2efdf0755b95233e20388b82a7611ae623ce28255c95ba28aa12b5895e40b868"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"POST /v1/eval_sets": {
+				"operationId": "sessions.createEvalSet",
+				"parameters": [],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": ["cases", "graders", "name"],
+					"requiredFields": ["cases", "graders", "name"],
+					"schemaHash": "72a25a9a069ce9d04a1186e93a63d50630d87f41c08cf410f17366529fe39a8c"
+				},
+				"responses": {
+					"201": {
+						"contentTypes": ["application/json"],
+						"fields": [
+							"cases",
+							"created_at",
+							"graders",
+							"id",
+							"name",
+							"type",
+							"updated_at",
+							"version"
+						],
+						"requiredFields": [
+							"cases",
+							"created_at",
+							"graders",
+							"id",
+							"name",
+							"type",
+							"updated_at",
+							"version"
+						],
+						"schemaHash": "f2d944d952813e19d03e173e1b2e0fc859e284dd7a427f0cf2a44f81e15d0a36"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"POST /v1/eval_sets/{eval_set_id}": {
+				"operationId": "sessions.updateEvalSet",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "eval_set_id",
+						"required": true,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": ["cases", "graders", "name"],
+					"requiredFields": [],
+					"schemaHash": "0383feba7a21ba3acafdd66028e9c614d552e50880c29b42223735456221fb78"
+				},
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": [
+							"cases",
+							"created_at",
+							"graders",
+							"id",
+							"name",
+							"type",
+							"updated_at",
+							"version"
+						],
+						"requiredFields": [
+							"cases",
+							"created_at",
+							"graders",
+							"id",
+							"name",
+							"type",
+							"updated_at",
+							"version"
+						],
+						"schemaHash": "f2d944d952813e19d03e173e1b2e0fc859e284dd7a427f0cf2a44f81e15d0a36"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"POST /v1/files": {
 				"operationId": "files.upload",
 				"parameters": [
@@ -18428,6 +18942,12 @@
 					"EnvironmentListParams",
 					"EnvironmentUpdateParams",
 					"ErrorCode",
+					"EvalRunCompareParams",
+					"EvalRunCreateParams",
+					"EvalSetCreateParams",
+					"EvalSetListParams",
+					"EvalSetRetrieveParams",
+					"EvalSetUpdateParams",
 					"EventPagePromise",
 					"EventsPage",
 					"FetchRequestOptions",
@@ -18671,6 +19191,8 @@
 					"CreateChannelIdentity",
 					"CreateCredentialBody",
 					"CreateEnvironmentBody",
+					"CreateEvalRunBody",
+					"CreateEvalSetBody",
 					"CreateFileUploadBody",
 					"CreateInboundChannel",
 					"CreateMcpEventSubscriptionBody",
@@ -18698,6 +19220,17 @@
 					"ERROR_TYPES",
 					"ErrorCodeField",
 					"ERRORS",
+					"EvalCase",
+					"EvalCaseResult",
+					"EvalGrade",
+					"EvalGrader",
+					"EvalRunComparison",
+					"EvalRunId",
+					"EvalRunResource",
+					"EvalRunSummary",
+					"EvalSetId",
+					"EvalSetResource",
+					"EvalSetSummary",
 					"EventBatchBodyLimit",
 					"FileBodyLimit",
 					"FileDeleted",
@@ -18826,6 +19359,7 @@
 					"UpdateBudgetBody",
 					"UpdateCredentialBody",
 					"UpdateEnvironmentBody",
+					"UpdateEvalSetBody",
 					"UpdateInboundBindingBody",
 					"UpdateInboundChannel",
 					"UpdateMemoryBody",
@@ -18905,6 +19439,8 @@
 					"CreateChannelIdentity",
 					"CreateCredentialBody",
 					"CreateEnvironmentBody",
+					"CreateEvalRunBody",
+					"CreateEvalSetBody",
 					"CreateFileUploadBody",
 					"CreateInboundChannel",
 					"CreateMcpEventSubscriptionBody",
@@ -18925,6 +19461,15 @@
 					"EnvironmentDeleted",
 					"ErrorCode",
 					"ErrorStatus",
+					"EvalCase",
+					"EvalCaseResult",
+					"EvalGrade",
+					"EvalGrader",
+					"EvalRunComparison",
+					"EvalRunResource",
+					"EvalRunSummary",
+					"EvalSetResource",
+					"EvalSetSummary",
 					"File",
 					"FileDeleted",
 					"FileUpload",
@@ -19014,6 +19559,7 @@
 					"UpdateBudgetBody",
 					"UpdateCredentialBody",
 					"UpdateEnvironmentBody",
+					"UpdateEvalSetBody",
 					"UpdateInboundBindingBody",
 					"UpdateInboundChannel",
 					"UpdateOAuthClientBody",
@@ -19105,6 +19651,8 @@
 					"CreateChannelIdentity",
 					"CreateCredentialBody",
 					"CreateEnvironmentBody",
+					"CreateEvalRunBody",
+					"CreateEvalSetBody",
 					"CreateFileUploadBody",
 					"CreateInboundChannel",
 					"CreateMcpEventSubscriptionBody",
@@ -19132,6 +19680,17 @@
 					"ERROR_TYPES",
 					"ErrorCodeField",
 					"ERRORS",
+					"EvalCase",
+					"EvalCaseResult",
+					"EvalGrade",
+					"EvalGrader",
+					"EvalRunComparison",
+					"EvalRunId",
+					"EvalRunResource",
+					"EvalRunSummary",
+					"EvalSetId",
+					"EvalSetResource",
+					"EvalSetSummary",
 					"EventBatchBodyLimit",
 					"FileBodyLimit",
 					"FileDeleted",
@@ -19260,6 +19819,7 @@
 					"UpdateBudgetBody",
 					"UpdateCredentialBody",
 					"UpdateEnvironmentBody",
+					"UpdateEvalSetBody",
 					"UpdateInboundBindingBody",
 					"UpdateInboundChannel",
 					"UpdateMemoryBody",
@@ -19339,6 +19899,8 @@
 					"CreateChannelIdentity",
 					"CreateCredentialBody",
 					"CreateEnvironmentBody",
+					"CreateEvalRunBody",
+					"CreateEvalSetBody",
 					"CreateFileUploadBody",
 					"CreateInboundChannel",
 					"CreateMcpEventSubscriptionBody",
@@ -19359,6 +19921,15 @@
 					"EnvironmentDeleted",
 					"ErrorCode",
 					"ErrorStatus",
+					"EvalCase",
+					"EvalCaseResult",
+					"EvalGrade",
+					"EvalGrader",
+					"EvalRunComparison",
+					"EvalRunResource",
+					"EvalRunSummary",
+					"EvalSetResource",
+					"EvalSetSummary",
 					"File",
 					"FileDeleted",
 					"FileUpload",
@@ -19448,6 +20019,7 @@
 					"UpdateBudgetBody",
 					"UpdateCredentialBody",
 					"UpdateEnvironmentBody",
+					"UpdateEvalSetBody",
 					"UpdateInboundBindingBody",
 					"UpdateInboundChannel",
 					"UpdateOAuthClientBody",
@@ -20342,6 +20914,12 @@
 					"EnvironmentType",
 					"EnvironmentUpdateParams",
 					"EnvironmentVariables",
+					"EvalRunCompareParams",
+					"EvalRunCreateParams",
+					"EvalSetCreateParams",
+					"EvalSetListParams",
+					"EvalSetRetrieveParams",
+					"EvalSetUpdateParams",
 					"EvaluatedPermission",
 					"FetchRequestOptions",
 					"FileCompleteUploadParams",
@@ -20717,6 +21295,13 @@
 					"environmentsList",
 					"environmentsRetrieve",
 					"environmentsUpdate",
+					"evalRunsCompare",
+					"evalRunsCreate",
+					"evalRunsRetrieve",
+					"evalSetsCreate",
+					"evalSetsList",
+					"evalSetsRetrieve",
+					"evalSetsUpdate",
 					"filesCompleteUpload",
 					"filesCreateUpload",
 					"filesDelete",
@@ -20884,6 +21469,10 @@
 					"MAX_AUTOMATION_ID_LENGTH",
 					"MAX_CUSTOM_TOOL_RESULT_LENGTH",
 					"MAX_DENY_MESSAGE_LENGTH",
+					"MAX_EVAL_CASES",
+					"MAX_EVAL_GRADERS",
+					"MAX_EVAL_SET_BYTES",
+					"MAX_EVAL_SET_PAGE_SIZE",
 					"MAX_EVENT_ARCHIVE_AFTER_TURNS",
 					"MAX_EVENTS_BODY_BYTES",
 					"MAX_FILE_BYTES",
@@ -22268,6 +22857,41 @@
 			"environments.update": {
 				"httpMethod": "POST",
 				"path": "/v1/environments/{environment_id}",
+				"kind": "unary"
+			},
+			"evalRuns.compare": {
+				"httpMethod": "GET",
+				"path": "/v1/eval_runs/{eval_run_id}/compare",
+				"kind": "unary"
+			},
+			"evalRuns.create": {
+				"httpMethod": "POST",
+				"path": "/v1/eval_runs",
+				"kind": "unary"
+			},
+			"evalRuns.retrieve": {
+				"httpMethod": "GET",
+				"path": "/v1/eval_runs/{eval_run_id}",
+				"kind": "unary"
+			},
+			"evalSets.create": {
+				"httpMethod": "POST",
+				"path": "/v1/eval_sets",
+				"kind": "unary"
+			},
+			"evalSets.list": {
+				"httpMethod": "GET",
+				"path": "/v1/eval_sets",
+				"kind": "paginated"
+			},
+			"evalSets.retrieve": {
+				"httpMethod": "GET",
+				"path": "/v1/eval_sets/{eval_set_id}",
+				"kind": "unary"
+			},
+			"evalSets.update": {
+				"httpMethod": "POST",
+				"path": "/v1/eval_sets/{eval_set_id}",
 				"kind": "unary"
 			},
 			"files.completeUpload": {
@@ -25562,6 +26186,172 @@
 				},
 				{
 					"name": "metadata",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "name",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				}
+			]
+		},
+		"checkfu eval-runs": {
+			"command": "checkfu eval-runs",
+			"args": [],
+			"flags": []
+		},
+		"checkfu eval-runs compare": {
+			"command": "checkfu eval-runs compare",
+			"args": [],
+			"flags": [
+				{
+					"name": "eval-run-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "with",
+					"aliases": [],
+					"required": true,
+					"type": "string"
+				}
+			]
+		},
+		"checkfu eval-runs create": {
+			"command": "checkfu eval-runs create",
+			"args": [],
+			"flags": [
+				{
+					"name": "agent-id",
+					"aliases": [],
+					"required": false,
+					"type": "ID"
+				},
+				{
+					"name": "agent-version",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
+					"name": "environment-id",
+					"aliases": [],
+					"required": false,
+					"type": "ID"
+				},
+				{
+					"name": "eval-set-id",
+					"aliases": [],
+					"required": false,
+					"type": "ID"
+				},
+				{
+					"name": "eval-set-version",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				}
+			]
+		},
+		"checkfu eval-runs retrieve": {
+			"command": "checkfu eval-runs retrieve",
+			"args": [],
+			"flags": [
+				{
+					"name": "eval-run-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
+		"checkfu eval-sets": {
+			"command": "checkfu eval-sets",
+			"args": [],
+			"flags": []
+		},
+		"checkfu eval-sets create": {
+			"command": "checkfu eval-sets create",
+			"args": [],
+			"flags": [
+				{
+					"name": "cases",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "graders",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "name",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				}
+			]
+		},
+		"checkfu eval-sets list": {
+			"command": "checkfu eval-sets list",
+			"args": [],
+			"flags": [
+				{
+					"name": "limit",
+					"aliases": [],
+					"required": false,
+					"type": "N"
+				},
+				{
+					"name": "page",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				}
+			]
+		},
+		"checkfu eval-sets retrieve": {
+			"command": "checkfu eval-sets retrieve",
+			"args": [],
+			"flags": [
+				{
+					"name": "at-version",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "eval-set-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
+		"checkfu eval-sets update": {
+			"command": "checkfu eval-sets update",
+			"args": [],
+			"flags": [
+				{
+					"name": "cases",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "eval-set-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "graders",
 					"aliases": [],
 					"required": false,
 					"type": "JSON|YAML|@FILE"
@@ -29955,6 +30745,55 @@
 				"readOnly": false,
 				"idempotent": false,
 				"destructive": true
+			},
+			"evalRuns_compare": {
+				"method": "GET",
+				"path": "/v1/eval_runs/{eval_run_id}/compare",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
+			"evalRuns_create": {
+				"method": "POST",
+				"path": "/v1/eval_runs",
+				"readOnly": false,
+				"idempotent": false,
+				"destructive": false
+			},
+			"evalRuns_retrieve": {
+				"method": "GET",
+				"path": "/v1/eval_runs/{eval_run_id}",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
+			"evalSets_create": {
+				"method": "POST",
+				"path": "/v1/eval_sets",
+				"readOnly": false,
+				"idempotent": false,
+				"destructive": false
+			},
+			"evalSets_list": {
+				"method": "GET",
+				"path": "/v1/eval_sets",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
+			"evalSets_retrieve": {
+				"method": "GET",
+				"path": "/v1/eval_sets/{eval_set_id}",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
+			"evalSets_update": {
+				"method": "POST",
+				"path": "/v1/eval_sets/{eval_set_id}",
+				"readOnly": false,
+				"idempotent": false,
+				"destructive": false
 			},
 			"files_completeUpload": {
 				"method": "POST",

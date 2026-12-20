@@ -117,6 +117,13 @@ export const SessionHostCalls = {
 		]),
 		result: Schema.Array(Schema.NullOr(Schema.String)),
 	},
+	gradeJsonReply: {
+		args: Schema.Tuple([Schema.String, Schema.JsonObject]),
+		result: Schema.Union([
+			Schema.Struct({ status: Schema.Literal("valid") }),
+			Schema.Struct({ status: Schema.Literal("invalid"), errors: Schema.Array(Schema.String) }),
+		]),
+	},
 	importOpenApi: {
 		args: Schema.Tuple([
 			Schema.Union([Schema.String, Schema.JsonObject]),

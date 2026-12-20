@@ -63,6 +63,9 @@ import {
 	MAX_WORKSPACE_FILE_CONTENT_BYTES,
 	MAX_OUTPUT_SCHEMA_LENGTH,
 	MAX_OUTPUT_SCHEMA_RETRIES,
+	MAX_EVAL_CASES,
+	MAX_EVAL_GRADERS,
+	MAX_EVAL_SET_BYTES,
 	MIN_FILE_LIFETIME_SECONDS,
 	MAX_FILE_LIFETIME_SECONDS,
 	MAX_WORK_BODY_BYTES,
@@ -83,6 +86,9 @@ import {
 	AutomationPolling,
 	AutomationIncomingTrigger,
 	MAX_AUTOMATION_RESULT_LENGTH,
+	MAX_AUTOMATION_CODE_LENGTH,
+	MAX_AUTOMATION_CODE_TIMEOUT_SECONDS,
+	MAX_AUTOMATION_QUESTION_LENGTH,
 	MAX_AUTOMATION_DECISION_INPUT_BYTES,
 	ArtifactFile,
 	ArtifactFilesInput,
@@ -1972,6 +1978,296 @@ export const AgentMessageResource = Schema.Struct({
 }).annotate({ identifier: "AgentMessageResource" })
 /** Decoded response type for one message sent to an agent. */
 export type AgentMessageResource = typeof AgentMessageResource.Type
+
+/** An eval set's ID. */
+export const EvalSetId = Schema.String.check(
+	Schema.isPattern(/^evset_[0-9a-f]{24}$/, { expected: "an eval set ID" }),
+).annotate({ description: "Eval set ID" })
+
+/** An eval run's ID. */
+export const EvalRunId = Schema.String.check(
+	Schema.isPattern(/^evrun_[0-9a-f]{24}$/, { expected: "an eval run ID" }),
+).annotate({ description: "Eval run ID" })
+
+/** One case of an eval set: the message the agent is sent, and the reply it is graded against. */
+export const EvalCase = Schema.Struct({
+	id: Schema.String.check(
+		Schema.isPattern(/^[A-Za-z0-9_.-]{1,64}$/, {
+			expected: "1 to 64 letters, digits, '_', '.' or '-'",
+		}),
+	).annotate({ description: "The case's name, unique in its set." }),
+	input: Schema.String.check(
+		Schema.isMinLength(1),
+		Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH),
+	).annotate({ description: "The message the agent is sent." }),
+	expected: Schema.optionalKey(
+		Schema.String.check(Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH)).annotate({
+			description: "The reply the exact_match and contains graders compare with.",
+		}),
+	),
+})
+/** One case of an eval set. */
+export type EvalCase = typeof EvalCase.Type
+
+/** How an eval set grades each case's reply. Every grader must pass for the case to pass. */
+export const EvalGrader = Schema.Union([
+	Schema.Struct({
+		type: Schema.Literal("exact_match"),
+		case_sensitive: Schema.optionalKey(Schema.Boolean).annotate({
+			description: "Compare letter case too (default true).",
+		}),
+	}).annotate({
+		description:
+			"The reply, without leading and trailing whitespace, equals the case's expected text.",
+	}),
+	Schema.Struct({
+		type: Schema.Literal("contains"),
+		case_sensitive: Schema.optionalKey(Schema.Boolean).annotate({
+			description: "Compare letter case too (default true).",
+		}),
+	}).annotate({ description: "The reply contains the case's expected text." }),
+	Schema.Struct({
+		type: Schema.Literal("json_schema"),
+		schema: CreateSessionRunBody.fields.output_schema.schema.annotate({
+			description:
+				"The JSON Schema the reply must match. The reply is the JSON value, or holds it in one fenced code block.",
+		}),
+	}).annotate({ description: "The reply is JSON that matches the schema." }),
+	Schema.Struct({
+		type: Schema.Literal("rubric"),
+		rubric: Schema.String.check(
+			Schema.isMinLength(1),
+			Schema.isMaxLength(MAX_AUTOMATION_QUESTION_LENGTH),
+		).annotate({ description: "What a good reply does, as a yes or no question would ask it." }),
+		model: Schema.optionalKey(
+			Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)).annotate({
+				description: "The decision model (default the deployment's).",
+			}),
+		),
+		provider_credential_id: Schema.optionalKey(ProviderCredentialId),
+	}).annotate({
+		description:
+			"The decision model reads the case's input, its expected text and the reply, and the case passes when it answers yes with a probability of at least 0.5.",
+	}),
+	Schema.Struct({
+		type: Schema.Literal("code"),
+		script: Schema.String.check(
+			Schema.isMinLength(1),
+			Schema.isMaxLength(MAX_AUTOMATION_CODE_LENGTH),
+		).annotate({
+			description:
+				"JavaScript run in the workflow sandbox. It reads `trigger.input`, `trigger.expected` and `trigger.reply`, and returns true, or `{ passed, reason }`.",
+		}),
+		timeout: Schema.optionalKey(
+			PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_CODE_TIMEOUT_SECONDS)).annotate({
+				description: `Seconds the script may run, up to ${MAX_AUTOMATION_CODE_TIMEOUT_SECONDS} (default 5).`,
+			}),
+		),
+	}).annotate({ description: "A script decides whether the reply passes." }),
+])
+/** One grader of an eval set. */
+export type EvalGrader = typeof EvalGrader.Type
+
+const evalCasesAndGraders = {
+	cases: Schema.Array(EvalCase)
+		.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_EVAL_CASES))
+		.annotate({ description: `The set's cases, 1 to ${MAX_EVAL_CASES}, each id used once.` }),
+	graders: Schema.Array(EvalGrader)
+		.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_EVAL_GRADERS))
+		.annotate({
+			description: `How each reply is graded, 1 to ${MAX_EVAL_GRADERS} graders; a case passes when all do.`,
+		}),
+}
+
+const uniqueEvalCaseIds = Schema.makeFilter(
+	(body: { readonly cases?: ReadonlyArray<EvalCase> }) =>
+		body.cases === undefined ||
+		new Set(body.cases.map((one) => one.id)).size === body.cases.length ||
+		"Each case id is used once.",
+)
+
+const withinEvalSetBytes = Schema.makeFilter(
+	(body: { readonly cases?: unknown; readonly graders?: unknown }) =>
+		new TextEncoder().encode(JSON.stringify([body.cases ?? null, body.graders ?? null]))
+			.byteLength <= MAX_EVAL_SET_BYTES ||
+		`An eval set's cases and graders are at most ${MAX_EVAL_SET_BYTES} bytes of JSON.`,
+)
+
+/** Request body schema for creating an eval set. */
+export const CreateEvalSetBody = Schema.Struct({
+	name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)).annotate({
+		description: "The set's name.",
+	}),
+	...evalCasesAndGraders,
+}).check(uniqueEvalCaseIds, withinEvalSetBytes)
+/** Decoded request body type for creating an eval set. */
+export type CreateEvalSetBody = typeof CreateEvalSetBody.Type
+
+/** Request body schema for changing an eval set. New cases or graders make a new version. */
+export const UpdateEvalSetBody = Schema.Struct({
+	name: Schema.optionalKey(
+		CreateEvalSetBody.fields.name.annotate({ description: "A new name; the version stays." }),
+	),
+	cases: Schema.optionalKey(evalCasesAndGraders.cases),
+	graders: Schema.optionalKey(evalCasesAndGraders.graders),
+}).check(uniqueEvalCaseIds, withinEvalSetBytes)
+/** Decoded request body type for changing an eval set. */
+export type UpdateEvalSetBody = typeof UpdateEvalSetBody.Type
+
+/** Response schema for one version of an eval set. */
+export const EvalSetResource = Schema.Struct({
+	type: Schema.Literal("eval_set"),
+	id: EvalSetId,
+	name: Schema.String,
+	version: PositiveInt.annotate({
+		description: "The version these cases and graders are. A change to either makes the next one.",
+	}),
+	cases: Schema.Array(EvalCase),
+	graders: Schema.Array(EvalGrader),
+	created_at: Schema.DateTimeUtc,
+	updated_at: Schema.DateTimeUtc,
+})
+/** One version of an eval set. */
+export type EvalSetResource = typeof EvalSetResource.Type
+
+/** Response schema for an eval set in a list. */
+export const EvalSetSummary = Schema.Struct({
+	type: Schema.Literal("eval_set_summary"),
+	id: EvalSetId,
+	name: Schema.String,
+	version: PositiveInt,
+	case_count: PositiveInt,
+	created_at: Schema.DateTimeUtc,
+	updated_at: Schema.DateTimeUtc,
+})
+/** An eval set in a list. */
+export type EvalSetSummary = typeof EvalSetSummary.Type
+
+/** Request body schema for running an eval set against one agent version. */
+export const CreateEvalRunBody = Schema.Struct({
+	eval_set_id: EvalSetId,
+	eval_set_version: Schema.optionalKey(
+		PositiveInt.annotate({ description: "The version of the set to run (default its latest)." }),
+	),
+	agent_id: AgentId.annotate({ description: "The agent to run the cases against." }),
+	agent_version: Schema.optionalKey(
+		PositiveInt.annotate({ description: "The agent version to run (default its latest)." }),
+	),
+	environment_id: CreateSessionBody.fields.environment_id,
+})
+/** Decoded request body type for running an eval set. */
+export type CreateEvalRunBody = typeof CreateEvalRunBody.Type
+
+/** One grader's verdict on one case. */
+export const EvalGrade = Schema.Struct({
+	type: Schema.Literals([
+		"exact_match",
+		"contains",
+		"json_schema",
+		"rubric",
+		"code",
+		"run",
+	]).annotate({
+		description: "The grader, or run when the case's run did not complete.",
+	}),
+	passed: Schema.Boolean,
+	reason: Schema.NullOr(Schema.String).annotate({ description: "Why it did not pass." }),
+})
+/** One grader's verdict on one case. */
+export type EvalGrade = typeof EvalGrade.Type
+
+/** One case's result in an eval run. */
+export const EvalCaseResult = Schema.Struct({
+	case_id: Schema.String,
+	session_id: Schema.NullOr(SessionId).annotate({
+		description:
+			"The session the case ran in, kept so its events can be read. Null when it could not start.",
+	}),
+	run_status: Schema.NullOr(SessionRunStatus).annotate({
+		description: "The status of the case's run. Null when it could not start.",
+	}),
+	passed: Schema.NullOr(Schema.Boolean).annotate({
+		description:
+			"True when the run completed and every grader passed. Null while the run is queued or running.",
+	}),
+	grades: Schema.Array(EvalGrade),
+	text: Schema.NullOr(Schema.String).annotate({ description: "The agent's final reply." }),
+	latency_ms: Schema.NullOr(NonNegativeInt).annotate({
+		description: "From the run's start to its stop.",
+	}),
+	usage: Schema.NullOr(ModelUsage),
+	cost_micro_usd: Schema.NullOr(NonNegativeInt).annotate({
+		description: "What the case's session spent on model requests, in micro US dollars.",
+	}),
+})
+/** One case's result in an eval run. */
+export type EvalCaseResult = typeof EvalCaseResult.Type
+
+/** The totals of an eval run. */
+export const EvalRunSummary = Schema.Struct({
+	cases: NonNegativeInt,
+	settled: NonNegativeInt.annotate({ description: "Cases whose run has stopped." }),
+	passed: NonNegativeInt,
+	failed: NonNegativeInt.annotate({ description: "Settled cases that did not pass." }),
+	pass_rate: Schema.NullOr(Schema.Finite).annotate({
+		description: "passed divided by settled, from 0 to 1. Null before any case settles.",
+	}),
+	input_tokens: NonNegativeInt,
+	output_tokens: NonNegativeInt,
+	cost_micro_usd: NonNegativeInt,
+	p50_latency_ms: Schema.NullOr(NonNegativeInt),
+	p90_latency_ms: Schema.NullOr(NonNegativeInt),
+})
+/** The totals of an eval run. */
+export type EvalRunSummary = typeof EvalRunSummary.Type
+
+/** Response schema for an eval run. */
+export const EvalRunResource = Schema.Struct({
+	type: Schema.Literal("eval_run"),
+	id: EvalRunId,
+	eval_set_id: EvalSetId,
+	eval_set_version: PositiveInt,
+	agent_id: AgentId,
+	agent_version: PositiveInt,
+	status: Schema.Literals(["running", "completed"]).annotate({
+		description: "completed once every case's run has stopped.",
+	}),
+	summary: EvalRunSummary,
+	results: Schema.Array(EvalCaseResult),
+	created_at: Schema.DateTimeUtc,
+	completed_at: Schema.NullOr(Schema.DateTimeUtc),
+})
+/** An eval run. */
+export type EvalRunResource = typeof EvalRunResource.Type
+
+/** Response schema for two runs of one eval set side by side. */
+export const EvalRunComparison = Schema.Struct({
+	type: Schema.Literal("eval_run_comparison"),
+	eval_set_id: EvalSetId,
+	base: Schema.Struct({
+		eval_run_id: EvalRunId,
+		agent_version: PositiveInt,
+		summary: EvalRunSummary,
+	}),
+	other: Schema.Struct({
+		eval_run_id: EvalRunId,
+		agent_version: PositiveInt,
+		summary: EvalRunSummary,
+	}),
+	better: Schema.Literals(["base", "other", "tie", "undecided"]).annotate({
+		description:
+			"The run with more passing cases, tie when both pass as many, undecided while either is running.",
+	}),
+	cases: Schema.Array(
+		Schema.Struct({
+			case_id: Schema.String,
+			base_passed: Schema.NullOr(Schema.Boolean),
+			other_passed: Schema.NullOr(Schema.Boolean),
+		}),
+	).annotate({ description: "Every case of either run, by case id." }),
+})
+/** Two runs of one eval set side by side. */
+export type EvalRunComparison = typeof EvalRunComparison.Type
 
 /** Response schema for the workspace changes one session run saved. */
 export const SessionRunDiffResource = Schema.Struct({
@@ -7389,6 +7685,147 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-checkfu-mcp": { name: "agents_message", destructive: false },
 			})
 			.middleware(SessionBodyLimit),
+	)
+	.add(
+		HttpApiEndpoint.post("createEvalSet", "/v1/eval_sets", {
+			payload: CreateEvalSetBody,
+			success: EvalSetResource.pipe(HttpApiSchema.status(201)),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Create an eval set")
+			.annotate(
+				OpenApi.Description,
+				"Create a set of cases to run against an agent version, with the graders each reply is checked by. The set starts at version 1.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "evalSets",
+				"x-forge-method-name": "create",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "createEvalSet" },
+				"x-checkfu-mcp": { name: "evalSets_create", destructive: false },
+				"x-checkfu-cli": { groupDescription: "Sets of cases to test an agent version with" },
+			})
+			.middleware(SessionBodyLimit),
+	)
+	.add(
+		HttpApiEndpoint.get("listEvalSets", "/v1/eval_sets", {
+			query: {
+				page: Schema.optionalKey(ResourceListCursor),
+				limit: Schema.optionalKey(ListLimitFromString),
+			},
+			success: listResponse(EvalSetSummary),
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List eval sets")
+			.annotate(
+				OpenApi.Description,
+				"List the workspace's eval sets, newest first. Continue with next_page until it is null.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "evalSets",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "listEvalSets" },
+				"x-checkfu-mcp": { name: "evalSets_list" },
+				"x-checkfu-cli": { intQueryParams: { limit: { min: 1, max: 100, metavar: "N" } } },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("getEvalSet", "/v1/eval_sets/:eval_set_id", {
+			params: { eval_set_id: EvalSetId },
+			query: {
+				version: Schema.optionalKey(
+					positiveIntegerFromString("The version to read (default the latest)."),
+				),
+			},
+			success: EvalSetResource,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Get an eval set")
+			.annotate(
+				OpenApi.Description,
+				"Read an eval set's cases and graders, at its latest version or the one asked.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "evalSets",
+				"x-forge-method-name": "retrieve",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "getEvalSet" },
+				"x-checkfu-mcp": { name: "evalSets_retrieve" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("updateEvalSet", "/v1/eval_sets/:eval_set_id", {
+			params: { eval_set_id: EvalSetId },
+			payload: UpdateEvalSetBody,
+			success: EvalSetResource,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Change an eval set")
+			.annotate(
+				OpenApi.Description,
+				"Rename an eval set, or give it new cases or graders, which makes its next version. Runs keep the version they ran.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "evalSets",
+				"x-forge-method-name": "update",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "updateEvalSet" },
+				"x-checkfu-mcp": { name: "evalSets_update", destructive: false },
+			})
+			.middleware(SessionBodyLimit),
+	)
+	.add(
+		HttpApiEndpoint.post("createEvalRun", "/v1/eval_runs", {
+			payload: CreateEvalRunBody,
+			success: EvalRunResource.pipe(HttpApiSchema.status(201)),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Run an eval set")
+			.annotate(
+				OpenApi.Description,
+				"Run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "evalRuns",
+				"x-forge-method-name": "create",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "createEvalRun" },
+				"x-checkfu-mcp": { name: "evalRuns_create", destructive: false },
+				"x-checkfu-cli": { groupDescription: "Runs of an eval set against an agent version" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("getEvalRun", "/v1/eval_runs/:eval_run_id", {
+			params: { eval_run_id: EvalRunId },
+			success: EvalRunResource,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Get an eval run")
+			.annotate(
+				OpenApi.Description,
+				"Read an eval run: each case's grades, reply, latency and cost, and the run's totals. A case is graded once its run stops.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "evalRuns",
+				"x-forge-method-name": "retrieve",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "getEvalRun" },
+				"x-checkfu-mcp": { name: "evalRuns_retrieve" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("compareEvalRuns", "/v1/eval_runs/:eval_run_id/compare", {
+			params: { eval_run_id: EvalRunId },
+			query: { with: EvalRunId.annotate({ description: "The other run of the same eval set." }) },
+			success: EvalRunComparison,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Compare two eval runs")
+			.annotate(
+				OpenApi.Description,
+				"Put two runs of the same eval set side by side: their totals, each case's verdict in both, and which passed more cases.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "evalRuns",
+				"x-forge-method-name": "compare",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "compareEvalRuns" },
+				"x-checkfu-mcp": { name: "evalRuns_compare" },
+			}),
 	)
 	.add(
 		HttpApiEndpoint.get("listRuns", "/v1/sessions/:session_id/runs", {

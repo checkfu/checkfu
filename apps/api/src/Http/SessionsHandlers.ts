@@ -107,6 +107,7 @@ import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
+import * as Result from "effect/Result"
 import * as Cache from "effect/Cache"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
@@ -139,7 +140,33 @@ import {
 } from "@checkfu/domain/Mcp"
 import type { AgentTool, McpServer } from "@checkfu/domain/Mcp"
 import { MAX_WORKSPACE_WRITE_BYTES } from "@checkfu/sdk/Api"
-import type { AgentToolInput, CreateSessionBody } from "@checkfu/sdk/Api"
+import type {
+	AgentToolInput,
+	CreateSessionBody,
+	EvalCaseResult,
+	EvalRunResource,
+	EvalSetResource,
+	EvalSetSummary,
+} from "@checkfu/sdk/Api"
+import {
+	caseResult,
+	compareResults,
+	gradeRun,
+	settled as settledRun,
+	summarize,
+} from "../Evals/EvalGrading.ts"
+import { makeEvalJudges } from "../Evals/EvalJudges.ts"
+import { SystemOneJudgmentLive } from "../Judgment/SystemOne.ts"
+import {
+	decodeEvalCaseLaunches,
+	decodeEvalCaseResults,
+	decodeEvalSetBody,
+	encodeEvalCaseLaunches,
+	encodeEvalCaseResults,
+	encodeEvalSetBody,
+} from "../Evals/EvalStorage.ts"
+import type { EvalCaseLaunch, EvalSetBody } from "../Evals/EvalStorage.ts"
+import { UsageStore } from "../Usage/UsageStore.ts"
 import { RepoClient } from "../Repo/RepoClient.ts"
 import {
 	listWorkspaceCommits,
@@ -226,7 +253,12 @@ import type { SessionEventRow, SessionRunRecord } from "../Session/SessionStore.
 import { sessionRunStatus } from "../Session/SessionRunStatus.ts"
 import { makeListRunIndex } from "./RunsHandlers.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
-import type { TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
+import type {
+	EvalRunRow,
+	EvalSetRow,
+	EvalSetSummaryRow,
+	TenantListingUpsertRow,
+} from "../Tenant/TenantStore.ts"
 import {
 	decodeHandoffTools,
 	tenantAgentHeadToVersionSnapshot,
@@ -1409,6 +1441,63 @@ export const runSessionPrompt = Effect.fnUntraced(function* (
 	)
 })
 
+const evalSetSummary = (row: EvalSetSummaryRow): EvalSetSummary => ({
+	type: "eval_set_summary",
+	id: row.id,
+	name: row.name,
+	version: row.version,
+	case_count: row.case_count,
+	created_at: DateTime.makeUnsafe(row.created_at),
+	updated_at: DateTime.makeUnsafe(row.updated_at),
+})
+
+const evalSetBody = (row: EvalSetRow) =>
+	decodeEvalSetBody(row.body_json).pipe(
+		Effect.catch(() => reject(503, `Eval set ${row.id} could not be read. Try again.`)),
+	)
+
+const evalSetResource = (row: EvalSetRow) =>
+	Effect.map(evalSetBody(row), (body): EvalSetResource => ({
+		...evalSetSummary(row),
+		type: "eval_set",
+		cases: body.cases,
+		graders: body.graders,
+	}))
+
+// A json_schema grader's schema must compile before the set is stored; the session host Worker compiles it.
+const checkGraders = (body: EvalSetBody) =>
+	Effect.gen(function* () {
+		const schemas = body.graders.flatMap((grader, index) =>
+			grader.type === "json_schema" ? [{ index, schema: grader.schema }] : [],
+		)
+		if (schemas.length === 0) {
+			return
+		}
+		const faults = yield* (yield* CustomToolFaults)(
+			schemas.map(({ index, schema }) => ({ name: `grader_${index}`, input_schema: schema })),
+			[],
+		).pipe(
+			Effect.catchTag("CustomToolsUncheckable", () =>
+				reject(503, "The graders' schemas could not be checked. Try again."),
+			),
+		)
+		for (const [position, { index }] of schemas.entries()) {
+			const fault = faults[position]
+			if (fault !== null && fault !== undefined) {
+				return yield* reject(
+					400,
+					`graders[${index}].schema is not a usable JSON Schema: ${fault.slice(fault.indexOf(": ") + 2)}`,
+				)
+			}
+		}
+	})
+
+const storedEvalSet = (body: EvalSetBody) =>
+	Effect.as(checkGraders(body), {
+		case_count: body.cases.length,
+		body_json: encodeEvalSetBody(body),
+	})
+
 const checkOutputSchema = (outputSchema: Schema.JsonObject) =>
 	Effect.gen(function* () {
 		const [fault] = yield* (yield* CustomToolFaults)(
@@ -1442,6 +1531,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		const workspaces = yield* Effect.serviceOption(SessionWorkspaces)
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
+		const usageStore = yield* UsageStore
 		const intake = { digest, tenants, storeFile: yield* makeStoreFile }
 		const sseKeepaliveInterval = yield* SseKeepaliveInterval
 		const sseMaxConnectionDuration = yield* SseMaxConnectionDuration
@@ -2394,6 +2484,191 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}
 				return creationReceipt
 			})
+
+		const launchEvalCase = (
+			evalCase: EvalSetBody["cases"][number],
+			target: {
+				readonly runId: string
+				readonly workspaceId: WorkspaceId
+				readonly agentId: string
+				readonly agentVersion: number
+				readonly environmentId: string | undefined
+			},
+		): Effect.Effect<EvalCaseLaunch> =>
+			Effect.gen(function* () {
+				const refused = (sessionId: string | null, reason: string): EvalCaseLaunch => ({
+					_tag: "Refused",
+					case_id: evalCase.id,
+					session_id: sessionId,
+					reason,
+				})
+				const made = yield* Effect.result(
+					createSession(
+						{
+							agent: { type: "agent", id: target.agentId, version: target.agentVersion },
+							...(target.environmentId === undefined
+								? {}
+								: { environment_id: target.environmentId }),
+							metadata: { eval_run_id: target.runId, eval_case_id: evalCase.id },
+						},
+						undefined,
+					),
+				)
+				if (Result.isFailure(made)) {
+					return refused(null, made.failure.error.message)
+				}
+				const created = made.success
+				if (HttpServerResponse.isHttpServerResponse(created)) {
+					return refused(null, "The case's session could not be made.")
+				}
+				const eventId = submittedSessionEventId(created.id, yield* randomId(random, "msg"))
+				return yield* runSessionPrompt(runner, sessions, tenants, {
+					sessionId: created.id,
+					workspaceId: target.workspaceId,
+					prompt: evalCase.input,
+					eventId,
+					admission: "queue",
+				}).pipe(
+					Effect.as<EvalCaseLaunch>({
+						_tag: "Started",
+						case_id: evalCase.id,
+						session_id: created.id,
+						event_id: eventId,
+					}),
+					Effect.catch((error) => Effect.succeed(refused(created.id, error.error.message))),
+				)
+			})
+
+		// Grades each case whose run has stopped; once every one has, the results are kept and not read again.
+		const readEvalRun = (workspaceId: WorkspaceId, id: string) =>
+			Effect.gen(function* () {
+				const tenant = tenants.forTenant(workspaceId)
+				const row: EvalRunRow | null = yield* tenant.getEvalRun(workspaceId, id)
+				if (row === null) {
+					return yield* reject(404, `Eval run ${id} not found.`, { resource_id: id })
+				}
+				const set = yield* tenant.getEvalSet(workspaceId, row.eval_set_id, row.eval_set_version)
+				if (set === null) {
+					return yield* reject(404, `Eval set ${row.eval_set_id} not found.`, {
+						resource_id: row.eval_set_id,
+					})
+				}
+				const unreadable = () => reject(503, `Eval run ${id} could not be read. Try again.`)
+				const body = yield* evalSetBody(set)
+				const usage = yield* usageStore.list(
+					{ workspace_id: workspaceId, from_ms: row.created_at },
+					{ group_by: "session", limit: 1 },
+				)
+				const costOf = (sessionId: string | null) =>
+					sessionId === null
+						? null
+						: (usage.groups?.find((group) => group.key === sessionId)?.cost_micro_usd ?? 0)
+				const judgesFor = yield* makeEvalJudges
+				const launches =
+					row.results_json === null
+						? yield* decodeEvalCaseLaunches(row.cases_json).pipe(Effect.catch(unreadable))
+						: []
+				const read: ReadonlyArray<{
+					readonly launch: EvalCaseLaunch
+					readonly result: EvalCaseResult
+				}> = yield* Effect.forEach(
+					launches,
+					(launch) =>
+						Effect.gen(function* () {
+							const evalCase = body.cases.find((one) => one.id === launch.case_id)
+							if (evalCase === undefined) {
+								return yield* unreadable()
+							}
+							const sessionId =
+								launch.session_id === null ? null : SessionId.make(launch.session_id)
+							if (launch._tag === "Refused") {
+								return {
+									launch,
+									result: caseResult({
+										evalCase,
+										sessionId,
+										start: { _tag: "Refused", reason: launch.reason },
+										costMicroUsd: null,
+									}),
+								}
+							}
+							const stored = yield* sessions
+								.forSession(SessionId.make(launch.session_id))
+								.getRunForEvent(launch.event_id)
+							const run =
+								stored === null
+									? null
+									: serializeSessionRun(
+											SessionId.make(launch.session_id),
+											stored,
+											yield* sessionHandoffTools(
+												sessions,
+												tenants,
+												SessionId.make(launch.session_id),
+												workspaceId,
+											),
+										)
+							const judged =
+								launch.grades !== undefined || run === null || !settledRun(run)
+									? undefined
+									: yield* gradeRun(
+											body.graders,
+											evalCase,
+											run,
+											judgesFor(workspaceId, `${id}/${evalCase.id}`),
+										)
+							const grades = launch.grades ?? (judged?._tag === "Graded" ? judged.grades : null)
+							return {
+								launch: judged?._tag === "Graded" ? { ...launch, grades: judged.grades } : launch,
+								result: caseResult({
+									evalCase,
+									sessionId,
+									start: { _tag: "Started", run, grades },
+									costMicroUsd: null,
+								}),
+							}
+						}),
+					{ concurrency: 8 },
+				)
+				if (read.some(({ launch }, index) => launch !== launches[index])) {
+					yield* tenant.keepEvalCaseGrades({
+						workspace_id: workspaceId,
+						id,
+						before: row.cases_json,
+						after: encodeEvalCaseLaunches(read.map(({ launch }) => launch)),
+					})
+				}
+				const graded: ReadonlyArray<EvalCaseResult> =
+					row.results_json === null
+						? read.map(({ result }) => result)
+						: yield* decodeEvalCaseResults(row.results_json).pipe(Effect.catch(unreadable))
+				const complete = graded.every((result) => result.passed !== null)
+				if (row.results_json === null && complete) {
+					yield* tenant.completeEvalRun({
+						workspace_id: workspaceId,
+						id,
+						results_json: encodeEvalCaseResults(graded),
+					})
+				}
+				const results = graded.map((result) => ({
+					...result,
+					cost_micro_usd: costOf(result.session_id),
+				}))
+				const completedAt = row.completed_at ?? (complete ? yield* Clock.currentTimeMillis : null)
+				return {
+					type: "eval_run",
+					id: row.id,
+					eval_set_id: row.eval_set_id,
+					eval_set_version: row.eval_set_version,
+					agent_id: AgentId.make(row.agent_id),
+					agent_version: row.agent_version,
+					status: complete ? "completed" : "running",
+					summary: summarize(results),
+					results,
+					created_at: DateTime.makeUnsafe(row.created_at),
+					completed_at: completedAt === null ? null : DateTime.makeUnsafe(completedAt),
+				} satisfies EvalRunResource
+			}).pipe(Effect.provide(SystemOneJudgmentLive))
 
 		return handlers
 			.handle("create", ({ payload, headers }) =>
@@ -3832,6 +4107,174 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						run_id: run.id,
 						status: run.status,
 						text: run.text,
+					}
+				}).pipe(handled),
+			)
+			.handle("createEvalSet", ({ payload }) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					const stored = yield* storedEvalSet({ cases: payload.cases, graders: payload.graders })
+					const row = yield* tenants.forTenant(workspaceId).createEvalSet({
+						workspace_id: workspaceId,
+						id: yield* randomId(random, "evset"),
+						name: payload.name,
+						...stored,
+					})
+					return yield* evalSetResource(row)
+				}).pipe(handled),
+			)
+			.handle("listEvalSets", ({ query }) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					const limit = query.limit ?? 50
+					const split = query.page?.indexOf(":") ?? -1
+					const rows = yield* tenants.forTenant(workspaceId).listEvalSets(workspaceId, {
+						...(query.page === undefined || split === -1
+							? {}
+							: {
+									after: {
+										created_at: Number(query.page.slice(0, split)),
+										id: query.page.slice(split + 1),
+									},
+								}),
+						limit: limit + 1,
+					})
+					const page = rows.slice(0, limit)
+					const last = page.at(-1)
+					return listPage(
+						page.map(evalSetSummary),
+						rows.length > limit && last !== undefined ? `${last.created_at}:${last.id}` : null,
+					)
+				}).pipe(handled),
+			)
+			.handle("getEvalSet", ({ params, query }) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					const row = yield* tenants
+						.forTenant(workspaceId)
+						.getEvalSet(workspaceId, params.eval_set_id, query.version)
+					if (row === null) {
+						return yield* reject(
+							404,
+							query.version === undefined
+								? `Eval set ${params.eval_set_id} not found.`
+								: `Eval set ${params.eval_set_id} version ${query.version} not found.`,
+							{ resource_id: params.eval_set_id },
+						)
+					}
+					return yield* evalSetResource(row)
+				}).pipe(handled),
+			)
+			.handle("updateEvalSet", ({ params, payload }) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					const tenant = tenants.forTenant(workspaceId)
+					const current = yield* tenant.getEvalSet(workspaceId, params.eval_set_id)
+					if (current === null) {
+						return yield* reject(404, `Eval set ${params.eval_set_id} not found.`, {
+							resource_id: params.eval_set_id,
+						})
+					}
+					const body = yield* evalSetBody(current)
+					const stored =
+						payload.cases === undefined && payload.graders === undefined
+							? undefined
+							: yield* storedEvalSet({
+									cases: payload.cases ?? body.cases,
+									graders: payload.graders ?? body.graders,
+								})
+					const row = yield* tenant.updateEvalSet({
+						workspace_id: workspaceId,
+						id: params.eval_set_id,
+						...(payload.name === undefined ? {} : { name: payload.name }),
+						...(stored === undefined ? {} : { body: stored }),
+					})
+					if (row === null) {
+						return yield* reject(404, `Eval set ${params.eval_set_id} not found.`, {
+							resource_id: params.eval_set_id,
+						})
+					}
+					return yield* evalSetResource(row)
+				}).pipe(handled),
+			)
+			.handle("createEvalRun", ({ payload }) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					const tenant = tenants.forTenant(workspaceId)
+					const set = yield* tenant.getEvalSet(
+						workspaceId,
+						payload.eval_set_id,
+						payload.eval_set_version,
+					)
+					if (set === null) {
+						return yield* reject(404, `Eval set ${payload.eval_set_id} not found.`, {
+							resource_id: payload.eval_set_id,
+						})
+					}
+					const body = yield* evalSetBody(set)
+					const agent = yield* tenant.getAgentV2(payload.agent_id)
+					if (agent === null || agent.workspace_id !== workspaceId) {
+						return yield* reject(404, `Agent ${payload.agent_id} not found.`, {
+							resource_id: payload.agent_id,
+						})
+					}
+					const agentVersion = payload.agent_version ?? agent.version
+					yield* resolvePinnedAgent(payload.agent_id, agentVersion, workspaceId)
+					const runId = yield* randomId(random, "evrun")
+					const launches = yield* Effect.forEach(
+						body.cases,
+						(evalCase) =>
+							launchEvalCase(evalCase, {
+								runId,
+								workspaceId,
+								agentId: payload.agent_id,
+								agentVersion,
+								environmentId: payload.environment_id,
+							}),
+						{ concurrency: 4 },
+					)
+					yield* tenant.createEvalRun({
+						workspace_id: workspaceId,
+						id: runId,
+						eval_set_id: set.id,
+						eval_set_version: set.version,
+						agent_id: payload.agent_id,
+						agent_version: agentVersion,
+						cases_json: encodeEvalCaseLaunches(launches),
+					})
+					return yield* readEvalRun(workspaceId, runId)
+				}).pipe(handled),
+			)
+			.handle("getEvalRun", ({ params }) =>
+				Effect.flatMap(CurrentWorkspace, (workspaceId) =>
+					readEvalRun(workspaceId, params.eval_run_id),
+				).pipe(handled),
+			)
+			.handle("compareEvalRuns", ({ params, query }) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					const base = yield* readEvalRun(workspaceId, params.eval_run_id)
+					const other = yield* readEvalRun(workspaceId, query.with)
+					if (base.eval_set_id !== other.eval_set_id) {
+						return yield* reject(
+							400,
+							`Eval runs ${base.id} and ${other.id} ran different eval sets; only runs of one set compare.`,
+						)
+					}
+					return {
+						type: "eval_run_comparison" as const,
+						eval_set_id: base.eval_set_id,
+						base: {
+							eval_run_id: base.id,
+							agent_version: base.agent_version,
+							summary: base.summary,
+						},
+						other: {
+							eval_run_id: other.id,
+							agent_version: other.agent_version,
+							summary: other.summary,
+						},
+						...compareResults(base, other),
 					}
 				}).pipe(handled),
 			)

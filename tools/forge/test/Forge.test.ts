@@ -472,6 +472,48 @@ describe("Cloudflare Forge pipeline", () => {
 				path: "/v1/environments/{environment_id}",
 			},
 			{
+				group: "eval-runs",
+				name: "compare",
+				httpMethod: "GET",
+				path: "/v1/eval_runs/{eval_run_id}/compare",
+			},
+			{
+				group: "eval-runs",
+				name: "create",
+				httpMethod: "POST",
+				path: "/v1/eval_runs",
+			},
+			{
+				group: "eval-runs",
+				name: "retrieve",
+				httpMethod: "GET",
+				path: "/v1/eval_runs/{eval_run_id}",
+			},
+			{
+				group: "eval-sets",
+				name: "create",
+				httpMethod: "POST",
+				path: "/v1/eval_sets",
+			},
+			{
+				group: "eval-sets",
+				name: "list",
+				httpMethod: "GET",
+				path: "/v1/eval_sets",
+			},
+			{
+				group: "eval-sets",
+				name: "retrieve",
+				httpMethod: "GET",
+				path: "/v1/eval_sets/{eval_set_id}",
+			},
+			{
+				group: "eval-sets",
+				name: "update",
+				httpMethod: "POST",
+				path: "/v1/eval_sets/{eval_set_id}",
+			},
+			{
 				group: "files",
 				name: "complete-upload",
 				httpMethod: "POST",

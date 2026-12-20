@@ -242,6 +242,15 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 				Effect.promise(() => import("@checkfu/pi/openapi")).pipe(
 					Effect.map(({ customToolFaults }) => customToolFaults(tools, taken)),
 				),
+			gradeJsonReply: (reply, schema) =>
+				Effect.promise(() => import("@checkfu/pi/openapi")).pipe(
+					Effect.map(({ gradeReply }) => {
+						const grade = gradeReply(reply, schema)
+						return grade.status === "valid"
+							? { status: "valid" as const }
+							: { status: "invalid" as const, errors: grade.errors }
+					}),
+				),
 			importOpenApi: (document, include, options) =>
 				Effect.promise(() => import("../OpenApi/OpenApiImport.ts")).pipe(
 					Effect.flatMap(({ importOpenApi }) => importOpenApi(document, include, options)),

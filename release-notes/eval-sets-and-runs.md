@@ -1,0 +1,5 @@
+# Eval sets run against an agent version, with results for two versions side by side
+
+`POST /v1/eval_sets` stores up to 100 cases (`input`, optional `expected`) and up to five graders: `exact_match`, `contains` and `json_schema`. A change to the cases or graders makes the set's next version, and `GET /v1/eval_sets/{id}?version=` reads any earlier one. `POST /v1/eval_runs` runs every case of a set version against one agent version, each case in its own session pinned to that version, waiting in the workspace's admission queue when the workspace is at its running-session limit. `GET /v1/eval_runs/{id}` grades each case once its run stops and reports its reply, latency, tokens and cost, with the run's pass rate and p50/p90 latency. `GET /v1/eval_runs/{id}/compare?with=` puts two runs of one set side by side and says which passed more cases. The case sessions are kept, with `eval_run_id` and `eval_case_id` in their metadata, so each transcript can be read.
+
+Config changes: none. Tenant storage gains `eval_sets`, `eval_set_versions` and `eval_runs` tables (migration 35).

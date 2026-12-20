@@ -20,6 +20,7 @@ import {
 	runTenantAlarmJobs,
 	sha256Hex,
 } from "./TenantStore.ts"
+import type { TenantEvalStore } from "./TenantEvalStore.ts"
 import type {
 	ApiKeyRecord,
 	TenantAgentCreateResult,
@@ -372,6 +373,31 @@ export type TenantObjectShape = {
 	}) => Effect.Effect<void>
 	/** Takes a session out of the admission queue; true when it was waiting there. */
 	readonly leaveAdmissionQueue: (sessionId: string) => Effect.Effect<boolean>
+	/** Eval sets and runs: see TenantEvalStore. */
+	readonly createEvalSet: (
+		...args: Parameters<TenantEvalStore["createEvalSet"]>
+	) => Effect.Effect<ReturnType<TenantEvalStore["createEvalSet"]>>
+	readonly getEvalSet: (
+		...args: Parameters<TenantEvalStore["getEvalSet"]>
+	) => Effect.Effect<ReturnType<TenantEvalStore["getEvalSet"]>>
+	readonly updateEvalSet: (
+		...args: Parameters<TenantEvalStore["updateEvalSet"]>
+	) => Effect.Effect<ReturnType<TenantEvalStore["updateEvalSet"]>>
+	readonly listEvalSets: (
+		...args: Parameters<TenantEvalStore["listEvalSets"]>
+	) => Effect.Effect<ReturnType<TenantEvalStore["listEvalSets"]>>
+	readonly createEvalRun: (
+		...args: Parameters<TenantEvalStore["createEvalRun"]>
+	) => Effect.Effect<ReturnType<TenantEvalStore["createEvalRun"]>>
+	readonly getEvalRun: (
+		...args: Parameters<TenantEvalStore["getEvalRun"]>
+	) => Effect.Effect<ReturnType<TenantEvalStore["getEvalRun"]>>
+	readonly completeEvalRun: (
+		...args: Parameters<TenantEvalStore["completeEvalRun"]>
+	) => Effect.Effect<ReturnType<TenantEvalStore["completeEvalRun"]>>
+	readonly keepEvalCaseGrades: (
+		...args: Parameters<TenantEvalStore["keepEvalCaseGrades"]>
+	) => Effect.Effect<ReturnType<TenantEvalStore["keepEvalCaseGrades"]>>
 
 	readonly registerWebhookDirectory: (webhookId: string, workspaceId: string) => Effect.Effect<void>
 	readonly lookupWebhookWorkspace: (webhookId: string) => Effect.Effect<string | null>
@@ -1204,6 +1230,14 @@ export const TenantDOLive = TenantDO.make(
 				releaseRunningClaim: (input) => Effect.sync(() => store().releaseRunningClaim(input)),
 				leaveAdmissionQueue: (sessionId) =>
 					Effect.sync(() => store().leaveAdmissionQueue(sessionId)),
+				createEvalSet: (...args) => Effect.sync(() => store().createEvalSet(...args)),
+				getEvalSet: (...args) => Effect.sync(() => store().getEvalSet(...args)),
+				updateEvalSet: (...args) => Effect.sync(() => store().updateEvalSet(...args)),
+				listEvalSets: (...args) => Effect.sync(() => store().listEvalSets(...args)),
+				createEvalRun: (...args) => Effect.sync(() => store().createEvalRun(...args)),
+				getEvalRun: (...args) => Effect.sync(() => store().getEvalRun(...args)),
+				completeEvalRun: (...args) => Effect.sync(() => store().completeEvalRun(...args)),
+				keepEvalCaseGrades: (...args) => Effect.sync(() => store().keepEvalCaseGrades(...args)),
 
 				registerWebhookDirectory: (webhookId, workspaceId) =>
 					Effect.sync(() => store().registerWebhookDirectory(webhookId, workspaceId)),

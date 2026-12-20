@@ -50,6 +50,13 @@ export const MAX_SESSION_RUN_DIFF_FILES = 1000
 export const MAX_SESSION_RUN_PATCH_BYTES = 1024 * 1024
 export const MAX_OUTPUT_SCHEMA_LENGTH = 16_384
 export const MAX_OUTPUT_SCHEMA_RETRIES = 5
+/** The most cases one version of an eval set holds. */
+export const MAX_EVAL_CASES = 100
+/** The most graders an eval set grades each case with. */
+export const MAX_EVAL_GRADERS = 5
+/** The most bytes of JSON one version of an eval set's cases and graders take. */
+export const MAX_EVAL_SET_BYTES = 1024 * 1024
+export const MAX_EVAL_SET_PAGE_SIZE = 100
 export const MAX_MODEL_USAGE_PAGE_SIZE = 100
 export const DEFAULT_MODEL_USAGE_PAGE_SIZE = 10
 export const MAX_EVENTS_BODY_BYTES = 784 * 1024
