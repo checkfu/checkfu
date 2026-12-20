@@ -4,7 +4,7 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { RunVerification, TurnOutput } from "@checkfu/pi/session-protocol"
 import type { HarnessTurnTiming } from "@checkfu/domain/Session"
-import { sessionRunStatus } from "./SessionRunStatus.ts"
+import { interruptedByUser, sessionRunStatus } from "./SessionRunStatus.ts"
 import { sessionEventId, sessionRunId } from "@checkfu/domain/Session"
 import { applyMigrations } from "../Sqlite/Migrations.ts"
 import { drainSqlOutbox } from "../Sqlite/Outbox.ts"
@@ -1897,7 +1897,10 @@ export const makeSessionStore = (
 		if (meta === undefined || settledBy === null) {
 			return
 		}
-		const stopReason = decodeStopReasonType(settledBy.payloadJson)
+		// The index reads a run's stop reason as the wire gives it, so a person's interrupt is end_turn.
+		const stopReason = interruptedByUser(settledBy.payloadJson)
+			? "end_turn"
+			: decodeStopReasonType(settledBy.payloadJson)
 		const spent = sqlOne(
 			sql,
 			"SELECT COALESCE(SUM(cost_micro_usd), 0) AS cost FROM session_model_requests WHERE turn = ?",

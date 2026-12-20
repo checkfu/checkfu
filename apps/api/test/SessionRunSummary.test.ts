@@ -212,6 +212,45 @@ describe("run summaries", () => {
 		}
 	})
 
+	it("sends a person's interrupt as a stopped run with end_turn, as the wire gives it", async () => {
+		const { sql, close } = makeTestDoSql()
+		let clock = 1000
+		try {
+			const store = makeSessionStore(sql, { now: () => (clock += 10) })
+			store.initSession({
+				sessionId: "sess_stopped",
+				tenantId: "ws_runs",
+				agentId: "agnt_runs",
+				agentVersion: 1,
+				environmentId: "env_runs",
+				harness: "pi",
+				model: "openai/gpt-4o-mini",
+			})
+			await store.appendEvent({
+				eventId: "run_1",
+				turn: 1,
+				type: "session.status_running",
+				payload: { type: "session.status_running", turn: 1 },
+			})
+			await store.appendEvent({
+				eventId: "idle_1",
+				turn: 1,
+				type: "session.status_idle",
+				payload: {
+					type: "session.status_idle",
+					turn: 1,
+					stop_reason: { type: "interrupted" },
+					interrupted_by_user: true,
+				},
+			})
+			expect(await settledRuns(store, clock + 1)).toEqual([
+				expect.objectContaining({ status: "stopped", stopReason: "end_turn" }),
+			])
+		} finally {
+			close()
+		}
+	})
+
 	it("sends no run for a session ended before its first turn, and lists none an older build recorded", async () => {
 		const { sql, close } = makeTestDoSql()
 		try {
