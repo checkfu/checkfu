@@ -79,3 +79,35 @@ it("tells a named key that only the root key can manage API keys", async () => {
 	await page.findByText(/Only this deployment's root key can manage API keys/u)
 	expect(page.queryByRole("button", { name: "Create API key" })).toBeNull()
 })
+
+it("reads a key past its expiry as Expired, and shows each key's expiry and last use", async () => {
+	stubApi(({ method, path }) => {
+		if (method === "GET" && path.startsWith("/v1/api_keys?")) {
+			return {
+				body: {
+					data: [
+						{ ...key("key_0003", "Lapsed bot"), expires_at: "2026-01-01T00:00:00.000Z" },
+						{
+							...key("key_0004", "Fresh bot"),
+							expires_at: "2999-01-01T00:00:00.000Z",
+							last_used_at: date,
+						},
+					],
+					next_page: null,
+				},
+			}
+		}
+		throw new Error(`Unexpected request ${method} ${path}`)
+	})
+	const page = await mountView("/api-keys", (container) =>
+		BrowserHost.mountEffect(ApiKeys, Effect.succeed({}), container),
+	)
+	const lapsed = (await page.findByText("Lapsed bot")).closest("tr")
+	const fresh = page.getByText("Fresh bot").closest("tr")
+	expect(lapsed?.textContent).toContain("Expired")
+	expect(lapsed?.textContent).toContain("Never")
+	expect(lapsed?.querySelector('time[datetime="2026-01-01T00:00:00.000Z"]')).not.toBeNull()
+	expect(fresh?.textContent).toContain("Active")
+	expect(fresh?.querySelector('time[datetime="2999-01-01T00:00:00.000Z"]')).not.toBeNull()
+	expect(page.getByRole("button", { name: "Archive Lapsed bot" })).toBeTruthy()
+})
