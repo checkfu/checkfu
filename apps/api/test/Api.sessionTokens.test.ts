@@ -166,6 +166,15 @@ describe("Session tokens", () => {
 						(yield* call(apiFetch, reader, "POST", `${base}/events`, confirmation)).status,
 					).toBe(403)
 
+					const writer = yield* mint(apiFetch, session.id, ["events:write"])
+					const verified = { prompt: "Hi", verify: { command: "id" } }
+					const refusedVerify = yield* call(apiFetch, writer, "POST", `${base}/runs`, verified)
+					expect(refusedVerify.status).toBe(403)
+					expect(JSON.stringify(refusedVerify.body)).toContain("verify")
+					expect(
+						(yield* call(apiFetch, writer, "POST", `${base}/runs`, { prompt: "Hi" })).status,
+					).toBe(201)
+
 					const responder = yield* mint(apiFetch, session.id, ["actions:respond"])
 					expect(
 						(yield* call(apiFetch, responder, "POST", `${base}/events`, message("Hi"))).status,

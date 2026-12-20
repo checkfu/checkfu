@@ -181,11 +181,11 @@ const { token, expires_at } = await client.sessions.createToken(session.id, {
 })
 ```
 
-| Scope             | Allows                                                                                |
-| :---------------- | :------------------------------------------------------------------------------------ |
-| `events:read`     | List and stream events; list and retrieve runs.                                       |
-| `events:write`    | Send `user.message` and `user.interrupt`; create runs.                                |
-| `actions:respond` | Answer `requires_action` with `user.tool_confirmation` and `user.custom_tool_result`. |
+| Scope             | Allows                                                                                                         |
+| :---------------- | :------------------------------------------------------------------------------------------------------------- |
+| `events:read`     | List and stream events; list and retrieve runs.                                                                |
+| `events:write`    | Send `user.message` and `user.interrupt`; create runs, though not a run with `verify`, which needs an API key. |
+| `actions:respond` | Answer `requires_action` with `user.tool_confirmation` and `user.custom_tool_result`.                          |
 
 Send the token as `Authorization: Bearer` or `x-api-key`. Calls to other Sessions, outside scopes, or `system.message` return `403`. Tokens cannot be revoked early, so keep TTLs short.
 

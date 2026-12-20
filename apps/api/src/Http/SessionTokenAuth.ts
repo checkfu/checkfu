@@ -121,3 +121,12 @@ export const authorizeSessionTokenEvents = (events: ReadonlyArray<{ readonly typ
 			)
 		}
 	})
+
+/** Refuses a run a session token may not start: one with a verify command, which runs in the session's machine. */
+export const authorizeSessionTokenRun = (run: { readonly verify?: unknown }) =>
+	Effect.gen(function* () {
+		const grant = yield* SessionTokenGrant
+		if (grant !== null && run.verify !== undefined) {
+			return yield* reject(403, "A session token cannot start a run with verify; use an API key.")
+		}
+	})
