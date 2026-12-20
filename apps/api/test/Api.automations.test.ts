@@ -1847,6 +1847,25 @@ it("clears workflow defaults and removes the Automation from the default Agent f
 		}),
 	))
 
+it("refuses a node of no known type, or of none, naming the node types", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			for (const check of [{ type: "condition", if: "x" }, { if: "x" }]) {
+				const refused = yield* call<ErrorBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Workflow",
+					start: "check",
+					nodes: { check, done: { type: "end" } },
+				})
+				expect(refused.status).toBe(400)
+				expect(refused.body.error.message).toContain(
+					"Expected a workflow node whose type is one of: model,",
+				)
+				expect(refused.body.error.message).toContain(", if, decide")
+				expect(refused.body.error.message).not.toContain("AutomationNode")
+			}
+		}),
+	))
+
 it("refuses incomplete graphs, invalid references and decisions without a configured provider", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {
