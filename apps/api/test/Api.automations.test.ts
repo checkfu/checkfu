@@ -1895,6 +1895,7 @@ it("refuses incomplete graphs, invalid references and decisions without a config
 			expect(noProvider.status).toBe(400)
 			expect(noProvider.body.error.code).toBe("decision_model_unavailable")
 			expect(noProvider.body.error.message).toContain("TYPESAFE_API_KEY")
+			expect(noProvider.body.error.message).toContain("provider_credential_id")
 		}),
 	))
 

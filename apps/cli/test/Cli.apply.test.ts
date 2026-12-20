@@ -841,7 +841,7 @@ describe("YAML projects", () => {
 
 					expect(json(yield* runExample(commands[0]!))).toMatchObject({
 						verdict: "agent",
-						text: "Review https://example.com/issues/42.",
+						text: "Review https://example.com/issues/42. The gate answered yes.",
 						steps: [
 							{ node: "opened", exit: "case_1" },
 							{ node: "worth", exit: "yes", probabilities: { yes: 0.98 } },
