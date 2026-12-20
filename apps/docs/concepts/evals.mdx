@@ -1,0 +1,71 @@
+---
+title: "Evals"
+description: "Run a set of cases against an agent version, grade each reply, and compare two runs."
+---
+
+An eval set is a list of cases and the graders every reply is checked by. An eval run sends each case to one agent version in its own session and grades the reply. Two runs of the same set can be put side by side.
+
+## Create an eval set
+
+Each case has an `id` that is unique in its set, the `input` the agent is sent, and optionally the `expected` reply. A set holds 1 to 100 cases and 1 to 5 graders, at most 1 MiB of JSON. A case passes when every grader passes.
+
+<CodeGroup>
+
+```ts TypeScript
+import Checkfu from "@checkfu/sdk"
+
+const client = new Checkfu()
+
+const set = await client.evalSets.create({
+	name: "Refund questions",
+	cases: [
+		{
+			id: "late-order",
+			input: "My order is two weeks late. Can I get a refund?",
+			expected: "refund",
+		},
+		{ id: "damaged", input: "The mug arrived broken.", expected: "replacement" },
+	],
+	graders: [
+		{ type: "contains", case_sensitive: false },
+		{ type: "rubric", rubric: "Does the reply say what happens next?" },
+	],
+})
+```
+
+```sh CLI
+checkfu eval-sets create --name "Refund questions" \
+  --cases '[{"id":"late-order","input":"My order is two weeks late. Can I get a refund?","expected":"refund"}]' \
+  --graders '[{"type":"contains","case_sensitive":false}]'
+```
+
+</CodeGroup>
+
+## Graders
+
+| `type`        | Passes when                                                                                                                                                     |
+| :------------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `exact_match` | The reply, trimmed, equals the case's `expected` text. `case_sensitive` defaults to true.                                                                       |
+| `contains`    | The reply contains the case's `expected` text. `case_sensitive` defaults to true.                                                                               |
+| `json_schema` | The reply is JSON, or holds it in one fenced code block, that matches `schema`.                                                                                 |
+| `rubric`      | The decision model, given the input, the expected text and the reply, answers yes to `rubric` with a probability of at least 0.5. `model` is optional.          |
+| `code`        | A JavaScript `script` reads `trigger.input`, `trigger.expected` and `trigger.reply`, and returns true or `{ passed, reason }`. `timeout` defaults to 5 seconds. |
+
+## Versions
+
+`POST /v1/eval_sets/{id}` (`checkfu eval-sets update`) renames a set, or gives it new `cases` or `graders`. New cases or graders make the next version, and a rename keeps the version. A run keeps the version it ran. `GET /v1/eval_sets/{id}?version=N` reads an earlier one.
+
+## Run an eval set
+
+`POST /v1/eval_runs` (`checkfu eval-runs create`) runs a set against `agent_id`. `eval_set_version` and `agent_version` default to the latest, and `environment_id` defaults as it does for a session. Each case runs in its own session pinned to that agent version, and waits in the workspace's admission queue for a running slot. The session is kept so its events can be read.
+
+```ts
+const run = await client.evalRuns.create({ eval_set_id: set.id, agent_id: "agent_123" })
+const read = await client.evalRuns.retrieve(run.id)
+```
+
+A run is `running` until every case's run has stopped, then `completed`. Each result has the case's `session_id`, its `run_status`, `passed`, one grade per grader with the `reason` a failed one gives, the reply `text`, `latency_ms`, `usage` and `cost_micro_usd`. A case whose run did not complete gets one grade of type `run`. `summary` totals the run: `passed`, `failed`, `pass_rate` over settled cases, tokens, cost, and p50 and p90 latency.
+
+## Compare two runs
+
+`GET /v1/eval_runs/{id}/compare?with={other_id}` (`checkfu eval-runs compare`) puts two runs of the same set side by side. You get both summaries, each case's verdict in both runs, and `better`: the run with more passing cases, `tie`, or `undecided` while either is still running. Run the same set against two agent versions to see whether a change helped.

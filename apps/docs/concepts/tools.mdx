@@ -152,6 +152,29 @@ The model sees each tool on an Agent's MCP server as `mcp__<server>__<tool>`. Ch
 - **Idempotency & retries**: Checkfu sends an `Idempotency-Key` header per call. By default, a call interrupted before a response arrives is not replayed (the result records `unconfirmed: true`). Mark a safe tool `idempotent: true` in `configs` to let Checkfu replay it automatically after an interruption.
 - **Failures & images**: Unreachable servers record a `session.error` and drop out of the current turn without aborting it. Image outputs pass through to vision-capable models or save to a file path for text-only models.
 
+### A server that asks the person for input
+
+An MCP server can stop a call to ask for input (elicitation). The turn then pauses with `requires_action` on an `agent.custom_tool_use` event that carries `mcp_server_name`. Its `input.input_requests` holds what the server asked, keyed as the server keyed it. Answer with a `user.custom_tool_result` whose text is the JSON elicitation result:
+
+```ts
+await client.sessions.events.send(sessionId, {
+	events: [
+		{
+			type: "user.custom_tool_result",
+			custom_tool_use_id: elicitationEventId,
+			content: [
+				{ type: "text", text: JSON.stringify({ action: "accept", content: { region: "eu" } }) },
+			],
+		},
+	],
+})
+```
+
+- **One request**: send one result, such as `{"action":"accept","content":{...}}`, or `{"action":"decline"}`.
+- **Several requests**: send an object keyed as `input_requests` is, with one result for each key.
+- **Anything else**: text that is not JSON, or a key with no result, declines that request. The server gets the answers and the call goes on.
+- **Unattended runs**: in an Automation run, where nobody answers, a request for input is declined at once.
+
 ### Tell a tool server who is calling
 
 Set `send_caller_token: true` on an `mcp_servers` entry or `openapi_toolset` to attach a short-lived (2-minute) EdDSA (`Ed25519`) JWT in `X-Checkfu-Caller`:

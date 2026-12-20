@@ -71,6 +71,7 @@
 							"concepts/webhooks",
 							"concepts/workspaces",
 							"concepts/budgets",
+							"concepts/evals",
 							"concepts/api-keys"
 						]
 					},
