@@ -8496,6 +8496,72 @@
 					}
 				}
 			},
+			"POST /v1/agents/{agent_id}/message": {
+				"operationId": "sessions.messageAgent",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "agent_id",
+						"required": true,
+						"schemaHash": "22ccdeb48f624bafdacfb712e743ec4657e45ec75873bfb84d42d95a29ada24c"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": ["input", "key", "timeout_ms", "wait"],
+					"requiredFields": ["input"],
+					"schemaHash": "e1f99785098ac7f79ce23f04ccd629d6a377e58ea1cb39e882d05226938ccdb3"
+				},
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "7f7745ae287f2c13541f67e5988814490e3ff5cd1ad9cc01404ad1a32e7bb7ee"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"POST /v1/api_keys": {
 				"operationId": "api_keys.create",
 				"parameters": [],
@@ -16816,6 +16882,11 @@
 				"required": ["email", "name"],
 				"schemaHash": "c2a3f8a5f7a5b58d5fd705afa974c55d7e305d3097c2af32ad51601694736651"
 			},
+			"AgentMessageResource": {
+				"fields": ["run_id", "session_id", "status", "text", "type"],
+				"required": ["run_id", "session_id", "status", "text", "type"],
+				"schemaHash": "c153ba2b98422415c0807e7b939d72a7879f63bfc6aca10615ac11fee4515609"
+			},
 			"ApiOAuthVaultCredential": {
 				"fields": [
 					"archived_at",
@@ -18284,6 +18355,7 @@
 					"AgentArchiveParams",
 					"AgentCreateParams",
 					"AgentListParams",
+					"AgentMessageParams",
 					"AgentRetrieveParams",
 					"AgentUpdateParams",
 					"AgentVersionsListParams",
@@ -18540,6 +18612,7 @@
 					"AgentCustomToolUseSessionEvent",
 					"AgentMcpToolResultSessionEvent",
 					"AgentMcpToolUseSessionEvent",
+					"AgentMessageResource",
 					"AgentMessageSessionEvent",
 					"AgentResource",
 					"AgentThinkingSessionEvent",
@@ -18673,6 +18746,7 @@
 					"MemoryBodyLimit",
 					"MemoryListItem",
 					"MemoryStoreParams",
+					"MessageAgentBody",
 					"ModelRequestUsage",
 					"OAuthCredentialResource",
 					"OAuthTokenEndpointAuth",
@@ -18795,6 +18869,7 @@
 				"types": [
 					"Admission",
 					"Agent",
+					"AgentMessageResource",
 					"AgentToolInput",
 					"ApiError",
 					"ApiErrorType",
@@ -18886,6 +18961,7 @@
 					"ListWebhookDeliveriesResponse",
 					"ListWebhooksResponse",
 					"LoggableApiFailure",
+					"MessageAgentBody",
 					"OAuthTokenEndpointAuth",
 					"OAuthTokenReplacement",
 					"OAuthTokens",
@@ -18970,6 +19046,7 @@
 					"AgentCustomToolUseSessionEvent",
 					"AgentMcpToolResultSessionEvent",
 					"AgentMcpToolUseSessionEvent",
+					"AgentMessageResource",
 					"AgentMessageSessionEvent",
 					"AgentResource",
 					"AgentThinkingSessionEvent",
@@ -19103,6 +19180,7 @@
 					"MemoryBodyLimit",
 					"MemoryListItem",
 					"MemoryStoreParams",
+					"MessageAgentBody",
 					"ModelRequestUsage",
 					"OAuthCredentialResource",
 					"OAuthTokenEndpointAuth",
@@ -19225,6 +19303,7 @@
 				"types": [
 					"Admission",
 					"Agent",
+					"AgentMessageResource",
 					"AgentToolInput",
 					"ApiError",
 					"ApiErrorType",
@@ -19316,6 +19395,7 @@
 					"ListWebhookDeliveriesResponse",
 					"ListWebhooksResponse",
 					"LoggableApiFailure",
+					"MessageAgentBody",
 					"OAuthTokenEndpointAuth",
 					"OAuthTokenReplacement",
 					"OAuthTokens",
@@ -20095,6 +20175,7 @@
 					"AgentListParams",
 					"AgentMemoryStore",
 					"AgentMemoryStores",
+					"AgentMessageParams",
 					"AgentModel",
 					"AgentModelWithCredential",
 					"AgentRetrieveParams",
@@ -20557,6 +20638,7 @@
 					"agentsArchive",
 					"agentsCreate",
 					"agentsList",
+					"agentsMessage",
 					"agentsRetrieve",
 					"agentsUpdate",
 					"agentsVersionsList",
@@ -21802,6 +21884,11 @@
 				"httpMethod": "GET",
 				"path": "/v1/agents",
 				"kind": "paginated"
+			},
+			"agents.message": {
+				"httpMethod": "POST",
+				"path": "/v1/agents/{agent_id}/message",
+				"kind": "unary"
 			},
 			"agents.retrieve": {
 				"httpMethod": "GET",
@@ -23069,6 +23156,42 @@
 					"aliases": [],
 					"required": false,
 					"type": "string"
+				}
+			]
+		},
+		"checkfu agents message": {
+			"command": "checkfu agents message",
+			"args": [],
+			"flags": [
+				{
+					"name": "agent-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "input",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "key",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "timeout-ms",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
+					"name": "wait",
+					"aliases": [],
+					"required": false,
+					"type": "boolean"
 				}
 			]
 		},
@@ -29350,6 +29473,12 @@
 				"destructive": false,
 				"schemaHash": "176859d8b5215132e712d8a9d831bcdf4a6c57eb465c6bc7e3f80c9364a80f36"
 			},
+			"message": {
+				"readOnly": false,
+				"idempotent": false,
+				"destructive": false,
+				"schemaHash": "b7c2e646aab7a48a9b22e8fa20bbb9dc6c02a761c2f89af59654a4721429c38d"
+			},
 			"search": {
 				"readOnly": true,
 				"idempotent": true,
@@ -29391,6 +29520,13 @@
 				"path": "/v1/agents/{agent_id}/versions",
 				"readOnly": true,
 				"idempotent": true,
+				"destructive": false
+			},
+			"agents_message": {
+				"method": "POST",
+				"path": "/v1/agents/{agent_id}/message",
+				"readOnly": false,
+				"idempotent": false,
 				"destructive": false
 			},
 			"agents_updateAgent": {

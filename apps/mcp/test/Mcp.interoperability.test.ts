@@ -34,6 +34,7 @@ describe("Code Mode MCP interoperability with @modelcontextprotocol/client", () 
 						expect(tools.map((tool) => tool.name).toSorted()).toEqual([
 							"execute_read",
 							"execute_write",
+							"message",
 							"search",
 						])
 
@@ -157,6 +158,59 @@ describe("Code Mode MCP interoperability with @modelcontextprotocol/client", () 
 						})
 						expect(listed.isError).not.toBe(true)
 						expect(JSON.stringify(listed.structuredContent)).toContain(agentId)
+					} finally {
+						await client.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+	)
+
+	it.live(
+		"answers a message to an agent in one call, and continues the conversation with the same key",
+		() =>
+			Effect.gen(function* () {
+				const { fetchWeb } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const client = await connected(fetchWeb)
+					try {
+						const setup = await client.callTool({
+							name: "execute_write",
+							arguments: {
+								endpoints: [{ method: "POST", path: "/v1/agents" }],
+								calls: [
+									{
+										method: "POST",
+										path: "/v1/agents",
+										body: { name: "Message Agent", model: "claude-sonnet-4-6" },
+									},
+								],
+							},
+						})
+						const agentId = (
+							setup.structuredContent as {
+								readonly results: ReadonlyArray<{ readonly body: { readonly id: string } }>
+							}
+						).results[0]?.body.id
+						const message = async (input: string) => {
+							const answered = await client.callTool({
+								name: "message",
+								arguments: { agent_id: agentId, input, key: "thread-1" },
+							})
+							expect(answered.isError).not.toBe(true)
+							return answered.structuredContent as {
+								readonly session_id: string
+								readonly status: string
+								readonly text: string | null
+							}
+						}
+						const first = await message("Hello")
+						expect(first).toMatchObject({ status: "completed", text: "Echo: Hello" })
+						const second = await message("Again")
+						expect(second).toMatchObject({
+							session_id: first.session_id,
+							status: "completed",
+							text: "Echo: Again",
+						})
 					} finally {
 						await client.close()
 					}

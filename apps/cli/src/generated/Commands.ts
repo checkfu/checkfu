@@ -460,6 +460,88 @@ const agentsListCommand = CommandMake(
 	),
 )
 
+const agentsMessageCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "agents message",
+	apiGroup: "sessions",
+	apiEndpoint: "messageAgent",
+	hasBody: true,
+	flags: [
+		{
+			propName: "agentId",
+			flagName: "agent-id",
+			wireName: "agent_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "input",
+			flagName: "input",
+			wireName: "input",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "key",
+			flagName: "key",
+			wireName: "key",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "wait",
+			flagName: "wait",
+			wireName: "wait",
+			location: "body",
+			kind: "boolean",
+			required: false,
+		},
+		{
+			propName: "timeoutMs",
+			flagName: "timeout-ms",
+			wireName: "timeout_ms",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+	],
+}
+
+const agentsMessageCommand = CommandMake(
+	"message",
+	{
+		agentId: FlagString("agent-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("agent id parameter"),
+		),
+		input: FlagString("input").pipe(FlagWithDescription("The message to send."), FlagOptional),
+		key: FlagString("key").pipe(
+			FlagWithDescription(
+				"Your own name for the conversation. The first message with a key starts its session; a later one with the same key continues it. Without a key each message starts a new session.",
+			),
+			FlagOptional,
+		),
+		wait: FlagBoolean("wait").pipe(
+			FlagWithDescription(
+				"When true (the default), holds the request until the run settles, asks for an answer, or timeout_ms passes.",
+			),
+			FlagOptional,
+		),
+		timeoutMs: FlagInt("timeout-ms").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Maximum wait time in milliseconds (default 60000)."),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(agentsMessageCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const agentsRetrieveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "agents retrieve",
 	apiGroup: "agents",
@@ -13559,6 +13641,7 @@ export const buildGeneratedResourceCommands = <
 				agentsArchiveCommand,
 				agentsCreateCommand,
 				agentsListCommand,
+				agentsMessageCommand,
 				agentsRetrieveCommand,
 				agentsUpdateCommand,
 				...(extras?.["agents"] ?? ([] as const)),

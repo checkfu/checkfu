@@ -56,6 +56,7 @@ describe("public surface freeze", () => {
 		expect(Object.keys(snapshot.mcp.codeModeTools).sort()).toEqual([
 			"execute_read",
 			"execute_write",
+			"message",
 			"search",
 		])
 		expect(Object.keys(snapshot.mcp.generatedTools).length).toBeGreaterThan(50)

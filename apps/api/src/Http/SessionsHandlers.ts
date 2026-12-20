@@ -3787,6 +3787,41 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					}
 				}).pipe(handled),
 			)
+			.handle("messageAgent", ({ params, payload }) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					const created = yield* createSession(
+						{
+							agent: params.agent_id,
+							...(payload.key === undefined ? {} : { key: payload.key }),
+						},
+						undefined,
+					)
+					if (HttpServerResponse.isHttpServerResponse(created)) {
+						return created
+					}
+					if (created.agent.id !== params.agent_id) {
+						return yield* reject(
+							409,
+							`The key ${payload.key ?? ""} holds a session of another agent: ${created.id}.`,
+						)
+					}
+					const run = yield* runSessionPrompt(runner, sessions, tenants, {
+						sessionId: created.id,
+						workspaceId,
+						prompt: payload.input,
+						eventId: submittedSessionEventId(created.id, yield* randomId(random, "msg")),
+						...(payload.wait === false ? {} : { waitMs: payload.timeout_ms ?? 60_000 }),
+					})
+					return {
+						type: "agent_message" as const,
+						session_id: created.id,
+						run_id: run.id,
+						status: run.status,
+						text: run.text,
+					}
+				}).pipe(handled),
+			)
 			.handle("listRuns", ({ params, query }) =>
 				Effect.gen(function* () {
 					yield* existing(params.session_id)

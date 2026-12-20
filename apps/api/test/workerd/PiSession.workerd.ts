@@ -466,6 +466,44 @@ describe("PiSession real Durable Object under workerd", () => {
 		},
 	)
 
+	const messageAgent = (input: string, key?: string) =>
+		apiJson<{
+			readonly session_id: string
+			readonly status: string
+			readonly text: string | null
+		}>(`/v1/agents/${agentId}/message`, {
+			method: "POST",
+			body: { input, ...(key === undefined ? {} : { key }), timeout_ms: 60_000 },
+		})
+
+	it(
+		"answers a message to an agent in one call and continues the session its key holds",
+		{ timeout: 120_000, tags: ["acceptance"] },
+		async () => {
+			const first = await messageAgent("Where is my parcel?", "parcel-thread")
+			expect(first).toMatchObject({
+				status: 200,
+				body: { status: "completed", text: "Echo: Where is my parcel?" },
+			})
+			const second = await messageAgent("It was due Monday.", "parcel-thread")
+			expect(second.body).toMatchObject({
+				session_id: first.body.session_id,
+				status: "completed",
+				text: "Echo: It was due Monday.",
+			})
+			expect((await waitForSession(first.body.session_id, (state) => state.turn === 2)).turn).toBe(
+				2,
+			)
+			const unkeyed = await messageAgent("A new question.")
+			expect(unkeyed.body.session_id).not.toBe(first.body.session_id)
+			await Promise.all(
+				[first.body.session_id, unkeyed.body.session_id].map((id) =>
+					apiJson(`/v1/sessions/${id}/archive`, { method: "POST" }),
+				),
+			)
+		},
+	)
+
 	it(
 		"marks the run that ended on a handoff tool answered by the person as handed off, and lists it apart",
 		{ timeout: 120_000, tags: ["acceptance"] },
