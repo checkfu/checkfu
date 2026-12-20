@@ -705,6 +705,31 @@ const workflow = {
 	},
 } satisfies AutomationGraph
 
+it("refuses a body on run before queuing and tells callers where to send input", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				name: "Manual",
+				start: "done",
+				nodes: { done: { type: "end", result: "Done" } },
+			})
+			expect(saved.status).toBe(201)
+			const path = `/v1/automations/${saved.body.id}/run`
+			for (const body of [{ input: { list: [1] } }, { bogus: 1 }, {}]) {
+				const refused = yield* call<ErrorBody>(apiFetch, "POST", path, body)
+				expect(refused.status).toBe(400)
+				expect(refused.body.error.message).toContain("run_with_input")
+			}
+			const runs = yield* call<{ readonly data: ReadonlyArray<unknown> }>(
+				apiFetch,
+				"GET",
+				`${path}s`,
+			)
+			expect(runs.body.data).toEqual([])
+			expect((yield* call(apiFetch, "POST", path)).status).toBe(201)
+		}),
+	))
+
 it("runs a workflow without Automation defaults", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {
