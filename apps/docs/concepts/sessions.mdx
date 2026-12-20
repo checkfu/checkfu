@@ -200,6 +200,16 @@ When runs of one Agent version fail with the same `error.type` three times withi
 
 `POST /v1/issues/{id}` sets `status` to `open`, `resolved` or `ignored`, with an optional `resolution_note` (up to 2,000 characters; left out, the note is kept, and `null` clears it). A resolved issue opens again at its next failure after it was resolved and keeps its note, so the open issue shows what was tried. An ignored issue stays ignored. The CLI commands are `checkfu issues list|retrieve|update`.
 
+### A turn as a trace
+
+`GET /v1/sessions/{session_id}/turns/{turn}/trace` answers one turn as an OpenTelemetry trace in its JSON encoding. Post the answer as it is to a collector's `/v1/traces`. The CLI command is `checkfu sessions:turns trace --session-id "$SESSION_ID" --turn 1`.
+
+- **The turn** is the root span, `turn N`. It runs from the turn's first event to its last. Its status is ok once the turn ended, error when the turn recorded a `session.error`, and unset while it runs.
+- **Each model request** is a span `chat <model>` with `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.usage.input_tokens` and `gen_ai.usage.output_tokens`. A settled, priced request also has `checkfu.cost_micro_usd`.
+- **Each tool call** is a span `execute_tool <name>` from the call to its result, with `gen_ai.tool.name` and `gen_ai.tool.call.id`. It is an error when the result is one, and stays open while no result has come.
+
+Reading the same turn again gives the same trace and span ids. To place a turn inside your own trace, pass `traceparent` (a [W3C traceparent](https://www.w3.org/TR/trace-context/#traceparent-header) value) on `POST /v1/sessions/{session_id}/runs` or on the `user.message` that starts the turn. The turn's trace then uses your trace id, and its root span is a child of your span. A turn with no `traceparent` gets a trace id made from the Session and turn. A turn that does not exist answers `404`.
+
 ### Compact or reset the context
 
 `POST /v1/sessions/{session_id}/compact` summarizes the older part of the model's context now and returns once the summary is in place. Pass optional `instructions` to say what the summary keeps. `POST /v1/sessions/{session_id}/reset-context` starts the context over, from an optional `summary`. Both answer `409` while a turn runs or waits for an action. Every event stays readable.
