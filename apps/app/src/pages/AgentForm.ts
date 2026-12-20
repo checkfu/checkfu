@@ -43,6 +43,9 @@ import { AgentToolFields } from "./AgentToolFields.ts"
 import { ModeControl } from "./AgentSourceControls.ts"
 import { providerKeySetup } from "./ProviderKeySetup.ts"
 
+const PublishDraft = Component.lazy("AgentPublish", () =>
+	import("./AgentPublish.ts").then(({ AgentPublish }) => AgentPublish),
+)
 const DraftReview = Component.lazy("AgentDraftReview", () =>
 	import("./AgentDraftReview.ts").then(({ AgentDraftReview }) => AgentDraftReview),
 )
@@ -809,35 +812,16 @@ export const AgentForm = Html.component({
 						.children(
 							base === null || base.draft === null
 								? null
-								: h.div.attrs(sx(styles.fields)).children(
-										h.h2.attrs(sx(styles.sectionTitle)).children("Unpublished draft"),
-										h.p
-											.attrs(sx(ui.hint))
-											.children(
-												`Draft based on version ${base.draft.base_version}. Publishing applies these changes to version ${base.version}. The form below shows the published version. Save draft adds your edits to the draft.`,
-											),
-										...Object.entries(base.draft.changes).map(([field, value]) =>
-											h.div.children(
-												h.strong.children(field.replaceAll("_", " ")),
-												h.pre
-													.attrs(sx(styles.preformatted))
-													.children(
-														value === null
-															? "Clear"
-															: typeof value === "string"
-																? value
-																: JSON.stringify(value, null, 2),
-													),
-											),
-										),
-										!same(base.draft, h.props.current?.draft)
-											? Callout(h, "info", ["The draft changed. Reopen the editor to review it."])
-											: null,
-										Button(h, { type: "button" })
-											.disabled(!canPublish(model, h.props.current))
-											.on("click", Message.Submit({ action: "publish" }))
-											.children("Publish"),
-									),
+								: PublishDraft(h, {
+										props: {
+											draft: base.draft,
+											version: base.version,
+											changed: !same(base.draft, h.props.current?.draft),
+											disabled: !canPublish(model, h.props.current),
+										},
+										onEmit: { Publish: () => Message.Submit({ action: "publish" }) },
+										fallback: () => h.p.attr("role", "status").children("Loading draft…"),
+									}),
 							model.draftRestored
 								? h.p.attr("role", "status").attrs(sx(ui.hint)).children("Draft restored.")
 								: null,
