@@ -410,6 +410,8 @@ export type SessionObjectShape = {
 		readonly pricing_json?: string
 		readonly workspace_budget?: "open" | "guarded"
 		readonly max_cost_micro_usd?: number
+		/** What the session's subagent sessions have settled, counted against its own model spend limit. */
+		readonly subagents_spent_micro_usd?: number
 	}) => Effect.Effect<ModelAdmission>
 	readonly settleModelRequest: (input: {
 		readonly request_id: string

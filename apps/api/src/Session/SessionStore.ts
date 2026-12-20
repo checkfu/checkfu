@@ -3124,12 +3124,17 @@ export const makeSessionStore = (
 			readonly pricing_json?: string
 			readonly workspace_budget?: "open" | "guarded"
 			readonly max_cost_micro_usd?: number
+			readonly subagents_spent_micro_usd?: number
 		},
 		atMs?: number,
 	): ModelAdmission =>
 		sql.transaction(() => {
 			const stored = readStateInTx()
 			const state = stored.state
+			const spend = {
+				...state.spend,
+				settledMicroUsd: state.spend.settledMicroUsd + (input.subagents_spent_micro_usd ?? 0),
+			}
 			if (state.status !== "running" || state.turn !== input.turn) {
 				return { allowed: false, reason: "turn_ended" }
 			}
@@ -3143,9 +3148,9 @@ export const makeSessionStore = (
 			const runLimit = runSpendLimitInTx(input.turn)
 			const admission =
 				runLimit === undefined
-					? checkSpendAdmission(state.spend, input.workspace_budget)
+					? checkSpendAdmission(spend, input.workspace_budget)
 					: checkRunSpendAdmission(
-							state.spend,
+							spend,
 							input.workspace_budget,
 							runLimit,
 							runtimeStore.turnModelSpend(input.turn),

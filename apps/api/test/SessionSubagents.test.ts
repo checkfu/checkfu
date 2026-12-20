@@ -269,3 +269,76 @@ describe("subagent_start", () => {
 		expect(child.seed.headCommitId).toBe(child.saved)
 	})
 })
+
+describe("a session with a model spend limit", () => {
+	it("counts what its subagent sessions settled against its own limit", async () => {
+		const workspaceId = WorkspaceId.make("wksp_subagent_spend")
+		const tenants = makeTenantClientMemory()
+		const repos = makeRepoClientMemory()
+		const memory = makeSessionClientMemory(Date.now, {
+			tenants: tenants.service,
+			repos: repos.service,
+		})
+		const answers = await Effect.runPromise(
+			Effect.gen(function* () {
+				const scope = yield* Scope.make()
+				const services = yield* Layer.buildWithScope(
+					SessionRunnerLive.pipe(
+						Layer.provide([
+							Layer.succeed(SessionClient, memory.service),
+							Layer.succeed(RepoClient, repos.service),
+							Layer.succeed(TenantClient, tenants.service),
+							SessionEventBusLive,
+						]),
+					),
+					scope,
+				)
+				const runner = yield* SessionRunner.pipe(Effect.provide(services))
+				const open = (id: SessionId, limit: number | undefined) =>
+					runner.openSession({
+						session_id: id,
+						workspace_id: workspaceId,
+						agent_id: "agnt_1",
+						agent_version: 1,
+						environment_id: "env_1",
+						harness: "pi",
+						model: "openrouter/test",
+						agent_default_model_spend_limit_micro_usd: null,
+						...(limit === undefined ? {} : { model_spend_limit_micro_usd: limit }),
+						title: null,
+						metadata_json: "{}",
+						resources: [],
+						mcp_server_credentials: [],
+						machine_credentials: [],
+						vault_ids: [],
+					})
+				const parentId = SessionId.make(PARENT)
+				const childId = SessionId.make("sess_subagentchild")
+				yield* open(parentId, 20_000)
+				yield* open(childId, 20_000)
+				const parent = memory.storeFor(parentId)
+				parent.applyAction({ type: "start_turn", runId: "run_1" })
+				parent.recordSubagentSession(childId, 1)
+				const begin = (requestId: string) =>
+					runner.beginModelUsage({
+						session_id: parentId,
+						workspace_id: workspaceId,
+						agent_id: "agnt_1",
+						request_id: requestId,
+						turn: 1,
+						provider: "openai",
+						model: "gpt-4o-mini",
+					})
+				const before = yield* begin("req_before")
+				const child = memory.storeFor(childId)
+				child.applyAction({ type: "start_turn", runId: "run_child" })
+				child.applyAction({ type: "model_started" })
+				child.applyAction({ type: "model_settled", costMicroUsd: 20_000 })
+				const after = yield* begin("req_after")
+				return { before, after }
+			}),
+		)
+		expect(answers.before).toEqual({ allowed: true })
+		expect(answers.after).toEqual({ allowed: false, reason: "budget_reached" })
+	})
+})

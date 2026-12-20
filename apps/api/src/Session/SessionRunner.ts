@@ -3576,6 +3576,25 @@ export const makeSessionRunner = Effect.gen(function* () {
 		})
 	}
 
+	// What a session's subagent sessions have settled, when the session has a model spend limit they count against.
+	const subagentsSpentUnderLimit = (stub: ReturnType<typeof sessions.forSession>) =>
+		Effect.gen(function* () {
+			const snapshot = yield* stub.getSnapshot()
+			if (snapshot?.state.spend.limitMicroUsd === undefined) {
+				return 0
+			}
+			const spent = yield* Effect.forEach(
+				yield* stub.listSubagentSessions(),
+				(child) =>
+					Effect.map(
+						sessions.forSession(child.sessionId).getSnapshot(),
+						(childSnapshot) => childSnapshot?.state.spend.settledMicroUsd ?? 0,
+					),
+				{ concurrency: 8 },
+			)
+			return spent.reduce((sum, micro) => sum + micro, 0)
+		})
+
 	const beginModelUsage: SessionRunnerService["beginModelUsage"] = (input) =>
 		Effect.gen(function* () {
 			const stub = sessions.forSession(input.session_id)
@@ -3610,8 +3629,10 @@ export const makeSessionRunner = Effect.gen(function* () {
 				})
 				return { allowed: false as const, reason }
 			}
+			const subagentsSpent = yield* subagentsSpentUnderLimit(stub)
 			// Admission is checked again with the request recorded in one step, after the await above.
 			return yield* stub.admitModelRequest({
+				...(subagentsSpent === 0 ? {} : { subagents_spent_micro_usd: subagentsSpent }),
 				request_id: input.request_id,
 				turn: input.turn,
 				provider: input.provider,
