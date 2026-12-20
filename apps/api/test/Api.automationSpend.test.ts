@@ -215,6 +215,14 @@ it(
 					})
 					expect(prompts).toHaveLength(4)
 					expect(yield* spent(wide.body.id)).toBe(0)
+					const blocked = (id: string) =>
+						Effect.map(
+							call<{ readonly blocked_by_unpriced_request: boolean }>("GET", `/v1/budgets/${id}`),
+							({ body }) => body.blocked_by_unpriced_request,
+						)
+					expect(yield* blocked(wide.body.id)).toBe(true)
+					expect((yield* call("POST", `/v1/budgets/${wide.body.id}/pause`)).status).toBe(200)
+					expect(yield* blocked(wide.body.id)).toBe(false)
 					expect(ledger().totals).toMatchObject({
 						requests: 4,
 						unpriced_requests: 1,

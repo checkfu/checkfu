@@ -3971,11 +3971,33 @@ export const Budget = Schema.Struct({
 	spent_units: NonNegativeInt,
 	soft_threshold_reached: Schema.Boolean,
 	hard_threshold_reached: Schema.Boolean,
+	blocked_by_unpriced_request: Schema.Boolean.annotate({
+		description:
+			"A request of unknown price settled under this active blocking spend budget in the current window, so it admits no more requests until you raise its hard_limit, pause it or the window ends",
+	}).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,
 	archived_at: Schema.NullOr(Schema.DateTimeUtc),
 })
 export type Budget = typeof Budget.Type
+
+/** Which budget ended a turn with budget_reached or budget_unavailable, and why. */
+export const BudgetStop = Schema.Struct({
+	reason: Schema.Literals(["limit_reached", "unpriced_request"]).annotate({
+		description:
+			"limit_reached: the budget's spend reached its hard_limit. unpriced_request: a request of unknown price settled under it this window.",
+	}),
+	budget: Schema.NullOr(
+		Schema.Struct({ id: BudgetId, name: BudgetName, scope_kind: BudgetScopeKind }),
+	).annotate({
+		description:
+			"The workspace budget that stopped the turn. Null when the session's own spend limit stopped it.",
+	}),
+}).annotate({
+	description:
+		"Raising the budget's hard_limit or pausing it lets the next turn run; so does the session's own limit, or the window ending.",
+})
+export type BudgetStop = typeof BudgetStop.Type
 
 export const ListBudgetsResponse = Schema.Struct({
 	data: Schema.Array(Budget),

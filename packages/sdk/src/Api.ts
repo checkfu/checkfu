@@ -287,6 +287,7 @@ import {
 	AuditVerifyResponse,
 	Budget,
 	BudgetAction,
+	BudgetStop,
 	BudgetId,
 	BudgetMetric,
 	BudgetName,
@@ -4406,6 +4407,12 @@ export const SessionStatusIdleEvent = wireSessionEvent("session.status_idle", {
 			explanation: Schema.NullOr(Schema.String),
 		}),
 	).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+	budget_stop: Schema.optionalKey(
+		BudgetStop.annotate({
+			description:
+				"With stop_reason budget_reached or budget_unavailable, the budget that stopped the turn and why. Older servers and other stops omit it.",
+		}),
+	),
 	cancelled_event_ids: Schema.optionalKey(CancelledEventIds),
 	usage: Schema.optionalKey(
 		ModelUsage.annotate({

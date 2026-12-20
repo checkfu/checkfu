@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite"
 import { SessionId, toolConfirmationId } from "@checkfu/domain/Session"
-import type { Harness, HarnessReply, HarnessTurnInput } from "@checkfu/domain/Session"
+import type { Harness, HarnessReply, HarnessTurnInput, TurnFailed } from "@checkfu/domain/Session"
 import { emptyTokenCounts } from "@checkfu/pi/usage"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as DateTime from "effect/DateTime"
@@ -1033,6 +1033,8 @@ describe("Spend hard guards on a running in-DO turn", () => {
 			readonly createBudget: (hardLimit: number) => boolean
 			readonly startTurn: (text: string) => Effect.Effect<number>
 			readonly finishTurn: Effect.Effect<void>
+			/** Ends the held turn with this failure instead of a reply. */
+			readonly failTurnWith: (failure: TurnFailed) => void
 			readonly holdNextTenantCall: Effect.Effect<{
 				readonly entered: Latch.Latch
 				readonly release: Latch.Latch
@@ -1064,20 +1066,25 @@ describe("Spend hard guards on a running in-DO turn", () => {
 		const repoMem = makeRepoClientMemory(() => clockMs)
 		let started = Latch.makeUnsafe(false)
 		let release = Latch.makeUnsafe(false)
+		let failure: TurnFailed | undefined
 		const controller = makeSessionObjectController({
 			sql: wrapNodeSqlite(db),
 			alarmPlatform: NOOP_ALARM,
 			now: () => clockMs,
 			tenants: heldTenants,
 			repos: repoMem.service,
-			harness: makeStubHarness(() =>
-				Effect.gen(function* () {
-					const held = release
-					yield* started.open
-					yield* held.await
-					return makeReply("done")
-				}),
-			),
+			harness: {
+				...makeStubHarness(() => Effect.succeed(makeReply("unused"))),
+				runTurn: () =>
+					Effect.gen(function* () {
+						const held = release
+						yield* started.open
+						yield* held.await
+						const failed = failure
+						failure = undefined
+						return failed === undefined ? makeReply("done") : yield* Effect.fail(failed)
+					}),
+			},
 		})
 		const remoteRpc = makeSimulatedDoRpcClient(() => controller)
 		try {
@@ -1129,6 +1136,9 @@ describe("Spend hard guards on a running in-DO turn", () => {
 									.createWorkspaceBudget({ ...workspaceBudget(hardLimit), now_ms: clockMs }).ok,
 							startTurn,
 							finishTurn,
+							failTurnWith: (next) => {
+								failure = next
+							},
 							holdNextTenantCall,
 						})
 					} finally {
@@ -1231,6 +1241,99 @@ describe("Spend hard guards on a running in-DO turn", () => {
 					})
 					yield* finishTurn
 				}),
+		)
+	})
+
+	const billingFailure: TurnFailed = {
+		_tag: "TurnFailed",
+		error_type: "billing_error",
+		message: "The model request was refused.",
+		terminal: false,
+	}
+
+	const lastBudgetStop = (controller: ReturnType<typeof makeSessionObjectController>) =>
+		Effect.map(
+			controller.listEvents({ types: ["session.status_idle"], order: "desc", limit: 1 }),
+			(page) => {
+				const payload = JSON.parse(page.data[0]?.payloadJson ?? "{}") as {
+					readonly stop_reason?: unknown
+					readonly budget_stop?: unknown
+				}
+				return [payload.stop_reason, payload.budget_stop]
+			},
+		)
+
+	it("names the workspace budget a refused call stopped the turn at, and why, on the idle event", async () => {
+		const sessionId = SessionId.make("sesn_spend_guard_named")
+		await runWithHeldTurns(
+			sessionId,
+			({ runner, controller, createBudget, startTurn, finishTurn, failTurnWith }) =>
+				Effect.gen(function* () {
+					expect(createBudget(1000)).toBe(true)
+					const turn = yield* startTurn("spend past the budget")
+					expect(yield* runner.beginModelUsage(request(sessionId, "req_spends", turn))).toEqual({
+						allowed: true,
+					})
+					yield* runner.settleModelUsage(settlement(sessionId, "req_spends", 1500))
+					expect(yield* runner.beginModelUsage(request(sessionId, "req_refused", turn))).toEqual({
+						allowed: false,
+						reason: "budget_reached",
+					})
+					failTurnWith(billingFailure)
+					yield* finishTurn
+					expect(yield* lastBudgetStop(controller)).toEqual([
+						{ type: "budget_reached" },
+						{
+							reason: "limit_reached",
+							budget: { id: "bdg_spend_guard", name: "Workspace spend", scope_kind: "workspace" },
+						},
+					])
+				}),
+		)
+		const unpricedId = SessionId.make("sesn_spend_guard_named_unpriced")
+		await runWithHeldTurns(
+			unpricedId,
+			({ runner, controller, createBudget, startTurn, finishTurn, failTurnWith }) =>
+				Effect.gen(function* () {
+					expect(createBudget(1_000_000)).toBe(true)
+					const turn = yield* startTurn("call an unpriced model")
+					yield* runner.beginModelUsage(request(unpricedId, "req_unpriced", turn))
+					yield* runner.settleModelUsage(settlement(unpricedId, "req_unpriced", null))
+					expect(yield* runner.beginModelUsage(request(unpricedId, "req_after", turn))).toEqual({
+						allowed: false,
+						reason: "budget_unavailable",
+					})
+					failTurnWith(billingFailure)
+					yield* finishTurn
+					expect(yield* lastBudgetStop(controller)).toEqual([
+						{ type: "budget_unavailable" },
+						{
+							reason: "unpriced_request",
+							budget: { id: "bdg_spend_guard", name: "Workspace spend", scope_kind: "workspace" },
+						},
+					])
+				}),
+		)
+		const ownLimitId = SessionId.make("sesn_spend_guard_named_own")
+		await runWithHeldTurns(
+			ownLimitId,
+			({ runner, controller, startTurn, finishTurn, failTurnWith }) =>
+				Effect.gen(function* () {
+					const turn = yield* startTurn("spend past the session's own limit")
+					yield* runner.beginModelUsage(request(ownLimitId, "req_spends", turn))
+					yield* runner.settleModelUsage(settlement(ownLimitId, "req_spends", 1500))
+					expect(yield* runner.beginModelUsage(request(ownLimitId, "req_refused", turn))).toEqual({
+						allowed: false,
+						reason: "budget_reached",
+					})
+					failTurnWith(billingFailure)
+					yield* finishTurn
+					expect(yield* lastBudgetStop(controller)).toEqual([
+						{ type: "budget_reached" },
+						{ reason: "limit_reached", budget: null },
+					])
+				}),
+			1000,
 		)
 	})
 
