@@ -16921,6 +16921,25 @@
 													"type": "null"
 												}
 											]
+										},
+										"warnings": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"type": {
+														"type": "string",
+														"enum": ["browser_disabled"],
+														"description": "browser_disabled: the definition asks for a browser, and this deployment gives sessions none (GET /health answers browser: disabled)."
+													},
+													"message": {
+														"type": "string"
+													}
+												},
+												"required": ["type", "message"],
+												"additionalProperties": false
+											},
+											"description": "What this deployment cannot give the definition's sessions, left out when nothing. The definition is saved as sent, so it still works on a deployment that can."
 										}
 									},
 									"required": [
@@ -20161,6 +20180,25 @@
 																"type": "null"
 															}
 														]
+													},
+													"warnings": {
+														"type": "array",
+														"items": {
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"enum": ["browser_disabled"],
+																	"description": "browser_disabled: the definition asks for a browser, and this deployment gives sessions none (GET /health answers browser: disabled)."
+																},
+																"message": {
+																	"type": "string"
+																}
+															},
+															"required": ["type", "message"],
+															"additionalProperties": false
+														},
+														"description": "What this deployment cannot give the definition's sessions, left out when nothing. The definition is saved as sent, so it still works on a deployment that can."
 													}
 												},
 												"required": [
@@ -21811,6 +21849,25 @@
 													"type": "null"
 												}
 											]
+										},
+										"warnings": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"type": {
+														"type": "string",
+														"enum": ["browser_disabled"],
+														"description": "browser_disabled: the definition asks for a browser, and this deployment gives sessions none (GET /health answers browser: disabled)."
+													},
+													"message": {
+														"type": "string"
+													}
+												},
+												"required": ["type", "message"],
+												"additionalProperties": false
+											},
+											"description": "What this deployment cannot give the definition's sessions, left out when nothing. The definition is saved as sent, so it still works on a deployment that can."
 										}
 									},
 									"required": [
@@ -23432,6 +23489,25 @@
 													"type": "null"
 												}
 											]
+										},
+										"warnings": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"type": {
+														"type": "string",
+														"enum": ["browser_disabled"],
+														"description": "browser_disabled: the definition asks for a browser, and this deployment gives sessions none (GET /health answers browser: disabled)."
+													},
+													"message": {
+														"type": "string"
+													}
+												},
+												"required": ["type", "message"],
+												"additionalProperties": false
+											},
+											"description": "What this deployment cannot give the definition's sessions, left out when nothing. The definition is saved as sent, so it still works on a deployment that can."
 										}
 									},
 									"required": [
@@ -26708,6 +26784,25 @@
 																"type": "null"
 															}
 														]
+													},
+													"warnings": {
+														"type": "array",
+														"items": {
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"enum": ["browser_disabled"],
+																	"description": "browser_disabled: the definition asks for a browser, and this deployment gives sessions none (GET /health answers browser: disabled)."
+																},
+																"message": {
+																	"type": "string"
+																}
+															},
+															"required": ["type", "message"],
+															"additionalProperties": false
+														},
+														"description": "What this deployment cannot give the definition's sessions, left out when nothing. The definition is saved as sent, so it still works on a deployment that can."
 													}
 												},
 												"required": [
@@ -28361,6 +28456,25 @@
 													"type": "null"
 												}
 											]
+										},
+										"warnings": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"type": {
+														"type": "string",
+														"enum": ["browser_disabled"],
+														"description": "browser_disabled: the definition asks for a browser, and this deployment gives sessions none (GET /health answers browser: disabled)."
+													},
+													"message": {
+														"type": "string"
+													}
+												},
+												"required": ["type", "message"],
+												"additionalProperties": false
+											},
+											"description": "What this deployment cannot give the definition's sessions, left out when nothing. The definition is saved as sent, so it still works on a deployment that can."
 										}
 									},
 									"required": [
@@ -55099,6 +55213,25 @@
 													"type": "null"
 												}
 											]
+										},
+										"warnings": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"type": {
+														"type": "string",
+														"enum": ["browser_disabled"],
+														"description": "browser_disabled: the definition asks for a browser, and this deployment gives sessions none (GET /health answers browser: disabled)."
+													},
+													"message": {
+														"type": "string"
+													}
+												},
+												"required": ["type", "message"],
+												"additionalProperties": false
+											},
+											"description": "What this deployment cannot give the definition's sessions, left out when nothing. The definition is saved as sent, so it still works on a deployment that can."
 										}
 									},
 									"required": [
@@ -56295,6 +56428,25 @@
 																"type": "null"
 															}
 														]
+													},
+													"warnings": {
+														"type": "array",
+														"items": {
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"enum": ["browser_disabled"],
+																	"description": "browser_disabled: the definition asks for a browser, and this deployment gives sessions none (GET /health answers browser: disabled)."
+																},
+																"message": {
+																	"type": "string"
+																}
+															},
+															"required": ["type", "message"],
+															"additionalProperties": false
+														},
+														"description": "What this deployment cannot give the definition's sessions, left out when nothing. The definition is saved as sent, so it still works on a deployment that can."
 													}
 												},
 												"required": [
@@ -57924,6 +58076,25 @@
 													"type": "null"
 												}
 											]
+										},
+										"warnings": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"type": {
+														"type": "string",
+														"enum": ["browser_disabled"],
+														"description": "browser_disabled: the definition asks for a browser, and this deployment gives sessions none (GET /health answers browser: disabled)."
+													},
+													"message": {
+														"type": "string"
+													}
+												},
+												"required": ["type", "message"],
+												"additionalProperties": false
+											},
+											"description": "What this deployment cannot give the definition's sessions, left out when nothing. The definition is saved as sent, so it still works on a deployment that can."
 										}
 									},
 									"required": [
@@ -58687,6 +58858,25 @@
 													"type": "null"
 												}
 											]
+										},
+										"warnings": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"type": {
+														"type": "string",
+														"enum": ["browser_disabled"],
+														"description": "browser_disabled: the definition asks for a browser, and this deployment gives sessions none (GET /health answers browser: disabled)."
+													},
+													"message": {
+														"type": "string"
+													}
+												},
+												"required": ["type", "message"],
+												"additionalProperties": false
+											},
+											"description": "What this deployment cannot give the definition's sessions, left out when nothing. The definition is saved as sent, so it still works on a deployment that can."
 										}
 									},
 									"required": [
@@ -60297,6 +60487,25 @@
 													"type": "null"
 												}
 											]
+										},
+										"warnings": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"type": {
+														"type": "string",
+														"enum": ["browser_disabled"],
+														"description": "browser_disabled: the definition asks for a browser, and this deployment gives sessions none (GET /health answers browser: disabled)."
+													},
+													"message": {
+														"type": "string"
+													}
+												},
+												"required": ["type", "message"],
+												"additionalProperties": false
+											},
+											"description": "What this deployment cannot give the definition's sessions, left out when nothing. The definition is saved as sent, so it still works on a deployment that can."
 										}
 									},
 									"required": [
@@ -61590,6 +61799,25 @@
 													"type": "null"
 												}
 											]
+										},
+										"warnings": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"type": {
+														"type": "string",
+														"enum": ["browser_disabled"],
+														"description": "browser_disabled: the definition asks for a browser, and this deployment gives sessions none (GET /health answers browser: disabled)."
+													},
+													"message": {
+														"type": "string"
+													}
+												},
+												"required": ["type", "message"],
+												"additionalProperties": false
+											},
+											"description": "What this deployment cannot give the definition's sessions, left out when nothing. The definition is saved as sent, so it still works on a deployment that can."
 										}
 									},
 									"required": [

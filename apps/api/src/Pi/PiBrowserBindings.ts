@@ -15,6 +15,19 @@ export const browserEnabled = Effect.gen(function* () {
 	return Option.getOrUndefined(enabled) === "true"
 }).pipe(Effect.orDie)
 
+/** The warnings field of a definition that asks for a browser on a deployment without one; left out otherwise. */
+export const browserWarnings = (enabled: boolean, asksForBrowser: boolean) =>
+	enabled || !asksForBrowser
+		? {}
+		: {
+				warnings: [
+					{
+						type: "browser_disabled" as const,
+						message: `This deployment gives sessions no browser. Set ${BROWSER_ENABLED_ENV}=true and deploy again to turn it on.`,
+					},
+				],
+			}
+
 /** The API Worker's copy of CHECKFU_BROWSER_ENABLED, so it can tell callers whether sessions get a browser. */
 export const apiWorkerBrowserEnv = Effect.map(browserEnabled, (enabled) =>
 	enabled ? { [BROWSER_ENABLED_ENV]: "true" } : {},

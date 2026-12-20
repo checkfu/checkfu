@@ -5085,6 +5085,7 @@ export type JsonAgentMemoryStore =
 	  }
 	| { readonly type: "default"; readonly access?: "read_write" | "read_only" }
 export type JsonResourceMetadata = { readonly [key: string]: string }
+export type JsonResourceWarning = { readonly type: "browser_disabled"; readonly message: string }
 export type JsonConnectorPermissionPolicyInput = "always_allow" | "always_ask" | "allow_read_only"
 export type JsonOpenApiMethodInput =
 	| "get"
@@ -8549,6 +8550,7 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
+			readonly warnings?: ReadonlyArray<JsonResourceWarning>
 		}
 	}
 	"agents.create": {
@@ -8581,6 +8583,7 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
+			readonly warnings?: ReadonlyArray<JsonResourceWarning>
 		}
 	}
 	"agents.list": {
@@ -8620,6 +8623,7 @@ export interface PromiseOperationTypes {
 				readonly created_at: string
 				readonly updated_at: string
 				readonly archived_at: string | null
+				readonly warnings?: ReadonlyArray<JsonResourceWarning>
 			}>
 			readonly next_page: string | null
 		}
@@ -8660,6 +8664,7 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
+			readonly warnings?: ReadonlyArray<JsonResourceWarning>
 		}
 	}
 	"agents.update": {
@@ -8692,6 +8697,7 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
+			readonly warnings?: ReadonlyArray<JsonResourceWarning>
 		}
 	}
 	"agents.versions.list": {
@@ -8725,6 +8731,7 @@ export interface PromiseOperationTypes {
 				readonly created_at: string
 				readonly updated_at: string
 				readonly archived_at: string | null
+				readonly warnings?: ReadonlyArray<JsonResourceWarning>
 			}>
 			readonly next_page: string | null
 		}
@@ -10603,6 +10610,7 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
+			readonly warnings?: ReadonlyArray<JsonResourceWarning>
 		}
 	}
 	"environments.create": {
@@ -10621,6 +10629,7 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
+			readonly warnings?: ReadonlyArray<JsonResourceWarning>
 		}
 	}
 	"environments.createRunnerKey": {
@@ -10656,6 +10665,7 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
+			readonly warnings?: ReadonlyArray<JsonResourceWarning>
 		}
 	}
 	"environments.importDockerfile": {
@@ -10687,6 +10697,7 @@ export interface PromiseOperationTypes {
 				readonly created_at: string
 				readonly updated_at: string
 				readonly archived_at: string | null
+				readonly warnings?: ReadonlyArray<JsonResourceWarning>
 			}>
 			readonly next_page: string | null
 		}
@@ -10707,6 +10718,7 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
+			readonly warnings?: ReadonlyArray<JsonResourceWarning>
 		}
 	}
 	"environments.update": {
@@ -10725,6 +10737,7 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
+			readonly warnings?: ReadonlyArray<JsonResourceWarning>
 		}
 	}
 	"evalRuns.compare": {
