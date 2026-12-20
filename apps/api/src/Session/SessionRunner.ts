@@ -560,6 +560,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 		agentId: string,
 		sessionId: SessionId,
 		stop: "budget_reached" | "budget_unavailable",
+		pendingMachineMs?: number,
 	): Effect.Effect<BudgetStop | null> =>
 		tenants
 			.forTenant(WorkspaceId.make(workspaceId))
@@ -567,6 +568,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				workspace_id: workspaceId,
 				agent_id: agentId,
 				session_id: sessionId,
+				...(pendingMachineMs === undefined ? {} : { pending_machine_ms: pendingMachineMs }),
 			})
 			.pipe(
 				Effect.map((found): BudgetStop =>
@@ -1822,7 +1824,13 @@ export const makeSessionRunner = Effect.gen(function* () {
 						budgetStop !== null ? { type: budgetStop } : { type: "retries_exhausted" }
 					const stoppedBy =
 						budgetStop !== null && !terminal
-							? yield* budgetStopOf(workspaceId, snapshot.meta.agentId, sessionId, budgetStop)
+							? yield* budgetStopOf(
+									workspaceId,
+									snapshot.meta.agentId,
+									sessionId,
+									budgetStop,
+									state.spend.turnPendingMachineMs,
+								)
 							: null
 					yield* stub.patchDetails({
 						open_model_request_id: null,
@@ -3593,7 +3601,13 @@ export const makeSessionRunner = Effect.gen(function* () {
 			if (budget === "blocked" || budget === "unavailable" || budget === "unpriced") {
 				// Refusing the call ends the turn through its failure; calls already sent finish.
 				const reason = budget === "blocked" ? "budget_reached" : "budget_unavailable"
-				yield* stub.applyAction({ type: "spend_refused", reason })
+				yield* stub.applyAction({
+					type: "spend_refused",
+					reason,
+					...(input.turn_machine_ms === undefined
+						? {}
+						: { pendingMachineMs: input.turn_machine_ms }),
+				})
 				return { allowed: false as const, reason }
 			}
 			// Admission is checked again with the request recorded in one step, after the await above.

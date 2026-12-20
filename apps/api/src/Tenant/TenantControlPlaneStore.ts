@@ -2590,6 +2590,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			readonly agent_id: string
 			readonly session_id: string
 			readonly now_ms?: number
+			readonly pending_machine_ms?: number
 		}) => scanBlockingBudgets(input, "block").stop,
 		isRunawayOverWorkspaceBudget: (input: {
 			readonly workspace_id: string
