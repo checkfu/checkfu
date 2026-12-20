@@ -36,6 +36,12 @@ import { buildSurfaceCatalog } from "../src/SurfaceCatalog.ts"
 const WHOLE_GENERATION = { timeout: 30_000 }
 
 describe("Cloudflare Forge pipeline", () => {
+	it("shows both workspace history and stateless prompts in the generated runs help", () => {
+		const help = spawnSync("bun", ["checkfu", "--help"], { cwd: REPO_ROOT, encoding: "utf8" })
+		expect(help.status, help.stderr).toBe(0)
+		expect(help.stdout).toMatch(/^ +runs +List .*runs.*without keeping a session/mu)
+	})
+
 	it("generates the Automation project mount schema", () => {
 		const automation = generateApplySchemas().find(({ relativePath }) =>
 			relativePath.endsWith("/automation.json"),

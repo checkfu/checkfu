@@ -94,7 +94,6 @@ describe("CLI help, errors, and resource commands", () => {
 					expect(rootHelp.stdout).toContain("environments")
 					expect(rootHelp.stdout).toContain("sessions")
 					expect(rootHelp.stdout).toContain("sessions:events")
-					expect(rootHelp.stdout).toMatch(/^ +runs +List .*runs.*without keeping a session/mu)
 					expect(rootHelp.stdout).toContain("Exit codes")
 					expect(rootHelp.stdout).toContain(`${NOT_FOUND_EXIT_CODE}  Resource not found`)
 					expect(rootHelp.stdout).toContain("130  Interrupted")
