@@ -102,6 +102,35 @@ describe("Code Mode MCP (search, execute_read, execute_write, message)", () => {
 		expect(disguised.calls).toEqual([])
 	})
 
+	it("lets a script find the decision model and ask it through execute_write", async () => {
+		const { result } = await callServedTool("search", { query: "decision model", limit: 3 })
+		const found = result.structuredContent as {
+			readonly endpoints: ReadonlyArray<{ readonly name: string; readonly path: string }>
+		}
+		expect(found.endpoints[0]).toMatchObject({
+			name: "decisions_createDecisions",
+			path: "/v1/decisions",
+		})
+		const decisions = [
+			{ input: "Refund my order.", question: { type: "yes_no", ask: "Is this a refund request?" } },
+		]
+		const asked = await callServedTool(
+			"execute_write",
+			{
+				endpoints: [{ method: "POST", path: "/v1/decisions" }],
+				calls: [{ method: "POST", path: "/v1/decisions", body: { decisions } }],
+			},
+			() => ({
+				status: 200,
+				body: { type: "decision_list", decisions: [{ answer: "yes", probability: 0.96 }] },
+			}),
+		)
+		expect(asked.calls).toEqual([{ method: "POST", path: "/v1/decisions", body: { decisions } }])
+		expect(asked.result.structuredContent).toMatchObject({
+			results: [{ status: 200, body: { decisions: [{ answer: "yes" }] } }],
+		})
+	})
+
 	it("rejects backslash traversal, encoded path delimiters/dots, semicolons, control characters, and non-canonical URLs", () => {
 		const badPaths = [
 			String.raw`/v1/agents/x\..\..\sessions`,
