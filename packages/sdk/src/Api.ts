@@ -1739,7 +1739,7 @@ export type CreateSessionRunBody = typeof CreateSessionRunBody.Type
 export const CreateStatelessRunBody = Schema.Struct({
 	agent: CreateSessionBody.fields.agent,
 	environment_id: CreateSessionBody.fields.environment_id,
-	model_spend_limit_micro_usd: CreateSessionBody.fields.model_spend_limit_micro_usd,
+	model_spend_limit_micro_usd: CreateSessionRunBody.fields.model_spend_limit_micro_usd,
 	prompt: CreateSessionRunBody.fields.prompt,
 	output_schema: CreateSessionRunBody.fields.output_schema,
 	output_schema_retries: CreateSessionRunBody.fields.output_schema_retries,

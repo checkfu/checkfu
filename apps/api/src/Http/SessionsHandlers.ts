@@ -4006,9 +4006,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							...(payload.environment_id === undefined
 								? {}
 								: { environment_id: payload.environment_id }),
-							...(payload.model_spend_limit_micro_usd === undefined
-								? {}
-								: { model_spend_limit_micro_usd: payload.model_spend_limit_micro_usd }),
 						},
 						undefined,
 					)
@@ -4032,6 +4029,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 										retries: payload.output_schema_retries ?? 0,
 									},
 								}),
+						...(payload.model_spend_limit_micro_usd === undefined
+							? {}
+							: { runSpendLimitMicroUsd: payload.model_spend_limit_micro_usd }),
 						waitMs: payload.timeout_ms ?? 30_000,
 					}).pipe(Effect.ensuring(Effect.ignore(runner.deleteSession(sessionId, workspaceId))))
 				}).pipe(handled),

@@ -9302,7 +9302,7 @@ const runsCreateCommand = CommandMake(
 		modelSpendLimitMicroUsd: FlagInt("model-spend-limit-micro-usd").pipe(
 			FlagWithMetavar("INT"),
 			FlagWithDescription(
-				"Model spend limit in millionths of a US dollar. Checkfu checks confirmed spend before another managed model request; a request already in flight may exceed the limit.",
+				"The most this run may spend on models, in millionths of a US dollar, beside any limit of its session. Before each model request Checkfu adds what the run has spent, its requests in flight at their most, and this request at its most (its input plus its largest output at the saved price). When that would pass the limit, the request is not sent and the run ends with stop reason budget_reached. A request with no known price is not sent under a run limit (budget_unavailable). The limit holds for this run only; the next run on the session starts afresh.",
 			),
 			FlagOptional,
 		),
