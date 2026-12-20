@@ -61,12 +61,13 @@ When Checkfu accepts a delivery on `POST /v1/incoming/{binding_id}`, it returns 
 
 ```json
 {
-	"run_id": "arun_...",
-	"session_id": "sess_..."
+	"run_id": "arun_..."
 }
 ```
 
-Retrying with the same `webhook-id` (and a fresh timestamp over the same raw bytes) returns the original `run_id` and reserved `session_id` without starting a duplicate run. Reference fields in workflows via `{{trigger.body}}` (for example `{{trigger.body.issue.title}}`).
+The answer comes back as soon as the run is queued, before the workflow decides whether to start a session. Read the run with `GET /v1/automation_runs/{run_id}`: its `status` says whether a gate skipped it, and its `session_id` is the session it started, or `null`.
+
+Retrying with the same `webhook-id` (and a fresh timestamp over the same raw bytes) returns the original `run_id` without starting a duplicate run. Reference fields in workflows via `{{trigger.body}}` (for example `{{trigger.body.issue.title}}`).
 
 ### Private HMAC and shared-token webhooks
 
@@ -98,7 +99,7 @@ If a receipt reports `subscription: "uncertain"`, inspect the vendor's webhook s
 Revoking a binding blocks new deliveries immediately while leaving already-started runs intact.
 
 <Accordion title="Delivery receipts and recovering an uncertain creation">
-  When a sender logs `run_id` and `session_id`, inspect the exact run directly via `/sessions/{session_id}` in the Dashboard or:
+  When a sender logs `run_id`, inspect the exact run, and the session it started, with:
 
 ```sh
 curl --fail-with-body "$CHECKFU_BASE_URL/v1/automation_runs/$RUN_ID" \
