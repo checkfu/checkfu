@@ -24,6 +24,15 @@ const totals = (requests: number, tokens: number, cost: number) => ({
 it("shows the workspace's model, machine and agent usage for the window, by day and by agent", async () => {
 	vi.useFakeTimers({ now: Date.parse("2026-12-19T15:00:00.000Z"), toFake: ["Date"] })
 	const sent = stubApi(({ method, path }) => {
+		if (method === "GET" && path.startsWith("/v1/agents?")) {
+			const params = new URL(path, "https://example.test").searchParams
+			if (params.get("include_archived") !== "true") {
+				throw new Error("Missing archived agents")
+			}
+			return params.get("page") === "older"
+				? { body: { data: [{ id: "agent_release", name: "Release helper" }], next_page: null } }
+				: { body: { data: [{ id: "agent_other", name: "Unrelated" }], next_page: "older" } }
+		}
 		if (method === "GET" && path.startsWith("/v1/usage/series?")) {
 			return {
 				body: {
@@ -59,7 +68,8 @@ it("shows the workspace's model, machine and agent usage for the window, by day 
 					agent: { duration_ms: 7_380_000 },
 					groups: [
 						{ key: "agent_release", ...totals(2, 1200, 2_800_000), unpriced_requests: 1 },
-						{ key: null, ...totals(1, 300, 200_000) },
+						{ key: "agent_missing", ...totals(1, 300, 200_000) },
+						{ key: null, ...totals(0, 0, 0) },
 					],
 					data: [],
 					next_page: null,
@@ -77,7 +87,12 @@ it("shows the workspace's model, machine and agent usage for the window, by day 
 	expect(shown?.textContent).toContain("2 min 5 s")
 	expect(shown?.textContent).toContain("2 h 3 min")
 	const since = "2026-12-13T00:00:00.000Z"
-	expect(sent.map(({ path }) => path).toSorted()).toEqual([
+	expect(
+		sent
+			.map(({ path }) => path)
+			.filter((path) => path.startsWith("/v1/usage"))
+			.toSorted(),
+	).toEqual([
 		`/v1/usage/series?from=${encodeURIComponent(since)}&granularity=day`,
 		`/v1/usage?from=${encodeURIComponent(since)}&limit=1&group_by=agent`,
 	])
@@ -88,7 +103,13 @@ it("shows the workspace's model, machine and agent usage for the window, by day 
 	expect(rows[1]).toContain("1 unpriced")
 	expect(rows[1]).not.toContain("$0.00")
 	const agents = page.getByRole("table", { name: "Model usage by agent" })
-	expect(agents.textContent).toContain("agent_release")
+	const known = await page.findByRole("link", { name: "Release helper" })
+	expect(known.getAttribute("href")).toBe("/agents/agent_release")
+	expect(known.getAttribute("title")).toBe("agent_release")
+	expect(page.getByRole("link", { name: "agent_missing" }).getAttribute("href")).toBe(
+		"/agents/agent_missing",
+	)
+	expect(sent.filter(({ path }) => path.startsWith("/v1/agents?"))).toHaveLength(2)
 	expect(agents.textContent).toContain("$2.80 + 1 unpriced")
 	expect(agents.textContent).toContain("$0.20")
 	expect(agents.textContent).toContain("No agent")
