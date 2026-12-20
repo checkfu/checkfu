@@ -2537,6 +2537,68 @@ export class InboundChannelsResource {
 	}
 }
 
+export class IssuesResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** List the workspace's failure issues, newest failure first. An issue opens for an agent version and error type once that version's runs fail with that error three times within a day. */
+	list(
+		params?: PromiseOperationTypes["issues.list"]["query"],
+		options?: PromiseRequestOptions<never>,
+	): PagePromise<
+		CursorPage<ItemOf<PromiseOperationTypes["issues.list"]["result"]>>,
+		ItemOf<PromiseOperationTypes["issues.list"]["result"]>
+	> {
+		return listOperation(
+			this.#runtime,
+			{
+				id: "issues.list",
+				method: "GET",
+				path: "/v1/issues",
+				safety: "idempotent",
+				query: ["agent_id", "agent_version", "status", "limit", "page"],
+			},
+			{ query: params },
+			options,
+		)
+	}
+
+	/** Retrieve one failure issue with its count, first and last failure, and newest example runs. */
+	retrieve(
+		issueId: PromiseOperationTypes["issues.retrieve"]["path"]["issue_id"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["issues.retrieve"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{ id: "issues.retrieve", method: "GET", path: "/v1/issues/{issue_id}", safety: "idempotent" },
+			{ path: { issue_id: issueId } },
+			options,
+		)
+	}
+
+	/** Mark a failure issue open, resolved or ignored, with a resolution note. A resolved issue opens again at its next failure; an ignored one stays ignored. */
+	update(
+		issueId: PromiseOperationTypes["issues.update"]["path"]["issue_id"],
+		params: PromiseOperationTypes["issues.update"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["issues.update"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "issues.update",
+				method: "POST",
+				path: "/v1/issues/{issue_id}",
+				safety: "pre-commit-only",
+			},
+			{ path: { issue_id: issueId }, body: params },
+			options,
+		)
+	}
+}
+
 export class MemoryStoresMemoriesResource {
 	readonly #runtime: PromiseSdkRuntime
 
@@ -4767,6 +4829,7 @@ export class PromiseResources {
 	readonly files: FilesResource
 	readonly inboundBindings: InboundBindingsResource
 	readonly inboundChannels: InboundChannelsResource
+	readonly issues: IssuesResource
 	readonly memoryStores: MemoryStoresResource
 	readonly models: ModelsResource
 	readonly oauthClients: OauthClientsResource
@@ -4794,6 +4857,7 @@ export class PromiseResources {
 		this.files = new FilesResource(runtime)
 		this.inboundBindings = new InboundBindingsResource(runtime)
 		this.inboundChannels = new InboundChannelsResource(runtime)
+		this.issues = new IssuesResource(runtime)
 		this.memoryStores = new MemoryStoresResource(runtime)
 		this.models = new ModelsResource(runtime)
 		this.oauthClients = new OauthClientsResource(runtime)
@@ -7493,6 +7557,12 @@ export type JsonSessionRunToolCall = {
 export type JsonCreateChannelIdentityInput = {
 	readonly sender: string
 	readonly vault_ids: ReadonlyArray<string>
+}
+export type JsonIssueStatus = "open" | "resolved" | "ignored"
+export type JsonIssueStatusInput = "open" | "resolved" | "ignored"
+export type JsonUpdateIssueBodyInput = {
+	readonly status: JsonIssueStatusInput
+	readonly resolution_note?: string | null | undefined
 }
 export type JsonCreateMemoryStoreBodyInput = {
 	readonly name: string
@@ -11438,6 +11508,90 @@ export interface PromiseOperationTypes {
 			readonly sender: string
 			readonly vault_ids: ReadonlyArray<string>
 			readonly created_at: string
+		}
+	}
+	"issues.list": {
+		readonly path: never
+		readonly query: {
+			readonly agent_id?: string | undefined
+			readonly agent_version?: number | undefined
+			readonly status?: "open" | "resolved" | "ignored" | undefined
+			readonly limit?: number | undefined
+			readonly page?: string | undefined
+		}
+		readonly body: never
+		readonly result: {
+			readonly data: ReadonlyArray<{
+				readonly type: "issue"
+				readonly id: string
+				readonly agent_id: string
+				readonly agent_version: number
+				readonly error_type: string
+				readonly title: string
+				readonly status: JsonIssueStatus
+				readonly resolution_note: string | null
+				readonly occurrences: number
+				readonly first_seen_at: string
+				readonly last_seen_at: string
+				readonly status_changed_at: string | null
+				readonly created_at: string
+				readonly example_runs: ReadonlyArray<{
+					readonly run_id: string
+					readonly session_id: string
+					readonly finished_at: string
+				}>
+			}>
+			readonly next_page: string | null
+		}
+	}
+	"issues.retrieve": {
+		readonly path: { readonly issue_id: string }
+		readonly query: never
+		readonly body: never
+		readonly result: {
+			readonly type: "issue"
+			readonly id: string
+			readonly agent_id: string
+			readonly agent_version: number
+			readonly error_type: string
+			readonly title: string
+			readonly status: JsonIssueStatus
+			readonly resolution_note: string | null
+			readonly occurrences: number
+			readonly first_seen_at: string
+			readonly last_seen_at: string
+			readonly status_changed_at: string | null
+			readonly created_at: string
+			readonly example_runs: ReadonlyArray<{
+				readonly run_id: string
+				readonly session_id: string
+				readonly finished_at: string
+			}>
+		}
+	}
+	"issues.update": {
+		readonly path: { readonly issue_id: string }
+		readonly query: never
+		readonly body: JsonUpdateIssueBodyInput
+		readonly result: {
+			readonly type: "issue"
+			readonly id: string
+			readonly agent_id: string
+			readonly agent_version: number
+			readonly error_type: string
+			readonly title: string
+			readonly status: JsonIssueStatus
+			readonly resolution_note: string | null
+			readonly occurrences: number
+			readonly first_seen_at: string
+			readonly last_seen_at: string
+			readonly status_changed_at: string | null
+			readonly created_at: string
+			readonly example_runs: ReadonlyArray<{
+				readonly run_id: string
+				readonly session_id: string
+				readonly finished_at: string
+			}>
 		}
 	}
 	"memoryStores.archive": {

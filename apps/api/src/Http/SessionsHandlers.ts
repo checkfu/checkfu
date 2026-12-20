@@ -253,7 +253,7 @@ import {
 import { runHandedOff } from "../Session/SessionStore.ts"
 import type { SessionEventRow, SessionRunRecord } from "../Session/SessionStore.ts"
 import { sessionRunStatus } from "../Session/SessionRunStatus.ts"
-import { makeListRunIndex } from "./RunsHandlers.ts"
+import { makeIssueHandlers, makeListRunIndex } from "./RunsHandlers.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type {
 	EvalRunRow,
@@ -1578,6 +1578,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		const tenants = yield* TenantClient
 		const sessions = yield* SessionClient
 		const listRunIndex = yield* makeListRunIndex
+		const issues = yield* makeIssueHandlers
 		const mountFile = yield* makeMountSessionFile
 		const repos = yield* RepoClient
 		const runner = yield* SessionRunner
@@ -4035,6 +4036,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}).pipe(handled),
 			)
 			.handle("listRunIndex", ({ query }) => listRunIndex(query).pipe(handled))
+			.handle("listIssues", ({ query }) => issues.list(query).pipe(handled))
+			.handle("retrieveIssue", ({ params }) => issues.retrieve(params.issue_id).pipe(handled))
+			.handle("updateIssue", ({ params, payload }) =>
+				issues.update(params.issue_id, payload).pipe(handled),
+			)
 			.handle("importHistory", ({ params, payload }) =>
 				Effect.gen(function* () {
 					yield* existing(params.session_id)

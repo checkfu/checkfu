@@ -850,6 +850,86 @@ describe("PiSession real Durable Object under workerd", () => {
 	)
 
 	it(
+		"opens a failure issue for an agent version on its third failed run and reopens it after it is resolved",
+		{ timeout: 120_000, tags: ["acceptance"] },
+		async () => {
+			const agent = await createResource<{ readonly id: string }>("/v1/agents", {
+				name: "Flaky desk",
+				model: "gpt-4o-mini",
+			})
+			fakeOpenAI.setHandler((request) =>
+				request.lastUserText.startsWith("Fail")
+					? { kind: "http_error", status: 429, message: "rate limit" }
+					: { kind: "reply", text: `Echo: ${request.lastUserText}` },
+			)
+			const session = await createResource<SessionResource>("/v1/sessions", {
+				agent: agent.id,
+				environment_id: environmentId,
+			})
+			type Issue = {
+				readonly id: string
+				readonly agent_version: number
+				readonly status: string
+				readonly occurrences: number
+				readonly example_runs: ReadonlyArray<{ readonly session_id: string }>
+			}
+			const issues = async () =>
+				(await apiJson<{ readonly data: ReadonlyArray<Issue> }>(`/v1/issues?agent_id=${agent.id}`))
+					.body.data
+			const fail = async (turn: number) => {
+				await apiJson(`/v1/sessions/${session.id}/events`, {
+					method: "POST",
+					body: { events: [userMessage(`Fail attempt ${turn}`)] },
+				})
+				await waitForSession(
+					session.id,
+					(state) => state.status === "idle" && state.turn === turn,
+					60_000,
+				)
+			}
+			try {
+				await fail(1)
+				await fail(2)
+				await fail(3)
+				// The session hands each settled run to the workspace from its outbox, a few seconds later.
+				await expect
+					.poll(
+						async () => (await issues()).map(({ status, occurrences }) => [status, occurrences]),
+						{
+							timeout: 30_000,
+						},
+					)
+					.toEqual([["open", 3]])
+				const [opened] = await issues()
+				expect(opened).toMatchObject({ agent_version: 1 })
+				expect(opened?.example_runs.every(({ session_id }) => session_id === session.id)).toBe(true)
+				const resolved = await apiJson<Issue>(`/v1/issues/${opened?.id}`, {
+					method: "POST",
+					body: { status: "resolved", resolution_note: "Raised the rate limit." },
+				})
+				expect(resolved.body.status).toBe("resolved")
+				await fail(4)
+				await expect
+					.poll(
+						async () => (await issues()).map(({ status, occurrences }) => [status, occurrences]),
+						{
+							timeout: 30_000,
+						},
+					)
+					.toEqual([["open", 4]])
+			} finally {
+				fakeOpenAI.setHandler((request) => ({
+					kind: "reply",
+					text: `Echo: ${request.lastUserText}`,
+					inputTokens: 17,
+					outputTokens: 9,
+				}))
+				await apiJson(`/v1/sessions/${session.id}/archive`, { method: "POST" })
+			}
+		},
+	)
+
+	it(
 		"records each provider request across a paused tool loop with its original pricing",
 		{ timeout: 60_000, tags: ["acceptance"] },
 		async () => {

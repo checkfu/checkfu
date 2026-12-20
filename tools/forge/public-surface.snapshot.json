@@ -5266,6 +5266,132 @@
 					}
 				}
 			},
+			"GET /v1/issues": {
+				"operationId": "sessions.listIssues",
+				"parameters": [
+					{
+						"in": "query",
+						"name": "agent_id",
+						"required": false,
+						"schemaHash": "9ac136edb99a2063b3091602181c8d2022fdccb5b514991319d58544c2e57e95"
+					},
+					{
+						"in": "query",
+						"name": "agent_version",
+						"required": false,
+						"schemaHash": "947f2a474477cc377662637af2ff56fc364e8337dc21e867ea124f59c5778e44"
+					},
+					{
+						"in": "query",
+						"name": "limit",
+						"required": false,
+						"schemaHash": "3986917f9f24defc9a71f36eba30c8f4b6372366c7d09893c89738ad6068099f"
+					},
+					{
+						"in": "query",
+						"name": "page",
+						"required": false,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					},
+					{
+						"in": "query",
+						"name": "status",
+						"required": false,
+						"schemaHash": "a6b4ce6f641e9f9930c7fdc455cda0fc96feb9f2d035b45d815b100d66818fa0"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["data", "next_page"],
+						"requiredFields": ["data", "next_page"],
+						"schemaHash": "6eda52d19c1a676e93a637bbbd58b58a54bc6f03d17edc3729e14da22306d9b8"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"GET /v1/issues/{issue_id}": {
+				"operationId": "sessions.retrieveIssue",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "issue_id",
+						"required": true,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "8706fc41c5f1d23efa71cb3ef32a76c16f623f4b09d94c2d4b85f35b36f6411b"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"GET /v1/memory_stores": {
 				"operationId": "memory_stores.list",
 				"parameters": [
@@ -13339,6 +13465,72 @@
 					}
 				}
 			},
+			"POST /v1/issues/{issue_id}": {
+				"operationId": "sessions.updateIssue",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "issue_id",
+						"required": true,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": ["resolution_note", "status"],
+					"requiredFields": ["status"],
+					"schemaHash": "114d9c073d01dcbb61a175bfb208c4aac29cce5deca6835c5e6b55cad5f23700"
+				},
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "8706fc41c5f1d23efa71cb3ef32a76c16f623f4b09d94c2d4b85f35b36f6411b"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"POST /v1/memory_stores": {
 				"operationId": "memory_stores.create",
 				"parameters": [
@@ -18097,6 +18289,46 @@
 				"required": [],
 				"schemaHash": "fe6e881d852afed9f26ab5ff57ece7022f2f3e3bf445124b7dc8c50deaa8bea0"
 			},
+			"IssueExampleRun": {
+				"fields": ["finished_at", "run_id", "session_id"],
+				"required": ["finished_at", "run_id", "session_id"],
+				"schemaHash": "1195b8121b591f70a6d2fd87bf161111ee7fe8d974a696fe522b3cba5ec8420e"
+			},
+			"IssueResource": {
+				"fields": [
+					"agent_id",
+					"agent_version",
+					"created_at",
+					"error_type",
+					"example_runs",
+					"first_seen_at",
+					"id",
+					"last_seen_at",
+					"occurrences",
+					"resolution_note",
+					"status",
+					"status_changed_at",
+					"title",
+					"type"
+				],
+				"required": [
+					"agent_id",
+					"agent_version",
+					"created_at",
+					"error_type",
+					"example_runs",
+					"first_seen_at",
+					"id",
+					"last_seen_at",
+					"occurrences",
+					"resolution_note",
+					"status",
+					"status_changed_at",
+					"title",
+					"type"
+				],
+				"schemaHash": "b112e50706b67a6a1e3090cdb1b26f0bf9f59c163f7ed0da33798323b980d239"
+			},
 			"OAuthClient": {
 				"fields": [
 					"client_id",
@@ -19079,6 +19311,8 @@
 					"InboundChannelSendMessageParams",
 					"InboundChannelTestParams",
 					"InboundChannelUpdateParams",
+					"IssueListParams",
+					"IssueUpdateParams",
 					"ItemOf",
 					"JsonAgent",
 					"JsonArtifact",
@@ -19352,6 +19586,10 @@
 					"InboundChannel",
 					"InboundChannelId",
 					"isApiErrorType",
+					"IssueExampleRun",
+					"IssueId",
+					"IssueResource",
+					"IssueStatus",
 					"LeaseWorkBody",
 					"ListAgentsResponse",
 					"ListAgentVersionsResponse",
@@ -19366,6 +19604,7 @@
 					"ListEnvironmentsResponse",
 					"ListFilesResponse",
 					"ListInboundChannelsResponse",
+					"ListIssuesResponse",
 					"ListMemoryStoresResponse",
 					"ListOAuthClientsResponse",
 					"ListProviderCredentialsResponse",
@@ -19468,6 +19707,7 @@
 					"UpdateEvalSetBody",
 					"UpdateInboundBindingBody",
 					"UpdateInboundChannel",
+					"UpdateIssueBody",
 					"UpdateMemoryBody",
 					"UpdateMemoryStoreBody",
 					"UpdateOAuthClientBody",
@@ -19591,6 +19831,9 @@
 					"InboundBindingPage",
 					"InboundChannel",
 					"InboundSetup",
+					"IssueId",
+					"IssueResource",
+					"IssueStatus",
 					"ListAgentsResponse",
 					"ListArtifactsResponse",
 					"ListArtifactVersionsResponse",
@@ -19603,6 +19846,7 @@
 					"ListEnvironmentsResponse",
 					"ListFilesResponse",
 					"ListInboundChannelsResponse",
+					"ListIssuesResponse",
 					"ListOAuthClientsResponse",
 					"ListProviderCredentialsResponse",
 					"ListRunIndexResponse",
@@ -19669,6 +19913,7 @@
 					"UpdateEvalSetBody",
 					"UpdateInboundBindingBody",
 					"UpdateInboundChannel",
+					"UpdateIssueBody",
 					"UpdateOAuthClientBody",
 					"UpdateProviderCredentialBody",
 					"UpdateSessionBody",
@@ -19814,6 +20059,10 @@
 					"InboundChannel",
 					"InboundChannelId",
 					"isApiErrorType",
+					"IssueExampleRun",
+					"IssueId",
+					"IssueResource",
+					"IssueStatus",
 					"LeaseWorkBody",
 					"ListAgentsResponse",
 					"ListAgentVersionsResponse",
@@ -19828,6 +20077,7 @@
 					"ListEnvironmentsResponse",
 					"ListFilesResponse",
 					"ListInboundChannelsResponse",
+					"ListIssuesResponse",
 					"ListMemoryStoresResponse",
 					"ListOAuthClientsResponse",
 					"ListProviderCredentialsResponse",
@@ -19930,6 +20180,7 @@
 					"UpdateEvalSetBody",
 					"UpdateInboundBindingBody",
 					"UpdateInboundChannel",
+					"UpdateIssueBody",
 					"UpdateMemoryBody",
 					"UpdateMemoryStoreBody",
 					"UpdateOAuthClientBody",
@@ -20053,6 +20304,9 @@
 					"InboundBindingPage",
 					"InboundChannel",
 					"InboundSetup",
+					"IssueId",
+					"IssueResource",
+					"IssueStatus",
 					"ListAgentsResponse",
 					"ListArtifactsResponse",
 					"ListArtifactVersionsResponse",
@@ -20065,6 +20319,7 @@
 					"ListEnvironmentsResponse",
 					"ListFilesResponse",
 					"ListInboundChannelsResponse",
+					"ListIssuesResponse",
 					"ListOAuthClientsResponse",
 					"ListProviderCredentialsResponse",
 					"ListRunIndexResponse",
@@ -20131,6 +20386,7 @@
 					"UpdateEvalSetBody",
 					"UpdateInboundBindingBody",
 					"UpdateInboundChannel",
+					"UpdateIssueBody",
 					"UpdateOAuthClientBody",
 					"UpdateProviderCredentialBody",
 					"UpdateSessionBody",
@@ -21072,6 +21328,8 @@
 					"InboundSetup",
 					"InputBlock",
 					"IsoDateTimes",
+					"IssueListParams",
+					"IssueUpdateParams",
 					"ItemOf",
 					"JsonResultOf",
 					"ListApiKeysResponse",
@@ -21447,6 +21705,9 @@
 					"inboundChannelsSendMessage",
 					"inboundChannelsTest",
 					"inboundChannelsUpdate",
+					"issuesList",
+					"issuesRetrieve",
+					"issuesUpdate",
 					"memoryStoresArchive",
 					"memoryStoresCreate",
 					"memoryStoresDelete",
@@ -21593,6 +21854,7 @@
 					"MAX_IMPORTED_MESSAGES_PER_CALL",
 					"MAX_INLINE_FILE_BYTES",
 					"MAX_INLINE_TOTAL_BYTES",
+					"MAX_ISSUE_NOTE_LENGTH",
 					"MAX_MACHINE_CREDENTIALS",
 					"MAX_MESSAGE_IMAGES",
 					"MAX_MESSAGE_SCHEDULE_AHEAD_MS",
@@ -23175,6 +23437,21 @@
 			"inboundChannels.update": {
 				"httpMethod": "POST",
 				"path": "/v1/inbound_channels/{channel_id}",
+				"kind": "unary"
+			},
+			"issues.list": {
+				"httpMethod": "GET",
+				"path": "/v1/issues",
+				"kind": "paginated"
+			},
+			"issues.retrieve": {
+				"httpMethod": "GET",
+				"path": "/v1/issues/{issue_id}",
+				"kind": "unary"
+			},
+			"issues.update": {
+				"httpMethod": "POST",
+				"path": "/v1/issues/{issue_id}",
 				"kind": "unary"
 			},
 			"memoryStores.archive": {
@@ -27359,6 +27636,83 @@
 				}
 			]
 		},
+		"checkfu issues": {
+			"command": "checkfu issues",
+			"args": [],
+			"flags": []
+		},
+		"checkfu issues list": {
+			"command": "checkfu issues list",
+			"args": [],
+			"flags": [
+				{
+					"name": "agent-id",
+					"aliases": [],
+					"required": false,
+					"type": "ID"
+				},
+				{
+					"name": "agent-version",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "limit",
+					"aliases": [],
+					"required": false,
+					"type": "N"
+				},
+				{
+					"name": "page",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "status",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
+				}
+			]
+		},
+		"checkfu issues retrieve": {
+			"command": "checkfu issues retrieve",
+			"args": [],
+			"flags": [
+				{
+					"name": "issue-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
+		"checkfu issues update": {
+			"command": "checkfu issues update",
+			"args": [],
+			"flags": [
+				{
+					"name": "issue-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "resolution-note",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "status",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
+				}
+			]
+		},
 		"checkfu login": {
 			"command": "checkfu login",
 			"args": [],
@@ -31069,6 +31423,27 @@
 				"path": "/v1/inbound_channels",
 				"readOnly": true,
 				"idempotent": true,
+				"destructive": false
+			},
+			"issues_list": {
+				"method": "GET",
+				"path": "/v1/issues",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
+			"issues_retrieve": {
+				"method": "GET",
+				"path": "/v1/issues/{issue_id}",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
+			"issues_update": {
+				"method": "POST",
+				"path": "/v1/issues/{issue_id}",
+				"readOnly": false,
+				"idempotent": false,
 				"destructive": false
 			},
 			"memoryStores_archiveMemoryStore": {

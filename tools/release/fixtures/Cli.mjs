@@ -620,6 +620,11 @@ assert.equal(statelessRun.status, "completed")
 const runIndex = await run(["runs", "list", "--group-by", "status", "--limit", "5"])
 assert.ok(Array.isArray(runIndex.data))
 assert.ok(Array.isArray(runIndex.groups))
+const failureIssues = await run(["issues", "list", "--status", "open", "--limit", "5"])
+assert.ok(Array.isArray(failureIssues.data))
+const missingIssue = ["--issue-id", "iss_000000000000000000000000"]
+await fails(["issues", "retrieve", ...missingIssue], 4, /404/)
+await fails(["issues", "update", ...missingIssue, "--status", "resolved"], 4, /404/)
 await fails(["sessions", "retrieve", "--session-id", statelessRun.session_id], 4, /404/)
 const evalSet = await run(["eval-sets", "create", "--name", "CLI eval"], {
 	cases: [{ id: "one", input: "One CLI eval case", expected: "CLI" }],
