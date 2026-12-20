@@ -286,7 +286,6 @@ const NOBODY_ANSWERS = UNATTENDED_RESULT_REFUSAL
 
 const TURN_FULL = `This turn has recorded ${MAX_TOOL_CALLS_PER_TURN} tool calls, its limit, so a call that waits for an answer cannot start in it. Finish the turn; the call can be made in the next one.`
 
-/** Pi Durable extension enforcing tool permissions, call limits, approval sleeps, and interruption notes. */
 const decodeQuestion = Schema.decodeUnknownOption(AskUserInput)
 
 /** Why an `ask_user` call cannot wait for an answer; `undefined` for any other tool. */
@@ -298,6 +297,7 @@ const questionFault = (name: string, args: unknown): string | undefined => {
 	return Option.isNone(question) ? undefined : askUserQuestionFault(question.value)
 }
 
+/** Pi Durable extension enforcing tool permissions, call limits, approval sleeps, and interruption notes. */
 export const actionsExtension = (
 	baseToolOf: Parameters<typeof gateDecision>[1],
 	calls: Pick<TurnCalls, "admit"> = turnCalls(),
