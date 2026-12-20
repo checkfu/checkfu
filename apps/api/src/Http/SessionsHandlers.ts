@@ -745,6 +745,37 @@ const encodeSessionEventJson = Schema.encodeSync(
 
 const isSessionEvent = Schema.is(SessionEvent)
 
+/**
+ * What a stored event this server can no longer read is served as, in its place: a non-fatal error
+ * that keeps its id and seq, so one row of an older shape does not make the session unreadable.
+ */
+const UNREADABLE_EVENT = "unreadable_event"
+
+const unreadableEvent = (
+	base: Pick<SessionEvent, "id" | "seq" | "created_at" | "processed_at">,
+	type: string,
+): SessionEvent => ({
+	...base,
+	type: "session.error",
+	error: {
+		type: UNREADABLE_EVENT,
+		message: `This ${type} event was recorded in a shape this server no longer reads, so it is left out.`,
+		retry_status: { type: "retrying" },
+	},
+})
+
+/** Logs an event served in place of a stored row this server can no longer read. */
+const noteUnreadable = (sessionId: string, event: SessionEvent) =>
+	event.type === "session.error" && event.error.type === UNREADABLE_EVENT
+		? Effect.logWarning("A stored session event could not be read").pipe(
+				Effect.annotateLogs({
+					session_id: sessionId,
+					seq: event.seq,
+					message: event.error.message,
+				}),
+			)
+		: Effect.void
+
 const messageBlocks = (
 	content: ReadonlyArray<TextBlock>,
 	images: MessageImages | undefined,
@@ -928,10 +959,7 @@ export const serializeSessionEvent = (
 				...(subagentId === undefined ? {} : { subagent_id: subagentId }),
 				...(customToolUseId === undefined ? {} : { custom_tool_use_id: customToolUseId }),
 			}
-			if (isSessionEvent(payload)) {
-				return payload
-			}
-			throw new Error(`Invalid payload for session event ${type}.`)
+			return isSessionEvent(payload) ? payload : unreadableEvent(base, type)
 		}
 	}
 }
@@ -939,6 +967,27 @@ export const serializeSessionEvent = (
 const isSessionEventType = Schema.is(SessionEventTypes.value)
 
 const serializeStoredEventRow = (
+	sessionId: SessionId,
+	row: SessionEventRow,
+	completedAt?: DateTime.Utc | null,
+	startEventId?: string,
+): SessionEvent => {
+	const unreadable = () => {
+		const at = DateTime.makeUnsafe(row.createdAt)
+		return unreadableEvent(
+			{ id: row.eventId, seq: row.seq, created_at: at, processed_at: at },
+			row.type,
+		)
+	}
+	try {
+		const event = storedEventOf(sessionId, row, completedAt, startEventId)
+		return isSessionEvent(event) ? event : unreadable()
+	} catch {
+		return unreadable()
+	}
+}
+
+const storedEventOf = (
 	sessionId: SessionId,
 	row: SessionEventRow,
 	completedAt?: DateTime.Utc | null,
@@ -3764,6 +3813,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								completedAt,
 								startEventId,
 							)
+							yield* noteUnreadable(params.session_id, serialized)
 							if (!hasBounds) {
 								return serialized
 							}
@@ -4802,6 +4852,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 													}
 												}
 												const payload = serializeStoredEventRow(id, row, completedAt, startEventId)
+												yield* noteUnreadable(id, payload)
 												const isLiveEvent = row.seq > headCursor
 												const snap =
 													deltaTypes.length > 0 && isLiveEvent
