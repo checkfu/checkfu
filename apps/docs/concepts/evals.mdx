@@ -66,6 +66,21 @@ const read = await client.evalRuns.retrieve(run.id)
 
 A run is `running` until every case's run has stopped, then `completed`. Each result has the case's `session_id`, its `run_status`, `passed`, one grade per grader with the `reason` a failed one gives, the reply `text`, `latency_ms`, `usage` and `cost_micro_usd`. A case whose run did not complete gets one grade of type `run`. `summary` totals the run: `passed`, `failed`, `pass_rate` over settled cases, tokens, cost, and p50 and p90 latency.
 
+`GET /v1/eval_sets/{id}/runs` (`checkfu eval-sets:runs list`) lists a set's runs newest first, each completed one with its `summary`.
+
+### Try instructions without saving a version
+
+Give `POST /v1/eval_runs` a `system`, and each case runs with those instructions in place of the agent version's. Nothing is saved to the agent. The run and both sides of a comparison report `system`, which is `null` for a run with the version's own instructions. Compare such a run with one of the current version to see whether a change helps before you make it a version.
+
 ## Compare two runs
 
 `GET /v1/eval_runs/{id}/compare?with={other_id}` (`checkfu eval-runs compare`) puts two runs of the same set side by side. You get both summaries, each case's verdict in both runs, and `better`: the run with more passing cases, `tie`, or `undecided` while either is still running. Run the same set against two agent versions to see whether a change helped.
+
+## Suggestions
+
+Two suggestion endpoints help start a set and improve an agent. Both use fixed rules, not a model.
+
+- `GET /v1/agents/{id}/eval_suggestions` (`checkfu agents suggest-eval-cases`) suggests up to ten cases from the agent's runs of the last seven days. Each failed run gives a case with its message. Each common shape among completed runs gives a case with its newest message, and that run's reply is the expected one. `set` is ready to send to `POST /v1/eval_sets` (null when no run gives a case), and `sources` says which run each case came from.
+- `GET /v1/agents/{id}/instruction_suggestions?eval_set_id=` (`checkfu agents suggest-instructions`) suggests one instruction change for each open [failure issue](/concepts/sessions#failure-issues) of the agent's current version that an instruction can help with. `POST /v1/agents/{id}/instruction_suggestions/test` (`checkfu agents test-instruction-suggestions`) runs the set with the current instructions, if no such run exists yet, and with each untested change, through `system` runs. Each suggestion then shows its newest run and `better`: `suggestion`, `current`, `tie`, or `undecided`. To apply a change, update the agent with the suggestion's `system`. The issue's suggestion goes away with the new version.
+
+The agent's page in the dashboard has a Suggestions section that tests, applies and undoes these changes.
