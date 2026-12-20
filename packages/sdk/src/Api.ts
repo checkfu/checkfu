@@ -7433,16 +7433,25 @@ export const WorkResultReceipt = Schema.Struct({
 
 /** The header naming the HTTP method of a request a runner relays for a session's machine. */
 export const RELAY_METHOD_HEADER = "x-checkfu-relay-method"
-/** The header naming the https URL of a request a runner relays for a session's machine. */
+/** The header naming the URL of a request a runner relays for a session's machine. */
 export const RELAY_URL_HEADER = "x-checkfu-relay-url"
+
+/** The origin a session's machine saves its workspace to; Checkfu serves it, for that session only. */
+export const WORKSPACE_STORAGE_ORIGIN = "http://checkfu-storage.internal"
+
+/** Whether a runner may relay a request to this URL: an https URL, or the session's workspace storage. */
+export const isRelayUrl = (value: string): boolean => {
+	const url = URL.parse(value)
+	return url?.protocol === "https:" || url?.origin === WORKSPACE_STORAGE_ORIGIN
+}
 
 /** The methods a runner may relay for a session's machine. */
 export const RelayMethod = Schema.Literals(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"])
 
 const RelayUrl = Schema.String.check(
 	Schema.isMaxLength(8192),
-	Schema.makeFilter((value: string) => URL.parse(value)?.protocol === "https:", {
-		expected: "an https URL",
+	Schema.makeFilter(isRelayUrl, {
+		expected: `an https URL, or a URL on ${WORKSPACE_STORAGE_ORIGIN}`,
 	}),
 )
 
@@ -7536,7 +7545,7 @@ const Runner = HttpApiGroup.make("runner")
 						description: "Method of the machine's request",
 					}),
 					[RELAY_URL_HEADER]: RelayUrl.annotate({
-						description: "https URL of the machine's request",
+						description: `URL of the machine's request: https, or ${WORKSPACE_STORAGE_ORIGIN} for its workspace storage`,
 					}),
 				},
 				payload: Schema.Uint8Array.pipe(
@@ -7551,7 +7560,7 @@ const Runner = HttpApiGroup.make("runner")
 			.annotate(OpenApi.Summary, "Relay a machine's request")
 			.annotate(
 				OpenApi.Description,
-				"Send one request of a session's machine on this self_hosted environment out through Checkfu, which applies the environment's allowed hosts and adds the session's repository and machine credentials as it does for a Checkfu-hosted machine. Credentials never reach the runner. The body is the machine's request body; the answer is the destination's, status and headers included.",
+				`Send one request of a session's machine on this self_hosted environment out through Checkfu, which applies the environment's allowed hosts and adds the session's repository and machine credentials as it does for a Checkfu-hosted machine. Credentials never reach the runner. A URL on ${WORKSPACE_STORAGE_ORIGIN} reaches the session's own workspace storage, where the machine saves its workspace as commits. The body is the machine's request body; the answer is the destination's, status and headers included.`,
 			)
 			.annotate(OpenApi.Override, runnerEndpoint("relayEgress")),
 	)

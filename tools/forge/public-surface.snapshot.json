@@ -19801,6 +19801,7 @@
 					"InboundChannel",
 					"InboundChannelId",
 					"isApiErrorType",
+					"isRelayUrl",
 					"IssueExampleRun",
 					"IssueId",
 					"IssueResource",
@@ -19960,6 +19961,7 @@
 					"WorkOutputStored",
 					"WorkResultBody",
 					"WorkResultReceipt",
+					"WORKSPACE_STORAGE_ORIGIN",
 					"WorkspaceScope",
 					"WriteWorkspaceFileBody"
 				],
@@ -20282,6 +20284,7 @@
 					"InboundChannel",
 					"InboundChannelId",
 					"isApiErrorType",
+					"isRelayUrl",
 					"IssueExampleRun",
 					"IssueId",
 					"IssueResource",
@@ -20441,6 +20444,7 @@
 					"WorkOutputStored",
 					"WorkResultBody",
 					"WorkResultReceipt",
+					"WORKSPACE_STORAGE_ORIGIN",
 					"WorkspaceScope",
 					"WriteWorkspaceFileBody"
 				],
