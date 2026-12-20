@@ -644,6 +644,33 @@ describe("self-hosted runner egress and relay proxy", () => {
 				405,
 			)
 			expect(seen).toHaveLength(1)
+
+			const storage = "http://checkfu-storage.internal"
+			expect((await proxyHttp(proxy.port, `${storage}/repo/tree?ref=main`)).status).toBe(407)
+			const blob = "blob bytes"
+			const stored = await proxyHttp(proxy.port, `${storage}/repo/blobs/abc?ref=main`, {
+				method: "PUT",
+				headers: { ...auth, "content-type": "application/octet-stream" },
+				body: blob,
+			})
+			expect(stored.status).toBe(200)
+			expect(seen[1]).toEqual({
+				url: "https://api.checkfu.example/v1/environments/env_self_1/sessions/sesn_A/egress",
+				method: "POST",
+				headers: expect.objectContaining({
+					authorization: "Bearer ckr_secret",
+					"x-checkfu-relay-method": "PUT",
+					"x-checkfu-relay-url": `${storage}/repo/blobs/abc?ref=main`,
+				}),
+				body: blob,
+			})
+			for (const bad of ["/repo/../escape", "/repo/%2e%2e/escape", "//repo"]) {
+				expect(
+					(await proxyHttp(proxy.port, `${storage}${bad}`, { headers: auth })).status,
+					bad,
+				).toBe(400)
+			}
+			expect(seen).toHaveLength(2)
 			expect(direct).toBe(0)
 		} finally {
 			await proxy.close()

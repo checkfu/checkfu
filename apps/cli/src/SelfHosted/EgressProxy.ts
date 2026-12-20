@@ -4,7 +4,12 @@ import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
-import { RELAY_METHOD_HEADER, RELAY_URL_HEADER, RelayMethod } from "@checkfu/sdk/Api"
+import {
+	RELAY_METHOD_HEADER,
+	RELAY_URL_HEADER,
+	RelayMethod,
+	WORKSPACE_STORAGE_ORIGIN,
+} from "@checkfu/sdk/Api"
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto"
 import { lookup as dnsLookup } from "node:dns/promises"
 import { createServer, request as httpRequest } from "node:http"
@@ -253,16 +258,22 @@ const requestStream = (incoming: IncomingMessage): ReadableStream<Uint8Array> =>
 	})
 
 /** The https URL a relay request names, or null when its path does not name one plainly. */
+const isPlainPath = (rawPath: string): boolean =>
+	rawPath.startsWith("/") &&
+	!rawPath.includes("\\") &&
+	!rawPath.includes("//") &&
+	!hasControlChar(rawPath) &&
+	!ENCODED_TRAVERSAL_PATTERN.test(rawPath) &&
+	!rawPath.split("/").some((segment) => segment === "." || segment === "..")
+
+/** Where a machine's call to its workspace storage goes, kept on the storage origin. */
+const storageDestination = (rawUrl: string | undefined, target: URL): URL | null =>
+	isPlainPath(extractRawPath(rawUrl))
+		? new URL(`${target.pathname}${target.search}`, WORKSPACE_STORAGE_ORIGIN)
+		: null
+
 export const relayDestination = (rawUrl: string | undefined, target: URL): URL | null => {
-	const rawPath = extractRawPath(rawUrl)
-	if (
-		!rawPath.startsWith("/") ||
-		rawPath.includes("\\") ||
-		rawPath.includes("//") ||
-		hasControlChar(rawPath) ||
-		ENCODED_TRAVERSAL_PATTERN.test(rawPath) ||
-		rawPath.split("/").some((segment) => segment === "." || segment === "..")
-	) {
+	if (!isPlainPath(extractRawPath(rawUrl))) {
 		return null
 	}
 	const slash = target.pathname.indexOf("/", 1)
@@ -834,8 +845,11 @@ export const startRunnerEgressProxy = async (
 		const hasBody = method !== "GET" && method !== "HEAD"
 		const headers = forwardHeaders(request.headers)
 
-		if (target.origin === WORKSPACE_RELAY_ORIGIN) {
-			const destination = relayDestination(request.url, target)
+		if (target.origin === WORKSPACE_RELAY_ORIGIN || target.origin === WORKSPACE_STORAGE_ORIGIN) {
+			const destination =
+				target.origin === WORKSPACE_STORAGE_ORIGIN
+					? storageDestination(request.url, target)
+					: relayDestination(request.url, target)
 			if (destination === null) {
 				response.writeHead(400, { "content-type": "text/plain" }).end("Invalid relay path.")
 				return
