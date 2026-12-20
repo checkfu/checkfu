@@ -41,7 +41,8 @@ import {
 	normalizeAgentModel,
 } from "@checkfu/sdk/AgentInput"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
-import { RESERVED_TOOL_NAMES } from "@checkfu/sdk/Api"
+import { AgentDraft as AgentDraftSchema, RESERVED_TOOL_NAMES } from "@checkfu/sdk/Api"
+import type { AgentDraft, UpdateAgentBody } from "@checkfu/sdk/Api"
 import {
 	AgentEffort,
 	AutomationId,
@@ -54,6 +55,7 @@ import type {
 	AgentModelWithCredential,
 	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
+import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -261,6 +263,17 @@ const gitIdentityField = (text: string) => {
 	return identity === undefined ? {} : { git_identity: identity }
 }
 
+/** An update less where it goes: the fields to change, and the version it expects. */
+type AgentUpdate = Omit<UpdateAgentBody, "target">
+
+const agentDraftJson = Schema.fromJsonString(Schema.toCodecJson(AgentDraftSchema))
+const decodeAgentDraftOption = Schema.decodeUnknownOption(agentDraftJson)
+const encodeAgentDraft = Schema.encodeSync(agentDraftJson)
+
+/** The agent's saved, unpublished change; null when it has none, or when what is stored no longer decodes. */
+const decodeAgentDraft = (text: string): AgentDraft | null =>
+	text === "" ? null : Option.getOrNull(decodeAgentDraftOption(text))
+
 const asksForBrowser = (tools: ReadonlyArray<AgentTool>) =>
 	tools.some((tool) => tool.type === "browser_toolset")
 
@@ -302,6 +315,7 @@ const agentResource = (browser: boolean) => (record: TenantAgentRecord) => ({
 		: { max_identical_tool_calls: record.max_identical_tool_calls }),
 	...handoffToolsField(record.handoff_tools),
 	...resourceMetadataFields(StoredResourceMetadata.make(record.metadata_json)),
+	draft: decodeAgentDraft(record.draft_json),
 	created_at: recordedAt(record.created_at),
 	updated_at: recordedAt(record.updated_at),
 	archived_at: record.archived_at === null ? null : recordedAt(record.archived_at),
@@ -346,6 +360,7 @@ const agentVersionResource =
 			: { max_identical_tool_calls: snapshot.max_identical_tool_calls }),
 		...handoffToolsField(snapshot.handoff_tools),
 		...resourceMetadataFields(StoredResourceMetadata.make(snapshot.metadata_json)),
+		draft: null,
 		created_at: recordedAt(head.created_at),
 		updated_at: recordedAt(snapshot.created_at),
 		archived_at: head.archived_at === null ? null : recordedAt(head.archived_at),
@@ -646,6 +661,255 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				return model
 			})
 
+		/**
+		 * Checks an update against the agent as it is. In publish mode it also saves the result as the
+		 * next version (and drops the draft when the update is that draft); in draft mode it saves nothing.
+		 */
+		const updateAgent = Effect.fnUntraced(function* (
+			workspaceId: WorkspaceId,
+			id: AgentId,
+			payload: AgentUpdate,
+			mode: { readonly type: "publish"; readonly clearDraft: boolean } | { readonly type: "draft" },
+		) {
+			const tenant = tenants.forTenant(workspaceId)
+			const {
+				version,
+				model: modelInput,
+				mcp_servers: servers,
+				tools: toolsInput,
+				skills: skillsInput,
+				subagents: subagentsInput,
+				memory_stores: memoryStoresInput,
+				metadata: metadataPatch,
+				...named
+			} = payload
+			const head = yield* tenant.getAgentV2(id)
+			if (head === null || head.workspace_id !== workspaceId) {
+				return yield* reject(404, "Agent does not exist.", { resource_id: id })
+			}
+			if (head.status !== "active") {
+				return yield* rejectArchived("Agent is archived and cannot be modified.", id)
+			}
+			if (version !== undefined && head.version !== version) {
+				return yield* reject(409, "Agent version does not match.")
+			}
+			const declared = servers === undefined ? undefined : yield* declaredMcpServers(servers)
+			const serverNames = (declared?.servers ?? decodeMcpServers(head.mcp_servers)).map(
+				(server) => server.name,
+			)
+			const savedTools = decodeAgentTools(head.tools)
+			const harness = named.harness ?? head.harness
+			const repliesOnly = named.replies_only ?? head.replies_only
+			if (!isAgentHarness(harness)) {
+				return yield* reject(400, "Choose an available harness to update this agent.")
+			}
+			const submittedModel =
+				modelInput === undefined ? { id: head.model_id } : normalizeAgentModel(modelInput)
+			const providerChanged =
+				modelInput !== undefined &&
+				isAgentHarness(head.harness) &&
+				(yield* providerForModel(head.model_id, workspaceId)) !==
+					(yield* providerForModel(submittedModel.id, workspaceId))
+			const credentialId =
+				submittedModel.provider_credential_id === undefined
+					? providerChanged || head.provider_credential_id === ""
+						? undefined
+						: ProviderCredentialId.make(head.provider_credential_id)
+					: submittedModel.provider_credential_id
+			const effort =
+				submittedModel.effort === undefined
+					? isAgentEffort(head.model_effort)
+						? head.model_effort
+						: undefined
+					: submittedModel.effort
+			const model = {
+				id: submittedModel.id,
+				...(credentialId === undefined ? {} : { provider_credential_id: credentialId }),
+				...(effort === undefined ? {} : { effort }),
+			}
+			let resolvedModel: AgentModelWithCredential = model
+			if (
+				named.harness !== undefined ||
+				modelInput !== undefined ||
+				declared !== undefined ||
+				toolsInput !== undefined
+			) {
+				if (toolsInput === undefined) {
+					yield* toolsetsNameServers(savedTools, serverNames)
+				}
+				resolvedModel = yield* validateExecution(model, workspaceId, {
+					autoResolveCredential:
+						modelInput !== undefined &&
+						submittedModel.provider_credential_id === undefined &&
+						(providerChanged || head.provider_credential_id === ""),
+				})
+			}
+			const tools =
+				toolsInput === undefined
+					? undefined
+					: yield* declaredTools(yield* imported(toolsInput, serverNames, savedTools), serverNames)
+			yield* validateBuiltinToolset(repliesOnly, tools?.tools ?? savedTools)
+			const nextName = named.name ?? head.name
+			const nextModel = storedModel(resolvedModel)
+			const nextSystem =
+				named.system === undefined ? (head.has_system ? head.system : null) : named.system
+			const nextDescription =
+				named.description === undefined
+					? head.has_description
+						? head.description
+						: null
+					: named.description
+			const nextMcpServers = declared?.text ?? head.mcp_servers
+			const nextTools = tools?.text ?? head.tools
+			const nextSkills =
+				skillsInput === undefined ? head.skills : yield* declaredSkills(skillsInput, workspaceId)
+			const keptSubagents = decodeAgentSubagents(head.subagents)
+			const nextSubagents =
+				subagentsInput === undefined &&
+				named.harness === undefined &&
+				named.replies_only === undefined &&
+				modelInput === undefined &&
+				(keptSubagents?.agents ?? []).length === 0
+					? head.subagents
+					: yield* declaredSubagents(
+							subagentsInput === undefined ? keptSubagents : subagentsInput,
+							{ harness, repliesOnly, model: resolvedModel },
+							workspaceId,
+						)
+			const nextActionTimeout =
+				named.requires_action_timeout_seconds === undefined
+					? head.requires_action_timeout_seconds
+					: (named.requires_action_timeout_seconds ?? 0)
+			const nextGitIdentity =
+				named.git_identity === undefined
+					? head.git_identity
+					: encodeAgentGitIdentity(named.git_identity)
+			const nextDefaultSpendLimit =
+				named.default_model_spend_limit_micro_usd === undefined
+					? head.default_model_spend_limit_micro_usd
+					: named.default_model_spend_limit_micro_usd
+			const nextMemoryStores =
+				memoryStoresInput === undefined
+					? head.memory_stores
+					: yield* declaredMemoryStores(memoryStoresInput, workspaceId)
+			const nextTurnTimeout =
+				named.turn_timeout_seconds === undefined
+					? head.turn_timeout_seconds
+					: named.turn_timeout_seconds
+			const nextStreamIdleTimeout =
+				named.stream_idle_timeout_seconds === undefined
+					? head.stream_idle_timeout_seconds
+					: named.stream_idle_timeout_seconds
+			const nextMaxIdenticalToolCalls =
+				named.max_identical_tool_calls === undefined
+					? head.max_identical_tool_calls
+					: named.max_identical_tool_calls
+			const nextHandoffTools =
+				named.handoff_tools === undefined
+					? head.handoff_tools
+					: encodeHandoffTools(named.handoff_tools)
+			yield* refuseUnknownHandoffTools(
+				decodeHandoffTools(nextHandoffTools),
+				tools?.tools ?? savedTools,
+				decodeMcpServers(nextMcpServers).length,
+			)
+			const nextMetadataJson =
+				metadataPatch === undefined
+					? head.metadata_json
+					: yield* applyMetadataPatch(
+							StoredResourceMetadata.make(head.metadata_json),
+							metadataPatch,
+						)
+			const unchanged =
+				nextName === head.name &&
+				harness === head.harness &&
+				repliesOnly === head.replies_only &&
+				nextModel.id === head.model_id &&
+				nextModel.provider_credential_id === head.provider_credential_id &&
+				nextModel.effort === head.model_effort &&
+				nextSystem === (head.has_system ? head.system : null) &&
+				nextDescription === (head.has_description ? head.description : null) &&
+				nextMcpServers === head.mcp_servers &&
+				nextTools === head.tools &&
+				nextSkills === head.skills &&
+				nextSubagents === head.subagents &&
+				nextActionTimeout === head.requires_action_timeout_seconds &&
+				nextGitIdentity === head.git_identity &&
+				nextDefaultSpendLimit === head.default_model_spend_limit_micro_usd &&
+				nextMemoryStores === head.memory_stores &&
+				nextTurnTimeout === head.turn_timeout_seconds &&
+				nextStreamIdleTimeout === head.stream_idle_timeout_seconds &&
+				nextMaxIdenticalToolCalls === head.max_identical_tool_calls &&
+				nextHandoffTools === head.handoff_tools &&
+				nextMetadataJson === head.metadata_json
+			if (mode.type === "draft") {
+				return head
+			}
+			if (unchanged) {
+				if (mode.clearDraft && head.draft_json !== "") {
+					const cleared = yield* tenant.setAgentDraftV2({
+						id,
+						expected_version: head.version,
+						draft_json: "",
+					})
+					return cleared.status === "ok" ? cleared.agent : head
+				}
+				return head
+			}
+			const nextVersion = head.version + 1
+			const updated = yield* tenant.updateAgentV2({
+				id,
+				expected_version: head.version,
+				version_id: AgentVersionId.make(yield* randomId(random, "aver")),
+				name: nextName,
+				harness,
+				replies_only: repliesOnly,
+				model_id: nextModel.id,
+				provider_credential_id: nextModel.provider_credential_id,
+				model_effort: nextModel.effort,
+				has_system: nextSystem !== null,
+				system: nextSystem ?? "",
+				has_description: nextDescription !== null,
+				description: nextDescription ?? "",
+				mcp_servers: nextMcpServers,
+				tools: nextTools,
+				skills: nextSkills,
+				skill_history: appendSkillHistory(head.skill_history, head.skills, nextVersion, nextSkills),
+				subagents: nextSubagents,
+				requires_action_timeout_seconds: nextActionTimeout,
+				git_identity: nextGitIdentity,
+				default_model_spend_limit_micro_usd: nextDefaultSpendLimit,
+				memory_stores: nextMemoryStores,
+				turn_timeout_seconds: nextTurnTimeout,
+				stream_idle_timeout_seconds: nextStreamIdleTimeout,
+				max_identical_tool_calls: nextMaxIdenticalToolCalls,
+				handoff_tools: nextHandoffTools,
+				clear_draft: mode.clearDraft,
+				metadata_json: nextMetadataJson,
+			})
+			if (updated.status === "not_found") {
+				return yield* reject(404, "Agent does not exist.", { resource_id: id })
+			}
+			if (updated.status === "archived") {
+				return yield* rejectArchived("Agent is archived and cannot be modified.", id)
+			}
+			if (updated.status === "version_conflict") {
+				return yield* reject(409, "Agent version does not match.")
+			}
+			if (updated.status !== "ok") {
+				return yield* reject(500, "Failed to update agent.")
+			}
+			yield* tenant.recordListingRows([agentListingRow(updated.agent, LISTED, false)], [])
+			yield* publishEvent({
+				event_type: "agent.updated",
+				resource_id: id,
+				change: updated.agent.version,
+				workspace_id: workspaceId,
+				occurred_at: updated.agent.updated_at,
+			})
+			return updated.agent
+		})
+
 		return handlers
 			.handle("create", ({ payload, headers }) =>
 				Effect.gen(function* () {
@@ -915,241 +1179,66 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.agent_id
+					const { target, ...update } = payload
+					if (target !== "draft") {
+						return render(
+							yield* updateAgent(workspaceId, id, update, { type: "publish", clearDraft: false }),
+						)
+					}
 					const tenant = tenants.forTenant(workspaceId)
-					const {
-						version,
-						model: modelInput,
-						mcp_servers: servers,
-						tools: toolsInput,
-						skills: skillsInput,
-						subagents: subagentsInput,
-						memory_stores: memoryStoresInput,
-						metadata: metadataPatch,
-						...named
-					} = payload
-					const head = yield* tenant.getAgentV2(id)
+					const { version, ...fields } = update
+					const kept = decodeAgentDraft((yield* tenant.getAgentV2(id))?.draft_json ?? "")
+					const changes = { ...kept?.changes, ...fields }
+					const head = yield* updateAgent(
+						workspaceId,
+						id,
+						version === undefined ? changes : { ...changes, version },
+						{ type: "draft" },
+					)
+					const draftedAt = yield* Clock.currentTimeMillis
+					const saved = yield* tenant.setAgentDraftV2({
+						id,
+						expected_version: head.version,
+						draft_json: encodeAgentDraft({
+							base_version: head.version,
+							updated_at: recordedAt(draftedAt),
+							changes,
+						}),
+					})
+					if (saved.status === "not_found") {
+						return yield* reject(404, "Agent does not exist.", { resource_id: id })
+					}
+					if (saved.status === "archived") {
+						return yield* rejectArchived("Agent is archived and cannot be modified.", id)
+					}
+					if (saved.status === "version_conflict") {
+						return yield* reject(409, "Agent version does not match.")
+					}
+					if (saved.status !== "ok") {
+						return yield* reject(500, "Failed to save the agent's draft.")
+					}
+					return render(saved.agent)
+				}).pipe(handled),
+			)
+			.handle("publish", ({ params, payload }) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					const id = params.agent_id
+					const head = yield* tenants.forTenant(workspaceId).getAgentV2(id)
 					if (head === null || head.workspace_id !== workspaceId) {
 						return yield* reject(404, "Agent does not exist.", { resource_id: id })
 					}
-					if (head.status !== "active") {
-						return yield* rejectArchived("Agent is archived and cannot be modified.", id)
+					const draft = decodeAgentDraft(head.draft_json)
+					if (draft === null) {
+						return yield* reject(409, "Agent has no draft to publish.", { resource_id: id })
 					}
-					if (version !== undefined && head.version !== version) {
-						return yield* reject(409, "Agent version does not match.")
-					}
-					const declared = servers === undefined ? undefined : yield* declaredMcpServers(servers)
-					const serverNames = (declared?.servers ?? decodeMcpServers(head.mcp_servers)).map(
-						(server) => server.name,
+					const update =
+						payload.version === undefined
+							? draft.changes
+							: { ...draft.changes, version: payload.version }
+					return render(
+						yield* updateAgent(workspaceId, id, update, { type: "publish", clearDraft: true }),
 					)
-					const savedTools = decodeAgentTools(head.tools)
-					const harness = named.harness ?? head.harness
-					const repliesOnly = named.replies_only ?? head.replies_only
-					if (!isAgentHarness(harness)) {
-						return yield* reject(400, "Choose an available harness to update this agent.")
-					}
-					const submittedModel =
-						modelInput === undefined ? { id: head.model_id } : normalizeAgentModel(modelInput)
-					const providerChanged =
-						modelInput !== undefined &&
-						isAgentHarness(head.harness) &&
-						(yield* providerForModel(head.model_id, workspaceId)) !==
-							(yield* providerForModel(submittedModel.id, workspaceId))
-					const credentialId =
-						submittedModel.provider_credential_id === undefined
-							? providerChanged || head.provider_credential_id === ""
-								? undefined
-								: ProviderCredentialId.make(head.provider_credential_id)
-							: submittedModel.provider_credential_id
-					const effort =
-						submittedModel.effort === undefined
-							? isAgentEffort(head.model_effort)
-								? head.model_effort
-								: undefined
-							: submittedModel.effort
-					const model = {
-						id: submittedModel.id,
-						...(credentialId === undefined ? {} : { provider_credential_id: credentialId }),
-						...(effort === undefined ? {} : { effort }),
-					}
-					let resolvedModel: AgentModelWithCredential = model
-					if (
-						named.harness !== undefined ||
-						modelInput !== undefined ||
-						declared !== undefined ||
-						toolsInput !== undefined
-					) {
-						if (toolsInput === undefined) {
-							yield* toolsetsNameServers(savedTools, serverNames)
-						}
-						resolvedModel = yield* validateExecution(model, workspaceId, {
-							autoResolveCredential:
-								modelInput !== undefined &&
-								submittedModel.provider_credential_id === undefined &&
-								(providerChanged || head.provider_credential_id === ""),
-						})
-					}
-					const tools =
-						toolsInput === undefined
-							? undefined
-							: yield* declaredTools(
-									yield* imported(toolsInput, serverNames, savedTools),
-									serverNames,
-								)
-					yield* validateBuiltinToolset(repliesOnly, tools?.tools ?? savedTools)
-					const nextName = named.name ?? head.name
-					const nextModel = storedModel(resolvedModel)
-					const nextSystem =
-						named.system === undefined ? (head.has_system ? head.system : null) : named.system
-					const nextDescription =
-						named.description === undefined
-							? head.has_description
-								? head.description
-								: null
-							: named.description
-					const nextMcpServers = declared?.text ?? head.mcp_servers
-					const nextTools = tools?.text ?? head.tools
-					const nextSkills =
-						skillsInput === undefined
-							? head.skills
-							: yield* declaredSkills(skillsInput, workspaceId)
-					const keptSubagents = decodeAgentSubagents(head.subagents)
-					const nextSubagents =
-						subagentsInput === undefined &&
-						named.harness === undefined &&
-						named.replies_only === undefined &&
-						modelInput === undefined &&
-						(keptSubagents?.agents ?? []).length === 0
-							? head.subagents
-							: yield* declaredSubagents(
-									subagentsInput === undefined ? keptSubagents : subagentsInput,
-									{ harness, repliesOnly, model: resolvedModel },
-									workspaceId,
-								)
-					const nextActionTimeout =
-						named.requires_action_timeout_seconds === undefined
-							? head.requires_action_timeout_seconds
-							: (named.requires_action_timeout_seconds ?? 0)
-					const nextGitIdentity =
-						named.git_identity === undefined
-							? head.git_identity
-							: encodeAgentGitIdentity(named.git_identity)
-					const nextDefaultSpendLimit =
-						named.default_model_spend_limit_micro_usd === undefined
-							? head.default_model_spend_limit_micro_usd
-							: named.default_model_spend_limit_micro_usd
-					const nextMemoryStores =
-						memoryStoresInput === undefined
-							? head.memory_stores
-							: yield* declaredMemoryStores(memoryStoresInput, workspaceId)
-					const nextTurnTimeout =
-						named.turn_timeout_seconds === undefined
-							? head.turn_timeout_seconds
-							: named.turn_timeout_seconds
-					const nextStreamIdleTimeout =
-						named.stream_idle_timeout_seconds === undefined
-							? head.stream_idle_timeout_seconds
-							: named.stream_idle_timeout_seconds
-					const nextMaxIdenticalToolCalls =
-						named.max_identical_tool_calls === undefined
-							? head.max_identical_tool_calls
-							: named.max_identical_tool_calls
-					const nextHandoffTools =
-						named.handoff_tools === undefined
-							? head.handoff_tools
-							: encodeHandoffTools(named.handoff_tools)
-					yield* refuseUnknownHandoffTools(
-						decodeHandoffTools(nextHandoffTools),
-						tools?.tools ?? savedTools,
-						decodeMcpServers(nextMcpServers).length,
-					)
-					const nextMetadataJson =
-						metadataPatch === undefined
-							? head.metadata_json
-							: yield* applyMetadataPatch(
-									StoredResourceMetadata.make(head.metadata_json),
-									metadataPatch,
-								)
-					const unchanged =
-						nextName === head.name &&
-						harness === head.harness &&
-						repliesOnly === head.replies_only &&
-						nextModel.id === head.model_id &&
-						nextModel.provider_credential_id === head.provider_credential_id &&
-						nextModel.effort === head.model_effort &&
-						nextSystem === (head.has_system ? head.system : null) &&
-						nextDescription === (head.has_description ? head.description : null) &&
-						nextMcpServers === head.mcp_servers &&
-						nextTools === head.tools &&
-						nextSkills === head.skills &&
-						nextSubagents === head.subagents &&
-						nextActionTimeout === head.requires_action_timeout_seconds &&
-						nextGitIdentity === head.git_identity &&
-						nextDefaultSpendLimit === head.default_model_spend_limit_micro_usd &&
-						nextMemoryStores === head.memory_stores &&
-						nextTurnTimeout === head.turn_timeout_seconds &&
-						nextStreamIdleTimeout === head.stream_idle_timeout_seconds &&
-						nextMaxIdenticalToolCalls === head.max_identical_tool_calls &&
-						nextHandoffTools === head.handoff_tools &&
-						nextMetadataJson === head.metadata_json
-					if (unchanged) {
-						return render(head)
-					}
-					const nextVersion = head.version + 1
-					const updated = yield* tenant.updateAgentV2({
-						id,
-						expected_version: head.version,
-						version_id: AgentVersionId.make(yield* randomId(random, "aver")),
-						name: nextName,
-						harness,
-						replies_only: repliesOnly,
-						model_id: nextModel.id,
-						provider_credential_id: nextModel.provider_credential_id,
-						model_effort: nextModel.effort,
-						has_system: nextSystem !== null,
-						system: nextSystem ?? "",
-						has_description: nextDescription !== null,
-						description: nextDescription ?? "",
-						mcp_servers: nextMcpServers,
-						tools: nextTools,
-						skills: nextSkills,
-						skill_history: appendSkillHistory(
-							head.skill_history,
-							head.skills,
-							nextVersion,
-							nextSkills,
-						),
-						subagents: nextSubagents,
-						requires_action_timeout_seconds: nextActionTimeout,
-						git_identity: nextGitIdentity,
-						default_model_spend_limit_micro_usd: nextDefaultSpendLimit,
-						memory_stores: nextMemoryStores,
-						turn_timeout_seconds: nextTurnTimeout,
-						stream_idle_timeout_seconds: nextStreamIdleTimeout,
-						max_identical_tool_calls: nextMaxIdenticalToolCalls,
-						handoff_tools: nextHandoffTools,
-						metadata_json: nextMetadataJson,
-					})
-					if (updated.status === "not_found") {
-						return yield* reject(404, "Agent does not exist.", { resource_id: id })
-					}
-					if (updated.status === "archived") {
-						return yield* rejectArchived("Agent is archived and cannot be modified.", id)
-					}
-					if (updated.status === "version_conflict") {
-						return yield* reject(409, "Agent version does not match.")
-					}
-					if (updated.status !== "ok") {
-						return yield* reject(500, "Failed to update agent.")
-					}
-					yield* tenant.recordListingRows([agentListingRow(updated.agent, LISTED, false)], [])
-					yield* publishEvent({
-						event_type: "agent.updated",
-						resource_id: id,
-						change: updated.agent.version,
-						workspace_id: workspaceId,
-						occurred_at: updated.agent.updated_at,
-					})
-					return render(updated.agent)
 				}).pipe(handled),
 			)
 			.handle("archive", ({ params, query }) =>

@@ -9,6 +9,8 @@ export const agentsList =
 	"agents.list GET /v1/agents 0 page limit order include_archived name" as SdkFetchRoute<"agents.list">
 export const agentsMessage =
 	"agents.message POST /v1/agents/{agent_id}/message 24" as SdkFetchRoute<"agents.message">
+export const agentsPublish =
+	"agents.publish POST /v1/agents/{agent_id}/publish 24" as SdkFetchRoute<"agents.publish">
 export const agentsRetrieve =
 	"agents.retrieve GET /v1/agents/{agent_id} 0 version" as SdkFetchRoute<"agents.retrieve">
 export const agentsSuggestEvalCases =

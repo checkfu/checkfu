@@ -29,7 +29,7 @@ describe("response defaults", () => {
 		try {
 			expect(await client.agents.retrieve(agent.id)).toMatchObject({ skills: [], subagents: null })
 			const listed = await client.agents.list()
-			expect(listed.data).toEqual([{ ...agent, skills: [], subagents: null }])
+			expect(listed.data).toEqual([{ ...agent, skills: [], subagents: null, draft: null }])
 		} finally {
 			await client.close()
 		}
@@ -40,10 +40,11 @@ describe("response defaults", () => {
 		expect(applyDefaults(plan, { skills: ["review"] })).toEqual({
 			skills: ["review"],
 			subagents: null,
+			draft: null,
 		})
 		const first = applyDefaults(plan, {})
 		const second = applyDefaults(plan, {})
-		expect(first).toEqual({ skills: [], subagents: null })
+		expect(first).toEqual({ skills: [], subagents: null, draft: null })
 		expect(first).not.toBe(second)
 		const skillsOf = (value: JsonValue | undefined) =>
 			isJsonObject(value) ? value["skills"] : undefined

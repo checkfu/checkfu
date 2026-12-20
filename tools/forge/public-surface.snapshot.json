@@ -1367,7 +1367,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "d836efbbadebcbbb2c9dd46ca6bdf0ddc40b7e254420323c074d40a29bf329cf"
+						"schemaHash": "2206760ceedd75ff8d239240e6c7d451bda874adf48f7ba722ca28cd85bbddab"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -1427,6 +1427,7 @@
 							"created_at",
 							"default_model_spend_limit_micro_usd",
 							"description",
+							"draft",
 							"git_identity",
 							"handoff_tools",
 							"harness",
@@ -1466,7 +1467,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "b9316fa8e1f1e4572b9ecb919ebb888eeba785ac2b91176a83dbccbb93e779f5"
+						"schemaHash": "ad009c3ea283c7f0daa0f7ad5ad2de03aa31e9153cc65c273a54a3d4df7c1976"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -1644,7 +1645,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "13120732d5fe7a599283c111c5a68e9706f8998147ed069ce7119ccac3b29740"
+						"schemaHash": "59cdc8e7de955575cddeb470ec64c507ceb920f655626df7024bf75a4339feeb"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -8796,6 +8797,7 @@
 							"created_at",
 							"default_model_spend_limit_micro_usd",
 							"description",
+							"draft",
 							"git_identity",
 							"handoff_tools",
 							"harness",
@@ -8835,7 +8837,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "b9316fa8e1f1e4572b9ecb919ebb888eeba785ac2b91176a83dbccbb93e779f5"
+						"schemaHash": "ad009c3ea283c7f0daa0f7ad5ad2de03aa31e9153cc65c273a54a3d4df7c1976"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -8910,12 +8912,13 @@
 						"stream_idle_timeout_seconds",
 						"subagents",
 						"system",
+						"target",
 						"tools",
 						"turn_timeout_seconds",
 						"version"
 					],
 					"requiredFields": [],
-					"schemaHash": "935d1d6e2377fcaf4fb7b16a9ff7cc977b36176c383f5db6f0a2b61802c868f2"
+					"schemaHash": "dc0d224c8ca7cbbf0ddec4a0f31f002dc99ca9068939c565cefbba52b0c1e45e"
 				},
 				"responses": {
 					"200": {
@@ -8925,6 +8928,7 @@
 							"created_at",
 							"default_model_spend_limit_micro_usd",
 							"description",
+							"draft",
 							"git_identity",
 							"handoff_tools",
 							"harness",
@@ -8964,7 +8968,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "b9316fa8e1f1e4572b9ecb919ebb888eeba785ac2b91176a83dbccbb93e779f5"
+						"schemaHash": "ad009c3ea283c7f0daa0f7ad5ad2de03aa31e9153cc65c273a54a3d4df7c1976"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -9032,6 +9036,7 @@
 							"created_at",
 							"default_model_spend_limit_micro_usd",
 							"description",
+							"draft",
 							"git_identity",
 							"handoff_tools",
 							"harness",
@@ -9071,7 +9076,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "b9316fa8e1f1e4572b9ecb919ebb888eeba785ac2b91176a83dbccbb93e779f5"
+						"schemaHash": "ad009c3ea283c7f0daa0f7ad5ad2de03aa31e9153cc65c273a54a3d4df7c1976"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -9203,6 +9208,115 @@
 						"fields": [],
 						"requiredFields": [],
 						"schemaHash": "7f7745ae287f2c13541f67e5988814490e3ff5cd1ad9cc01404ad1a32e7bb7ee"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"POST /v1/agents/{agent_id}/publish": {
+				"operationId": "agents.publish",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "agent_id",
+						"required": true,
+						"schemaHash": "9ac136edb99a2063b3091602181c8d2022fdccb5b514991319d58544c2e57e95"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": ["version"],
+					"requiredFields": [],
+					"schemaHash": "09e25964e5542a364a853169f83225a20ee02b1eb0bfc973d321d951dc958854"
+				},
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": [
+							"archived_at",
+							"created_at",
+							"default_model_spend_limit_micro_usd",
+							"description",
+							"draft",
+							"git_identity",
+							"handoff_tools",
+							"harness",
+							"id",
+							"max_identical_tool_calls",
+							"mcp_servers",
+							"memory_stores",
+							"metadata",
+							"model",
+							"name",
+							"replies_only",
+							"requires_action_timeout_seconds",
+							"skills",
+							"stream_idle_timeout_seconds",
+							"subagents",
+							"system",
+							"tools",
+							"turn_timeout_seconds",
+							"type",
+							"updated_at",
+							"version",
+							"warnings"
+						],
+						"requiredFields": [
+							"archived_at",
+							"created_at",
+							"description",
+							"harness",
+							"id",
+							"mcp_servers",
+							"metadata",
+							"model",
+							"name",
+							"system",
+							"tools",
+							"type",
+							"updated_at",
+							"version"
+						],
+						"schemaHash": "ad009c3ea283c7f0daa0f7ad5ad2de03aa31e9153cc65c273a54a3d4df7c1976"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -18105,6 +18219,11 @@
 			}
 		},
 		"schemas": {
+			"AgentDraft": {
+				"fields": ["base_version", "changes", "updated_at"],
+				"required": ["base_version", "changes", "updated_at"],
+				"schemaHash": "a5f0dfc1c61484927f8452e65f8dc7908e5c594ebb5a781c7ee85fc4143fd4be"
+			},
 			"AgentGitIdentity": {
 				"fields": ["email", "name"],
 				"required": ["email", "name"],
@@ -19680,6 +19799,7 @@
 					"AgentCreateParams",
 					"AgentListParams",
 					"AgentMessageParams",
+					"AgentPublishParams",
 					"AgentRetrieveParams",
 					"AgentSuggestInstructionsParams",
 					"AgentTestInstructionSuggestionsParams",
@@ -19947,6 +20067,8 @@
 					"Admission",
 					"AgentBodyLimit",
 					"AgentCustomToolUseSessionEvent",
+					"AgentDraft",
+					"AgentDraftChanges",
 					"AgentMcpToolResultSessionEvent",
 					"AgentMcpToolUseSessionEvent",
 					"AgentMessageResource",
@@ -20118,6 +20240,7 @@
 					"OAuthTokenEndpointAuth",
 					"parseHandlerError",
 					"ProviderCredentialDefinition",
+					"PublishAgentBody",
 					"redactApiErrorEnvelope",
 					"RegisterInboundSubscriptionBody",
 					"RELAY_METHOD_HEADER",
@@ -20243,6 +20366,8 @@
 				"types": [
 					"Admission",
 					"Agent",
+					"AgentDraft",
+					"AgentDraftChanges",
 					"AgentMessageResource",
 					"AgentToolInput",
 					"ApiError",
@@ -20360,6 +20485,7 @@
 					"OAuthTokenReplacement",
 					"OAuthTokens",
 					"ProviderCredentialDefinition",
+					"PublishAgentBody",
 					"RegisterInboundSubscriptionBody",
 					"ReplaySessionTurnBody",
 					"RequestId",
@@ -20444,6 +20570,8 @@
 					"Admission",
 					"AgentBodyLimit",
 					"AgentCustomToolUseSessionEvent",
+					"AgentDraft",
+					"AgentDraftChanges",
 					"AgentMcpToolResultSessionEvent",
 					"AgentMcpToolUseSessionEvent",
 					"AgentMessageResource",
@@ -20615,6 +20743,7 @@
 					"OAuthTokenEndpointAuth",
 					"parseHandlerError",
 					"ProviderCredentialDefinition",
+					"PublishAgentBody",
 					"redactApiErrorEnvelope",
 					"RegisterInboundSubscriptionBody",
 					"RELAY_METHOD_HEADER",
@@ -20740,6 +20869,8 @@
 				"types": [
 					"Admission",
 					"Agent",
+					"AgentDraft",
+					"AgentDraftChanges",
 					"AgentMessageResource",
 					"AgentToolInput",
 					"ApiError",
@@ -20857,6 +20988,7 @@
 					"OAuthTokenReplacement",
 					"OAuthTokens",
 					"ProviderCredentialDefinition",
+					"PublishAgentBody",
 					"RegisterInboundSubscriptionBody",
 					"ReplaySessionTurnBody",
 					"RequestId",
@@ -21654,6 +21786,7 @@
 					"AgentMessageParams",
 					"AgentModel",
 					"AgentModelWithCredential",
+					"AgentPublishParams",
 					"AgentRetrieveParams",
 					"AgentSkills",
 					"AgentSnapshot",
@@ -22134,6 +22267,7 @@
 					"agentsCreate",
 					"agentsList",
 					"agentsMessage",
+					"agentsPublish",
 					"agentsRetrieve",
 					"agentsSuggestEvalCases",
 					"agentsSuggestInstructions",
@@ -23424,6 +23558,11 @@
 			"agents.message": {
 				"httpMethod": "POST",
 				"path": "/v1/agents/{agent_id}/message",
+				"kind": "unary"
+			},
+			"agents.publish": {
+				"httpMethod": "POST",
+				"path": "/v1/agents/{agent_id}/publish",
 				"kind": "unary"
 			},
 			"agents.retrieve": {
@@ -24816,6 +24955,24 @@
 				}
 			]
 		},
+		"checkfu agents publish": {
+			"command": "checkfu agents publish",
+			"args": [],
+			"flags": [
+				{
+					"name": "agent-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "current-version",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				}
+			]
+		},
 		"checkfu agents retrieve": {
 			"command": "checkfu agents retrieve",
 			"args": [],
@@ -25005,6 +25162,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "TEXT|@FILE"
+				},
+				{
+					"name": "target",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
 				},
 				{
 					"name": "tools",
@@ -31619,6 +31782,13 @@
 				"readOnly": false,
 				"idempotent": false,
 				"destructive": false
+			},
+			"agents_publishAgent": {
+				"method": "POST",
+				"path": "/v1/agents/{agent_id}/publish",
+				"readOnly": false,
+				"idempotent": false,
+				"destructive": true
 			},
 			"agents_suggestEvalCases": {
 				"method": "GET",

@@ -1137,6 +1137,12 @@ export const UpdateAgentBody = Schema.Struct({
 			description: "Apply the update only if the agent is still at this version",
 		}),
 	),
+	target: Schema.optionalKey(
+		Schema.Literals(["published", "draft"]).annotate({
+			description:
+				'"published" (the default) saves the change as a new version that new sessions use. "draft" keeps it on the agent without a new version, until a publish call turns the draft into one; drafts never reach a session.',
+		}),
+	),
 	name: Schema.optionalKey(
 		AgentName.check(isNotBlank("Agent name")).annotate({ description: "Updated agent name" }),
 	),
@@ -1223,6 +1229,37 @@ export const UpdateAgentBody = Schema.Struct({
 })
 /** Decoded request body type for updating an agent. */
 export type UpdateAgentBody = typeof UpdateAgentBody.Type
+
+/** The fields a draft changes: what an update sends, less its version check and its target. */
+export const AgentDraftChanges = Schema.Struct(
+	Struct.omit(UpdateAgentBody.fields, ["version", "target"]),
+)
+/** Decoded type of the fields a draft changes. */
+export type AgentDraftChanges = typeof AgentDraftChanges.Type
+
+/** A change to an agent that is saved but not published, so no session uses it. */
+export const AgentDraft = Schema.Struct({
+	base_version: PositiveInt.annotate({
+		description: "The agent version the draft was last saved against",
+	}),
+	updated_at: Schema.DateTimeUtc,
+	changes: AgentDraftChanges.annotate({
+		description: "The fields the draft changes, as an update sends them",
+	}),
+}).annotate({ identifier: "AgentDraft" })
+/** Decoded type of an agent's draft. */
+export type AgentDraft = typeof AgentDraft.Type
+
+/** Request body schema for publishing an agent's draft. */
+export const PublishAgentBody = Schema.Struct({
+	version: Schema.optionalKey(
+		PositiveInt.annotate({
+			description: "Publish only if the agent is still at this version",
+		}),
+	),
+})
+/** Decoded request body type for publishing an agent's draft. */
+export type PublishAgentBody = typeof PublishAgentBody.Type
 
 /** Request body schema for creating a new execution environment. */
 export const CreateEnvironmentBody = Schema.Struct({
@@ -3163,6 +3200,13 @@ export const AgentResource = Schema.Struct({
 	warnings: resourceWarnings,
 	skills: AgentSnapshot.fields.skills.pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
 	subagents: AgentSnapshot.fields.subagents.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed(null)),
+	),
+	draft: Schema.NullOr(AgentDraft).pipe(
+		Schema.annotateKey({
+			description:
+				"The saved but unpublished change to this agent, or null. Sessions never use it.",
+		}),
 		Schema.withDecodingDefaultKey(Effect.succeed(null)),
 	),
 })
@@ -7318,6 +7362,25 @@ const Agents = HttpApiGroup.make("agents")
 				},
 			})
 			.middleware(AgentBodyLimit),
+	)
+	.add(
+		HttpApiEndpoint.post("publish", "/v1/agents/:agent_id/publish", {
+			params: agentParams,
+			payload: PublishAgentBody,
+			success: AgentResource,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Publish an agent's draft")
+			.annotate(
+				OpenApi.Description,
+				"Save the agent's draft as its next version for future sessions, and clear the draft. Answers 409 when there is no draft or the agent is no longer at the given version.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "agents",
+				"x-forge-method-name": "publish",
+				"x-checkfu-endpoint": { group: "agents", endpoint: "publish" },
+				"x-checkfu-mcp": { name: "agents_publishAgent" },
+			}),
 	)
 	.add(
 		HttpApiEndpoint.post("archive", "/v1/agents/:agent_id/archive", {

@@ -481,4 +481,9 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"ALTER TABLE webhook_subscription_history ADD COLUMN filters TEXT NOT NULL DEFAULT ''",
 		],
 	},
+	{
+		version: 47,
+		name: "agent_draft",
+		statements: ["ALTER TABLE agents_v2 ADD COLUMN draft_json TEXT NOT NULL DEFAULT ''"],
+	},
 ]

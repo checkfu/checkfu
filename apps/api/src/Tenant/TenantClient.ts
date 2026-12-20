@@ -518,6 +518,7 @@ const makeTenantClientLayer = <E, R>(
 						call("getAgentVersionV2", (s) => s.getAgentVersionV2(agentId, version)),
 					createAgentV2: (input) => call("createAgentV2", (s) => s.createAgentV2(input)),
 					updateAgentV2: (input) => call("updateAgentV2", (s) => s.updateAgentV2(input)),
+					setAgentDraftV2: (input) => call("setAgentDraftV2", (s) => s.setAgentDraftV2(input)),
 					archiveAgentV2: (input) => call("archiveAgentV2", (s) => s.archiveAgentV2(input)),
 					listAgentsV2: (options) => call("listAgentsV2", (s) => s.listAgentsV2(options)),
 					listAgentVersionsV2: (options) =>
@@ -979,6 +980,7 @@ export const makeTenantClientFromStores = (
 				Effect.map(Clock.currentTimeMillis, (nowMs) =>
 					s().updateAgentV2({ ...input, now_ms: nowMs }),
 				),
+			setAgentDraftV2: (input) => Effect.sync(() => s().setAgentDraftV2(input)),
 			archiveAgentV2: (input) =>
 				Effect.map(Clock.currentTimeMillis, (nowMs) =>
 					s().archiveAgentV2({ ...input, now_ms: nowMs }),

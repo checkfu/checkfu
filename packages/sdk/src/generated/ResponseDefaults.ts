@@ -4,21 +4,48 @@ import type { DefaultsByOperation, DefaultsPlan } from "../ResponseDefaults.ts"
 
 /** Values the API's schemas fill in for response fields an older server leaves out, by operation. */
 export const RESPONSE_DEFAULTS: DefaultsByOperation = {
-	"agents.archive": { object: { skills: { default: [] }, subagents: { default: null } } },
-	"agents.create": { object: { skills: { default: [] }, subagents: { default: null } } },
+	"agents.archive": {
+		object: { skills: { default: [] }, subagents: { default: null }, draft: { default: null } },
+	},
+	"agents.create": {
+		object: { skills: { default: [] }, subagents: { default: null }, draft: { default: null } },
+	},
 	"agents.list": {
 		object: {
 			data: {
-				plan: { array: { object: { skills: { default: [] }, subagents: { default: null } } } },
+				plan: {
+					array: {
+						object: {
+							skills: { default: [] },
+							subagents: { default: null },
+							draft: { default: null },
+						},
+					},
+				},
 			},
 		},
 	},
-	"agents.retrieve": { object: { skills: { default: [] }, subagents: { default: null } } },
-	"agents.update": { object: { skills: { default: [] }, subagents: { default: null } } },
+	"agents.publish": {
+		object: { skills: { default: [] }, subagents: { default: null }, draft: { default: null } },
+	},
+	"agents.retrieve": {
+		object: { skills: { default: [] }, subagents: { default: null }, draft: { default: null } },
+	},
+	"agents.update": {
+		object: { skills: { default: [] }, subagents: { default: null }, draft: { default: null } },
+	},
 	"agents.versions.list": {
 		object: {
 			data: {
-				plan: { array: { object: { skills: { default: [] }, subagents: { default: null } } } },
+				plan: {
+					array: {
+						object: {
+							skills: { default: [] },
+							subagents: { default: null },
+							draft: { default: null },
+						},
+					},
+				},
 			},
 		},
 	},
