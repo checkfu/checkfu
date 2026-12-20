@@ -809,7 +809,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						type: "session.status_running",
 						payload: { type: "session.status_running", turn: 1 },
 					})
-					yield* Effect.sleep("40 millis")
+					yield* Effect.sleep("50 millis")
 					yield* runner.appendAndPublish(id, {
 						eventId: `sevt_${id}_idle`,
 						turn: 1,
