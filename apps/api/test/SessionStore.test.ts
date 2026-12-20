@@ -84,6 +84,56 @@ describe("SessionDO SQLite store", () => {
 		}
 	})
 
+	it("forks a cut inside a turn with the workspace saved by that cut, not by the rest of the turn", async () => {
+		const { sql, close } = makeTestDoSql()
+		let clock = 1000
+		try {
+			const store = makeSessionStore(sql, {
+				now: () => {
+					clock += 1
+					return clock
+				},
+			})
+			store.initSession({
+				sessionId: "sess_cut",
+				tenantId: "t_1",
+				agentId: "agnt_1",
+				agentVersion: 1,
+				environmentId: "env_1",
+				harness: "pi",
+				model: "openrouter/test",
+			})
+			let seq = 0
+			const event = async (turn: number, type: string) => {
+				seq += 1
+				await store.appendEvent({ eventId: `evt_${seq}`, turn, type, payload: {} })
+				return seq
+			}
+			const commit = (turn: number, commitId: string) =>
+				store.recordStep({ runId: "", turn, kind: WORKSPACE_COMMIT_STEP, commitId, payload: {} })
+			const cuts: Record<string, number> = {}
+			for (const [turn, commitId] of [
+				[1, "commit_f1"],
+				[2, "commit_f2"],
+			] as const) {
+				store.applyAction({ type: "start_turn", runId: `run_${turn}` })
+				await event(turn, "user.message")
+				await event(turn, "session.status_running")
+				cuts[`${turn}_before_write`] = await event(turn, "agent.tool_use")
+				await commit(turn, commitId)
+				cuts[`${turn}_after_write`] = await event(turn, "agent.tool_result")
+				await event(turn, "session.status_idle")
+			}
+			expect(store.exportForkSnapshot(cuts["1_before_write"]).commitIdAtSeq).toBeNull()
+			expect(store.exportForkSnapshot(cuts["1_after_write"]).commitIdAtSeq).toBe("commit_f1")
+			expect(store.exportForkSnapshot(cuts["2_before_write"]).commitIdAtSeq).toBe("commit_f1")
+			expect(store.exportForkSnapshot(cuts["2_after_write"]).commitIdAtSeq).toBe("commit_f2")
+			expect(store.exportForkSnapshot().commitIdAtSeq).toBe("commit_f2")
+		} finally {
+			close()
+		}
+	})
+
 	it("paginates 2,000+ events, spills >64 KiB tool results to R2, supports version-skew steps, and builds rebuild seed", async () => {
 		const { sql, close } = makeTestDoSql()
 		const r2 = new Map<string, Uint8Array>()

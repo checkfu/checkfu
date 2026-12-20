@@ -2265,10 +2265,23 @@ export const makeSessionStore = (
 		let commitIdAtSeq: string | null =
 			commitRow === undefined ? null : rowNullableString(commitRow, "commit_id")
 		if (commitIdAtSeq === null && turnAtSeq > 0) {
+			// A cut before the end of the log, inside a turn, takes that turn's saves made by the cut event, not the
+			// ones the rest of the turn made. A turn that ended by the cut keeps all its saves, the one made after its
+			// end included.
+			const cutRow =
+				cutoffSeq < getLatestSeq() && endedTurnAt(cutoffSeq) < turnAtSeq
+					? sqlOne(
+							sql,
+							"SELECT created_at FROM events WHERE seq <= ? ORDER BY seq DESC LIMIT 1",
+							cutoffSeq,
+						)
+					: undefined
 			const stepCommit = sqlOne(
 				sql,
-				"SELECT commit_id FROM steps WHERE turn <= ? AND commit_id IS NOT NULL ORDER BY step_seq DESC LIMIT 1",
+				"SELECT commit_id FROM steps WHERE commit_id IS NOT NULL AND (turn < ? OR (turn = ? AND created_at <= ?)) ORDER BY step_seq DESC LIMIT 1",
 				turnAtSeq,
+				turnAtSeq,
+				cutRow === undefined ? Number.MAX_SAFE_INTEGER : rowNumber(cutRow, "created_at"),
 			)
 			commitIdAtSeq = stepCommit === undefined ? null : rowNullableString(stepCommit, "commit_id")
 		}
