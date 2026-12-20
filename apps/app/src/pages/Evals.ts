@@ -1,3 +1,4 @@
+import { AgentNames } from "../effect-ui/AgentNames.ts"
 import { Chip, DataTable, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout } from "@checkfu/ui/controls"
 import { shortId, timeAgo } from "@checkfu/ui/format"
@@ -62,7 +63,32 @@ const passed = (summary: EvalSummary) => `${summary.passed} of ${summary.cases}`
 const rate = (summary: EvalSummary) =>
 	summary.pass_rate === null ? "—" : `${Math.round(summary.pass_rate * 100)}%`
 const latency = (ms: number | null) => (ms === null ? "—" : `${(ms / 1000).toFixed(1)} s`)
-const version = (row: { readonly agent_version: number }) => `Agent version ${row.agent_version}`
+type RunIdentity = Pick<EvalRunRow, "id" | "agent_id" | "agent_version" | "system">
+
+export const runLabels = (
+	rows: ReadonlyArray<RunIdentity>,
+	names: Readonly<Record<string, string>>,
+) => {
+	const labels = new Map<string, string>()
+	for (const row of rows) {
+		const agent = names[row.agent_id] ?? shortId(row.agent_id)
+		labels.set(
+			row.id,
+			`${agent} v${row.agent_version}${row.system === null ? "" : " with trial instructions"}`,
+		)
+	}
+	const counts = new Map<string, number>()
+	for (const label of labels.values()) {
+		counts.set(label, (counts.get(label) ?? 0) + 1)
+	}
+	return (id: string) => {
+		const label = labels.get(id)
+		if (label === undefined) {
+			return shortId(id)
+		}
+		return counts.get(label) === 1 ? label : `${label} · ${shortId(id)}`
+	}
+}
 
 const verdict = <M>(h: Html.H<M>, value: boolean | null) =>
 	value === null
@@ -78,9 +104,12 @@ const why = (result: EvalCaseResult) =>
 		.join(" ")
 
 /** The sentence that says which run of two did better, and what each cost. */
-export const comparisonHeadline = (comparison: EvalComparison): string => {
+export const comparisonHeadline = (
+	comparison: EvalComparison,
+	label: (id: string) => string,
+): string => {
 	const { base, other } = comparison
-	const costs = `${version(base)} cost ${cost(base.summary)}; ${version(other).toLowerCase()} cost ${cost(other.summary)}.`
+	const costs = `${label(base.eval_run_id)} cost ${cost(base.summary)}. ${label(other.eval_run_id)} cost ${cost(other.summary)}.`
 	switch (comparison.better) {
 		case "undecided":
 			return `A run is still going, so neither has done better yet. ${costs}`
@@ -89,7 +118,7 @@ export const comparisonHeadline = (comparison: EvalComparison): string => {
 		case "base":
 		case "other": {
 			const [winner, loser] = comparison.better === "base" ? [base, other] : [other, base]
-			return `${version(winner)} did better: it passed ${passed(winner.summary)} cases, against ${loser.summary.passed}. ${costs}`
+			return `${label(winner.eval_run_id)} did better: it passed ${passed(winner.summary)} cases, against ${loser.summary.passed}. ${costs}`
 		}
 	}
 }
@@ -111,6 +140,18 @@ export const Evals = HtmlComponent.component({
 	model: Schema.Null,
 	message: Message,
 	queries: {
+		names: {
+			query: AgentNames,
+			args: ({ queries }) => {
+				const ids = new Set(valueOf(queries.runs)?.items.map((row) => row.agent_id))
+				for (const run of [valueOf(queries.run), valueOf(queries.other)]) {
+					if (run !== undefined) {
+						ids.add(run.agent_id)
+					}
+				}
+				return ids.size === 0 ? undefined : { ids: [...ids] }
+			},
+		},
 		sets: {
 			query: ListEvalSets,
 			args: ({ props }) => (props._tag === "Sets" ? {} : undefined),
@@ -129,6 +170,19 @@ export const Evals = HtmlComponent.component({
 		run: {
 			query: ReadEvalRun,
 			args: ({ props }) => (props._tag === "Run" ? { id: props.run } : undefined),
+			dropPrevious: true,
+		},
+		other: {
+			query: ReadEvalRun,
+			args: ({ props, queries }) => {
+				const runs = valueOf(queries.runs)
+				return props._tag === "Run" &&
+					props.with !== null &&
+					runs !== undefined &&
+					!runs.items.some((row) => row.id === props.with)
+					? { id: props.with }
+					: undefined
+			},
 			dropPrevious: true,
 		},
 		comparison: {
@@ -208,6 +262,14 @@ export const Evals = HtmlComponent.component({
 			}
 			const set = valueOf(h.queries.set)
 			const runs = valueOf(h.queries.runs)
+			const run = valueOf(h.queries.run)
+			const rows = [...(runs?.items ?? [])]
+			for (const detail of [run, valueOf(h.queries.other)]) {
+				if (detail !== undefined) {
+					rows.push(detail)
+				}
+			}
+			const label = runLabels(rows, valueOf(h.queries.names) ?? {})
 			const setError = errorOf(h.queries.set) ?? errorOf(h.queries.runs)
 			const breadcrumb = [
 				routeLink(h, "/evals", link("/evals")).attrs(sx(ui.underlined)).children("Evals"),
@@ -262,7 +324,7 @@ export const Evals = HtmlComponent.component({
 										cell: (row) =>
 											routeLink(h, runPath(props.id, row.id), link(runPath(props.id, row.id)))
 												.attrs(sx(ui.underlined, ui.medium))
-												.children(version(row)),
+												.children(label(row.id)),
 									},
 									{
 										key: "status",
@@ -298,13 +360,13 @@ export const Evals = HtmlComponent.component({
 								.children("Load more"),
 				)
 			}
-			const run = valueOf(h.queries.run)
+
 			const comparison = valueOf(h.queries.comparison)
 			const error = errorOf(h.queries.run) ?? errorOf(h.queries.comparison) ?? setError
 			const others = (runs?.items ?? []).filter((row) => row.id !== props.run)
 			return h.div.attrs(sx(styles.stack)).children(
 				PageHeader(h, {
-					title: run === undefined ? "Eval run" : `${set?.name ?? "Eval run"} · ${version(run)}`,
+					title: run === undefined ? "Eval run" : `${set?.name ?? "Eval run"} · ${label(run.id)}`,
 					id: props.run,
 					breadcrumb: [
 						...breadcrumb,
@@ -346,7 +408,7 @@ export const Evals = HtmlComponent.component({
 									row.id === props.with ? "default" : "outline",
 								)
 									.attr("aria-current", row.id === props.with ? "page" : undefined)
-									.children(`${version(row)} · ${shortId(row.id)}`)
+									.children(label(row.id))
 							}),
 							props.with === null
 								? null
@@ -362,7 +424,7 @@ export const Evals = HtmlComponent.component({
 					: h.section.attrs({ "aria-label": "Side by side", ...sx(styles.stack) }).children(
 							h.p
 								.attrs({ role: "status", ...sx(ui.medium) })
-								.children(comparisonHeadline(comparison)),
+								.children(comparisonHeadline(comparison, label)),
 							DataTable<Message, EvalComparison["cases"][number]>(h, {
 								label: "Cases side by side",
 								stackOnSmall: true,
@@ -373,12 +435,12 @@ export const Evals = HtmlComponent.component({
 									{ key: "case", heading: "Case", cell: (row) => row.case_id },
 									{
 										key: "base",
-										heading: version(comparison.base),
+										heading: label(comparison.base.eval_run_id),
 										cell: (row) => verdict(h, row.base_passed),
 									},
 									{
 										key: "other",
-										heading: version(comparison.other),
+										heading: label(comparison.other.eval_run_id),
 										cell: (row) => verdict(h, row.other_passed),
 									},
 								],
@@ -435,6 +497,7 @@ export const Evals = HtmlComponent.component({
 	})
 	.pipe(
 		Component.provide([
+			AgentNames.layer,
 			ListEvalSets.layer,
 			ReadEvalSet.layer,
 			ListEvalRuns.layer,

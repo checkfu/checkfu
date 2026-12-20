@@ -52,10 +52,14 @@ const EvalSet = Schema.Struct({
 	graders: Schema.Array(Grader),
 })
 
+const Version = {
+	agent_version: Schema.Finite,
+	system: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+}
 const RunRow = Schema.Struct({
 	id: Schema.String,
 	agent_id: Schema.String,
-	agent_version: Schema.Finite,
+	...Version,
 	eval_set_version: Schema.Finite,
 	status: Schema.Literals(["running", "completed"]),
 	summary: Schema.NullOr(Summary),
@@ -89,7 +93,7 @@ export type EvalRun = typeof EvalRun.Type
 
 const Side = Schema.Struct({
 	eval_run_id: Schema.String,
-	agent_version: Schema.Finite,
+	...Version,
 	summary: Summary,
 })
 const Comparison = Schema.Struct({

@@ -53,11 +53,17 @@ it.skipIf(!required && !chrome)(
 						const apiFetch: typeof globalThis.fetch = (input, init) => {
 							const request =
 								typeof input === "object" && "method" in input ? input : new Request(input, init)
+							const url = new URL(request.url)
+							if (url.pathname.endsWith("/runs") && url.pathname.startsWith("/v1/eval_sets/")) {
+								url.searchParams.set("limit", "2")
+							}
 							return runWithApi(
 								api.fetch.pipe(
 									Effect.provideService(
 										HttpServerRequest.HttpServerRequest,
-										HttpServerRequest.fromWeb(request),
+										HttpServerRequest.fromWeb(
+											url.href === request.url ? request : new Request(url, request),
+										),
 									),
 									Effect.provideService(RuntimeContext, TEST_RUNTIME),
 									Effect.map(HttpServerResponse.toWeb),
@@ -158,7 +164,7 @@ it.skipIf(!required && !chrome)(
 									)
 									await contains("Doubling")
 									await openDashboardLink(evaluate, `/evals/${set.id}`)
-									await contains("Agent version 2")
+									await contains("Adder v2")
 									await contains("20 of 20")
 									await contains("$0.40")
 									await contains("$0.19 + 1 unpriced")
@@ -167,7 +173,7 @@ it.skipIf(!required && !chrome)(
 										`/evals/${set.id}/runs/${second.id}?with=${first.id}`,
 									)
 									await contains(
-										"Agent version 2 did better: it passed 20 of 20 cases, against 10. Agent version 2 cost $0.40; agent version 1 cost $0.19 + 1 unpriced.",
+										"Adder v2 did better: it passed 20 of 20 cases, against 10. Adder v2 cost $0.40. Adder v1 cost $0.19 + 1 unpriced.",
 									)
 									await until(
 										() =>
@@ -197,6 +203,29 @@ it.skipIf(!required && !chrome)(
 										),
 									)
 									assert.equal(await breadcrumb(), "Evals / Doubling")
+									const trial = await settled(
+										(
+											await owner.evalRuns.create({
+												eval_set_id: set.id,
+												agent_id: agent.id,
+												agent_version: 1,
+												system: "Add carefully.",
+												environment_id: environment.id,
+											})
+										).id,
+									)
+									await send("Page.navigate", {
+										url: origin + `/evals/${set.id}/runs/${trial.id}?with=${first.id}`,
+									})
+									await contains("Adder v1 with trial instructions did better")
+									await contains("Adder v1 cost $0.19 + 1 unpriced")
+									const headings = await evaluate<Array<string>>(
+										`Array.from(document.querySelectorAll('table[aria-label="Cases side by side"] th'), cell => cell.textContent.trim())`,
+									)
+									assert.deepEqual(headings.slice(1, 3), [
+										"Adder v1 with trial instructions",
+										"Adder v1",
+									])
 								}),
 							TEST_API_KEY,
 						)
