@@ -12,6 +12,7 @@ export const DEFAULT_SUBAGENT_WAIT_SECONDS = 60
 /** The longest `subagent_wait` waits in one call. */
 export const MAX_SUBAGENT_WAIT_SECONDS = 600
 const MAX_SUBAGENT_TEXT_LENGTH = 16_384
+const MAX_SUBAGENT_AGENT_NAME_LENGTH = 200
 
 const subagentId = () =>
 	Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
@@ -27,6 +28,15 @@ export const SubagentToolArguments = {
 			description:
 				"Everything the subagent needs to do the task; it does not see this conversation.",
 		}),
+		agent: Schema.optionalKey(
+			Schema.String.check(
+				Schema.isMinLength(1),
+				Schema.isMaxLength(MAX_SUBAGENT_AGENT_NAME_LENGTH),
+			).annotate({
+				description:
+					"The name of one of the agents listed for your subagents, to run it instead of a copy of you.",
+			}),
+		),
 	}),
 	subagent_read: Schema.Struct({
 		subagent_id: subagentId(),
@@ -57,7 +67,7 @@ export const SubagentToolArguments = {
 
 const descriptions: Record<SubagentSessionToolName, string> = {
 	subagent_start:
-		"Start a subagent: a session of its own with your agent, environment and resources, working on its own copy of the workspace as you last saved it. It runs while you keep working. Returns its ID.",
+		"Start a subagent: a session of its own with your agent, or the listed agent you name, and your environment and resources, working on its own copy of the workspace as you last saved it. It runs while you keep working. Returns its ID.",
 	subagent_read: "Read a subagent's events, oldest first, to follow its progress.",
 	subagent_message:
 		"Send a subagent a message. It reads it after its current model call, or starts a turn with it if it is idle.",

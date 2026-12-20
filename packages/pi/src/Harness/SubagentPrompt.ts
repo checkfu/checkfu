@@ -31,10 +31,10 @@ export const rosterSection = (config: Subagents): string => {
 	const lines = [
 		"You can delegate in two ways.",
 		`- The ${SUBAGENT_TOOL_NAME} tool runs a self-contained task within this turn and returns the subagent's final answer as the tool result. These subagents share your workspace. Calls in one response run in parallel, at most ${config.maxConcurrent} at once.`,
-		`- ${SUBAGENT_SESSION_TOOLS[0]} starts a subagent as a session of its own, with your agent, on its own copy of the workspace as you last saved it. Its changes stay in its copy. It keeps running while you work: follow it with ${SUBAGENT_SESSION_TOOLS.slice(1).join(", ")}.`,
+		`- ${SUBAGENT_SESSION_TOOLS[0]} starts a subagent as a session of its own, with your agent or the listed agent you name, on its own copy of the workspace as you last saved it. Its changes stay in its copy. It keeps running while you work: follow it with ${SUBAGENT_SESSION_TOOLS.slice(1).join(", ")}.`,
 		agents.length === 0
-			? `Every ${SUBAGENT_TOOL_NAME} subagent is a copy of you.`
-			: `For the ${SUBAGENT_TOOL_NAME} tool, leave out agent for a copy of you, or name one of these agents:`,
+			? "Every subagent is a copy of you."
+			: "Either way, leave out agent for a copy of you, or name one of these agents:",
 		...agents.map(({ name, description }) =>
 			description === undefined || description.length === 0
 				? `- ${name}`
