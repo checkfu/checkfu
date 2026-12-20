@@ -379,7 +379,35 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 			},
 		},
 	},
-	"usage.list": { object: { machine: { default: { duration_ms: 0 } } } },
+	"usage.list": {
+		object: {
+			totals: { plan: { object: { unpriced_requests: { default: 0 } } } },
+			machine: { default: { duration_ms: 0 } },
+			agent: { default: { duration_ms: 0 } },
+			storage: { default: null },
+			groups: { plan: { array: { object: { unpriced_requests: { default: 0 } } } } },
+			data: { plan: { array: { object: { unpriced: { default: false } } } } },
+		},
+	},
+	"usage.series": {
+		object: {
+			totals: { plan: { object: { unpriced_requests: { default: 0 } } } },
+			machine: { default: { duration_ms: 0 } },
+			agent: { default: { duration_ms: 0 } },
+			buckets: {
+				plan: {
+					array: {
+						object: {
+							unpriced_requests: { default: 0 },
+							machine: { default: { duration_ms: 0 } },
+							agent: { default: { duration_ms: 0 } },
+							storage: { default: null },
+						},
+					},
+				},
+			},
+		},
+	},
 	"workspaces.archive": { object: { event_archive_after_turns: { default: null } } },
 	"workspaces.create": { object: { event_archive_after_turns: { default: null } } },
 	"workspaces.list": {
