@@ -19,7 +19,13 @@ const styleCompiler: Plugin = { ...compiler, name: compiler.name }
 // StyleX writes a media query declared with defineConsts from the rules it collected for the
 // module that declares it. The dev server collects rules as it loads modules, so until the tokens
 // module is loaded the CSS holds a query it cannot write. The server loads it before any request.
-const tokensUrl = `/@fs${fileURLToPath(import.meta.resolve("@checkfu/ui/tokens.stylex"))}`
+// Located from this file, not with import.meta.resolve, which the build's config loader cannot run.
+const tokensUrl = `/@fs${fileURLToPath(
+	new URL(
+		"../../packages/ui/src/ui/uicontext/components/compact-dashboard/tokens.stylex.ts",
+		import.meta.url,
+	),
+)}`
 const tokensFirst: Plugin = {
 	name: "checkfu-stylex-tokens-first",
 	apply: "serve",
