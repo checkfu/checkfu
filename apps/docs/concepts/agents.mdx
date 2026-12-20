@@ -106,6 +106,7 @@ await client.agents.update(agent.id, {
 - Archiving a listed Agent takes it out of use. A new Session of a parent that lists it is refused with `409 resource_archived`, and so is an edit to that parent, with `400`, until the edit drops it from `agents`. Sessions created before the archive keep their pinned roster.
 - A subagent Session cannot start subagents of its own.
 - Each subagent Session keeps its own events, runs and usage. Pass `subagents: null` to disable.
+- When the parent has a model spend limit, its subagents spend from it. A subagent Session starts with what is left of the limit: the limit, less what the parent and its other subagents have settled. `subagent_start` refuses when nothing is left, and the parent's next model request is refused once its spend and theirs reach the limit.
 
 ## Message an agent
 
