@@ -307,7 +307,6 @@ export const Evals = HtmlComponent.component({
 					id: props.run,
 					breadcrumb: [
 						...breadcrumb,
-						h.span.attr("aria-hidden", "true").children(" / "),
 						routeLink(h, setPath(props.id), link(setPath(props.id)))
 							.attrs(sx(ui.underlined))
 							.children(set?.name ?? "Eval set"),
