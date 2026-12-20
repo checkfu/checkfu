@@ -554,13 +554,7 @@ export const AutomationRun = Html.component({
 					focus: true,
 					breadcrumb: [
 						link(links.catalog, "Automations"),
-						h.span.attr("aria-hidden", "true").children(" / "),
-						...(workspaceHistory === undefined
-							? []
-							: [
-									link(workspaceHistory, "Workflow runs"),
-									h.span.attr("aria-hidden", "true").children(" / "),
-								]),
+						...(workspaceHistory === undefined ? [] : [link(workspaceHistory, "Workflow runs")]),
 						link(returnToRun, automation?.name ?? "Run history"),
 					],
 					...(result === undefined

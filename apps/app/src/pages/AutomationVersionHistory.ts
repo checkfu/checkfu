@@ -220,7 +220,6 @@ export const AutomationVersion = Html.component({
 			const version = valueOf(h.queries.version)
 			const problem = errorOf(h.queries.version)
 			const revision = readRevision(h.props.version)
-			const slash = () => h.span.attr("aria-hidden", "true").children(" / ")
 			return h.div.attrs(sx(styles.stack)).children(
 				PageHeader(h, {
 					focus: true,
@@ -232,11 +231,10 @@ export const AutomationVersion = Html.component({
 							: `${version.name} · Revision ${version.revision}`,
 					breadcrumb: [
 						link(links.catalog, "Automations"),
-						slash(),
 						link(links.detail(filter, page), "Workflow"),
 						...(runNumber === undefined
 							? []
-							: [slash(), link(links.run(runNumber, filter, page), `Run #${runNumber}`)]),
+							: [link(links.run(runNumber, filter, page), `Run #${runNumber}`)]),
 					],
 					details:
 						version === undefined
