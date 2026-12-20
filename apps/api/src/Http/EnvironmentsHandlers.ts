@@ -302,7 +302,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.environment_id
 					const tenant = tenants.forTenant(workspaceId)
-					const { version, config: input, metadata: patch, ...changes } = payload
+					const { version, config: sent, metadata: patch, ...changes } = payload
 					const head = yield* tenant.getEnvironmentV2(id)
 					if (head === null || head.status === "deleted" || head.workspace_id !== workspaceId) {
 						return yield* reject(404, "Environment does not exist.", { resource_id: id })
@@ -314,6 +314,14 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 						return yield* reject(409, "Environment version does not match.")
 					}
 					const headConfig = Option.getOrNull(decodeEnvironmentConfig(head.config_json))
+					const type = sent?.type ?? headConfig?.type
+					if (sent !== undefined && type === undefined) {
+						return yield* reject(
+							400,
+							"config.type is required: the environment's saved configuration could not be read.",
+						)
+					}
+					const input = sent === undefined || type === undefined ? undefined : { ...sent, type }
 					let config =
 						input?.networking === undefined ? undefined : materializeEnvironmentConfig(input)
 					let metadata: string | undefined

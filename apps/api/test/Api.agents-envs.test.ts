@@ -389,11 +389,11 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					})
 					expect(body.metadata).toEqual({ region: "west" })
 					const setup = { script: "printf ready" }
-					const setupOnly = yield* post(updatePath, {
-						version: 3,
-						config: { type: "cloud", setup },
-					})
-					expect(setupOnly.status).toBe(200)
+					const setupOnly = yield* post(updatePath, { version: 3, config: { setup } })
+					expect(
+						setupOnly.status,
+						JSON.stringify(yield* Effect.promise(() => setupOnly.clone().json())),
+					).toBe(200)
 					expect(yield* Effect.promise(() => setupOnly.json())).toMatchObject({
 						version: 4,
 						config: { type: "cloud", networking: network, setup },

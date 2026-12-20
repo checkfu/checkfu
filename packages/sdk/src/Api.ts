@@ -148,6 +148,7 @@ import {
 	ProviderCredentialProvider,
 	ProviderWireFormat,
 	EnvironmentConfigInput,
+	EnvironmentConfigUpdateInput,
 	DockerfileImportResult,
 	ImportDockerfileBody,
 	EnvironmentDescription,
@@ -1228,9 +1229,9 @@ export const UpdateEnvironmentBody = Schema.Struct({
 		}),
 	),
 	config: Schema.optionalKey(
-		EnvironmentConfigInput.annotate({
+		EnvironmentConfigUpdateInput.annotate({
 			description:
-				"The type must match the saved type. Without networking, the saved networking policy is kept and packages, env, files or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup.",
+				"The type, when given, must match the saved type; left out, the saved type is kept. Without networking, the saved networking policy is kept and packages, env, files or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup.",
 		}),
 	),
 })
