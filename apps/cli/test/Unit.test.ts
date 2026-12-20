@@ -1463,6 +1463,51 @@ describe("Transform and formatOutput", () => {
 	})
 })
 
+describe("agent fields left out of a file", () => {
+	const saved = {
+		type: "agent",
+		id: "agent_1",
+		name: "Capped",
+		description: null,
+		system: null,
+		harness: "pi",
+		model: { id: "fixture-model" },
+		mcp_servers: [],
+		tools: [],
+		skills: [],
+		metadata: {},
+		handoff_tools: ["bash", "read"],
+		default_model_spend_limit_micro_usd: 5000,
+		turn_timeout_seconds: 120,
+		version: 1,
+		created_at: "2026-12-01T00:00:00Z",
+		updated_at: "2026-12-01T00:00:00Z",
+		archived_at: null,
+	} as unknown as Agent
+
+	it("clears a field the file no longer names", () => {
+		expect(configurationChanges(saved, { name: "Capped", model: { id: "fixture-model" } })).toEqual(
+			{
+				handoff_tools: [],
+				default_model_spend_limit_micro_usd: null,
+				turn_timeout_seconds: null,
+			},
+		)
+	})
+
+	it("plans nothing when the file names what the agent has", () => {
+		expect(
+			configurationChanges(saved, {
+				name: "Capped",
+				model: { id: "fixture-model" },
+				handoff_tools: ["bash", "read"],
+				default_model_spend_limit_micro_usd: 5000,
+				turn_timeout_seconds: 120,
+			}),
+		).toEqual({})
+	})
+})
+
 describe("agent skill pins", () => {
 	const saved = {
 		type: "agent",
