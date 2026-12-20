@@ -456,4 +456,9 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"ALTER TABLE usage_day_totals ADD COLUMN unpriced_requests INTEGER NOT NULL DEFAULT 0",
 		],
 	},
+	{
+		version: 43,
+		name: "runs_index_unpriced_requests",
+		statements: ["ALTER TABLE runs_index ADD COLUMN unpriced_requests INTEGER NOT NULL DEFAULT 0"],
+	},
 ]

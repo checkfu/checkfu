@@ -37,6 +37,7 @@ const runItem = (row: TenantRunIndexRow) => ({
 	error_type: row.error_type,
 	actor: row.actor,
 	cost_micro_usd: row.cost_micro_usd,
+	unpriced_requests: row.unpriced_requests,
 	input_tokens: row.input_tokens,
 	output_tokens: row.output_tokens,
 	tool_calls: row.tool_calls,

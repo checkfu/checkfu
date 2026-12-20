@@ -177,7 +177,14 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 	},
 	"runs.create": { object: { handed_off: { default: false }, verification: { default: null } } },
 	"runs.list": {
-		object: { data: { plan: { array: { object: { handed_off: { default: false } } } } } },
+		object: {
+			data: {
+				plan: {
+					array: { object: { unpriced_requests: { default: 0 }, handed_off: { default: false } } },
+				},
+			},
+			groups: { plan: { array: { object: { unpriced_requests: { default: 0 } } } } },
+		},
 	},
 	"sessions.archive": {
 		object: {

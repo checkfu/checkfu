@@ -184,6 +184,8 @@ export const SessionRunSummaryOutboxPayload = Schema.Struct({
 	stopReason: Schema.NullOr(Schema.String),
 	errorType: Schema.NullOr(Schema.String),
 	costMicroUsd: Schema.Int,
+	/** Model requests with no known price; left out by an older build. */
+	unpricedRequests: Schema.optionalKey(Schema.Int),
 	inputTokens: Schema.Int,
 	outputTokens: Schema.Int,
 	toolCalls: Schema.Int,
@@ -1903,7 +1905,7 @@ export const makeSessionStore = (
 			: decodeStopReasonType(settledBy.payloadJson)
 		const spent = sqlOne(
 			sql,
-			"SELECT COALESCE(SUM(cost_micro_usd), 0) AS cost FROM session_model_requests WHERE turn = ?",
+			"SELECT COALESCE(SUM(cost_micro_usd), 0) AS cost, COALESCE(SUM(priced = 0), 0) AS unpriced FROM session_model_requests WHERE turn = ?",
 			run.turn,
 		)
 		const usage = Option.getOrUndefined(decodeTurnUsage(settledBy.payloadJson))?.usage
@@ -1925,6 +1927,7 @@ export const makeSessionStore = (
 						? null
 						: (Option.getOrUndefined(decodeErrorType(run.error.payloadJson))?.error.type ?? null),
 				costMicroUsd: spent === undefined ? 0 : rowNumber(spent, "cost"),
+				unpricedRequests: spent === undefined ? 0 : rowNumber(spent, "unpriced"),
 				inputTokens: usage?.input_tokens ?? 0,
 				outputTokens: usage?.output_tokens ?? 0,
 				toolCalls: run.toolCallCount,

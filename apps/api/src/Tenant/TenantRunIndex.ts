@@ -21,6 +21,8 @@ export interface TenantRunIndexRow {
 	readonly error_type: string | null
 	readonly actor: string | null
 	readonly cost_micro_usd: number
+	/** Model requests of the run with no known price, which cost_micro_usd leaves out. */
+	readonly unpriced_requests: number
 	readonly input_tokens: number
 	readonly output_tokens: number
 	readonly tool_calls: number
@@ -33,8 +35,10 @@ export interface TenantRunIndexRow {
 }
 
 /** A settled run as a session reports it: the tool that may have handed it off, not yet weighed. */
-export type TenantRunIndexRecord = Omit<TenantRunIndexRow, "handed_off"> & {
+export type TenantRunIndexRecord = Omit<TenantRunIndexRow, "handed_off" | "unpriced_requests"> & {
 	readonly handoff_candidate: string | null
+	/** Left out by a session on an older build, which counted none. */
+	readonly unpriced_requests?: number
 }
 
 /** Which runs a list or a grouping reads. Every field narrows it. */
@@ -62,6 +66,7 @@ export interface TenantRunIndexGroup {
 	readonly completed: number
 	readonly failed: number
 	readonly cost_micro_usd: number
+	readonly unpriced_requests: number
 	readonly p50_duration_ms: number | null
 	readonly p90_duration_ms: number | null
 	readonly p90_first_token_ms: number | null
@@ -98,6 +103,7 @@ const decodeRow = (row: SqlRow): TenantRunIndexRow => ({
 	error_type: rowNullableString(row, "error_type"),
 	actor: rowNullableString(row, "actor"),
 	cost_micro_usd: rowNumber(row, "cost_micro_usd"),
+	unpriced_requests: rowNumber(row, "unpriced_requests"),
 	input_tokens: rowNumber(row, "input_tokens"),
 	output_tokens: rowNumber(row, "output_tokens"),
 	tool_calls: rowNumber(row, "tool_calls"),
@@ -149,11 +155,11 @@ export const makeTenantRunIndex = (sql: DoSql) => {
 				row.agent_version,
 				row.handoff_candidate,
 			) !== undefined
-		const { handoff_candidate: _candidate, ...recorded } = row
+		const { handoff_candidate: _candidate, unpriced_requests: unpriced = 0, ...recorded } = row
 		sql.exec(
-			`INSERT INTO runs_index (id, workspace_id, session_id, agent_id, agent_version, turn, status, stop_reason, error_type, actor, cost_micro_usd, input_tokens, output_tokens, tool_calls, started_at, finished_at, duration_ms, first_token_ms, first_tool_ms, handed_off)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT (id) DO UPDATE SET status = excluded.status, stop_reason = excluded.stop_reason, error_type = excluded.error_type, cost_micro_usd = excluded.cost_micro_usd, input_tokens = excluded.input_tokens, output_tokens = excluded.output_tokens, tool_calls = excluded.tool_calls, finished_at = excluded.finished_at, duration_ms = excluded.duration_ms, first_token_ms = COALESCE(excluded.first_token_ms, runs_index.first_token_ms), first_tool_ms = COALESCE(excluded.first_tool_ms, runs_index.first_tool_ms), handed_off = excluded.handed_off
+			`INSERT INTO runs_index (id, workspace_id, session_id, agent_id, agent_version, turn, status, stop_reason, error_type, actor, cost_micro_usd, input_tokens, output_tokens, tool_calls, started_at, finished_at, duration_ms, first_token_ms, first_tool_ms, handed_off, unpriced_requests)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT (id) DO UPDATE SET status = excluded.status, stop_reason = excluded.stop_reason, error_type = excluded.error_type, cost_micro_usd = excluded.cost_micro_usd, unpriced_requests = excluded.unpriced_requests, input_tokens = excluded.input_tokens, output_tokens = excluded.output_tokens, tool_calls = excluded.tool_calls, finished_at = excluded.finished_at, duration_ms = excluded.duration_ms, first_token_ms = COALESCE(excluded.first_token_ms, runs_index.first_token_ms), first_tool_ms = COALESCE(excluded.first_tool_ms, runs_index.first_tool_ms), handed_off = excluded.handed_off
 			WHERE excluded.finished_at >= runs_index.finished_at`,
 			row.id,
 			row.workspace_id,
@@ -175,8 +181,9 @@ export const makeTenantRunIndex = (sql: DoSql) => {
 			row.first_token_ms,
 			row.first_tool_ms,
 			listed ? 1 : 0,
+			unpriced,
 		)
-		return { ...recorded, handed_off: listed }
+		return { ...recorded, handed_off: listed, unpriced_requests: unpriced }
 	}
 
 	const listRuns = (
@@ -241,7 +248,7 @@ export const makeTenantRunIndex = (sql: DoSql) => {
 		const key = GROUP_KEY[groupBy]
 		return sqlAll(
 			sql,
-			`SELECT ${key} AS key, COUNT(*) AS runs, SUM(status = 'completed') AS completed, SUM(status = 'failed') AS failed, COALESCE(SUM(cost_micro_usd), 0) AS cost FROM runs_index WHERE ${where.clauses.join(" AND ")} GROUP BY ${key} ORDER BY runs DESC, key LIMIT ?`,
+			`SELECT ${key} AS key, COUNT(*) AS runs, SUM(status = 'completed') AS completed, SUM(status = 'failed') AS failed, COALESCE(SUM(cost_micro_usd), 0) AS cost, COALESCE(SUM(unpriced_requests), 0) AS unpriced FROM runs_index WHERE ${where.clauses.join(" AND ")} GROUP BY ${key} ORDER BY runs DESC, key LIMIT ?`,
 			...where.bindings,
 			MAX_GROUPS,
 		).map((row) => {
@@ -252,6 +259,7 @@ export const makeTenantRunIndex = (sql: DoSql) => {
 				completed: rowNumber(row, "completed"),
 				failed: rowNumber(row, "failed"),
 				cost_micro_usd: rowNumber(row, "cost"),
+				unpriced_requests: rowNumber(row, "unpriced"),
 				p50_duration_ms: percentile("duration_ms", where, key, value, 0.5),
 				p90_duration_ms: percentile("duration_ms", where, key, value, 0.9),
 				p90_first_token_ms: percentile("first_token_ms", where, key, value, 0.9),

@@ -18599,7 +18599,8 @@
 					"p50_duration_ms",
 					"p90_duration_ms",
 					"p90_first_token_ms",
-					"runs"
+					"runs",
+					"unpriced_requests"
 				],
 				"required": [
 					"completed",
@@ -18611,7 +18612,7 @@
 					"p90_first_token_ms",
 					"runs"
 				],
-				"schemaHash": "676f02be8a753a33ab230c746bff15c09f7eea02b3dd005e6cc83e2c69561ade"
+				"schemaHash": "2acfa1c884948af3bd3bc226b9d0084fa1c64ea12617a958bbd181d53f1df47c"
 			},
 			"RunIndexItem": {
 				"fields": [
@@ -18633,7 +18634,8 @@
 					"stop_reason",
 					"tool_calls",
 					"turn",
-					"type"
+					"type",
+					"unpriced_requests"
 				],
 				"required": [
 					"actor",
@@ -18655,7 +18657,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "e9da7926e19f4c8b3e7d1b7f432bd087a5a409baaa4fcbb7336c09aca034a798"
+				"schemaHash": "a32e3c36672fb3ac5393c1dc95792203d71a8a8382d92ed355e02c2766b823b7"
 			},
 			"SendSessionEventReceipt": {
 				"fields": [
