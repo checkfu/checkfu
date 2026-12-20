@@ -581,6 +581,35 @@ const agentsRetrieveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(agentsRetrieveCommandSpec, flags),
 ).pipe(CommandWithDescription("Retrieve an agent by ID"))
 
+const agentsSuggestEvalCasesCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "agents suggest-eval-cases",
+	apiGroup: "sessions",
+	apiEndpoint: "suggestEvalCases",
+	hasBody: false,
+	flags: [
+		{
+			propName: "agentId",
+			flagName: "agent-id",
+			wireName: "agent_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const agentsSuggestEvalCasesCommand = CommandMake(
+	"suggest-eval-cases",
+	{
+		agentId: FlagString("agent-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Agent ID")),
+	},
+	(flags) => invokeGeneratedOperation(agentsSuggestEvalCasesCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Suggest up to ten eval cases from the agent's runs of the last seven days, by fixed rules and without a model: the messages of failed runs, and the newest message of each common shape among completed runs, with its reply as the expected one. The answer holds a set ready to create.",
+	),
+)
+
 const agentsUpdateCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "agents update",
 	apiGroup: "agents",
@@ -5584,6 +5613,14 @@ const evalRunsCreateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "string",
 			required: false,
 		},
+		{
+			propName: "system",
+			flagName: "system",
+			wireName: "system",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -5614,6 +5651,12 @@ const evalRunsCreateCommand = CommandMake(
 			FlagWithMetavar("ID"),
 			FlagWithDescription(
 				"Environment ID for the session. Defaults to the workspace's default environment when omitted.",
+			),
+			FlagOptional,
+		),
+		system: FlagString("system").pipe(
+			FlagWithDescription(
+				"Instructions each case runs with in place of the agent version's, to try a change before saving it as a version.",
 			),
 			FlagOptional,
 		),
@@ -14436,6 +14479,7 @@ export const buildGeneratedResourceCommands = <
 				agentsListCommand,
 				agentsMessageCommand,
 				agentsRetrieveCommand,
+				agentsSuggestEvalCasesCommand,
 				agentsUpdateCommand,
 				...(extras?.["agents"] ?? ([] as const)),
 			]),

@@ -2243,6 +2243,43 @@ export const CreateEvalSetBody = Schema.Struct({
 /** Decoded request body type for creating an eval set. */
 export type CreateEvalSetBody = typeof CreateEvalSetBody.Type
 
+/** Where a suggested eval case came from: a failed run, or the newest run of a common shape of message. */
+export const EvalSuggestionSource = Schema.Union([
+	Schema.Struct({
+		case_id: Schema.String,
+		type: Schema.Literal("failed"),
+		error_type: Schema.NullOr(Schema.String),
+		session_id: SessionId,
+		turn: PositiveInt,
+	}).annotate({ description: "The run failed; the case has no expected reply." }),
+	Schema.Struct({
+		case_id: Schema.String,
+		type: Schema.Literal("common"),
+		runs: PositiveInt.annotate({
+			description: "How many of the runs read began with a message of this shape.",
+		}),
+		session_id: SessionId,
+		turn: PositiveInt,
+	}).annotate({
+		description: "The newest completed run of a common shape; its reply is the expected one.",
+	}),
+])
+
+/** Response schema for eval cases suggested from an agent's recent runs. */
+export const EvalSuggestions = Schema.Struct({
+	type: Schema.Literal("eval_suggestions"),
+	agent_id: AgentId,
+	set: Schema.NullOr(CreateEvalSetBody).annotate({
+		description:
+			"A set ready to send to POST /v1/eval_sets as it is, or after editing; null when the runs read gave no case.",
+	}),
+	sources: Schema.Array(EvalSuggestionSource).annotate({
+		description: "Where each case came from, by case id.",
+	}),
+})
+/** Eval cases suggested from an agent's recent runs. */
+export type EvalSuggestions = typeof EvalSuggestions.Type
+
 /** Request body schema for changing an eval set. New cases or graders make a new version. */
 export const UpdateEvalSetBody = Schema.Struct({
 	name: Schema.optionalKey(
@@ -2294,6 +2331,12 @@ export const CreateEvalRunBody = Schema.Struct({
 		PositiveInt.annotate({ description: "The agent version to run (default its latest)." }),
 	),
 	environment_id: CreateSessionBody.fields.environment_id,
+	system: Schema.optionalKey(
+		AgentSystem.annotate({
+			description:
+				"Instructions each case runs with in place of the agent version's, to try a change before saving it as a version.",
+		}),
+	),
 })
 /** Decoded request body type for running an eval set. */
 export type CreateEvalRunBody = typeof CreateEvalRunBody.Type
@@ -2369,6 +2412,12 @@ export const EvalRunResource = Schema.Struct({
 	eval_set_version: PositiveInt,
 	agent_id: AgentId,
 	agent_version: PositiveInt,
+	system: Schema.NullOr(Schema.String)
+		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null)))
+		.annotate({
+			description:
+				"The instructions the cases ran with in place of the agent version's, or null when they ran with the version's own.",
+		}),
 	status: Schema.Literals(["running", "completed"]).annotate({
 		description: "completed once every case's run has stopped.",
 	}),
@@ -2388,6 +2437,7 @@ export const EvalRunListItem = Schema.Struct({
 	eval_set_version: PositiveInt,
 	agent_id: AgentId,
 	agent_version: PositiveInt,
+	system: EvalRunResource.fields.system,
 	status: EvalRunResource.fields.status.annotate({
 		description:
 			"completed once a read of the run has found every case's run stopped; read the run for where a running one stands.",
@@ -2401,20 +2451,20 @@ export const EvalRunListItem = Schema.Struct({
 /** One eval run in a list. */
 export type EvalRunListItem = typeof EvalRunListItem.Type
 
+/** One run of a comparison: the agent version it ran, the instructions it tried, and its summary. */
+const EvalRunSide = Schema.Struct({
+	eval_run_id: EvalRunId,
+	agent_version: PositiveInt,
+	system: EvalRunResource.fields.system,
+	summary: EvalRunSummary,
+})
+
 /** Response schema for two runs of one eval set side by side. */
 export const EvalRunComparison = Schema.Struct({
 	type: Schema.Literal("eval_run_comparison"),
 	eval_set_id: EvalSetId,
-	base: Schema.Struct({
-		eval_run_id: EvalRunId,
-		agent_version: PositiveInt,
-		summary: EvalRunSummary,
-	}),
-	other: Schema.Struct({
-		eval_run_id: EvalRunId,
-		agent_version: PositiveInt,
-		summary: EvalRunSummary,
-	}),
+	base: EvalRunSide,
+	other: EvalRunSide,
 	better: Schema.Literals(["base", "other", "tie", "undecided"]).annotate({
 		description:
 			"The run with more passing cases, tie when both pass as many, undecided while either is running.",
@@ -7925,6 +7975,24 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-checkfu-mcp": { name: "agents_message", destructive: false },
 			})
 			.middleware(SessionBodyLimit),
+	)
+	.add(
+		HttpApiEndpoint.get("suggestEvalCases", "/v1/agents/:agent_id/eval_suggestions", {
+			params: agentParams,
+			success: EvalSuggestions,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Suggest eval cases from an agent's runs")
+			.annotate(
+				OpenApi.Description,
+				"Suggest up to ten eval cases from the agent's runs of the last seven days, by fixed rules and without a model: the messages of failed runs, and the newest message of each common shape among completed runs, with its reply as the expected one. The answer holds a set ready to create.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "agents",
+				"x-forge-method-name": "suggestEvalCases",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "suggestEvalCases" },
+				"x-checkfu-mcp": { name: "agents_suggestEvalCases" },
+			}),
 	)
 	.add(
 		HttpApiEndpoint.post("createEvalSet", "/v1/eval_sets", {

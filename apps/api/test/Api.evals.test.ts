@@ -33,6 +33,7 @@ interface EvalRun {
 	readonly id: string
 	readonly status: string
 	readonly agent_version: number
+	readonly system: string | null
 	readonly summary: {
 		readonly cases: number
 		readonly settled: number
@@ -231,6 +232,40 @@ describe("Evals", () => {
 						`/v1/eval_sets/${set.body.id}/runs?page=evrun_nope`,
 					)
 					expect(badPage.status).toBe(400)
+
+					const trial = yield* call<EvalRun>(apiFetch, "POST", "/v1/eval_runs", {
+						eval_set_id: set.body.id,
+						agent_id: agent.body.id,
+						agent_version: 1,
+						system: "Add carefully.",
+					})
+					expect(trial.status).toBe(201)
+					expect(trial.body).toMatchObject({ agent_version: 1, system: "Add carefully." })
+					expect(one.system).toBeNull()
+					const tried = yield* settledRun(apiFetch, trial.body.id)
+					expect(tried.summary).toMatchObject({ passed: 20, pass_rate: 1 })
+					const agentNow = yield* call<{
+						readonly version: number
+						readonly system: string | null
+					}>(apiFetch, "GET", `/v1/agents/${agent.body.id}`)
+					expect(agentNow.body).toMatchObject({ version: 2 })
+					const versusTrial = yield* call<{
+						readonly better: string
+						readonly base: { readonly system: string | null }
+						readonly other: { readonly system: string | null }
+					}>(apiFetch, "GET", `/v1/eval_runs/${one.id}/compare?with=${trial.body.id}`)
+					expect(versusTrial.body).toMatchObject({
+						better: "other",
+						base: { system: null },
+						other: { system: "Add carefully." },
+					})
+					const newest = yield* call<{
+						readonly data: ReadonlyArray<{ readonly id: string; readonly system: string | null }>
+					}>(apiFetch, "GET", `/v1/eval_sets/${set.body.id}/runs?limit=2`)
+					expect(newest.body.data.map(({ id, system }) => [id, system])).toEqual([
+						[trial.body.id, "Add carefully."],
+						[two.id, null],
+					])
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

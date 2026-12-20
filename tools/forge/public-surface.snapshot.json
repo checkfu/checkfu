@@ -1502,6 +1502,57 @@
 					}
 				}
 			},
+			"GET /v1/agents/{agent_id}/eval_suggestions": {
+				"operationId": "sessions.suggestEvalCases",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "agent_id",
+						"required": true,
+						"schemaHash": "9ac136edb99a2063b3091602181c8d2022fdccb5b514991319d58544c2e57e95"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["agent_id", "set", "sources", "type"],
+						"requiredFields": ["agent_id", "set", "sources", "type"],
+						"schemaHash": "9ca4d5135dfbc30876835a1a5b8810f15baee02d6c7355584e44deaed6de165a"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"GET /v1/agents/{agent_id}/versions": {
 				"operationId": "agents.listVersions",
 				"parameters": [
@@ -4010,6 +4061,7 @@
 							"results",
 							"status",
 							"summary",
+							"system",
 							"type"
 						],
 						"requiredFields": [
@@ -4025,7 +4077,7 @@
 							"summary",
 							"type"
 						],
-						"schemaHash": "2efdf0755b95233e20388b82a7611ae623ce28255c95ba28aa12b5895e40b868"
+						"schemaHash": "1e5a816b88a41ef5ac1874d35fd577090e564b96c60c22c0f0c0807445d7eca7"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -4082,7 +4134,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["base", "better", "cases", "eval_set_id", "other", "type"],
 						"requiredFields": ["base", "better", "cases", "eval_set_id", "other", "type"],
-						"schemaHash": "61738728fe2689ec8913db09f2d5c76d690af31bfe118d867545ff3f16ee52d8"
+						"schemaHash": "c37a7e9d3c50fd95f0748285be55704737c7c4dc812256c50f27795b21ced71e"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -4277,7 +4329,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "d8df64db3e7dcd127b5658f5252d7bc2222fbbd28efc73f78cdaf13046038ecd"
+						"schemaHash": "9f3f2253c4eba723c3c7a0e90e764d5927a96a5195e369a8dca099a2e3874a35"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -12107,10 +12159,11 @@
 						"agent_version",
 						"environment_id",
 						"eval_set_id",
-						"eval_set_version"
+						"eval_set_version",
+						"system"
 					],
 					"requiredFields": ["agent_id", "eval_set_id"],
-					"schemaHash": "82ac7c861c33cdbc45c0db6ecf2384b0dfa9c56fde441cef266efc38ba3f3411"
+					"schemaHash": "0607b37f08ff5e50c7f30f0fd6529c6df3337bd2df3c07d6239ee01fe56a60fa"
 				},
 				"responses": {
 					"201": {
@@ -12126,6 +12179,7 @@
 							"results",
 							"status",
 							"summary",
+							"system",
 							"type"
 						],
 						"requiredFields": [
@@ -12141,7 +12195,7 @@
 							"summary",
 							"type"
 						],
-						"schemaHash": "2efdf0755b95233e20388b82a7611ae623ce28255c95ba28aa12b5895e40b868"
+						"schemaHash": "1e5a816b88a41ef5ac1874d35fd577090e564b96c60c22c0f0c0807445d7eca7"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -19836,6 +19890,8 @@
 					"EvalSetId",
 					"EvalSetResource",
 					"EvalSetSummary",
+					"EvalSuggestions",
+					"EvalSuggestionSource",
 					"EventBatchBodyLimit",
 					"FileBodyLimit",
 					"FileDeleted",
@@ -20089,6 +20145,7 @@
 					"EvalRunSummary",
 					"EvalSetResource",
 					"EvalSetSummary",
+					"EvalSuggestions",
 					"File",
 					"FileDeleted",
 					"FileUpload",
@@ -20321,6 +20378,8 @@
 					"EvalSetId",
 					"EvalSetResource",
 					"EvalSetSummary",
+					"EvalSuggestions",
+					"EvalSuggestionSource",
 					"EventBatchBodyLimit",
 					"FileBodyLimit",
 					"FileDeleted",
@@ -20574,6 +20633,7 @@
 					"EvalRunSummary",
 					"EvalSetResource",
 					"EvalSetSummary",
+					"EvalSuggestions",
 					"File",
 					"FileDeleted",
 					"FileUpload",
@@ -21890,6 +21950,7 @@
 					"agentsList",
 					"agentsMessage",
 					"agentsRetrieve",
+					"agentsSuggestEvalCases",
 					"agentsUpdate",
 					"agentsVersionsList",
 					"apiKeysArchive",
@@ -23176,6 +23237,11 @@
 			"agents.retrieve": {
 				"httpMethod": "GET",
 				"path": "/v1/agents/{agent_id}",
+				"kind": "unary"
+			},
+			"agents.suggestEvalCases": {
+				"httpMethod": "GET",
+				"path": "/v1/agents/{agent_id}/eval_suggestions",
 				"kind": "unary"
 			},
 			"agents.update": {
@@ -24563,6 +24629,18 @@
 					"aliases": [],
 					"required": false,
 					"type": "N"
+				}
+			]
+		},
+		"checkfu agents suggest-eval-cases": {
+			"command": "checkfu agents suggest-eval-cases",
+			"args": [],
+			"flags": [
+				{
+					"name": "agent-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
 				}
 			]
 		},
@@ -27018,6 +27096,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "INT"
+				},
+				{
+					"name": "system",
+					"aliases": [],
+					"required": false,
+					"type": "string"
 				}
 			]
 		},
@@ -31254,6 +31338,13 @@
 				"path": "/v1/agents/{agent_id}/message",
 				"readOnly": false,
 				"idempotent": false,
+				"destructive": false
+			},
+			"agents_suggestEvalCases": {
+				"method": "GET",
+				"path": "/v1/agents/{agent_id}/eval_suggestions",
+				"readOnly": true,
+				"idempotent": true,
 				"destructive": false
 			},
 			"agents_updateAgent": {

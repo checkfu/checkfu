@@ -171,6 +171,24 @@ export class AgentsResource {
 		)
 	}
 
+	/** Suggest up to ten eval cases from the agent's runs of the last seven days, by fixed rules and without a model: the messages of failed runs, and the newest message of each common shape among completed runs, with its reply as the expected one. The answer holds a set ready to create. */
+	suggestEvalCases(
+		agentId: PromiseOperationTypes["agents.suggestEvalCases"]["path"]["agent_id"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["agents.suggestEvalCases"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "agents.suggestEvalCases",
+				method: "GET",
+				path: "/v1/agents/{agent_id}/eval_suggestions",
+				safety: "idempotent",
+			},
+			{ path: { agent_id: agentId } },
+			options,
+		)
+	}
+
 	/** Update an agent's configuration. Changes create a new version for future sessions. */
 	update(
 		agentId: PromiseOperationTypes["agents.update"]["path"]["agent_id"],
@@ -5506,6 +5524,48 @@ export type JsonAgentMessageResource = {
 	readonly status: "queued" | "running" | "requires_action" | "completed" | "stopped" | "failed"
 	readonly text: string | null
 }
+export type JsonEvalCase = {
+	readonly id: string
+	readonly input: string
+	readonly expected?: string
+}
+export type JsonEvalGrader =
+	| { readonly type: "exact_match"; readonly case_sensitive?: boolean }
+	| { readonly type: "contains"; readonly case_sensitive?: boolean }
+	| { readonly type: "json_schema"; readonly schema: { readonly [key: string]: JsonValue } }
+	| {
+			readonly type: "rubric"
+			readonly rubric: string
+			readonly model?: string
+			readonly provider_credential_id?: string
+	  }
+	| { readonly type: "code"; readonly script: string; readonly timeout?: number }
+export type JsonCreateEvalSetBody = {
+	readonly name: string
+	readonly cases: ReadonlyArray<JsonEvalCase>
+	readonly graders: ReadonlyArray<JsonEvalGrader>
+}
+export type JsonEvalSuggestionSource =
+	| {
+			readonly case_id: string
+			readonly type: "failed"
+			readonly error_type: string | null
+			readonly session_id: string
+			readonly turn: number
+	  }
+	| {
+			readonly case_id: string
+			readonly type: "common"
+			readonly runs: number
+			readonly session_id: string
+			readonly turn: number
+	  }
+export type JsonEvalSuggestions = {
+	readonly type: "eval_suggestions"
+	readonly agent_id: string
+	readonly set: JsonCreateEvalSetBody | null
+	readonly sources: ReadonlyArray<JsonEvalSuggestionSource>
+}
 export type JsonResourceMetadataPatchInput = { readonly [key: string]: string | null }
 export type JsonAgentGitIdentityInput = { readonly name: string; readonly email: string }
 export type JsonUpdateAgentBodyInput = {
@@ -7459,11 +7519,13 @@ export type JsonEvalRunComparison = {
 	readonly base: {
 		readonly eval_run_id: string
 		readonly agent_version: number
+		readonly system: string | null
 		readonly summary: JsonEvalRunSummary
 	}
 	readonly other: {
 		readonly eval_run_id: string
 		readonly agent_version: number
+		readonly system: string | null
 		readonly summary: JsonEvalRunSummary
 	}
 	readonly better: "base" | "other" | "tie" | "undecided"
@@ -7479,6 +7541,7 @@ export type JsonCreateEvalRunBodyInput = {
 	readonly agent_id: string
 	readonly agent_version?: number | undefined
 	readonly environment_id?: string | undefined
+	readonly system?: string | undefined
 }
 export type JsonEvalGrade = {
 	readonly type: "exact_match" | "contains" | "json_schema" | "rubric" | "code" | "run"
@@ -7534,22 +7597,6 @@ export type JsonCreateEvalSetBodyInput = {
 	readonly cases: ReadonlyArray<JsonEvalCaseInput>
 	readonly graders: ReadonlyArray<JsonEvalGraderInput>
 }
-export type JsonEvalCase = {
-	readonly id: string
-	readonly input: string
-	readonly expected?: string
-}
-export type JsonEvalGrader =
-	| { readonly type: "exact_match"; readonly case_sensitive?: boolean }
-	| { readonly type: "contains"; readonly case_sensitive?: boolean }
-	| { readonly type: "json_schema"; readonly schema: { readonly [key: string]: JsonValue } }
-	| {
-			readonly type: "rubric"
-			readonly rubric: string
-			readonly model?: string
-			readonly provider_credential_id?: string
-	  }
-	| { readonly type: "code"; readonly script: string; readonly timeout?: number }
 export type JsonUpdateEvalSetBodyInput = {
 	readonly name?: string | undefined
 	readonly cases?: ReadonlyArray<JsonEvalCaseInput> | undefined
@@ -8853,6 +8900,12 @@ export interface PromiseOperationTypes {
 			readonly archived_at: string | null
 			readonly warnings?: ReadonlyArray<JsonResourceWarning>
 		}
+	}
+	"agents.suggestEvalCases": {
+		readonly path: { readonly agent_id: string }
+		readonly query: never
+		readonly body: never
+		readonly result: JsonEvalSuggestions
 	}
 	"agents.update": {
 		readonly path: { readonly agent_id: string }
@@ -10965,6 +11018,7 @@ export interface PromiseOperationTypes {
 			readonly eval_set_version: number
 			readonly agent_id: string
 			readonly agent_version: number
+			readonly system: string | null
 			readonly status: "running" | "completed"
 			readonly summary: JsonEvalRunSummary
 			readonly results: ReadonlyArray<JsonEvalCaseResult>
@@ -10983,6 +11037,7 @@ export interface PromiseOperationTypes {
 			readonly eval_set_version: number
 			readonly agent_id: string
 			readonly agent_version: number
+			readonly system: string | null
 			readonly status: "running" | "completed"
 			readonly summary: JsonEvalRunSummary
 			readonly results: ReadonlyArray<JsonEvalCaseResult>
@@ -11064,6 +11119,7 @@ export interface PromiseOperationTypes {
 				readonly eval_set_version: number
 				readonly agent_id: string
 				readonly agent_version: number
+				readonly system: string | null
 				readonly status: "running" | "completed"
 				readonly summary: JsonEvalRunSummary | null
 				readonly created_at: string

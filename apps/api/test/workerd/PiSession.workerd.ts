@@ -699,6 +699,119 @@ describe("PiSession real Durable Object under workerd", () => {
 	)
 
 	it(
+		"tries an instruction change on an eval run without saving a version, and suggests cases from an agent's own runs",
+		{ timeout: 120_000, tags: ["acceptance"] },
+		async () => {
+			const agent = await createResource<{ readonly id: string }>("/v1/agents", {
+				name: "Trial adder",
+				model: "gpt-4o-mini",
+			})
+			fakeOpenAI.setHandler((request) => {
+				if (request.lastUserText.startsWith("Refund")) {
+					return { kind: "http_error", status: 429, message: "rate limit" }
+				}
+				const n = Number(/What is (\d+) plus \1\?/u.exec(request.lastUserText)?.[1] ?? "0")
+				return {
+					kind: "reply",
+					text: `${carefulAdder(request.body) || n % 2 === 0 ? n + n : n + n + 1}`,
+				}
+			})
+			const session = await createResource<SessionResource>("/v1/sessions", {
+				agent: agent.id,
+				environment_id: environmentId,
+			})
+			const say = async (turn: number, text: string) => {
+				await apiJson(`/v1/sessions/${session.id}/events`, {
+					method: "POST",
+					body: { events: [userMessage(text)] },
+				})
+				await waitForSession(
+					session.id,
+					(state) => state.status === "idle" && state.turn === turn,
+					60_000,
+				)
+			}
+			try {
+				await say(1, "What is 2 plus 2?")
+				await say(2, "What is 4 plus 4?")
+				await say(3, "Refund order 12")
+				type Suggestions = {
+					readonly set: {
+						readonly cases: ReadonlyArray<{ readonly input: string; readonly expected?: string }>
+					} | null
+					readonly sources: ReadonlyArray<{ readonly type: string; readonly turn: number }>
+				}
+				// The session hands each settled run to the workspace from its outbox, a few seconds later.
+				await expect
+					.poll(
+						async () =>
+							(await apiJson<Suggestions>(`/v1/agents/${agent.id}/eval_suggestions`)).body.set
+								?.cases.length ?? 0,
+						{ timeout: 30_000 },
+					)
+					.toBe(2)
+				const suggested = await apiJson<Suggestions>(`/v1/agents/${agent.id}/eval_suggestions`)
+				expect(suggested.body.set?.cases).toEqual([
+					{ id: "failed-1", input: "Refund order 12" },
+					{ id: "common-2", input: "What is 4 plus 4?", expected: "8" },
+				])
+				expect(suggested.body.sources.map(({ type, turn }) => [type, turn])).toEqual([
+					["failed", 3],
+					["common", 2],
+				])
+
+				const set = await createResource<{ readonly id: string }>("/v1/eval_sets", {
+					name: "Odd sums",
+					cases: [1, 3].map((n) => ({
+						id: `sum-${n}`,
+						input: `What is ${n} plus ${n}?`,
+						expected: `${n + n}`,
+					})),
+					graders: [{ type: "exact_match" }],
+				})
+				const evalRun = async (system?: string) => {
+					const run = await createResource<{ readonly id: string }>("/v1/eval_runs", {
+						eval_set_id: set.id,
+						agent_id: agent.id,
+						environment_id: environmentId,
+						...(system === undefined ? {} : { system }),
+					})
+					return pollResourceReady<EvalRunState & { readonly system: string | null }>(
+						`/v1/eval_runs/${run.id}`,
+						(state) => state.status === "completed",
+						60_000,
+					)
+				}
+				const plain = await evalRun()
+				expect(plain).toMatchObject({ system: null, summary: { passed: 0 } })
+				const trial = await evalRun("Add carefully.")
+				expect(trial).toMatchObject({
+					agent_version: 1,
+					system: "Add carefully.",
+					summary: { passed: 2 },
+				})
+				const kept = await apiJson<{ readonly version: number; readonly system: string | null }>(
+					`/v1/agents/${agent.id}`,
+				)
+				expect(kept.body).toMatchObject({ version: 1, system: null })
+				await Promise.all(
+					[...plain.results, ...trial.results].map(({ session_id }) =>
+						apiJson(`/v1/sessions/${session_id}/archive`, { method: "POST" }),
+					),
+				)
+			} finally {
+				fakeOpenAI.setHandler((request) => ({
+					kind: "reply",
+					text: `Echo: ${request.lastUserText}`,
+					inputTokens: 17,
+					outputTokens: 9,
+				}))
+				await apiJson(`/v1/sessions/${session.id}/archive`, { method: "POST" })
+			}
+		},
+	)
+
+	it(
 		"keeps each eval set version in the workspace and grades JSON replies against a schema inside the Worker",
 		{ timeout: 120_000, tags: ["acceptance"] },
 		async () => {

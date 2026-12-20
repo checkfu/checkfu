@@ -11,6 +11,8 @@ export const agentsMessage =
 	"agents.message POST /v1/agents/{agent_id}/message 24" as SdkFetchRoute<"agents.message">
 export const agentsRetrieve =
 	"agents.retrieve GET /v1/agents/{agent_id} 0 version" as SdkFetchRoute<"agents.retrieve">
+export const agentsSuggestEvalCases =
+	"agents.suggestEvalCases GET /v1/agents/{agent_id}/eval_suggestions 0" as SdkFetchRoute<"agents.suggestEvalCases">
 export const agentsUpdate =
 	"agents.update POST /v1/agents/{agent_id} 24" as SdkFetchRoute<"agents.update">
 export const agentsVersionsList =
