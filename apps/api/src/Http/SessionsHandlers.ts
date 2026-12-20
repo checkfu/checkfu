@@ -423,15 +423,24 @@ const serializeResources = (
 		readonly created_at: DateTime.Utc
 		readonly resources_added_at?: SessionViewSnapshot["resources_added_at"] | undefined
 	},
+	goneFiles: ReadonlySet<string>,
 ): ReadonlyArray<SessionResourceItem> =>
 	resources.map((resource) => {
 		const added = resources_added_at?.[resource.id] ?? created_at
-		return {
-			...(resource.type === "github_repository"
-				? Struct.omit(resource, ["requires_token"])
-				: resource),
-			created_at: added,
-			updated_at: added,
+		const times = { created_at: added, updated_at: added }
+		switch (resource.type) {
+			case "github_repository":
+				return { ...Struct.omit(resource, ["requires_token"]), ...times }
+			case "file":
+				return {
+					...resource,
+					file_status: goneFiles.has(resource.file_id)
+						? ("deleted" as const)
+						: ("available" as const),
+					...times,
+				}
+			default:
+				return { ...resource, ...times }
 		}
 	})
 
@@ -655,12 +664,13 @@ const serializeSession = (
 		...snapshot
 	}: SessionViewSnapshot,
 	agent: AgentVersionSnapshot,
+	goneFiles: ReadonlySet<string>,
 ) => ({
 	...snapshot,
 	...sessionOverridesOf(decodeSessionOverrides(overrides)),
 	...resourceMetadataFields(metadata),
 	agent: pinnedAgent(agent),
-	resources: serializeResources(snapshot.resources, { ...snapshot, resources_added_at }),
+	resources: serializeResources(snapshot.resources, { ...snapshot, resources_added_at }, goneFiles),
 })
 
 const decodeResources = Schema.decodeUnknownEffect(SessionResources)
@@ -1579,6 +1589,35 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 	Effect.gen(function* () {
 		const tenants = yield* TenantClient
 		const sessions = yield* SessionClient
+		const goneFiles = (workspaceId: string, resources: SessionResources) =>
+			Effect.gen(function* () {
+				const tenant = tenants.forTenant(workspaceId)
+				const now = yield* Clock.currentTimeMillis
+				const gone = yield* Effect.forEach(
+					resources.flatMap((resource) => (resource.type === "file" ? [resource.file_id] : [])),
+					(fileId) =>
+						Effect.map(tenant.getFile(fileId), (state) =>
+							state === null ||
+							state.status !== "ready" ||
+							(state.expires_at !== null && state.expires_at <= now)
+								? [fileId]
+								: [],
+						),
+					{ concurrency: 8 },
+				)
+				return new Set(gone.flat())
+			})
+		const sessionView = (snapshot: SessionViewSnapshot, agent: AgentVersionSnapshot) =>
+			Effect.map(goneFiles(snapshot.workspace_id, snapshot.resources), (gone) =>
+				serializeSession(snapshot, agent, gone),
+			)
+		const resourcesView = (
+			resources: SessionResources,
+			session: Parameters<typeof serializeResources>[1] & { readonly workspace_id: string },
+		) =>
+			Effect.map(goneFiles(session.workspace_id, resources), (gone) =>
+				serializeResources(resources, session, gone),
+			)
 		const listRunIndex = yield* makeListRunIndex
 		const issues = yield* makeIssueHandlers
 		const mountFile = yield* makeMountSessionFile
@@ -1961,7 +2000,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					snapshot.agent_version,
 					snapshot.workspace_id,
 				)
-				return serializeSession(snapshot, agent)
+				return yield* sessionView(snapshot, agent)
 			})
 
 		const storeToken = (
@@ -2337,7 +2376,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							workspaceId,
 						)
 						const creationReceipt = {
-							...serializeSession(existingSnap, pinned),
+							...(yield* sessionView(existingSnap, pinned)),
 							status: messages.length === 0 ? ("idle" as const) : ("running" as const),
 							requires_action: false,
 							turn: messages.length === 0 ? 0 : 1,
@@ -2526,7 +2565,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}
 
 				const creationReceipt = {
-					...serializeSession(opened, pinnedReady),
+					...(yield* sessionView(opened, pinnedReady)),
 					status: firstMessage === undefined ? ("idle" as const) : ("running" as const),
 					requires_action: false,
 					turn: firstMessage === undefined ? 0 : 1,
@@ -2996,7 +3035,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						updated.agent_version,
 						updated.workspace_id,
 					)
-					return serializeSession(updated, agent)
+					return yield* sessionView(updated, agent)
 				}).pipe(handled),
 			)
 			.handle("selectRuntime", ({ params, payload }) =>
@@ -3025,7 +3064,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						current.runtime?.harness === selectedHarness &&
 						current.runtime.model.id === model.id
 					) {
-						return serializeSession(current, agent)
+						return yield* sessionView(current, agent)
 					}
 					if (Option.isSome(workspaces) && current.turn > 0) {
 						yield* workspaces.value.checkpointWorkspace(sessionId, { turn: current.turn }).pipe(
@@ -3049,7 +3088,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						runtime_json: JSON.stringify(nextRuntime),
 					})
 					const updated = yield* existing(sessionId)
-					return serializeSession(updated, agent)
+					return yield* sessionView(updated, agent)
 				}).pipe(handled),
 			)
 			.handle("compact", ({ params, payload }) =>
@@ -3078,7 +3117,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						result.agent_version,
 						workspaceId,
 					)
-					return serializeSession(result, agent)
+					return yield* sessionView(result, agent)
 				}).pipe(handled),
 			)
 			.handle("delete", ({ params }) =>
@@ -3237,7 +3276,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						)
 					}
 					const end = query.limit === undefined ? resources.length : start + query.limit
-					const data = serializeResources(resources.slice(start, end), session)
+					const data = yield* resourcesView(resources.slice(start, end), session)
 					return listPage(data, end < resources.length ? (data.at(-1)?.id ?? null) : null)
 				}).pipe(handled),
 			)
@@ -3247,7 +3286,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						params.session_id,
 						params.resource_id,
 					)
-					const [item] = serializeResources([resource], session)
+					const [item] = yield* resourcesView([resource], session)
 					return yield* present(Option.fromNullishOr(item), 404, "Resource not found.")
 				}).pipe(handled),
 			)
@@ -3260,7 +3299,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					}
 					const resource = yield* mountFile(session, payload)
 					const updated = yield* existing(sessionId)
-					const [item] = serializeResources(
+					const [item] = yield* resourcesView(
 						updated.resources.filter(({ id }) => id === resource.id),
 						updated,
 					)
@@ -3314,7 +3353,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					if (after.status === "terminated") {
 						return yield* reject(409, `Session ${session.id} is terminated.`)
 					}
-					const [item] = serializeResources([resource], after)
+					const [item] = yield* resourcesView([resource], after)
 					return yield* present(Option.fromNullishOr(item), 404, "Resource not found.")
 				}).pipe(handled),
 			)
@@ -4645,7 +4684,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						forked.agent_version,
 						workspaceId,
 					)
-					return serializeSession(forked, agent)
+					return yield* sessionView(forked, agent)
 				}).pipe(handled),
 			)
 			.handle("replayTurn", ({ params, payload }) =>
@@ -4717,7 +4756,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						forked.agent_version,
 						workspaceId,
 					)
-					return serializeSession(forked, agent)
+					return yield* sessionView(forked, agent)
 				}).pipe(handled),
 			)
 			.handleRaw("streamEvents", ({ params, query, request }) =>

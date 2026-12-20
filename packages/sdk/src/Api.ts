@@ -3432,13 +3432,27 @@ const resourceTimestamps = {
 	updated_at: Schema.DateTimeUtc,
 }
 
+/** Whether a mounted File can still be read: `deleted` once the File was deleted or its lifetime ended. */
+export const SessionFileStatus = Schema.Literals(["available", "deleted"]).annotate({
+	description:
+		"`deleted` once the File was deleted or its lifetime ended: the session no longer sees it under its mount_path.",
+})
+/** Decoded type for whether a mounted File can still be read. */
+export type SessionFileStatus = typeof SessionFileStatus.Type
+
 /** Schema for a mounted session resource entry including timestamps. */
 export const SessionResourceItem = Schema.Union([
 	Schema.Struct({ ...GitHubRepositoryResource.fields, ...resourceTimestamps }),
 	Schema.Struct({ ...MemoryStoreResource.fields, ...resourceTimestamps }),
 	Schema.Struct({ ...ArtifactMount.fields, ...resourceTimestamps }),
 	Schema.Struct({ ...SkillMount.fields, ...resourceTimestamps }),
-	Schema.Struct({ ...FileMount.fields, ...resourceTimestamps }),
+	Schema.Struct({
+		...FileMount.fields,
+		file_status: SessionFileStatus.pipe(
+			Schema.withDecodingDefaultKey(Effect.succeed("available" as const)),
+		),
+		...resourceTimestamps,
+	}),
 ])
 /** Decoded type for a mounted session resource entry. */
 export type SessionResourceItem = typeof SessionResourceItem.Type

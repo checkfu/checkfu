@@ -538,6 +538,72 @@ describe("Files API", () => {
 		)
 	})
 
+	it("marks a session's mounted File as deleted once the File is deleted or its lifetime ends", () => {
+		let now = Date.parse("2026-01-05T12:00:00.000Z")
+		return withFiles(
+			({ send, upload }) =>
+				Effect.gen(function* () {
+					const post = (path: string, body: unknown) => send({ method: "POST", path, body })
+					const file = (query: string) => Effect.flatMap(upload(query, bytesOf(8)), json<FileBody>)
+					const expiring = yield* file("filename=a.txt&expires_in_seconds=3600")
+					const deleted = yield* file("filename=b.txt")
+					const kept = yield* file("filename=c.txt")
+					const agent = yield* json<{ id: string }>(
+						yield* post("/v1/agents", { name: "Agent", model: "gpt-4o-mini" }),
+					)
+					const environment = yield* json<{ id: string }>(
+						yield* post("/v1/environments", { name: "Env" }),
+					)
+					const created = yield* post("/v1/sessions", {
+						agent: agent.id,
+						environment_id: environment.id,
+						resources: [expiring, deleted, kept].map(({ id }) => ({ type: "file", file_id: id })),
+					})
+					expect(created.status).toBe(201)
+					const session = yield* json<{
+						readonly id: string
+						readonly resources: ReadonlyArray<{ readonly id: string; readonly file_status: string }>
+					}>(created)
+					const statuses = Effect.gen(function* () {
+						const listed = yield* json<{
+							readonly data: ReadonlyArray<{
+								readonly file_id: string
+								readonly file_status: string
+							}>
+						}>(yield* send({ method: "GET", path: `/v1/sessions/${session.id}/resources` }))
+						const read = yield* json<{
+							readonly resources: ReadonlyArray<{ readonly file_status: string }>
+						}>(yield* send({ method: "GET", path: `/v1/sessions/${session.id}` }))
+						const one = yield* json<{ readonly file_status: string }>(
+							yield* send({
+								method: "GET",
+								path: `/v1/sessions/${session.id}/resources/${session.resources[0]?.id}`,
+							}),
+						)
+						const fromList = listed.data.map(({ file_status }) => file_status)
+						expect(read.resources.map(({ file_status }) => file_status)).toEqual(fromList)
+						expect(one.file_status).toBe(fromList[0])
+						return fromList
+					})
+					expect(session.resources.map(({ file_status }) => file_status)).toEqual([
+						"available",
+						"available",
+						"available",
+					])
+
+					expect((yield* send({ method: "DELETE", path: `/v1/files/${deleted.id}` })).status).toBe(
+						200,
+					)
+					now += 3_600_000 - 1
+					expect(yield* statuses).toEqual(["available", "deleted", "available"])
+					now += 1
+					expect(yield* statuses).toEqual(["deleted", "deleted", "available"])
+				}),
+			undefined,
+			() => now,
+		)
+	})
+
 	it("takes the content type from the query, then the filename, then a default", () =>
 		withFiles(({ upload }) =>
 			Effect.gen(function* () {

@@ -6302,7 +6302,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page", "prev_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "ec1567076daa89c52d571ac14e8b09f32edb0eb941f78fb43c32c0ba86e96e3b"
+						"schemaHash": "b12996a1a916868400a0629e88e0067fad75eebfd88173902440d3e03d84c435"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -6391,7 +6391,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "3f176b4796d80affe289298df972624527d87a86c281670696e8eec81f9a9895"
+						"schemaHash": "ec7d2e6eeca28f2b41b7ff6ffe161fb0edf6c195ae1a9b98224c27c0b2182ef7"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -6811,7 +6811,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "f18825f522d9c31f0453182d5950d340dfc1faac1e3376cc8093b6869b2970d5"
+						"schemaHash": "7a9afdba76048c5af2bad72914b4538e79a046f24b697d3d847e6aef3b0dd94c"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -6874,6 +6874,7 @@
 							"depth",
 							"description",
 							"file_id",
+							"file_status",
 							"id",
 							"instructions",
 							"manifest",
@@ -6907,7 +6908,7 @@
 							"url",
 							"version"
 						],
-						"schemaHash": "ad6c53c2933b0814d9cf5cb7a20aad590043c71a0cef82405a06722dd9acd115"
+						"schemaHash": "f8107cd67e7c77e21c83c4cdb24b6bb0d039418a8687e1e8c125f4f509589c18"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -14457,7 +14458,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "3f176b4796d80affe289298df972624527d87a86c281670696e8eec81f9a9895"
+						"schemaHash": "ec7d2e6eeca28f2b41b7ff6ffe161fb0edf6c195ae1a9b98224c27c0b2182ef7"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -14568,7 +14569,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "3f176b4796d80affe289298df972624527d87a86c281670696e8eec81f9a9895"
+						"schemaHash": "ec7d2e6eeca28f2b41b7ff6ffe161fb0edf6c195ae1a9b98224c27c0b2182ef7"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -14665,7 +14666,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "3f176b4796d80affe289298df972624527d87a86c281670696e8eec81f9a9895"
+						"schemaHash": "ec7d2e6eeca28f2b41b7ff6ffe161fb0edf6c195ae1a9b98224c27c0b2182ef7"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -14956,7 +14957,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "3f176b4796d80affe289298df972624527d87a86c281670696e8eec81f9a9895"
+						"schemaHash": "ec7d2e6eeca28f2b41b7ff6ffe161fb0edf6c195ae1a9b98224c27c0b2182ef7"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -15126,7 +15127,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "3f176b4796d80affe289298df972624527d87a86c281670696e8eec81f9a9895"
+						"schemaHash": "ec7d2e6eeca28f2b41b7ff6ffe161fb0edf6c195ae1a9b98224c27c0b2182ef7"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -15264,6 +15265,7 @@
 							"depth",
 							"description",
 							"file_id",
+							"file_status",
 							"id",
 							"instructions",
 							"manifest",
@@ -15297,7 +15299,7 @@
 							"url",
 							"version"
 						],
-						"schemaHash": "ad6c53c2933b0814d9cf5cb7a20aad590043c71a0cef82405a06722dd9acd115"
+						"schemaHash": "f8107cd67e7c77e21c83c4cdb24b6bb0d039418a8687e1e8c125f4f509589c18"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -15375,6 +15377,7 @@
 							"depth",
 							"description",
 							"file_id",
+							"file_status",
 							"id",
 							"instructions",
 							"manifest",
@@ -15408,7 +15411,7 @@
 							"url",
 							"version"
 						],
-						"schemaHash": "ad6c53c2933b0814d9cf5cb7a20aad590043c71a0cef82405a06722dd9acd115"
+						"schemaHash": "f8107cd67e7c77e21c83c4cdb24b6bb0d039418a8687e1e8c125f4f509589c18"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -15594,7 +15597,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "3f176b4796d80affe289298df972624527d87a86c281670696e8eec81f9a9895"
+						"schemaHash": "ec7d2e6eeca28f2b41b7ff6ffe161fb0edf6c195ae1a9b98224c27c0b2182ef7"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -19765,6 +19768,7 @@
 					"SessionEvent",
 					"SessionEventPreview",
 					"SessionEventTypes",
+					"SessionFileStatus",
 					"SessionHistoryImportResource",
 					"SessionOutputCapture",
 					"SessionOutputsResource",
@@ -19987,6 +19991,7 @@
 					"SessionDeleted",
 					"SessionEvent",
 					"SessionEventPreview",
+					"SessionFileStatus",
 					"SessionHistoryImportResource",
 					"SessionOutputs",
 					"SessionPreviewType",
@@ -20242,6 +20247,7 @@
 					"SessionEvent",
 					"SessionEventPreview",
 					"SessionEventTypes",
+					"SessionFileStatus",
 					"SessionHistoryImportResource",
 					"SessionOutputCapture",
 					"SessionOutputsResource",
@@ -20464,6 +20470,7 @@
 					"SessionDeleted",
 					"SessionEvent",
 					"SessionEventPreview",
+					"SessionFileStatus",
 					"SessionHistoryImportResource",
 					"SessionOutputs",
 					"SessionPreviewType",

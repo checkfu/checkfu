@@ -65249,6 +65249,11 @@
 																	}
 																]
 															},
+															"file_status": {
+																"type": "string",
+																"enum": ["available", "deleted"],
+																"description": "`deleted` once the File was deleted or its lifetime ended: the session no longer sees it under its mount_path."
+															},
 															"created_at": {
 																"type": "string"
 															},
@@ -70274,6 +70279,11 @@
 																				}
 																			]
 																		},
+																		"file_status": {
+																			"type": "string",
+																			"enum": ["available", "deleted"],
+																			"description": "`deleted` once the File was deleted or its lifetime ended: the session no longer sees it under its mount_path."
+																		},
 																		"created_at": {
 																			"type": "string"
 																		},
@@ -73301,6 +73311,11 @@
 																	}
 																]
 															},
+															"file_status": {
+																"type": "string",
+																"enum": ["available", "deleted"],
+																"description": "`deleted` once the File was deleted or its lifetime ended: the session no longer sees it under its mount_path."
+															},
 															"created_at": {
 																"type": "string"
 															},
@@ -76275,6 +76290,11 @@
 																		"pattern": "^\\/mnt\\/session\\/uploads\\/.+$"
 																	}
 																]
+															},
+															"file_status": {
+																"type": "string",
+																"enum": ["available", "deleted"],
+																"description": "`deleted` once the File was deleted or its lifetime ended: the session no longer sees it under its mount_path."
 															},
 															"created_at": {
 																"type": "string"
@@ -81087,6 +81107,11 @@
 																		"pattern": "^\\/mnt\\/session\\/uploads\\/.+$"
 																	}
 																]
+															},
+															"file_status": {
+																"type": "string",
+																"enum": ["available", "deleted"],
+																"description": "`deleted` once the File was deleted or its lifetime ended: the session no longer sees it under its mount_path."
 															},
 															"created_at": {
 																"type": "string"
@@ -102309,6 +102334,11 @@
 																	}
 																]
 															},
+															"file_status": {
+																"type": "string",
+																"enum": ["available", "deleted"],
+																"description": "`deleted` once the File was deleted or its lifetime ended: the session no longer sees it under its mount_path."
+															},
 															"created_at": {
 																"type": "string"
 															},
@@ -105413,6 +105443,11 @@
 																		"pattern": "^\\/mnt\\/session\\/uploads\\/.+$"
 																	}
 																]
+															},
+															"file_status": {
+																"type": "string",
+																"enum": ["available", "deleted"],
+																"description": "`deleted` once the File was deleted or its lifetime ended: the session no longer sees it under its mount_path."
 															},
 															"created_at": {
 																"type": "string"
@@ -109661,6 +109696,11 @@
 																		"pattern": "^\\/mnt\\/session\\/uploads\\/.+$"
 																	}
 																]
+															},
+															"file_status": {
+																"type": "string",
+																"enum": ["available", "deleted"],
+																"description": "`deleted` once the File was deleted or its lifetime ended: the session no longer sees it under its mount_path."
 															},
 															"created_at": {
 																"type": "string"
@@ -115272,6 +115312,11 @@
 																	}
 																]
 															},
+															"file_status": {
+																"type": "string",
+																"enum": ["available", "deleted"],
+																"description": "`deleted` once the File was deleted or its lifetime ended: the session no longer sees it under its mount_path."
+															},
 															"created_at": {
 																"type": "string"
 															},
@@ -116075,6 +116120,11 @@
 															"pattern": "^\\/mnt\\/session\\/uploads\\/.+$"
 														}
 													]
+												},
+												"file_status": {
+													"type": "string",
+													"enum": ["available", "deleted"],
+													"description": "`deleted` once the File was deleted or its lifetime ended: the session no longer sees it under its mount_path."
 												},
 												"created_at": {
 													"type": "string"
@@ -117478,6 +117528,11 @@
 														}
 													]
 												},
+												"file_status": {
+													"type": "string",
+													"enum": ["available", "deleted"],
+													"description": "`deleted` once the File was deleted or its lifetime ended: the session no longer sees it under its mount_path."
+												},
 												"created_at": {
 													"type": "string"
 												},
@@ -118273,6 +118328,11 @@
 															"pattern": "^\\/mnt\\/session\\/uploads\\/.+$"
 														}
 													]
+												},
+												"file_status": {
+													"type": "string",
+													"enum": ["available", "deleted"],
+													"description": "`deleted` once the File was deleted or its lifetime ended: the session no longer sees it under its mount_path."
 												},
 												"created_at": {
 													"type": "string"
