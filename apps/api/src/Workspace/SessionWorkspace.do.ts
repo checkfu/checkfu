@@ -385,15 +385,22 @@ interface Files {
 
 type WritableFiles = Pick<Workspace["fs"], "mkdir" | "writeFile">
 
-/** Why a file cannot be written at `path`: the path is a directory, or lies under a file. */
+/**
+ * Why a file cannot be written at `path`: the path is a directory, lies under a file, or passes
+ * through a symbolic link, which could lead out of the workspace and is saved as the link alone.
+ */
 export const writePathRefusal = async (
-	fs: Pick<Workspace["fs"], "stat">,
+	fs: {
+		readonly lstat: (
+			path: string,
+		) => Promise<{ readonly isDirectory: boolean; readonly isSymbolicLink: boolean }>
+	},
 	path: string,
 ): Promise<string | undefined> => {
 	const parts = path.split("/")
 	for (let end = 2; end <= parts.length; end += 1) {
 		const at = parts.slice(0, end).join("/")
-		const found = await fs.stat(at).catch((error: unknown) => {
+		const found = await fs.lstat(at).catch((error: unknown) => {
 			if (Predicate.hasProperty(error, "code") && error.code === "ENOENT") {
 				return undefined
 			}
@@ -401,6 +408,9 @@ export const writePathRefusal = async (
 		})
 		if (found === undefined) {
 			return undefined
+		}
+		if (end > 2 && found.isSymbolicLink) {
+			return `${at} is a symbolic link, so nothing can be written through it.`
 		}
 		if (end === parts.length && found.isDirectory) {
 			return `${at} is a directory, so a file cannot be written over it.`
@@ -411,6 +421,16 @@ export const writePathRefusal = async (
 	}
 	return undefined
 }
+
+const REFUSED_WRITE_CODES: ReadonlySet<string> = new Set(["EACCES", "EPERM", "EROFS"])
+
+/** Why the machine refused to write `path`, when the error is a refusal that a retry cannot change. */
+export const machineWriteRefusal = (error: unknown, path: string): string | undefined =>
+	Predicate.hasProperty(error, "code") &&
+	typeof error.code === "string" &&
+	REFUSED_WRITE_CODES.has(error.code)
+		? `${path} cannot be written: the machine refused it (${error.code}).`
+		: undefined
 
 export const writeFileIn = async (
 	fs: WritableFiles,
@@ -1709,18 +1729,27 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						token: TurnToken,
 						path: string,
 						content: Uint8Array,
-					): Effect.Effect<string | undefined> =>
-						saveFiles(
+					): Effect.Effect<string | undefined> => {
+						let refusedByMachine: string | undefined
+						return saveFiles(
 							token,
 							`script:api-write:${crypto.randomUUID()}`,
-							(fs) => writeFileIn(fs, path, content),
+							(fs) =>
+								writeFileIn(fs, path, content).catch((error: unknown) => {
+									refusedByMachine = machineWriteRefusal(error, path)
+									if (refusedByMachine === undefined) {
+										throw error
+									}
+								}),
 							(fs) => writePathRefusal(fs, path),
 						).pipe(
+							Effect.map((refused) => refused ?? refusedByMachine),
 							Effect.filterOrElse(
 								(refused) => refused !== undefined,
 								() => Effect.as(checkpointAt(token), undefined),
 							),
-						),
+						)
+					},
 					restore: (commitId: string, turn: number): Effect.Effect<WorkspaceRestore> =>
 						Effect.promise((signal) => restoreTo(commitId, () => recordCommit(turn, signal))),
 					runTool: (call: WorkspaceToolCall, token: TurnToken, taskId: number) =>
