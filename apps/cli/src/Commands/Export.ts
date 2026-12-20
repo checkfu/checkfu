@@ -1,0 +1,288 @@
+import { projectLockfileName } from "@checkfu/authoring/lockfile"
+import type { LockEntry } from "@checkfu/authoring/lockfile"
+import { resourceKinds } from "@checkfu/authoring/project"
+import type { ResourceKind } from "@checkfu/authoring/project"
+import * as Command from "effect/cli/Command"
+import * as Flag from "effect/cli/Flag"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Option from "effect/Option"
+import * as Path from "effect/Path"
+import * as Schema from "effect/Schema"
+import { stringify } from "yaml"
+import { listAll } from "../ChannelSetup.ts"
+import type { CheckfuClient } from "../Client.ts"
+import { formatClientError, usageError } from "../Errors.ts"
+import type { CliFailure } from "../Errors.ts"
+import { writeLockfile } from "../Project/Lockfile.ts"
+import { hashOf } from "../Project/Plan.ts"
+import { readRemote, remoteBody } from "../Project/Resources.ts"
+import type { Resource } from "../Project/Resources.ts"
+import { directories, fileType } from "../Project/Source.ts"
+import { getClient, renderOutput } from "../RootCommand.ts"
+
+const exportable = resourceKinds.map((kind) => directories[kind])
+
+const flags = {
+	path: Flag.String("path").pipe(
+		Flag.withDefault("."),
+		Flag.withDescription("The folder to write the project into; it must not have a lockfile yet"),
+	),
+	include: Flag.String("include").pipe(
+		Flag.optional,
+		Flag.withDescription(`Only these, comma separated: ${exportable.join(", ")}`),
+	),
+}
+
+const pageQuery = (page: string | undefined) => ({
+	query: { limit: 100, ...(page === undefined ? {} : { page }) },
+})
+
+type Page<T> = {
+	readonly data: ReadonlyArray<T>
+	readonly next_page: string | null
+}
+
+const idsOf = <T extends { readonly id: string }>(
+	list: (page: string | undefined) => Effect.Effect<Page<T>, CliFailure>,
+) => Effect.map(listAll(list), (all) => all.map(({ id }) => id))
+
+const listIds = (api: CheckfuClient["api"], kind: ResourceKind) => {
+	switch (kind) {
+		case "agent":
+			return idsOf((page) =>
+				api.agents.list(pageQuery(page)).pipe(Effect.mapError(formatClientError)),
+			)
+		case "environment":
+			return idsOf((page) =>
+				api.environments.list(pageQuery(page)).pipe(Effect.mapError(formatClientError)),
+			)
+		case "automation":
+			return idsOf((page) =>
+				api.automations.list(pageQuery(page)).pipe(Effect.mapError(formatClientError)),
+			)
+		case "memory_store":
+			return idsOf((page) =>
+				api.memory_stores.list(pageQuery(page)).pipe(Effect.mapError(formatClientError)),
+			)
+		case "vault":
+			return idsOf((page) =>
+				api.vaults.list(pageQuery(page)).pipe(Effect.mapError(formatClientError)),
+			)
+	}
+}
+
+const nameOf = (resource: Resource) =>
+	resource.type === "vault" ? resource.display_name : resource.name
+
+const slug = (text: string) =>
+	text
+		.normalize("NFKD")
+		.toLowerCase()
+		.replaceAll(/[^a-z0-9]+/gu, "-")
+		.replaceAll(/^-+|-+$/gu, "")
+		.slice(0, 60)
+
+const isJsonObject = (value: Schema.Json | undefined): value is Schema.JsonObject =>
+	typeof value === "object" && value !== null && !Array.isArray(value)
+
+const isJsonArray = (value: Schema.Json | undefined): value is Schema.JsonArray =>
+	Array.isArray(value)
+
+const withField = (
+	object: Schema.JsonObject,
+	field: string,
+	value: Schema.Json | undefined,
+): Schema.JsonObject =>
+	value === undefined ? object : Object.fromEntries([...Object.entries(object), [field, value]])
+
+interface Exported {
+	/** The file's path as an automation file names it. */
+	readonly reference: string
+	readonly version?: number
+}
+
+const agentReference = (
+	pin: Schema.Json | undefined,
+	files: ReadonlyMap<string, Exported>,
+): Schema.Json | undefined => {
+	if (!isJsonObject(pin) || typeof pin["id"] !== "string") {
+		return pin
+	}
+	const file = files.get(pin["id"])
+	const version = pin["version"]
+	if (file === undefined) {
+		return pin
+	}
+	return version === undefined || version === file.version
+		? file.reference
+		: { path: file.reference, version }
+}
+
+const idReference = (id: Schema.Json | undefined, files: ReadonlyMap<string, Exported>) =>
+	typeof id === "string" ? (files.get(id)?.reference ?? id) : id
+
+const stepWithReferences = (
+	step: Schema.JsonObject,
+	files: ReadonlyMap<string, Exported>,
+): Schema.JsonObject => {
+	const action = step["do"]
+	switch (step["type"]) {
+		case "agent":
+			return withField(step, "agent", agentReference(step["agent"], files))
+		case "memory":
+			return withField(step, "memory_store_id", idReference(step["memory_store_id"], files))
+		case "sessions":
+			return withField(step, "agent_id", idReference(step["agent_id"], files))
+		case "each":
+			return isJsonObject(action) ? withField(step, "do", stepWithReferences(action, files)) : step
+		default:
+			return step
+	}
+}
+
+/** An automation that names the exported resources by their files, so the project applies as one. */
+const withFileReferences = (
+	body: Schema.JsonObject,
+	files: ReadonlyMap<string, Exported>,
+): Schema.JsonObject => {
+	const { agent, environment_id, vault_ids, resources, nodes } = body
+	const linked = [
+		["agent", agentReference(agent, files)],
+		["environment_id", idReference(environment_id, files)],
+		[
+			"vault_ids",
+			isJsonArray(vault_ids) ? vault_ids.map((id) => idReference(id, files) ?? id) : vault_ids,
+		],
+		[
+			"resources",
+			isJsonArray(resources)
+				? resources.map((mount) =>
+						isJsonObject(mount) && mount["type"] === "memory_store"
+							? withField(mount, "memory_store_id", idReference(mount["memory_store_id"], files))
+							: mount,
+					)
+				: resources,
+		],
+		[
+			"nodes",
+			isJsonObject(nodes)
+				? Object.fromEntries(
+						Object.entries(nodes).map(([node, step]) => [
+							node,
+							isJsonObject(step) ? stepWithReferences(step, files) : step,
+						]),
+					)
+				: nodes,
+		],
+	] as const
+	return linked.reduce<Schema.JsonObject>(
+		(object, [field, value]) => withField(object, field, value),
+		body,
+	)
+}
+
+const toJsonObject = Schema.decodeUnknownSync(Schema.JsonObject)
+
+const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
+	Effect.gen(function* () {
+		const path = yield* Path.Path
+		const fs = yield* FileSystem.FileSystem
+		const root = path.resolve(options.path)
+		const lockFile = path.join(root, projectLockfileName)
+		if ((yield* fileType(lockFile)) !== undefined) {
+			return yield* usageError(
+				`${lockFile} already exists. Export into a folder that has no project yet.`,
+			)
+		}
+		const named = Option.match(options.include, {
+			onNone: () => exportable,
+			onSome: (list) =>
+				list
+					.split(",")
+					.map((entry) => entry.trim())
+					.filter((entry) => entry !== ""),
+		})
+		const unknown = named.filter((entry) => !exportable.some((directory) => directory === entry))
+		if (unknown.length > 0) {
+			return yield* usageError(
+				`--include takes ${exportable.join(", ")}; ${unknown.join(", ")} is not one of them.${
+					unknown.includes("channels")
+						? " Channels are not exported: the API does not name the Vault credential that holds a channel's token, so its lock entry cannot be written."
+						: ""
+				}`,
+			)
+		}
+		const kinds = resourceKinds.filter((kind) => named.includes(directories[kind]))
+		const { api, baseUrl } = yield* getClient
+		const files = new Map<string, Exported>()
+		const taken = new Set<string>()
+		const written: Array<{
+			readonly file: string
+			readonly kind: ResourceKind
+			readonly id: string
+		}> = []
+		const lock: Record<string, LockEntry> = {}
+		const planned: Array<{
+			readonly file: string
+			readonly kind: ResourceKind
+			readonly resource: Resource
+		}> = []
+		for (const kind of kinds) {
+			for (const id of yield* listIds(api, kind)) {
+				const resource = yield* readRemote(api, kind, id)
+				if (resource === null || resource.archived_at !== null) {
+					continue
+				}
+				const base = slug(nameOf(resource))
+				const name =
+					base !== "" && !taken.has(`${kind}/${base}`)
+						? base
+						: `${base === "" ? "" : `${base}-`}${id}`
+				taken.add(`${kind}/${name}`)
+				const file = `${directories[kind]}/${name}.yaml`
+				files.set(resource.id, {
+					reference: `../${file}`,
+					...(resource.type === "agent" ? { version: resource.version } : {}),
+				})
+				planned.push({ file, kind, resource })
+			}
+		}
+		for (const { file } of planned) {
+			const target = path.join(root, file)
+			if ((yield* fileType(target)) !== undefined) {
+				return yield* usageError(`${target} already exists. Export into an empty folder.`)
+			}
+		}
+		for (const { file, kind, resource } of planned) {
+			const { body } = remoteBody(resource)
+			const document: Schema.JsonObject = Object.fromEntries([
+				["type", kind],
+				...Object.entries(toJsonObject(body)),
+			])
+			const contents = stringify(
+				kind === "automation" ? withFileReferences(document, files) : document,
+			)
+			const target = path.join(root, file)
+			yield* fs
+				.makeDirectory(path.dirname(target), { recursive: true })
+				.pipe(
+					Effect.mapError((error) =>
+						usageError(`Could not create ${path.dirname(target)}: ${error.message}`),
+					),
+				)
+			yield* fs
+				.writeFileString(target, contents, { flag: "wx" })
+				.pipe(Effect.mapError((error) => usageError(`Could not write ${target}: ${error.message}`)))
+			lock[`./${file}`] = { kind, id: resource.id, hash: hashOf(resource) }
+			written.push({ file: `./${file}`, kind, id: resource.id })
+		}
+		yield* writeLockfile(lockFile, { version: 1, base_url: baseUrl, resources: lock })
+		return yield* renderOutput(written)
+	})
+
+export const exportCommand = Command.make("export", flags, runExport).pipe(
+	Command.withDescription(
+		"Write the workspace's Agents, Environments, Automations, Memory Stores and Vaults as the files checkfu apply reads, with a lockfile that matches them. Secrets are never written. Then checkfu apply --dry-run reports each one unchanged.",
+	),
+)

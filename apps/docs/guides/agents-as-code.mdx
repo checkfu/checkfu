@@ -56,6 +56,15 @@ checkfu apply . --yes
 
 The first apply creates the resources and writes `checkfu-lock.json`. Commit `checkfu-lock.json` so subsequent runs update those resources in place instead of creating duplicates. Without `--lock-file`, apply uses the nearest `checkfu-lock.json` in the current folder or a folder above it, and says so when it is above; start a separate project with its own `--lock-file`. Omit `schedule` for an on-demand Automation.
 
+To bring resources made in the dashboard or through the API into a project, export them into a folder that has no project yet:
+
+```sh
+checkfu export --path project
+checkfu apply project --dry-run
+```
+
+`export` writes each live Agent, Environment, Automation, Memory Store and Vault to `agents/`, `environments/`, `automations/`, `memory_stores/` and `vaults/`, and writes a `checkfu-lock.json` that matches them, so the dry run reports every one unchanged. An Automation names the exported resources by file, and pins an Agent version only when it runs an older one. `--include agents,automations` exports only those kinds. Secrets are never written: Vault credentials stay in the Vault. Channels are not exported yet.
+
 ## Files and schemas
 
 Each file defines one resource following its create-request schema. Unknown fields are rejected.

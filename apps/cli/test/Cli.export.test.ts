@@ -1,0 +1,180 @@
+import { IsSupportedAgentModel } from "@checkfu/api/Http/AgentsHandlers"
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
+import { describe, expect, it } from "@effect/vitest"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Path from "effect/Path"
+import type * as Schema from "effect/Schema"
+import { stringify } from "yaml"
+import { USAGE_EXIT_CODE } from "../src/Errors.ts"
+import { makeTestServer } from "./helpers/CliHarness.ts"
+import type { CliRunResult } from "./helpers/CliHarness.ts"
+
+const makeProjectTestServer = makeTestServer().pipe(
+	Effect.provideService(IsSupportedAgentModel, (id) => id === "fixture-model"),
+)
+
+const rows = (result: CliRunResult) => {
+	expect(result.exitCode, result.stderr).toBe(0)
+	return JSON.parse(result.stdout) as ReadonlyArray<{
+		readonly file: string
+		readonly action?: string
+		readonly kind?: string
+		readonly id: string
+	}>
+}
+
+const secret = "s3cret-token-never-in-a-file"
+
+describe("checkfu export (KIR-876)", () => {
+	it("writes the files and lockfile apply reads: unchanged on the same workspace, a create each on an empty one, no secret", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const options = { fileSystem: NodeFileSystem.layer }
+					const source = yield* fs.makeTempDirectoryScoped()
+					const write = (file: string, body: Schema.JsonObject) =>
+						Effect.gen(function* () {
+							yield* fs.makeDirectory(path.dirname(path.join(source, file)), { recursive: true })
+							yield* fs.writeFileString(path.join(source, file), stringify(body))
+						})
+					yield* write("agents/reviewer.yaml", {
+						name: "Reviewer",
+						model: "fixture-model",
+						system: "Review the change.",
+					})
+					yield* write("environments/base.yaml", { name: "Base" })
+					yield* write("memory_stores/notes.yaml", {
+						name: "Notes",
+						description: "What we learned",
+					})
+					yield* write("vaults/ops.yaml", { display_name: "Ops" })
+					yield* write("automations/nightly.yaml", {
+						name: "Nightly review",
+						agent: "../agents/reviewer.yaml",
+						environment_id: "../environments/base.yaml",
+						vault_ids: ["../vaults/ops.yaml"],
+						resources: [{ type: "memory_store", memory_store_id: "../memory_stores/notes.yaml" }],
+						initial_events: [
+							{
+								type: "user.message",
+								content: [{ type: "text", text: "Review what changed today." }],
+							},
+						],
+					})
+					const created = rows(
+						yield* cli.run(
+							["apply", "--lock-file", path.join(source, "checkfu-lock.json"), "--yes", source],
+							options,
+						),
+					)
+					expect(created.map(({ action }) => action)).toEqual([
+						"create",
+						"create",
+						"create",
+						"create",
+						"create",
+					])
+					const reviewer = created.find(({ file }) => file === "./agents/reviewer.yaml")?.id ?? ""
+					const edited = yield* cli.run(
+						["agents", "update", "--agent-id", reviewer, "--current-version", "1"],
+						{ stdin: JSON.stringify({ system: "Review the change and its tests." }) },
+					)
+					expect(edited.exitCode, edited.stderr).toBe(0)
+
+					const dashboard = rows(
+						yield* cli.run(["agents", "create", "--name", "Made in the dashboard"], {
+							stdin: JSON.stringify({ model: "fixture-model" }),
+						}),
+					)
+					expect(dashboard).toBeDefined()
+					const vault = yield* cli.run(["vaults", "create", "--display-name", "Keys"])
+					expect(vault.exitCode, vault.stderr).toBe(0)
+					const { id: vaultId } = JSON.parse(vault.stdout) as { readonly id: string }
+					const credential = yield* cli.run(
+						["vaults:credentials", "create", "--vault-id", vaultId],
+						{
+							stdin: JSON.stringify({
+								display_name: "Status",
+								auth: {
+									type: "static_secret",
+									scope: { match: "exact", targets: ["https://status.example.com/mcp"] },
+									send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+									token: secret,
+								},
+							}),
+						},
+					)
+					expect(credential.exitCode, credential.stderr).toBe(0)
+
+					const target = yield* fs.makeTempDirectoryScoped()
+					const exported = rows(yield* cli.run(["export", "--path", target], options))
+					expect(exported.map(({ file }) => file).sort()).toEqual([
+						"./agents/made-in-the-dashboard.yaml",
+						"./agents/reviewer.yaml",
+						"./automations/nightly-review.yaml",
+						"./environments/base.yaml",
+						"./memory_stores/notes.yaml",
+						"./vaults/keys.yaml",
+						"./vaults/ops.yaml",
+					])
+					const nightly = yield* fs.readFileString(
+						path.join(target, "automations/nightly-review.yaml"),
+					)
+					expect(nightly).toContain("agent:\n  path: ../agents/reviewer.yaml\n  version: 1\n")
+					expect(nightly).toContain("environment_id: ../environments/base.yaml")
+
+					const lockFile = path.join(target, "checkfu-lock.json")
+					const again = rows(
+						yield* cli.run(["apply", "--lock-file", lockFile, "--dry-run", target], options),
+					)
+					expect(again.map(({ file, action }) => `${action} ${file}`).sort()).toEqual(
+						exported.map(({ file }) => `unchanged ${file}`).sort(),
+					)
+
+					const written = [...(yield* fs.readDirectory(target, { recursive: true }))].filter(
+						(file) => file.endsWith(".yaml") || file.endsWith(".json"),
+					)
+					for (const file of written) {
+						expect(yield* fs.readFileString(path.join(target, file))).not.toContain(secret)
+					}
+
+					const refused = yield* cli.run(["export", "--path", target], options)
+					expect(refused.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(refused.stderr).toContain("already exists")
+
+					yield* fs.remove(lockFile)
+					const empty = yield* makeProjectTestServer
+					const fresh = rows(
+						yield* empty.run(["apply", "--lock-file", lockFile, "--dry-run", target], options),
+					)
+					expect(fresh.map(({ file, action }) => `${action} ${file}`).sort()).toEqual(
+						exported.map(({ file }) => `create ${file}`).sort(),
+					)
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		))
+
+	it("refuses channels in --include and names why", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer
+					const fs = yield* FileSystem.FileSystem
+					const target = yield* fs.makeTempDirectoryScoped()
+					const refused = yield* cli.run(
+						["export", "--path", target, "--include", "agents,channels"],
+						{
+							fileSystem: NodeFileSystem.layer,
+						},
+					)
+					expect(refused.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(refused.stderr).toContain("Channels are not exported")
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		))
+})
