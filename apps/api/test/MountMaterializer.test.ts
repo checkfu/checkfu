@@ -25,6 +25,7 @@ import {
 	encodePersistedMountState,
 	isSafeMountRelativePath,
 	loadSessionMountPlan,
+	makeSessionMemoryWriteBack,
 	materializeSandboxMounts,
 	syncMemoryMountsBack,
 	withNotSavedMemory,
@@ -789,5 +790,36 @@ describe("Sandbox mount materialization and memory write-back", () => {
 			"done",
 			expect.stringContaining("m.md"),
 		])
+	})
+})
+
+describe("a memory write the store refuses", () => {
+	const lost =
+		"/x.md was changed by someone else after this session read it, so this change was not saved. Read it again."
+	const refusing: SessionMemory = {
+		mounts: () => Promise.resolve([]),
+		stat: () => Promise.resolve(null),
+		list: () => Promise.resolve([]),
+		read: () => Promise.resolve(null),
+		readRange: () => Promise.resolve(null),
+		write: () => Promise.resolve({ ok: false, code: "EEXIST", message: lost }),
+		replace: () => Promise.resolve({ ok: false, code: "EEXIST", message: lost }),
+		remove: () => Promise.resolve({ ok: false, code: "EEXIST", message: lost }),
+	}
+	const writeBack = makeSessionMemoryWriteBack(refusing)
+
+	it("names the file and the store's reason, with nothing in between", async () => {
+		const replaced = await Effect.runPromise(
+			Effect.flip(writeBack.write("cas-drv", "x.md", "fromA2", "0".repeat(64))),
+		)
+		expect(replaced.message).toBe(`Failed to write memory 'cas-drv/x.md': ${lost}`)
+		const created = await Effect.runPromise(
+			Effect.flip(writeBack.write("cas-drv", "x.md", "fromA2", null)),
+		)
+		expect(created.message).toBe(`Failed to write memory 'cas-drv/x.md': ${lost}`)
+		const removed = await Effect.runPromise(
+			Effect.flip(writeBack.remove("cas-drv", "x.md", "0".repeat(64))),
+		)
+		expect(removed.message).toBe(`Failed to remove memory 'cas-drv/x.md': ${lost}`)
 	})
 })

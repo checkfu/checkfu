@@ -209,7 +209,7 @@ describe("a command whose memory changes cannot be written back", () => {
 		isError: false,
 	}
 	const archived = new Error(
-		"Failed to write memory 'tmp-ms/b.md': Error: The memory store tmp-ms was archived, so changes to it are not saved.",
+		"Failed to write memory 'tmp-ms/b.md': The memory store tmp-ms was archived, so changes to it are not saved.",
 	)
 
 	it("keeps what the command printed and adds why its memory changes were not saved", async () => {

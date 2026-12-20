@@ -228,6 +228,8 @@ export const loadSessionMountPlan = (
 			}),
 	})
 
+const reasonOf = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause))
+
 export const makeSessionMemoryWriteBack = (memory: SessionMemory): MemoryWriteBackPort => ({
 	write: (storeName, relativePath, content, expectedSha256) =>
 		Effect.tryPromise({
@@ -252,7 +254,7 @@ export const makeSessionMemoryWriteBack = (memory: SessionMemory): MemoryWriteBa
 			},
 			catch: (cause) =>
 				new SandboxError({
-					message: `Failed to write memory '${storeName}/${relativePath}': ${String(cause)}`,
+					message: `Failed to write memory '${storeName}/${relativePath}': ${reasonOf(cause)}`,
 				}),
 		}),
 	remove: (storeName, relativePath, expectedSha256) =>
@@ -266,7 +268,7 @@ export const makeSessionMemoryWriteBack = (memory: SessionMemory): MemoryWriteBa
 			},
 			catch: (cause) =>
 				new SandboxError({
-					message: `Failed to remove memory '${storeName}/${relativePath}': ${String(cause)}`,
+					message: `Failed to remove memory '${storeName}/${relativePath}': ${reasonOf(cause)}`,
 				}),
 		}),
 })
