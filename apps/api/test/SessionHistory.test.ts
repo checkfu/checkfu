@@ -1,3 +1,6 @@
+import { applyMigrations } from "../src/Sqlite/Migrations.ts"
+import { SESSION_MIGRATIONS } from "../src/Session/SessionMigrations.ts"
+import { searchHistory } from "../src/Session/SessionHistory.ts"
 import {
 	HISTORY_READ_CHARS,
 	HISTORY_SCAN_EVENTS,
@@ -9,6 +12,7 @@ import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
 interface EventFields {
 	readonly name?: string
+	readonly tool_use_id?: string
 	readonly input?: { readonly path?: string; readonly command?: string }
 	readonly content?: ReadonlyArray<{ readonly type: "text"; readonly text: string }>
 }
@@ -44,6 +48,62 @@ const openStore = () => {
 }
 
 describe("session history", () => {
+	it("rebuilds a pre-upgrade index from the original events", () => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			applyMigrations(sql, SESSION_MIGRATIONS.slice(0, 19), 1)
+			sql.exec("CREATE VIRTUAL TABLE history_index USING fts5(body, content='')")
+			sql.exec("INSERT INTO history_index_state (id,indexed_seq) VALUES (1,3)")
+			for (const [seq, type, fields] of [
+				[1, "user.message", { content: [{ type: "text", text: "zebra" }] }],
+				[2, "agent.tool_use", { name: "search_history", tool_use_id: "call" }],
+				[
+					3,
+					"agent.tool_result",
+					{ tool_use_id: "call", content: [{ type: "text", text: "zebra" }] },
+				],
+			] as const) {
+				sql.exec(
+					"INSERT INTO events (seq,event_id,turn,type,payload_json,bytes,created_at) VALUES (?,?,1,?,?,0,1)",
+					seq,
+					`evt_${seq}`,
+					type,
+					JSON.stringify(fields),
+				)
+			}
+			sql.exec("INSERT INTO history_index (rowid, body) VALUES (1,'zebra'),(3,'zebra')")
+			applyMigrations(sql, SESSION_MIGRATIONS, 2)
+			expect(searchHistory(sql, { terms: ["zebra"] }).matches.map((hit) => hit.seq)).toEqual([1])
+		} finally {
+			close()
+		}
+	})
+	it("excludes only the matching history tool results across incremental searches", async () => {
+		const { store, append, close } = openStore()
+		try {
+			for (const name of ["search_history", "read_history", "bash"]) {
+				await append(1, "agent.tool_use", { name, tool_use_id: name })
+			}
+			for (const id of ["bash", "read_history", "search_history"]) {
+				await append(1, "agent.tool_result", {
+					tool_use_id: id,
+					content: [{ type: "text", text: "zebra " + id }],
+				})
+				expect(
+					store
+						.searchHistory({ terms: ["zebra"], author: "tool" })
+						.matches.map((hit) => hit.snippet),
+				).toEqual(["zebra bash"])
+			}
+			expect(store.readHistory({ turn: 1 }).messages.map((message) => message.text)).toEqual([
+				"zebra bash",
+				"zebra read_history",
+				"zebra search_history",
+			])
+		} finally {
+			close()
+		}
+	})
 	it("finds messages holding every word, newest first, with turn, event and author", async () => {
 		const { store, append, message, close } = openStore()
 		try {

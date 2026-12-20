@@ -141,4 +141,9 @@ export const SESSION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE TABLE IF NOT EXISTS history_imports (cursor INTEGER PRIMARY KEY, fingerprint TEXT NOT NULL, next_cursor INTEGER NOT NULL, summary TEXT)",
 		],
 	},
+	{
+		version: 20,
+		name: "rebuild_history_without_history_results",
+		statements: ["DROP TABLE IF EXISTS history_index", "DELETE FROM history_index_state"],
+	},
 ]
