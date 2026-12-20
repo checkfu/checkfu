@@ -797,6 +797,12 @@ describe("Cloudflare Forge pipeline", () => {
 			},
 			{
 				group: "memory-stores:memories",
+				name: "redact",
+				httpMethod: "POST",
+				path: "/v1/memory_stores/{memory_store_id}/memories/{memory_id}/redact",
+			},
+			{
+				group: "memory-stores:memories",
 				name: "retrieve",
 				httpMethod: "GET",
 				path: "/v1/memory_stores/{memory_store_id}/memories/{memory_id}",
@@ -806,6 +812,18 @@ describe("Cloudflare Forge pipeline", () => {
 				name: "update",
 				httpMethod: "POST",
 				path: "/v1/memory_stores/{memory_store_id}/memories/{memory_id}",
+			},
+			{
+				group: "memory-stores:memories:versions",
+				name: "list",
+				httpMethod: "GET",
+				path: "/v1/memory_stores/{memory_store_id}/memories/{memory_id}/versions",
+			},
+			{
+				group: "memory-stores:memories:versions",
+				name: "retrieve",
+				httpMethod: "GET",
+				path: "/v1/memory_stores/{memory_store_id}/memories/{memory_id}/versions/{version_id}",
 			},
 			{ group: "models", name: "list", httpMethod: "GET", path: "/v1/models" },
 			{ group: "models", name: "retrieve", httpMethod: "GET", path: "/v1/models/{model_id}" },

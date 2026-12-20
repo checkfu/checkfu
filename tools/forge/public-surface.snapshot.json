@@ -5886,6 +5886,160 @@
 					}
 				}
 			},
+			"GET /v1/memory_stores/{memory_store_id}/memories/{memory_id}/versions": {
+				"operationId": "memory_stores.listMemoryVersions",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "memory_id",
+						"required": true,
+						"schemaHash": "22ccdeb48f624bafdacfb712e743ec4657e45ec75873bfb84d42d95a29ada24c"
+					},
+					{
+						"in": "path",
+						"name": "memory_store_id",
+						"required": true,
+						"schemaHash": "22ccdeb48f624bafdacfb712e743ec4657e45ec75873bfb84d42d95a29ada24c"
+					},
+					{
+						"in": "query",
+						"name": "limit",
+						"required": false,
+						"schemaHash": "3986917f9f24defc9a71f36eba30c8f4b6372366c7d09893c89738ad6068099f"
+					},
+					{
+						"in": "query",
+						"name": "page",
+						"required": false,
+						"schemaHash": "17c70ca28fb86c6c8cbd4521484356143c209b6c2ac571d57d0bbb33f2facadd"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["data", "next_page"],
+						"requiredFields": ["data", "next_page"],
+						"schemaHash": "4d9385866e7716faa6558dc56674ca60d7d964a6eef5e32a253babecae0815cd"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"GET /v1/memory_stores/{memory_store_id}/memories/{memory_id}/versions/{version_id}": {
+				"operationId": "memory_stores.getMemoryVersion",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "memory_id",
+						"required": true,
+						"schemaHash": "22ccdeb48f624bafdacfb712e743ec4657e45ec75873bfb84d42d95a29ada24c"
+					},
+					{
+						"in": "path",
+						"name": "memory_store_id",
+						"required": true,
+						"schemaHash": "22ccdeb48f624bafdacfb712e743ec4657e45ec75873bfb84d42d95a29ada24c"
+					},
+					{
+						"in": "path",
+						"name": "version_id",
+						"required": true,
+						"schemaHash": "29ec966ad6b37d138ce2bb9a66d3242c99e3e644bdc66b199a9e593f801851d5"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": [
+							"author",
+							"content",
+							"created_at",
+							"id",
+							"memory_id",
+							"memory_store_id",
+							"path",
+							"redacted",
+							"redaction_reason",
+							"type"
+						],
+						"requiredFields": [
+							"author",
+							"content",
+							"created_at",
+							"id",
+							"memory_id",
+							"memory_store_id",
+							"path",
+							"redacted",
+							"redaction_reason",
+							"type"
+						],
+						"schemaHash": "461f2df2ec503ef29e839cdc59ea9b74e198998ee16458cf87e3a52d7e32d80f"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"GET /v1/models": {
 				"operationId": "models.list",
 				"parameters": [
@@ -14429,6 +14583,100 @@
 					}
 				}
 			},
+			"POST /v1/memory_stores/{memory_store_id}/memories/{memory_id}/redact": {
+				"operationId": "memory_stores.redactMemory",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "memory_id",
+						"required": true,
+						"schemaHash": "22ccdeb48f624bafdacfb712e743ec4657e45ec75873bfb84d42d95a29ada24c"
+					},
+					{
+						"in": "path",
+						"name": "memory_store_id",
+						"required": true,
+						"schemaHash": "22ccdeb48f624bafdacfb712e743ec4657e45ec75873bfb84d42d95a29ada24c"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": ["reason", "version_id"],
+					"requiredFields": ["reason"],
+					"schemaHash": "edcc1083e5398b4e6bbec88c5ed1fd48b8ca7e8c7ebe768665b45061e192c1e2"
+				},
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": [
+							"author",
+							"content",
+							"created_at",
+							"id",
+							"memory_id",
+							"memory_store_id",
+							"path",
+							"redacted",
+							"redaction_reason",
+							"type"
+						],
+						"requiredFields": [
+							"author",
+							"content",
+							"created_at",
+							"id",
+							"memory_id",
+							"memory_store_id",
+							"path",
+							"redacted",
+							"redaction_reason",
+							"type"
+						],
+						"schemaHash": "461f2df2ec503ef29e839cdc59ea9b74e198998ee16458cf87e3a52d7e32d80f"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"POST /v1/oauth_clients": {
 				"operationId": "oauth_clients.create",
 				"parameters": [
@@ -19945,8 +20193,10 @@
 					"MemoryStoreMemoriesCreateParams",
 					"MemoryStoreMemoriesDeleteParams",
 					"MemoryStoreMemoriesListParams",
+					"MemoryStoreMemoriesRedactParams",
 					"MemoryStoreMemoriesRetrieveParams",
 					"MemoryStoreMemoriesUpdateParams",
+					"MemoryStoreMemoriesVersionsListParams",
 					"MemoryStoreUpdateParams",
 					"ModelListParams",
 					"ModelRequestUsage",
@@ -20234,6 +20484,9 @@
 					"MemoryBodyLimit",
 					"MemoryListItem",
 					"MemoryStoreParams",
+					"MemoryVersion",
+					"MemoryVersionId",
+					"MemoryVersionSummary",
 					"MessageAgentBody",
 					"ModelRequestUsage",
 					"OAuthCredentialResource",
@@ -20242,6 +20495,7 @@
 					"ProviderCredentialDefinition",
 					"PublishAgentBody",
 					"redactApiErrorEnvelope",
+					"RedactMemoryBody",
 					"RegisterInboundSubscriptionBody",
 					"RELAY_METHOD_HEADER",
 					"RELAY_URL_HEADER",
@@ -20737,6 +20991,9 @@
 					"MemoryBodyLimit",
 					"MemoryListItem",
 					"MemoryStoreParams",
+					"MemoryVersion",
+					"MemoryVersionId",
+					"MemoryVersionSummary",
 					"MessageAgentBody",
 					"ModelRequestUsage",
 					"OAuthCredentialResource",
@@ -20745,6 +21002,7 @@
 					"ProviderCredentialDefinition",
 					"PublishAgentBody",
 					"redactApiErrorEnvelope",
+					"RedactMemoryBody",
 					"RegisterInboundSubscriptionBody",
 					"RELAY_METHOD_HEADER",
 					"RELAY_URL_HEADER",
@@ -22032,8 +22290,10 @@
 					"MemoryStoreMemoriesCreateParams",
 					"MemoryStoreMemoriesDeleteParams",
 					"MemoryStoreMemoriesListParams",
+					"MemoryStoreMemoriesRedactParams",
 					"MemoryStoreMemoriesRetrieveParams",
 					"MemoryStoreMemoriesUpdateParams",
+					"MemoryStoreMemoriesVersionsListParams",
 					"MemoryStoreResource",
 					"MemoryStoreSnapshot",
 					"MemoryStoreUpdateParams",
@@ -22402,8 +22662,11 @@
 					"memoryStoresMemoriesCreate",
 					"memoryStoresMemoriesDelete",
 					"memoryStoresMemoriesList",
+					"memoryStoresMemoriesRedact",
 					"memoryStoresMemoriesRetrieve",
 					"memoryStoresMemoriesUpdate",
+					"memoryStoresMemoriesVersionsList",
+					"memoryStoresMemoriesVersionsRetrieve",
 					"memoryStoresRetrieve",
 					"memoryStoresUpdate",
 					"modelsList",
@@ -24225,6 +24488,11 @@
 				"path": "/v1/memory_stores/{memory_store_id}/memories",
 				"kind": "paginated"
 			},
+			"memoryStores.memories.redact": {
+				"httpMethod": "POST",
+				"path": "/v1/memory_stores/{memory_store_id}/memories/{memory_id}/redact",
+				"kind": "unary"
+			},
 			"memoryStores.memories.retrieve": {
 				"httpMethod": "GET",
 				"path": "/v1/memory_stores/{memory_store_id}/memories/{memory_id}",
@@ -24233,6 +24501,16 @@
 			"memoryStores.memories.update": {
 				"httpMethod": "POST",
 				"path": "/v1/memory_stores/{memory_store_id}/memories/{memory_id}",
+				"kind": "unary"
+			},
+			"memoryStores.memories.versions.list": {
+				"httpMethod": "GET",
+				"path": "/v1/memory_stores/{memory_store_id}/memories/{memory_id}/versions",
+				"kind": "paginated"
+			},
+			"memoryStores.memories.versions.retrieve": {
+				"httpMethod": "GET",
+				"path": "/v1/memory_stores/{memory_store_id}/memories/{memory_id}/versions/{version_id}",
 				"kind": "unary"
 			},
 			"memoryStores.retrieve": {
@@ -28862,6 +29140,36 @@
 				}
 			]
 		},
+		"checkfu memory-stores:memories redact": {
+			"command": "checkfu memory-stores:memories redact",
+			"args": [],
+			"flags": [
+				{
+					"name": "memory-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "memory-store-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "reason",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "version-id",
+					"aliases": [],
+					"required": false,
+					"type": "ID"
+				}
+			]
+		},
 		"checkfu memory-stores:memories retrieve": {
 			"command": "checkfu memory-stores:memories retrieve",
 			"args": [],
@@ -28907,6 +29215,65 @@
 					"aliases": [],
 					"required": false,
 					"type": "JSON|YAML|@FILE"
+				}
+			]
+		},
+		"checkfu memory-stores:memories:versions": {
+			"command": "checkfu memory-stores:memories:versions",
+			"args": [],
+			"flags": []
+		},
+		"checkfu memory-stores:memories:versions list": {
+			"command": "checkfu memory-stores:memories:versions list",
+			"args": [],
+			"flags": [
+				{
+					"name": "limit",
+					"aliases": [],
+					"required": false,
+					"type": "N"
+				},
+				{
+					"name": "memory-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "memory-store-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "page",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				}
+			]
+		},
+		"checkfu memory-stores:memories:versions retrieve": {
+			"command": "checkfu memory-stores:memories:versions retrieve",
+			"args": [],
+			"flags": [
+				{
+					"name": "memory-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "memory-store-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "version-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
 				}
 			]
 		},
@@ -32511,6 +32878,13 @@
 				"idempotent": true,
 				"destructive": false
 			},
+			"memoryStores_getMemoryVersion": {
+				"method": "GET",
+				"path": "/v1/memory_stores/{memory_store_id}/memories/{memory_id}/versions/{version_id}",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
 			"memoryStores_listMemories": {
 				"method": "GET",
 				"path": "/v1/memory_stores/{memory_store_id}/memories",
@@ -32524,6 +32898,20 @@
 				"readOnly": true,
 				"idempotent": true,
 				"destructive": false
+			},
+			"memoryStores_listMemoryVersions": {
+				"method": "GET",
+				"path": "/v1/memory_stores/{memory_store_id}/memories/{memory_id}/versions",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
+			"memoryStores_redactMemory": {
+				"method": "POST",
+				"path": "/v1/memory_stores/{memory_store_id}/memories/{memory_id}/redact",
+				"readOnly": false,
+				"idempotent": false,
+				"destructive": true
 			},
 			"memoryStores_updateMemory": {
 				"method": "POST",

@@ -21,6 +21,7 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { makeMemoryStoreEvents, memoryStoreListingRow } from "../Memory/MemoryStoreRecords.ts"
 import { MemoryAccess } from "../MemoryAccess.ts"
+import type { MemoryVersionSummary } from "../Memory/VersionedMemoryStore.ts"
 import { measureContent, memoryIdOf } from "../MemoryIdentity.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantMemoryStoreRecord } from "../Tenant/TenantStore.ts"
@@ -47,6 +48,26 @@ const memoryPageCursor = Schema.decodeUnknownOption(
 	Schema.fromJsonString(Schema.Struct({ scope: Schema.String, after: MemoryPath })),
 )
 const utf8 = new TextEncoder()
+
+/** What a memory's live content becomes when its latest version is redacted. */
+const redactedContent = (reason: string) => `[redacted: ${reason}]`
+
+const versionResource = (
+	storeId: MemoryStoreId,
+	memoryId: MemoryId,
+	path: string,
+	version: MemoryVersionSummary,
+) => ({
+	id: version.commitId,
+	type: "memory_version" as const,
+	memory_id: memoryId,
+	memory_store_id: storeId,
+	path,
+	author: version.author,
+	created_at: recordedAt(version.createdAt),
+	redacted: version.redacted,
+	redaction_reason: version.redactionReason,
+})
 
 const storeResource = (record: TenantMemoryStoreRecord) => ({
 	id: MemoryStoreId.make(record.id),
@@ -161,6 +182,23 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 						),
 					)
 				return found ?? (yield* reject(404, `Memory ${memoryId} not found in store ${storeId}.`))
+			})
+
+		const readVersion = (
+			storeId: MemoryStoreId,
+			path: string,
+			versionId: string,
+			workspaceId: WorkspaceId,
+		) =>
+			Effect.gen(function* () {
+				const found = yield* access
+					.readMemoryVersion(storeId, path, versionId, { workspaceId })
+					.pipe(
+						Effect.catchTag("MemoryStoreNotFound", () =>
+							reject(404, `Memory store ${storeId} not found.`, { resource_id: storeId }),
+						),
+					)
+				return found ?? (yield* reject(404, `Memory version ${versionId} not found.`))
 			})
 
 		return handlers
@@ -399,6 +437,96 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 				Effect.flatMap(CurrentWorkspace, (workspaceId) =>
 					existingMemory(params.memory_store_id, params.memory_id, workspaceId),
 				).pipe(handled),
+			)
+			.handle("listMemoryVersions", ({ params, query }) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					const storeId = params.memory_store_id
+					yield* requireStore(storeId, workspaceId)
+					const memory = yield* existingMemory(storeId, params.memory_id, workspaceId)
+					const page = yield* access
+						.listMemoryVersions(storeId, memory.path, {
+							limit: query.limit ?? 50,
+							...(query.page === undefined ? {} : { before: query.page }),
+							workspaceId,
+						})
+						.pipe(
+							Effect.catchTag("MemoryStoreNotFound", () =>
+								reject(404, `Memory store ${storeId} not found.`, { resource_id: storeId }),
+							),
+						)
+					return listPage(
+						page.versions.map((version) =>
+							versionResource(storeId, params.memory_id, memory.path, version),
+						),
+						page.next,
+					)
+				}).pipe(handled),
+			)
+			.handle("getMemoryVersion", ({ params }) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					const storeId = params.memory_store_id
+					yield* requireStore(storeId, workspaceId)
+					const memory = yield* existingMemory(storeId, params.memory_id, workspaceId)
+					const found = yield* readVersion(storeId, memory.path, params.version_id, workspaceId)
+					return {
+						...versionResource(storeId, params.memory_id, memory.path, found.summary),
+						content: found.content,
+					}
+				}).pipe(handled),
+			)
+			.handle("redactMemory", ({ params, payload }) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					const storeId = params.memory_store_id
+					const store = yield* requireStore(storeId, workspaceId)
+					if (store.status !== "active") {
+						return yield* rejectArchived("Memory store is archived and read-only.", storeId)
+					}
+					const memory = yield* existingMemory(storeId, params.memory_id, workspaceId)
+					const latest = (yield* access
+						.listMemoryVersions(storeId, memory.path, { limit: 1, workspaceId })
+						.pipe(
+							Effect.catchTag("MemoryStoreNotFound", () =>
+								reject(404, `Memory store ${storeId} not found.`, { resource_id: storeId }),
+							),
+						)).versions[0]
+					const target = payload.version_id ?? latest?.commitId
+					if (target === undefined) {
+						return yield* reject(404, "The memory has no saved version to redact.")
+					}
+					yield* readVersion(storeId, memory.path, target, workspaceId)
+					yield* access
+						.redactMemoryVersion(storeId, {
+							commitId: target,
+							reason: payload.reason,
+							author: "api",
+							workspaceId,
+						})
+						.pipe(
+							Effect.catchTags({
+								MemoryStoreNotFound: () =>
+									reject(404, `Memory store ${storeId} not found.`, { resource_id: storeId }),
+								MemoryVersionNotFound: () => reject(404, `Memory version ${target} not found.`),
+							}),
+						)
+					if (latest?.commitId === target) {
+						yield* write(
+							workspaceId,
+							storeId,
+							params.memory_id,
+							memory.path,
+							redactedContent(payload.reason),
+							{ type: "content_sha256", content_sha256: memory.content_sha256 },
+						)
+					}
+					const found = yield* readVersion(storeId, memory.path, target, workspaceId)
+					return {
+						...versionResource(storeId, params.memory_id, memory.path, found.summary),
+						content: found.content,
+					}
+				}).pipe(handled),
 			)
 			.handle("updateMemory", ({ params, payload }) =>
 				Effect.gen(function* () {

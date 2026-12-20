@@ -1174,6 +1174,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"memory_stores", "listMemories">,
 		EndpointJsonBody<"memory_stores", "listMemories">
 	>
+	readonly "memoryStores.memories.redact": OperationShape<
+		EndpointParams<"memory_stores", "redactMemory">,
+		EndpointQuery<"memory_stores", "redactMemory">,
+		RequestBody<"memory_stores", "redactMemory">,
+		EndpointSuccess<"memory_stores", "redactMemory">,
+		EndpointJsonSuccess<"memory_stores", "redactMemory">,
+		EndpointJsonBody<"memory_stores", "redactMemory">
+	>
 	readonly "memoryStores.memories.retrieve": OperationShape<
 		EndpointParams<"memory_stores", "getMemory">,
 		EndpointQuery<"memory_stores", "getMemory">,
@@ -1189,6 +1197,22 @@ export interface CheckfuOperations {
 		EndpointSuccess<"memory_stores", "updateMemory">,
 		EndpointJsonSuccess<"memory_stores", "updateMemory">,
 		EndpointJsonBody<"memory_stores", "updateMemory">
+	>
+	readonly "memoryStores.memories.versions.list": OperationShape<
+		EndpointParams<"memory_stores", "listMemoryVersions">,
+		RelaxOptionalProps<EndpointQuery<"memory_stores", "listMemoryVersions">>,
+		RequestBody<"memory_stores", "listMemoryVersions">,
+		EndpointSuccess<"memory_stores", "listMemoryVersions">,
+		EndpointJsonSuccess<"memory_stores", "listMemoryVersions">,
+		EndpointJsonBody<"memory_stores", "listMemoryVersions">
+	>
+	readonly "memoryStores.memories.versions.retrieve": OperationShape<
+		EndpointParams<"memory_stores", "getMemoryVersion">,
+		EndpointQuery<"memory_stores", "getMemoryVersion">,
+		RequestBody<"memory_stores", "getMemoryVersion">,
+		EndpointSuccess<"memory_stores", "getMemoryVersion">,
+		EndpointJsonSuccess<"memory_stores", "getMemoryVersion">,
+		EndpointJsonBody<"memory_stores", "getMemoryVersion">
 	>
 	readonly "models.list": OperationShape<
 		EndpointParams<"models", "list">,
@@ -8237,11 +8261,172 @@ export class EffectIssuesResource {
 	}
 }
 
-export class EffectMemoryStoresMemoriesResource {
+export class EffectMemoryStoresMemoriesVersionsResource {
 	readonly #runtime: EffectSdkRuntime
 
 	constructor(runtime: EffectSdkRuntime) {
 		this.#runtime = runtime
+	}
+
+	/** List the versions saved for a memory, newest first, with who saved each and when. Follow next_page to continue. */
+	list(
+		memoryStoreId: PathParam<"memory_stores", "listMemoryVersions", "memory_store_id">,
+		memoryId: PathParam<"memory_stores", "listMemoryVersions", "memory_id">,
+		params: RelaxOptionalProps<EndpointQuery<"memory_stores", "listMemoryVersions">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"memory_stores", "listMemoryVersions">>, CheckfuSdkError>
+	list(
+		memoryStoreId: PathParam<"memory_stores", "listMemoryVersions", "memory_store_id">,
+		memoryId: PathParam<"memory_stores", "listMemoryVersions", "memory_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"memory_stores", "listMemoryVersions">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"memory_stores", "listMemoryVersions">, CheckfuSdkError>
+	list(
+		memoryStoreId: PathParam<"memory_stores", "listMemoryVersions", "memory_store_id">,
+		memoryId: PathParam<"memory_stores", "listMemoryVersions", "memory_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"memory_stores", "listMemoryVersions">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"memory_stores", "listMemoryVersions">
+		| WithResponse<EndpointSuccess<"memory_stores", "listMemoryVersions">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("memory_stores", "listMemoryVersions", {
+					memory_store_id: memoryStoreId,
+					memory_id: memoryId,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("memoryStores.memories.versions.list", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.memoryStores.memories.versions.list",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.memory_stores.listMemoryVersions({
+									params: pathParams,
+									query: {
+										...(params?.["page"] === undefined ? {} : { page: params["page"] }),
+										...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+									},
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Auto-paginate pages for List the versions saved for a memory, newest first, with who saved each and when. Follow next_page to continue. */
+	listPages(
+		memoryStoreId: PathParam<"memory_stores", "listMemoryVersions", "memory_store_id">,
+		memoryId: PathParam<"memory_stores", "listMemoryVersions", "memory_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"memory_stores", "listMemoryVersions">>,
+		options?: RequestOptions<never>,
+	): Stream<EndpointSuccess<"memory_stores", "listMemoryVersions">, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedPagesEffect(
+				(page) =>
+					this.list(
+						memoryStoreId,
+						memoryId,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						requestOptions,
+					),
+				query?.page,
+			)
+		})
+	}
+
+	/** Auto-paginate items for List the versions saved for a memory, newest first, with who saved each and when. Follow next_page to continue. */
+	listStream(
+		memoryStoreId: PathParam<"memory_stores", "listMemoryVersions", "memory_store_id">,
+		memoryId: PathParam<"memory_stores", "listMemoryVersions", "memory_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"memory_stores", "listMemoryVersions">>,
+		options?: RequestOptions<never>,
+	): Stream<ItemOf<EndpointSuccess<"memory_stores", "listMemoryVersions">>, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedStreamEffect(
+				(page) =>
+					this.list(
+						memoryStoreId,
+						memoryId,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						requestOptions,
+					),
+				query?.page,
+			)
+		})
+	}
+
+	/** Retrieve one version of a memory with the content it had then. A redacted version answers without content. */
+	retrieve(
+		memoryStoreId: PathParam<"memory_stores", "getMemoryVersion", "memory_store_id">,
+		memoryId: PathParam<"memory_stores", "getMemoryVersion", "memory_id">,
+		versionId: PathParam<"memory_stores", "getMemoryVersion", "version_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"memory_stores", "getMemoryVersion">>, CheckfuSdkError>
+	retrieve(
+		memoryStoreId: PathParam<"memory_stores", "getMemoryVersion", "memory_store_id">,
+		memoryId: PathParam<"memory_stores", "getMemoryVersion", "memory_id">,
+		versionId: PathParam<"memory_stores", "getMemoryVersion", "version_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"memory_stores", "getMemoryVersion">, CheckfuSdkError>
+	retrieve(
+		memoryStoreId: PathParam<"memory_stores", "getMemoryVersion", "memory_store_id">,
+		memoryId: PathParam<"memory_stores", "getMemoryVersion", "memory_id">,
+		versionId: PathParam<"memory_stores", "getMemoryVersion", "version_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"memory_stores", "getMemoryVersion">
+		| WithResponse<EndpointSuccess<"memory_stores", "getMemoryVersion">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("memory_stores", "getMemoryVersion", {
+					memory_store_id: memoryStoreId,
+					memory_id: memoryId,
+					version_id: versionId,
+				}),
+				(pathParams) =>
+					EffectFlatMap(
+						forbidIdempotencyKey("memoryStores.memories.versions.retrieve", options),
+						() =>
+							executeWithRetries(
+								this.#runtime,
+								"checkfu.memoryStores.memories.versions.retrieve",
+								"idempotent",
+								options,
+								() =>
+									this.#runtime.raw.memory_stores.getMemoryVersion({
+										params: pathParams,
+										responseMode: "decoded-and-response",
+									}),
+							),
+					),
+			),
+			options,
+		)
+	}
+}
+
+export class EffectMemoryStoresMemoriesResource {
+	readonly #runtime: EffectSdkRuntime
+	readonly versions: EffectMemoryStoresMemoriesVersionsResource
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+		this.versions = new EffectMemoryStoresMemoriesVersionsResource(runtime)
 	}
 
 	/** Create a memory at a path. Repeating the same content returns the existing memory. If the path holds different content, the request returns 409. */
@@ -8433,6 +8618,62 @@ export class EffectMemoryStoresMemoriesResource {
 				query?.page,
 			)
 		})
+	}
+
+	/** Hide a memory version's content from reads, with a reason. Without a version, the latest one is redacted and the memory's live content becomes a redaction marker, so sessions stop seeing it. Redaction hides the content from reads only: its bytes stay in the store's history until the store is deleted. */
+	redact(
+		memoryId: PathParam<"memory_stores", "redactMemory", "memory_id">,
+		params: {
+			readonly memory_store_id: PathParam<"memory_stores", "redactMemory", "memory_store_id">
+		} & RequestBody<"memory_stores", "redactMemory">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"memory_stores", "redactMemory">>, CheckfuSdkError>
+	redact(
+		memoryId: PathParam<"memory_stores", "redactMemory", "memory_id">,
+		params: {
+			readonly memory_store_id: PathParam<"memory_stores", "redactMemory", "memory_store_id">
+		} & RequestBody<"memory_stores", "redactMemory">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"memory_stores", "redactMemory">, CheckfuSdkError>
+	redact(
+		memoryId: PathParam<"memory_stores", "redactMemory", "memory_id">,
+		scoped: {
+			readonly memory_store_id: PathParam<"memory_stores", "redactMemory", "memory_store_id">
+		} & RequestBody<"memory_stores", "redactMemory">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"memory_stores", "redactMemory">
+		| WithResponse<EndpointSuccess<"memory_stores", "redactMemory">>,
+		CheckfuSdkError
+	> {
+		const memoryStoreId = scoped.memory_store_id
+		const params = omit(scoped, ["memory_store_id"])
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("memory_stores", "redactMemory", {
+					memory_store_id: memoryStoreId,
+					memory_id: memoryId,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("memoryStores.memories.redact", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.memoryStores.memories.redact",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.memory_stores.redactMemory({
+									params: pathParams,
+									payload: requestPayload("memory_stores", "redactMemory", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "memory_stores", endpoint: "redactMemory" }),
+						),
+					),
+			),
+			options,
+		)
 	}
 
 	/** Retrieve a memory with its content */

@@ -13,7 +13,7 @@ import {
 	MemoryVersionNotFound,
 	makeVersionedMemoryStoreFromStub,
 } from "./Memory/VersionedMemoryStore.ts"
-import type { MemoryVersionSummary } from "./Memory/VersionedMemoryStore.ts"
+import type { MemoryVersionPage, MemoryVersionSummary } from "./Memory/VersionedMemoryStore.ts"
 import { RepoClient } from "./Repo/RepoClient.ts"
 import { TenantClient } from "./Tenant/TenantClient.ts"
 import type { TenantStub } from "./Tenant/TenantClient.ts"
@@ -454,29 +454,36 @@ export const MemoryAccess = Effect.gen(function* () {
 			}
 		})
 
+	/** The versions saved for the memory at `path`, newest first. */
 	const listMemoryVersions = (
 		storeId: MemoryStoreId,
-		options?: { readonly limit?: number; readonly workspaceId?: WorkspaceId },
-	): Effect.Effect<ReadonlyArray<MemoryVersionSummary>, MemoryStoreNotFoundError> =>
+		path: string,
+		options: {
+			readonly limit: number
+			readonly before?: string
+			readonly workspaceId?: WorkspaceId
+		},
+	): Effect.Effect<MemoryVersionPage, MemoryStoreNotFoundError> =>
 		Effect.gen(function* () {
-			const store = yield* resolveStore(storeId, options?.workspaceId)
+			const store = yield* resolveStore(storeId, options.workspaceId)
 			if (store === null || store.status === "deleted") {
 				return yield* new MemoryStoreNotFoundError({ memory_store_id: storeId })
 			}
 			const versioned = versionedStoreFor(store)
 			if (versioned === null) {
-				return []
+				return { versions: [], next: null }
 			}
-			return yield* versioned.listVersions(options?.limit)
+			return yield* versioned.listVersionsOf(path, options.limit, options.before)
 		})
 
-	const readMemoryAtVersion = (
+	/** One saved version of the memory at `path` with its content; null when there is no such version. */
+	const readMemoryVersion = (
 		storeId: MemoryStoreId,
-		commitId: string,
 		path: string,
+		commitId: string,
 		options?: { readonly workspaceId?: WorkspaceId },
 	): Effect.Effect<
-		{ readonly content: string; readonly redacted: boolean } | null,
+		{ readonly summary: MemoryVersionSummary; readonly content: string | null } | null,
 		MemoryStoreNotFoundError
 	> =>
 		Effect.gen(function* () {
@@ -485,10 +492,7 @@ export const MemoryAccess = Effect.gen(function* () {
 				return yield* new MemoryStoreNotFoundError({ memory_store_id: storeId })
 			}
 			const versioned = versionedStoreFor(store)
-			if (versioned === null) {
-				return null
-			}
-			return yield* versioned.readAtVersion(commitId, path)
+			return versioned === null ? null : yield* versioned.readVersionOf(commitId, path)
 		})
 
 	const redactMemoryVersion = (
@@ -525,7 +529,7 @@ export const MemoryAccess = Effect.gen(function* () {
 		read,
 		remove,
 		listMemoryVersions,
-		readMemoryAtVersion,
+		readMemoryVersion,
 		redactMemoryVersion,
 	}
 })

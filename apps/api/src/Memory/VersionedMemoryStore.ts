@@ -1,6 +1,7 @@
 import * as Clock from "effect/Clock"
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import type { RepoStub } from "../Repo/RepoClient.ts"
 import type { CommitRecord, RepoStore, TreeEntry } from "../Repo/RepoStore.ts"
@@ -22,6 +23,12 @@ export class MemoryVersionNotFound extends Data.TaggedError("MemoryVersionNotFou
 	readonly commitId: string
 	readonly message: string
 }> {}
+
+/** One page of a memory's saved versions, newest first, and where the next page starts. */
+export interface MemoryVersionPage {
+	readonly versions: ReadonlyArray<MemoryVersionSummary>
+	readonly next: string | null
+}
 
 export interface MemoryStoreIdentity {
 	readonly tenantId: string
@@ -52,6 +59,42 @@ type RedactionMap = Readonly<
 
 const textEncoder = new TextEncoder()
 const textDecoder = new TextDecoder()
+
+const withoutSlashes = (path: string) => path.replace(/^\/+/, "").replace(/\/+$/, "")
+
+/** How many commits one page of a memory's versions looks at, and how many pages of those at most. */
+const VERSION_SCAN_PAGE = 200
+const VERSION_SCAN_PAGES = 10
+
+const MemoryPathMetadata = Schema.fromJsonString(
+	Schema.Struct({ memory_path: Schema.optionalKey(Schema.String) }),
+)
+const decodeMemoryPathMetadata = Schema.decodeUnknownOption(MemoryPathMetadata)
+
+const summaryOf = (commit: CommitRecord, redactions: RedactionMap): MemoryVersionSummary => {
+	const redacted = redactions[commit.commitId]
+	return {
+		commitId: commit.commitId,
+		parentId: commit.parentId,
+		author: commit.author,
+		message: redacted !== undefined ? "[REDACTED]" : commit.message,
+		createdAt: commit.createdAt,
+		redacted: redacted !== undefined,
+		redactionReason: redacted?.reason ?? null,
+	}
+}
+
+/**
+ * Whether a commit saved or deleted the memory at `path`. A commit says so in its metadata; a delete
+ * made before that was recorded says so in its message.
+ */
+const commitTouches = (commit: CommitRecord, path: string): boolean => {
+	const wanted = withoutSlashes(path)
+	const recorded = Option.getOrUndefined(decodeMemoryPathMetadata(commit.metadataJson))?.memory_path
+	return recorded === undefined
+		? commit.message === `delete ${path}` || commit.message === `delete /${wanted}`
+		: withoutSlashes(recorded) === wanted
+}
 
 /**
  * Versioned Memory Store backed directly by RepoLineageDO (PR 3.4):
@@ -93,6 +136,7 @@ export const makeVersionedMemoryStore = (repo: RepoStore) => {
 			author: input.author,
 			message: `delete ${input.path}`,
 			deletes: [input.path],
+			metadata: { memory_path: input.path },
 		})
 		return result.commit
 	}
@@ -229,6 +273,7 @@ export const makeVersionedMemoryStoreFromStub = (
 				author: input.author,
 				message: `delete ${input.path}`,
 				deletes: [input.path],
+				metadata: { memory_path: input.path },
 			})
 			return result.commit
 		})
@@ -280,6 +325,61 @@ export const makeVersionedMemoryStoreFromStub = (
 			})
 		})
 
+	/** The versions saved for the memory at `path`, newest first, after `before` when given. */
+	const listVersionsOf = (
+		path: string,
+		limit: number,
+		before?: string,
+	): Effect.Effect<MemoryVersionPage> =>
+		Effect.gen(function* () {
+			const redactions = yield* readRedactions()
+			const found: Array<CommitRecord> = []
+			let from = before
+			for (let scanned = 0; scanned < VERSION_SCAN_PAGES; scanned += 1) {
+				const commits = yield* stub.listCommitHistory(MEMORY_MAIN_REF, VERSION_SCAN_PAGE, from)
+				for (const commit of commits) {
+					if (!commitTouches(commit, path)) {
+						continue
+					}
+					if (found.length === limit) {
+						return {
+							versions: found.map((saved) => summaryOf(saved, redactions)),
+							next: found.at(-1)?.commitId ?? null,
+						}
+					}
+					found.push(commit)
+				}
+				const last = commits.at(-1)
+				if (last === undefined || commits.length < VERSION_SCAN_PAGE) {
+					return { versions: found.map((saved) => summaryOf(saved, redactions)), next: null }
+				}
+				from = last.commitId
+			}
+			return { versions: found.map((saved) => summaryOf(saved, redactions)), next: from ?? null }
+		})
+
+	/** One saved version of the memory at `path` with its content; null when that commit did not touch it. */
+	const readVersionOf = (
+		commitId: string,
+		path: string,
+	): Effect.Effect<{
+		readonly summary: MemoryVersionSummary
+		readonly content: string | null
+	} | null> =>
+		Effect.gen(function* () {
+			const commit = yield* stub.getCommit(commitId)
+			if (commit === null || !commitTouches(commit, path)) {
+				return null
+			}
+			const redactions = yield* readRedactions()
+			const summary = summaryOf(commit, redactions)
+			if (summary.redacted) {
+				return { summary, content: null }
+			}
+			const read = yield* readAtVersion(commitId, path)
+			return { summary, content: read === null ? null : read.content }
+		})
+
 	const readAtVersion = (
 		commitId: string,
 		path: string,
@@ -313,6 +413,8 @@ export const makeVersionedMemoryStoreFromStub = (
 		deleteMemory,
 		redactVersion,
 		listVersions,
+		listVersionsOf,
+		readVersionOf,
 		readAtVersion,
 		listFiles,
 	}
