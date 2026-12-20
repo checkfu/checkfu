@@ -56,6 +56,7 @@ Configure built-in tools, MCP servers, OpenAPI toolsets, and custom tools on the
 - **`default_model_spend_limit_micro_usd`**: The model spend limit, in millionths of a US dollar, that each new session of this agent starts with when it is created without its own `model_spend_limit_micro_usd`. Sessions from the API, channels and automations all take it. Pinned into each agent version; a session keeps the limit it started with. `null` on update removes it.
 - **`turn_timeout_seconds`** (`30` to `3,600`): How long each turn of the agent's sessions may run, in place of the deployment's turn limit. A turn past it ends the way a turn past the deployment's limit does.
 - **`stream_idle_timeout_seconds`** (`5` to `600`): A model stream that sends nothing for this long is ended; the turn ends with `retries_exhausted` and a `session.error` of type `model_stream_idle`. Off when omitted.
+- **`handoff_tools`** (up to 32 tool names, custom tools included): Tools that hand the work to a person. A run whose last successful tool call is one of them completes with `handed_off: true`, and `GET /v1/sessions/{id}/runs?handed_off=true` lists those runs.
 - **`max_identical_tool_calls`** (`2` to `100`): Once the model makes the same tool call, with the same arguments and the same result, this many times in a row in one turn, the turn ends with stop reason `refusal` and no further model request. Off when omitted.
 
 Each of these limits is pinned into each agent version, and `null` on update removes it.
@@ -105,6 +106,10 @@ await client.agents.update(agent.id, {
 - Archiving a listed Agent takes it out of use. A new Session of a parent that lists it is refused with `409 resource_archived`, and so is an edit to that parent, with `400`, until the edit drops it from `agents`. Sessions created before the archive keep their pinned roster.
 - Subagents cannot spawn nested subagents.
 - Subagent events carry `subagent_id`, pause the parent turn when confirmation is required, stop when the Session is interrupted or archived, and count toward the Session's spend limit. Pass `subagents: null` to disable.
+
+## Message an agent
+
+`POST /v1/agents/{agent_id}/message {input, key?, wait?, timeout_ms?}` sends one message and returns `{session_id, run_id, status, text}`. Without `key`, each message starts a new Session in the workspace's default Environment. With a `key` (your own name for the conversation), the first message starts its Session and later ones with the same key continue it. By default the request waits up to `timeout_ms` (default 60,000, at most 120,000) for the run to settle or ask for an answer. A `queued` or `running` status means the wait ended first, so follow the run by `run_id`. `requires_action` means the agent is waiting for a tool confirmation or a custom tool result. Over [MCP](/reference/mcp), the same call is the `agents_message` endpoint.
 
 ## Versions
 

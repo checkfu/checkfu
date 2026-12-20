@@ -79,7 +79,7 @@ Custom tools cannot reuse reserved names (`read`, `ls`, `find`, `grep`, `write`,
 | Images per message or tool result         | 8 (`image/png`, `image/jpeg`, `image/gif`, `image/webp`); max 1,500,000 JSON bytes total |
 | `system.message`                          | 1,000 blocks per event; 100,000 cumulative JSON chars per Session                        |
 | Event `id`, `Idempotency-Key`             | 1 to 128                                                                                 |
-| Queued messages during a turn             | 8 (9th returns `429`)                                                                    |
+| Queued messages during a turn             | 32 (33rd returns `429`)                                                                  |
 | Tool calls per turn / per run             | 64 / 100                                                                                 |
 | `bash` timeout                            | 120 seconds default, 600 max                                                             |
 | Image returned to the model               | 1,048,576 bytes                                                                          |
