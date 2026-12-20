@@ -368,6 +368,32 @@ await fails(
 	/409/,
 )
 await listed(["memory-stores:memories", "list", ...storeId], memory.id)
+const memoryVersions = await run(["memory-stores:memories:versions", "list", ...memoryId])
+assert.equal(memoryVersions.data.length, 2)
+const firstMemoryVersion = memoryVersions.data[1]
+assert.equal(
+	(
+		await run([
+			"memory-stores:memories:versions",
+			"retrieve",
+			...memoryId,
+			"--version-id",
+			firstMemoryVersion.id,
+		])
+	).content,
+	"hello",
+)
+const redactedMemoryVersion = await run([
+	"memory-stores:memories",
+	"redact",
+	...memoryId,
+	"--reason",
+	"held a name",
+	"--version-id",
+	firstMemoryVersion.id,
+])
+assert.equal(redactedMemoryVersion.redacted, true)
+assert.equal(redactedMemoryVersion.content, null)
 
 const binary = Buffer.from([0, 255, 128, 10, 13, 0])
 const artifact = await run(["artifacts", "create"], {

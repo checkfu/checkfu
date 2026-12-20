@@ -2731,11 +2731,67 @@ export class IssuesResource {
 	}
 }
 
-export class MemoryStoresMemoriesResource {
+export class MemoryStoresMemoriesVersionsResource {
 	readonly #runtime: PromiseSdkRuntime
 
 	constructor(runtime: PromiseSdkRuntime) {
 		this.#runtime = runtime
+	}
+
+	/** List the versions saved for a memory, newest first, with who saved each and when. Follow next_page to continue. */
+	list(
+		memoryStoreId: PromiseOperationTypes["memoryStores.memories.versions.list"]["path"]["memory_store_id"],
+		memoryId: PromiseOperationTypes["memoryStores.memories.versions.list"]["path"]["memory_id"],
+		params?: PromiseOperationTypes["memoryStores.memories.versions.list"]["query"],
+		options?: PromiseRequestOptions<never>,
+	): PagePromise<
+		CursorPage<ItemOf<PromiseOperationTypes["memoryStores.memories.versions.list"]["result"]>>,
+		ItemOf<PromiseOperationTypes["memoryStores.memories.versions.list"]["result"]>
+	> {
+		return listOperation(
+			this.#runtime,
+			{
+				id: "memoryStores.memories.versions.list",
+				method: "GET",
+				path: "/v1/memory_stores/{memory_store_id}/memories/{memory_id}/versions",
+				safety: "idempotent",
+				query: ["page", "limit"],
+			},
+			{ path: { memory_store_id: memoryStoreId, memory_id: memoryId }, query: params },
+			options,
+		)
+	}
+
+	/** Retrieve one version of a memory with the content it had then. A redacted version answers without content. */
+	retrieve(
+		memoryStoreId: PromiseOperationTypes["memoryStores.memories.versions.retrieve"]["path"]["memory_store_id"],
+		memoryId: PromiseOperationTypes["memoryStores.memories.versions.retrieve"]["path"]["memory_id"],
+		versionId: PromiseOperationTypes["memoryStores.memories.versions.retrieve"]["path"]["version_id"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<
+		WithRequestId<PromiseOperationTypes["memoryStores.memories.versions.retrieve"]["result"]>
+	> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "memoryStores.memories.versions.retrieve",
+				method: "GET",
+				path: "/v1/memory_stores/{memory_store_id}/memories/{memory_id}/versions/{version_id}",
+				safety: "idempotent",
+			},
+			{ path: { memory_store_id: memoryStoreId, memory_id: memoryId, version_id: versionId } },
+			options,
+		)
+	}
+}
+
+export class MemoryStoresMemoriesResource {
+	readonly #runtime: PromiseSdkRuntime
+	readonly versions: MemoryStoresMemoriesVersionsResource
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+		this.versions = new MemoryStoresMemoriesVersionsResource(runtime)
 	}
 
 	/** Create a memory at a path. Repeating the same content returns the existing memory. If the path holds different content, the request returns 409. */
@@ -2797,6 +2853,32 @@ export class MemoryStoresMemoriesResource {
 				query: ["page", "limit", "path_prefix", "depth"],
 			},
 			{ path: { memory_store_id: memoryStoreId }, query: params },
+			options,
+		)
+	}
+
+	/** Hide a memory version's content from reads, with a reason. Without a version, the latest one is redacted and the memory's live content becomes a redaction marker, so sessions stop seeing it. Redaction hides the content from reads only: its bytes stay in the store's history until the store is deleted. */
+	redact(
+		memoryId: PromiseOperationTypes["memoryStores.memories.redact"]["path"]["memory_id"],
+		params: {
+			readonly memory_store_id: PromiseOperationTypes["memoryStores.memories.redact"]["path"]["memory_store_id"]
+		} & PromiseOperationTypes["memoryStores.memories.redact"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["memoryStores.memories.redact"]["result"]>> {
+		const memoryStoreId = params.memory_store_id
+		return callOperation(
+			this.#runtime,
+			{
+				id: "memoryStores.memories.redact",
+				method: "POST",
+				path: "/v1/memory_stores/{memory_store_id}/memories/{memory_id}/redact",
+				safety: "pre-commit-only",
+			},
+			{
+				path: { memory_store_id: memoryStoreId, memory_id: memoryId },
+				body: params,
+				omit: "memory_store_id",
+			},
 			options,
 		)
 	}
@@ -8086,6 +8168,10 @@ export type JsonUpdateMemoryStoreBodyInput = {
 	readonly metadata?: JsonResourceMetadataPatchInput | null | undefined
 }
 export type JsonCreateMemoryBodyInput = { readonly path: string; readonly content: string }
+export type JsonRedactMemoryBodyInput = {
+	readonly reason: string
+	readonly version_id?: string | undefined
+}
 export type JsonUpdateMemoryBodyInput = {
 	readonly content: string
 	readonly precondition?:
@@ -12415,6 +12501,23 @@ export interface PromiseOperationTypes {
 			readonly next_page: string | null
 		}
 	}
+	"memoryStores.memories.redact": {
+		readonly path: { readonly memory_store_id: string; readonly memory_id: string }
+		readonly query: never
+		readonly body: JsonRedactMemoryBodyInput
+		readonly result: {
+			readonly id: string
+			readonly type: "memory_version"
+			readonly memory_id: string
+			readonly memory_store_id: string
+			readonly path: string
+			readonly author: string
+			readonly created_at: string
+			readonly redacted: boolean
+			readonly redaction_reason: string | null
+			readonly content: string | null
+		}
+	}
 	"memoryStores.memories.retrieve": {
 		readonly path: { readonly memory_store_id: string; readonly memory_id: string }
 		readonly query: never
@@ -12447,6 +12550,46 @@ export interface PromiseOperationTypes {
 			readonly version: number
 			readonly created_at: string
 			readonly updated_at: string
+		}
+	}
+	"memoryStores.memories.versions.list": {
+		readonly path: { readonly memory_store_id: string; readonly memory_id: string }
+		readonly query: { readonly page?: string | undefined; readonly limit?: number | undefined }
+		readonly body: never
+		readonly result: {
+			readonly data: ReadonlyArray<{
+				readonly id: string
+				readonly type: "memory_version"
+				readonly memory_id: string
+				readonly memory_store_id: string
+				readonly path: string
+				readonly author: string
+				readonly created_at: string
+				readonly redacted: boolean
+				readonly redaction_reason: string | null
+			}>
+			readonly next_page: string | null
+		}
+	}
+	"memoryStores.memories.versions.retrieve": {
+		readonly path: {
+			readonly memory_store_id: string
+			readonly memory_id: string
+			readonly version_id: string
+		}
+		readonly query: never
+		readonly body: never
+		readonly result: {
+			readonly id: string
+			readonly type: "memory_version"
+			readonly memory_id: string
+			readonly memory_store_id: string
+			readonly path: string
+			readonly author: string
+			readonly created_at: string
+			readonly redacted: boolean
+			readonly redaction_reason: string | null
+			readonly content: string | null
 		}
 	}
 	"models.list": {

@@ -207,6 +207,10 @@ export type MemoryStoreMemoriesDeleteParams =
 /** Parameters for `memoryStores.memories.list`. */
 export type MemoryStoreMemoriesListParams =
 	PromiseOperationTypes["memoryStores.memories.list"]["query"]
+/** Parameters for `memoryStores.memories.redact`. */
+export type MemoryStoreMemoriesRedactParams = {
+	readonly memory_store_id: PromiseOperationTypes["memoryStores.memories.redact"]["path"]["memory_store_id"]
+} & PromiseOperationTypes["memoryStores.memories.redact"]["body"]
 /** Parameters for `memoryStores.memories.retrieve`. */
 export type MemoryStoreMemoriesRetrieveParams = {
 	readonly memory_store_id: PromiseOperationTypes["memoryStores.memories.retrieve"]["path"]["memory_store_id"]
@@ -215,6 +219,9 @@ export type MemoryStoreMemoriesRetrieveParams = {
 export type MemoryStoreMemoriesUpdateParams = {
 	readonly memory_store_id: PromiseOperationTypes["memoryStores.memories.update"]["path"]["memory_store_id"]
 } & PromiseOperationTypes["memoryStores.memories.update"]["body"]
+/** Parameters for `memoryStores.memories.versions.list`. */
+export type MemoryStoreMemoriesVersionsListParams =
+	PromiseOperationTypes["memoryStores.memories.versions.list"]["query"]
 /** Parameters for `models.list`. */
 export type ModelListParams = PromiseOperationTypes["models.list"]["query"]
 /** Parameters for `oauthClients.create`. */
@@ -452,7 +459,9 @@ export interface ParamsByOperation {
 	readonly "memoryStores.memories.create": MemoryStoreMemoriesCreateParams
 	readonly "memoryStores.memories.delete": MemoryStoreMemoriesDeleteParams
 	readonly "memoryStores.memories.list": MemoryStoreMemoriesListParams
+	readonly "memoryStores.memories.redact": MemoryStoreMemoriesRedactParams
 	readonly "memoryStores.memories.update": MemoryStoreMemoriesUpdateParams
+	readonly "memoryStores.memories.versions.list": MemoryStoreMemoriesVersionsListParams
 	readonly "models.list": ModelListParams
 	readonly "oauthClients.create": OauthClientCreateParams
 	readonly "oauthClients.list": OauthClientListParams

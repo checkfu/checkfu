@@ -1,0 +1,166 @@
+import { expect, it } from "@effect/vitest"
+import * as Effect from "effect/Effect"
+import { makeApiHandler } from "../src/Http/Router.ts"
+import {
+	AUTH_HEADERS,
+	makeAssistantReply,
+	makePiDurableTestLayer,
+	sendRequest,
+} from "./helpers/ApiHarness.ts"
+
+interface Reply<A> {
+	readonly status: number
+	readonly body: A
+}
+
+interface Version {
+	readonly id: string
+	readonly type: string
+	readonly path: string
+	readonly author: string
+	readonly created_at: string
+	readonly redacted: boolean
+	readonly redaction_reason: string | null
+	readonly content?: string | null
+}
+
+interface Memory {
+	readonly id: string
+	readonly content: string
+}
+
+interface VersionPage {
+	readonly data: ReadonlyArray<Version>
+	readonly next_page: string | null
+}
+
+it("lists a memory's versions with their authors, reads one, and redacts one with its reason", async () => {
+	const world = makePiDurableTestLayer(async (model) => makeAssistantReply(model, null, "ok", 1, 1))
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const call = <A>(method: string, path: string, body?: unknown) =>
+					Effect.flatMap(
+						sendRequest(fetch, {
+							method,
+							path,
+							headers: AUTH_HEADERS,
+							...(body === undefined ? {} : { body }),
+						}),
+						(response) =>
+							Effect.promise(async (): Promise<Reply<A>> => ({
+								status: response.status,
+								body: (await response.json()) as A,
+							})),
+					)
+				const store = yield* call<{ readonly id: string }>("POST", "/v1/memory_stores", {
+					name: "History",
+				})
+				const base = `/v1/memory_stores/${store.body.id}/memories`
+				const created = yield* call<Memory>("POST", base, {
+					path: "/notes/a.md",
+					content: "first",
+				})
+				expect(created.status).toBe(201)
+				const other = yield* call<Memory>("POST", base, { path: "/notes/b.md", content: "other" })
+				const memory = `${base}/${created.body.id}`
+				yield* call("POST", memory, { content: "second" })
+				yield* call("POST", `${base}/${other.body.id}`, { content: "other, changed" })
+				yield* call("POST", memory, { content: "secret: hunter2" })
+
+				// Only this memory's versions, newest first, each with who saved it.
+				const listed = yield* call<VersionPage>("GET", `${memory}/versions`)
+				expect(listed.status).toBe(200)
+				expect(listed.body.data).toHaveLength(3)
+				expect(listed.body.data.every((version) => version.path === "/notes/a.md")).toBe(true)
+				expect(listed.body.data[0]).toMatchObject({
+					type: "memory_version",
+					author: "api",
+					redacted: false,
+					redaction_reason: null,
+				})
+				expect(Date.parse(listed.body.data[0]?.created_at ?? "")).not.toBeNaN()
+
+				// A page is a bounded part of the list, and its token continues it.
+				const first = yield* call<VersionPage>("GET", `${memory}/versions?limit=2`)
+				expect(first.body.data.map(({ id }) => id)).toEqual(
+					listed.body.data.slice(0, 2).map(({ id }) => id),
+				)
+				expect(first.body.next_page).not.toBeNull()
+				const second = yield* call<VersionPage>(
+					"GET",
+					`${memory}/versions?limit=2&page=${first.body.next_page}`,
+				)
+				expect(second.body.data.map(({ id }) => id)).toEqual(
+					listed.body.data.slice(2).map(({ id }) => id),
+				)
+				expect(second.body.next_page).toBeNull()
+
+				// One version reads with the content it had then.
+				const [latest, middle, oldest] = listed.body.data
+				const read = yield* call<Version>("GET", `${memory}/versions/${oldest?.id}`)
+				expect(read.body.content).toBe("first")
+				expect((yield* call<Version>("GET", `${memory}/versions/${middle?.id}`)).body.content).toBe(
+					"second",
+				)
+				// A commit of another memory is no version of this one.
+				const foreign = yield* call<VersionPage>("GET", `${base}/${other.body.id}/versions`)
+				const missing = yield* call<unknown>(
+					"GET",
+					`${memory}/versions/${foreign.body.data[0]?.id}`,
+				)
+				expect(missing.status).toBe(404)
+
+				// Redacting an old version hides it and leaves the memory as it is.
+				const redactedOld = yield* call<Version>("POST", `${memory}/redact`, {
+					reason: "held a customer's name",
+					version_id: oldest?.id,
+				})
+				expect(redactedOld.body).toMatchObject({
+					redacted: true,
+					redaction_reason: "held a customer's name",
+					content: null,
+				})
+				expect((yield* call<Memory>("GET", memory)).body.content).toBe("secret: hunter2")
+
+				// Redacting the latest version hides it and the live content, whatever a session reads.
+				const redactedLatest = yield* call<Version>("POST", `${memory}/redact`, {
+					reason: "a password",
+				})
+				expect(redactedLatest.body).toMatchObject({
+					id: latest?.id,
+					redacted: true,
+					redaction_reason: "a password",
+					content: null,
+				})
+				const after = yield* call<Memory>("GET", memory)
+				expect(after.body.content).toBe("[redacted: a password]")
+				expect(JSON.stringify(after.body)).not.toContain("hunter2")
+				const history = yield* call<VersionPage>("GET", `${memory}/versions`)
+				expect(history.body.data.map(({ redacted }) => redacted)).toEqual([
+					false,
+					true,
+					false,
+					true,
+				])
+				expect(
+					(yield* call<Version>("GET", `${memory}/versions/${latest?.id}`)).body,
+				).toMatchObject({ redacted: true, content: null })
+
+				// Unknown ones are refused.
+				const unknown = yield* call<unknown>("POST", `${memory}/redact`, {
+					reason: "x",
+					version_id: "no-such-version",
+				})
+				expect(unknown.status).toBe(404)
+				const noReason = yield* call<unknown>("POST", `${memory}/redact`, { reason: "" })
+				expect(noReason.status).toBe(400)
+				const noMemory = yield* call<unknown>("GET", `${base}/mem_missing/versions`)
+				expect(noMemory.status).toBe(404)
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		await world.closeAll()
+	}
+})

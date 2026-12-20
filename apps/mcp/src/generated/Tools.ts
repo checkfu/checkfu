@@ -1176,6 +1176,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: false,
 	},
 	{
+		name: "memoryStores_getMemoryVersion",
+		title: "Retrieve a memory version",
+		description:
+			"Retrieve one version of a memory with the content it had then. A redacted version answers without content.",
+		method: "GET",
+		path: "/v1/memory_stores/{memory_store_id}/memories/{memory_id}/versions/{version_id}",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+	},
+	{
 		name: "memoryStores_listMemories",
 		title: "List memories",
 		description: "List memories by path, without their content. Follow next_page to continue.",
@@ -1195,6 +1206,28 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		readOnly: true,
 		idempotent: true,
 		destructive: false,
+	},
+	{
+		name: "memoryStores_listMemoryVersions",
+		title: "List a memory's versions",
+		description:
+			"List the versions saved for a memory, newest first, with who saved each and when. Follow next_page to continue.",
+		method: "GET",
+		path: "/v1/memory_stores/{memory_store_id}/memories/{memory_id}/versions",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+	},
+	{
+		name: "memoryStores_redactMemory",
+		title: "Redact a memory",
+		description:
+			"Hide a memory version's content from reads, with a reason. Without a version, the latest one is redacted and the memory's live content becomes a redaction marker, so sessions stop seeing it. Redaction hides the content from reads only: its bytes stay in the store's history until the store is deleted.",
+		method: "POST",
+		path: "/v1/memory_stores/{memory_store_id}/memories/{memory_id}/redact",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
 	},
 	{
 		name: "memoryStores_updateMemory",

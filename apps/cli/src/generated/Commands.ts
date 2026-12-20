@@ -8794,6 +8794,74 @@ const memoryStoresMemoriesListCommand = CommandMake(
 	),
 )
 
+const memoryStoresMemoriesRedactCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "memory-stores:memories redact",
+	apiGroup: "memory_stores",
+	apiEndpoint: "redactMemory",
+	hasBody: true,
+	flags: [
+		{
+			propName: "memoryStoreId",
+			flagName: "memory-store-id",
+			wireName: "memory_store_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "memoryId",
+			flagName: "memory-id",
+			wireName: "memory_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "reason",
+			flagName: "reason",
+			wireName: "reason",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "versionId",
+			flagName: "version-id",
+			wireName: "version_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const memoryStoresMemoriesRedactCommand = CommandMake(
+	"redact",
+	{
+		memoryStoreId: FlagString("memory-store-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Memory store ID"),
+		),
+		memoryId: FlagString("memory-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Memory ID")),
+		reason: FlagString("reason").pipe(
+			FlagWithDescription("Why the content is hidden. Shown with the redacted version."),
+			FlagOptional,
+		),
+		versionId: FlagString("version-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription(
+				"The version to redact. Defaults to the memory's latest version, whose live content is then replaced too.",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(memoryStoresMemoriesRedactCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Hide a memory version's content from reads, with a reason. Without a version, the latest one is redacted and the memory's live content becomes a redaction marker, so sessions stop seeing it. Redaction hides the content from reads only: its bytes stay in the store's history until the store is deleted. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const memoryStoresMemoriesRetrieveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "memory-stores:memories retrieve",
 	apiGroup: "memory_stores",
@@ -8897,6 +8965,129 @@ const memoryStoresMemoriesUpdateCommand = CommandMake(
 ).pipe(
 	CommandWithDescription(
 		"Replace a memory's content, optionally only if it is unchanged since it was read (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
+const memoryStoresMemoriesVersionsListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "memory-stores:memories:versions list",
+	apiGroup: "memory_stores",
+	apiEndpoint: "listMemoryVersions",
+	hasBody: false,
+	flags: [
+		{
+			propName: "memoryStoreId",
+			flagName: "memory-store-id",
+			wireName: "memory_store_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "memoryId",
+			flagName: "memory-id",
+			wireName: "memory_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "int",
+			required: false,
+			min: 1,
+			max: 100,
+		},
+	],
+}
+
+const memoryStoresMemoriesVersionsListCommand = CommandMake(
+	"list",
+	{
+		memoryStoreId: FlagString("memory-store-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Memory store ID"),
+		),
+		memoryId: FlagString("memory-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Memory ID")),
+		page: FlagString("page").pipe(
+			FlagWithDescription(
+				"Token from the previous response's next_page. Keep the same path filters.",
+			),
+			FlagOptional,
+		),
+		limit: FlagInt("limit").pipe(
+			FlagWithMetavar("N"),
+			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(memoryStoresMemoriesVersionsListCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List the versions saved for a memory, newest first, with who saved each and when. Follow next_page to continue.",
+	),
+)
+
+const memoryStoresMemoriesVersionsRetrieveCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "memory-stores:memories:versions retrieve",
+	apiGroup: "memory_stores",
+	apiEndpoint: "getMemoryVersion",
+	hasBody: false,
+	flags: [
+		{
+			propName: "memoryStoreId",
+			flagName: "memory-store-id",
+			wireName: "memory_store_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "memoryId",
+			flagName: "memory-id",
+			wireName: "memory_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "versionId",
+			flagName: "version-id",
+			wireName: "version_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const memoryStoresMemoriesVersionsRetrieveCommand = CommandMake(
+	"retrieve",
+	{
+		memoryStoreId: FlagString("memory-store-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Memory store ID"),
+		),
+		memoryId: FlagString("memory-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Memory ID")),
+		versionId: FlagString("version-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Memory version ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(memoryStoresMemoriesVersionsRetrieveCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Retrieve one version of a memory with the content it had then. A redacted version answers without content.",
 	),
 )
 
@@ -14659,6 +14850,7 @@ export const buildGeneratedResourceCommands = <
 	const IssuesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const MemoryStoresExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const MemoryStoresMemoriesExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const MemoryStoresMemoriesVersionsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const ModelsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const OauthClientsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const ProviderCredentialsExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -14707,6 +14899,7 @@ export const buildGeneratedResourceCommands = <
 	readonly issues?: IssuesExtras
 	readonly "memory-stores"?: MemoryStoresExtras
 	readonly "memory-stores:memories"?: MemoryStoresMemoriesExtras
+	readonly "memory-stores:memories:versions"?: MemoryStoresMemoriesVersionsExtras
 	readonly models?: ModelsExtras
 	readonly "oauth-clients"?: OauthClientsExtras
 	readonly "provider-credentials"?: ProviderCredentialsExtras
@@ -15017,9 +15210,18 @@ export const buildGeneratedResourceCommands = <
 				memoryStoresMemoriesCreateCommand,
 				memoryStoresMemoriesDeleteCommand,
 				memoryStoresMemoriesListCommand,
+				memoryStoresMemoriesRedactCommand,
 				memoryStoresMemoriesRetrieveCommand,
 				memoryStoresMemoriesUpdateCommand,
 				...(extras?.["memory-stores:memories"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("memory-stores:memories:versions").pipe(
+			CommandWithDescription("List and read the saved versions of a memory"),
+			CommandWithSubcommands([
+				memoryStoresMemoriesVersionsListCommand,
+				memoryStoresMemoriesVersionsRetrieveCommand,
+				...(extras?.["memory-stores:memories:versions"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("models").pipe(

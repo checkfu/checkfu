@@ -277,10 +277,16 @@ export const memoryStoresMemoriesDelete =
 	"memoryStores.memories.delete DELETE /v1/memory_stores/{memory_store_id}/memories/{memory_id} 0 expected_content_sha256" as SdkFetchRoute<"memoryStores.memories.delete">
 export const memoryStoresMemoriesList =
 	"memoryStores.memories.list GET /v1/memory_stores/{memory_store_id}/memories 0 page limit path_prefix depth" as SdkFetchRoute<"memoryStores.memories.list">
+export const memoryStoresMemoriesRedact =
+	"memoryStores.memories.redact POST /v1/memory_stores/{memory_store_id}/memories/{memory_id}/redact 24" as SdkFetchRoute<"memoryStores.memories.redact">
 export const memoryStoresMemoriesRetrieve =
 	"memoryStores.memories.retrieve GET /v1/memory_stores/{memory_store_id}/memories/{memory_id} 0" as SdkFetchRoute<"memoryStores.memories.retrieve">
 export const memoryStoresMemoriesUpdate =
 	"memoryStores.memories.update POST /v1/memory_stores/{memory_store_id}/memories/{memory_id} 24" as SdkFetchRoute<"memoryStores.memories.update">
+export const memoryStoresMemoriesVersionsList =
+	"memoryStores.memories.versions.list GET /v1/memory_stores/{memory_store_id}/memories/{memory_id}/versions 0 page limit" as SdkFetchRoute<"memoryStores.memories.versions.list">
+export const memoryStoresMemoriesVersionsRetrieve =
+	"memoryStores.memories.versions.retrieve GET /v1/memory_stores/{memory_store_id}/memories/{memory_id}/versions/{version_id} 0" as SdkFetchRoute<"memoryStores.memories.versions.retrieve">
 export const modelsList =
 	"models.list GET /v1/models 0 harness page limit search include_unusable" as SdkFetchRoute<"models.list">
 export const modelsRetrieve =

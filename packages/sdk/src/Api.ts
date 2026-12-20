@@ -201,6 +201,7 @@ import {
 	MAX_AGENT_SKILLS,
 	MemoryStoreResource,
 	MemoryContent,
+	RecordedMemoryPath,
 	MemoryId,
 	MemoryIndexEntry,
 	MemoryPath,
@@ -1435,6 +1436,57 @@ export const MemoryListItem = Schema.Struct({
 	...MemoryIndexEntry.fields,
 	type: Schema.Literal("memory"),
 	memory_store_id: MemoryStoreId,
+})
+
+/** Longest version ID a memory version may be named by. */
+const MAX_MEMORY_VERSION_ID_LENGTH = 128
+
+/** The ID of one saved version of a memory. */
+export const MemoryVersionId = Schema.String.check(
+	Schema.isMinLength(1),
+	Schema.isMaxLength(MAX_MEMORY_VERSION_ID_LENGTH),
+)
+
+/** Schema for one saved version of a memory, without its content. */
+export const MemoryVersionSummary = Schema.Struct({
+	id: MemoryVersionId.annotate({ description: "Version ID" }),
+	type: Schema.Literal("memory_version"),
+	memory_id: MemoryId,
+	memory_store_id: MemoryStoreId,
+	path: RecordedMemoryPath,
+	author: Schema.String.annotate({
+		description:
+			'Who saved this version: "api" for a call to the API, or "session:<id>" for a session.',
+	}),
+	created_at: Schema.DateTimeUtc,
+	redacted: Schema.Boolean.annotate({
+		description: "True once the version's content has been hidden from reads",
+	}),
+	redaction_reason: Schema.NullOr(Schema.String).annotate({
+		description: "Why the version was redacted, or null",
+	}),
+})
+
+/** Schema for one saved version of a memory, with its content. */
+export const MemoryVersion = Schema.Struct({
+	...MemoryVersionSummary.fields,
+	content: Schema.NullOr(MemoryContent).annotate({
+		description:
+			"The memory's text at this version. null when the version is redacted, or when the memory was deleted at it.",
+	}),
+})
+
+/** Request body schema for redacting a memory. */
+export const RedactMemoryBody = Schema.Struct({
+	reason: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(500)).annotate({
+		description: "Why the content is hidden. Shown with the redacted version.",
+	}),
+	version_id: Schema.optionalKey(
+		MemoryVersionId.annotate({
+			description:
+				"The version to redact. Defaults to the memory's latest version, whose live content is then replaced too.",
+		}),
+	),
 })
 
 /** Schema for a resource specification mounted when creating a session. */
@@ -5057,6 +5109,10 @@ const memoryStoreParams = {
 const memoryParams = {
 	...memoryStoreParams,
 	memory_id: MemoryId.annotate({ description: "Memory ID" }),
+}
+const memoryVersionParams = {
+	...memoryParams,
+	version_id: MemoryVersionId.annotate({ description: "Memory version ID" }),
 }
 const vaultParams = { vault_id: VaultId.annotate({ description: "Vault ID" }) }
 const credentialParams = {
@@ -11223,6 +11279,81 @@ const MemoryStores = HttpApiGroup.make("memory_stores")
 				"x-forge-method-name": "retrieve",
 				"x-checkfu-endpoint": { group: "memory_stores", endpoint: "getMemory" },
 				"x-checkfu-mcp": { name: "memoryStores_getMemory" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get(
+			"listMemoryVersions",
+			"/v1/memory_stores/:memory_store_id/memories/:memory_id/versions",
+			{
+				params: memoryParams,
+				query: {
+					page: Schema.optionalKey(MemoryListPage),
+					limit: Schema.optionalKey(ListLimitFromString),
+				},
+				success: listResponse(MemoryVersionSummary),
+				error: HandlerErrors,
+			},
+		)
+			.annotate(OpenApi.Summary, "List a memory's versions")
+			.annotate(
+				OpenApi.Description,
+				"List the versions saved for a memory, newest first, with who saved each and when. Follow next_page to continue.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "memoryStores.memories.versions",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": { group: "memory_stores", endpoint: "listMemoryVersions" },
+				"x-checkfu-mcp": { name: "memoryStores_listMemoryVersions" },
+				"x-checkfu-cli": {
+					...resourceListCli,
+					groupDescription: "List and read the saved versions of a memory",
+				},
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get(
+			"getMemoryVersion",
+			"/v1/memory_stores/:memory_store_id/memories/:memory_id/versions/:version_id",
+			{
+				params: memoryVersionParams,
+				success: MemoryVersion,
+				error: HandlerErrors,
+			},
+		)
+			.annotate(OpenApi.Summary, "Retrieve a memory version")
+			.annotate(
+				OpenApi.Description,
+				"Retrieve one version of a memory with the content it had then. A redacted version answers without content.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "memoryStores.memories.versions",
+				"x-forge-method-name": "retrieve",
+				"x-checkfu-endpoint": { group: "memory_stores", endpoint: "getMemoryVersion" },
+				"x-checkfu-mcp": { name: "memoryStores_getMemoryVersion" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post(
+			"redactMemory",
+			"/v1/memory_stores/:memory_store_id/memories/:memory_id/redact",
+			{
+				params: memoryParams,
+				payload: RedactMemoryBody,
+				success: MemoryVersion,
+				error: BodyErrors,
+			},
+		)
+			.annotate(OpenApi.Summary, "Redact a memory")
+			.annotate(
+				OpenApi.Description,
+				"Hide a memory version's content from reads, with a reason. Without a version, the latest one is redacted and the memory's live content becomes a redaction marker, so sessions stop seeing it. Redaction hides the content from reads only: its bytes stay in the store's history until the store is deleted.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "memoryStores.memories",
+				"x-forge-method-name": "redact",
+				"x-checkfu-endpoint": { group: "memory_stores", endpoint: "redactMemory" },
+				"x-checkfu-mcp": { name: "memoryStores_redactMemory" },
 			}),
 	)
 	.add(
