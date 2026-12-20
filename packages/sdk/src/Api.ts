@@ -80,6 +80,7 @@ import {
 	AgentDescription,
 	AgentEffort,
 	Actor,
+	TraceParent,
 	AgentId,
 	AgentHarness,
 	AgentModel,
@@ -1856,6 +1857,7 @@ export const CreateSessionRunBody = Schema.Struct({
 		description: "User prompt to submit to the session.",
 	}),
 	actor: Schema.optionalKey(Actor),
+	traceparent: Schema.optionalKey(TraceParent),
 	wait: Schema.optionalKey(
 		Schema.Boolean.annotate({
 			description:
@@ -3159,6 +3161,7 @@ export const SendSessionEventsBody = Schema.Struct({
 							"The person the message is for, in your own words: a user ID, an email or a name, up to 200 characters. The turn the message starts is that person's: an answer to one of its calls that names another person is refused.",
 					}),
 				),
+				traceparent: Schema.optionalKey(TraceParent),
 				while_running: Schema.optionalKey(WhileRunning),
 				admission: Schema.optionalKey(Admission),
 				scheduled_for: Schema.optionalKey(

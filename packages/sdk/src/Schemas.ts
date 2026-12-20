@@ -1588,6 +1588,17 @@ export const Actor = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLeng
 })
 export type Actor = typeof Actor.Type
 
+/** A W3C trace context parent: the caller's trace and span this input belongs to. */
+export const TraceParent = Schema.String.check(
+	Schema.isPattern(/^00-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}$/u, {
+		expected: "a W3C traceparent such as 00-<32 hex trace id>-<16 hex span id>-01",
+	}),
+).annotate({
+	description:
+		"Your own trace this belongs to, as a W3C traceparent header value. The turn it starts reads, in its trace, as a child of that span in that trace.",
+})
+export type TraceParent = typeof TraceParent.Type
+
 export const RetryStatus = Schema.Struct({
 	type: Schema.Literals(["retrying", "exhausted", "terminal"]),
 })
@@ -1694,6 +1705,7 @@ export const SessionEventFields = {
 	"user.message": {
 		content: Schema.Array(ContentBlock).check(Schema.isMinLength(1)),
 		actor: Schema.optionalKey(Actor),
+		traceparent: Schema.optionalKey(TraceParent),
 		imported: Schema.optionalKey(
 			Schema.Literal(true).annotate({
 				description: "The message came in through import-history; created_at is its original time.",
