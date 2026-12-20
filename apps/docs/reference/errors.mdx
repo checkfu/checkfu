@@ -83,6 +83,7 @@ A `503` carrying `x-should-retry: true` means a write committed but the read-bac
 | `resource_archived`                | `409`        | A resource the request changes or uses is archived; `error.resource_id` names it.                                                                                                                                        |
 | `workspace_path_not_saved`         | `404`        | A Session's workspace has no saved file or directory at that path yet.                                                                                                                                                   |
 | `signal_token_mismatch`            | `400`        | The token sent to resume a signal wait is not that wait's token. The run still waits; read the token again from `signal_token`.                                                                                          |
+| `api_key_expired`                  | `401`        | The named API key passed its `expires_at`. Create a new key with `POST /v1/api_keys`.                                                                                                                                    |
 
 ## SDK error classes
 

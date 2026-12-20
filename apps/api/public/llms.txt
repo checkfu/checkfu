@@ -1,0 +1,19 @@
+# Checkfu
+
+> Open-source managed agents on Cloudflare Workers, SQLite Durable Objects and Pi. This deployment serves its API here, its OpenAPI document at /openapi.json, and a setup a coding agent can follow at /SKILL.md.
+
+## Set up
+
+- [Setup for a coding agent](/SKILL.md): install the CLI, deploy, check, create an agent, run a first prompt, connect an MCP client
+- [Quickstart](https://docs.checkfu.com/quickstart): deploy, create an agent and an environment, run a first session
+- [Deploy](https://docs.checkfu.com/self-hosting/deploy): `checkfu deploy`, upgrades and what it creates in your Cloudflare account
+
+## Build
+
+- [Agents](https://docs.checkfu.com/concepts/agents): versioned model, instructions, skills and tools
+- [Sessions](https://docs.checkfu.com/concepts/sessions): event streams, turns, workspace files and forks
+- [Tools](https://docs.checkfu.com/concepts/tools): built-in tools, MCP servers, OpenAPI toolsets and custom tools
+- [MCP server](https://docs.checkfu.com/reference/mcp): connect an MCP client to this deployment
+- [CLI](https://docs.checkfu.com/reference/cli): every `checkfu` command
+- [HTTP API](https://docs.checkfu.com/reference/http-api): authentication, pagination and errors
+- [OpenAPI document](/openapi.json): every endpoint of this deployment

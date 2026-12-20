@@ -1,0 +1,38 @@
+# Contributing to Checkfu
+
+Thanks for helping. This page covers setup, the checks a change has to pass, and how a change is described. The engineering rules (how to design, test and report a change) are in [`AGENTS.md`](AGENTS.md). Read it first: it applies to people as much as to coding agents.
+
+## Set up
+
+Checkfu uses [Bun](https://bun.sh) and Node.js 24.
+
+```sh
+bun install
+[ -f .env ] || cp .env.example .env
+bun run dev
+```
+
+`bun run dev` starts the local stack. Set `CHECKFU_API_KEY` and a model provider key in `.env` first. The [README](README.md#development) lists the local ports.
+
+## Check a change
+
+Run these from the repository root, in this order:
+
+1. `bun run generate`, after changing `packages/sdk/src/Api.ts` or its schemas. It regenerates the SDK, CLI commands, MCP tools, OpenAPI document and docs snippets. Then run `bun run surface:update` if the public surface changed.
+2. `bun run check`: generated files, public surface, formatting and lint.
+3. `bun run typecheck`.
+4. `bun run knip`, which finds unused files and exports.
+5. The tests beside the code you changed, for example `bun run --cwd apps/api test test/Api.webhooks.test.ts`. A Worker-level test runs with `bun run --cwd apps/api test:workerd test/workerd/<file>`. The full suite runs in CI.
+
+A bug fix starts with a test that fails without the fix. Put it beside the code it covers.
+
+## Describe a change
+
+- A change people can see gets a release note: a new Markdown file in [`release-notes/`](release-notes). Read the latest few there for the form: a title, what changed and what it was before, and a `Config changes:` line.
+- An API change is made once, in `packages/sdk/src/Api.ts` and the matching `apps/api/src/Http/*Handlers.ts`. Everything else is generated from it.
+- Stored data only grows: a migration adds tables or columns and never drops or renames them outside a marked contract step.
+- Keep one pull request to one change, and say in it how you checked the change.
+
+## Report a problem
+
+Use the [issue forms](https://github.com/checkfu/checkfu/issues/new/choose). Report a security problem privately as described in [`SECURITY.md`](SECURITY.md), not in a public issue.

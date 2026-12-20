@@ -3,7 +3,7 @@ title: Run an agent only for events worth its time
 description: Test and save an automation that checks a signed webhook delivery before opening a session.
 ---
 
-Create an on-demand automation and connect a [signed webhook](/guides/incoming-integrations#signed-webhook). To use a typed question, add a TypeSafe key under **Vaults → Provider credentials** or set `TYPESAFE_API_KEY` on your deployment.
+Create an on-demand automation and connect a [signed webhook](/guides/incoming-integrations#signed-standard-webhooks-and-custom-webhooks). To use a typed question, add a TypeSafe key under **Vaults → Provider credentials** or set `TYPESAFE_API_KEY` on your deployment.
 
 Open the automation and select **Edit workflow**. Add a condition that compares `{{trigger.body.action}}` to `opened`, continues on a match, and stops otherwise. Add a question that asks whether a maintainer needs to act. Use `{{trigger.body.issue.title}}` as the question input. Continue on `yes`, stop on `no`, and choose how to handle `unsure`.
 

@@ -93,7 +93,7 @@ Mounted Files appear read-only at `/mnt/session/uploads/<mount_path>` (omitting 
 
 ## Files from Session outputs
 
-When a turn finishes with `end_turn`, `budget_reached`, `budget_unavailable`, or `refusal`, Checkfu captures `/mnt/session/outputs` as Files (subject to [Session output limits](/reference/limits#session-outputs)) and emits a `session.outputs_recorded` [webhook](/concepts/webhooks).
+When a turn finishes with `end_turn`, `budget_reached`, `budget_unavailable`, or `refusal`, Checkfu captures `/mnt/session/outputs` as Files (subject to [Session output limits](/reference/limits#session-workspace-and-outputs)) and emits a `session.outputs_recorded` [webhook](/concepts/webhooks).
 
 ```ts
 const outputs = await client.sessions.outputs.retrieve(session.id)

@@ -1781,6 +1781,18 @@ describe("PiSession real Durable Object under workerd", () => {
 		expect(res.headers.get("request-id")).toBeNull()
 	})
 
+	it.each([
+		["llms.txt", "text/plain; charset=utf-8"],
+		["SKILL.md", "text/markdown; charset=utf-8"],
+	])("serves /%s for coding agents as a static asset", async (name, contentType) => {
+		const res = await fetch(`${baseUrl}/${name}`)
+		expect(res.status).toBe(200)
+		expect(res.headers.get("content-type")).toBe(contentType)
+		expect(await res.text()).toBe(
+			readFileSync(join(REPO_ROOT, "apps", "api", "public", name), "utf8"),
+		)
+	})
+
 	const listedAgentIds = async () => {
 		const res = await apiJson<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
 			"/v1/agents?limit=100",

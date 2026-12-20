@@ -164,11 +164,11 @@ Each work item carries its environment's `limited` allowlist (`allowed_hosts`, p
 
 ## Updates
 
-Updates apply to the latest version and propagate to existing Sessions on their next turn. A running machine whose packages, files, setup or variables changed runs setup again before its next command; a new `instance_type` waits for the next container start. Pass `version` for optimistic locking (`409` on conflict). Omitted fields inside `config` keep their saved values.
+Updates apply to the latest version and propagate to existing Sessions on their next turn. A running machine whose packages, files, setup or variables changed runs setup again before its next command; a new `instance_type` waits for the next container start. Pass `version` for optimistic locking (`409` on conflict). Without `networking`, fields left out of `config` keep their saved values. With `networking`, `config` replaces the saved configuration, so send `packages`, `env`, `files`, `setup`, `browser` and `machine` again to keep them. Leaving one out is how you remove it.
 
 ```ts
 await client.environments.update(environment.id, {
 	version: environment.version,
-	config: { type: "cloud", networking: { type: "unrestricted" } },
+	config: { ...environment.config, networking: { type: "unrestricted" } },
 })
 ```

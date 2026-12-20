@@ -181576,7 +181576,8 @@
 					"resource_not_found",
 					"resource_archived",
 					"workspace_path_not_saved",
-					"signal_token_mismatch"
+					"signal_token_mismatch",
+					"api_key_expired"
 				]
 			},
 			"VaultCredential": {
