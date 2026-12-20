@@ -2,7 +2,7 @@ import { checkfu, isSignedOut } from "./api.ts"
 import { resourceDraftsOf } from "./automation-context.ts"
 import { emptyWorkspace } from "./effect-ui/WorkspaceData.ts"
 import { savedAgentBindings } from "./session-connection-copy.ts"
-import { sessionResourceInput } from "./session-resources.ts"
+import { reusableResources, sessionResourceInput } from "./session-resources.ts"
 import { hasSessionToolOverrides, sessionLabel } from "./session-summary.ts"
 import { editModelSpendLimit } from "./session-usage-format.ts"
 
@@ -28,7 +28,7 @@ export async function loadSessionWorkspace(id: string, signal: AbortSignal) {
 		spendLimit: editModelSpendLimit(session.model_spend_limit_micro_usd),
 		workspace: {
 			...emptyWorkspace,
-			resources: resourceDraftsOf(session.resources.map(sessionResourceInput)),
+			resources: resourceDraftsOf(reusableResources(session.resources).map(sessionResourceInput)),
 			explicit: Object.fromEntries(
 				bindings.flatMap(({ mcp_server_name, credential_id, vault_id }) =>
 					vault_id === undefined ? [] : [[mcp_server_name, { credential_id, vault_id }]],

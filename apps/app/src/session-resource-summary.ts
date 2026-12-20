@@ -41,7 +41,10 @@ export const describeResource = (resource: SessionResourceItem): ResourceSummary
 			return {
 				label: "File",
 				name: resource.mount_path,
-				detail: `${resource.size.toLocaleString("en-US")} bytes · read-only`,
+				detail:
+					resource.file_status === "deleted"
+						? "deleted"
+						: `${resource.size.toLocaleString("en-US")} bytes · read-only`,
 			}
 	}
 }

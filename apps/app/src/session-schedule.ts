@@ -5,7 +5,7 @@ import { apiRequest, withSignal, checkfu } from "./api.ts"
 import { resourceDraftsOf } from "./automation-context.ts"
 import { emptyDraft, localTimezone } from "./automation-form-draft.ts"
 import type { AutomationDraft } from "./automation-form-draft.ts"
-import { sessionResourceInput } from "./session-resources.ts"
+import { reusableResources, sessionResourceInput } from "./session-resources.ts"
 import {
 	hasSessionToolOverrides,
 	sessionLabel,
@@ -65,7 +65,7 @@ const scheduleSeed = async (
 			message: startingEvents.flatMap(({ content }) => content.map(({ text }) => text)).join("\n"),
 			context: {
 				...draft.context,
-				resources: resourceDraftsOf(resources.map(sessionResourceInput)),
+				resources: resourceDraftsOf(reusableResources(resources).map(sessionResourceInput)),
 				bindings,
 				forMachine: machine_credentials.length > 0,
 				machine: Object.fromEntries(
