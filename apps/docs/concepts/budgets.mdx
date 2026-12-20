@@ -54,7 +54,7 @@ Reaching `soft_limit` or `hard_limit` emits `budget.threshold_reached` or `budge
 Checkfu enforces actual settled spend with three hard guards:
 
 1. **Admit until `1×`:** Parallel requests are never blocked simply because an earlier call is still settling. Once settled spend reaches `hard_limit`, new model requests are refused (`budget_reached`).
-2. **Unpriced safety:** If a request under an active blocking budget has no reported or catalog price, every later request the budget covers, in any Session or Automation run, stops with `budget_unavailable` until you raise its `hard_limit`, pause it, or clear it, or its window ends. A token budget needs no price and is not stopped this way.
+2. **Unpriced safety:** If a request under an active blocking budget has no reported or catalog price, every later request the budget covers, in any Session or Automation run, stops with `budget_unavailable` until you raise its `hard_limit`, pause it, or clear it, or its window ends. Meanwhile the budget answers `blocked_by_unpriced_request: true`, and the turn's `session.status_idle` names it in `budget_stop`. A token budget needs no price and is not stopped this way.
 3. **Runaway abort at `2×`:** If in-flight requests push settled spend to twice `hard_limit`, Checkfu aborts the running turn or Automation run (`budget_exceeded`).
 
 Apart from spend, a turn is bounded by 64 tool calls and by a deadline of 10 minutes, or the Agent's `turn_timeout_seconds`. See [Limits](/reference/limits#sessions).
