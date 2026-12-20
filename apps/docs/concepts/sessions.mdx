@@ -214,6 +214,10 @@ Reading the same turn again gives the same trace and span ids. To place a turn i
 
 `POST /v1/sessions/{session_id}/compact` summarizes the older part of the model's context now and returns once the summary is in place. Pass optional `instructions` to say what the summary keeps. `POST /v1/sessions/{session_id}/reset-context` starts the context over, from an optional `summary`. Both answer `409` while a turn runs or waits for an action. Every event stays readable.
 
+### Replay a turn
+
+`POST /v1/sessions/{session_id}/replay` with `{ "turn": N }` forks the session just before turn N's message and sends that message again, so the model answers anew while no tool runs. Each tool call gets the result the same call (same name and arguments) got in the recorded turn, and a call the recording does not hold gets an error result. The fork carries `replay_of_session_id` and `replay_of_turn` in its metadata. Only an ended turn that started from its own message can be replayed, and only its text is sent again.
+
 ## Session tokens
 
 Mint short-lived `ses_tok_` tokens so browsers or untrusted clients can interact with a single Session without holding an API key:

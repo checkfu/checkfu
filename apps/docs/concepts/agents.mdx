@@ -61,7 +61,12 @@ Configure built-in tools, MCP servers, OpenAPI toolsets, and custom tools on the
 
 Each of these limits is pinned into each agent version, and `null` on update removes it.
 
+- **`handoff_tools`**: Up to 32 tool names, custom tools included, that hand the work to a person. A run whose last successful tool call is one of them carries `handed_off: true`, and `GET /v1/sessions/{session_id}/runs?handed_off=true` lists those runs.
 - **`replies_only`** (`boolean`): Restricts the Agent to text replies without tool execution. Reply-only Agents cannot be referenced as listed subagents.
+
+## Send one message
+
+`POST /v1/agents/{agent_id}/message` sends one message and answers with `{ session_id, run_id, status, text }`. Pass a `key` to keep a conversation: a later message with the same key continues the same session, and a message without a key starts a new one in the workspace's default environment. The request waits up to `timeout_ms` (60 seconds by default, 120 at most) for the run to settle. A run that stops for a tool confirmation or a custom tool result answers `requires_action` at once. The MCP server's `message` tool does the same.
 
 ## Reasoning effort
 

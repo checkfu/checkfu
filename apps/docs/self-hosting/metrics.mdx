@@ -10,17 +10,19 @@ description: "Operational counters written to Cloudflare Workers Analytics Engin
 
 Every data point shares the same columns. Tags use bounded enumerations—no IDs, workspace names, or user/model text are recorded.
 
-| Column    | Value                                               |
-| :-------- | :-------------------------------------------------- |
-| `index1`  | Metric name.                                        |
-| `blob1`   | Metric name.                                        |
-| `blob2`   | First tag.                                          |
-| `blob3`   | Second tag.                                         |
-| `double1` | Turn duration in milliseconds, or `1` for counters. |
+| Column    | Value                                                   |
+| :-------- | :------------------------------------------------------ |
+| `index1`  | Metric name.                                            |
+| `blob1`   | Metric name.                                            |
+| `blob2`   | First tag.                                              |
+| `blob3`   | Second tag.                                             |
+| `double1` | Milliseconds for the turn metrics, or `1` for counters. |
 
 | Metric                  | `blob2`     | `blob3`     | `double1`     |
 | :---------------------- | :---------- | :---------- | :------------ |
 | `turn_finished`         | `harness`   | `outcome`   | Duration (ms) |
+| `turn_first_token`      | `harness`   | `outcome`   | Time (ms)     |
+| `turn_first_tool`       | `harness`   | `outcome`   | Time (ms)     |
 | `tool_call_failed`      | `tool`      | `reason`    | `1`           |
 | `command_rejected`      | `aggregate` | `rejection` | `1`           |
 | `outbox_delivery_stuck` | `object`    | `item`      | `1`           |
@@ -31,6 +33,12 @@ Emitted once per turn execution attempt against the Pi runtime (retries count se
 
 - `harness`: `pi`.
 - `outcome`: `completed`, `paused` (waiting for approval or a custom tool result), `failed`, `interrupted`, or `unreachable` (`SessionHostWorker` did not answer).
+
+### `turn_first_token` and `turn_first_tool`
+
+Emitted with `turn_finished`, at most once per turn each: the milliseconds from the turn's start to the first text, thinking or tool-argument delta of its model (or its whole reply, when the provider sends it in one piece), and to the start of its first tool call. A turn without a tool call writes no `turn_first_tool`. A turn that pauses and goes on writes each once. Calls made by subagents do not count. Together they tell a slow model start from a slow tool.
+
+The tags are the same as `turn_finished`.
 
 ### `tool_call_failed`
 
@@ -77,6 +85,20 @@ FROM checkfu_production_metrics
 WHERE index1 = 'turn_finished'
   AND timestamp > NOW() - INTERVAL '1' DAY
 GROUP BY harness, outcome
+```
+
+Time to first token and to first tool call, p50 and p90 per harness, over the last day:
+
+```sql
+SELECT
+    index1 AS metric,
+    blob2 AS harness,
+    quantileWeighted(0.5, double1, _sample_interval) AS p50_ms,
+    quantileWeighted(0.9, double1, _sample_interval) AS p90_ms
+FROM checkfu_production_metrics
+WHERE index1 IN ('turn_first_token', 'turn_first_tool')
+  AND timestamp > NOW() - INTERVAL '1' DAY
+GROUP BY metric, harness
 ```
 
 Top domain rejections over the last 7 days:
