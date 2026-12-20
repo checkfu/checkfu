@@ -1683,20 +1683,48 @@ const mapArgument = (value: Json, render: (text: string) => Json): Json => {
 const mapArguments = (args: Schema.JsonObject, render: (text: string) => Json): Schema.JsonObject =>
 	Object.fromEntries(Object.entries(args).map(([key, value]) => [key, mapArgument(value, render)]))
 
+/** The list a node's items reference resolved to, or why it is not one the node can take. */
+const listedItems = (
+	reference: string,
+	items: Json,
+	max: number,
+): Result.Result<ReadonlyArray<Json>, string> => {
+	if (items === null) {
+		return Result.fail(
+			`${reference} resolved to nothing: run with input that holds it, or point items at a list.`,
+		)
+	}
+	if (!isList(items)) {
+		return Result.fail(
+			`${reference} resolved to ${isRecord(items) ? "an object" : JSON.stringify(items)}, not a list.`,
+		)
+	}
+	return items.length > max
+		? Result.fail(
+				`${reference} resolved to a list of ${items.length} items; a node takes at most ${max}.`,
+			)
+		: Result.succeed(items)
+}
+
 const transformItems = (
 	node: TransformNode,
 	context: AutomationTriggerContext,
 	steps: ReadonlyArray<AutomationRunStep>,
 	outputLimit: number,
 ): Result.Result<ReadonlyArray<Json>, WorkflowActionFailure> => {
-	const items = resolveTemplate(node.items, context, steps)
-	if (!isList(items) || items.length > MAX_AUTOMATION_EACH_ITEMS) {
+	const listed = listedItems(
+		node.items,
+		resolveTemplate(node.items, context, steps),
+		MAX_AUTOMATION_EACH_ITEMS,
+	)
+	if (Result.isFailure(listed)) {
 		return Result.fail({
 			error_type: "workflow_transform_items_invalid",
-			message: `The items reference must resolve to a list of at most ${MAX_AUTOMATION_EACH_ITEMS} items.`,
+			message: listed.failure,
 			unrecoverable: false,
 		})
 	}
+	const items = listed.success
 	const { operation } = node
 	const output: Array<Json> = []
 	let bytes = 2
@@ -2849,14 +2877,18 @@ export const walkGraph = <R>(
 				continue
 			}
 			if (node.type === "each") {
-				const items = resolveTemplate(node.items, context(), inputs)
 				let toolCalls = 0
-				const maxItems = node.max_items ?? MAX_AUTOMATION_EACH_ITEMS
+				const listed = listedItems(
+					node.items,
+					resolveTemplate(node.items, context(), inputs),
+					node.max_items ?? MAX_AUTOMATION_EACH_ITEMS,
+				)
+				const items = Result.getOrElse(listed, (): ReadonlyArray<Json> => [])
 				let failure: WorkflowActionFailure | undefined
-				if (!isList(items) || items.length > maxItems) {
+				if (Result.isFailure(listed)) {
 					failure = {
 						error_type: "workflow_each_items_invalid",
-						message: `The items reference must resolve to a list of at most ${maxItems} items.`,
+						message: listed.failure,
 						unrecoverable: false,
 					}
 				} else if (
