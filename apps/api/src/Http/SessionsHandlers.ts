@@ -214,6 +214,7 @@ import type {
 	Admission,
 	ClientEventId,
 	CreateSessionResource,
+	SendSessionEventsBody,
 	SessionResourceItem,
 	SessionRunResource,
 	WhileRunning,
@@ -342,6 +343,7 @@ type PreparedEvent =
 			readonly type: "user.message"
 			readonly content: UserMessageContent
 			readonly images?: MessageImages
+			readonly actor?: string
 			readonly while_running?: WhileRunning
 			readonly admission?: Admission
 			/** Epoch milliseconds the message is held until. */
@@ -379,6 +381,42 @@ const readToolUseId = (sessionId: string, eventId: string) =>
 		Effect.catch(() => reject(400, "Invalid tool use ID.")),
 	)
 
+// An answer that names a person is taken only for a turn started for that person, or for no one.
+const checkAnswerActors = Effect.fnUntraced(function* (
+	sessions: SessionClient["Service"],
+	sessionId: SessionId,
+	events: SendSessionEventsBody["events"],
+) {
+	for (const [index, event] of events.entries()) {
+		const asked =
+			event.type === "user.tool_confirmation"
+				? event.tool_use_id
+				: event.type === "user.custom_tool_result"
+					? event.custom_tool_use_id
+					: event.type === "user.answer"
+						? event.question_id
+						: undefined
+		const actor = "actor" in event ? event.actor : undefined
+		const toolUseId =
+			asked === undefined || actor === undefined
+				? Option.none()
+				: Schema.decodeOption(ResourceId)(toolUseIdFromEvent(sessionId, asked))
+		if (Option.isNone(toolUseId)) {
+			continue
+		}
+		const stub = sessions.forSession(sessionId)
+		const pending = yield* stub.getToolConfirmation(toolConfirmationId(sessionId, toolUseId.value))
+		const run = pending === null ? null : yield* stub.getRun(pending.turn)
+		const owner = run?.actor ?? null
+		if (owner !== null && owner !== actor) {
+			return yield* reject(
+				403,
+				`events[${index}] answers for ${actor}, but the turn waiting for it was started for another person.`,
+			)
+		}
+	}
+})
+
 const eventFields = (item: PreparedEvent) => {
 	switch (item.type) {
 		case "user.interrupt":
@@ -387,6 +425,7 @@ const eventFields = (item: PreparedEvent) => {
 			return {
 				content: item.content,
 				...(item.images === undefined ? {} : { images: item.images }),
+				...(item.actor === undefined ? {} : { actor: item.actor }),
 				...(item.while_running === undefined ? {} : { while_running: item.while_running }),
 				...(item.scheduled_for === undefined ? {} : { scheduled_for: item.scheduled_for }),
 			}
@@ -1078,6 +1117,7 @@ const storedEventOf = (
 					extractTextBlocks(parsed.content),
 					extractMessageImages(parsed.images),
 				),
+				...(typeof parsed.actor === "string" ? { actor: parsed.actor } : {}),
 				...(parsed.imported === true
 					? { processed_at: at, imported: true as const }
 					: { processed_at: completedAt ?? null }),
@@ -1359,6 +1399,7 @@ const serializeSessionRun = (
 		session_id: sessionId,
 		turn: run.turn,
 		status,
+		actor: run.actor ?? null,
 		stop_reason: idle?.stop_reason ?? null,
 		text:
 			message?.type === "agent.message"
@@ -1464,6 +1505,7 @@ export const runSessionPrompt = Effect.fnUntraced(function* (
 		readonly workspaceId: WorkspaceId
 		readonly prompt: string
 		readonly blocks?: Parameters<SessionRunner["Service"]["sendUserMessage"]>[0]["blocks"]
+		readonly actor?: string
 		readonly eventId: string
 		readonly whileRunning?: WhileRunning
 		readonly admission?: Admission
@@ -1479,6 +1521,7 @@ export const runSessionPrompt = Effect.fnUntraced(function* (
 		workspace_id: workspaceId,
 		text: input.prompt,
 		...(input.blocks === undefined ? {} : { blocks: input.blocks }),
+		...(input.actor === undefined ? {} : { actor: input.actor }),
 		event_id: eventId,
 		...(input.whileRunning === undefined ? {} : { while_running: input.whileRunning }),
 		...(input.admission === undefined ? {} : { admission: input.admission }),
@@ -2350,10 +2393,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							workspace_id: workspaceId,
 							messages: messages.map((blocks, idx) => {
 								const imgs = retryImages[idx] ?? []
+								const actor = payload.initial_events?.[idx]?.actor
 								return {
 									text: blocks.map((b) => b.text).join("\n"),
 									blocks,
 									...(imgs.length > 0 ? { images: imgs } : {}),
+									...(actor === undefined ? {} : { actor }),
 								}
 							}),
 						})
@@ -2602,10 +2647,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						workspace_id: workspaceId,
 						messages: messages.map((blocks, idx) => {
 							const imgs = initialImages[idx] ?? []
+							const actor = payload.initial_events?.[idx]?.actor
 							return {
 								text: blocks.map((b) => b.text).join("\n"),
 								blocks,
 								...(imgs.length > 0 ? { images: imgs } : {}),
+								...(actor === undefined ? {} : { actor }),
 							}
 						}),
 					})
@@ -3717,6 +3764,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							commandId,
 							content,
 							...(images.length === 0 ? {} : { images }),
+							...(event.actor === undefined ? {} : { actor: event.actor }),
 							...(event.while_running === undefined ? {} : { while_running: event.while_running }),
 							...(event.admission === undefined ? {} : { admission: event.admission }),
 							...(event.scheduled_for === undefined
@@ -3921,6 +3969,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									blocks: item.content,
 									images: item.images ?? [],
 									scheduled_for_ms: item.scheduled_for,
+									...(item.actor === undefined ? {} : { actor: item.actor }),
 								})
 								if (held.status === "not_found") {
 									return yield* reject(404, `Session ${id} not found.`)
@@ -3950,6 +3999,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								text: item.content.map((b) => b.text).join("\n"),
 								blocks: item.content,
 								...(item.images === undefined ? {} : { images: item.images }),
+								...(item.actor === undefined ? {} : { actor: item.actor }),
 								event_id: eventId,
 								...(item.while_running === undefined ? {} : { while_running: item.while_running }),
 								...(item.admission === undefined ? {} : { admission: item.admission }),
@@ -4006,7 +4056,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					}
 					return { data: accepted }
 				}).pipe(handled, (send) =>
-					Effect.andThen(authorizeSessionTokenEvents(payload.events), send),
+					Effect.andThen(
+						authorizeSessionTokenEvents(payload.events),
+						Effect.andThen(checkAnswerActors(sessions, params.session_id, payload.events), send),
+					),
 				),
 			)
 			.handle("listEvents", ({ params, query, request }) =>
@@ -4211,6 +4264,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							key_hash: commandId,
 							fingerprint: yield* sha256Json(digest, {
 								prompt: payload.prompt,
+								actor: payload.actor ?? null,
 								while_running: payload.while_running ?? null,
 								output_schema: outputSchema ?? null,
 								output_schema_retries: payload.output_schema_retries ?? null,
@@ -4227,6 +4281,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						workspaceId,
 						prompt: payload.prompt,
 						blocks: sendContent,
+						...(payload.actor === undefined ? {} : { actor: payload.actor }),
 						eventId,
 						...(payload.while_running === undefined ? {} : { whileRunning: payload.while_running }),
 						...(payload.admission === undefined ? {} : { admission: payload.admission }),

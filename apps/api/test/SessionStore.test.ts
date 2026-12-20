@@ -712,6 +712,7 @@ describe("SessionDO SQLite store", () => {
 					},
 				],
 				toolCallCount: 3,
+				actor: null,
 				// The failed bash call is not a success, so the custom tool's result is the last one.
 				lastSucceeded: {
 					type: "agent.custom_tool_use",

@@ -241,6 +241,7 @@ export interface SessionRunnerService {
 			readonly blocks?: ReadonlyArray<TextBlock>
 			readonly images?: ReadonlyArray<MessageImage>
 			readonly incoming_event?: unknown
+			readonly actor?: string
 		}>
 	}) => Effect.Effect<{
 		readonly started: boolean
@@ -254,6 +255,7 @@ export interface SessionRunnerService {
 		readonly blocks?: ReadonlyArray<TextBlock>
 		readonly images?: ReadonlyArray<MessageImage>
 		readonly incoming_event?: unknown
+		readonly actor?: string
 		readonly event_id?: string
 		/** What the message does when a turn is running; it queues unless told to steer. */
 		readonly while_running?: "queue" | "steer"
@@ -2400,6 +2402,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 									? { images: msg.images }
 									: {}),
 								...(msg.incoming_event === undefined ? {} : { incoming_event: msg.incoming_event }),
+								...(msg.actor === undefined ? {} : { actor: msg.actor }),
 							},
 						})
 						batch.push({
@@ -2505,6 +2508,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 							? { images: input.images }
 							: {}),
 						...(input.incoming_event === undefined ? {} : { incoming_event: input.incoming_event }),
+						...(input.actor === undefined ? {} : { actor: input.actor }),
 					}
 					const willStartTurn =
 						snapshot.state.status === "idle" &&

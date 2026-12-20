@@ -1581,6 +1581,13 @@ export type ToolConfirmationResult = typeof ToolConfirmationResult.Type
 
 export const DenyMessage = Schema.String.check(Schema.isMaxLength(MAX_DENY_MESSAGE_LENGTH))
 
+/** The person an input is for, in the caller's own words, such as a user ID or an email. */
+export const Actor = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)).annotate({
+	description:
+		"The person this is for, in your own words: a user ID, an email or a name, up to 200 characters.",
+})
+export type Actor = typeof Actor.Type
+
 export const RetryStatus = Schema.Struct({
 	type: Schema.Literals(["retrying", "exhausted", "terminal"]),
 })
@@ -1686,6 +1693,7 @@ export const SessionEventFields = {
 	"system.message": { content: SystemMessageContent },
 	"user.message": {
 		content: Schema.Array(ContentBlock).check(Schema.isMinLength(1)),
+		actor: Schema.optionalKey(Actor),
 		imported: Schema.optionalKey(
 			Schema.Literal(true).annotate({
 				description: "The message came in through import-history; created_at is its original time.",
