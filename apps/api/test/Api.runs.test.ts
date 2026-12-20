@@ -69,6 +69,16 @@ describe("Stateless runs", () => {
 					)
 					expect(refused.status).toBe(400)
 					expect(prompts).toHaveLength(1)
+
+					const read = <A>(path: string) =>
+						Effect.flatMap(
+							sendRequest(apiFetch, { method: "GET", path, headers: AUTH_HEADERS }),
+							(res) => Effect.promise(() => res.json() as Promise<A>),
+						)
+					const runs = yield* read<{
+						readonly data: ReadonlyArray<{ readonly session_id: string }>
+					}>(`/v1/runs?session_id=${run.body.session_id}`)
+					expect(runs.data.map((row) => row.session_id)).toEqual([run.body.session_id])
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {
