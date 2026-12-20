@@ -4865,9 +4865,11 @@ const EventListPage = Schema.String.check(
 })
 
 const EventTimestampBound = Schema.optionalKey(
-	Schema.DateTimeUtcFromString.annotate({
-		description: "Compare against the event's processed_at timestamp.",
-	}),
+	Schema.DateTimeUtcFromString.pipe(
+		Schema.annotateEncoded({
+			description: "An RFC 3339 UTC time compared against the event's processed_at timestamp.",
+		}),
+	),
 )
 
 /** Schema for an array of session event type literals used to filter event queries. */
@@ -4948,7 +4950,16 @@ const SessionResourceLimitFromString = Schema.String.check(
 	)
 
 const creationTimeBound = (description: string) =>
-	Schema.optionalKey(Schema.DateTimeUtcFromString.annotate({ description }))
+	Schema.optionalKey(Schema.DateTimeUtcFromString.pipe(Schema.annotateEncoded({ description })))
+
+/** The cursor a list answers as next_page, sent back to read the page after it. */
+const NextPage = Schema.String.annotate({
+	description: "The next_page value of the previous page, to read the page after it.",
+})
+
+const sortOrder = Schema.Literals(["asc", "desc"]).annotate({
+	description: "Sort order: asc (oldest first) or desc (newest first)",
+})
 
 const booleanQuery = (description: string) =>
 	Schema.Literals(["true", "false"])
@@ -5229,11 +5240,16 @@ const Models = HttpApiGroup.make("models")
 	.add(
 		HttpApiEndpoint.get("list", "/v1/models", {
 			query: {
-				harness: Schema.optionalKey(AgentHarness),
+				harness: Schema.optionalKey(
+					AgentHarness.annotate({ description: "Only models this harness can run (default pi)." }),
+				),
 				page: Schema.optionalKey(ModelListPage),
 				limit: Schema.optionalKey(ListLimitFromString),
 				search: Schema.optionalKey(
-					Schema.String.check(Schema.isMaxLength(MAX_MODEL_SEARCH_LENGTH)),
+					Schema.String.check(Schema.isMaxLength(MAX_MODEL_SEARCH_LENGTH)).annotate({
+						description:
+							"Case-insensitive text matched in the model ID, with or without its provider.",
+					}),
 				),
 				include_unusable: Schema.optionalKey(
 					booleanQuery(
@@ -5452,8 +5468,16 @@ const CatalogEntries = HttpApiGroup.make("catalog_entries")
 						description: "Case-insensitive text matched in the ID, name, and domain",
 					}),
 				),
-				kind: Schema.optionalKey(CatalogKind),
-				tier: Schema.optionalKey(CatalogTier),
+				kind: Schema.optionalKey(
+					CatalogKind.annotate({
+						description: "Only entries of this kind: api, mcp, provider or channel.",
+					}),
+				),
+				tier: Schema.optionalKey(
+					CatalogTier.annotate({
+						description: "Only curated entries, or only MCP servers indexed from a registry.",
+					}),
+				),
 				page: Schema.optionalKey(CatalogListPage),
 				limit: Schema.optionalKey(ListLimitFromString),
 			},
@@ -6338,7 +6362,11 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 	.add(
 		HttpApiEndpoint.get("list", "/v1/inbound_channels", {
 			query: {
-				page: Schema.optionalKey(InboundChannelId),
+				page: Schema.optionalKey(
+					InboundChannelId.annotate({
+						description: "The next_page value of the previous page, to read the page after it.",
+					}),
+				),
 				limit: Schema.optionalKey(ListLimitFromString),
 			},
 			success: ListInboundChannelsResponse,
@@ -6411,7 +6439,11 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 		HttpApiEndpoint.get("list_conversations", "/v1/inbound_channels/:channel_id/conversations", {
 			params: InboundChannelParams,
 			query: {
-				page: Schema.optionalKey(ChannelConversationId),
+				page: Schema.optionalKey(
+					ChannelConversationId.annotate({
+						description: "The next_page value of the previous page, to read the page after it.",
+					}),
+				),
 				limit: Schema.optionalKey(ListLimitFromString),
 				sender: Schema.optionalKey(
 					channelSender.annotate({
@@ -6439,7 +6471,11 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 		HttpApiEndpoint.get("list_events", "/v1/inbound_channels/:channel_id/events", {
 			params: InboundChannelParams,
 			query: {
-				page: Schema.optionalKey(ChannelEventId),
+				page: Schema.optionalKey(
+					ChannelEventId.annotate({
+						description: "The next_page value of the previous page, to read the page after it.",
+					}),
+				),
 				limit: Schema.optionalKey(ListLimitFromString),
 			},
 			success: ListChannelEventsResponse,
@@ -6526,7 +6562,11 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 		HttpApiEndpoint.get("list_identities", "/v1/inbound_channels/:channel_id/identities", {
 			params: InboundChannelParams,
 			query: {
-				page: Schema.optionalKey(ChannelIdentityId),
+				page: Schema.optionalKey(
+					ChannelIdentityId.annotate({
+						description: "The next_page value of the previous page, to read the page after it.",
+					}),
+				),
 				limit: Schema.optionalKey(ListLimitFromString),
 			},
 			success: ListChannelIdentitiesResponse,
@@ -6800,7 +6840,13 @@ const McpEventSubscriptionListResponse = Schema.Struct({
 const InboundBindings = HttpApiGroup.make("inbound_bindings")
 	.add(
 		HttpApiEndpoint.get("list", "/v1/inbound_bindings", {
-			query: Schema.Struct({ page: Schema.optionalKey(InboundBindingId) }),
+			query: Schema.Struct({
+				page: Schema.optionalKey(
+					InboundBindingId.annotate({
+						description: "The next_page value of the previous page, to read the page after it.",
+					}),
+				),
+			}),
 			success: InboundBindingPage,
 			error: HandlerErrors,
 		})
@@ -6961,7 +7007,11 @@ const InboundBindings = HttpApiGroup.make("inbound_bindings")
 			"list_mcp_event_subscriptions",
 			"/v1/inbound_bindings/mcp_events/subscriptions",
 			{
-				query: Schema.Struct({ automation_id: Schema.optionalKey(AutomationId) }),
+				query: Schema.Struct({
+					automation_id: Schema.optionalKey(
+						AutomationId.annotate({ description: "Only the subscriptions of this automation." }),
+					),
+				}),
 				success: McpEventSubscriptionListResponse,
 				error: HandlerErrors,
 			},
@@ -8415,7 +8465,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			query: {
 				page: Schema.optionalKey(EventListPage),
 				limit: Schema.optionalKey(SessionRunLimitFromString),
-				order: Schema.optionalKey(Schema.Literals(["asc", "desc"])),
+				order: Schema.optionalKey(sortOrder),
 				handed_off: Schema.optionalKey(
 					booleanQuery(
 						"true lists only the runs handed to a person through one of the agent's handoff_tools; false only the others.",
@@ -8458,15 +8508,30 @@ const Sessions = HttpApiGroup.make("sessions")
 						}),
 					),
 				),
-				session_id: Schema.optionalKey(SessionId),
-				agent_id: Schema.optionalKey(AgentId),
+				session_id: Schema.optionalKey(
+					SessionId.annotate({ description: "Only the runs of this session." }),
+				),
+				agent_id: Schema.optionalKey(
+					AgentId.annotate({ description: "Only the runs of this agent." }),
+				),
 				agent_version: Schema.optionalKey(
 					positiveIntegerFromString("Agent version as a positive integer"),
 				),
 				status: Schema.optionalKey(SessionRunStatus),
-				stop_reason: Schema.optionalKey(Schema.String),
-				error_type: Schema.optionalKey(Schema.String),
-				actor: Schema.optionalKey(Schema.String),
+				stop_reason: Schema.optionalKey(
+					Schema.String.annotate({
+						description:
+							"Only runs whose session.status_idle stop reason has this type, such as end_turn.",
+					}),
+				),
+				error_type: Schema.optionalKey(
+					Schema.String.annotate({
+						description: "Only failed runs whose session.error has this type.",
+					}),
+				),
+				actor: Schema.optionalKey(
+					Schema.String.annotate({ description: "Only the runs that acted for this actor." }),
+				),
 				handed_off: Schema.optionalKey(
 					booleanQuery(
 						"true lists only the runs handed to a person through one of their agent version's handoff_tools; false only the others.",
@@ -8479,7 +8544,7 @@ const Sessions = HttpApiGroup.make("sessions")
 					}),
 				),
 				limit: Schema.optionalKey(ListLimitFromString),
-				page: Schema.optionalKey(Schema.String),
+				page: Schema.optionalKey(NextPage),
 			},
 			success: ListRunIndexResponse,
 			error: HandlerErrors,
@@ -8502,13 +8567,15 @@ const Sessions = HttpApiGroup.make("sessions")
 	.add(
 		HttpApiEndpoint.get("listIssues", "/v1/issues", {
 			query: {
-				agent_id: Schema.optionalKey(AgentId),
+				agent_id: Schema.optionalKey(
+					AgentId.annotate({ description: "Only the issues of this agent." }),
+				),
 				agent_version: Schema.optionalKey(
 					positiveIntegerFromString("Agent version as a positive integer"),
 				),
 				status: Schema.optionalKey(IssueStatus),
 				limit: Schema.optionalKey(ListLimitFromString),
-				page: Schema.optionalKey(Schema.String),
+				page: Schema.optionalKey(NextPage),
 			},
 			success: ListIssuesResponse,
 			error: HandlerErrors,
@@ -9122,7 +9189,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			query: {
 				page: Schema.optionalKey(EventListPage),
 				limit: Schema.optionalKey(ModelUsageLimitFromString),
-				order: Schema.optionalKey(Schema.Literals(["asc", "desc"])),
+				order: Schema.optionalKey(sortOrder),
 			},
 			success: Schema.Struct({
 				data: Schema.Array(ModelRequestUsage),
@@ -9152,7 +9219,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			query: {
 				page: Schema.optionalKey(EventListPage),
 				limit: Schema.optionalKey(OutputHistoryLimitFromString),
-				order: Schema.optionalKey(Schema.Literals(["asc", "desc"])),
+				order: Schema.optionalKey(sortOrder),
 			},
 			success: Schema.Struct({
 				data: Schema.Array(SessionOutputCapture),
@@ -9719,7 +9786,9 @@ const Automations = HttpApiGroup.make("automations")
 		HttpApiEndpoint.get("listRuns", "/v1/automations/:automation_id/runs", {
 			params: automationParams,
 			query: {
-				status: Schema.optionalKey(AutomationRunStatus),
+				status: Schema.optionalKey(
+					AutomationRunStatus.annotate({ description: "Only runs with this status." }),
+				),
 				outcome: Schema.optionalKey(AutomationRunOutcomeQuery),
 				page: Schema.optionalKey(EventListPage),
 				limit: Schema.optionalKey(EventListLimitFromString),
@@ -9773,7 +9842,14 @@ const Automations = HttpApiGroup.make("automations")
 	.add(
 		HttpApiEndpoint.get("getRunById", "/v1/automation_runs/:automation_run_id", {
 			params: { automation_run_id: ResourceId },
-			query: { branch_id: Schema.optionalKey(ResourceId) },
+			query: {
+				branch_id: Schema.optionalKey(
+					ResourceId.annotate({
+						description:
+							"An inline branch of the run, as its branch_waits or branches report it. Omit it for the run itself.",
+					}),
+				),
+			},
 			success: AutomationRunResource,
 			error: HandlerErrors,
 		})
@@ -9808,7 +9884,14 @@ const Automations = HttpApiGroup.make("automations")
 					automation_run_id: ResourceId,
 					position: positiveIntegerFromString("Step position starting at 1"),
 				},
-				query: { branch_id: Schema.optionalKey(ResourceId) },
+				query: {
+					branch_id: Schema.optionalKey(
+						ResourceId.annotate({
+							description:
+								"An inline branch of the run, as its branch_waits or branches report it. Omit it for the run itself.",
+						}),
+					),
+				},
 				success: Schema.Struct({ output: Schema.Json }),
 				error: HandlerErrors,
 			},
@@ -9865,7 +9948,14 @@ const Automations = HttpApiGroup.make("automations")
 	.add(
 		HttpApiEndpoint.post("rerun", "/v1/automation_runs/:automation_run_id/rerun", {
 			params: { automation_run_id: ResourceId },
-			query: { start: Schema.optionalKey(AutomationNodeId) },
+			query: {
+				start: Schema.optionalKey(
+					AutomationNodeId.annotate({
+						description:
+							"The node to run from; left out, the workflow's entry or its one default agent node.",
+					}),
+				),
+			},
 			headers: IdempotencyHeaders,
 			success: AutomationRunQueued,
 			error: HandlerErrors,
@@ -10014,7 +10104,14 @@ const Automations = HttpApiGroup.make("automations")
 	.add(
 		HttpApiEndpoint.get("getSignalToken", "/v1/automation_runs/:automation_run_id/signal_token", {
 			params: { automation_run_id: ResourceId },
-			query: { branch_id: Schema.optionalKey(ResourceId) },
+			query: {
+				branch_id: Schema.optionalKey(
+					ResourceId.annotate({
+						description:
+							"An inline branch of the run, as its branch_waits or branches report it. Omit it for the run itself.",
+					}),
+				),
+			},
 			success: Schema.Struct({
 				node: AutomationNodeId,
 				token: ResourceId,
@@ -10079,9 +10176,18 @@ const Automations = HttpApiGroup.make("automations")
 		HttpApiEndpoint.post("cancelRun", "/v1/automation_runs/:automation_run_id/cancel", {
 			params: { automation_run_id: ResourceId },
 			query: {
-				node: Schema.optionalKey(AutomationNodeId),
+				node: Schema.optionalKey(
+					AutomationNodeId.annotate({
+						description: "Cancel only this node's active wait, not the whole run.",
+					}),
+				),
 				visit: Schema.optionalKey(positiveIntegerFromString("Workflow step visit")),
-				branch_id: Schema.optionalKey(ResourceId),
+				branch_id: Schema.optionalKey(
+					ResourceId.annotate({
+						description:
+							"An inline branch of the run, as its branch_waits or branches report it. Omit it for the run itself.",
+					}),
+				),
 			},
 			success: Schema.Struct({ run_id: ResourceId, resolution: Schema.Literal("cancelled") }),
 			error: HandlerErrors,
@@ -10101,8 +10207,14 @@ const Automations = HttpApiGroup.make("automations")
 	.add(
 		HttpApiEndpoint.get("listAutomationRuns", "/v1/automation_runs", {
 			query: {
-				status: Schema.optionalKey(AutomationRunStatus),
-				wait_kind: Schema.optionalKey(Schema.Literals(["delay", "approval", "signal"])),
+				status: Schema.optionalKey(
+					AutomationRunStatus.annotate({ description: "Only runs with this status." }),
+				),
+				wait_kind: Schema.optionalKey(
+					Schema.Literals(["delay", "approval", "signal"]).annotate({
+						description: "Only runs waiting on this kind of step: delay, approval or signal.",
+					}),
+				),
 				automation_id: Schema.optionalKey(automationParams.automation_id),
 				page: Schema.optionalKey(ResourceListCursor),
 				limit: Schema.optionalKey(
@@ -10118,7 +10230,9 @@ const Automations = HttpApiGroup.make("automations")
 					booleanQuery("Only failed runs when true, or runs without errors when false."),
 				),
 				trigger_type: Schema.optionalKey(
-					Schema.Literals(["manual", "schedule", "platform", "poll"]),
+					Schema.Literals(["manual", "schedule", "platform", "poll"]).annotate({
+						description: "Only runs started this way: manual, schedule, platform or poll.",
+					}),
 				),
 				outcome: Schema.optionalKey(AutomationRunOutcomeQuery),
 				order: Schema.optionalKey(
@@ -12103,7 +12217,7 @@ const Usage = HttpApiGroup.make("usage")
 			query: {
 				...usageRangeQuery,
 				limit: Schema.optionalKey(ListLimitFromString),
-				page: Schema.optionalKey(Schema.String),
+				page: Schema.optionalKey(NextPage),
 				group_by: Schema.optionalKey(
 					UsageGroupBy.annotate({
 						description: 'Also return totals per "agent", "model" or "session".',
@@ -12223,7 +12337,7 @@ const Audit = HttpApiGroup.make("audit")
 					Schema.String.annotate({ description: "Filter by action name." }),
 				),
 				limit: Schema.optionalKey(ListLimitFromString),
-				page: Schema.optionalKey(Schema.String),
+				page: Schema.optionalKey(NextPage),
 			},
 			success: ListAuditResponse,
 			error: [...HandlerErrors, ERRORS[403]],

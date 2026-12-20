@@ -348,6 +348,11 @@ const collectMethodFlags = (
 	}
 
 	for (const field of queryFields) {
+		if (!field.description) {
+			throw new Error(
+				`Query parameter ${field.wireName} of ${method.httpMethod} ${method.path} has no description; its CLI flag's help comes from it.`,
+			)
+		}
 		const intSpec = intQueryParams[field.wireName]
 		const literals = extractStringLiterals(field.type)
 		const flagName = resolveCliFlagName(field, "query", cliExt.versionFlag)
@@ -373,7 +378,7 @@ const collectMethodFlags = (
 				location: "query",
 				kind: "int",
 				required: field.required,
-				description: field.description || `Query parameter ${field.wireName}`,
+				description: field.description,
 				...(intSpec?.metavar !== undefined ? { metavar: intSpec.metavar } : {}),
 				...(intSpec?.min !== undefined ? { min: intSpec.min } : {}),
 				...(intSpec?.max !== undefined ? { max: intSpec.max } : {}),
@@ -386,7 +391,7 @@ const collectMethodFlags = (
 				location: "query",
 				kind: "literals",
 				required: field.required,
-				description: field.description || `Query parameter ${field.wireName}`,
+				description: field.description,
 				literals,
 			})
 		} else if (isBooleanScalar(field.type)) {
@@ -397,7 +402,7 @@ const collectMethodFlags = (
 				location: "query",
 				kind: "boolean",
 				required: field.required,
-				description: field.description || `Query parameter ${field.wireName}`,
+				description: field.description,
 			})
 		} else {
 			pushFlag({
@@ -407,7 +412,7 @@ const collectMethodFlags = (
 				location: "query",
 				kind: "string",
 				required: field.required,
-				description: field.description || `Query parameter ${field.wireName}`,
+				description: field.description,
 			})
 		}
 	}

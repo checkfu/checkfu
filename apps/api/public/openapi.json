@@ -13137,7 +13137,8 @@
 						"name": "page",
 						"in": "query",
 						"schema": {
-							"type": "string"
+							"type": "string",
+							"description": "The next_page value of the previous page, to read the page after it."
 						},
 						"required": false
 					},
@@ -15120,7 +15121,8 @@
 						"name": "page",
 						"in": "query",
 						"schema": {
-							"type": "string"
+							"type": "string",
+							"description": "The next_page value of the previous page, to read the page after it."
 						},
 						"required": false
 					}
@@ -31793,7 +31795,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"enum": ["pi"]
+							"enum": ["pi"],
+							"description": "Only models this harness can run (default pi)."
 						},
 						"required": false
 					},
@@ -31823,7 +31826,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"maxLength": 256
+							"maxLength": 256,
+							"description": "Case-insensitive text matched in the model ID, with or without its provider."
 						},
 						"required": false
 					},
@@ -33156,7 +33160,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"enum": ["api", "mcp", "provider", "channel"]
+							"enum": ["api", "mcp", "provider", "channel"],
+							"description": "Only entries of this kind: api, mcp, provider or channel."
 						},
 						"required": false
 					},
@@ -33165,7 +33170,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"enum": ["curated", "indexed"]
+							"enum": ["curated", "indexed"],
+							"description": "Only curated entries, or only MCP servers indexed from a registry."
 						},
 						"required": false
 					},
@@ -39879,7 +39885,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"pattern": "^inb_[0-9a-f]{24}$"
+							"pattern": "^inb_[0-9a-f]{24}$",
+							"description": "The next_page value of the previous page, to read the page after it."
 						},
 						"required": false
 					}
@@ -45782,7 +45789,8 @@
 						"schema": {
 							"type": "string",
 							"minLength": 1,
-							"maxLength": 128
+							"maxLength": 128,
+							"description": "Only the subscriptions of this automation."
 						},
 						"required": false
 					}
@@ -49760,7 +49768,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"pattern": "^inc_[0-9a-f]{24}$"
+							"pattern": "^inc_[0-9a-f]{24}$",
+							"description": "The next_page value of the previous page, to read the page after it."
 						},
 						"required": false
 					},
@@ -52395,7 +52404,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"pattern": "^chc_[0-9a-f]{48}$"
+							"pattern": "^chc_[0-9a-f]{48}$",
+							"description": "The next_page value of the previous page, to read the page after it."
 						},
 						"required": false
 					},
@@ -52943,7 +52953,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"pattern": "^che_[0-9a-f]{24}$"
+							"pattern": "^che_[0-9a-f]{24}$",
+							"description": "The next_page value of the previous page, to read the page after it."
 						},
 						"required": false
 					},
@@ -55232,7 +55243,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"pattern": "^chi_[0-9a-f]{48}$"
+							"pattern": "^chi_[0-9a-f]{48}$",
+							"description": "The next_page value of the previous page, to read the page after it."
 						},
 						"required": false
 					},
@@ -86443,7 +86455,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"enum": ["asc", "desc"]
+							"enum": ["asc", "desc"],
+							"description": "Sort order: asc (oldest first) or desc (newest first)"
 						},
 						"required": false
 					},
@@ -88806,7 +88819,8 @@
 						"schema": {
 							"type": "string",
 							"minLength": 1,
-							"maxLength": 256
+							"maxLength": 256,
+							"description": "Only the runs of this session."
 						},
 						"required": false
 					},
@@ -88815,7 +88829,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"minLength": 1
+							"minLength": 1,
+							"description": "Only the runs of this agent."
 						},
 						"required": false
 					},
@@ -88843,7 +88858,8 @@
 						"name": "stop_reason",
 						"in": "query",
 						"schema": {
-							"type": "string"
+							"type": "string",
+							"description": "Only runs whose session.status_idle stop reason has this type, such as end_turn."
 						},
 						"required": false
 					},
@@ -88851,7 +88867,8 @@
 						"name": "error_type",
 						"in": "query",
 						"schema": {
-							"type": "string"
+							"type": "string",
+							"description": "Only failed runs whose session.error has this type."
 						},
 						"required": false
 					},
@@ -88859,7 +88876,8 @@
 						"name": "actor",
 						"in": "query",
 						"schema": {
-							"type": "string"
+							"type": "string",
+							"description": "Only the runs that acted for this actor."
 						},
 						"required": false
 					},
@@ -88897,7 +88915,8 @@
 						"name": "page",
 						"in": "query",
 						"schema": {
-							"type": "string"
+							"type": "string",
+							"description": "The next_page value of the previous page, to read the page after it."
 						},
 						"required": false
 					}
@@ -98852,7 +98871,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"minLength": 1
+							"minLength": 1,
+							"description": "Only the issues of this agent."
 						},
 						"required": false
 					},
@@ -98890,7 +98910,8 @@
 						"name": "page",
 						"in": "query",
 						"schema": {
-							"type": "string"
+							"type": "string",
+							"description": "The next_page value of the previous page, to read the page after it."
 						},
 						"required": false
 					}
@@ -117312,7 +117333,8 @@
 						"name": "created_at[gt]",
 						"in": "query",
 						"schema": {
-							"type": "string"
+							"type": "string",
+							"description": "An RFC 3339 UTC time compared against the event's processed_at timestamp."
 						},
 						"required": false
 					},
@@ -117320,7 +117342,8 @@
 						"name": "created_at[gte]",
 						"in": "query",
 						"schema": {
-							"type": "string"
+							"type": "string",
+							"description": "An RFC 3339 UTC time compared against the event's processed_at timestamp."
 						},
 						"required": false
 					},
@@ -117328,7 +117351,8 @@
 						"name": "created_at[lt]",
 						"in": "query",
 						"schema": {
-							"type": "string"
+							"type": "string",
+							"description": "An RFC 3339 UTC time compared against the event's processed_at timestamp."
 						},
 						"required": false
 					},
@@ -117336,7 +117360,8 @@
 						"name": "created_at[lte]",
 						"in": "query",
 						"schema": {
-							"type": "string"
+							"type": "string",
+							"description": "An RFC 3339 UTC time compared against the event's processed_at timestamp."
 						},
 						"required": false
 					},
@@ -119644,7 +119669,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"enum": ["asc", "desc"]
+							"enum": ["asc", "desc"],
+							"description": "Sort order: asc (oldest first) or desc (newest first)"
 						},
 						"required": false
 					}
@@ -120445,7 +120471,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"enum": ["asc", "desc"]
+							"enum": ["asc", "desc"],
+							"description": "Sort order: asc (oldest first) or desc (newest first)"
 						},
 						"required": false
 					}
@@ -143139,7 +143166,8 @@
 								"succeeded",
 								"cancelled",
 								"waiting"
-							]
+							],
+							"description": "Only runs with this status."
 						},
 						"required": false
 					},
@@ -145027,7 +145055,8 @@
 						"schema": {
 							"type": "string",
 							"minLength": 1,
-							"maxLength": 256
+							"maxLength": 256,
+							"description": "An inline branch of the run, as its branch_waits or branches report it. Omit it for the run itself."
 						},
 						"required": false
 					}
@@ -145947,7 +145976,8 @@
 						"schema": {
 							"type": "string",
 							"minLength": 1,
-							"maxLength": 256
+							"maxLength": 256,
+							"description": "An inline branch of the run, as its branch_waits or branches report it. Omit it for the run itself."
 						},
 						"required": false
 					}
@@ -147312,7 +147342,8 @@
 						"schema": {
 							"type": "string",
 							"pattern": "^[a-z][a-z0-9_]*$",
-							"maxLength": 40
+							"maxLength": 40,
+							"description": "The node to run from; left out, the workflow's entry or its one default agent node."
 						},
 						"required": false
 					}
@@ -150434,7 +150465,8 @@
 						"schema": {
 							"type": "string",
 							"minLength": 1,
-							"maxLength": 256
+							"maxLength": 256,
+							"description": "An inline branch of the run, as its branch_waits or branches report it. Omit it for the run itself."
 						},
 						"required": false
 					}
@@ -151495,7 +151527,8 @@
 						"schema": {
 							"type": "string",
 							"pattern": "^[a-z][a-z0-9_]*$",
-							"maxLength": 40
+							"maxLength": 40,
+							"description": "Cancel only this node's active wait, not the whole run."
 						},
 						"required": false
 					},
@@ -151515,7 +151548,8 @@
 						"schema": {
 							"type": "string",
 							"minLength": 1,
-							"maxLength": 256
+							"maxLength": 256,
+							"description": "An inline branch of the run, as its branch_waits or branches report it. Omit it for the run itself."
 						},
 						"required": false
 					}
@@ -151980,7 +152014,8 @@
 								"succeeded",
 								"cancelled",
 								"waiting"
-							]
+							],
+							"description": "Only runs with this status."
 						},
 						"required": false
 					},
@@ -151989,7 +152024,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"enum": ["delay", "approval", "signal"]
+							"enum": ["delay", "approval", "signal"],
+							"description": "Only runs waiting on this kind of step: delay, approval or signal."
 						},
 						"required": false
 					},
@@ -152028,7 +152064,8 @@
 						"name": "created_at[gt]",
 						"in": "query",
 						"schema": {
-							"type": "string"
+							"type": "string",
+							"description": "Only runs created after this time."
 						},
 						"required": false
 					},
@@ -152036,7 +152073,8 @@
 						"name": "created_at[gte]",
 						"in": "query",
 						"schema": {
-							"type": "string"
+							"type": "string",
+							"description": "Only runs created at or after this time."
 						},
 						"required": false
 					},
@@ -152044,7 +152082,8 @@
 						"name": "created_at[lt]",
 						"in": "query",
 						"schema": {
-							"type": "string"
+							"type": "string",
+							"description": "Only runs created before this time."
 						},
 						"required": false
 					},
@@ -152052,7 +152091,8 @@
 						"name": "created_at[lte]",
 						"in": "query",
 						"schema": {
-							"type": "string"
+							"type": "string",
+							"description": "Only runs created at or before this time."
 						},
 						"required": false
 					},
@@ -152071,7 +152111,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"enum": ["manual", "schedule", "platform", "poll"]
+							"enum": ["manual", "schedule", "platform", "poll"],
+							"description": "Only runs started this way: manual, schedule, platform or poll."
 						},
 						"required": false
 					},
