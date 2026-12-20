@@ -172,6 +172,16 @@ describe("a self_hosted environment runs its sessions' machines on `checkfu runn
 			expect(first.join("\n")).toContain("self-hosted")
 			expect(containers()).toHaveLength(1)
 			await expect.poll(containers, { timeout: 90_000, interval: 250 }).toEqual([])
+			// The runner's machine ran the workspace agent, which saved the workspace as commits.
+			const commits = await helpers.apiJson<{
+				readonly data: ReadonlyArray<{ readonly id: string }>
+			}>(`/v1/sessions/${session.id}/workspace/commits`)
+			expect(commits.status, JSON.stringify(commits.body)).toBe(200)
+			expect(commits.body.data.length).toBeGreaterThan(0)
+			const files = await helpers.apiJson<{
+				readonly data: ReadonlyArray<{ readonly path: string }>
+			}>(`/v1/sessions/${session.id}/workspace/files?path=/workspace`)
+			expect(files.body.data.map(({ path }) => path)).toContain("/workspace/note.txt")
 			const readSavedFiles = {
 				kind: "tool_call",
 				name: "bash",

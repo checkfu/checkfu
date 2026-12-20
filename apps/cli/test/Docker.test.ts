@@ -1,3 +1,4 @@
+import { MACHINE_ENTRYPOINT_SCRIPT } from "@checkfu/pi/machine-entrypoint"
 import type { RunnerWorkItem, RunnerWorkResult } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
 import * as Deferred from "effect/Deferred"
@@ -220,6 +221,13 @@ describe("dockerMachines bounded output and per-session proxy tokens", () => {
 				expect(defaults?.indexOf("--cap-drop=ALL")).toBeLessThan(
 					defaults?.indexOf("ghcr.io/checkfu/sandbox:test") ?? 0,
 				)
+				// The container runs the image's workspace agent, as a Checkfu-hosted machine does.
+				expect(defaults?.slice(-4)).toEqual([
+					"ghcr.io/checkfu/sandbox:test",
+					"sh",
+					"-c",
+					MACHINE_ENTRYPOINT_SCRIPT,
+				])
 				expect(bounded).toEqual(
 					expect.arrayContaining([
 						"--pids-limit=128",

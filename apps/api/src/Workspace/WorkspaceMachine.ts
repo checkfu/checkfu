@@ -283,6 +283,8 @@ const SLEEP_FAILURES = "machine-sleep-failures"
 /** The commit the workspace agent last saved: once there is one, the machine starts from it. */
 export const AGENT_COMMIT = "machine-agent-commit"
 const AGENT_COMMIT_FAILURES = "machine-agent-commit-failures"
+/** The machine, by incarnation, whose image runs no workspace agent: it saves archives. */
+const AGENT_ABSENT = "machine-agent-absent"
 /** After this many agent commits fail in a row, saves are known to miss the workspace's history. */
 export const AGENT_COMMIT_FAILURE_LIMIT = 3
 const SLEEP_SAVE_ATTEMPTS = 4
@@ -375,6 +377,8 @@ const MACHINE_UNREACHABLE =
 // How long a call whose machine went away waits before each new look for it, such as while its host restarts. The
 // looks stop once the time spent looking reaches what these add up to, so a look that itself waits long is made once.
 const REOPEN_DELAYS_MS = [1000, 2000, 4000, 8000, 15_000]
+/** How long a fresh machine's workspace agent is given to answer, since the machine starts it in the background. */
+const AGENT_PROBE_DELAYS_MS = [250, 500, 1000, 2000]
 const KILLED_EXIT_CODE = 137
 
 /** A session's machine could not be started; the message is the platform's reason. */
@@ -403,6 +407,11 @@ export interface WorkspaceAgentSyncConfig {
 	readonly depCache?: {
 		readonly depDirs?: ReadonlyArray<string>
 	}
+	/**
+	 * The machine's image may run no agent, as a self-hosted runner's own image may: each fresh machine
+	 * is asked whether its agent answers, and one where it does not saves archives.
+	 */
+	readonly mayBeAbsent?: boolean
 }
 
 export const makeWorkspaceMachine = (options: {
@@ -436,6 +445,7 @@ export const makeWorkspaceMachine = (options: {
 	readonly gitIdentity?: () => AgentGitIdentity | undefined
 	readonly onEvent?: (event: WorkspaceMachineEvent) => void
 	readonly reopenDelaysMs?: ReadonlyArray<number>
+	readonly agentProbeDelaysMs?: ReadonlyArray<number>
 }) => {
 	const extraDirectories = options.extraDirectories ?? []
 	// The workspace agent saves the workspace and the extra directories, such as the session's
@@ -447,6 +457,34 @@ export const makeWorkspaceMachine = (options: {
 	}
 	const storedSave = (): StoredSaveState | undefined =>
 		options.store.get<StoredSaveState>(SAVE_STATE)
+	const agentFor = (sandbox: Sandbox): WorkspaceAgentSyncConfig | undefined => {
+		const agent = options.workspaceAgent?.()
+		return agent?.mayBeAbsent === true &&
+			options.store.get<string>(AGENT_ABSENT) === sandbox.incarnation
+			? undefined
+			: agent
+	}
+	const agentAnswers = async (agent: WorkspaceAgentSyncConfig, sandbox: Sandbox) => {
+		for (const delay of [0, ...(options.agentProbeDelaysMs ?? AGENT_PROBE_DELAYS_MS)]) {
+			if (delay > 0) {
+				await new Promise<void>((resolve) => {
+					setTimeout(resolve, delay)
+				})
+			}
+			if (
+				await agent
+					.client(sandbox)
+					.health()
+					.then(
+						({ ok }) => ok,
+						() => false,
+					)
+			) {
+				return true
+			}
+		}
+		return false
+	}
 	const record = (): MachineLifecycle => {
 		const stored = options.store.get<unknown>(MACHINE)
 		return stored === undefined ? initialMachine : decodeMachine(stored)
@@ -514,7 +552,15 @@ export const makeWorkspaceMachine = (options: {
 				const startedAt = clock()
 				let bytes = 0
 				const saved = options.disk.read()
-				const agent = options.workspaceAgent?.()
+				const configured = options.workspaceAgent?.()
+				if (configured?.mayBeAbsent === true) {
+					if (await agentAnswers(configured, sandbox)) {
+						options.store.delete(AGENT_ABSENT)
+					} else {
+						options.store.put(AGENT_ABSENT, sandbox.incarnation)
+					}
+				}
+				const agent = agentFor(sandbox)
 				// A workspace saved before the agent saved it starts from that save; the agent saves it next.
 				const fromAgent =
 					agent !== undefined &&
@@ -689,7 +735,7 @@ export const makeWorkspaceMachine = (options: {
 	// nothing a command finished. A commit that fails is told to the model with the command's answer,
 	// once for as long as it keeps failing the same way, and the next save covers it.
 	const commitCommand = async (sandbox: Sandbox): Promise<void> => {
-		const agent = options.workspaceAgent?.()
+		const agent = agentFor(sandbox)
 		if (agent === undefined) {
 			return
 		}
@@ -760,7 +806,7 @@ export const makeWorkspaceMachine = (options: {
 			const startedAt = clock()
 			let bytes = 0
 			try {
-				const agent = options.workspaceAgent?.()
+				const agent = agentFor(sandbox)
 				// A workspace the agent cannot commit, such as one holding a file too large to upload, is
 				// saved as an archive, and the next machine starts from that archive.
 				const committed =

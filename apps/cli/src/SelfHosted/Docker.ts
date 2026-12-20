@@ -1,4 +1,5 @@
 import { MAX_WORK_BODY_BYTES } from "@checkfu/sdk/Limits"
+import { MACHINE_ENTRYPOINT_SCRIPT } from "@checkfu/pi/machine-entrypoint"
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
@@ -393,8 +394,9 @@ export const dockerMachines = (options: {
 					...proxyArgs,
 					...(options.platform === undefined ? [] : ["--platform", options.platform]),
 					options.image,
-					"sleep",
-					"infinity",
+					"sh",
+					"-c",
+					MACHINE_ENTRYPOINT_SCRIPT,
 				]).pipe(
 					Effect.onExit((exit) =>
 						Exit.isFailure(exit) || exit.value.exitCode !== 0 ? afterRemoval(session) : Effect.void,

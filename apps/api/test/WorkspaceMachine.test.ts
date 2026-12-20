@@ -1309,6 +1309,82 @@ describe("workspace machine", () => {
 		expect(calls).toEqual(["/commit workspace command"])
 	})
 
+	it("asks a machine whose image may lack the workspace agent whether it answers, and saves archives where it does not", async () => {
+		const calls: Array<string> = []
+		let answers = false
+		const client = makeWorkspaceAgentClient({
+			request: async ({ path }) => {
+				calls.push(path)
+				if (path === "/health") {
+					return answers
+						? {
+								status: 200,
+								body: JSON.stringify({
+									ok: true,
+									uid: 1002,
+									gid: 1002,
+									version: "test",
+									workspace: "/workspace",
+									concurrency: 4,
+								}),
+							}
+						: { status: 502, body: "no agent" }
+				}
+				if (path === "/commit") {
+					return {
+						status: 200,
+						body: JSON.stringify({
+							commit_id: "c1",
+							ref: "refs/heads/main",
+							changed_files: 1,
+							deleted_files: 0,
+							uploaded_blobs: 1,
+							hashed_files: 1,
+							total_files: 1,
+							scan_ms: 1,
+							commit_ms: 1,
+						}),
+					}
+				}
+				return { status: 200, body: JSON.stringify({ saved: false }) }
+			},
+		})
+		const { machine, state, again, saved } = makeMachine(undefined, {
+			workspaceAgent: () => ({
+				client: () => client,
+				refName: "refs/heads/main",
+				mayBeAbsent: true,
+			}),
+			agentProbeDelaysMs: [1, 1],
+		})
+		const ran = (target: ReturnType<typeof makeWorkspaceMachine>) =>
+			target.command(["bash", "-c", "make"], { cwd: "/workspace", seconds: 5 }, undefined)
+		state.answer = () => Promise.resolve({ exitCode: 0, stdout: "built\n", stderr: "6 0" })
+
+		// A machine without the agent runs its commands with nothing said about saving, and sleeps to an archive.
+		expect(await ran(machine)).toEqual({
+			content: [{ type: "text", text: "built" }],
+			isError: false,
+		})
+		expect(await ran(machine)).toEqual({
+			content: [{ type: "text", text: "built" }],
+			isError: false,
+		})
+		expect(await machine.sleep()).toBe(true)
+		// The agent is asked once and again after each wait, and only when the machine starts.
+		expect(calls).toEqual(["/health", "/health", "/health"])
+		expect(saved.archive).toBeDefined()
+
+		// The next machine's agent answers, so its commands are committed.
+		answers = true
+		calls.length = 0
+		expect(await ran(again())).toEqual({
+			content: [{ type: "text", text: "built" }],
+			isError: false,
+		})
+		expect(calls).toEqual(["/health", "/commit"])
+	})
+
 	it("still counts failed agent commits after a save falls back to an archive, and tells the model once", async () => {
 		let failCommits = true
 		const client = makeWorkspaceAgentClient({
