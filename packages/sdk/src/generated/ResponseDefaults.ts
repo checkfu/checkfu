@@ -121,6 +121,17 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 	},
 	"environments.retrieve": { object: { runner_key: { default: null } } },
 	"environments.update": { object: { runner_key: { default: null } } },
+	"evalRuns.compare": {
+		object: {
+			base: { plan: { object: { system: { default: null } } } },
+			other: { plan: { object: { system: { default: null } } } },
+		},
+	},
+	"evalRuns.create": { object: { system: { default: null } } },
+	"evalRuns.retrieve": { object: { system: { default: null } } },
+	"evalSets.runs.list": {
+		object: { data: { plan: { array: { object: { system: { default: null } } } } } },
+	},
 	"files.completeUpload": { object: { expires_at: { default: null } } },
 	"files.list": {
 		object: { data: { plan: { array: { object: { expires_at: { default: null } } } } } },

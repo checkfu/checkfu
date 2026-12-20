@@ -102,6 +102,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"agents", "get">,
 		EndpointJsonBody<"agents", "get">
 	>
+	readonly "agents.suggestEvalCases": OperationShape<
+		EndpointParams<"sessions", "suggestEvalCases">,
+		EndpointQuery<"sessions", "suggestEvalCases">,
+		RequestBody<"sessions", "suggestEvalCases">,
+		EndpointSuccess<"sessions", "suggestEvalCases">,
+		EndpointJsonSuccess<"sessions", "suggestEvalCases">,
+		EndpointJsonBody<"sessions", "suggestEvalCases">
+	>
 	readonly "agents.update": OperationShape<
 		EndpointParams<"agents", "update">,
 		EndpointQuery<"agents", "update">,
@@ -2181,6 +2189,46 @@ export class EffectAgentsResource {
 						}),
 					),
 				),
+			),
+			options,
+		)
+	}
+
+	/** Suggest up to ten eval cases from the agent's runs of the last seven days, by fixed rules and without a model: the messages of failed runs, and the newest message of each common shape among completed runs, with its reply as the expected one. The answer holds a set ready to create. */
+	suggestEvalCases(
+		agentId: PathParam<"sessions", "suggestEvalCases", "agent_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "suggestEvalCases">>, CheckfuSdkError>
+	suggestEvalCases(
+		agentId: PathParam<"sessions", "suggestEvalCases", "agent_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "suggestEvalCases">, CheckfuSdkError>
+	suggestEvalCases(
+		agentId: PathParam<"sessions", "suggestEvalCases", "agent_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "suggestEvalCases">
+		| WithResponse<EndpointSuccess<"sessions", "suggestEvalCases">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "suggestEvalCases", { agent_id: agentId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("agents.suggestEvalCases", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.agents.suggestEvalCases",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.suggestEvalCases({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
 			),
 			options,
 		)

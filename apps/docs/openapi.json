@@ -88321,6 +88321,692 @@
 				}
 			}
 		},
+		"/v1/agents/{agent_id}/eval_suggestions": {
+			"get": {
+				"tags": ["sessions"],
+				"operationId": "sessions.suggestEvalCases",
+				"parameters": [
+					{
+						"name": "agent_id",
+						"in": "path",
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"description": "Agent ID"
+						},
+						"required": true
+					}
+				],
+				"security": [
+					{
+						"bearer": []
+					},
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["eval_suggestions"]
+										},
+										"agent_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"set": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"name": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 200,
+															"description": "The set's name."
+														},
+														"cases": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"description": "The case's name, unique in its set."
+																	},
+																	"input": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 16384,
+																		"description": "The message the agent is sent."
+																	},
+																	"expected": {
+																		"type": "string",
+																		"maxLength": 16384,
+																		"description": "The reply the exact_match and contains graders compare with."
+																	}
+																},
+																"required": ["id", "input"],
+																"additionalProperties": false
+															},
+															"minItems": 1,
+															"maxItems": 100,
+															"description": "The set's cases, 1 to 100, each id used once."
+														},
+														"graders": {
+															"type": "array",
+															"items": {
+																"anyOf": [
+																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["exact_match"]
+																			},
+																			"case_sensitive": {
+																				"type": "boolean",
+																				"description": "Compare letter case too (default true)."
+																			}
+																		},
+																		"required": ["type"],
+																		"additionalProperties": false,
+																		"description": "The reply, without leading and trailing whitespace, equals the case's expected text."
+																	},
+																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["contains"]
+																			},
+																			"case_sensitive": {
+																				"type": "boolean",
+																				"description": "Compare letter case too (default true)."
+																			}
+																		},
+																		"required": ["type"],
+																		"additionalProperties": false,
+																		"description": "The reply contains the case's expected text."
+																	},
+																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["json_schema"]
+																			},
+																			"schema": {
+																				"type": "object",
+																				"description": "A JSON Schema the agent's final reply must match. The agent is told to end with only a JSON value of this shape, the reply is checked, and the parsed value is returned as the run's output."
+																			}
+																		},
+																		"required": ["type", "schema"],
+																		"additionalProperties": false,
+																		"description": "The reply is JSON that matches the schema."
+																	},
+																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["rubric"]
+																			},
+																			"rubric": {
+																				"type": "string",
+																				"minLength": 1,
+																				"maxLength": 4096,
+																				"description": "What a good reply does, as a yes or no question would ask it."
+																			},
+																			"model": {
+																				"type": "string",
+																				"minLength": 1,
+																				"maxLength": 200,
+																				"description": "The decision model (default the deployment's)."
+																			},
+																			"provider_credential_id": {
+																				"type": "string",
+																				"pattern": "^pcrd_[0-9a-f]{32}$"
+																			}
+																		},
+																		"required": ["type", "rubric"],
+																		"additionalProperties": false,
+																		"description": "The decision model reads the case's input, its expected text and the reply, and the case passes when it answers yes with a probability of at least 0.5."
+																	},
+																	{
+																		"type": "object",
+																		"properties": {
+																			"type": {
+																				"type": "string",
+																				"enum": ["code"]
+																			},
+																			"script": {
+																				"type": "string",
+																				"minLength": 1,
+																				"maxLength": 16384,
+																				"description": "JavaScript run in the workflow sandbox. It reads `trigger.input`, `trigger.expected` and `trigger.reply`, and returns true, or `{ passed, reason }`."
+																			},
+																			"timeout": {
+																				"type": "integer",
+																				"minimum": 1,
+																				"maximum": 30,
+																				"description": "Seconds the script may run, up to 30 (default 5)."
+																			}
+																		},
+																		"required": ["type", "script"],
+																		"additionalProperties": false,
+																		"description": "A script decides whether the reply passes."
+																	}
+																]
+															},
+															"minItems": 1,
+															"maxItems": 5,
+															"description": "How each reply is graded, 1 to 5 graders; a case passes when all do."
+														}
+													},
+													"required": ["name", "cases", "graders"],
+													"additionalProperties": false
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "A set ready to send to POST /v1/eval_sets as it is, or after editing; null when the runs read gave no case."
+										},
+										"sources": {
+											"type": "array",
+											"items": {
+												"anyOf": [
+													{
+														"type": "object",
+														"properties": {
+															"case_id": {
+																"type": "string"
+															},
+															"type": {
+																"type": "string",
+																"enum": ["failed"]
+															},
+															"error_type": {
+																"anyOf": [
+																	{
+																		"type": "string"
+																	},
+																	{
+																		"type": "null"
+																	}
+																]
+															},
+															"session_id": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 256
+															},
+															"turn": {
+																"type": "integer",
+																"minimum": 1,
+																"maximum": 9007199254740991
+															}
+														},
+														"required": ["case_id", "type", "error_type", "session_id", "turn"],
+														"additionalProperties": false,
+														"description": "The run failed; the case has no expected reply."
+													},
+													{
+														"type": "object",
+														"properties": {
+															"case_id": {
+																"type": "string"
+															},
+															"type": {
+																"type": "string",
+																"enum": ["common"]
+															},
+															"runs": {
+																"type": "integer",
+																"minimum": 1,
+																"maximum": 9007199254740991,
+																"description": "How many of the runs read began with a message of this shape."
+															},
+															"session_id": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 256
+															},
+															"turn": {
+																"type": "integer",
+																"minimum": 1,
+																"maximum": 9007199254740991
+															}
+														},
+														"required": ["case_id", "type", "runs", "session_id", "turn"],
+														"additionalProperties": false,
+														"description": "The newest completed run of a common shape; its reply is the expected one."
+													}
+												]
+											},
+											"description": "Where each case came from, by case id."
+										}
+									},
+									"required": ["type", "agent_id", "set", "sources"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["invalid_request_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["authentication_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["permission_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["not_found_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["conflict_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["rate_limit_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["internal_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["service_unavailable"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					}
+				},
+				"description": "Suggest up to ten eval cases from the agent's runs of the last seven days, by fixed rules and without a model: the messages of failed runs, and the newest message of each common shape among completed runs, with its reply as the expected one. The answer holds a set ready to create.",
+				"summary": "Suggest eval cases from an agent's runs",
+				"x-forge-group-name": "agents",
+				"x-forge-method-name": "suggestEvalCases",
+				"x-checkfu-endpoint": {
+					"group": "sessions",
+					"endpoint": "suggestEvalCases"
+				},
+				"x-checkfu-mcp": {
+					"name": "agents_suggestEvalCases"
+				}
+			}
+		},
 		"/v1/eval_sets": {
 			"post": {
 				"tags": ["sessions"],
@@ -91220,6 +91906,16 @@
 											"minimum": 1,
 											"maximum": 9007199254740991
 										},
+										"system": {
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
 										"status": {
 											"type": "string",
 											"enum": ["running", "completed"],
@@ -92064,6 +92760,11 @@
 										"minLength": 1,
 										"maxLength": 256,
 										"description": "Environment ID for the session. Defaults to the workspace's default environment when omitted."
+									},
+									"system": {
+										"type": "string",
+										"maxLength": 100000,
+										"description": "Instructions each case runs with in place of the agent version's, to try a change before saving it as a version."
 									}
 								},
 								"required": ["eval_set_id", "agent_id"],
@@ -92169,6 +92870,16 @@
 														"type": "integer",
 														"minimum": 1,
 														"maximum": 9007199254740991
+													},
+													"system": {
+														"anyOf": [
+															{
+																"type": "string"
+															},
+															{
+																"type": "null"
+															}
+														]
 													},
 													"status": {
 														"type": "string",
@@ -92792,6 +93503,16 @@
 											"type": "integer",
 											"minimum": 1,
 											"maximum": 9007199254740991
+										},
+										"system": {
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											]
 										},
 										"status": {
 											"type": "string",
@@ -93580,6 +94301,16 @@
 													"minimum": 1,
 													"maximum": 9007199254740991
 												},
+												"system": {
+													"anyOf": [
+														{
+															"type": "string"
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"summary": {
 													"type": "object",
 													"properties": {
@@ -93685,6 +94416,16 @@
 													"type": "integer",
 													"minimum": 1,
 													"maximum": 9007199254740991
+												},
+												"system": {
+													"anyOf": [
+														{
+															"type": "string"
+														},
+														{
+															"type": "null"
+														}
+													]
 												},
 												"summary": {
 													"type": "object",

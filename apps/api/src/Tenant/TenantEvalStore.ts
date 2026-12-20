@@ -29,6 +29,8 @@ export interface EvalRunRow {
 	readonly eval_set_version: number
 	readonly agent_id: string
 	readonly agent_version: number
+	/** The instructions each case ran with in place of the agent version's, or null for the version's own. */
+	readonly system_override: string | null
 	readonly cases_json: string
 	readonly results_json: string | null
 	readonly created_at: number
@@ -50,6 +52,7 @@ const runOf = (row: SqlRow): EvalRunRow => ({
 	eval_set_version: rowNumber(row, "eval_set_version"),
 	agent_id: rowString(row, "agent_id"),
 	agent_version: rowNumber(row, "agent_version"),
+	system_override: rowNullableString(row, "system_override"),
 	cases_json: rowString(row, "cases_json"),
 	results_json: rowNullableString(row, "results_json"),
 	created_at: rowNumber(row, "created_at"),
@@ -169,17 +172,19 @@ export const makeTenantEvalStore = (sql: DoSql, now: () => number) => {
 		readonly eval_set_version: number
 		readonly agent_id: string
 		readonly agent_version: number
+		readonly system_override: string | null
 		readonly cases_json: string
 	}): EvalRunRow => {
 		const at = now()
 		sql.exec(
-			"INSERT INTO eval_runs (id, workspace_id, eval_set_id, eval_set_version, agent_id, agent_version, cases_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+			"INSERT INTO eval_runs (id, workspace_id, eval_set_id, eval_set_version, agent_id, agent_version, system_override, cases_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
 			input.id,
 			input.workspace_id,
 			input.eval_set_id,
 			input.eval_set_version,
 			input.agent_id,
 			input.agent_version,
+			input.system_override,
 			input.cases_json,
 			at,
 		)
@@ -189,7 +194,7 @@ export const makeTenantEvalStore = (sql: DoSql, now: () => number) => {
 	const getEvalRun = (workspaceId: string, id: string): EvalRunRow | null => {
 		const row = sqlOne(
 			sql,
-			"SELECT id, eval_set_id, eval_set_version, agent_id, agent_version, cases_json, results_json, created_at, completed_at FROM eval_runs WHERE workspace_id = ? AND id = ?",
+			"SELECT id, eval_set_id, eval_set_version, agent_id, agent_version, system_override, cases_json, results_json, created_at, completed_at FROM eval_runs WHERE workspace_id = ? AND id = ?",
 			workspaceId,
 			id,
 		)
@@ -222,7 +227,7 @@ export const makeTenantEvalStore = (sql: DoSql, now: () => number) => {
 	): ReadonlyArray<EvalRunRow> =>
 		sqlAll(
 			sql,
-			`SELECT id, eval_set_id, eval_set_version, agent_id, agent_version, cases_json, results_json, created_at, completed_at
+			`SELECT id, eval_set_id, eval_set_version, agent_id, agent_version, system_override, cases_json, results_json, created_at, completed_at
 			FROM eval_runs WHERE workspace_id = ? AND eval_set_id = ?
 			AND (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?))
 			ORDER BY created_at DESC, id DESC LIMIT ?`,

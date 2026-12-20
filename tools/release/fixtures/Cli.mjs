@@ -666,15 +666,32 @@ const evalRun = await run([
 	environment.id,
 ])
 assert.equal(evalRun.summary.cases, 2)
+assert.equal(evalRun.system, null)
+const trialRun = await run([
+	"eval-runs",
+	"create",
+	"--eval-set-id",
+	evalSet.id,
+	"--agent-id",
+	agent.id,
+	"--environment-id",
+	environment.id,
+	"--system",
+	"Answer in one word.",
+])
+assert.equal(trialRun.system, "Answer in one word.")
+const suggestedCases = await run(["agents", "suggest-eval-cases", "--agent-id", agent.id])
+assert.equal(suggestedCases.type, "eval_suggestions")
+assert.equal(suggestedCases.agent_id, agent.id)
 assert.equal((await run(["eval-runs", "retrieve", "--eval-run-id", evalRun.id])).id, evalRun.id)
 assert.equal(
 	(await run(["eval-runs", "compare", "--eval-run-id", evalRun.id, "--with", evalRun.id]))
 		.eval_set_id,
 	evalSet.id,
 )
-assert.equal(
-	(await run(["eval-sets:runs", "list", "--eval-set-id", evalSet.id])).data[0]?.id,
-	evalRun.id,
+assert.deepEqual(
+	(await run(["eval-sets:runs", "list", "--eval-set-id", evalSet.id])).data.map(({ id }) => id),
+	[trialRun.id, evalRun.id],
 )
 // This backend serves sessions without the agent runtime that holds a context, so both reach the API and answer 503.
 await fails(["sessions", "compact", "--session-id", forkedSession.id], 7, /503/)

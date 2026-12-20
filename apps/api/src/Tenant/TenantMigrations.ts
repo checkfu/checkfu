@@ -468,4 +468,9 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE TABLE IF NOT EXISTS session_token_cutoffs (session_id TEXT PRIMARY KEY, not_before INTEGER NOT NULL)",
 		],
 	},
+	{
+		version: 45,
+		name: "eval_run_system_override",
+		statements: ["ALTER TABLE eval_runs ADD COLUMN system_override TEXT"],
+	},
 ]

@@ -69,6 +69,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: false,
 	},
 	{
+		name: "agents_suggestEvalCases",
+		title: "Suggest eval cases from an agent's runs",
+		description:
+			"Suggest up to ten eval cases from the agent's runs of the last seven days, by fixed rules and without a model: the messages of failed runs, and the newest message of each common shape among completed runs, with its reply as the expected one. The answer holds a set ready to create.",
+		method: "GET",
+		path: "/v1/agents/{agent_id}/eval_suggestions",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+	},
+	{
 		name: "agents_updateAgent",
 		title: "Update an agent",
 		description:

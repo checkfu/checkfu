@@ -158,6 +158,13 @@ import {
 } from "../Evals/EvalGrading.ts"
 import { makeEvalJudges } from "../Evals/EvalJudges.ts"
 import { recordedTurn } from "../Session/TurnReplay.ts"
+import {
+	SUGGESTED_RUBRIC,
+	SUGGESTION_RUNS_READ,
+	SUGGESTION_WINDOW_MS,
+	suggestEvalCases,
+	turnExchange,
+} from "../Evals/EvalSuggestions.ts"
 import { SystemOneJudgmentLive } from "../Judgment/SystemOne.ts"
 import {
 	decodeEvalCaseLaunches,
@@ -2629,6 +2636,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				readonly agentId: string
 				readonly agentVersion: number
 				readonly environmentId: string | undefined
+				readonly system: string | undefined
 			},
 		): Effect.Effect<EvalCaseLaunch> =>
 			Effect.gen(function* () {
@@ -2641,7 +2649,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				const made = yield* Effect.result(
 					createSession(
 						{
-							agent: { type: "agent", id: target.agentId, version: target.agentVersion },
+							agent: {
+								type: "agent",
+								id: target.agentId,
+								version: target.agentVersion,
+								...(target.system === undefined ? {} : { overrides: { system: target.system } }),
+							},
 							...(target.environmentId === undefined
 								? {}
 								: { environment_id: target.environmentId }),
@@ -2798,6 +2811,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					eval_set_version: row.eval_set_version,
 					agent_id: AgentId.make(row.agent_id),
 					agent_version: row.agent_version,
+					system: row.system_override,
 					status: complete ? "completed" : "running",
 					summary: summarize(results),
 					results,
@@ -4290,6 +4304,73 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					}
 				}).pipe(handled),
 			)
+			.handle("suggestEvalCases", ({ params }) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					const tenant = tenants.forTenant(workspaceId)
+					const agent = yield* tenant.getAgentV2(params.agent_id)
+					if (agent === null || agent.workspace_id !== workspaceId) {
+						return yield* reject(404, `Agent ${params.agent_id} not found.`, {
+							resource_id: params.agent_id,
+						})
+					}
+					const since = (yield* Clock.currentTimeMillis) - SUGGESTION_WINDOW_MS
+					const readRuns = (status: "failed" | "completed") =>
+						tenant
+							.listRunIndex(
+								{
+									workspace_id: workspaceId,
+									agent_id: params.agent_id,
+									status,
+									finished_after_ms: since,
+								},
+								null,
+								SUGGESTION_RUNS_READ,
+							)
+							.pipe(
+								Effect.flatMap(({ data }) =>
+									Effect.forEach(
+										data.filter((row) => row.turn > 0),
+										(row) =>
+											sessions
+												.forSession(SessionId.make(row.session_id))
+												.readTurnEvents(row.turn)
+												.pipe(
+													Effect.map((events) => ({
+														session_id: row.session_id,
+														turn: row.turn,
+														error_type: row.error_type,
+														exchange: turnExchange(events),
+													})),
+												),
+										{ concurrency: 4 },
+									),
+								),
+							)
+					const cases = suggestEvalCases(yield* readRuns("failed"), yield* readRuns("completed"))
+					return {
+						type: "eval_suggestions" as const,
+						agent_id: AgentId.make(params.agent_id),
+						set:
+							cases.length === 0
+								? null
+								: {
+										name: `Suggested cases for ${agent.name}`.slice(0, 200),
+										cases: cases.map(({ id, input, expected }) => ({
+											id,
+											input,
+											...(expected === null ? {} : { expected }),
+										})),
+										graders: [{ type: "rubric" as const, rubric: SUGGESTED_RUBRIC }],
+									},
+						sources: cases.map(({ id, source }) => ({
+							case_id: id,
+							...source,
+							session_id: SessionId.make(source.session_id),
+						})),
+					}
+				}).pipe(handled),
+			)
 			.handle("createEvalSet", ({ payload }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
@@ -4410,6 +4491,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								agentId: payload.agent_id,
 								agentVersion,
 								environmentId: payload.environment_id,
+								system: payload.system,
 							}),
 						{ concurrency: 4 },
 					)
@@ -4420,6 +4502,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						eval_set_version: set.version,
 						agent_id: payload.agent_id,
 						agent_version: agentVersion,
+						system_override: payload.system ?? null,
 						cases_json: encodeEvalCaseLaunches(launches),
 					})
 					return yield* readEvalRun(workspaceId, runId)
@@ -4474,6 +4557,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								eval_set_version: row.eval_set_version,
 								agent_id: AgentId.make(row.agent_id),
 								agent_version: row.agent_version,
+								system: row.system_override,
 								status: results === null ? ("running" as const) : ("completed" as const),
 								summary:
 									results === null
@@ -4519,11 +4603,13 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						base: {
 							eval_run_id: base.id,
 							agent_version: base.agent_version,
+							system: base.system,
 							summary: base.summary,
 						},
 						other: {
 							eval_run_id: other.id,
 							agent_version: other.agent_version,
+							system: other.system,
 							summary: other.summary,
 						},
 						...compareResults(base, other),
