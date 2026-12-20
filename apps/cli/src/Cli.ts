@@ -19,6 +19,7 @@ import { loginCommand, logoutCommand } from "./Commands/Login.ts"
 import { runCommand } from "./Commands/Run.ts"
 import { runnerCommand } from "./Commands/Runner.ts"
 import { sessionsConnectCommand } from "./Commands/SessionsConnect.ts"
+import { workspaceDownloadCommand } from "./Commands/SessionsWorkspace.ts"
 import { failure, usageError } from "./Errors.ts"
 import type { CliFailure } from "./Errors.ts"
 import { buildGeneratedResourceCommands } from "./generated/Commands.ts"
@@ -43,6 +44,7 @@ export const CheckfuCli = RootCommand.pipe(
 			artifacts: [artifactsDownloadCommand],
 			files: filesCommands,
 			sessions: [sessionsConnectCommand],
+			"sessions:workspace": [workspaceDownloadCommand],
 		}),
 	]),
 )

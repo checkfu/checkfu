@@ -57,7 +57,6 @@ export const artifactsDownloadCommand = Command.make(
 			const target = downloadTarget(output, file.path.slice(file.path.lastIndexOf("/") + 1))
 			const size = yield* downloadTo(
 				target,
-				file,
 				Effect.gen(function* () {
 					const response = yield* client.api.artifacts.getFileContent({
 						params: { artifact_id, version },
@@ -65,7 +64,7 @@ export const artifactsDownloadCommand = Command.make(
 						responseMode: "response-only",
 					})
 					if (response.status === 200) {
-						return streamResponseBody(response)
+						return { body: streamResponseBody(response), file }
 					}
 					if (response.status === 206 || response.status === 304) {
 						yield* cancelResponseBody(response)

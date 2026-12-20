@@ -29776,6 +29776,36 @@
 			"args": [],
 			"flags": []
 		},
+		"checkfu sessions:workspace download-file": {
+			"command": "checkfu sessions:workspace download-file",
+			"args": [],
+			"flags": [
+				{
+					"name": "at-commit",
+					"aliases": [],
+					"required": false,
+					"type": "COMMIT"
+				},
+				{
+					"name": "output",
+					"aliases": ["-o"],
+					"required": false,
+					"type": "PATH"
+				},
+				{
+					"name": "path",
+					"aliases": [],
+					"required": true,
+					"type": "PATH"
+				},
+				{
+					"name": "session-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
 		"checkfu sessions:workspace list-commits": {
 			"command": "checkfu sessions:workspace list-commits",
 			"args": [],

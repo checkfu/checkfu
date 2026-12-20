@@ -34,7 +34,7 @@ import type {
 } from "./generated/FetchBindings.ts"
 import { isJsonObject } from "./JsonParse.ts"
 import { isBrowser, platformHeaders } from "./Platform.ts"
-import { ArtifactsWithContent, Files, Webhooks } from "./PromiseContent.ts"
+import { ArtifactsWithContent, Files, SessionsWithDownload, Webhooks } from "./PromiseContent.ts"
 import {
 	APIPromise,
 	CursorPage,
@@ -287,6 +287,8 @@ export class Checkfu extends PromiseResources {
 	override readonly artifacts: ArtifactsWithContent
 	/** Generated file methods plus hand-written `upload` and `content` (see FileTransfer.ts). */
 	override readonly files: Files
+	/** Generated session methods plus hand-written `workspace.download` and `workspace.downloadBytes`. */
+	override readonly sessions: SessionsWithDownload
 	/** Generated webhook methods plus hand-written `unwrap` and `verifySignature` (see Webhooks.ts). */
 	override readonly webhooks: Webhooks
 	readonly baseURL: string
@@ -318,6 +320,7 @@ export class Checkfu extends PromiseResources {
 		)
 		super(promiseRuntime)
 		this.files = new Files(promiseRuntime)
+		this.sessions = new SessionsWithDownload(promiseRuntime)
 		const webhookSecret = resolved.webhookSecret?.trim() ?? ""
 		this.webhooks = new Webhooks(
 			promiseRuntime,
