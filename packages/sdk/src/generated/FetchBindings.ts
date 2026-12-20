@@ -7742,6 +7742,7 @@ export type JsonMachineCredential = {
 }
 export type JsonRepositoryAccess = "read_write" | "read_only"
 export type JsonMemoryAccess = "read_write" | "read_only"
+export type JsonSessionFileStatus = "available" | "deleted"
 export type JsonCompactSessionBodyInput = { readonly instructions?: string | undefined }
 export type JsonSessionContextChanged = {
 	readonly type: "session_context_changed"
@@ -12253,6 +12254,7 @@ export interface PromiseOperationTypes {
 						readonly size: number
 						readonly sha256: string
 						readonly mount_path: string
+						readonly file_status: JsonSessionFileStatus
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -12374,6 +12376,7 @@ export interface PromiseOperationTypes {
 						readonly size: number
 						readonly sha256: string
 						readonly mount_path: string
+						readonly file_status: JsonSessionFileStatus
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -12507,6 +12510,7 @@ export interface PromiseOperationTypes {
 						readonly size: number
 						readonly sha256: string
 						readonly mount_path: string
+						readonly file_status: JsonSessionFileStatus
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -12657,6 +12661,7 @@ export interface PromiseOperationTypes {
 							readonly size: number
 							readonly sha256: string
 							readonly mount_path: string
+							readonly file_status: JsonSessionFileStatus
 							readonly created_at: string
 							readonly updated_at: string
 					  }
@@ -12775,6 +12780,7 @@ export interface PromiseOperationTypes {
 						readonly size: number
 						readonly sha256: string
 						readonly mount_path: string
+						readonly file_status: JsonSessionFileStatus
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -12896,6 +12902,7 @@ export interface PromiseOperationTypes {
 						readonly size: number
 						readonly sha256: string
 						readonly mount_path: string
+						readonly file_status: JsonSessionFileStatus
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -13011,6 +13018,7 @@ export interface PromiseOperationTypes {
 						readonly size: number
 						readonly sha256: string
 						readonly mount_path: string
+						readonly file_status: JsonSessionFileStatus
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -13126,6 +13134,7 @@ export interface PromiseOperationTypes {
 						readonly size: number
 						readonly sha256: string
 						readonly mount_path: string
+						readonly file_status: JsonSessionFileStatus
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -13606,6 +13615,7 @@ export interface PromiseOperationTypes {
 					readonly size: number
 					readonly sha256: string
 					readonly mount_path: string
+					readonly file_status: JsonSessionFileStatus
 					readonly created_at: string
 					readonly updated_at: string
 			  }
@@ -13678,6 +13688,7 @@ export interface PromiseOperationTypes {
 						readonly size: number
 						readonly sha256: string
 						readonly mount_path: string
+						readonly file_status: JsonSessionFileStatus
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -13746,6 +13757,7 @@ export interface PromiseOperationTypes {
 					readonly size: number
 					readonly sha256: string
 					readonly mount_path: string
+					readonly file_status: JsonSessionFileStatus
 					readonly created_at: string
 					readonly updated_at: string
 			  }
@@ -13811,6 +13823,7 @@ export interface PromiseOperationTypes {
 					readonly size: number
 					readonly sha256: string
 					readonly mount_path: string
+					readonly file_status: JsonSessionFileStatus
 					readonly created_at: string
 					readonly updated_at: string
 			  }

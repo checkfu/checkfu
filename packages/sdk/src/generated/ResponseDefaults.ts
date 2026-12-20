@@ -165,8 +165,34 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 	"runs.list": {
 		object: { data: { plan: { array: { object: { handed_off: { default: false } } } } } },
 	},
-	"sessions.archive": { object: { vault_ids: { default: [] }, metadata: { default: {} } } },
-	"sessions.create": { object: { vault_ids: { default: [] }, metadata: { default: {} } } },
+	"sessions.archive": {
+		object: {
+			vault_ids: { default: [] },
+			metadata: { default: {} },
+			resources: {
+				plan: {
+					array: {
+						union: "type",
+						members: { file: { object: { file_status: { default: "available" } } } },
+					},
+				},
+			},
+		},
+	},
+	"sessions.create": {
+		object: {
+			vault_ids: { default: [] },
+			metadata: { default: {} },
+			resources: {
+				plan: {
+					array: {
+						union: "type",
+						members: { file: { object: { file_status: { default: "available" } } } },
+					},
+				},
+			},
+		},
+	},
 	"sessions.events.list": {
 		object: {
 			data: {
@@ -191,14 +217,42 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 			},
 		},
 	},
-	"sessions.fork": { object: { vault_ids: { default: [] }, metadata: { default: {} } } },
+	"sessions.fork": {
+		object: {
+			vault_ids: { default: [] },
+			metadata: { default: {} },
+			resources: {
+				plan: {
+					array: {
+						union: "type",
+						members: { file: { object: { file_status: { default: "available" } } } },
+					},
+				},
+			},
+		},
+	},
 	"sessions.inputs.list": {
 		object: { data: { plan: { array: { object: { scheduled_for: { default: null } } } } } },
 	},
 	"sessions.list": {
 		object: {
 			data: {
-				plan: { array: { object: { vault_ids: { default: [] }, metadata: { default: {} } } } },
+				plan: {
+					array: {
+						object: {
+							vault_ids: { default: [] },
+							metadata: { default: {} },
+							resources: {
+								plan: {
+									array: {
+										union: "type",
+										members: { file: { object: { file_status: { default: "available" } } } },
+									},
+								},
+							},
+						},
+					},
+				},
 			},
 		},
 	},
@@ -216,8 +270,58 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 	"sessions.outputs.retrieve": {
 		object: { files: { plan: { array: { object: { expires_at: { default: null } } } } } },
 	},
-	"sessions.replayTurn": { object: { vault_ids: { default: [] }, metadata: { default: {} } } },
-	"sessions.retrieve": { object: { vault_ids: { default: [] }, metadata: { default: {} } } },
+	"sessions.replayTurn": {
+		object: {
+			vault_ids: { default: [] },
+			metadata: { default: {} },
+			resources: {
+				plan: {
+					array: {
+						union: "type",
+						members: { file: { object: { file_status: { default: "available" } } } },
+					},
+				},
+			},
+		},
+	},
+	"sessions.resources.add": {
+		union: "type",
+		members: { file: { object: { file_status: { default: "available" } } } },
+	},
+	"sessions.resources.list": {
+		object: {
+			data: {
+				plan: {
+					array: {
+						union: "type",
+						members: { file: { object: { file_status: { default: "available" } } } },
+					},
+				},
+			},
+		},
+	},
+	"sessions.resources.retrieve": {
+		union: "type",
+		members: { file: { object: { file_status: { default: "available" } } } },
+	},
+	"sessions.resources.update": {
+		union: "type",
+		members: { file: { object: { file_status: { default: "available" } } } },
+	},
+	"sessions.retrieve": {
+		object: {
+			vault_ids: { default: [] },
+			metadata: { default: {} },
+			resources: {
+				plan: {
+					array: {
+						union: "type",
+						members: { file: { object: { file_status: { default: "available" } } } },
+					},
+				},
+			},
+		},
+	},
 	"sessions.runs.create": {
 		object: { handed_off: { default: false }, verification: { default: null } },
 	},
@@ -233,8 +337,34 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 	"sessions.runs.retrieve": {
 		object: { handed_off: { default: false }, verification: { default: null } },
 	},
-	"sessions.selectRuntime": { object: { vault_ids: { default: [] }, metadata: { default: {} } } },
-	"sessions.update": { object: { vault_ids: { default: [] }, metadata: { default: {} } } },
+	"sessions.selectRuntime": {
+		object: {
+			vault_ids: { default: [] },
+			metadata: { default: {} },
+			resources: {
+				plan: {
+					array: {
+						union: "type",
+						members: { file: { object: { file_status: { default: "available" } } } },
+					},
+				},
+			},
+		},
+	},
+	"sessions.update": {
+		object: {
+			vault_ids: { default: [] },
+			metadata: { default: {} },
+			resources: {
+				plan: {
+					array: {
+						union: "type",
+						members: { file: { object: { file_status: { default: "available" } } } },
+					},
+				},
+			},
+		},
+	},
 	"usage.list": { object: { machine: { default: { duration_ms: 0 } } } },
 	"workspaces.archive": { object: { event_archive_after_turns: { default: null } } },
 	"workspaces.create": { object: { event_archive_after_turns: { default: null } } },
