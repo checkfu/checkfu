@@ -4,15 +4,18 @@ import { timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { radius, space, color } from "@checkfu/ui/tokens.stylex"
-import { Component, UiSchema } from "effect/ui"
+import { Command, Component, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
+import { ApiError, errorMessage } from "../api.ts"
+import { GetAgent } from "../effect-ui/AgentReads.ts"
 import { AgentId, ListVersions, RefreshVersions } from "../effect-ui/AgentVersionData.ts"
-import { routeLink } from "../effect-ui/Collection.ts"
+import { CatalogChanged, routeLink } from "../effect-ui/Collection.ts"
 import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { agentWrites } from "../resource-writes-api.ts"
 
 const Comparison = Component.lazy("AgentVersionComparison", () =>
 	import("./AgentVersionComparison.ts").then(
@@ -66,8 +69,39 @@ const Message = UiSchema.TaggedEnum({
 	Compare: { value: Schema.String },
 	Older: {},
 	Retry: {},
+	Restore: { version: Schema.Finite },
+	Restored: { version: Schema.Finite },
+	FailedRestore: { message: Schema.String },
 })
 type Message = typeof Message.Type
+
+const Restoring = UiSchema.TaggedEnum({
+	Idle: {},
+	Saving: { version: Schema.Finite },
+	Failed: { message: Schema.String },
+})
+
+class RollbackAgent extends Command.Service<RollbackAgent>()("dashboard/RollbackAgent", {
+	args: { id: Schema.String, to_version: Schema.Finite, version: Schema.Finite },
+	success: Message,
+	invalidates: ({ id }) => [ListVersions.entry({ id }), GetAgent.entry({ id }), CatalogChanged],
+}) {
+	static readonly layer = this.toLayer(({ id, to_version, version }) =>
+		Effect.promise(async () => {
+			try {
+				const saved = await agentWrites.rollback(id, { to_version, version })
+				return Message.Restored({ version: saved.version })
+			} catch (error) {
+				return Message.FailedRestore({
+					message:
+						error instanceof ApiError && error.status === 409
+							? "This agent changed since the list was loaded. The list now shows its latest version; restore again if you still want to."
+							: errorMessage(error),
+				})
+			}
+		}),
+	)
+}
 
 export const AgentVersionHistory = Html.component({
 	name: "AgentVersionHistory",
@@ -77,7 +111,7 @@ export const AgentVersionHistory = Html.component({
 		compare: Schema.optionalKey(Schema.Finite),
 		from: Schema.optional(Schema.String),
 	}),
-	model: Schema.Null,
+	model: Restoring,
 	message: Message,
 	restore: false,
 	queries: { versions: { query: ListVersions, args: ({ props: { id } }) => ({ id }) } },
@@ -85,8 +119,8 @@ export const AgentVersionHistory = Html.component({
 	.make({
 		init: ($) =>
 			$.props.compare === undefined || $.props.compare === $.props.version
-				? null
-				: $.set(null).run(HtmlCommand.focus(CompareSelect, () => Component.noop)),
+				? Restoring.Idle()
+				: $.set(Restoring.Idle()).run(HtmlCommand.focus(CompareSelect, () => Component.noop)),
 		update: {
 			Open: ($, { href }) => $.run(Navigate.make({ href })),
 			Compare: ($, { value }) => {
@@ -101,13 +135,28 @@ export const AgentVersionHistory = Html.component({
 					? $.run(Navigate.make({ href: revisionHref(id, version, target, from, head) }))
 					: $.model
 			},
+			Restore: ($, { version }) => {
+				const head = valueOf($.queries.versions)?.items[0]?.version
+				return $.model._tag === "Saving" || head === undefined || version === head
+					? $.model
+					: $.set(Restoring.Saving({ version })).run(
+							RollbackAgent.make({ id: $.props.id, to_version: version, version: head }),
+						)
+			},
+			Restored: ($, { version }) =>
+				$.set(Restoring.Idle()).run(
+					Navigate.make({
+						href: revisionHref($.props.id, version, undefined, $.props.from, version),
+					}),
+				),
+			FailedRestore: ($, { message }) => $.set(Restoring.Failed({ message })),
 			Older: ($) => $.loadMore("versions"),
 			Retry: ($) =>
 				valueOf($.queries.versions)?.more._tag === "Failed"
 					? $.loadMore("versions")
 					: $.run(RefreshVersions.make({ id: $.props.id })),
 		},
-		view: (h) => {
+		view: (h, restoring) => {
 			const { id, version: selected, compare, from } = h.props
 			const page = valueOf(h.queries.versions)
 			const more = page?.more
@@ -185,6 +234,7 @@ export const AgentVersionHistory = Html.component({
 												: "Loading version comparison…",
 										),
 							}),
+					restoring._tag === "Failed" ? Callout(h, "error", [restoring.message]) : null,
 					error === undefined
 						? null
 						: Callout(h, "error", [
@@ -225,6 +275,17 @@ export const AgentVersionHistory = Html.component({
 													...sx(ui.caption),
 												})
 												.children(timeAgo(updated_at)),
+											latest
+												? null
+												: Button(h, { variant: "outline", size: "sm" })
+														.attr("aria-label", `Restore version ${version}`)
+														.disabled(restoring._tag === "Saving")
+														.on("click", Message.Restore({ version }))
+														.children(
+															restoring._tag === "Saving" && restoring.version === version
+																? "Restoring…"
+																: "Restore",
+														),
 										)
 								}),
 							),
@@ -239,4 +300,4 @@ export const AgentVersionHistory = Html.component({
 				)
 		},
 	})
-	.pipe(Component.provide([ListVersions.layer, RefreshVersions.layer]))
+	.pipe(Component.provide([ListVersions.layer, RefreshVersions.layer, RollbackAgent.layer]))

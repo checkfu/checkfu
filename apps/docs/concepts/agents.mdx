@@ -127,6 +127,16 @@ await client.agents.update(agent.id, {
 })
 ```
 
+To undo edits, roll back: the call saves a new version whose configuration is that of `to_version`, and `version` is the current version (`409` on mismatch). Sessions pinned to any version keep it. In the dashboard, the agent's version history has a Restore button on each earlier version.
+
+```ts
+await client.agents.rollback(agent.id, { to_version: 1, version: agent.version })
+```
+
+```sh
+checkfu agents rollback --agent-id "$AGENT_ID" --to-version 1 --current-version 3
+```
+
 New Sessions default to the latest version. Pin an earlier version explicitly when needed:
 
 ```ts
