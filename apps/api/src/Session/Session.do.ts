@@ -1563,6 +1563,11 @@ export const makeSessionObjectController = (
 				if (snapshot.state.status !== "running" || snapshot.state.turn !== input.turn) {
 					return { allowed: false as const, reason: "turn_ended" as const }
 				}
+				// Machine time not yet delivered would reach a blocking machine_ms budget only after this request.
+				if (store().countDeliverableMachineUsage(OUTBOX_STUCK_ATTEMPTS) > 0) {
+					const nowMs = yield* Clock.currentTimeMillis
+					yield* Effect.promise(() => drainTenantOutbox(nowMs))
+				}
 				const workspaceId = input.workspace_id ?? WorkspaceId.make(snapshot.meta.tenantId)
 				return yield* runner.beginModelUsage({
 					session_id: input.session_id,

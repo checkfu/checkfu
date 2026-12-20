@@ -198,3 +198,79 @@ it("holds a stateless run's model requests under its spend limit as the run's ca
 		await world.closeAll()
 	}
 })
+
+it("stops the next model request once a tool call's machine time crosses a blocking machine_ms budget, before the outbox drains on its own", async () => {
+	const entered = Promise.withResolvers<void>()
+	const resume = Promise.withResolvers<void>()
+	const world = makePiDurableTestLayer(
+		async (model) => makeAssistantReply(model, null, "Done", 1, 1),
+		{
+			beforePrepare: () =>
+				Effect.promise(async () => {
+					entered.resolve()
+					await resume.promise
+				}),
+		},
+	)
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const session = yield* createIdleSession(fetch)
+				const session_id = SessionId.make(session.id)
+				const runner = yield* SessionRunner
+				const created = yield* sendRequest(fetch, {
+					method: "POST",
+					path: "/v1/budgets",
+					headers: AUTH_HEADERS,
+					body: {
+						name: "Machine time",
+						scope_kind: "session",
+						scope_resource_id: session_id,
+						metric: "machine_ms",
+						window_kind: "lifetime",
+						hard_limit: 1000,
+						action: "block",
+					},
+				})
+				expect(created.status).toBe(201)
+				yield* runner.appendAndPublish(session_id, {
+					eventId: `sevt_${session_id}_tool_tu_0_1_result`,
+					turn: 0,
+					type: "agent.tool_result",
+					payload: {
+						type: "agent.tool_result",
+						tool_use_id: "tu_0_1",
+						content: [{ type: "text", text: "slept" }],
+						is_error: false,
+						machine: { started_at: "2026-01-01T00:00:00.000Z", duration_ms: 1004 },
+					},
+				})
+				const started = yield* sendRequest(fetch, {
+					method: "POST",
+					path: `/v1/sessions/${session_id}/runs`,
+					headers: AUTH_HEADERS,
+					body: { prompt: "Again" },
+				})
+				expect(started.status).toBe(201)
+				yield* Effect.promise(() => entered.promise)
+				// The harness's own request, as the session object admits it.
+				expect(
+					yield* (yield* SessionClient).forSession(session_id).runnerBeginModelUsage({
+						session_id,
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						request_id: "after_sleep",
+						turn: 1,
+						provider: "openai",
+						model: "gpt-4o-mini",
+						pricing_json: '{"type":"unknown"}',
+					}),
+				).toMatchObject({ allowed: false, reason: "budget_reached" })
+				resume.resolve()
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		resume.resolve()
+		await world.closeAll()
+	}
+})
