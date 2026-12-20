@@ -43,12 +43,10 @@ const agent = await client.agents.create({
   model: "anthropic/claude-sonnet-5-5",
   system: "Remember user preferences in /mnt/memory/profile and ask before sending external messages.",
 })
-const env = await client.environments.create({ name: "default" })
 const memory = await client.memoryStores.create({ name: "profile" })
 
 const session = await client.sessions.create({
   agent: agent.id,
-  environment_id: env.id,
   model_spend_limit_micro_usd: 1_000_000, // $1.00
   resources: [{ type: "memory_store", memory_store_id: memory.id, access: "read_write" }],
 })
