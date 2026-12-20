@@ -102,6 +102,18 @@ describe("Cloudflare Forge pipeline", () => {
 				httpMethod: "GET",
 				path: "/v1/agents/{agent_id}/eval_suggestions",
 			},
+			{
+				group: "agents",
+				name: "suggest-instructions",
+				httpMethod: "GET",
+				path: "/v1/agents/{agent_id}/instruction_suggestions",
+			},
+			{
+				group: "agents",
+				name: "test-instruction-suggestions",
+				httpMethod: "POST",
+				path: "/v1/agents/{agent_id}/instruction_suggestions/test",
+			},
 			{ group: "agents", name: "update", httpMethod: "POST", path: "/v1/agents/{agent_id}" },
 			{
 				group: "agents:versions",

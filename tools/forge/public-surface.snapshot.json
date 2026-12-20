@@ -1553,6 +1553,70 @@
 					}
 				}
 			},
+			"GET /v1/agents/{agent_id}/instruction_suggestions": {
+				"operationId": "sessions.suggestInstructions",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "agent_id",
+						"required": true,
+						"schemaHash": "9ac136edb99a2063b3091602181c8d2022fdccb5b514991319d58544c2e57e95"
+					},
+					{
+						"in": "query",
+						"name": "eval_set_id",
+						"required": false,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["agent_id", "agent_version", "baseline", "data", "eval_set_id", "type"],
+						"requiredFields": [
+							"agent_id",
+							"agent_version",
+							"baseline",
+							"data",
+							"eval_set_id",
+							"type"
+						],
+						"schemaHash": "8b60eedb1a256331ab7b21051ca5deb9330f6abdd949d838a453be9bd6e6f7d0"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"GET /v1/agents/{agent_id}/versions": {
 				"operationId": "agents.listVersions",
 				"parameters": [
@@ -9028,6 +9092,79 @@
 					"409": {
 						"contentTypes": ["application/json"],
 						"schemaHash": "5b62e7ec782ecc4a7051a8d4b2e247bd0a03711964b57f0a8bc3b80fbd86dae0"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"POST /v1/agents/{agent_id}/instruction_suggestions/test": {
+				"operationId": "sessions.testInstructionSuggestions",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "agent_id",
+						"required": true,
+						"schemaHash": "9ac136edb99a2063b3091602181c8d2022fdccb5b514991319d58544c2e57e95"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": ["environment_id", "eval_set_id"],
+					"requiredFields": ["eval_set_id"],
+					"schemaHash": "c0727aaacb7fbd4dd070669427823880bc690b15a03d6a483ef526ab2fdcca2b"
+				},
+				"responses": {
+					"202": {
+						"contentTypes": ["application/json"],
+						"fields": ["agent_id", "agent_version", "baseline", "data", "eval_set_id", "type"],
+						"requiredFields": [
+							"agent_id",
+							"agent_version",
+							"baseline",
+							"data",
+							"eval_set_id",
+							"type"
+						],
+						"schemaHash": "8b60eedb1a256331ab7b21051ca5deb9330f6abdd949d838a453be9bd6e6f7d0"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
 					},
 					"429": {
 						"contentTypes": ["application/json"],
@@ -19529,6 +19666,8 @@
 					"AgentListParams",
 					"AgentMessageParams",
 					"AgentRetrieveParams",
+					"AgentSuggestInstructionsParams",
+					"AgentTestInstructionSuggestionsParams",
 					"AgentUpdateParams",
 					"AgentVersionsListParams",
 					"AnyPromiseStreamOptions",
@@ -19913,6 +20052,9 @@
 					"InboundBindingInput",
 					"InboundChannel",
 					"InboundChannelId",
+					"InstructionSuggestion",
+					"InstructionSuggestions",
+					"InstructionTestRun",
 					"isApiErrorType",
 					"isRelayUrl",
 					"IssueExampleRun",
@@ -20031,6 +20173,7 @@
 					"SystemMessageSessionEvent",
 					"TestAutomationBody",
 					"TestInboundChannel",
+					"TestInstructionSuggestionsBody",
 					"UpdateAgentBody",
 					"UpdateAutomationBody",
 					"UpdateBudgetBody",
@@ -20167,6 +20310,7 @@
 					"InboundBindingPage",
 					"InboundChannel",
 					"InboundSetup",
+					"InstructionSuggestions",
 					"IssueId",
 					"IssueResource",
 					"IssueStatus",
@@ -20401,6 +20545,9 @@
 					"InboundBindingInput",
 					"InboundChannel",
 					"InboundChannelId",
+					"InstructionSuggestion",
+					"InstructionSuggestions",
+					"InstructionTestRun",
 					"isApiErrorType",
 					"isRelayUrl",
 					"IssueExampleRun",
@@ -20519,6 +20666,7 @@
 					"SystemMessageSessionEvent",
 					"TestAutomationBody",
 					"TestInboundChannel",
+					"TestInstructionSuggestionsBody",
 					"UpdateAgentBody",
 					"UpdateAutomationBody",
 					"UpdateBudgetBody",
@@ -20655,6 +20803,7 @@
 					"InboundBindingPage",
 					"InboundChannel",
 					"InboundSetup",
+					"InstructionSuggestions",
 					"IssueId",
 					"IssueResource",
 					"IssueStatus",
@@ -21484,6 +21633,8 @@
 					"AgentSkills",
 					"AgentSnapshot",
 					"AgentSubagents",
+					"AgentSuggestInstructionsParams",
+					"AgentTestInstructionSuggestionsParams",
 					"AgentTool",
 					"AgentToolset",
 					"AgentUpdateParams",
@@ -21960,6 +22111,8 @@
 					"agentsMessage",
 					"agentsRetrieve",
 					"agentsSuggestEvalCases",
+					"agentsSuggestInstructions",
+					"agentsTestInstructionSuggestions",
 					"agentsUpdate",
 					"agentsVersionsList",
 					"apiKeysArchive",
@@ -23254,6 +23407,16 @@
 			"agents.suggestEvalCases": {
 				"httpMethod": "GET",
 				"path": "/v1/agents/{agent_id}/eval_suggestions",
+				"kind": "unary"
+			},
+			"agents.suggestInstructions": {
+				"httpMethod": "GET",
+				"path": "/v1/agents/{agent_id}/instruction_suggestions",
+				"kind": "unary"
+			},
+			"agents.testInstructionSuggestions": {
+				"httpMethod": "POST",
+				"path": "/v1/agents/{agent_id}/instruction_suggestions/test",
 				"kind": "unary"
 			},
 			"agents.update": {
@@ -24652,6 +24815,48 @@
 					"name": "agent-id",
 					"aliases": [],
 					"required": true,
+					"type": "ID"
+				}
+			]
+		},
+		"checkfu agents suggest-instructions": {
+			"command": "checkfu agents suggest-instructions",
+			"args": [],
+			"flags": [
+				{
+					"name": "agent-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "eval-set-id",
+					"aliases": [],
+					"required": false,
+					"type": "ID"
+				}
+			]
+		},
+		"checkfu agents test-instruction-suggestions": {
+			"command": "checkfu agents test-instruction-suggestions",
+			"args": [],
+			"flags": [
+				{
+					"name": "agent-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "environment-id",
+					"aliases": [],
+					"required": false,
+					"type": "ID"
+				},
+				{
+					"name": "eval-set-id",
+					"aliases": [],
+					"required": false,
 					"type": "ID"
 				}
 			]
@@ -31369,6 +31574,20 @@
 				"path": "/v1/agents/{agent_id}/eval_suggestions",
 				"readOnly": true,
 				"idempotent": true,
+				"destructive": false
+			},
+			"agents_suggestInstructions": {
+				"method": "GET",
+				"path": "/v1/agents/{agent_id}/instruction_suggestions",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
+			"agents_testInstructionSuggestions": {
+				"method": "POST",
+				"path": "/v1/agents/{agent_id}/instruction_suggestions/test",
+				"readOnly": false,
+				"idempotent": false,
 				"destructive": false
 			},
 			"agents_updateAgent": {

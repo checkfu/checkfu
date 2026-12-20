@@ -110,6 +110,22 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"sessions", "suggestEvalCases">,
 		EndpointJsonBody<"sessions", "suggestEvalCases">
 	>
+	readonly "agents.suggestInstructions": OperationShape<
+		EndpointParams<"sessions", "suggestInstructions">,
+		RelaxOptionalProps<EndpointQuery<"sessions", "suggestInstructions">>,
+		RequestBody<"sessions", "suggestInstructions">,
+		EndpointSuccess<"sessions", "suggestInstructions">,
+		EndpointJsonSuccess<"sessions", "suggestInstructions">,
+		EndpointJsonBody<"sessions", "suggestInstructions">
+	>
+	readonly "agents.testInstructionSuggestions": OperationShape<
+		EndpointParams<"sessions", "testInstructionSuggestions">,
+		EndpointQuery<"sessions", "testInstructionSuggestions">,
+		RequestBody<"sessions", "testInstructionSuggestions">,
+		EndpointSuccess<"sessions", "testInstructionSuggestions">,
+		EndpointJsonSuccess<"sessions", "testInstructionSuggestions">,
+		EndpointJsonBody<"sessions", "testInstructionSuggestions">
+	>
 	readonly "agents.update": OperationShape<
 		EndpointParams<"agents", "update">,
 		EndpointQuery<"agents", "update">,
@@ -2227,6 +2243,104 @@ export class EffectAgentsResource {
 									params: pathParams,
 									responseMode: "decoded-and-response",
 								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Suggest one change to the agent's instructions for each open failure issue whose error type an instruction can help with (prompt_too_long, empty_model_reply, model_request_timeout). With eval_set_id, each change shows its newest run of that set beside the run with the current instructions, the best first. */
+	suggestInstructions(
+		agentId: PathParam<"sessions", "suggestInstructions", "agent_id">,
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "suggestInstructions">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "suggestInstructions">>, CheckfuSdkError>
+	suggestInstructions(
+		agentId: PathParam<"sessions", "suggestInstructions", "agent_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "suggestInstructions">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "suggestInstructions">, CheckfuSdkError>
+	suggestInstructions(
+		agentId: PathParam<"sessions", "suggestInstructions", "agent_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "suggestInstructions">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "suggestInstructions">
+		| WithResponse<EndpointSuccess<"sessions", "suggestInstructions">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "suggestInstructions", { agent_id: agentId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("agents.suggestInstructions", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.agents.suggestInstructions",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.suggestInstructions({
+									params: pathParams,
+									query:
+										params?.["eval_set_id"] === undefined
+											? {}
+											: { eval_set_id: params?.["eval_set_id"] },
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Run the eval set against the agent's current version once with its own instructions and once with each suggested change, without saving a version, unless such a run already exists. Read the results with GET /v1/agents/{agent_id}/instruction_suggestions?eval_set_id=. */
+	testInstructionSuggestions(
+		agentId: PathParam<"sessions", "testInstructionSuggestions", "agent_id">,
+		params: RequestBody<"sessions", "testInstructionSuggestions">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<
+		WithResponse<EndpointSuccess<"sessions", "testInstructionSuggestions">>,
+		CheckfuSdkError
+	>
+	testInstructionSuggestions(
+		agentId: PathParam<"sessions", "testInstructionSuggestions", "agent_id">,
+		params: RequestBody<"sessions", "testInstructionSuggestions">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "testInstructionSuggestions">, CheckfuSdkError>
+	testInstructionSuggestions(
+		agentId: PathParam<"sessions", "testInstructionSuggestions", "agent_id">,
+		params: RequestBody<"sessions", "testInstructionSuggestions">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "testInstructionSuggestions">
+		| WithResponse<EndpointSuccess<"sessions", "testInstructionSuggestions">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "testInstructionSuggestions", { agent_id: agentId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("agents.testInstructionSuggestions", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.agents.testInstructionSuggestions",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.sessions.testInstructionSuggestions({
+									params: pathParams,
+									payload: requestPayload("sessions", "testInstructionSuggestions", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, {
+								group: "sessions",
+								endpoint: "testInstructionSuggestions",
+							}),
 						),
 					),
 			),
