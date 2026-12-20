@@ -44,6 +44,8 @@ checkfu agents retrieve --agent-id "$AGENT_ID" --transform '{id,name}'
 
 Request body fields map to kebab-case flags (`--name`, `--environment-id`). You can also pipe a JSON or YAML object on `stdin` (single-value flags override piped fields; repeatable structured flags like `--event`, `--initial-event`, and `--file` cannot mix with `stdin`). Text and JSON flags accept `@path` to read from a file (`@@` escapes a literal `@`).
 
+When body flags supply a complete request or you pass a repeatable structured flag, the CLI waits up to 100 ms for the first byte on a pipe. An idle pipe then counts as empty. Once input starts, the CLI reads through EOF. If the producer may start slowly, pipe the entire body without body flags. For example, `checkfu agents create < agent.yaml` waits for the document.
+
 ```sh
 checkfu agents create < agent.yaml
 checkfu agents update --agent-id "$AGENT_ID" --system @prompt.md

@@ -42,11 +42,22 @@ const readBoundedBytes = <E extends { readonly message: string }>(
 	budget: InputBudget,
 	readErrorPrefix: string,
 	limitLabel: string,
+	mode: "wait" | "probe" = "wait",
 ): Effect.Effect<Uint8Array, CliFailure> =>
 	Effect.gen(function* () {
 		const chunks: Array<Uint8Array> = []
 		let totalBytes = 0
-		yield* stream.pipe(
+		const input =
+			mode === "wait"
+				? stream
+				: stream.pipe(
+						Stream.interruptWhen(
+							Effect.sleep("100 millis").pipe(
+								Effect.flatMap(() => (totalBytes === 0 ? Effect.void : Effect.never)),
+							),
+						),
+					)
+		yield* input.pipe(
 			Stream.mapError((err) => usageError(`${readErrorPrefix}: ${err.message}`)),
 			Stream.runForEach((chunk) =>
 				Effect.suspend(() => {
@@ -194,6 +205,7 @@ export const resolveStructuredInput = (
 	resolveTextOrFile(raw, limit).pipe(Effect.flatMap((text) => parseJsonOrYaml(text, label)))
 
 export const readPipedStdin = (
+	mode: "wait" | "probe",
 	limit?: InputLimit,
 ): Effect.Effect<Option.Option<StructuredValue>, CliFailure, Stdio.Stdio> =>
 	Effect.gen(function* () {
@@ -206,6 +218,7 @@ export const readPipedStdin = (
 			budgetOf(limit),
 			"Failed to read stdin",
 			"stdin payload",
+			mode,
 		)
 		if (bytes.byteLength === 0) {
 			return Option.none()
@@ -219,11 +232,12 @@ export const readPipedStdin = (
 	})
 
 export const readPipedStdinRecord = (
+	mode: "wait" | "probe",
 	label: string,
 	limit?: InputLimit,
 ): Effect.Effect<StructuredRecord, CliFailure, Stdio.Stdio> =>
 	Effect.gen(function* () {
-		const input = yield* readPipedStdin(limit)
+		const input = yield* readPipedStdin(mode, limit)
 		if (Option.isNone(input)) {
 			return {}
 		}

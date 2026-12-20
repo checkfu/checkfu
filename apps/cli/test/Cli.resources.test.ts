@@ -37,6 +37,47 @@ const untilListed = <E, R>(run: Effect.Effect<CliRunResult, E, R>, id: string) =
 	)
 
 describe("CLI help, errors, and resource commands", () => {
+	it.live("creates a session with complete flags while an empty stdin pipe stays open", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const created = yield* cli.run(["agents", "create"], {
+					stdin: "name: Idle pipe\nmodel: gpt-6.2-sol\n",
+				})
+				expect(created.exitCode, created.stderr).toBe(0)
+				const { id } = JSON.parse(created.stdout) as { id: string }
+				const result = yield* cli
+					.run(["sessions", "create", "--agent", id, "--transform", "id", "-r"], {
+						stdin: Stream.never,
+						stdinIsTerminal: false,
+					})
+					.pipe(Effect.timeout("2 seconds"))
+				expect(result.exitCode, result.stderr).toBe(0)
+				expect(result.stdout.trim()).toMatch(/^sess/u)
+			}),
+		),
+	)
+	it.live("waits for missing fields and finishes a slow pipe after the first byte", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const bytes = new TextEncoder()
+				const later = (text: string) =>
+					Stream.fromEffect(Effect.succeed(bytes.encode(text)).pipe(Effect.delay("250 millis")))
+				for (const [flags, stdin] of [
+					[[], later("model: gpt-6.2-sol\ndescription: Delayed")],
+					[
+						["--model", "gpt-6.2-sol"],
+						Stream.concat(Stream.make(bytes.encode("description: ")), later("Delayed")),
+					],
+				] as const) {
+					const result = yield* cli.run(["agents", "create", "--name", "Slow", ...flags], { stdin })
+					expect(result.exitCode, result.stderr).toBe(0)
+					expect(JSON.parse(result.stdout)).toMatchObject({ name: "Slow", description: "Delayed" })
+				}
+			}),
+		),
+	)
 	it.live("creates and rotates a vault credential from stdin", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
