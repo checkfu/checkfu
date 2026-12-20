@@ -178,6 +178,10 @@ Common commands:
 - [`tools/forge`](tools/forge): OpenAPI, SDK, CLI, and MCP code generator
 - [`tools/release`](tools/release): Release packaging and qualification
 
+## Contributing
+
+Read [`CONTRIBUTING.md`](CONTRIBUTING.md) for setup and the checks a change has to pass. Report bugs and ideas through the [issue forms](https://github.com/checkfu/checkfu/issues/new/choose), and security problems privately as [`SECURITY.md`](SECURITY.md) describes.
+
 ## License
 
 [Apache 2.0](LICENSE)
