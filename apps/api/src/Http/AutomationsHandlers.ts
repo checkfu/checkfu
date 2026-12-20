@@ -60,6 +60,8 @@ import * as DateTime from "effect/DateTime"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
+import * as Stream from "effect/Stream"
+import type * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Iterable from "effect/Iterable"
 import * as Option from "effect/Option"
@@ -2201,7 +2203,19 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			return receipt(params.id, params.graphJson, result.run_number)
 		})
 
-		const run = Effect.fnUntraced(function* (id: AutomationId, key: string | undefined) {
+		const run = Effect.fnUntraced(function* (
+			id: AutomationId,
+			key: string | undefined,
+			request: HttpServerRequest.HttpServerRequest,
+		) {
+			const first = yield* request.stream.pipe(
+				Stream.filter((chunk) => chunk.byteLength > 0),
+				Stream.runHead,
+				Effect.catch(() => reject(400, "The request body could not be read.")),
+			)
+			if (Option.isSome(first)) {
+				return yield* reject(400, "run takes no body. Send input to run_with_input.")
+			}
 			const workspaceId = yield* CurrentWorkspace
 			const { config } = yield* loadAutomation(id, workspaceId)
 			return yield* queueRunWithIdempotency({
@@ -2684,8 +2698,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			.handle("pause", ({ params }) => pause(params.automation_id).pipe(handled))
 			.handle("unpause", ({ params }) => unpause(params.automation_id).pipe(handled))
 			.handle("archive", ({ params, query }) => archive(params.automation_id, query.revision))
-			.handle("run", ({ params, headers }) =>
-				run(params.automation_id, headers["idempotency-key"]).pipe(handled),
+			.handle("run", ({ params, headers, request }) =>
+				run(params.automation_id, headers["idempotency-key"], request).pipe(handled),
 			)
 			.handle("runWithInput", ({ params, headers, payload }) =>
 				runWithInput(params.automation_id, headers["idempotency-key"], payload.input).pipe(handled),
