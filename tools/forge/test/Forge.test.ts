@@ -1573,9 +1573,27 @@ describe("Cloudflare Forge pipeline", () => {
 				"x-checkfu-endpoint": { group: "agents", endpoint: "lookup" },
 				"x-checkfu-cli": { maxInputBytes: 12_345 },
 				parameters: [
-					{ name: "name", in: "query", required: true, schema: { type: "string" } },
-					{ name: "limit", in: "query", required: true, schema: { type: "integer" } },
-					{ name: "order", in: "query", required: false, schema: { type: "string" } },
+					{
+						name: "name",
+						in: "query",
+						required: true,
+						description: "The name to look up.",
+						schema: { type: "string" },
+					},
+					{
+						name: "limit",
+						in: "query",
+						required: true,
+						description: "How many to list.",
+						schema: { type: "integer" },
+					},
+					{
+						name: "order",
+						in: "query",
+						required: false,
+						description: "Sort order.",
+						schema: { type: "string" },
+					},
 				],
 				responses: {
 					"200": {
@@ -1943,7 +1961,7 @@ describe("Cloudflare Forge pipeline", () => {
 		},
 	)
 
-	it("rejects a repeat flag that shadows a Boolean flag's implicit negation", () => {
+	it("refuses a query parameter with no description, which its CLI flag's help would lack", () => {
 		const spec = JSON.parse(exportDeterministicOpenApiJson()) as {
 			paths: Record<string, { get: Record<string, Json> }>
 		}
@@ -1955,6 +1973,29 @@ describe("Cloudflare Forge pipeline", () => {
 		method["parameters"] = [
 			...parameters,
 			{ name: "include_archived", in: "query", schema: { type: "boolean" } },
+		]
+		expect(() => generateCliFiles(parse(JSON.stringify(spec)))).toThrow(
+			"Query parameter include_archived of GET /v1/sessions/{session_id}/events has no description",
+		)
+	})
+
+	it("rejects a repeat flag that shadows a Boolean flag's implicit negation", () => {
+		const spec = JSON.parse(exportDeterministicOpenApiJson()) as {
+			paths: Record<string, { get: Record<string, Json> }>
+		}
+		const method = spec.paths["/v1/sessions/{session_id}/events"]!.get
+		const parameters = method["parameters"]
+		if (!Array.isArray(parameters)) {
+			throw new Error("Expected session event parameters")
+		}
+		method["parameters"] = [
+			...parameters,
+			{
+				name: "include_archived",
+				in: "query",
+				description: "Also list archived events.",
+				schema: { type: "boolean" },
+			},
 		]
 		method["x-checkfu-cli"] = { repeatArrayField: { field: "types", flag: "no-include-archived" } }
 		expect(() => generateCliFiles(parse(JSON.stringify(spec)))).toThrow(

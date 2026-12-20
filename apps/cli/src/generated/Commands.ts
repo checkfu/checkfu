@@ -1889,7 +1889,10 @@ const auditListCommand = CommandMake(
 			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
 			FlagOptional,
 		),
-		page: FlagString("page").pipe(FlagWithDescription("Query parameter page"), FlagOptional),
+		page: FlagString("page").pipe(
+			FlagWithDescription("The next_page value of the previous page, to read the page after it."),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(auditListCommandSpec, flags),
 ).pipe(
@@ -1962,11 +1965,16 @@ const automationRunsCancelCommand = CommandMake(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("automation run id parameter"),
 		),
-		node: FlagString("node").pipe(FlagWithDescription("Query parameter node"), FlagOptional),
+		node: FlagString("node").pipe(
+			FlagWithDescription("Cancel only this node's active wait, not the whole run."),
+			FlagOptional,
+		),
 		visit: FlagString("visit").pipe(FlagWithDescription("Workflow step visit"), FlagOptional),
 		branchId: FlagString("branch-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Query parameter branch_id"),
+			FlagWithDescription(
+				"An inline branch of the run, as its branch_waits or branches report it. Omit it for the run itself.",
+			),
 			FlagOptional,
 		),
 	},
@@ -2221,9 +2229,9 @@ const automationRunsListCommand = CommandMake(
 			"succeeded",
 			"cancelled",
 			"waiting",
-		]).pipe(FlagWithDescription("Query parameter status"), FlagOptional),
+		]).pipe(FlagWithDescription("Only runs with this status."), FlagOptional),
 		waitKind: FlagLiterals("wait-kind", ["delay", "approval", "signal"]).pipe(
-			FlagWithDescription("Query parameter wait_kind"),
+			FlagWithDescription("Only runs waiting on this kind of step: delay, approval or signal."),
 			FlagOptional,
 		),
 		automationId: FlagString("automation-id").pipe(
@@ -2241,19 +2249,19 @@ const automationRunsListCommand = CommandMake(
 			FlagOptional,
 		),
 		createdAtGt: FlagString("created-at-gt").pipe(
-			FlagWithDescription("Query parameter created_at[gt]"),
+			FlagWithDescription("Only runs created after this time."),
 			FlagOptional,
 		),
 		createdAtGte: FlagString("created-at-gte").pipe(
-			FlagWithDescription("Query parameter created_at[gte]"),
+			FlagWithDescription("Only runs created at or after this time."),
 			FlagOptional,
 		),
 		createdAtLt: FlagString("created-at-lt").pipe(
-			FlagWithDescription("Query parameter created_at[lt]"),
+			FlagWithDescription("Only runs created before this time."),
 			FlagOptional,
 		),
 		createdAtLte: FlagString("created-at-lte").pipe(
-			FlagWithDescription("Query parameter created_at[lte]"),
+			FlagWithDescription("Only runs created at or before this time."),
 			FlagOptional,
 		),
 		hasError: FlagLiterals("has-error", ["true", "false"]).pipe(
@@ -2261,7 +2269,7 @@ const automationRunsListCommand = CommandMake(
 			FlagOptional,
 		),
 		triggerType: FlagLiterals("trigger-type", ["manual", "schedule", "platform", "poll"]).pipe(
-			FlagWithDescription("Query parameter trigger_type"),
+			FlagWithDescription("Only runs started this way: manual, schedule, platform or poll."),
 			FlagOptional,
 		),
 		outcome: FlagLiterals("outcome", [
@@ -2379,7 +2387,12 @@ const automationRunsRerunCommand = CommandMake(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("automation run id parameter"),
 		),
-		start: FlagString("start").pipe(FlagWithDescription("Query parameter start"), FlagOptional),
+		start: FlagString("start").pipe(
+			FlagWithDescription(
+				"The node to run from; left out, the workflow's entry or its one default agent node.",
+			),
+			FlagOptional,
+		),
 		idempotencyKey: FlagString("idempotency-key").pipe(
 			FlagWithMetavar("KEY"),
 			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
@@ -2587,7 +2600,9 @@ const automationRunsRetrieveCommand = CommandMake(
 		),
 		branchId: FlagString("branch-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Query parameter branch_id"),
+			FlagWithDescription(
+				"An inline branch of the run, as its branch_waits or branches report it. Omit it for the run itself.",
+			),
 			FlagOptional,
 		),
 	},
@@ -2639,7 +2654,9 @@ const automationRunsSignalTokenCommand = CommandMake(
 		),
 		branchId: FlagString("branch-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Query parameter branch_id"),
+			FlagWithDescription(
+				"An inline branch of the run, as its branch_waits or branches report it. Omit it for the run itself.",
+			),
 			FlagOptional,
 		),
 	},
@@ -2692,7 +2709,9 @@ const automationRunsStepOutputCommand = CommandMake(
 		),
 		branchId: FlagString("branch-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Query parameter branch_id"),
+			FlagWithDescription(
+				"An inline branch of the run, as its branch_waits or branches report it. Omit it for the run itself.",
+			),
 			FlagOptional,
 		),
 	},
@@ -4431,7 +4450,7 @@ const automationsRunsListCommand = CommandMake(
 			"succeeded",
 			"cancelled",
 			"waiting",
-		]).pipe(FlagWithDescription("Query parameter status"), FlagOptional),
+		]).pipe(FlagWithDescription("Only runs with this status."), FlagOptional),
 		outcome: FlagLiterals("outcome", [
 			"queued",
 			"session_opened",
@@ -4946,11 +4965,11 @@ const catalogEntriesListCommand = CommandMake(
 			FlagOptional,
 		),
 		kind: FlagLiterals("kind", ["api", "mcp", "provider", "channel"]).pipe(
-			FlagWithDescription("Query parameter kind"),
+			FlagWithDescription("Only entries of this kind: api, mcp, provider or channel."),
 			FlagOptional,
 		),
 		tier: FlagLiterals("tier", ["curated", "indexed"]).pipe(
-			FlagWithDescription("Query parameter tier"),
+			FlagWithDescription("Only curated entries, or only MCP servers indexed from a registry."),
 			FlagOptional,
 		),
 		page: FlagString("page").pipe(
@@ -6760,7 +6779,10 @@ const inboundBindingsListCommandSpec: GeneratedOperationDescriptor = {
 const inboundBindingsListCommand = CommandMake(
 	"list",
 	{
-		page: FlagString("page").pipe(FlagWithDescription("Query parameter page"), FlagOptional),
+		page: FlagString("page").pipe(
+			FlagWithDescription("The next_page value of the previous page, to read the page after it."),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(inboundBindingsListCommandSpec, flags),
 ).pipe(CommandWithDescription("List incoming endpoints without credential material"))
@@ -6805,7 +6827,7 @@ const inboundBindingsListMcpEventSubscriptionsCommand = CommandMake(
 	{
 		automationId: FlagString("automation-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Query parameter automation_id"),
+			FlagWithDescription("Only the subscriptions of this automation."),
 			FlagOptional,
 		),
 	},
@@ -7443,7 +7465,10 @@ const inboundChannelsListCommandSpec: GeneratedOperationDescriptor = {
 const inboundChannelsListCommand = CommandMake(
 	"list",
 	{
-		page: FlagString("page").pipe(FlagWithDescription("Query parameter page"), FlagOptional),
+		page: FlagString("page").pipe(
+			FlagWithDescription("The next_page value of the previous page, to read the page after it."),
+			FlagOptional,
+		),
 		limit: FlagInt("limit").pipe(
 			FlagWithMetavar("N"),
 			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
@@ -7507,7 +7532,10 @@ const inboundChannelsListConversationsCommand = CommandMake(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("channel id parameter"),
 		),
-		page: FlagString("page").pipe(FlagWithDescription("Query parameter page"), FlagOptional),
+		page: FlagString("page").pipe(
+			FlagWithDescription("The next_page value of the previous page, to read the page after it."),
+			FlagOptional,
+		),
 		limit: FlagInt("limit").pipe(
 			FlagWithMetavar("N"),
 			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
@@ -7567,7 +7595,10 @@ const inboundChannelsListEventsCommand = CommandMake(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("channel id parameter"),
 		),
-		page: FlagString("page").pipe(FlagWithDescription("Query parameter page"), FlagOptional),
+		page: FlagString("page").pipe(
+			FlagWithDescription("The next_page value of the previous page, to read the page after it."),
+			FlagOptional,
+		),
 		limit: FlagInt("limit").pipe(
 			FlagWithMetavar("N"),
 			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
@@ -8019,7 +8050,10 @@ const inboundChannelsIdentitiesListCommand = CommandMake(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("channel id parameter"),
 		),
-		page: FlagString("page").pipe(FlagWithDescription("Query parameter page"), FlagOptional),
+		page: FlagString("page").pipe(
+			FlagWithDescription("The next_page value of the previous page, to read the page after it."),
+			FlagOptional,
+		),
 		limit: FlagInt("limit").pipe(
 			FlagWithMetavar("N"),
 			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
@@ -8125,7 +8159,7 @@ const issuesListCommand = CommandMake(
 	{
 		agentId: FlagString("agent-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Query parameter agent_id"),
+			FlagWithDescription("Only the issues of this agent."),
 			FlagOptional,
 		),
 		agentVersion: FlagString("agent-version").pipe(
@@ -8143,7 +8177,10 @@ const issuesListCommand = CommandMake(
 			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
 			FlagOptional,
 		),
-		page: FlagString("page").pipe(FlagWithDescription("Query parameter page"), FlagOptional),
+		page: FlagString("page").pipe(
+			FlagWithDescription("The next_page value of the previous page, to read the page after it."),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(issuesListCommandSpec, flags),
 ).pipe(
@@ -8918,7 +8955,7 @@ const modelsListCommand = CommandMake(
 	"list",
 	{
 		harness: FlagLiterals("harness", ["pi"]).pipe(
-			FlagWithDescription("Query parameter harness"),
+			FlagWithDescription("Only models this harness can run (default pi)."),
 			FlagOptional,
 		),
 		page: FlagString("page").pipe(
@@ -8932,7 +8969,12 @@ const modelsListCommand = CommandMake(
 			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
 			FlagOptional,
 		),
-		search: FlagString("search").pipe(FlagWithDescription("Query parameter search"), FlagOptional),
+		search: FlagString("search").pipe(
+			FlagWithDescription(
+				"Case-insensitive text matched in the model ID, with or without its provider.",
+			),
+			FlagOptional,
+		),
 		includeUnusable: FlagLiterals("include-unusable", ["true", "false"]).pipe(
 			FlagWithDescription(
 				"Also list suggested models the workspace cannot run yet, each with usable false and the reason: true or false (default false)",
@@ -9808,12 +9850,12 @@ const runsListCommand = CommandMake(
 		),
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Query parameter session_id"),
+			FlagWithDescription("Only the runs of this session."),
 			FlagOptional,
 		),
 		agentId: FlagString("agent-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Query parameter agent_id"),
+			FlagWithDescription("Only the runs of this agent."),
 			FlagOptional,
 		),
 		agentVersion: FlagString("agent-version").pipe(
@@ -9834,14 +9876,19 @@ const runsListCommand = CommandMake(
 			FlagOptional,
 		),
 		stopReason: FlagString("stop-reason").pipe(
-			FlagWithDescription("Query parameter stop_reason"),
+			FlagWithDescription(
+				"Only runs whose session.status_idle stop reason has this type, such as end_turn.",
+			),
 			FlagOptional,
 		),
 		errorType: FlagString("error-type").pipe(
-			FlagWithDescription("Query parameter error_type"),
+			FlagWithDescription("Only failed runs whose session.error has this type."),
 			FlagOptional,
 		),
-		actor: FlagString("actor").pipe(FlagWithDescription("Query parameter actor"), FlagOptional),
+		actor: FlagString("actor").pipe(
+			FlagWithDescription("Only the runs that acted for this actor."),
+			FlagOptional,
+		),
 		handedOff: FlagLiterals("handed-off", ["true", "false"]).pipe(
 			FlagWithDescription(
 				"true lists only the runs handed to a person through one of their agent version's handoff_tools; false only the others.",
@@ -9859,7 +9906,10 @@ const runsListCommand = CommandMake(
 			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
 			FlagOptional,
 		),
-		page: FlagString("page").pipe(FlagWithDescription("Query parameter page"), FlagOptional),
+		page: FlagString("page").pipe(
+			FlagWithDescription("The next_page value of the previous page, to read the page after it."),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(runsListCommandSpec, flags),
 ).pipe(
@@ -11115,19 +11165,27 @@ const sessionsEventsListCommand = CommandMake(
 			FlagAtLeast(0),
 		),
 		createdAtGt: FlagString("created-at-gt").pipe(
-			FlagWithDescription("Query parameter created_at[gt]"),
+			FlagWithDescription(
+				"An RFC 3339 UTC time compared against the event's processed_at timestamp.",
+			),
 			FlagOptional,
 		),
 		createdAtGte: FlagString("created-at-gte").pipe(
-			FlagWithDescription("Query parameter created_at[gte]"),
+			FlagWithDescription(
+				"An RFC 3339 UTC time compared against the event's processed_at timestamp.",
+			),
 			FlagOptional,
 		),
 		createdAtLt: FlagString("created-at-lt").pipe(
-			FlagWithDescription("Query parameter created_at[lt]"),
+			FlagWithDescription(
+				"An RFC 3339 UTC time compared against the event's processed_at timestamp.",
+			),
 			FlagOptional,
 		),
 		createdAtLte: FlagString("created-at-lte").pipe(
-			FlagWithDescription("Query parameter created_at[lte]"),
+			FlagWithDescription(
+				"An RFC 3339 UTC time compared against the event's processed_at timestamp.",
+			),
 			FlagOptional,
 		),
 		order: FlagLiterals("order", ["asc", "desc"]).pipe(
@@ -11419,7 +11477,7 @@ const sessionsOutputsHistoryCommand = CommandMake(
 			FlagOptional,
 		),
 		order: FlagLiterals("order", ["asc", "desc"]).pipe(
-			FlagWithDescription("Query parameter order"),
+			FlagWithDescription("Sort order: asc (oldest first) or desc (newest first)"),
 			FlagOptional,
 		),
 	},
@@ -12021,7 +12079,7 @@ const sessionsRunsListCommand = CommandMake(
 			FlagOptional,
 		),
 		order: FlagLiterals("order", ["asc", "desc"]).pipe(
-			FlagWithDescription("Query parameter order"),
+			FlagWithDescription("Sort order: asc (oldest first) or desc (newest first)"),
 			FlagOptional,
 		),
 		handedOff: FlagLiterals("handed-off", ["true", "false"]).pipe(
@@ -12171,7 +12229,7 @@ const sessionsUsageRequestsListCommand = CommandMake(
 			FlagOptional,
 		),
 		order: FlagLiterals("order", ["asc", "desc"]).pipe(
-			FlagWithDescription("Query parameter order"),
+			FlagWithDescription("Sort order: asc (oldest first) or desc (newest first)"),
 			FlagOptional,
 		),
 	},
@@ -12671,7 +12729,10 @@ const usageListCommand = CommandMake(
 			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
 			FlagOptional,
 		),
-		page: FlagString("page").pipe(FlagWithDescription("Query parameter page"), FlagOptional),
+		page: FlagString("page").pipe(
+			FlagWithDescription("The next_page value of the previous page, to read the page after it."),
+			FlagOptional,
+		),
 		groupBy: FlagLiterals("group-by", ["agent", "model", "session"]).pipe(
 			FlagWithDescription('Also return totals per "agent", "model" or "session".'),
 			FlagOptional,
