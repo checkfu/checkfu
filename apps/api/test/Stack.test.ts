@@ -1,5 +1,5 @@
 import { PRICE_REFRESH_CRON, PRICE_REFRESH_ENV } from "../src/Pi/PriceRefresh.ts"
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it, vi } from "@effect/vitest"
@@ -59,6 +59,29 @@ const BASE_BUCKET = {
 }
 
 describe("Alchemy stack and worker entry", () => {
+	it("starts the API locally on the port the README and the CLI default name, with each internal Worker on its own port", async () => {
+		const readme = await readFile(new URL("../../../README.md", import.meta.url), "utf8")
+		const stackSource = await readFile(new URL("../../../alchemy.run.ts", import.meta.url), "utf8")
+		const dashboardSource = await readFile(new URL("../../app/Website.ts", import.meta.url), "utf8")
+		const devPortOf = (source: string) => Number(/dev: \{ port: (\d+) \}/u.exec(source)?.[1])
+		const api = API_WORKER_PROPS.dev.port
+		const mcp = devPortOf(stackSource)
+		const dashboard = devPortOf(dashboardSource)
+		expect(api).toBe(1337)
+		expect(readme).toContain(
+			`(\`:${api}\` API, \`:${mcp}\` MCP, \`http://app-${dashboard}.localhost:${dashboard}\` Dashboard)`,
+		)
+		const ports = [
+			api,
+			mcp,
+			dashboard,
+			SESSION_HOST_WORKER_PROPS.dev.port,
+			TENANT_WORKER_PROPS.dev.port,
+			REPO_WORKER_PROPS.dev.port,
+		]
+		expect(new Set(ports).size).toBe(ports.length)
+	})
+
 	it.effect("loads ApiWorker and alchemy.run.ts without workerd and uses local state in dev", () =>
 		Effect.gen(function* () {
 			expect(ApiWorker).toBeDefined()

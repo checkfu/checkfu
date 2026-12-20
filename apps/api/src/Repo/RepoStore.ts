@@ -272,6 +272,9 @@ export interface RefRecord {
 	readonly updatedAt: number
 }
 
+/** Whether a path, below where a search starts, passes through a repository's git data, which a search skips. */
+const holdsGitData = (path: string) => path.split("/").includes(".git")
+
 /** Single matching line returned by `grepRef`. */
 export interface GrepMatch {
 	readonly path: string
@@ -1610,7 +1613,8 @@ export const makeRepoStore = (
 		const entries = entriesOfRef(input.refName).filter(
 			(entry) =>
 				isRegularFileMode(entry.mode) &&
-				(prefix === "" || entry.path === prefix || entry.path.startsWith(`${prefix}/`)),
+				(prefix === "" || entry.path === prefix || entry.path.startsWith(`${prefix}/`)) &&
+				!holdsGitData(prefix === "" ? entry.path : entry.path.slice(prefix.length)),
 		)
 
 		const matches: Array<GrepMatch> = []

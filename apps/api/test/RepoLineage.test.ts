@@ -283,6 +283,56 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 		}
 	})
 
+	it("searches a cloned repository's files and not its git data, unless the search starts inside it", async () => {
+		const { sql, close } = makeTestDoSql()
+		const r2 = makeMemoryR2()
+		try {
+			const store = makeRepoStore(sql, r2.port)
+			store.ensureLineage("t_acme", "lin_git")
+			const text = (value: string) => new TextEncoder().encode(value)
+			await store.applyFileChanges({
+				refName: "refs/heads/main",
+				author: "agent",
+				message: "clone",
+				writes: [
+					{ path: "workspace/Hello-World/README", bytes: text("Hello World!\n") },
+					{
+						path: "workspace/Hello-World/.git/config",
+						bytes: text('[remote "origin"]\n\turl = https://github.com/octocat/Hello-World\n'),
+					},
+					{
+						path: "workspace/Hello-World/.git/logs/HEAD",
+						bytes: text("clone: from Hello-World\n"),
+					},
+				],
+			})
+			const search = async (pathPrefix: string) =>
+				(
+					await store.grepRef({
+						refName: "refs/heads/main",
+						query: "Hello",
+						pathPrefix,
+						maxMatches: 1,
+					})
+				).matches
+			expect(await search("workspace")).toEqual([
+				{ path: "workspace/Hello-World/README", line: 1, text: "Hello World!" },
+			])
+			expect((await store.grepRef({ refName: "refs/heads/main", query: "Hello" })).matches).toEqual(
+				[{ path: "workspace/Hello-World/README", line: 1, text: "Hello World!" }],
+			)
+			expect(await search("workspace/Hello-World/.git")).toEqual([
+				{
+					path: "workspace/Hello-World/.git/config",
+					line: 2,
+					text: "\turl = https://github.com/octocat/Hello-World",
+				},
+			])
+		} finally {
+			close()
+		}
+	})
+
 	it("runs 0-VM file tools (read/write/delete/diff/restore) and bounded 0-VM grep with wake hint", async () => {
 		const { sql, close } = makeTestDoSql()
 		const r2 = makeMemoryR2()
