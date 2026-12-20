@@ -1387,15 +1387,23 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		for (const workspaceId of pending.slice(0, limit)) {
 			const bytes = (query: string) =>
 				rowNumber(sqlOne(sql, query, workspaceId) ?? { bytes: 0 }, "bytes")
+			const files = bytes(STORAGE_SUMS.files_bytes)
+			const artifacts = bytes(STORAGE_SUMS.artifacts_bytes)
+			const memories = bytes(STORAGE_SUMS.memories_bytes)
 			sql.exec(
 				`INSERT INTO storage_usage (workspace_id, ${STORAGE_COLUMNS}) VALUES (?, ?, ?, ?, ?)
 				ON CONFLICT DO NOTHING`,
 				workspaceId,
 				day,
-				bytes(STORAGE_SUMS.files_bytes),
-				bytes(STORAGE_SUMS.artifacts_bytes),
-				bytes(STORAGE_SUMS.memories_bytes),
+				files,
+				artifacts,
+				memories,
 			)
+			controlPlane.recordStorageBudgets({
+				workspace_id: workspaceId,
+				bytes: files + artifacts + memories,
+				now_ms: nowMs,
+			})
 		}
 		sql.exec(
 			`DELETE FROM storage_usage

@@ -99,6 +99,18 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 								`scope_resource_id is required when scope_kind is ${scopeKind}.`,
 							)
 						}
+						if (payload.metric === "storage_bytes" && scopeKind !== "workspace") {
+							return yield* reject(
+								400,
+								"A storage_bytes budget counts the whole workspace: scope_kind must be workspace.",
+							)
+						}
+						if (payload.metric === "storage_bytes" && payload.action === "block") {
+							return yield* reject(
+								400,
+								"A storage_bytes budget only alerts: action must be alert. Stored bytes are counted once a day, so a limit cannot refuse a write when it is reached.",
+							)
+						}
 						const hardLimit = payload.hard_limit
 						const softLimit =
 							payload.soft_limit === undefined ? Math.floor(hardLimit * 0.8) : payload.soft_limit
@@ -166,6 +178,12 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 						const workspaceId = yield* CurrentWorkspace
 						const current = yield* requireOwned(params.budget_id, workspaceId)
 						const name = payload.name === undefined ? current.name : payload.name.trim()
+						if (current.metric === "storage_bytes" && payload.action === "block") {
+							return yield* reject(
+								400,
+								"A storage_bytes budget only alerts: action must be alert. Stored bytes are counted once a day, so a limit cannot refuse a write when it is reached.",
+							)
+						}
 						const hardLimit = payload.hard_limit ?? current.hard_limit
 						const softLimit = payload.soft_limit ?? Math.min(current.soft_limit, hardLimit)
 						if (softLimit > hardLimit) {

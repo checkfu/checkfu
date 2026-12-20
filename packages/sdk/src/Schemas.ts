@@ -3972,6 +3972,7 @@ export const BudgetMetric = Schema.Literals([
 	"total_tokens",
 	"machine_ms",
 	"agent_ms",
+	"storage_bytes",
 ])
 export type BudgetMetric = typeof BudgetMetric.Type
 

@@ -4452,9 +4452,10 @@ const budgetsCreateCommand = CommandMake(
 			"total_tokens",
 			"machine_ms",
 			"agent_ms",
+			"storage_bytes",
 		]).pipe(
 			FlagWithDescription(
-				'Tracked unit: "total_spend_micro_usd" (default), "total_tokens", "machine_ms", the milliseconds sessions\' machines spent running tool calls, or "agent_ms", the milliseconds their turns spent running.',
+				'Tracked unit: "total_spend_micro_usd" (default), "total_tokens", "machine_ms", the milliseconds sessions\' machines spent running tool calls, "agent_ms", the milliseconds their turns spent running, or "storage_bytes", the bytes the workspace stores in files, artifacts and memories as of the last daily count (workspace scope, action alert).',
 			),
 			FlagOptional,
 		),
