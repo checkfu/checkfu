@@ -78,6 +78,10 @@ it("reruns a leg with the command and step limit ci.yml gives it", () => {
 	expect(api).toContain("--filter=@checkfu/api")
 	expect(api).toContain("bun run test:bun")
 	expect(named("test (cli)")?.command).not.toContain("bun run test:bun")
+	expect(named("test (cli)")?.command).toContain("--filter=@checkfu/cli")
+	expect(named("test (cli)")?.command).not.toContain("--filter=@checkfu/release")
+	expect(named("test (release)")?.command).toContain("--filter=@checkfu/release")
+	expect(named("test (release)")?.command).not.toContain("--filter=@checkfu/cli")
 	const fixed = named("static")?.command ?? ""
 	expect(fixed).toContain("export GOMEMLIMIT='6GiB'\nbun run lint")
 	expect(fixed).not.toContain("CheckPrPolicy")
