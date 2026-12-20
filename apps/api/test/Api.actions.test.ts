@@ -2103,7 +2103,11 @@ describe("custom tools", () => {
 					expect(clash.status).toBe(400)
 					expect(clash.body.error.message).toContain("a script would call it")
 				}
-				for (const a of [{ $ref: "#/$defs/%E0%A4%A" }, { type: "string", pattern: "(" }]) {
+				for (const a of [
+					{ $ref: "#/$defs/%E0%A4%A" },
+					{ type: "string", pattern: "(" },
+					{ type: "bogus" },
+				]) {
 					const unusable = yield* create([
 						{ ...LOOKUP, input_schema: { type: "object", properties: { a } } },
 					])

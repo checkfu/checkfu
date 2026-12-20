@@ -68,6 +68,15 @@ describe("Stateless runs", () => {
 						{ agent: agent.body.id, prompt: "Again", output_schema: { $ref: "#/missing" } },
 					)
 					expect(refused.status).toBe(400)
+					const bogus = yield* post<{ readonly error: { readonly message: string } }>(
+						apiFetch,
+						"/v1/runs",
+						{ agent: agent.body.id, prompt: "Again", output_schema: { type: "bogus" } },
+					)
+					expect([bogus.status, bogus.body.error.message]).toEqual([
+						400,
+						expect.stringContaining('output_schema is not a usable JSON Schema: /type is "bogus"'),
+					])
 					expect(prompts).toHaveLength(1)
 
 					const read = <A>(path: string) =>

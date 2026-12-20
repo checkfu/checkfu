@@ -325,6 +325,22 @@ describe("Evals", () => {
 						},
 					)
 					expect(unusable.status).toBe(400)
+					const bogus = yield* call<{ readonly error: { readonly message: string } }>(
+						apiFetch,
+						"POST",
+						"/v1/eval_sets",
+						{
+							name: "Bogus",
+							cases: [{ id: "a", input: "x" }],
+							graders: [{ type: "json_schema", schema: { type: "bogus" } }],
+						},
+					)
+					expect([bogus.status, bogus.body.error.message]).toEqual([
+						400,
+						expect.stringContaining(
+							'graders[0].schema is not a usable JSON Schema: /type is "bogus"',
+						),
+					])
 					const twice = yield* call(apiFetch, "POST", "/v1/eval_sets", {
 						name: "Twice",
 						cases: [
