@@ -53,6 +53,7 @@ const read = (row: unknown): StoredOAuthClient | null => Option.getOrNull(decode
 
 export type OAuthClientCreate =
 	| { readonly status: "created"; readonly client: StoredOAuthClient }
+	| { readonly status: "replayed"; readonly client: StoredOAuthClient }
 	| { readonly status: "service_taken"; readonly holder: OAuthClientId }
 	| { readonly status: "reused_key" }
 
@@ -153,7 +154,7 @@ export const makeOAuthClients = (
 						existing.request_fingerprint === fingerprint
 							? get(workspaceId, id)
 							: null
-					return replay === null ? { status: "reused_key" } : { status: "created", client: replay }
+					return replay === null ? { status: "reused_key" } : { status: "replayed", client: replay }
 				}
 				const holder = first(
 					"SELECT id FROM oauth_clients_v1 WHERE workspace_id = ? AND service = ? AND active = 1",

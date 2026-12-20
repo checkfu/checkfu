@@ -1596,7 +1596,8 @@ const inboundObject = Effect.gen(function* () {
 					}
 				}
 				const cleanup = yield* storage.get<"removed" | "uncertain">(cleanupKey(id))
-				return cleanup === undefined ? {} : { subscription_cleanup: cleanup }
+				const revoked = disabled.type === "disabled" ? "now" : "before"
+				return cleanup === undefined ? { revoked } : { revoked, subscription_cleanup: cleanup }
 			})
 
 			const customVerificationHeaders = (id: string, method: "GET" | "POST") =>

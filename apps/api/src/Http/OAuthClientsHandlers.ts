@@ -1,3 +1,4 @@
+import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { DEFAULT_WORKSPACE_ID, OAuthClientId } from "@checkfu/sdk/Schemas"
 import type { OAuthClient, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Digest from "effect/crypto/Digest"
@@ -206,6 +207,14 @@ export const OAuthClientsLive = HttpApiBuilder.group(CheckfuApi, "oauth_clients"
 					if (created.status === "reused_key") {
 						return yield* reusedKey
 					}
+					if (created.status === "created") {
+						yield* appendWorkspaceAudit({
+							workspace_id: workspaceId,
+							action: "oauth_client.created",
+							resource_id: created.client.id,
+							detail: { service: created.client.service, client_id: created.client.client_id },
+						})
+					}
 					return yield* exposed(created.client)
 				}).pipe(handled),
 			)
@@ -267,8 +276,16 @@ export const OAuthClientsLive = HttpApiBuilder.group(CheckfuApi, "oauth_clients"
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					const services = yield* registry
+					const before = yield* services.getOAuthClient(workspaceId, params.oauth_client_id)
 					if (!(yield* services.deleteOAuthClient(workspaceId, params.oauth_client_id))) {
 						return yield* notFound(params.oauth_client_id)
+					}
+					if (before !== null) {
+						yield* appendWorkspaceAudit({
+							workspace_id: workspaceId,
+							action: "oauth_client.deleted",
+							resource_id: params.oauth_client_id,
+						})
 					}
 					return { id: params.oauth_client_id, type: "oauth_client_deleted" as const }
 				}).pipe(handled),
