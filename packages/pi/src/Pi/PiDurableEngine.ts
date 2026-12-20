@@ -104,11 +104,7 @@ import { hasImages, imageRefusal, userInput } from "./PiImages.ts"
 import { contractOf, correctionsSent, outputInstruction } from "./PiOutputSchema.ts"
 import { gradeReply } from "./ReplyGrade.ts"
 import type { TurnOutput } from "../Protocol/TurnOutput.ts"
-import {
-	SUBAGENT_SESSION_TOOLS,
-	SUBAGENT_TOOL_NAME,
-	subagentCredentialConflict,
-} from "../Protocol/Subagents.ts"
+import { SUBAGENT_SESSION_TOOLS, SUBAGENT_TOOL_NAME } from "../Protocol/Subagents.ts"
 import { subagentChildren, subagentRequestId } from "./Subagent.ts"
 
 /** Host backend contract supplying locking, harness access, workspace entry, and MCP hooks for durable turns. */
@@ -1504,16 +1500,6 @@ const admitPiTurnUnderWay = (
 								return backend.isCancelled(operationId) ? false : "missing_model_credential"
 							}
 						}
-						// A subagent's provider can be one only its credential's saved address defines.
-						const delegated = new Map<string, string>()
-						for (const agent of request.subagents?.agents ?? []) {
-							if (agent.modelCredentialId !== undefined && agent.provider !== request.provider) {
-								delegated.set(agent.provider, agent.modelCredentialId)
-							}
-						}
-						for (const [provider, id] of delegated) {
-							await backend.hasModelCredential?.(id, provider)
-						}
 					}
 					const savedTurn = await operationTurn(pi, operationId)
 					if (savedTurn !== undefined && savedTurn !== request.turn) {
@@ -1942,10 +1928,6 @@ export const runPiDurableTurn = Effect.fn("PiDurableEngine.runTurn")(function* (
 	request: HarnessTurnRequest,
 ): Effect.fn.Return<HarnessTurnOutcome> {
 	const operationId = request.operationId
-	const conflict = subagentCredentialConflict(request, request.subagents)
-	if (conflict !== undefined) {
-		return failedHarnessTurn("subagent_credential_conflict", conflict, true)
-	}
 	if (hasImages(request.images)) {
 		const refusal = imageRefusal(
 			backend.model?.(request.provider, request.modelId),

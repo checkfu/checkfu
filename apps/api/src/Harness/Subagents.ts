@@ -1,37 +1,15 @@
-import { builtinToolsOf } from "@checkfu/domain/Mcp"
 import type { AgentVersionSnapshot } from "@checkfu/domain/Agent"
-import { resolveModelSpecifier } from "@checkfu/pi/providers"
-import type { ProviderSpec } from "@checkfu/pi/providers"
 import type { SubagentAgent } from "@checkfu/pi/session-protocol"
-import { AgentEffort } from "@checkfu/sdk/Schemas"
-import * as Schema from "effect/Schema"
 
 export const MAX_SUBAGENT_NAME_LENGTH = 64
 const MAX_SUBAGENT_DESCRIPTION_LENGTH = 1024
 
-const isAgentEffort = Schema.is(AgentEffort)
-
+/** How a listed agent appears in the roster its parent's model reads. */
 export const subagentAgentOf = (
-	listed: Pick<AgentVersionSnapshot, "name" | "description" | "system" | "model" | "tools">,
-	customProviders: ReadonlyArray<ProviderSpec>,
-): SubagentAgent | null => {
-	const target = resolveModelSpecifier(listed.model.id, { customProviders })
-	if (target === null) {
-		return null
-	}
-	const builtins = builtinToolsOf(listed.tools)
-	return {
-		name: listed.name,
-		...(listed.description === null
-			? {}
-			: { description: listed.description.slice(0, MAX_SUBAGENT_DESCRIPTION_LENGTH) }),
-		system: listed.system,
-		provider: target.provider,
-		modelId: target.modelId,
-		...(listed.model.provider_credential_id === ""
-			? {}
-			: { modelCredentialId: listed.model.provider_credential_id }),
-		...(isAgentEffort(listed.model.effort) ? { effort: listed.model.effort } : {}),
-		...(builtins === undefined ? {} : { builtins }),
-	}
-}
+	listed: Pick<AgentVersionSnapshot, "name" | "description">,
+): SubagentAgent => ({
+	name: listed.name,
+	...(listed.description === null
+		? {}
+		: { description: listed.description.slice(0, MAX_SUBAGENT_DESCRIPTION_LENGTH) }),
+})

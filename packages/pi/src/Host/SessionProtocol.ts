@@ -61,7 +61,6 @@ export {
 	SUBAGENT_SESSION_TOOLS,
 	SubagentAgent,
 	Subagents,
-	subagentCredentialConflict,
 } from "../Protocol/Subagents.ts"
 export type { SubagentSessionToolName } from "../Protocol/Subagents.ts"
 export type { PreviewPacket, PreviewRequest } from "../Protocol/PreviewEvents.ts"

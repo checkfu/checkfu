@@ -2510,17 +2510,10 @@ describe("custom tools", () => {
 				})
 				yield* send(call, created.body.id, [message("hello")])
 				yield* until(call, created.body.id, ended, "turn did not end")
-				expect(harness.requests.at(-1)?.subagents).toMatchObject({
+				// The roster names the listed agents; each runs its own model when subagent_start starts it.
+				expect(harness.requests.at(-1)?.subagents).toEqual({
 					maxConcurrent: 3,
-					agents: [
-						{
-							name: "Researcher",
-							description: "Finds things",
-							system: "Research carefully.",
-							effort: "high",
-							builtins: { tools: { bash: { enabled: false } } },
-						},
-					],
+					agents: [{ name: "Researcher", description: "Finds things" }],
 				})
 
 				const off = yield* call("POST", `/v1/agents/${lead.body.id}`, { subagents: null })
@@ -2589,7 +2582,7 @@ describe("custom tools", () => {
 		)
 	}, 30_000)
 
-	it("refuses a session model that would give one provider two credentials across subagents", async () => {
+	it("lets a listed subagent use another credential of the session model's provider: it runs as a session of its own", async () => {
 		const credential = "pcrd_" + "a".repeat(32)
 		const unused = () => Effect.die("unused")
 		await world(
@@ -2612,9 +2605,7 @@ describe("custom tools", () => {
 							agent: { type: "agent", id: lead.body.id, overrides: { model } },
 							environment_id: env.body.id,
 						})
-					const refused = yield* create("gpt-4o-mini")
-					expect(refused.status).toBe(400)
-					expect(JSON.stringify(refused.body)).toContain("one credential per provider")
+					expect((yield* create("gpt-4o-mini")).status).toBe(201)
 					expect((yield* create("claude-sonnet-4-6")).status).toBe(201)
 				}),
 			(make) =>

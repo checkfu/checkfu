@@ -35,8 +35,6 @@ import {
 	resolveModelSpecifier,
 	retiredModelMessage,
 } from "@checkfu/pi/providers"
-import { subagentCredentialConflict } from "@checkfu/pi/session-protocol"
-import type { SubagentAgent } from "@checkfu/pi/session-protocol"
 import {
 	isAgentHarness,
 	normalizeAgentCreateBody,
@@ -70,7 +68,7 @@ import {
 	listWorkspaceProviderCredentials,
 } from "../Connection/ProviderCredentialRegistry.ts"
 import { providersForModel } from "../Connection/WorkspaceProviders.ts"
-import { MAX_SUBAGENT_NAME_LENGTH, subagentAgentOf } from "../Harness/Subagents.ts"
+import { MAX_SUBAGENT_NAME_LENGTH } from "../Harness/Subagents.ts"
 import {
 	configuredApiCustomProviders,
 	configuredProviderIds,
@@ -525,7 +523,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				return yield* reject(400, "A replies_only agent cannot run subagents.")
 			}
 			const pinned: Array<{ agent_id: string; version: number }> = []
-			const roster: Array<SubagentAgent> = []
+			const names = new Set<string>()
 			for (const entry of subagents.agents ?? []) {
 				const listed = yield* listedVersion(entry, workspaceId)
 				const named = `Subagent ${entry.agent_id} (version ${listed.version})`
@@ -547,42 +545,20 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						`${named} has a name longer than ${MAX_SUBAGENT_NAME_LENGTH} characters, which subagents are called by.`,
 					)
 				}
-				if (roster.some((agent) => agent.name === listed.name)) {
+				if (names.has(listed.name)) {
 					return yield* reject(
 						400,
 						`Two listed subagents are named "${listed.name}". The model picks subagents by name.`,
 					)
 				}
-				const agent = subagentAgentOf(
-					listed,
-					yield* providersForModel(listed.model.id, customProviders, workspaceId),
-				)
-				if (agent === null) {
+				const target = resolveModelSpecifier(listed.model.id, {
+					customProviders: yield* providersForModel(listed.model.id, customProviders, workspaceId),
+				})
+				if (target === null) {
 					return yield* reject(400, `${named} uses an unsupported model "${listed.model.id}".`)
 				}
-				roster.push(agent)
+				names.add(listed.name)
 				pinned.push({ agent_id: entry.agent_id, version: listed.version })
-			}
-			const target = resolveModelSpecifier(coordinator.model.id, {
-				customProviders: yield* providersForModel(
-					coordinator.model.id,
-					customProviders,
-					workspaceId,
-				),
-			})
-			const credentialId = coordinator.model.provider_credential_id ?? undefined
-			const conflict =
-				target === null
-					? undefined
-					: subagentCredentialConflict(
-							{
-								provider: target.provider,
-								...(credentialId === undefined ? {} : { modelCredentialId: credentialId }),
-							},
-							{ maxConcurrent: subagents.max_concurrent, agents: roster },
-						)
-			if (conflict !== undefined) {
-				return yield* reject(400, conflict)
 			}
 			const text = encodeAgentSubagents({
 				max_concurrent: subagents.max_concurrent,
