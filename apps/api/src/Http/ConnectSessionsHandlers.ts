@@ -65,17 +65,36 @@ const noStore = { "referrer-policy": "no-referrer", "cache-control": "no-store" 
 const seeOther = (location: string) =>
 	HttpServerResponse.empty({ status: 303, headers: { location, ...noStore } })
 
-const connected = (
+type SavedConnection = {
+	readonly service: string
+	readonly vault_id: string
+	readonly credential_id: string
+}
+type IncompleteStatus = "cancelled" | "expired" | "failed"
+const returnTarget = (
 	returnUrl: string,
-	saved: { readonly service: string; readonly vault_id: string; readonly credential_id: string },
+	result:
+		| ({ readonly status: "connected" } & SavedConnection)
+		| { readonly status: IncompleteStatus; readonly service?: string; readonly vault_id?: string },
 ) => {
 	const target = new URL(returnUrl)
-	target.searchParams.set("status", "connected")
-	for (const [name, value] of Object.entries(saved)) {
+	for (const name of ["status", "service", "vault_id", "credential_id"]) {
+		target.searchParams.delete(name)
+	}
+	for (const [name, value] of Object.entries(result)) {
 		target.searchParams.set(name, value)
 	}
-	return seeOther(target.href)
+	return target.href
 }
+
+const returnToApp = (
+	returnUrl: string | null,
+	status: IncompleteStatus,
+	fields: { readonly service?: string; readonly vault_id?: string } = {},
+) => (returnUrl === null ? null : returnTarget(returnUrl, { status, ...fields }))
+
+const connected = (returnUrl: string, saved: SavedConnection) =>
+	seeOther(returnTarget(returnUrl, { status: "connected", ...saved }))
 
 // One value of a callback parameter: null when absent, undefined when repeated or too long.
 const single = (params: URLSearchParams, name: string) => {
@@ -103,11 +122,16 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 				),
 			),
 		)
-		const page = (status: number, body: string, formTargets: ReadonlyArray<string | null> = []) => {
+		const page = (
+			status: number,
+			body: ReturnType<typeof messagePage>,
+			back: string | null = null,
+			formTargets: ReadonlyArray<string | null> = [],
+		) => {
 			const origins = new Set(
 				formTargets.flatMap((url) => (url === null ? [] : [new URL(url).origin])),
 			)
-			return HttpServerResponse.text(body, {
+			return HttpServerResponse.text(body(back), {
 				status,
 				contentType: "text/html; charset=utf-8",
 				headers: {
@@ -123,7 +147,11 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 		}
 
 		// A link into a paused workspace saves nothing, like any other new work there.
-		const vaultRefusal = Effect.fnUntraced(function* (workspaceId: WorkspaceId, vaultId: string) {
+		const vaultRefusal = Effect.fnUntraced(function* (
+			workspaceId: WorkspaceId,
+			vaultId: string,
+			back: string | null,
+		) {
 			const workspace = yield* tenants.directory.getWorkspace(workspaceId)
 			const vault = yield* tenants.forTenant(workspaceId).getVault(vaultId)
 			const active =
@@ -131,19 +159,26 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 				vault?.status === "active" &&
 				vault.workspace_id === workspaceId
 			if (!active) {
-				return page(410, unavailable)
+				return page(410, unavailable, back)
 			}
-			return workspace?.paused === true ? page(409, paused) : null
+			return workspace?.paused === true ? page(409, paused, back) : null
 		})
 
 		const opened = Effect.fnUntraced(function* (token: string) {
 			const now = Math.floor((yield* Clock.currentTimeMillis) / 1000)
 			const secret = yield* signingSecret()
 			const claims = yield* Effect.promise(() => readConnectToken(token, secret, now))
-			if (claims === null || claims === "expired") {
-				return page(claims === null ? 401 : 410, unavailable)
+			if (claims === null) {
+				return page(401, unavailable)
 			}
-			const refused = yield* vaultRefusal(claims.workspace_id, claims.vault_id)
+			if ("expired" in claims) {
+				return page(410, unavailable, returnToApp(claims.return_url, "expired"))
+			}
+			const refused = yield* vaultRefusal(
+				claims.workspace_id,
+				claims.vault_id,
+				returnToApp(claims.return_url, "failed"),
+			)
 			if (refused !== null) {
 				return refused
 			}
@@ -186,7 +221,7 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 			const signIn = found === null ? null : apiSignIn(service, found.client.settings)
 			const url = yield* requestUrl
 			if (registry === null || found === null || signIn === null || url === null) {
-				return page(404, noSignIn)
+				return page(404, noSignIn, returnToApp(session.return_url, "failed", { service }))
 			}
 			const now = yield* Clock.currentTimeMillis
 			const redirect_uri = yield* connectCallbackUrl(url.origin, signIn.api.authorization_endpoint)
@@ -207,7 +242,7 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 				expires_at: Math.min(now + connect.CONNECT_SIGN_IN_TTL_MS, connectExpiresAt),
 			})
 			if (!begun) {
-				return page(429, signInChanged)
+				return page(429, signInChanged, returnToApp(session.return_url, "failed", { service }))
 			}
 			const secret = yield* signingSecret()
 			const state = yield* Effect.promise(() =>
@@ -266,10 +301,16 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 			) {
 				return page(400, signInRefused)
 			}
+			const destination = { service: attempt.service, vault_id: state.vault_id }
+			const failed = returnToApp(attempt.return_url, "failed", destination)
 			if (denial !== null) {
-				return page(400, signInDenied)
+				const target =
+					denial === "access_denied"
+						? returnToApp(attempt.return_url, "cancelled", destination)
+						: failed
+				return target === null ? page(400, signInDenied) : seeOther(target)
 			}
-			const refused = yield* vaultRefusal(attempt.workspace_id, state.vault_id)
+			const refused = yield* vaultRefusal(attempt.workspace_id, state.vault_id, failed)
 			if (refused !== null) {
 				return refused
 			}
@@ -282,7 +323,7 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 				(yield* connectCallbackUrl(url.origin, signIn.api.authorization_endpoint)) !==
 					attempt.redirect_uri
 			) {
-				return page(410, signInChanged)
+				return page(410, signInChanged, failed)
 			}
 			const tokens = yield* Effect.tryPromise({
 				try: () =>
@@ -300,7 +341,7 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 				catch: () => "exchange_failed" as const,
 			}).pipe(Effect.option)
 			if (Option.isNone(tokens)) {
-				return page(502, signInDenied)
+				return page(502, signInDenied, failed)
 			}
 			const { access_token, refresh_token, expires_at } = tokens.value
 			const auth = connect.connectClientAuth(signIn, found.client_secret)
@@ -326,7 +367,7 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 				},
 			})
 			if (Option.isNone(body)) {
-				return page(502, signInDenied)
+				return page(502, signInDenied, failed)
 			}
 			const saved = yield* credentials
 				.signIn(
@@ -343,6 +384,7 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 						"Not connected",
 						"The sign-in could not be saved. Start again from the link.",
 					),
+					failed,
 				)
 			}
 			const name = signIn.name
@@ -365,20 +407,26 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 					const [only, ...others] = session.offered
 					const id = query.service ?? (others.length === 0 ? only?.id : undefined)
 					if (only === undefined) {
-						return page(404, noService)
+						return page(404, noService, returnToApp(session.return_url, "failed"))
 					}
 					if (id === undefined) {
-						return page(200, servicesPage(session.offered))
+						return page(
+							200,
+							servicesPage(session.offered),
+							returnToApp(session.return_url, "cancelled"),
+						)
 					}
 					const service = session.service(id)
 					if (service === undefined) {
-						return page(404, noService)
+						return page(404, noService, returnToApp(session.return_url, "failed"))
 					}
 					const authorization = session.signIn(service.id)
-					return page(200, formPage(service, {}, undefined, authorization !== null), [
-						session.return_url,
-						authorization,
-					])
+					return page(
+						200,
+						formPage(service, {}, undefined, authorization !== null),
+						returnToApp(session.return_url, "cancelled", { service: service.id }),
+						[session.return_url, authorization],
+					)
 				}),
 			)
 			.handleRaw("submit", ({ params, request }) =>
@@ -390,7 +438,7 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 					if (
 						!(request.headers["content-type"] ?? "").startsWith("application/x-www-form-urlencoded")
 					) {
-						return page(415, notAccepted)
+						return page(415, notAccepted, returnToApp(session.return_url, "failed"))
 					}
 					const text = yield* request.text.pipe(
 						Effect.provideService(
@@ -400,12 +448,12 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 						Effect.option,
 					)
 					if (Option.isNone(text)) {
-						return page(413, notAccepted)
+						return page(413, notAccepted, returnToApp(session.return_url, "failed"))
 					}
 					const form = new URLSearchParams(text.value)
 					const service = session.service(form.get("service") ?? "")
 					if (service === undefined) {
-						return page(404, noService)
+						return page(404, noService, returnToApp(session.return_url, "failed"))
 					}
 					if (form.get("intent") === "sign_in") {
 						return yield* startSignIn(params.token, session, service.id)
@@ -418,10 +466,12 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 					)
 					const authorization = session.signIn(service.id)
 					const again = (status: number, message: string) =>
-						page(status, formPage(service, values, message, authorization !== null), [
-							session.return_url,
-							authorization,
-						])
+						page(
+							status,
+							formPage(service, values, message, authorization !== null),
+							returnToApp(session.return_url, "cancelled", { service: service.id }),
+							[session.return_url, authorization],
+						)
 					const credential = form.get("credential") ?? ""
 					const body = decodeCredentialBody({
 						service: service.id,

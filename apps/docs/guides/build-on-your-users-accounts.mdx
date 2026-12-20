@@ -72,7 +72,14 @@ const connect = await client.vaults.connectSessions.create(vault.id, {
 // Redirect the user's browser to connect.url.
 ```
 
-After the user signs in on the Checkfu-hosted page, their browser returns to `return_url` with query parameters:
+Read `status` on `return_url` before looking for a Credential.
+
+- `connected` includes `vault_id`, `service`, and `credential_id`. Verify the Credential before showing success.
+- `cancelled` means the user chose **Back to the app** or denied access. A verified denial includes `vault_id` and `service`. A back link includes the service only when one was selected.
+- `expired` means the user followed the back link on an expired connect page. Offer a new link.
+- `failed` means the provider returned another error or the user returned from an error page. Offer a retry.
+
+Keep your own correlation value in the return URL. Checkfu replaces the four result parameters and preserves other query parameters. Closing the tab sends no notification.
 
 ```ts
 const params = new URL(request.url).searchParams

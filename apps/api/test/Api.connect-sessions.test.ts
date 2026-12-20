@@ -300,6 +300,7 @@ describe("Connect pages", () => {
 				const bad = yield* page(send, path, form(WRONG))
 				expect(bad.status).toBe(400)
 				expect(bad.body).toContain("Invalid API key")
+				expect(bad.body).toContain("step=2&amp;status=cancelled&amp;service=stripe")
 				expect((yield* page(send, path, form(TOKEN, "other_kind"))).status).toBe(400)
 				expect((yield* page(send, path, form(""))).status).toBe(400)
 				expect(yield* credentials(send, vault)).toEqual([])

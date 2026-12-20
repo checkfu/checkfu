@@ -40,8 +40,12 @@ export const readConnectToken = async (
 	token: string,
 	signingSecret: string,
 	nowSec: number,
-): Promise<ConnectClaims | "expired" | null> => {
+): Promise<
+	ConnectClaims | { readonly expired: true; readonly return_url: string | null } | null
+> => {
 	const payload = await verifyToken(CONNECT_TOKEN_PREFIX, token, signingSecret)
 	const claims = payload === null ? null : Option.getOrNull(decodeClaims(payload))
-	return claims === null || claims.exp > nowSec ? claims : "expired"
+	return claims === null || claims.exp > nowSec
+		? claims
+		: { expired: true, return_url: claims.return_url }
 }
