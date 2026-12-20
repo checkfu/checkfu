@@ -25,14 +25,14 @@ import * as Schema from "effect/Schema"
 import { usageError } from "../Errors.ts"
 import { resolveTextOrFile } from "../Input.ts"
 
-const directories: Readonly<Record<ProjectKind, string>> = {
+export const directories = {
 	agent: "agents",
 	environment: "environments",
 	memory_store: "memory_stores",
 	vault: "vaults",
 	automation: "automations",
 	channel: "channels",
-}
+} as const satisfies Readonly<Record<ProjectKind, string>>
 const markdownExtension = /\.(?:md|markdown)$/iu
 
 interface Source {
