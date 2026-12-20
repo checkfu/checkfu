@@ -4062,6 +4062,24 @@ export class SessionsResource {
 		)
 	}
 
+	/** Make every ses_tok_ token minted for this session before the call answer 401 at once, before it expires. A token minted after the call works. Only an API key can revoke: a session token cannot call this endpoint. */
+	revokeTokens(
+		sessionId: PromiseOperationTypes["sessions.revokeTokens"]["path"]["session_id"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.revokeTokens"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "sessions.revokeTokens",
+				method: "POST",
+				path: "/v1/sessions/{session_id}/token/revoke",
+				safety: "pre-commit-only",
+			},
+			{ path: { session_id: sessionId } },
+			options,
+		)
+	}
+
 	/** Choose the harness and model for future turns. The Session must be idle with no unanswered tool actions. Its Agent version, mounts, and published messages stay available. */
 	selectRuntime(
 		sessionId: PromiseOperationTypes["sessions.selectRuntime"]["path"]["session_id"],
@@ -7914,6 +7932,11 @@ export type JsonSessionHistoryImportResource = {
 }
 export type JsonReplaySessionTurnBodyInput = { readonly turn: number }
 export type JsonResetSessionContextBodyInput = { readonly summary?: string | undefined }
+export type JsonSessionTokenRevocationResource = {
+	readonly type: "session_token_revocation"
+	readonly session_id: string
+	readonly not_before: string
+}
 export type JsonUpdateSessionBodyInput = {
 	readonly title?: string | null | undefined
 	readonly metadata?: JsonResourceMetadataPatchInput | null | undefined
@@ -13034,6 +13057,12 @@ export interface PromiseOperationTypes {
 				  }
 			>
 		}
+	}
+	"sessions.revokeTokens": {
+		readonly path: { readonly session_id: string }
+		readonly query: never
+		readonly body: never
+		readonly result: JsonSessionTokenRevocationResource
 	}
 	"sessions.selectRuntime": {
 		readonly path: { readonly session_id: string }

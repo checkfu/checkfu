@@ -1615,6 +1615,18 @@ export const SessionTokenResource = Schema.Struct({
 /** Decoded response type for a minted scoped session token. */
 export type SessionTokenResource = typeof SessionTokenResource.Type
 
+/** Response schema for revoking a session's tokens. */
+export const SessionTokenRevocationResource = Schema.Struct({
+	type: Schema.Literal("session_token_revocation"),
+	session_id: SessionId,
+	not_before: Schema.DateTimeUtcFromString.annotate({
+		description:
+			"Tokens of this session minted before this time answer 401; one minted from now on works.",
+	}),
+})
+/** Decoded response type for revoking a session's tokens. */
+export type SessionTokenRevocationResource = typeof SessionTokenRevocationResource.Type
+
 /** Response schema for the live view links of a session's browser. */
 export const SessionBrowserLiveViewResource = Schema.Struct({
 	type: Schema.Literal("session_browser_live_view"),
@@ -7791,6 +7803,24 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-checkfu-mcp": { name: "sessions_createToken", destructive: false },
 			})
 			.middleware(SessionBodyLimit),
+	)
+	.add(
+		HttpApiEndpoint.post("revokeTokens", "/v1/sessions/:session_id/token/revoke", {
+			params: sessionParams,
+			success: SessionTokenRevocationResource,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Revoke a session's tokens")
+			.annotate(
+				OpenApi.Description,
+				"Make every ses_tok_ token minted for this session before the call answer 401 at once, before it expires. A token minted after the call works. Only an API key can revoke: a session token cannot call this endpoint.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions",
+				"x-forge-method-name": "revokeTokens",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "revokeTokens" },
+				"x-checkfu-mcp": { name: "sessions_revokeTokens", destructive: true },
+			}),
 	)
 	.add(
 		HttpApiEndpoint.post("createBrowserLiveView", "/v1/sessions/:session_id/browser/live_view", {

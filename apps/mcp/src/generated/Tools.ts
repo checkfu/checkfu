@@ -1617,6 +1617,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: true,
 	},
 	{
+		name: "sessions_revokeTokens",
+		title: "Revoke a session's tokens",
+		description:
+			"Make every ses_tok_ token minted for this session before the call answer 401 at once, before it expires. A token minted after the call works. Only an API key can revoke: a session token cannot call this endpoint.",
+		method: "POST",
+		path: "/v1/sessions/{session_id}/token/revoke",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
+	},
+	{
 		name: "sessions_searchWorkspace",
 		title: "Search a session's workspace",
 		description:

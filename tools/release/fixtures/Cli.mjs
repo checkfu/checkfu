@@ -603,6 +603,8 @@ await run(["sessions:events", "send", ...sessionId], {
 await raw(["sessions", "connect", session.id], "Final message without newline")
 const sessionToken = await run(["sessions", "create-token", ...sessionId])
 assert.match(sessionToken.token, /^ses_tok_/u)
+const revokedTokens = await run(["sessions", "revoke-tokens", ...sessionId])
+assert.equal(revokedTokens.type, "session_token_revocation")
 const forkedSession = await run(["sessions", "fork", ...sessionId, "--title", "CLI Fork"])
 assert.equal(forkedSession.title, "CLI Fork")
 await fails(["sessions", "replay-turn", ...sessionId, "--turn", "99"], 4, /404/)

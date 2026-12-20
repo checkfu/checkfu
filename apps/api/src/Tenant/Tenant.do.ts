@@ -181,6 +181,10 @@ const webhookExpireSecretJobId = (webhookId: string): string =>
 /** RPC surface exposed by a per-tenant `TenantDO` Durable Object. */
 export type TenantObjectShape = {
 	readonly verifyApiKey: (rawKey: string) => Effect.Effect<ApiKeyRecord | null>
+	/** Refuses every token of the session issued before `notBefore` (seconds); answers the cutoff now kept. */
+	readonly cutSessionTokens: (sessionId: string, notBefore: number) => Effect.Effect<number>
+	/** The issue time, in seconds, a session's tokens need; null when none was ever cut. */
+	readonly sessionTokensNotBefore: (sessionId: string) => Effect.Effect<number | null>
 	readonly createApiKey: (input: {
 		readonly id: string
 		readonly prefix: string
@@ -1120,6 +1124,10 @@ export const TenantDOLive = TenantDO.make(
 				alarm,
 				verifyApiKey: (rawKey) =>
 					Effect.promise(async () => store().verifyApiKeyHash(await sha256Hex(rawKey))),
+				cutSessionTokens: (sessionId, notBefore) =>
+					Effect.sync(() => store().cutSessionTokens(sessionId, notBefore)),
+				sessionTokensNotBefore: (sessionId) =>
+					Effect.sync(() => store().sessionTokensNotBefore(sessionId)),
 				createApiKey: (input) =>
 					Effect.promise(async () => {
 						const keyHash = await sha256Hex(input.rawKey)

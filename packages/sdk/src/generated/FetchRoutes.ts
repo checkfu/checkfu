@@ -322,6 +322,8 @@ export const sessionsResetContext =
 	"sessions.resetContext POST /v1/sessions/{session_id}/reset-context 24" as SdkFetchRoute<"sessions.resetContext">
 export const sessionsRetrieve =
 	"sessions.retrieve GET /v1/sessions/{session_id} 0" as SdkFetchRoute<"sessions.retrieve">
+export const sessionsRevokeTokens =
+	"sessions.revokeTokens POST /v1/sessions/{session_id}/token/revoke 0" as SdkFetchRoute<"sessions.revokeTokens">
 export const sessionsSelectRuntime =
 	"sessions.selectRuntime POST /v1/sessions/{session_id}/runtime 24" as SdkFetchRoute<"sessions.selectRuntime">
 export const sessionsUpdate =

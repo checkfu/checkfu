@@ -3940,7 +3940,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const workspaceId = yield* CurrentWorkspace
 					yield* existing(params.session_id)
 					const nowMs = yield* Clock.currentTimeMillis
-					const iat = Math.floor(nowMs / 1000)
+					// never issued before its session's tokens were last revoked, so a new one is never refused
+					const notBefore = yield* tenants
+						.forTenant(workspaceId)
+						.sessionTokensNotBefore(params.session_id)
+					const iat = Math.max(Math.floor(nowMs / 1000), notBefore ?? 0)
 					const ttl = payload.ttl_seconds ?? 3600
 					const exp = iat + ttl
 					const scopes: ReadonlyArray<SessionTokenScope> = payload.scopes ?? [
@@ -3971,6 +3975,22 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						session_id: params.session_id,
 						scopes: [...scopes],
 						expires_at: DateTime.makeUnsafe(exp * 1000),
+					}
+				}).pipe(handled),
+			)
+			.handle("revokeTokens", ({ params }) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					yield* existing(params.session_id)
+					// the next whole second: a token minted from now on is issued no earlier than it
+					const cut = Math.floor((yield* Clock.currentTimeMillis) / 1000) + 1
+					const notBefore = yield* tenants
+						.forTenant(workspaceId)
+						.cutSessionTokens(params.session_id, cut)
+					return {
+						type: "session_token_revocation" as const,
+						session_id: params.session_id,
+						not_before: DateTime.makeUnsafe(notBefore * 1000),
 					}
 				}).pipe(handled),
 			)

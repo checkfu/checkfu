@@ -900,6 +900,12 @@ describe("Cloudflare Forge pipeline", () => {
 			{ group: "sessions", name: "retrieve", httpMethod: "GET", path: "/v1/sessions/{session_id}" },
 			{
 				group: "sessions",
+				name: "revoke-tokens",
+				httpMethod: "POST",
+				path: "/v1/sessions/{session_id}/token/revoke",
+			},
+			{
+				group: "sessions",
 				name: "select-runtime",
 				httpMethod: "POST",
 				path: "/v1/sessions/{session_id}/runtime",

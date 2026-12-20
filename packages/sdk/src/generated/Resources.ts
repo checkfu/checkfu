@@ -1358,6 +1358,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"sessions", "get">,
 		EndpointJsonBody<"sessions", "get">
 	>
+	readonly "sessions.revokeTokens": OperationShape<
+		EndpointParams<"sessions", "revokeTokens">,
+		EndpointQuery<"sessions", "revokeTokens">,
+		RequestBody<"sessions", "revokeTokens">,
+		EndpointSuccess<"sessions", "revokeTokens">,
+		EndpointJsonSuccess<"sessions", "revokeTokens">,
+		EndpointJsonBody<"sessions", "revokeTokens">
+	>
 	readonly "sessions.selectRuntime": OperationShape<
 		EndpointParams<"sessions", "selectRuntime">,
 		EndpointQuery<"sessions", "selectRuntime">,
@@ -11355,6 +11363,46 @@ export class EffectSessionsResource {
 							options,
 							() =>
 								this.#runtime.raw.sessions.get({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Make every ses_tok_ token minted for this session before the call answer 401 at once, before it expires. A token minted after the call works. Only an API key can revoke: a session token cannot call this endpoint. */
+	revokeTokens(
+		sessionId: PathParam<"sessions", "revokeTokens", "session_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "revokeTokens">>, CheckfuSdkError>
+	revokeTokens(
+		sessionId: PathParam<"sessions", "revokeTokens", "session_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "revokeTokens">, CheckfuSdkError>
+	revokeTokens(
+		sessionId: PathParam<"sessions", "revokeTokens", "session_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "revokeTokens">
+		| WithResponse<EndpointSuccess<"sessions", "revokeTokens">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "revokeTokens", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.revokeTokens", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.revokeTokens",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.sessions.revokeTokens({
 									params: pathParams,
 									responseMode: "decoded-and-response",
 								}),

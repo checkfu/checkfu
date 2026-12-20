@@ -6,6 +6,7 @@ import type * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint"
 import * as HttpRouter from "effect/http/HttpRouter"
 import * as Option from "effect/Option"
 import { verifySessionToken } from "../Session/SessionToken.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { SessionTokenClaims, SessionTokenScope } from "../Session/SessionToken.ts"
 import { deriveWebhookSigningSecret, WebhookSigningMasterKey } from "../Webhooks/WebhookSigning.ts"
 import { SessionTokenAccess } from "./Api.ts"
@@ -70,6 +71,7 @@ export const verifyConfiguredSessionToken = (
  */
 export const makeSessionTokenVerifier = Effect.gen(function* () {
 	const resolveSecret = yield* makeSessionTokenSigningSecretResolver
+	const tenants = yield* Effect.serviceOption(TenantClient)
 	return (token: string, endpoint: HttpApiEndpoint.Top) =>
 		Effect.gen(function* () {
 			const secret = yield* resolveSecret()
@@ -80,6 +82,13 @@ export const makeSessionTokenVerifier = Effect.gen(function* () {
 					: yield* Effect.promise(() => verifySessionToken(token, secret, nowSec))
 			if (claims === null) {
 				return yield* reject(401, "Invalid or expired session token.")
+			}
+			// a token issued before its session's tokens were revoked opens nothing
+			const notBefore = Option.isNone(tenants)
+				? null
+				: yield* tenants.value.forTenant(claims.tenantId).sessionTokensNotBefore(claims.sessionId)
+			if (notBefore !== null && claims.iat < notBefore) {
+				return yield* reject(401, "This session token was revoked. Mint a new one.")
 			}
 			const accepted = Context.getOption(endpoint.annotations, SessionTokenAccess)
 			if (Option.isNone(accepted)) {
