@@ -76,6 +76,8 @@ file:
 
 Each item ends `done`, with its reply (up to 2,048 characters), or `failed`, with an error. The step takes `out` once every item has an outcome, failed ones included, with `{ items, done, failed }` as its output. It takes `error` only when the list does not render or a Session cannot be opened at all (for example, the environment is archived). The run keeps every item's state, so a run stopped partway goes on from the items not yet finished and never sends an item's message twice. An item whose turn the restart cut short ends `failed` with the error type `interrupted`. Cancelling the run interrupts the items still running.
 
+Read the items while later ones still run with `GET /v1/automation_runs/{automation_run_id}/steps/{node}/batch_items` (`checkfu automation-runs batch-items`). It pages through them in item order, 50 at a time by default. `status` keeps only `running`, `done` or `failed` items, and `visit` picks a visit of the step other than the newest. `summary` counts started, running, done and failed items.
+
 ### `model`
 
 Runs a single tool-free prompt against any workspace-saved provider serving Chat Completions (`openai-completions`, curated, indexed, or custom-described) using `<provider>/<model>` and `provider_credential_id`:
