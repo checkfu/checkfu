@@ -431,6 +431,10 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 							.toReversed(),
 					).toEqual([
 						{
+							action: "environment.created",
+							detail: { name: "Cloud", type: "cloud", networking: { type: "unrestricted" } },
+						},
+						{
 							action: "environment.networking_changed",
 							detail: { from: { type: "unrestricted" }, to: network },
 						},

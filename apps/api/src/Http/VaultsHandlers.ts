@@ -794,7 +794,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.vault_id
-					yield* requireVault(id)
+					const before = yield* requireVault(id)
 					const expected = yield* expectedConfiguration(
 						id,
 						payload.precondition?.configuration_sha256,
@@ -825,6 +825,26 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 					}
 					if (updated.status === "configuration_conflict") {
 						return yield* reject(409, "The vault configuration changed.")
+					}
+					const renamed = before.display_name !== updated.vault.display_name
+					const metadataChanged = before.metadata_json !== updated.vault.metadata_json
+					if (renamed || metadataChanged) {
+						yield* appendWorkspaceAudit({
+							workspace_id: workspaceId,
+							action: "vault.updated",
+							resource_id: id,
+							detail: {
+								...(renamed
+									? {
+											display_name: {
+												from: before.display_name,
+												to: updated.vault.display_name,
+											},
+										}
+									: {}),
+								metadata_changed: metadataChanged,
+							},
+						})
 					}
 					return vaultResource(updated.vault)
 				}).pipe(handled),

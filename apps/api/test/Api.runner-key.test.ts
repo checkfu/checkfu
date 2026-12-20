@@ -119,6 +119,33 @@ describe("Runner keys", () => {
 					const revokedStored = yield* tenants.getEnvironmentById(a)
 					expect(revokedStored?.runner_key_digest).toBe("")
 
+					const audit = seen(yield* call("GET", "/v1/audit?limit=100"))
+					const records = (
+						JSON.parse(audit.text.split("\n")[0] ?? "") as {
+							readonly data: ReadonlyArray<{
+								readonly action: string
+								readonly resource_id: string
+								readonly detail: unknown
+							}>
+						}
+					).data
+						.filter((record) => record.resource_id === a)
+						.map(({ action, detail }) => ({ action, detail }))
+						.toReversed()
+					expect(records).toEqual([
+						{
+							action: "environment.created",
+							detail: {
+								name: "Runner A",
+								type: "self_hosted",
+								networking: { type: "unrestricted" },
+							},
+						},
+						{ action: "environment.runner_key_created", detail: { replaced: false } },
+						{ action: "environment.runner_key_created", detail: { replaced: true } },
+						{ action: "environment.runner_key_deleted", detail: {} },
+					])
+
 					const written = [
 						transcript.join("\n"),
 						JSON.stringify(logs),
