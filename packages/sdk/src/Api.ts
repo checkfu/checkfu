@@ -42,6 +42,8 @@ import { secretText } from "./Secret.ts"
 import * as Struct from "effect/Struct"
 import { ModelPricingSnapshot, ModelRequestUsage, SessionUsage } from "./ModelUsageLedger.ts"
 export { ModelRequestUsage, SessionUsage } from "./ModelUsageLedger.ts"
+import { SessionTurnTrace } from "./Traces.ts"
+export { SessionTurnTrace } from "./Traces.ts"
 import {
 	MAX_MODEL_USAGE_PAGE_SIZE,
 	MAX_EVENTS_BODY_BYTES,
@@ -5126,6 +5128,17 @@ const automationParams = {
 }
 const artifactParams = { artifact_id: ArtifactId.annotate({ description: "Artifact ID" }) }
 const artifactVersionParams = { ...artifactParams, version: ArtifactVersionFromString }
+const TurnFromString = Schema.String.check(
+	Schema.isPattern(/^[1-9]\d{0,8}$/u, { expected: "a positive whole number" }),
+)
+	.annotate({ description: "Turn number" })
+	.pipe(
+		Schema.decodeTo(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 999_999_999 })), {
+			decode: SchemaGetter.transform(Number),
+			encode: SchemaGetter.transform(String),
+		}),
+	)
+const sessionTurnParams = { ...sessionParams, turn: TurnFromString }
 const memoryStoreParams = {
 	memory_store_id: MemoryStoreId.annotate({ description: "Memory store ID" }),
 }
@@ -9293,6 +9306,26 @@ const Sessions = HttpApiGroup.make("sessions")
 					intQueryParams: { limit: { min: 1, max: MAX_MODEL_USAGE_PAGE_SIZE, metavar: "N" } },
 				},
 			}),
+	)
+	.add(
+		HttpApiEndpoint.get("getTurnTrace", "/v1/sessions/:session_id/turns/:turn/trace", {
+			params: sessionTurnParams,
+			success: SessionTurnTrace,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Retrieve a turn as a trace")
+			.annotate(
+				OpenApi.Description,
+				"One turn as an OpenTelemetry trace in its JSON encoding, ready to send to a collector's /v1/traces. The turn is the root span; each model request is a span with its model, tokens and cost, and each tool call a span from its call to its result. The trace id is the same each time for the same session and turn. A span still open ends at the turn's latest event, with status unset.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.turns",
+				"x-forge-method-name": "trace",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "getTurnTrace" },
+				"x-checkfu-mcp": { name: "sessions_getTurnTrace" },
+				"x-checkfu-cli": { groupDescription: "Read one turn of a session" },
+			})
+			.annotate(SessionTokenAccess, ["events:read"]),
 	)
 	.add(
 		HttpApiEndpoint.get("listOutputHistory", "/v1/sessions/:session_id/outputs/history", {

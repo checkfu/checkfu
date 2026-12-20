@@ -7471,6 +7471,63 @@
 					}
 				}
 			},
+			"GET /v1/sessions/{session_id}/turns/{turn}/trace": {
+				"operationId": "sessions.getTurnTrace",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "session_id",
+						"required": true,
+						"schemaHash": "22ccdeb48f624bafdacfb712e743ec4657e45ec75873bfb84d42d95a29ada24c"
+					},
+					{
+						"in": "path",
+						"name": "turn",
+						"required": true,
+						"schemaHash": "125a0a878f8d3cae8a2188c429ea23a61ca6258ff2d219e74fabc3eff8dc9c8f"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["resourceSpans"],
+						"requiredFields": ["resourceSpans"],
+						"schemaHash": "3c30a8195ab1357a1797323d73ec4a93e350c05a5da01536d14e7316963e593d"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"GET /v1/sessions/{session_id}/usage": {
 				"operationId": "sessions.getUsage",
 				"parameters": [
@@ -20573,6 +20630,7 @@
 					"SessionTokenResource",
 					"SessionTokenRevocationResource",
 					"SessionTokenScope",
+					"SessionTurnTrace",
 					"SessionUsage",
 					"SessionWorkspaceCommit",
 					"SessionWorkspaceEntry",
@@ -21082,6 +21140,7 @@
 					"SessionTokenResource",
 					"SessionTokenRevocationResource",
 					"SessionTokenScope",
+					"SessionTurnTrace",
 					"SessionUsage",
 					"SessionWorkspaceCommit",
 					"SessionWorkspaceEntry",
@@ -22743,6 +22802,7 @@
 					"sessionsRunsList",
 					"sessionsRunsRetrieve",
 					"sessionsSelectRuntime",
+					"sessionsTurnsTrace",
 					"sessionsUpdate",
 					"sessionsUsageRequestsList",
 					"sessionsUsageRetrieve",
@@ -24776,6 +24836,11 @@
 			"sessions.selectRuntime": {
 				"httpMethod": "POST",
 				"path": "/v1/sessions/{session_id}/runtime",
+				"kind": "unary"
+			},
+			"sessions.turns.trace": {
+				"httpMethod": "GET",
+				"path": "/v1/sessions/{session_id}/turns/{turn}/trace",
 				"kind": "unary"
 			},
 			"sessions.update": {
@@ -30861,6 +30926,29 @@
 				}
 			]
 		},
+		"checkfu sessions:turns": {
+			"command": "checkfu sessions:turns",
+			"args": [],
+			"flags": []
+		},
+		"checkfu sessions:turns trace": {
+			"command": "checkfu sessions:turns trace",
+			"args": [],
+			"flags": [
+				{
+					"name": "session-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "turn",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
 		"checkfu sessions:usage": {
 			"command": "checkfu sessions:usage",
 			"args": [],
@@ -33147,6 +33235,13 @@
 			"sessions_getSession": {
 				"method": "GET",
 				"path": "/v1/sessions/{session_id}",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
+			"sessions_getTurnTrace": {
+				"method": "GET",
+				"path": "/v1/sessions/{session_id}/turns/{turn}/trace",
 				"readOnly": true,
 				"idempotent": true,
 				"destructive": false

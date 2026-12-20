@@ -539,6 +539,7 @@ export const makeSessionRuntimeStore = (
 		readonly order?: "asc" | "desc"
 		readonly after?: number
 		readonly limit?: number
+		readonly turn?: number
 	}): SessionModelRequestPage => {
 		const limit = Math.max(1, Math.min(options?.limit ?? 50, 200))
 		const order = options?.order ?? "asc"
@@ -547,6 +548,10 @@ export const makeSessionRuntimeStore = (
 		if (options?.after !== undefined) {
 			conditions.push(order === "desc" ? "rowid < ?" : "rowid > ?")
 			params.push(options.after)
+		}
+		if (options?.turn !== undefined) {
+			conditions.push("turn = ?")
+			params.push(options.turn)
 		}
 		const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : ""
 		const dir = order === "desc" ? "DESC" : "ASC"

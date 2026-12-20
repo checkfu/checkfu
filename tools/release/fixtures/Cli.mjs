@@ -876,6 +876,9 @@ assert.deepEqual(await run(["sessions:usage:requests", "list", ...sessionId, "--
 	next_page: null,
 })
 await fails(["sessions:usage:requests", "list", ...sessionId, "--limit", "101"], 2, /limit/)
+const trace = await run(["sessions:turns", "trace", ...sessionId, "--turn", "1"])
+assert.equal(trace.resourceSpans[0].scopeSpans[0].spans[0].name, "turn 1")
+await fails(["sessions:turns", "trace", ...sessionId, "--turn", "99"], 4, /404/)
 assert.deepEqual(await run(["sessions", "delete", ...sessionId]), {
 	id: session.id,
 	type: "session_deleted",

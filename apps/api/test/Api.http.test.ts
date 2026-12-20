@@ -969,6 +969,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/sessions/{session_id}/token",
 						"/v1/sessions/{session_id}/token/revoke",
 						"/v1/sessions/{session_id}/tool_callbacks/{custom_tool_use_id}",
+						"/v1/sessions/{session_id}/turns/{turn}/trace",
 						"/v1/sessions/{session_id}/usage",
 						"/v1/sessions/{session_id}/usage/requests",
 						"/v1/sessions/{session_id}/workspace/commits",

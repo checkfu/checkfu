@@ -124,6 +124,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef"
 import type { FileId } from "@checkfu/domain/File"
 import { MAX_OUTPUT_FILES, decodeSavedOutputs, decodeSkippedOutputs } from "@checkfu/domain/Outputs"
 import { modelUsageResource, sessionUsageResource } from "./ModelUsageResources.ts"
+import { REQUESTS_PAGE, everyPage, turnTrace } from "./TurnTrace.ts"
 import {
 	LISTED,
 	LIST_PAGE_MAX,
@@ -3451,6 +3452,29 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					})
 					const data = page.data.map((item) => modelUsageResource(params.session_id, item))
 					return listPage(data, page.next_cursor)
+				}).pipe(handled),
+			)
+			.handle("getTurnTrace", ({ params }) =>
+				Effect.gen(function* () {
+					yield* existing(params.session_id)
+					const session = sessions.forSession(params.session_id)
+					const events = yield* session.readTurnEvents(params.turn)
+					if (events.length === 0) {
+						return yield* reject(404, `Session ${params.session_id} has no turn ${params.turn}.`)
+					}
+					const requests = yield* everyPage((after) =>
+						session.listModelRequests({
+							turn: params.turn,
+							limit: REQUESTS_PAGE,
+							...(after === undefined ? {} : { after }),
+						}),
+					)
+					return yield* turnTrace(digest, {
+						sessionId: params.session_id,
+						turn: params.turn,
+						events,
+						requests,
+					})
 				}).pipe(handled),
 			)
 			.handle("listOutputHistory", ({ params, query }) =>

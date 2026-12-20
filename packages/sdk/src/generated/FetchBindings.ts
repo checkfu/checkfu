@@ -3779,6 +3779,33 @@ export class SessionsRunsResource {
 	}
 }
 
+export class SessionsTurnsResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** One turn as an OpenTelemetry trace in its JSON encoding, ready to send to a collector's /v1/traces. The turn is the root span; each model request is a span with its model, tokens and cost, and each tool call a span from its call to its result. The trace id is the same each time for the same session and turn. A span still open ends at the turn's latest event, with status unset. */
+	trace(
+		sessionId: PromiseOperationTypes["sessions.turns.trace"]["path"]["session_id"],
+		turn: PromiseOperationTypes["sessions.turns.trace"]["path"]["turn"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.turns.trace"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "sessions.turns.trace",
+				method: "GET",
+				path: "/v1/sessions/{session_id}/turns/{turn}/trace",
+				safety: "idempotent",
+			},
+			{ path: { session_id: sessionId, turn } },
+			options,
+		)
+	}
+}
+
 export class SessionsUsageRequestsResource {
 	readonly #runtime: PromiseSdkRuntime
 
@@ -3978,6 +4005,7 @@ export class SessionsResource {
 	readonly outputs: SessionsOutputsResource
 	readonly resources: SessionsResourcesResource
 	readonly runs: SessionsRunsResource
+	readonly turns: SessionsTurnsResource
 	readonly usage: SessionsUsageResource
 	readonly workspace: SessionsWorkspaceResource
 
@@ -3989,6 +4017,7 @@ export class SessionsResource {
 		this.outputs = new SessionsOutputsResource(runtime)
 		this.resources = new SessionsResourcesResource(runtime)
 		this.runs = new SessionsRunsResource(runtime)
+		this.turns = new SessionsTurnsResource(runtime)
 		this.usage = new SessionsUsageResource(runtime)
 		this.workspace = new SessionsWorkspaceResource(runtime)
 	}
@@ -8547,6 +8576,39 @@ export type JsonSessionRunDiffResource = {
 	readonly file_count: number
 	readonly patch: string
 	readonly patch_truncated: boolean
+}
+export type JsonSessionTurnTrace = {
+	readonly resourceSpans: ReadonlyArray<{
+		readonly resource: {
+			readonly attributes: ReadonlyArray<{
+				readonly key: string
+				readonly value:
+					| { readonly stringValue: string }
+					| { readonly intValue: string }
+					| { readonly boolValue: boolean }
+			}>
+		}
+		readonly scopeSpans: ReadonlyArray<{
+			readonly scope: { readonly name: string }
+			readonly spans: ReadonlyArray<{
+				readonly traceId: string
+				readonly spanId: string
+				readonly parentSpanId?: string
+				readonly name: string
+				readonly kind: 1 | 2 | 3
+				readonly startTimeUnixNano: string
+				readonly endTimeUnixNano: string
+				readonly attributes: ReadonlyArray<{
+					readonly key: string
+					readonly value:
+						| { readonly stringValue: string }
+						| { readonly intValue: string }
+						| { readonly boolValue: boolean }
+				}>
+				readonly status: { readonly code: 0 | 1 | 2; readonly message?: string }
+			}>
+		}>
+	}>
 }
 export type JsonModelRequestCost =
 	| { readonly type: "catalog_estimate" | "provider_reported"; readonly micro_usd: number }
@@ -14764,6 +14826,12 @@ export interface PromiseOperationTypes {
 				readonly output_excerpt: string
 			} | null
 		}
+	}
+	"sessions.turns.trace": {
+		readonly path: { readonly session_id: string; readonly turn: number }
+		readonly query: never
+		readonly body: never
+		readonly result: JsonSessionTurnTrace
 	}
 	"sessions.usage.retrieve": {
 		readonly path: { readonly session_id: string }

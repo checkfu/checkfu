@@ -1572,6 +1572,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"sessions", "getRun">,
 		EndpointJsonBody<"sessions", "getRun">
 	>
+	readonly "sessions.turns.trace": OperationShape<
+		EndpointParams<"sessions", "getTurnTrace">,
+		EndpointQuery<"sessions", "getTurnTrace">,
+		RequestBody<"sessions", "getTurnTrace">,
+		EndpointSuccess<"sessions", "getTurnTrace">,
+		EndpointJsonSuccess<"sessions", "getTurnTrace">,
+		EndpointJsonBody<"sessions", "getTurnTrace">
+	>
 	readonly "sessions.usage.retrieve": OperationShape<
 		EndpointParams<"sessions", "getUsage">,
 		EndpointQuery<"sessions", "getUsage">,
@@ -10766,6 +10774,57 @@ export class EffectSessionsRunsResource {
 	}
 }
 
+export class EffectSessionsTurnsResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** One turn as an OpenTelemetry trace in its JSON encoding, ready to send to a collector's /v1/traces. The turn is the root span; each model request is a span with its model, tokens and cost, and each tool call a span from its call to its result. The trace id is the same each time for the same session and turn. A span still open ends at the turn's latest event, with status unset. */
+	trace(
+		sessionId: PathParam<"sessions", "getTurnTrace", "session_id">,
+		turn: PathParam<"sessions", "getTurnTrace", "turn">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "getTurnTrace">>, CheckfuSdkError>
+	trace(
+		sessionId: PathParam<"sessions", "getTurnTrace", "session_id">,
+		turn: PathParam<"sessions", "getTurnTrace", "turn">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "getTurnTrace">, CheckfuSdkError>
+	trace(
+		sessionId: PathParam<"sessions", "getTurnTrace", "session_id">,
+		turn: PathParam<"sessions", "getTurnTrace", "turn">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "getTurnTrace">
+		| WithResponse<EndpointSuccess<"sessions", "getTurnTrace">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "getTurnTrace", { session_id: sessionId, turn }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.turns.trace", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.turns.trace",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.getTurnTrace({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+}
+
 export class EffectSessionsUsageRequestsResource {
 	readonly #runtime: EffectSdkRuntime
 
@@ -11295,6 +11354,7 @@ export class EffectSessionsResource {
 	readonly outputs: EffectSessionsOutputsResource
 	readonly resources: EffectSessionsResourcesResource
 	readonly runs: EffectSessionsRunsResource
+	readonly turns: EffectSessionsTurnsResource
 	readonly usage: EffectSessionsUsageResource
 	readonly workspace: EffectSessionsWorkspaceResource
 
@@ -11306,6 +11366,7 @@ export class EffectSessionsResource {
 		this.outputs = new EffectSessionsOutputsResource(runtime)
 		this.resources = new EffectSessionsResourcesResource(runtime)
 		this.runs = new EffectSessionsRunsResource(runtime)
+		this.turns = new EffectSessionsTurnsResource(runtime)
 		this.usage = new EffectSessionsUsageResource(runtime)
 		this.workspace = new EffectSessionsWorkspaceResource(runtime)
 	}

@@ -330,6 +330,53 @@ describe("PiSession real Durable Object under workerd", () => {
 		}
 	}, 120_000)
 
+	it("reads a turn back as one trace with its model request's tokens (KIR-885)", async () => {
+		fakeOpenAI.setHandler((request) => ({
+			kind: "reply",
+			text: `Echo: ${request.lastUserText}`,
+			inputTokens: 17,
+			outputTokens: 9,
+		}))
+		const session = await createSession()
+		await replyAfterTurn(session.id, "Trace this turn.", 1)
+		const spans = async () => {
+			const trace = await apiJson<{
+				readonly resourceSpans: ReadonlyArray<{
+					readonly scopeSpans: ReadonlyArray<{
+						readonly spans: ReadonlyArray<{
+							readonly name: string
+							readonly spanId: string
+							readonly parentSpanId?: string
+							readonly attributes: ReadonlyArray<unknown>
+							readonly status: { readonly code: number }
+						}>
+					}>
+				}>
+			}>(`/v1/sessions/${session.id}/turns/1/trace`)
+			expect(trace.status).toBe(200)
+			return trace.body.resourceSpans[0]?.scopeSpans[0]?.spans ?? []
+		}
+		// the request's receipt settles as the turn ends, so its span is read until it has
+		await expect
+			.poll(async () => (await spans()).map((span) => [span.name, span.status.code]), {
+				timeout: 20_000,
+			})
+			.toEqual([
+				["turn 1", 1],
+				["chat gpt-4o-mini", 1],
+			])
+		const [turn, model] = await spans()
+		expect(model?.parentSpanId).toBe(turn?.spanId)
+		expect(model?.attributes).toContainEqual({
+			key: "gen_ai.usage.input_tokens",
+			value: { intValue: "17" },
+		})
+		expect(model?.attributes).toContainEqual({
+			key: "gen_ai.usage.output_tokens",
+			value: { intValue: "9" },
+		})
+	}, 120_000)
+
 	it("retries a 503 that came before any output and answers once", async () => {
 		const session = await createSession()
 		const prompt = "Answer after one unavailable response."
