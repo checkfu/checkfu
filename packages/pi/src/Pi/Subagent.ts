@@ -1,61 +1,33 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
-import { clampThinkingLevel } from "@earendil-works/pi-ai"
-import type { Api, Model } from "@earendil-works/pi-ai"
-import {
-	ProviderDoc,
-	ROOT_CONVERSATION_ID,
-	configure,
-	defineExtension,
-	defineTool,
-} from "@earendil-works/pi-durable"
+import { ROOT_CONVERSATION_ID, defineExtension } from "@earendil-works/pi-durable"
 import type {
-	AgentChange,
 	ConversationId,
-	EntryRecord,
 	Extension,
 	Harness,
 	HookApi,
 	TaskId,
-	ToolExecutionResult,
-	ToolRegistration,
-	ToolTaskInput,
-	Tx,
 } from "@earendil-works/pi-durable"
-import { obj, opt, str } from "@earendil-works/pi-schema"
 import type { Context } from "@earendil-works/chord/context"
 import * as Option from "effect/Option"
-import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
-import { BUILTIN_TOOL_NAMES, builtinPermission, builtinToolOf } from "../Protocol/BuiltinTools.ts"
+import { builtinToolOf } from "../Protocol/BuiltinTools.ts"
 import type { BuiltinTools } from "../Protocol/BuiltinTools.ts"
 import { SubagentDoc } from "./PiDocRegistry.ts"
-import { conversationIdOf, filteredTool } from "./PiBrands.ts"
-import {
-	MAX_SUBAGENT_TOOL_ROUNDS,
-	SUBAGENT_AGENT_DESCRIPTION,
-	SUBAGENT_EMPTY_ANSWER_ERROR,
-	SUBAGENT_TASK_DESCRIPTION,
-	SUBAGENT_TOOL_DESCRIPTION,
-	SUBAGENT_TOOL_NAME,
-	SUBAGENT_UNAVAILABLE_ERROR,
-	resolveListedSubagent,
-	rosterSection,
-	subagentConcurrencyRefusal,
-	subagentStoppedError,
-	withSubagentNote,
-} from "../Harness/SubagentPrompt.ts"
+import { conversationIdOf } from "./PiBrands.ts"
+import { rosterSection } from "../Harness/SubagentPrompt.ts"
+import { SUBAGENT_SESSION_TOOLS } from "../Protocol/Subagents.ts"
 import type { Subagents } from "../Protocol/Subagents.ts"
 import { toolUseId } from "../Protocol/ToolEventBounds.ts"
 import type { McpToolOf } from "../Protocol/ToolEventBounds.ts"
 
 const SUBAGENT_EXTENSION = "checkfu.subagent"
-/** Task memo key linking a subagent tool task to its child conversation ID. */
+/** Task memo key linking an earlier turn's in-turn subagent call to its child conversation ID. */
 export const SUBAGENT_MEMO = "checkfu.subagent"
 
 const SubagentMemo = Schema.Struct({ conversation: Schema.Int })
 const readMemos = Schema.decodeUnknownOption(Schema.Struct({ [SUBAGENT_MEMO]: SubagentMemo }))
 
-/** The child conversation of a subagent call, once the call has created it. */
+/** The child conversation of an earlier turn's subagent call, once the call had created it. */
 export const subagentConversationOf = (memos: unknown): ConversationId | undefined =>
 	Option.match(readMemos(memos), {
 		onNone: () => undefined,
@@ -65,169 +37,26 @@ export const subagentConversationOf = (memos: unknown): ConversationId | undefin
 /** Builds the deterministic submission request ID for a subagent task's initial child prompt. */
 export const subagentRequestId = (taskId: TaskId): string => `subagent:${taskId}`
 
-/** Configuration hooks supplying subagent roster config, model lookup, and child session notification. */
-export interface SubagentOptions {
-	/** The current turn's subagent configuration; undefined turns the tool off. */
-	readonly config: () => Subagents | undefined
-	readonly model?: (provider: string, modelId: string) => Model<Api> | undefined
-	/** Called with each child's provider session ID, so the host can tell child model requests apart. */
-	readonly onChild?: (providerSessionId: string) => void
-}
-
-const failure = (text: string): ToolExecutionResult => ({
-	output: [{ type: "text", text }],
-	isError: true,
-})
-
-const enabledBuiltins = (builtins: BuiltinTools | undefined): Array<ToolRegistration> =>
-	BUILTIN_TOOL_NAMES.filter((name) => builtinPermission(builtins, name) !== null).map(filteredTool)
-
-const isModelCall = (input: unknown): input is Extract<ToolTaskInput, { kind: "model" }> =>
-	Predicate.hasProperty(input, "kind") &&
-	input.kind === "model" &&
-	Predicate.hasProperty(input, "assistant") &&
-	typeof input.assistant === "number"
-
-/** The position of this call among the subagent calls of its model response. */
-const positionInRound = async (tx: Tx, taskId: TaskId, callId: string): Promise<number> => {
-	const input = (await tx.task(taskId))?.input
-	if (!isModelCall(input)) {
-		return 0
-	}
-	const entry = await tx.entry(input.assistant)
-	const calls = (entry?.model ?? []).flatMap((message) =>
-		message.role === "assistant"
-			? message.content.flatMap((block) =>
-					block.type === "toolCall" && block.name === SUBAGENT_TOOL_NAME ? [block.id] : [],
-				)
-			: [],
-	)
-	return Math.max(0, calls.indexOf(callId))
-}
-
-const answerText = (entry: EntryRecord | undefined): string =>
-	(entry?.model ?? [])
-		.flatMap((message) =>
-			message.role === "assistant"
-				? message.content.flatMap((block) => (block.type === "text" ? [block.text] : []))
-				: [],
-		)
-		.join("")
-
-/** Pi Durable extension providing the subagent delegation tool, roster prompt section, and child lifecycle. */
-export const subagentExtension = (options: SubagentOptions): Extension => {
-	const extension: Extension = defineExtension({
+/** Pi Durable extension rendering the subagent roster for a turn that can start subagent sessions. */
+export const subagentExtension = (
+	/** The current turn's subagent configuration; undefined leaves the roster out. */
+	config: () => Subagents | undefined,
+): Extension =>
+	defineExtension({
 		name: SUBAGENT_EXTENSION,
 		sections: [
 			{
 				key: "subagents",
 				render: ({ agent }) => {
-					const config = options.config()
-					return config !== undefined && agent.tools.some(({ name }) => name === SUBAGENT_TOOL_NAME)
-						? rosterSection(config)
+					const subagents = config()
+					return subagents !== undefined &&
+						agent.tools.some(({ name }) => name === SUBAGENT_SESSION_TOOLS[0])
+						? rosterSection(subagents)
 						: undefined
 				},
 			},
 		],
-		tools: [
-			defineTool({
-				name: SUBAGENT_TOOL_NAME,
-				description: SUBAGENT_TOOL_DESCRIPTION,
-				parameters: obj({
-					task: str({ description: SUBAGENT_TASK_DESCRIPTION }),
-					agent: opt(str({ description: SUBAGENT_AGENT_DESCRIPTION })),
-				}),
-				callers: ["model"],
-				replay: "safe",
-				execute: async (args, api, context) => {
-					const config = options.config()
-					if (config === undefined) {
-						return failure(SUBAGENT_UNAVAILABLE_ERROR)
-					}
-					const position = await api.commit(
-						(tx) => positionInRound(tx, api.taskId, api.callId),
-						context,
-					)
-					if (position >= config.maxConcurrent) {
-						return failure(subagentConcurrencyRefusal(config.maxConcurrent))
-					}
-					const resolved = resolveListedSubagent(config, args.agent)
-					if (!resolved.ok) {
-						return failure(resolved.error)
-					}
-					const { listed } = resolved
-					const parent = await api.agent(context)
-					const change: AgentChange =
-						listed === undefined
-							? {
-									extensions: { remove: [extension] },
-									maxTurns: MAX_SUBAGENT_TOOL_ROUNDS,
-									instructions: withSubagentNote(parent.instructions),
-								}
-							: {
-									extensions: { remove: [extension] },
-									maxTurns: MAX_SUBAGENT_TOOL_ROUNDS,
-									instructions: withSubagentNote(listed.system),
-									model: { provider: listed.provider, modelId: listed.modelId },
-									thinkingLevel:
-										listed.effort === undefined
-											? null
-											: (() => {
-													const model = options.model?.(listed.provider, listed.modelId)
-													return model === undefined
-														? listed.effort
-														: clampThinkingLevel(model, listed.effort)
-												})(),
-									tools: enabledBuiltins(listed.builtins),
-									modelTools: null,
-								}
-					const child = await api.commit(async (tx) => {
-						// The ownership index finds the child again when a crash reruns this call.
-						const existing = (await tx.scanConversations({ ownerTaskId: api.taskId }, 1)).items[0]
-						if (existing !== undefined) {
-							return existing.id
-						}
-						const created = await tx.createConversation({
-							ownership: { kind: "task", taskId: api.taskId },
-						})
-						await configure(tx, created.id, change)
-						const state = await tx.doc(SubagentDoc, created.id)
-						if (listed !== undefined) {
-							state.agent = listed.name
-							if (listed.builtins !== undefined) {
-								state.builtins = listed.builtins
-							}
-						}
-						return created.id
-					}, context)
-					await api.memo(SUBAGENT_MEMO, { conversation: child }, context)
-					const provider = await api.snapshot(ProviderDoc, child, context)
-					if (provider !== undefined) {
-						options.onChild?.(provider.sessionId)
-					}
-					const handle = await api.conversation(child, context)
-					if (handle === undefined) {
-						return failure("The subagent could not start.")
-					}
-					const submission = await handle.submit(
-						{ type: "input", content: args.task, requestId: subagentRequestId(api.taskId) },
-						context,
-					)
-					const settled = await submission.wait(context)
-					if (settled.status !== "done" || settled.answer === undefined) {
-						return failure(subagentStoppedError(settled.reason))
-					}
-					const answer = await api.commit((tx) => tx.entry(settled.answer), context)
-					const text = answerText(answer)
-					return text.length === 0
-						? failure(SUBAGENT_EMPTY_ANSWER_ERROR)
-						: { output: [{ type: "text", text }] }
-				},
-			}),
-		],
 	})
-	return extension
-}
 
 /**
  * A listed agent's child runs with that agent's built-in tool configuration; everything else uses `base`.

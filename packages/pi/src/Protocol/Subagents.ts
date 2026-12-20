@@ -3,6 +3,7 @@ import { CredentialReference } from "../Providers/Credentials.ts"
 import { BuiltinTools } from "./BuiltinTools.ts"
 import { AgentEffort } from "./ModelEffort.ts"
 
+/** The in-turn subagent tool of earlier turns, whose calls their events still name. */
 export const SUBAGENT_TOOL_NAME = "subagent"
 /** The tools that run subagents as sessions of their own, beside the session that started them. */
 export const SUBAGENT_SESSION_TOOLS = [
@@ -19,7 +20,6 @@ export const MAX_CONCURRENT_SUBAGENTS = 8
 export const MAX_SUBAGENT_AGENTS = 8
 const MAX_SUBAGENT_NAME_LENGTH = 64
 const MAX_SUBAGENT_DESCRIPTION_LENGTH = 1024
-export const MAX_SUBAGENT_TOOL_ROUNDS = 32
 
 /** Another agent the model can delegate to: its own prompt, model, effort and built-in tools. */
 export const SubagentAgent = Schema.Struct({
@@ -36,7 +36,7 @@ export const SubagentAgent = Schema.Struct({
 })
 export type SubagentAgent = typeof SubagentAgent.Type
 
-/** Lets the model delegate tasks to subagents that share the session's workspace. */
+/** Lets the model start subagents as sessions of their own. */
 export const Subagents = Schema.Struct({
 	maxConcurrent: Schema.Int.check(
 		Schema.isGreaterThanOrEqualTo(1),

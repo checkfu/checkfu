@@ -14,36 +14,6 @@ import type {
 import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare"
 import * as Effect from "effect/Effect"
 import { describe, expect, it, vi } from "vitest"
-import type * as PiEventPreviewsModule from "../src/Pi/PiEventPreviews.ts"
-import type * as SubagentModule from "../src/Pi/Subagent.ts"
-
-const captured = vi.hoisted(() => ({
-	onChild: undefined as ((providerSessionId: string) => void) | undefined,
-	unpreviewed: undefined as ((providerSessionId: string | undefined) => boolean) | undefined,
-}))
-
-vi.mock("../src/Pi/Subagent.ts", async (importOriginal) => {
-	const actual = await importOriginal<typeof SubagentModule>()
-	return {
-		...actual,
-		subagentExtension: (options: Parameters<typeof actual.subagentExtension>[0]) => {
-			captured.onChild = options.onChild
-			return actual.subagentExtension(options)
-		},
-	}
-})
-
-vi.mock("../src/Pi/PiEventPreviews.ts", async (importOriginal) => {
-	const actual = await importOriginal<typeof PiEventPreviewsModule>()
-	return {
-		...actual,
-		previewModelRequests: (...args: Parameters<typeof actual.previewModelRequests>) => {
-			captured.unpreviewed = args[4]
-			return actual.previewModelRequests(...args)
-		},
-	}
-})
-
 vi.mock("agents/lifecycle", () => {
 	class LifecycleCapability {
 		readonly name: string
@@ -209,7 +179,11 @@ vi.mock("agents/harness/pi", () => {
 
 import { makePiSession } from "../src/Pi/Session.ts"
 import type { WorkerObjectState } from "../src/Protocol/Cloudflare.ts"
-import { makeAssistantReply, makeScriptedPiModels } from "../src/Testing/PiModels.ts"
+import {
+	extractSystemText,
+	makeAssistantReply,
+	makeScriptedPiModels,
+} from "../src/Testing/PiModels.ts"
 
 const bindSqliteValue = (value: unknown): SQLInputValue => {
 	if (ArrayBuffer.isView(value)) {
@@ -377,12 +351,25 @@ const createMinimalDoState = (name: string) => {
 	return { state, close: () => db.close() }
 }
 
-describe("PiSession subagentRequests bounded capacity", () => {
-	it("caps tracked subagent provider session IDs at 256 and evicts oldest insertion order", async () => {
-		const fakeDo = createMinimalDoState("sess_subagent_cap")
-		const models = makeScriptedPiModels(async (model) =>
-			makeAssistantReply(model, null, "ok", 4, 2),
-		)
+describe("PiSession turn setup", () => {
+	it("offers a subagents turn the subagent session tools and their roster, and no in-turn subagent tool", async () => {
+		const fakeDo = createMinimalDoState("sess_subagent_tools")
+		const offered: Array<ReadonlyArray<string>> = []
+		const prompts: Array<string> = []
+		const models = makeScriptedPiModels(async (model, context) => {
+			offered.push(
+				context.messages.flatMap((message) =>
+					message.role === "system" ? (message.toolsAdded ?? []).map(({ name }) => name) : [],
+				),
+			)
+			prompts.push(extractSystemText(context))
+			return makeAssistantReply(model, null, "ok", 4, 2)
+		})
+		const declared = ["subagent_start", "subagent_wait"].map((name) => ({
+			name,
+			description: `The ${name} tool.`,
+			parameters: { type: "object", properties: {} },
+		}))
 
 		const session = await Effect.runPromise(
 			makePiSession({
@@ -396,7 +383,7 @@ describe("PiSession subagentRequests bounded capacity", () => {
 						}),
 				},
 				workspace: () => ({
-					declarations: async () => [],
+					declarations: async () => declared,
 					enter: async () => true,
 					call: async () => ({ content: [], isError: false }),
 					saveToolResultFiles: async () => true,
@@ -416,34 +403,15 @@ describe("PiSession subagentRequests bounded capacity", () => {
 					provider: "openai",
 					modelId: "gpt-4o-mini",
 					system: null,
-					text: "init",
+					text: "Delegate.",
+					subagents: { maxConcurrent: 2 },
 				}),
 			)
 			expect(turn.ok).toBe(true)
-			expect(captured.onChild).toBeDefined()
-			expect(captured.unpreviewed).toBeDefined()
-
-			for (let i = 0; i < 300; i += 1) {
-				captured.onChild!(`child-${i}`)
-			}
-
-			// Oldest 44 entries (0..43) must have been evicted to stay within the 256 cap.
-			expect(captured.unpreviewed!("child-0")).toBe(false)
-			expect(captured.unpreviewed!("child-43")).toBe(false)
-			// Most recent 256 entries (44..299) remain tracked.
-			expect(captured.unpreviewed!("child-44")).toBe(true)
-			expect(captured.unpreviewed!("child-299")).toBe(true)
-
-			// Re-adding an existing entry refreshes its recency; next new entry evicts child-45, not child-44.
-			captured.onChild!("child-44")
-			captured.onChild!("child-300")
-			expect(captured.unpreviewed!("child-44")).toBe(true)
-			expect(captured.unpreviewed!("child-45")).toBe(false)
-			expect(captured.unpreviewed!("child-300")).toBe(true)
-
-			// eraseConversation clears all tracked subagent IDs.
-			await Effect.runPromise(session.eraseConversation())
-			expect(captured.unpreviewed!("child-300")).toBe(false)
+			expect(offered[0]).toContain("subagent_start")
+			expect(offered[0]).toContain("subagent_wait")
+			expect(offered[0]).not.toContain("subagent")
+			expect(prompts[0]).toContain("subagent_start starts a subagent as a session of its own")
 		} finally {
 			fakeDo.close()
 		}

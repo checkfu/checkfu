@@ -235,7 +235,13 @@ const includesBudgetWrite = (contains: (prompt: string) => boolean) =>
 	)
 const delegatePrompt = "Ask the reader to check the note on the saved provider."
 const delegatedTask = "Check the note and report what it says."
-const delegate = { name: "saved-provider-reader", callId: "call_delegate_saved_provider" }
+const delegate = {
+	name: "saved-provider-reader",
+	callId: "call_delegate_saved_provider",
+	waitCallId: "call_wait_saved_provider",
+}
+const startedSubagent = (output: string) =>
+	/Started subagent ([A-Za-z0-9_]+)/u.exec(output)?.[1] ?? ""
 const configuredGatewayPrompt = (harness: AgentHarness) =>
 	`Confirm the configured gateway route for ${harness}.`
 
@@ -601,17 +607,29 @@ it(
 		if (savedModel === undefined) {
 			throw new Error("The saved provider's table lists no priced model.")
 		}
-		const provider = await startFakeOpenAIResponsesServer((request) =>
-			request.userTexts.includes(delegatePrompt) &&
-			!JSON.stringify(request.body.input).includes(delegate.callId)
-				? {
-						kind: "tool_call",
-						name: "subagent",
-						callId: delegate.callId,
-						arguments: { task: delegatedTask, agent: delegate.name },
-					}
-				: { kind: "reply", text: `Echo: ${request.lastUserText}` },
-		)
+		const provider = await startFakeOpenAIResponsesServer((request) => {
+			const input = JSON.stringify(request.body.input)
+			if (!request.userTexts.includes(delegatePrompt)) {
+				return { kind: "reply", text: `Echo: ${request.lastUserText}` }
+			}
+			if (!input.includes(delegate.callId)) {
+				return {
+					kind: "tool_call",
+					name: "subagent_start",
+					callId: delegate.callId,
+					arguments: { task: delegatedTask, agent: delegate.name },
+				}
+			}
+			if (!input.includes(delegate.waitCallId)) {
+				return {
+					kind: "tool_call",
+					name: "subagent_wait",
+					callId: delegate.waitCallId,
+					arguments: { subagent_ids: [startedSubagent(input)] },
+				}
+			}
+			return { kind: "reply", text: `Echo: ${delegatePrompt}` }
+		})
 		const messages = await startScriptedMessagesServer(() => ({ text: credentialReply }))
 		const custody = await startCustodyProxy(provider.baseUrl, messages.baseUrl)
 		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
@@ -668,7 +686,14 @@ it(
 					hasTask: body.includes(delegatedTask),
 				})),
 			).toEqual([{ authorization: `Bearer ${key}`, model: savedModel.id, hasTask: true }])
-			const usagePath = `/v1/sessions/${session.id}/usage`
+			const child = startedSubagent(
+				(await api.listAllEvents(session.id))
+					.filter(({ type }) => type === "agent.tool_result")
+					.map((event) => JSON.stringify(event))
+					.join("\n"),
+			)
+			expect(child).not.toBe("")
+			const usagePath = `/v1/sessions/${child}/usage`
 			await expect
 				.poll(
 					async () => {
@@ -692,10 +717,12 @@ it(
 				status: 200,
 				body: { unpriced_requests: 0 },
 			})
-			const failures = (await api.listAllEvents(session.id)).filter(
-				({ type }) => type === "session.error",
-			)
-			expect(failures).toEqual([])
+			for (const id of [session.id, child]) {
+				const failures = (await api.listAllEvents(id)).filter(
+					({ type }) => type === "session.error",
+				)
+				expect(failures).toEqual([])
+			}
 
 			// A workflow model step runs on a saved key too, its model named as the workspace lists it.
 			const workflowKey = "saved-provider-workflow-key"

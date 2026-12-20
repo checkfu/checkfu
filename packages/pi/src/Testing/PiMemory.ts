@@ -192,11 +192,7 @@ export const createInMemoryPiDurableBackend = async (
 		storage,
 		{
 			models: withCompactionShortCircuit(
-				notingFirstDelta(
-					withStreamLoopGuard(capOutputTokens(models)),
-					turnTiming.token,
-					() => false,
-				),
+				notingFirstDelta(withStreamLoopGuard(capOutputTokens(models)), turnTiming.token),
 				compactionShortCircuitFor(registry),
 			),
 			registry,

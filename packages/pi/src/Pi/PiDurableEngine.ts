@@ -1461,9 +1461,7 @@ const admitPiTurnUnderWay = (
 								tool.type === "custom" ? [tool.name] : [],
 							),
 						),
-						...(request.subagents === undefined
-							? [SUBAGENT_TOOL_NAME, ...SUBAGENT_SESSION_TOOLS]
-							: []),
+						...(request.subagents === undefined ? SUBAGENT_SESSION_TOOLS : []),
 						...(request.connectionRequests === true ? [] : [REQUEST_CONNECTION_TOOL]),
 					]),
 		model: { provider: request.provider, modelId: request.modelId },

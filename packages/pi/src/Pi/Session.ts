@@ -153,7 +153,6 @@ class PiLifecycleHost {
 	}
 }
 
-const MAX_SUBAGENT_REQUESTS = 256
 const ADMITTED_EXECUTION = "workspace-execution"
 const STORED_PROVIDERS = "stored-providers"
 const decodeAdmittedExecution = Schema.decodeUnknownSync(Schema.UndefinedOr(PiAdmittedExecution))
@@ -533,18 +532,6 @@ export const makePiSession = (
 			options.workspacePrompt,
 			(call, signal, taskId) => workspace.call(admittedTurn(), call, taskId, signal),
 		)
-		const subagentRequests = new Set<string>()
-		const rememberSubagentRequest = (providerSessionId: string): void => {
-			subagentRequests.delete(providerSessionId)
-			subagentRequests.add(providerSessionId)
-			while (subagentRequests.size > MAX_SUBAGENT_REQUESTS) {
-				const oldest = subagentRequests.values().next().value
-				if (oldest === undefined) {
-					break
-				}
-				subagentRequests.delete(oldest)
-			}
-		}
 		let catalog: ReturnType<typeof sessionProviders.createModels> | undefined
 		let harnessModels: ReturnType<typeof sessionProviders.createModels> | undefined
 		let cachedStoredAddresses: Readonly<Record<string, StoredProviderAddress>> | undefined
@@ -671,13 +658,7 @@ export const makePiSession = (
 					reached: repeatedCalls.mark,
 				}),
 			)
-			registry.install(
-				subagentExtension({
-					config: () => admittedExecution()?.subagents,
-					model: (provider, modelId) => sessionModels().getModel(provider, modelId),
-					onChild: rememberSubagentRequest,
-				}),
-			)
+			registry.install(subagentExtension(() => admittedExecution()?.subagents))
 			registry.install(
 				actionsExtension(
 					gatedToolOf,
@@ -791,12 +772,8 @@ export const makePiSession = (
 							(packet) => {
 								PubSub.publishUnsafe(previews, packet)
 							},
-							(providerSessionId) =>
-								providerSessionId !== undefined && subagentRequests.has(providerSessionId),
 						),
 						turnTiming.token,
-						(providerSessionId) =>
-							providerSessionId !== undefined && subagentRequests.has(providerSessionId),
 					),
 					compactionShortCircuitFor(registry),
 				)
@@ -1020,7 +997,6 @@ export const makePiSession = (
 						harnessOpened = false
 						harnessModels = undefined
 						mcp = undefined
-						subagentRequests.clear()
 						sessionBrowser = undefined
 					}
 				}),
