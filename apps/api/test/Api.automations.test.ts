@@ -977,6 +977,68 @@ it(
 )
 
 it(
+	"joins an inline branch that ends at an end node with its result, and one that stops at a null exit as skipped",
+	{ timeout: 30_000 },
+	() => {
+		const network = (async () => Response.json({ id: "receipt-7" })) as typeof fetch
+		return run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						name: "Two branches, one without an end",
+						start: "fan",
+						nodes: {
+							fan: {
+								type: "parallel",
+								branches: {
+									stops: { type: "inline", start: "write" },
+									ends: { type: "inline", start: "read" },
+								},
+								then: { out: "done", error: null },
+							},
+							write: {
+								type: "http",
+								method: "POST",
+								url: "https://publisher.example.com/receipts",
+								then: { out: null, error: null },
+							},
+							read: {
+								type: "http",
+								method: "GET",
+								url: "https://publisher.example.com/receipts/7",
+								then: { out: "read_end", error: null },
+							},
+							read_end: { type: "end", result: "{{nodes.read.output.body.id}}" },
+							done: { type: "end", result: "{{nodes.fan.output}}" },
+						},
+					})
+					expect(created.status, JSON.stringify(created.body)).toBe(201)
+					const fired = yield* call<RunBody>(
+						apiFetch,
+						"POST",
+						`/v1/automations/${created.body.id}/run_with_input`,
+						{ input: {} },
+					)
+					expect(fired.status).toBe(201)
+					const settled = yield* readSettledRun(
+						call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${fired.body.id}`),
+					)
+					expect(settled.body).toMatchObject({
+						status: "succeeded",
+						result: JSON.stringify({
+							stops: { status: "skipped" },
+							ends: { status: "succeeded", result: "receipt-7" },
+						}),
+					})
+				}),
+			undefined,
+			undefined,
+			network,
+		)
+	},
+)
+
+it(
 	"recovers the failed read in a nested branch without repeating the settled sibling write",
 	{ timeout: 45_000 },
 	() => {
