@@ -82,3 +82,30 @@ it("points every docs link with a section anchor at a heading that exists on its
 		)
 	expect(broken).toEqual([])
 })
+
+const servedForAgents = ["llms.txt", "SKILL.md"].map((name) => `apps/api/public/${name}`)
+
+it("serves llms.txt and SKILL.md from the API, and every link in them leads to a page or a served file", () => {
+	const broken = servedForAgents.flatMap((file) => {
+		const path = join(root, file)
+		if (!existsSync(path)) {
+			return [`${file}: missing`]
+		}
+		return [...readFileSync(path, "utf8").matchAll(link)].flatMap((match) => {
+			const target = match[1] ?? ""
+			const docs = /^https:\/\/docs\.checkfu\.com\/([^#?]+)/u.exec(target)?.[1]
+			const leads =
+				docs !== undefined
+					? existsSync(join(root, "apps/docs", `${docs}.mdx`))
+					: target.startsWith("/") && existsSync(join(root, "apps/api/public", target))
+			return leads ? [] : [`${file}: ${target}`]
+		})
+	})
+	expect(broken).toEqual([])
+	const readme = readFileSync(join(root, "README.md"), "utf8")
+	const docsHome = readFileSync(join(root, "apps/docs/index.mdx"), "utf8")
+	for (const file of servedForAgents) {
+		expect(readme).toContain(`](${file})`)
+		expect(docsHome).toContain(`](https://github.com/checkfu/checkfu/blob/main/${file})`)
+	}
+})

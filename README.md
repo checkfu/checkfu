@@ -69,6 +69,8 @@ for await (const event of client.sessions.events.stream(session.id)) {
 
 When a tool requires approval or an app-handled answer (`stop_reason.type === "requires_action"`), the Session pauses at **$0 compute** until your app responds or `requires_action_timeout_seconds` expires. Server-side custom tools can also point to a `url` (returning sync `2xx` or async `202` with a per-call callback token). Fork any Session at any event with zero byte copies using `client.sessions.fork(session.id)`.
 
+To have a coding agent set Checkfu up, point it at your deployment's `/SKILL.md` ([source](apps/api/public/SKILL.md)). `/llms.txt` ([source](apps/api/public/llms.txt)) indexes the docs.
+
 ## Core Capabilities
 
 | Capability | Endpoint | What it gives your app |
