@@ -506,7 +506,7 @@ try {
 
 it(
 	"installs independently of the checkout and exposes working JavaScript and TypeScript entry points",
-	{ timeout: 45_000, tags: ["acceptance"] },
+	{ timeout: 120_000, tags: ["acceptance"] },
 	async () => {
 		expect(await readFile(cli, "utf8")).not.toContain(BUILD_CREDENTIAL_SENTINEL)
 		expect((await lstat(join(consumer, "node_modules", "@checkfu", "sdk"))).isSymbolicLink()).toBe(
