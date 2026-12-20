@@ -17,7 +17,11 @@ interface Answer {
 	readonly id?: string
 	readonly message?: string
 	readonly content?: string
-	readonly data?: ReadonlyArray<{ readonly id: string }>
+	readonly data?: ReadonlyArray<{
+		readonly id: string
+		readonly event_id: string
+		readonly event_type: string
+	}>
 }
 
 const text = (value: string) => new TextEncoder().encode(value)
@@ -108,6 +112,11 @@ describe("Session workspace restore", () => {
 							prompt: "Go",
 							...(wait ? { wait: true, timeout_ms: 10_000 } : {}),
 						})
+					const hook = yield* send(apiFetch, "POST", "/v1/webhooks", {
+						url: "https://hooks.example.com/workspace",
+						event_types: ["workspace.checkpoint", "workspace.restored", "session.forked"],
+					})
+					yield* run(true)
 					yield* run(true)
 					const first = yield* Effect.promise(() => save(session.id, "first", "one\n"))
 					const second = yield* Effect.promise(() => save(session.id, "second", "two\n"))
@@ -122,6 +131,33 @@ describe("Session workspace restore", () => {
 						message: `restore ${first.slice(0, 12)}`,
 					})
 					expect(restored.body.id).not.toBe(first)
+					const fork = yield* send(apiFetch, "POST", `${base}/fork`, {})
+					expect(fork.status).toBe(201)
+					const announced = (type: string) =>
+						Effect.gen(function* () {
+							for (let attempt = 0; attempt < 100; attempt++) {
+								const deliveries = yield* send(
+									apiFetch,
+									"GET",
+									`/v1/webhooks/${hook.body.id}/deliveries`,
+								)
+								const found = deliveries.body.data?.filter((d) => d.event_type === type) ?? []
+								if (found.length > 0) {
+									return found
+								}
+								yield* Effect.sleep("10 millis")
+							}
+							return []
+						})
+					expect((yield* announced("workspace.restored")).map((d) => d.event_id)).toEqual([
+						`evt_workspace_restored_${session.id}_${restored.body.id}`,
+					])
+					expect((yield* announced("session.forked")).map((d) => d.event_id)).toEqual([
+						`evt_session_forked_${fork.body.id}`,
+					])
+					expect((yield* announced("workspace.checkpoint")).map((d) => d.event_id)).toEqual([
+						`evt_workspace_checkpoint_${session.id}_2_1`,
+					])
 					expect(world.workspaceCalls).toContain(`sleep ${session.id}`)
 					expect(
 						(yield* send(
