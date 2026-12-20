@@ -1128,7 +1128,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 		const envelope = ["created_at", "id", "processed_at", "seq", "type"]
 		for (const [type, fields] of Object.entries({
 			"system.message": ["content"],
-			"user.message": ["content", "actor", "imported"],
+			"user.message": ["content", "actor", "traceparent", "imported"],
 			"user.interrupt": [],
 			"user.tool_confirmation": ["tool_use_id", "result", "deny_message"],
 			"user.custom_tool_result": ["custom_tool_use_id", "content", "is_error"],

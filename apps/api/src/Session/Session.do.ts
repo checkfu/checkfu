@@ -1769,6 +1769,7 @@ export const makeSessionObjectController = (
 							content: input.blocks,
 							...(input.images.length === 0 ? {} : { images: input.images }),
 							...(input.actor === undefined ? {} : { actor: input.actor }),
+							...(input.traceparent === undefined ? {} : { traceparent: input.traceparent }),
 						},
 						scheduledFor: input.scheduled_for_ms,
 						maxScheduled: MAX_SCHEDULED_USER_MESSAGES,

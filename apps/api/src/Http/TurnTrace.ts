@@ -1,3 +1,4 @@
+import { TraceParent } from "@checkfu/sdk/Schemas"
 import type { SessionTurnTrace, TraceAttribute, TraceSpan } from "@checkfu/sdk/Traces"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
@@ -65,6 +66,22 @@ export const everyPage = <A>(
 		}
 	})
 
+const OpeningMessage = Schema.fromJsonString(
+	Schema.Struct({ traceparent: Schema.optionalKey(TraceParent) }),
+)
+const decodeOpeningMessage = Schema.decodeUnknownOption(OpeningMessage)
+
+/** The trace and span the turn's first message named as its parent, if it named one. */
+const callerParent = (events: ReadonlyArray<SessionEventRow>) => {
+	const opening = events.find((row) => row.type === "user.message")
+	const traceparent =
+		opening === undefined
+			? undefined
+			: Option.getOrUndefined(decodeOpeningMessage(opening.payloadJson))?.traceparent
+	const [, traceId, spanId] = traceparent?.split("-") ?? []
+	return traceId === undefined || spanId === undefined ? undefined : { traceId, spanId }
+}
+
 const payloadOf = (row: SessionEventRow) =>
 	Option.getOrUndefined(decodeToolPayload(row.payloadJson))
 
@@ -84,10 +101,14 @@ export const turnTrace = (
 ): Effect.Effect<SessionTurnTrace> =>
 	Effect.gen(function* () {
 		const utf8 = new TextEncoder()
-		const traceId = (yield* digest.digestHex(
-			Digest.sha256,
-			utf8.encode(`trace:${input.sessionId}:${input.turn}`),
-		)).slice(0, 32)
+		// the caller's own trace, when the message that started the turn named one
+		const parent = callerParent(input.events)
+		const traceId =
+			parent?.traceId ??
+			(yield* digest.digestHex(
+				Digest.sha256,
+				utf8.encode(`trace:${input.sessionId}:${input.turn}`),
+			)).slice(0, 32)
 		const spanId = (key: string) =>
 			Effect.map(digest.digestHex(Digest.sha256, utf8.encode(`${traceId}:${key}`)), (hex) =>
 				hex.slice(0, 16),
@@ -167,6 +188,7 @@ export const turnTrace = (
 		const turnSpan: TraceSpan = {
 			traceId,
 			spanId: root,
+			...(parent === undefined ? {} : { parentSpanId: parent.spanId }),
 			name: `turn ${input.turn}`,
 			kind: SERVER,
 			startTimeUnixNano: nanos(start),

@@ -12028,6 +12028,14 @@ const sessionsRunsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "traceparent",
+			flagName: "traceparent",
+			wireName: "traceparent",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
 			propName: "wait",
 			flagName: "wait",
 			wireName: "wait",
@@ -12116,6 +12124,12 @@ const sessionsRunsCreateCommand = CommandMake(
 		actor: FlagString("actor").pipe(
 			FlagWithDescription(
 				"The person this is for, in your own words: a user ID, an email or a name, up to 200 characters.",
+			),
+			FlagOptional,
+		),
+		traceparent: FlagString("traceparent").pipe(
+			FlagWithDescription(
+				"Your own trace this belongs to, as a W3C traceparent header value. The turn it starts reads, in its trace, as a child of that span in that trace.",
 			),
 			FlagOptional,
 		),

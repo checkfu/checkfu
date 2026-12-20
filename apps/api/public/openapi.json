@@ -86475,6 +86475,11 @@
 										"maxLength": 200,
 										"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
 									},
+									"traceparent": {
+										"type": "string",
+										"pattern": "^00-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}$",
+										"description": "Your own trace this belongs to, as a W3C traceparent header value. The turn it starts reads, in its trace, as a child of that span in that trace."
+									},
 									"wait": {
 										"type": "boolean",
 										"description": "When true, holds the request until the run settles or timeout_ms passes, then returns the run as it stands. A run still running or queued when the time is up is returned with that status: retrieve it by ID to follow it."
@@ -117202,6 +117207,11 @@
 															"minLength": 1,
 															"maxLength": 200,
 															"description": "The person the message is for, in your own words: a user ID, an email or a name, up to 200 characters. The turn the message starts is that person's: an answer to one of its calls that names another person is refused."
+														},
+														"traceparent": {
+															"type": "string",
+															"pattern": "^00-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}$",
+															"description": "Your own trace this belongs to, as a W3C traceparent header value. The turn it starts reads, in its trace, as a child of that span in that trace."
 														},
 														"while_running": {
 															"type": "string",
@@ -201974,6 +201984,11 @@
 								"minLength": 1,
 								"maxLength": 200,
 								"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
+							},
+							"traceparent": {
+								"type": "string",
+								"pattern": "^00-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}$",
+								"description": "Your own trace this belongs to, as a W3C traceparent header value. The turn it starts reads, in its trace, as a child of that span in that trace."
 							},
 							"imported": {
 								"type": "boolean",
