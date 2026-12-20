@@ -286,6 +286,7 @@ import {
 	ApiKey,
 	ApiKeyId,
 	ApiKeyName,
+	ApiKeyScope,
 	AuditExportResponse,
 	AuditVerifyResponse,
 	Budget,
@@ -1698,6 +1699,12 @@ export class ApiAccess extends Context.Service<
 	ApiAccess,
 	ReadonlyArray<Exclude<ApiPrincipal, "session_token">>
 >()("@checkfu/api/ApiAccess") {}
+
+/** The scope a named key needs for an operation: its group's read scope for a GET, its write scope otherwise. */
+export const operationScope = (
+	group: { readonly identifier: string },
+	endpoint: { readonly method: string },
+): string => `${group.identifier}:${endpoint.method === "GET" ? "read" : "write"}`
 
 /** Every caller an endpoint accepts, or none when it declares no access. */
 export const endpointAccess = (
@@ -11984,6 +11991,12 @@ export const CreateApiKeyBody = Schema.Struct({
 				"When the key stops working: an RFC 3339 time in the future. Omit for a key that does not expire.",
 		}),
 	),
+	scopes: Schema.optionalKey(
+		Schema.Array(ApiKeyScope).check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
+			description:
+				"What the key may do: <group>:read for the group's GET operations and <group>:write for the rest, such as sessions:read or agents:write. Omit for a key that may do everything its workspace can.",
+		}),
+	),
 })
 /** Decoded request body type for creating a named API key. */
 export type CreateApiKeyBody = typeof CreateApiKeyBody.Type
@@ -12615,6 +12628,20 @@ export const CheckfuApi: HttpApi.HttpApi<
 	)
 	.annotate(HttpApi.PayloadParseOptions, { onExcessProperty: "error" })
 	.middleware(RequestValidation)
+
+/** Every scope a named key can be given: the scope of each operation a named key may call, sorted. */
+export const namedKeyScopes = (): ReadonlyArray<string> => {
+	const scopes = new Set<string>()
+	HttpApi.reflect(CheckfuApi, {
+		onGroup: () => undefined,
+		onEndpoint: ({ group, endpoint }) => {
+			if (endpointAccess(endpoint)?.includes("named_key") === true) {
+				scopes.add(operationScope(group, endpoint))
+			}
+		},
+	})
+	return [...scopes].sort()
+}
 
 /** Typed Effect HTTP API client interface derived from `CheckfuApi`. */
 export type CheckfuHttpApiClient<E = never, R = never> = HttpApiClient.ForApi<

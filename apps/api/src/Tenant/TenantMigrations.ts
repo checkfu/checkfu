@@ -486,4 +486,9 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 		name: "agent_draft",
 		statements: ["ALTER TABLE agents_v2 ADD COLUMN draft_json TEXT NOT NULL DEFAULT ''"],
 	},
+	{
+		version: 48,
+		name: "named_api_key_scopes",
+		statements: ["ALTER TABLE named_api_keys ADD COLUMN scopes TEXT"],
+	},
 ]

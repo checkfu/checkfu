@@ -11,7 +11,7 @@ import * as Option from "effect/Option"
 import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantNamedApiKeyRecord } from "../Tenant/TenantStore.ts"
-import { CheckfuApi } from "./Api.ts"
+import { CheckfuApi, namedKeyScopes } from "./Api.ts"
 import { NAMED_KEY_PREFIX, apiKeyIdOf, hashApiKey } from "./ApiKeyAuth.ts"
 import { handled, reject } from "./HttpHelpers.ts"
 
@@ -26,6 +26,7 @@ const apiKeyResource = (record: TenantNamedApiKeyRecord): ApiKeyResource => ({
 	archived_at: record.status === "archived" ? DateTime.makeUnsafe(record.archived_at) : null,
 	last_used_at: record.last_used_at === null ? null : DateTime.makeUnsafe(record.last_used_at),
 	expires_at: record.expires_at === null ? null : DateTime.makeUnsafe(record.expires_at),
+	scopes: record.scopes,
 })
 
 export const ApiKeysLive = HttpApiBuilder.group(CheckfuApi, "api_keys", (handlers) =>
@@ -34,6 +35,7 @@ export const ApiKeysLive = HttpApiBuilder.group(CheckfuApi, "api_keys", (handler
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
 		const directory = tenants.directory
+		const scopes = new Set(namedKeyScopes())
 
 		const retrieve = (id: ApiKeyId) =>
 			Effect.gen(function* () {
@@ -62,6 +64,13 @@ export const ApiKeysLive = HttpApiBuilder.group(CheckfuApi, "api_keys", (handler
 								`expires_at ${payload.expires_at} is not in the future. Send a later time, or leave expires_at out for a key that does not expire.`,
 							)
 						}
+						const unknown = (payload.scopes ?? []).filter((scope) => !scopes.has(scope))
+						if (unknown.length > 0) {
+							return yield* reject(
+								400,
+								`${unknown.join(", ")} ${unknown.length === 1 ? "is not a scope" : "are not scopes"}. A scope is <group>:read or <group>:write for a group a named key may call, such as sessions:read; GET /openapi.json lists each operation's scope as x-checkfu-access.key_scope.`,
+							)
+						}
 						const scopedWorkspace = payload.workspace_id
 						if (scopedWorkspace !== undefined && scopedWorkspace !== DEFAULT_WORKSPACE_ID) {
 							const ws = yield* directory.getWorkspace(scopedWorkspace)
@@ -84,12 +93,17 @@ export const ApiKeysLive = HttpApiBuilder.group(CheckfuApi, "api_keys", (handler
 							secret_hash: hash,
 							workspace_id: scopedWorkspace ?? "",
 							expires_at: expires ?? null,
+							scopes: payload.scopes === undefined ? null : [...new Set(payload.scopes)],
 						})
 						yield* appendWorkspaceAudit({
 							workspace_id: scopedWorkspace ?? DEFAULT_WORKSPACE_ID,
 							action: "api_key.created",
 							resource_id: id,
-							detail: { name, workspace_id: scopedWorkspace ?? null },
+							detail: {
+								name,
+								workspace_id: scopedWorkspace ?? null,
+								scopes: created.scopes,
+							},
 						})
 						return { ...apiKeyResource(created), secret }
 					}),

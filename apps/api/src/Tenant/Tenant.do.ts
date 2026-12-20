@@ -317,6 +317,7 @@ export type TenantObjectShape = {
 		readonly secret_hash: string
 		readonly workspace_id: string
 		readonly expires_at?: number | null
+		readonly scopes?: ReadonlyArray<string> | null
 	}) => Effect.Effect<TenantNamedApiKeyRecord>
 	readonly getNamedApiKey: (id: string) => Effect.Effect<TenantNamedApiKeyRecord | null>
 	readonly getNamedApiKeyByHash: (
