@@ -174,6 +174,22 @@ checkfu sessions:runs create --session-id "$SESSION_ID" --prompt "Summarize the 
 - **Trace pointers**: Runs include `text`, `usage`, up to 100 `tool_calls` (`tool_call_count` total), and `first_event_seq`..`last_event_seq`.
 - **Verify step**: `verify: {command, timeout_seconds?, cwd?, env?}` runs a command in the Session's machine after the agent's final reply, in the workspace the agent left. The run then carries `verification: {status, exit_code, duration_ms, output_excerpt}`, where `status` is `passed`, `failed`, `timed_out` or `error`. A failing check never changes how the run ended. A run without a verify step answers `verification: null`.
 
+### Actors
+
+Name the person an input is for with `actor` (up to 200 characters: your own user ID, an email or a name). It is accepted on a `user.message` event, on `POST /v1/sessions/{session_id}/runs`, and on each of a Session's `initial_events`, and is returned on the `user.message` event.
+
+```sh
+curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/sessions/$SESSION_ID/runs" \
+  -H "Authorization: Bearer $CHECKFU_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"prompt": "Refund my last order.", "actor": "user_42", "wait": true}'
+```
+
+- **A run is its opening message's person**: `run.actor` is the actor of the first message of the run's turn, or `null` when that message named no one.
+- **Only that person answers**: a `user.tool_confirmation`, `user.custom_tool_result` or `user.answer` that names a different `actor` from the one the waiting turn was started for is refused with `403 permission_error`. An answer that names no one is taken.
+- **Per person**: `GET /v1/runs?actor=user_42` lists one person's runs, and `GET /v1/runs?group_by=actor` gives each person's runs and model cost.
+- **Tool servers**: the caller token sent to a tool server that asks for one carries the turn's `actor` ([caller tokens](/concepts/tools#tell-a-tool-server-who-is-calling)).
+
 ### One request, no Session to keep
 
 `POST /v1/runs` takes an agent, a `prompt` and an optional `output_schema`. It runs the prompt on a Session made for the request, waits up to `timeout_ms` for the run to settle, and returns the run with its reply and parsed output. The Session is deleted when the request ends. An agent with `replies_only` set runs without a machine or file tools.

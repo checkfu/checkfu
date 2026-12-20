@@ -189,13 +189,16 @@ Set `send_caller_token: true` on an `mcp_servers` entry or `openapi_toolset` to 
 }
 ```
 
-| Claim                                       | Value                              |
-| :------------------------------------------ | :--------------------------------- |
-| `iss`                                       | `checkfu`                          |
-| `sub`, `agent_id`                           | Calling Agent ID                   |
-| `aud`                                       | Server `url` or toolset `base_url` |
-| `workspace_id`, `session_id`, `tool_use_id` | Call origin                        |
-| `iat`, `exp`, `jti`                         | Issue time, expiry, unique ID      |
+| Claim                                       | Value                                                                                              |
+| :------------------------------------------ | :------------------------------------------------------------------------------------------------- |
+| `iss`                                       | `checkfu`                                                                                          |
+| `sub`, `agent_id`                           | Calling Agent ID                                                                                   |
+| `aud`                                       | Server `url` or toolset `base_url`                                                                 |
+| `workspace_id`, `session_id`, `tool_use_id` | Call origin                                                                                        |
+| `call_id`                                   | The model's own ID for the call                                                                    |
+| `approval`                                  | `approved` when a person approved the call, `allowed` when its permission policy let it run        |
+| `actor`                                     | The person the turn is for, when its first message named one ([actors](/concepts/sessions#actors)) |
+| `iat`, `exp`, `jti`                         | Issue time, expiry, unique ID                                                                      |
 
 Verify with `GET /.well-known/jwks.json` (unauthenticated). Keys rotate every 30 days and stay published for 7 days afterward; select by JWT `kid` and check `aud` and `exp`. Requires the deployment's vault encryption key.
 
