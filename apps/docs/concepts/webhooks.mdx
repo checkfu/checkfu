@@ -49,6 +49,18 @@ Open **Webhooks** → **Add webhook**, enter your public HTTPS URL and event typ
 
 Subscribe to specific event types or `["*"]` (wildcard also receives newly added types).
 
+### Limit a webhook to some agents, sessions or automations
+
+By default an endpoint receives every event of its workspace. Pass `filters` on create or update to narrow it: `agent_ids`, `session_ids` and `automation_ids`, at most 50 of each. An event is delivered only if it matches every list you set. An agent's own events and the events of its Sessions match its id in `agent_ids`; a Session's events match its id in `session_ids`; an Automation's events, and its runs', match its id in `automation_ids`. An event that names none of them, such as an Environment's, does not match a list of them. Send `filters: {}` to clear the limits. The saved webhook returns `filters`, empty when it receives every event.
+
+```ts TypeScript
+await client.webhooks.create({
+	url: "https://hooks.example.com/support-agent",
+	event_types: ["session.status_idled", "session.status_terminated"],
+	filters: { agent_ids: ["agent_support"] },
+})
+```
+
 The event stream's names for a Session's moments are accepted too: `session.status_idle` subscribes to `session.status_idled` and `session.status_running` to `session.status_run_started`. Deliveries and the saved webhook carry the names in the table. Automation platform triggers accept `session.status_idle` the same way.
 
 | Resource             | Event types                                                                                                                                                   |
