@@ -301,6 +301,57 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		])
 	}, 240_000)
 
+	it.each(["crash", "halt"] as const)(
+		"records the next model request after the host stops (%s) while a command runs, and ends the turn",
+		{ timeout: 300_000 },
+		async (stop) => {
+			const session = await createSession()
+			const prompt = "Run the slow command across the restart."
+			fakeOpenAI.setHandler((req) =>
+				req.lastUserText !== prompt
+					? { kind: "reply", text: "unexpected" }
+					: req.toolOutputs.length === 0
+						? { kind: "tool_call", name: "bash", arguments: { command: "sleep 90; echo slept" } }
+						: { kind: "reply", text: "Finished after the restart." },
+			)
+			const sent = await apiJson(`/v1/sessions/${session.id}/events`, {
+				method: "POST",
+				body: { events: [userMessage(prompt)] },
+			})
+			expect(sent.status).toBe(200)
+			await expect
+				.poll(
+					async () =>
+						(await listAllEvents(session.id)).some(({ type }) => type === "agent.tool_use"),
+					{ timeout: 120_000, interval: 500 },
+				)
+				.toBe(true)
+			await sleep(5000)
+
+			await (stop === "crash" ? crashWorker : haltWorker)?.()
+			const worker = await startAlchemyDev(fakeOpenAI.baseUrl, fakeGitHub.baseUrl, stage, {
+				startupTimeoutMs: PI_WORKER_STARTUP_TIMEOUT_MS,
+			})
+			baseUrl = worker.baseUrl
+			stopWorker = worker.stop
+			haltWorker = worker.halt
+			crashWorker = worker.crash
+			workerLogs = worker.logs
+
+			await waitForSession(session.id, (s) => s.status === "idle" && s.turn === 1, 200_000)
+			const events = await listAllEvents(session.id)
+			expect(
+				events.flatMap((event) =>
+					event.type === "session.error" || event.type === "session.status_idle"
+						? [JSON.stringify(event)]
+						: [],
+				),
+			).toEqual([expect.stringContaining('"end_turn"')])
+			const answered = fakeOpenAI.requests.findLast((request) => request.lastUserText === prompt)
+			expect(answered?.toolOutputs.join(" ")).not.toContain("slept")
+		},
+	)
+
 	it(
 		"retains committed Memory files after an interrupted Pi turn and mounts them on the next turn",
 		{ tags: ["acceptance"], timeout: 240_000 },
