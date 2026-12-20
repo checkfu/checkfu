@@ -25,4 +25,12 @@ export const dollars = new Intl.NumberFormat("en-US", {
 })
 export const usd = (micro: number) => dollars.format(micro / microsPerDollar)
 
+/** A run's cost, which leaves out its requests with no known price, so those are named beside it. */
+export const runCost = (micro: number, unpriced: number) =>
+	unpriced === 0
+		? usd(micro)
+		: micro === 0
+			? `${unpriced} unpriced`
+			: `${usd(micro)} + ${unpriced} unpriced`
+
 export const providerReceiptScope = "Provider requests made outside Checkfu are excluded."
