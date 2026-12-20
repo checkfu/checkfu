@@ -879,11 +879,14 @@ export const serializeSessionEvent = (
 				typeof fields.custom_tool_use_id === "string"
 					? toolUseEventId(id, fields.custom_tool_use_id)
 					: undefined
+			// Older builds stored a custom tool call with an empty MCP server name, which names none.
+			const { mcp_server_name, ...rest } = fields
 			const payload = {
 				...base,
 				id: normalizedId,
 				type,
-				...fields,
+				...rest,
+				...(mcp_server_name === undefined || mcp_server_name === "" ? {} : { mcp_server_name }),
 				...(toolUseId === undefined ? {} : { tool_use_id: toolUseId }),
 				...(subagentId === undefined ? {} : { subagent_id: subagentId }),
 				...(customToolUseId === undefined ? {} : { custom_tool_use_id: customToolUseId }),

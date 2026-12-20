@@ -3884,6 +3884,31 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 		}
 	})
 
+	it("reads a custom tool call stored with an empty MCP server name, as older builds wrote it", () => {
+		const sessionId = "sess_customtoolhistory"
+		const mapped = serializeSessionEvent({
+			envelope: {
+				id: sessionId,
+				seq: 4,
+				at: DateTime.makeUnsafe("2026-01-01T00:00:00.000Z"),
+				commandId: "cmd_4",
+			},
+			event: {
+				_tag: "agent.custom_tool_use",
+				tool_use_id: "tu_1_15",
+				name: "lookup_order",
+				input: { id: "1" },
+				mcp_server_name: "",
+			},
+		})
+		expect(mapped).toMatchObject({
+			type: "agent.custom_tool_use",
+			id: `sevt_${sessionId}_tool_tu_1_15`,
+			name: "lookup_order",
+		})
+		expect(mapped).not.toHaveProperty("mcp_server_name")
+	})
+
 	it("creates a session and its initial events together and replays the same create", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) =>
 			makeAssistantReply(model, null, extractLastUserText(context), 1, 1),
