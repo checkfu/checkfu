@@ -1235,7 +1235,13 @@ export const makePiDurableTestLayer = (
 	)
 	const HarnessLive = late.capture(
 		SessionHarnessLive.pipe(
-			Layer.provide([executorLayer, tenantClient.layer, sessionClientLayer, fileStore.layer]),
+			Layer.provide([
+				executorLayer,
+				tenantClient.layer,
+				sessionClientLayer,
+				fileStore.layer,
+				WebhookEventsRuntimeLive,
+			]),
 		),
 	)
 	const SessionRunnerRuntimeLive = SessionRunnerLive.pipe(

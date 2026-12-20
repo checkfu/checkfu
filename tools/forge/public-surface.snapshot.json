@@ -16646,7 +16646,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["description", "event_types", "filters", "url"],
 					"requiredFields": ["event_types", "url"],
-					"schemaHash": "b47fed472030f31f7aca65f17e242b2bbbcb69f4d3043764af2350e90a064ee1"
+					"schemaHash": "c52f30e7ea1d6a78111cc93a5ce1794434f1d5784ee5e0fb25c3d3f921e37325"
 				},
 				"responses": {
 					"201": {
@@ -16743,7 +16743,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["description", "event_types", "filters", "reactivate", "url"],
 					"requiredFields": [],
-					"schemaHash": "bf0c6ecec694681f9195164479f817fade7d6b0719ee95223749190060a44e76"
+					"schemaHash": "b82b4da9b9b567137b7340413fabf2e1f5df7d5a9e1b9428d9c6b36509a82237"
 				},
 				"responses": {
 					"200": {
@@ -19046,7 +19046,7 @@
 			"WebhookEventEnvelope": {
 				"fields": ["created_at", "data", "id", "type"],
 				"required": ["created_at", "data", "id", "type"],
-				"schemaHash": "b23d0817f16e20acbb8e110fab94c2ba35ae5226a3f537c2d40b9ca9e45f507d"
+				"schemaHash": "ae267d9f0a7b0adc42b6d3f590f6775e65a0ec67c4bb7fdbeb5a124ea75f93df"
 			}
 		}
 	},
@@ -19408,6 +19408,7 @@
 				"memory_store.archived",
 				"memory_store.created",
 				"memory_store.deleted",
+				"session.forked",
 				"session.outputs_recorded",
 				"session.status_idled",
 				"session.status_run_started",
@@ -19419,9 +19420,11 @@
 				"vault.archived",
 				"vault.created",
 				"vault.deleted",
-				"webhook.test"
+				"webhook.test",
+				"workspace.checkpoint",
+				"workspace.restored"
 			],
-			"schemaHash": "b23d0817f16e20acbb8e110fab94c2ba35ae5226a3f537c2d40b9ca9e45f507d"
+			"schemaHash": "ae267d9f0a7b0adc42b6d3f590f6775e65a0ec67c4bb7fdbeb5a124ea75f93df"
 		}
 	},
 	"sdk": {

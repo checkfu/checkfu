@@ -80,6 +80,7 @@ import type {
 	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
 import { AgentId } from "@checkfu/domain/Agent"
+import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { AgentVersionSnapshot } from "@checkfu/domain/Agent"
 import { EnvironmentId } from "@checkfu/domain/Environment"
 import { environmentMetadata, materializeEnvironmentConfig } from "@checkfu/sdk/EnvironmentDefaults"
@@ -1649,6 +1650,32 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		const customProviders = yield* configuredApiCustomProviders
 		const harness = yield* Harness
 		const workspaces = yield* Effect.serviceOption(SessionWorkspaces)
+		const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
+		// The id names the event, so a retried request announces it once.
+		const publishSessionEvent = (
+			workspaceId: WorkspaceId,
+			event: {
+				readonly event_id: string
+				readonly event_type: "session.forked" | "workspace.restored"
+				readonly session_id: string
+				readonly data: Readonly<Record<string, string | number>>
+			},
+		) =>
+			webhookEvents === undefined
+				? Effect.void
+				: Effect.flatMap(Clock.currentTimeMillis, (occurredAt) =>
+						webhookEvents
+							.publish({
+								event_id: event.event_id,
+								event_type: event.event_type,
+								resource_type: "session",
+								resource_id: event.session_id,
+								workspace_id: workspaceId,
+								occurred_at: occurredAt,
+								data: event.data,
+							})
+							.pipe(Effect.ignore),
+					)
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
 		const usageStore = yield* UsageStore
@@ -4850,6 +4877,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									`Commit ${payload.commit_id} is not in the workspace history of session ${params.session_id}.`,
 								)
 					}
+					yield* publishSessionEvent(yield* CurrentWorkspace, {
+						event_id: `evt_workspace_restored_${session.id}_${outcome.commit.id}`,
+						event_type: "workspace.restored",
+						session_id: session.id,
+						data: { commit_id: outcome.commit.id, restored_from: payload.commit_id },
+					})
 					return {
 						type: "session_workspace_commit" as const,
 						id: outcome.commit.id,
@@ -4915,6 +4948,15 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						)
 					}
 					const forked = result.session
+					yield* publishSessionEvent(workspaceId, {
+						event_id: `evt_session_forked_${forked.id}`,
+						event_type: "session.forked",
+						session_id: forked.id,
+						data: {
+							forked_from_session_id: source.id,
+							...(payload.at_seq === undefined ? {} : { at_seq: payload.at_seq }),
+						},
+					})
 					const agent = yield* resolvePinnedAgent(
 						forked.agent_id,
 						forked.agent_version,

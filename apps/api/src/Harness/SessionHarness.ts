@@ -73,6 +73,7 @@ import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Option from "effect/Option"
+import { WebhookEvents } from "@checkfu/domain/Webhook"
 import * as Base64 from "effect/encoding/Base64"
 import * as Redacted from "effect/Redacted"
 import * as Schedule from "effect/Schedule"
@@ -523,6 +524,7 @@ export const SessionHarnessLive = boundedHarness(
 		const allowLoopback = yield* allowLoopbackMcp
 		const customProviders = yield* configuredApiCustomProviders
 		const metrics = yield* Metrics
+		const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
 
 		const readSessionSnapshot = (sessionId: SessionId) =>
 			Effect.gen(function* () {
@@ -976,6 +978,30 @@ export const SessionHarnessLive = boundedHarness(
 				}
 			})
 
+		// The id names the turn segment, so a checkpoint made again after a restart is announced once.
+		const publishCheckpoint = (args: {
+			readonly session_id: SessionId
+			readonly turn: number
+			readonly segment: number
+		}) =>
+			webhookEvents === undefined
+				? Effect.void
+				: Effect.gen(function* () {
+						const view = yield* readSessionSnapshot(args.session_id)
+						if (view === null) {
+							return
+						}
+						yield* webhookEvents.publish({
+							event_id: `evt_workspace_checkpoint_${args.session_id}_${args.turn}_${args.segment}`,
+							event_type: "workspace.checkpoint",
+							resource_type: "session",
+							resource_id: args.session_id,
+							workspace_id: view.workspace_id,
+							occurred_at: yield* Clock.currentTimeMillis,
+							data: { turn: args.turn },
+						})
+					}).pipe(Effect.ignore)
+
 		const settled = (
 			args: TurnArgs & {
 				readonly conversation: string
@@ -1005,6 +1031,9 @@ export const SessionHarnessLive = boundedHarness(
 						? Effect.void
 						: workspaces.checkpointWorkspace(args.session_id, { turn: args.turn }).pipe(
 								Effect.timeoutOption("6 seconds"),
+								Effect.tap((saved) =>
+									Option.isSome(saved) ? publishCheckpoint(args) : Effect.void,
+								),
 								Effect.tapError((error) =>
 									Effect.logWarning(
 										"Workspace checkpoint failed at end of turn",
@@ -1088,6 +1117,7 @@ export const SessionHarnessLive = boundedHarness(
 				yield* withRetry(workspaces.checkpointWorkspace(args.session_id, { turn: args.turn })).pipe(
 					Effect.mapError((): HarnessUnavailable => ({ _tag: "HarnessUnavailable" })),
 				)
+				yield* publishCheckpoint(args)
 				const pause = outcome.calls.map((call) => call.tool_use_id).join(",")
 				const model_usage = yield* withRetry(
 					executor.pauseUsage(args.conversation, args.operationId, pause, route, args.segment),

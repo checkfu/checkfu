@@ -390,7 +390,7 @@ const SessionEventBusRuntimeLive = SessionEventBusRemoteLive.pipe(
 )
 
 const HarnessLive = SessionHarnessLive.pipe(
-	Layer.provide([TurnExecutorRuntimeLive, SessionWorkspacesLive]),
+	Layer.provide([TurnExecutorRuntimeLive, SessionWorkspacesLive, WebhookEventsRuntimeLive]),
 	Layer.provide(TenantClientLive),
 	Layer.provide(SessionClientRuntimeLive),
 	Layer.provide(FileStoreLive),
