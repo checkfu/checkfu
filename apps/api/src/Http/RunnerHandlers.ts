@@ -15,6 +15,8 @@ import {
 	RELAY_METHOD_HEADER,
 	RELAY_URL_HEADER,
 	RelayMethod,
+	WORKSPACE_STORAGE_ORIGIN,
+	isRelayUrl,
 	RunnerAuthentication,
 	RunnerCredential,
 	WorkBodyLimit,
@@ -252,14 +254,10 @@ export const RunnerLive = HttpApiBuilder.group(CheckfuApi, "runner", (handlers) 
 				Effect.gen(function* () {
 					const method = request.headers[RELAY_METHOD_HEADER]
 					const url = request.headers[RELAY_URL_HEADER]
-					if (
-						!isRelayMethod(method) ||
-						url === undefined ||
-						URL.parse(url)?.protocol !== "https:"
-					) {
+					if (!isRelayMethod(method) || url === undefined || !isRelayUrl(url)) {
 						return yield* reject(
 							400,
-							`Name the machine's request with ${RELAY_METHOD_HEADER} and an https ${RELAY_URL_HEADER}.`,
+							`Name the machine's request with ${RELAY_METHOD_HEADER} and a ${RELAY_URL_HEADER} that is https or on ${WORKSPACE_STORAGE_ORIGIN}.`,
 						)
 					}
 					const workspaceId = WorkspaceId.make(

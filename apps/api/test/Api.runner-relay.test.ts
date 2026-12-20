@@ -151,6 +151,21 @@ describe("Runner relay endpoint", () => {
 							Object.keys(headers).filter((name) => /authorization|checkfu/u.test(name)),
 						).toEqual([])
 					}
+
+					const tree = "http://checkfu-storage.internal/repo/tree?ref=refs%2Fheads%2Fmain"
+					for (const refused of [
+						"http://checkfu-storage.internal.example.com/repo/tree",
+						"http://checkfu-storage.internal:8080/repo/tree",
+						"https://checkfu-storage.internal/repo/tree",
+					]) {
+						expect([
+							refused,
+							(yield* relay(environment, session, key, "GET", refused)).status,
+						]).toEqual([refused, refused.startsWith("https:") ? 200 : 400])
+					}
+					relayed.length = 0
+					expect((yield* relay(environment, session, key, "GET", tree)).status).toBe(200)
+					expect(relayed).toMatchObject([{ sessionId: session, method: "GET", url: tree }])
 				}).pipe(Effect.scoped, Effect.provide(base.layer)),
 			)
 		} finally {

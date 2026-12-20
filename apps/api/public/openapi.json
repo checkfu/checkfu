@@ -183280,7 +183280,7 @@
 						}
 					}
 				},
-				"description": "Send one request of a session's machine on this self_hosted environment out through Checkfu, which applies the environment's allowed hosts and adds the session's repository and machine credentials as it does for a Checkfu-hosted machine. Credentials never reach the runner. The body is the machine's request body; the answer is the destination's, status and headers included.",
+				"description": "Send one request of a session's machine on this self_hosted environment out through Checkfu, which applies the environment's allowed hosts and adds the session's repository and machine credentials as it does for a Checkfu-hosted machine. Credentials never reach the runner. A URL on http://checkfu-storage.internal reaches the session's own workspace storage, where the machine saves its workspace as commits. The body is the machine's request body; the answer is the destination's, status and headers included.",
 				"summary": "Relay a machine's request",
 				"requestBody": {
 					"content": {
