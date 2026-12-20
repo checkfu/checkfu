@@ -120,7 +120,7 @@ const editor = async (initial = environment, staleReadAfterConflict = false) => 
 				config:
 					config?.networking === undefined
 						? current.config
-						: { type: config.type, networking: config.networking },
+						: { type: current.config.type, networking: config.networking },
 				version: current.version + 1,
 			}
 			return { body: current }
