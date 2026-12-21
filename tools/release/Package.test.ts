@@ -76,13 +76,13 @@ const env = (extra: Readonly<Record<string, string>> = {}) => ({
 	...extra,
 })
 
-const verifyInstalledInbound = async () => {
-	const { stdout } = await execute(consumerNode, [join(consumer, "InboundSdk.mjs"), cli], {
+const verifyInstalledInbound = async (group: "sdk" | "bindings" | "channels") => {
+	const { stdout } = await execute(consumerNode, [join(consumer, "InboundSdk.mjs"), group, cli], {
 		cwd: consumer,
 		env: env(),
 		timeout: 30_000,
 	})
-	return decodeCoverage(stdout)
+	return group === "sdk" ? [] : decodeCoverage(stdout).commands
 }
 
 const installTarballs = (directory: string, tarballs: ReadonlyArray<string>) =>
@@ -554,7 +554,7 @@ it(
 			source,
 			openapi: { sha256: createHash("sha256").update(openapi).digest("hex") },
 		})
-		await verifyInstalledInbound()
+		await verifyInstalledInbound("sdk")
 		const cliManifest = Schema.decodeSync(
 			Schema.fromJsonString(Schema.Struct({ engines: Schema.Struct({ node: Schema.String }) })),
 		)(await readFile(join(consumer, "node_modules", "checkfu", "package.json"), "utf8"))
@@ -1774,8 +1774,9 @@ it(
 				},
 			)
 			const coverage = decodeCoverage(journey.stdout)
-			const inbound = await verifyInstalledInbound()
-			const covered = new Set([...coverage.commands, ...inbound.commands])
+			const bindings = await verifyInstalledInbound("bindings")
+			const channels = await verifyInstalledInbound("channels")
+			const covered = new Set([...coverage.commands, ...bindings, ...channels])
 			const generated = [
 				...(await readFile(join(repoRoot, "apps/cli/src/generated/Commands.ts"), "utf8")).matchAll(
 					/cliLabel: "([^"]+)"/g,
