@@ -308,11 +308,19 @@ describe("managed deployment lifecycle", () => {
 		expect(selections).toBe(1)
 		await pending.verify()
 		await expect(select()).rejects.toThrow("has no verified upgrade")
-		candidate = { ...candidate, upgrade_from: [first], rollback_to: [first] }
+		candidate = { ...candidate, upgrade_from: [first] }
+		const warning =
+			"No verified rollback from v1.1.0 to v1.0.0. This upgrade does not create a data restore point."
+		expect(said).not.toContain(warning)
+		const unprotected = await select(candidate.tag)
+		expect(unprotected.rollbackTo).toHaveProperty("unavailable")
+		expect(said).toContain(warning)
+		candidate = { ...candidate, rollback_to: [first] }
 		latest = candidate
 		said.length = 0
 		const next = await select()
 		expect(said).toContain("This stage is on v1.0.0; the latest release is v1.1.0.")
+		expect(said).not.toContain(warning)
 		expect(next.rollbackTo).toEqual({ tag: prior.tag })
 		await applyRevision(next)
 		await expect(readVerified(next.dataRoot)).resolves.toEqual({
@@ -321,6 +329,7 @@ describe("managed deployment lifecycle", () => {
 		})
 		await expect(select(prior.tag)).rejects.toThrow("has no verified upgrade")
 		const rollback = await select(prior.tag, true)
+		expect(said).toContain("Rolling back server code only. Stored data stays at its current state.")
 		expect(rollback).toMatchObject({ revision: first, rollbackTo: undefined })
 		await beginApply(rollback.dataRoot, source(first))
 		await confirmApply(rollback.dataRoot, source(first))

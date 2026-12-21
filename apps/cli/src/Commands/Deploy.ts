@@ -1019,7 +1019,7 @@ const deployFlags = {
 	autoRollback: Flag.Boolean("auto-rollback").pipe(
 		Flag.withDefault(true),
 		Flag.withDescription(
-			"Roll back to the previous verified release when a deployed release never becomes ready. Use --no-auto-rollback to leave it in place.",
+			"If the new release supports rollback, restore the previous verified server code on readiness failure. Stored data is unchanged. Use --no-auto-rollback to leave it in place.",
 		),
 	),
 }
