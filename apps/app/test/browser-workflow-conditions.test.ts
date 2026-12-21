@@ -285,27 +285,31 @@ it.skipIf(!required && !chrome)(
 										),
 									).toBe("nodes.read.output.body.paid · boolean")
 									await click("Save workflow")
+									await expect
+										.poll(() => sdk.automations.retrieve(automation.id))
+										.toMatchObject({
+											revision: 2,
+											nodes: {
+												route: {
+													cases: [
+														{
+															when: {
+																all: [
+																	{
+																		value: "{{nodes.read.output.body.paid}}",
+																		op: "equals",
+																		to: true,
+																	},
+																],
+															},
+															then: "paid",
+														},
+													],
+												},
+											},
+										})
 								}),
 							)
-							await expect
-								.poll(() => sdk.automations.retrieve(automation.id))
-								.toMatchObject({
-									revision: 2,
-									nodes: {
-										route: {
-											cases: [
-												{
-													when: {
-														all: [
-															{ value: "{{nodes.read.output.body.paid}}", op: "equals", to: true },
-														],
-													},
-													then: "paid",
-												},
-											],
-										},
-									},
-								})
 							await run(true, "Review payment", "else")
 							await run(false, "Payment confirmed", "case_1")
 							expect(reads).toEqual(["true", "true", "false"])

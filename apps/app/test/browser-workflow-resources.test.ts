@@ -478,25 +478,25 @@ it.skipIf(!required && !chrome)(
 						await text("Would run an action for each item")
 						expect((await sdk.files.list()).data).toEqual([])
 						await click("Save workflow")
+						await expect
+							.poll(() => sdk.automations.retrieve(automation.id))
+							.toMatchObject({
+								nodes: {
+									file_1: {
+										name: "{{nodes#/source/output/document.name}}",
+										content: "{{nodes#/source/output/text~1line}}",
+									},
+									each_1: {
+										do: {
+											name: "{{trigger#/item/file~1name}}",
+											content: "{{trigger#/item/line.text}}",
+										},
+									},
+								},
+							})
 					}),
 				TEST_API_KEY,
 			)
-			await expect
-				.poll(() => sdk.automations.retrieve(automation.id))
-				.toMatchObject({
-					nodes: {
-						file_1: {
-							name: "{{nodes#/source/output/document.name}}",
-							content: "{{nodes#/source/output/text~1line}}",
-						},
-						each_1: {
-							do: {
-								name: "{{trigger#/item/file~1name}}",
-								content: "{{trigger#/item/line.text}}",
-							},
-						},
-					},
-				})
 			const files = {
 				"summary.txt": "Live report",
 				"east.txt": "East totals",
@@ -600,24 +600,24 @@ it.skipIf(!required && !chrome)(
 						)
 						expect((await sdk.artifacts.retrieve(artifact.id)).version).toBe(1)
 						await click("Save workflow")
+						await expect
+							.poll(() => sdk.automations.retrieve(automation.id))
+							.toMatchObject({
+								nodes: {
+									artifact_1: {
+										expected_version: 1,
+										files: [
+											{
+												path: "{{trigger#/body/file.name}}",
+												content: "{{trigger#/body/file~1body}}",
+											},
+										],
+									},
+								},
+							})
 					}),
 				TEST_API_KEY,
 			)
-			await expect
-				.poll(() => sdk.automations.retrieve(automation.id))
-				.toMatchObject({
-					nodes: {
-						artifact_1: {
-							expected_version: 1,
-							files: [
-								{
-									path: "{{trigger#/body/file.name}}",
-									content: "{{trigger#/body/file~1body}}",
-								},
-							],
-						},
-					},
-				})
 			const run = await sdk.automations.runWithInput(automation.id, {
 				input: { "file.name": "daily.md", "file/body": "Fresh report", count: 2 },
 			})
