@@ -142,11 +142,24 @@ const EnvironmentConfig = Schema.Struct({
 	),
 })
 const Build = Schema.Union([
-	Schema.Struct({ state: Schema.Literal("never_built") }),
-	Schema.Struct({ state: Schema.Literal("pending"), started_at: Schema.String }),
-	Schema.Struct({ state: Schema.Literal("ready"), finished_at: Schema.String }),
+	Schema.Struct({
+		state: Schema.Literal("never_built"),
+		started_at: Schema.Null,
+		finished_at: Schema.Null,
+	}),
+	Schema.Struct({
+		state: Schema.Literal("pending"),
+		started_at: Schema.String,
+		finished_at: Schema.Null,
+	}),
+	Schema.Struct({
+		state: Schema.Literal("ready"),
+		started_at: Schema.String,
+		finished_at: Schema.String,
+	}),
 	Schema.Struct({
 		state: Schema.Literal("failed"),
+		started_at: Schema.String,
 		finished_at: Schema.String,
 		error_code: Schema.String,
 		log_tail: Schema.String,
@@ -234,7 +247,7 @@ class GetEnvironment extends Query.Service<GetEnvironment>()("dashboard/GetEnvir
 
 const Message = UiSchema.TaggedEnum({
 	ClickedLink: { href: Schema.String },
-	Rebuild: {},
+	RequestedRebuild: {},
 	Refetch: {},
 	QueryChanged: { version: Schema.NullOr(Schema.Finite), status: ReadStatus },
 	Authenticated: {},
@@ -452,7 +465,7 @@ export const EnvironmentPage = Html.component({
 			ReviewNavigation: ($, { attempt }) => $.evolve({ discard: attempt }),
 			KeepEditing: ($) => $.evolve({ discard: null }),
 			RetryBlocked: ($) => $.evolve({ leaving: false }),
-			Rebuild: ($) => {
+			RequestedRebuild: ($) => {
 				const current = valueOf($.queries.environment)
 				return current?.build === undefined ||
 					current.build.state === "pending" ||
@@ -873,7 +886,7 @@ function buildFacts(h: Html.H<Message>, current: Environment, blocked: boolean, 
 								.children("Refresh")
 						: Button(h, { variant: "outline", size: "sm" })
 								.disabled(blocked)
-								.on("click", Message.Rebuild())
+								.on("click", Message.RequestedRebuild())
 								.children("Rebuild"),
 			),
 		build.state === "failed" && !running
