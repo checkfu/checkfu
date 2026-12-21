@@ -175,6 +175,7 @@ const channelInput = {
 	signing_secret: signingSecret,
 }
 const channelReceipt = {
+	credential: registration.credential,
 	...channelTarget,
 	id: channelId,
 	bot_user_id: "U0123456789",
