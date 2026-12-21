@@ -14,14 +14,17 @@ export const fixtureSessions = (key: string) => {
 			return { type: "opened", token, id }
 		}
 		const record = sessions.get(command.token)
-		if (!record) {
+		if (!record || record.expires_at <= Date.now()) {
 			return null
 		}
 		if (command.type === "inspect") {
 			return { type: "active", id: record.id, workspace_id: null }
 		}
 		if (command.type === "list") {
-			return { type: "sessions", sessions: Array.from(sessions.values()) }
+			return {
+				type: "sessions",
+				sessions: Array.from(sessions.values()).filter((row) => row.expires_at > Date.now()),
+			}
 		}
 		for (const [token, row] of sessions) {
 			if (command.type === "revoke" && row.id === command.id) {
@@ -31,4 +34,26 @@ export const fixtureSessions = (key: string) => {
 		}
 		return null
 	}
+}
+
+// Standalone HTTP fixtures have no private session binding. Resolve their
+// fixture tokens here, at the boundary where the API would authenticate them.
+export const fixtureApi = (key: string, backend: typeof globalThis.fetch) => {
+	const dashboardSession = fixtureSessions(key)
+	const fetch: typeof globalThis.fetch = async (input, init) => {
+		const request = new Request(input, init)
+		const auth = request.headers.get("authorization")
+		if (auth === null) {
+			return backend(request)
+		}
+		if (
+			!auth.startsWith("Bearer ") ||
+			(await dashboardSession({ type: "inspect", token: auth.slice(7) }))?.type !== "active"
+		) {
+			return new Response(null, { status: 401 })
+		}
+		request.headers.set("authorization", "Bearer " + key)
+		return backend(request)
+	}
+	return { dashboardSession, fetch }
 }
