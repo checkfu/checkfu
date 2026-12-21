@@ -1,4 +1,5 @@
 import {
+	AgentProfileName,
 	CreateAgentBody,
 	CreateAutomationBody,
 	CreateEnvironmentBody,
@@ -79,7 +80,10 @@ const automationProject = Schema.Struct({
 		Schema.Union([
 			CreateAutomationBody.fields.agent.schema,
 			ScalarResourcePath,
-			AgentFileReference,
+			Schema.Struct({
+				...AgentFileReference.fields,
+				profile: Schema.optionalKey(AgentProfileName),
+			}),
 		]),
 	),
 	environment_id: Schema.optionalKey(

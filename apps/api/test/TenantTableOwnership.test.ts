@@ -87,6 +87,7 @@ const LIVE_TENANT_TABLE_OWNERS = {
 	machine_usage: "machine_usage",
 	runs_index: "run_index",
 	goals: "goal",
+	agent_profiles: "agent_profile",
 	agent_experiments: "agent_experiment",
 	experiment_sessions: "experiment_session",
 	otel_exporters: "otel_exporter",

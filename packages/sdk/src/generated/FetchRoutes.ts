@@ -7,12 +7,20 @@ export const agentsArchive =
 export const agentsChangeExperiment =
 	"agents.changeExperiment POST /v1/agents/{agent_id}/experiment 24" as SdkFetchRoute<"agents.changeExperiment">
 export const agentsCreate = "agents.create POST /v1/agents 26" as SdkFetchRoute<"agents.create">
+export const agentsCreateProfile =
+	"agents.createProfile POST /v1/agents/{agent_id}/profiles 24" as SdkFetchRoute<"agents.createProfile">
 export const agentsExperiment =
 	"agents.experiment GET /v1/agents/{agent_id}/experiment 0 experiment_id" as SdkFetchRoute<"agents.experiment">
+export const agentsGetProfile =
+	"agents.getProfile GET /v1/agents/{agent_id}/profiles/{name} 0" as SdkFetchRoute<"agents.getProfile">
 export const agentsList =
 	"agents.list GET /v1/agents 0 page limit order include_archived name" as SdkFetchRoute<"agents.list">
+export const agentsListProfiles =
+	"agents.listProfiles GET /v1/agents/{agent_id}/profiles 0" as SdkFetchRoute<"agents.listProfiles">
 export const agentsMessage =
 	"agents.message POST /v1/agents/{agent_id}/message 24" as SdkFetchRoute<"agents.message">
+export const agentsMoveProfile =
+	"agents.moveProfile POST /v1/agents/{agent_id}/profiles/{name} 24" as SdkFetchRoute<"agents.moveProfile">
 export const agentsPublish =
 	"agents.publish POST /v1/agents/{agent_id}/publish 24" as SdkFetchRoute<"agents.publish">
 export const agentsRetrieve =

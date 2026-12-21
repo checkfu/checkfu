@@ -542,6 +542,14 @@ export interface StoredRunRecoverySource {
 	}
 }
 
+const runDefaults = (
+	current: AutomationDetailsRecord,
+	trigger: StoredRunTrigger | null,
+): AutomationDetailsRecord =>
+	trigger?.agent_id
+		? { ...current, agent_id: trigger.agent_id, agent_version: trigger.agent_version ?? 0 }
+		: current
+
 export interface StoredRunTrigger {
 	readonly run: number
 	readonly automation_name: string
@@ -4321,7 +4329,13 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			if (yield* tenants.workspacePaused(input.workspace_id)) {
 				return { status: "workspace_paused" as const }
 			}
-			const details = yield* autoStub.getDetails()
+			const saved = yield* autoStub.getDetails()
+			const pin = saved.agent_profile
+				? (yield* tenants
+						.forTenant(input.workspace_id)
+						.agentProfiles(input.workspace_id, saved.agent_id, saved.agent_profile))[0]
+				: undefined
+			const details = saved.agent_profile ? { ...saved, agent_version: pin?.version ?? 0 } : saved
 			const nowMs = yield* Clock.currentTimeMillis
 			if (input.run_id !== undefined) {
 				const existingRun = yield* automations.forRun(input.run_id).getRun()
@@ -4617,7 +4631,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			const trigger = parseRunTrigger(meta.triggerJson)
 			const autoStub = automations.forAutomation(meta.automationId)
 			const config = yield* autoStub.getConfig()
-			const autoDetails = yield* autoStub.getDetails()
+			const autoDetails = runDefaults(yield* autoStub.getDetails(), trigger)
 			if (trigger === null || config === null) {
 				return
 			}
@@ -5092,7 +5106,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			if (trigger === null || config === null) {
 				return undefined
 			}
-			const autoDetails = yield* autoStub.getDetails()
+			const autoDetails = runDefaults(yield* autoStub.getDetails(), trigger)
 			// read last: a piece starts from these details without reading them again
 			const details = yield* runStub.getDetails()
 			const position = parseRunPosition(details.position_json)

@@ -33,6 +33,7 @@ export const AutomationDraftDefinition = Schema.Struct({
 	description: Schema.NullOr(AutomationDescription),
 	agent_id: OptionalDefaultId,
 	agent_version: NonNegativeInt,
+	agent_profile: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	environment_id: OptionalDefaultId,
 	text: Schema.NullOr(MessageText),
 	schedule: Schema.NullOr(StoredSchedule),
@@ -117,7 +118,17 @@ const draftDocumentOf = (definition: AutomationDraftDefinition): AutomationDraft
 	return {
 		name: definition.name,
 		description: definition.description,
-		...(agent_id === "" ? {} : { agent: { type: "agent", id: agent_id, version: agent_version } }),
+		...(agent_id === ""
+			? {}
+			: {
+					agent: {
+						type: "agent",
+						id: agent_id,
+						...(definition.agent_profile
+							? { profile: definition.agent_profile }
+							: { version: agent_version }),
+					},
+				}),
 		...(environment_id === "" ? {} : { environment_id }),
 		...(text === null
 			? {}
@@ -137,6 +148,7 @@ export const draftDefinitionOfVersion = (
 	description: version.description,
 	agent_id: version.agent_id,
 	agent_version: version.agent_version,
+	agent_profile: version.agent_profile ?? null,
 	environment_id: version.environment_id,
 	text: version.text === "" ? null : version.text,
 	schedule: parseAutomationScheduleJson(version.schedule_json),

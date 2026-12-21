@@ -86,6 +86,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"agents", "create">,
 		EndpointJsonBody<"agents", "create">
 	>
+	readonly "agents.createProfile": OperationShape<
+		EndpointParams<"agents", "createProfile">,
+		EndpointQuery<"agents", "createProfile">,
+		RequestBody<"agents", "createProfile">,
+		EndpointSuccess<"agents", "createProfile">,
+		EndpointJsonSuccess<"agents", "createProfile">,
+		EndpointJsonBody<"agents", "createProfile">
+	>
 	readonly "agents.experiment": OperationShape<
 		EndpointParams<"agents", "experiment">,
 		RelaxOptionalProps<EndpointQuery<"agents", "experiment">>,
@@ -93,6 +101,14 @@ export interface CheckfuOperations {
 		EndpointSuccess<"agents", "experiment">,
 		EndpointJsonSuccess<"agents", "experiment">,
 		EndpointJsonBody<"agents", "experiment">
+	>
+	readonly "agents.getProfile": OperationShape<
+		EndpointParams<"agents", "getProfile">,
+		EndpointQuery<"agents", "getProfile">,
+		RequestBody<"agents", "getProfile">,
+		EndpointSuccess<"agents", "getProfile">,
+		EndpointJsonSuccess<"agents", "getProfile">,
+		EndpointJsonBody<"agents", "getProfile">
 	>
 	readonly "agents.list": OperationShape<
 		EndpointParams<"agents", "list">,
@@ -102,6 +118,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"agents", "list">,
 		EndpointJsonBody<"agents", "list">
 	>
+	readonly "agents.listProfiles": OperationShape<
+		EndpointParams<"agents", "listProfiles">,
+		EndpointQuery<"agents", "listProfiles">,
+		RequestBody<"agents", "listProfiles">,
+		EndpointSuccess<"agents", "listProfiles">,
+		EndpointJsonSuccess<"agents", "listProfiles">,
+		EndpointJsonBody<"agents", "listProfiles">
+	>
 	readonly "agents.message": OperationShape<
 		EndpointParams<"sessions", "messageAgent">,
 		EndpointQuery<"sessions", "messageAgent">,
@@ -109,6 +133,14 @@ export interface CheckfuOperations {
 		EndpointSuccess<"sessions", "messageAgent">,
 		EndpointJsonSuccess<"sessions", "messageAgent">,
 		EndpointJsonBody<"sessions", "messageAgent">
+	>
+	readonly "agents.moveProfile": OperationShape<
+		EndpointParams<"agents", "moveProfile">,
+		EndpointQuery<"agents", "moveProfile">,
+		RequestBody<"agents", "moveProfile">,
+		EndpointSuccess<"agents", "moveProfile">,
+		EndpointJsonSuccess<"agents", "moveProfile">,
+		EndpointJsonBody<"agents", "moveProfile">
 	>
 	readonly "agents.publish": OperationShape<
 		EndpointParams<"agents", "publish">,
@@ -2410,6 +2442,51 @@ export class EffectAgentsResource {
 		)
 	}
 
+	/** Create a named profile for an agent version. Choose a fixed version or follow latest. Every move and every followed publication advances the generation. */
+	createProfile(
+		agentId: PathParam<"agents", "createProfile", "agent_id">,
+		params: RequestBody<"agents", "createProfile">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"agents", "createProfile">>, CheckfuSdkError>
+	createProfile(
+		agentId: PathParam<"agents", "createProfile", "agent_id">,
+		params: RequestBody<"agents", "createProfile">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"agents", "createProfile">, CheckfuSdkError>
+	createProfile(
+		agentId: PathParam<"agents", "createProfile", "agent_id">,
+		params: RequestBody<"agents", "createProfile">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"agents", "createProfile">
+		| WithResponse<EndpointSuccess<"agents", "createProfile">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("agents", "createProfile", { agent_id: agentId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("agents.createProfile", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.agents.createProfile",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.agents.createProfile({
+									params: pathParams,
+									payload: requestPayload("agents", "createProfile", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "agents", endpoint: "createProfile" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+
 	/** Read traffic share, a confirmation token and results over retained runs assigned to this experiment. */
 	experiment(
 		agentId: PathParam<"agents", "experiment", "agent_id">,
@@ -2447,6 +2524,48 @@ export class EffectAgentsResource {
 										params?.["experiment_id"] === undefined
 											? {}
 											: { experiment_id: params?.["experiment_id"] },
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Read the current agent version and profile generation. Choose a fixed version or follow latest. Every move and every followed publication advances the generation. */
+	getProfile(
+		agentId: PathParam<"agents", "getProfile", "agent_id">,
+		name: PathParam<"agents", "getProfile", "name">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"agents", "getProfile">>, CheckfuSdkError>
+	getProfile(
+		agentId: PathParam<"agents", "getProfile", "agent_id">,
+		name: PathParam<"agents", "getProfile", "name">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"agents", "getProfile">, CheckfuSdkError>
+	getProfile(
+		agentId: PathParam<"agents", "getProfile", "agent_id">,
+		name: PathParam<"agents", "getProfile", "name">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"agents", "getProfile"> | WithResponse<EndpointSuccess<"agents", "getProfile">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("agents", "getProfile", { agent_id: agentId, name }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("agents.getProfile", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.agents.getProfile",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.agents.getProfile({
+									params: pathParams,
 									responseMode: "decoded-and-response",
 								}),
 						),
@@ -2524,6 +2643,46 @@ export class EffectAgentsResource {
 		})
 	}
 
+	/** List up to 50 named version profiles for an agent. Choose a fixed version or follow latest. Every move and every followed publication advances the generation. */
+	listProfiles(
+		agentId: PathParam<"agents", "listProfiles", "agent_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"agents", "listProfiles">>, CheckfuSdkError>
+	listProfiles(
+		agentId: PathParam<"agents", "listProfiles", "agent_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"agents", "listProfiles">, CheckfuSdkError>
+	listProfiles(
+		agentId: PathParam<"agents", "listProfiles", "agent_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"agents", "listProfiles">
+		| WithResponse<EndpointSuccess<"agents", "listProfiles">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("agents", "listProfiles", { agent_id: agentId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("agents.listProfiles", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.agents.listProfiles",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.agents.listProfiles({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
 	/** Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out. */
 	message(
 		agentId: PathParam<"sessions", "messageAgent", "agent_id">,
@@ -2562,6 +2721,54 @@ export class EffectAgentsResource {
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "messageAgent" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Move a profile if its generation is still current. Choose a fixed version or follow latest. Every move and every followed publication advances the generation. */
+	moveProfile(
+		agentId: PathParam<"agents", "moveProfile", "agent_id">,
+		name: PathParam<"agents", "moveProfile", "name">,
+		params: RequestBody<"agents", "moveProfile">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"agents", "moveProfile">>, CheckfuSdkError>
+	moveProfile(
+		agentId: PathParam<"agents", "moveProfile", "agent_id">,
+		name: PathParam<"agents", "moveProfile", "name">,
+		params: RequestBody<"agents", "moveProfile">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"agents", "moveProfile">, CheckfuSdkError>
+	moveProfile(
+		agentId: PathParam<"agents", "moveProfile", "agent_id">,
+		name: PathParam<"agents", "moveProfile", "name">,
+		params: RequestBody<"agents", "moveProfile">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"agents", "moveProfile">
+		| WithResponse<EndpointSuccess<"agents", "moveProfile">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("agents", "moveProfile", { agent_id: agentId, name }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("agents.moveProfile", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.agents.moveProfile",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.agents.moveProfile({
+									params: pathParams,
+									payload: requestPayload("agents", "moveProfile", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "agents", endpoint: "moveProfile" }),
 						),
 					),
 			),

@@ -569,4 +569,11 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE INDEX experiment_sessions_experiment ON experiment_sessions(experiment_id,session_id)",
 		],
 	},
+	{
+		version: 58,
+		name: "agent_profiles",
+		statements: [
+			"CREATE TABLE agent_profiles(workspace_id TEXT NOT NULL,agent_id TEXT NOT NULL,name TEXT NOT NULL,version INTEGER NOT NULL,generation INTEGER NOT NULL,follow_latest INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(workspace_id,agent_id,name))",
+		],
+	},
 ]

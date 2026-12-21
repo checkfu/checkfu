@@ -9,12 +9,16 @@ export type AgentArchiveParams = PromiseOperationTypes["agents.archive"]["query"
 export type AgentChangeExperimentParams = PromiseOperationTypes["agents.changeExperiment"]["body"]
 /** Parameters for `agents.create`. */
 export type AgentCreateParams = PromiseOperationTypes["agents.create"]["body"]
+/** Parameters for `agents.createProfile`. */
+export type AgentCreateProfileParams = PromiseOperationTypes["agents.createProfile"]["body"]
 /** Parameters for `agents.experiment`. */
 export type AgentExperimentParams = PromiseOperationTypes["agents.experiment"]["query"]
 /** Parameters for `agents.list`. */
 export type AgentListParams = PromiseOperationTypes["agents.list"]["query"]
 /** Parameters for `agents.message`. */
 export type AgentMessageParams = PromiseOperationTypes["agents.message"]["body"]
+/** Parameters for `agents.moveProfile`. */
+export type AgentMoveProfileParams = PromiseOperationTypes["agents.moveProfile"]["body"]
 /** Parameters for `agents.publish`. */
 export type AgentPublishParams = PromiseOperationTypes["agents.publish"]["body"]
 /** Parameters for `agents.retrieve`. */
@@ -414,9 +418,11 @@ export interface ParamsByOperation {
 	readonly "agents.archive": AgentArchiveParams
 	readonly "agents.changeExperiment": AgentChangeExperimentParams
 	readonly "agents.create": AgentCreateParams
+	readonly "agents.createProfile": AgentCreateProfileParams
 	readonly "agents.experiment": AgentExperimentParams
 	readonly "agents.list": AgentListParams
 	readonly "agents.message": AgentMessageParams
+	readonly "agents.moveProfile": AgentMoveProfileParams
 	readonly "agents.publish": AgentPublishParams
 	readonly "agents.retrieve": AgentRetrieveParams
 	readonly "agents.rollback": AgentRollbackParams

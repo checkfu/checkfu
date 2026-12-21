@@ -278,6 +278,7 @@ import { runHandedOff } from "../Session/SessionStore.ts"
 import type { SessionEventRow, SessionRunRecord } from "../Session/SessionStore.ts"
 import { sessionRunStatus } from "../Session/SessionRunStatus.ts"
 import { makeIssueHandlers, makeListRunIndex } from "./RunsHandlers.ts"
+import { profileVersion } from "./AgentProfiles.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type {
 	EvalRunRow,
@@ -2341,6 +2342,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									}),
 								onSome: Effect.succeed,
 							})
+				const profile = typeof agent === "string" ? undefined : agent.profile
 				const agentVersion = typeof agent === "string" ? null : (agent.version ?? null)
 				const askedOverrides = typeof agent === "string" ? undefined : agent.overrides
 				const overrideModel =
@@ -2410,6 +2412,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					...(codingMode ? { codingMode, ...(sourceTask ? { sourceTask } : {}) } : {}),
 					agent_id: agentId,
 					agent_version: agentVersion,
+					...(profile === undefined ? {} : { agent_profile: profile }),
 					environment_id: environmentId,
 					title,
 					...(chosenText === undefined ? {} : { overrides: chosenText }),
@@ -2576,7 +2579,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				const vaultIds = [...new Set(payload.vault_ids)]
 				const given = yield* credentialsFor(
 					agentId,
-					agentVersion,
+					profile === undefined
+						? agentVersion
+						: yield* profileVersion(tenants, workspaceId, agentId, profile, agentVersion),
 					environmentId,
 					{
 						...payload,

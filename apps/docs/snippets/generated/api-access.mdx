@@ -12,6 +12,10 @@
 | `POST`   | `/v1/agents/{agent_id}/instruction_suggestions/test`                             | `root_key`, `named_key`                  | `sessions:write`             |                                   |
 | `GET`    | `/v1/agents/{agent_id}/instruction_suggestions`                                  | `root_key`, `named_key`                  | `sessions:read`              |                                   |
 | `POST`   | `/v1/agents/{agent_id}/message`                                                  | `root_key`, `named_key`                  | `sessions:write`             |                                   |
+| `GET`    | `/v1/agents/{agent_id}/profiles/{name}`                                          | `root_key`, `named_key`                  | `agents:read`                |                                   |
+| `POST`   | `/v1/agents/{agent_id}/profiles/{name}`                                          | `root_key`, `named_key`                  | `agents:write`               |                                   |
+| `GET`    | `/v1/agents/{agent_id}/profiles`                                                 | `root_key`, `named_key`                  | `agents:read`                |                                   |
+| `POST`   | `/v1/agents/{agent_id}/profiles`                                                 | `root_key`, `named_key`                  | `agents:write`               |                                   |
 | `POST`   | `/v1/agents/{agent_id}/publish`                                                  | `root_key`, `named_key`                  | `agents:write`               |                                   |
 | `POST`   | `/v1/agents/{agent_id}/rollback`                                                 | `root_key`, `named_key`                  | `agents:write`               |                                   |
 | `GET`    | `/v1/agents/{agent_id}/versions`                                                 | `root_key`, `named_key`                  | `agents:read`                |                                   |

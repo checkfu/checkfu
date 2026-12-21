@@ -313,6 +313,18 @@ for (const [type, state] of [
 	await run([...experiment, "--type", type, "--confirmation", split.confirmation])
 }
 assert.equal((await run(["agents", "experiment", ...draftingId])).state, "discarded")
+const profileArgs = [...draftingId, "--name", "stable"]
+assert.equal(
+	(await run(["agents", "create-profile", ...profileArgs, "--at-version", "1"])).generation,
+	1,
+)
+assert.equal((await run(["agents", "get-profile", ...profileArgs])).version, 1)
+assert.equal(
+	(await run(["agents", "move-profile", ...profileArgs, "--generation", "1", "--follow", "latest"]))
+		.version,
+	4,
+)
+assert.equal((await run(["agents", "list-profiles", ...draftingId])).data[0].generation, 2)
 const agentRollback = [
 	"agents",
 	"rollback",

@@ -38,6 +38,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: false,
 	},
 	{
+		name: "agents_createProfile",
+		title: "Create a named profile for an agent version",
+		description:
+			"Create a named profile for an agent version. Choose a fixed version or follow latest. Every move and every followed publication advances the generation.",
+		method: "POST",
+		path: "/v1/agents/{agent_id}/profiles",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
+	},
+	{
 		name: "agents_experiment",
 		title: "Read an agent experiment and compare its versions",
 		description:
@@ -59,12 +70,34 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: false,
 	},
 	{
+		name: "agents_getProfile",
+		title: "Read the current agent version and profile generation",
+		description:
+			"Read the current agent version and profile generation. Choose a fixed version or follow latest. Every move and every followed publication advances the generation.",
+		method: "GET",
+		path: "/v1/agents/{agent_id}/profiles/{name}",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+	},
+	{
 		name: "agents_listAgents",
 		title: "List agents",
 		description:
 			"List agents in creation order, newest first by default. Archived agents are left out unless include_archived is true.",
 		method: "GET",
 		path: "/v1/agents",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+	},
+	{
+		name: "agents_listProfiles",
+		title: "List up to 50 named version profiles for an agent",
+		description:
+			"List up to 50 named version profiles for an agent. Choose a fixed version or follow latest. Every move and every followed publication advances the generation.",
+		method: "GET",
+		path: "/v1/agents/{agent_id}/profiles",
 		readOnly: true,
 		idempotent: true,
 		destructive: false,
@@ -89,6 +122,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		readOnly: false,
 		idempotent: false,
 		destructive: false,
+	},
+	{
+		name: "agents_moveProfile",
+		title: "Move a profile if its generation is still current",
+		description:
+			"Move a profile if its generation is still current. Choose a fixed version or follow latest. Every move and every followed publication advances the generation.",
+		method: "POST",
+		path: "/v1/agents/{agent_id}/profiles/{name}",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
 	},
 	{
 		name: "agents_publishAgent",

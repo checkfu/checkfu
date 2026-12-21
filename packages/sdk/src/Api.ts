@@ -1381,9 +1381,16 @@ export const CreateArtifactVersionBody = Schema.Struct({
 /** Decoded request body type for publishing a new artifact version. */
 export type CreateArtifactVersionBody = typeof CreateArtifactVersionBody.Type
 
+/** A stable name scoped to one agent. */
+export const AgentProfileName = Schema.String.check(
+	Schema.isPattern(/^[a-z][a-z0-9_-]{0,47}$/u, {
+		expected: "a lowercase profile name up to 48 characters",
+	}),
+).annotate({ description: "Agent profile name" })
 const AgentReference = Schema.Union([
 	ResourceId,
 	Schema.Struct({
+		profile: Schema.optionalKey(AgentProfileName),
 		type: Schema.Literal("agent"),
 		id: ResourceId,
 		version: Schema.optionalKey(PositiveInt),
@@ -1557,6 +1564,7 @@ const automationSessionFields = {
 const SessionAgentReference = Schema.Union([
 	ResourceId,
 	Schema.Struct({
+		profile: Schema.optionalKey(AgentProfileName),
 		type: Schema.Literal("agent"),
 		id: ResourceId,
 		version: Schema.optionalKey(PositiveInt),
@@ -1599,12 +1607,12 @@ const SessionAgentReference = Schema.Union([
 	}),
 ]).annotate({
 	description:
-		'Agent to run in the session. Pass an ID for the latest version or the active experiment split, or pass an object with type "agent", id, and version to pin a specific version, and overrides to change the model, reasoning effort, system prompt, MCP servers or tools for this session.',
+		'Agent to run in the session. Pass an ID for the latest version or the active experiment split, or pass an object with type "agent", id, and either version or profile to select a published version, and overrides to change the model, reasoning effort, system prompt, MCP servers or tools for this session.',
 })
 
 const AutomationAgentReference = AgentReference.annotate({
 	description:
-		'Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version, or pass an object with type "agent", id, and version to pin a specific version.',
+		'Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version, or pass an object with type "agent", id, and either version for a fixed pin or profile to resolve once per run.',
 })
 
 const MessageInput = Schema.Array(InputBlock)
@@ -3860,7 +3868,13 @@ export const AutomationResource = Schema.Struct({
 		"activation",
 		"upcoming",
 	]),
-	agent: Schema.NullOr(Schema.Struct({ id: Schema.String, version: PositiveInt })),
+	agent: Schema.NullOr(
+		Schema.Struct({
+			id: Schema.String,
+			version: PositiveInt,
+			profile: Schema.optionalKey(AgentProfileName),
+		}),
+	),
 	initial_events: Schema.NullOr(AutomationInitialEvents),
 	...AutomationSessionInputs.fields,
 	approvals: AutomationApprovals,
@@ -7486,7 +7500,103 @@ const experimentCommand = Schema.Union([
 		}),
 	}),
 ])
+const agentProfile = Schema.Struct({
+	name: AgentProfileName,
+	version: PositiveInt,
+	generation: PositiveInt,
+	follow: Schema.optionalKey(Schema.Literal("latest")),
+})
+const profileTarget = {
+	version: Schema.optionalKey(
+		PositiveInt.annotate({ description: "Published version to pin instead of following latest" }),
+	),
+	follow: Schema.optionalKey(
+		Schema.Literal("latest").annotate({
+			description: "Follow each new published version instead of pinning one",
+		}),
+	),
+}
 const Agents = HttpApiGroup.make("agents")
+	.add(
+		HttpApiEndpoint.get("listProfiles", "/v1/agents/:agent_id/profiles", {
+			params: agentParams,
+			success: Schema.Struct({ data: Schema.Array(agentProfile) }),
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List up to 50 named version profiles for an agent")
+			.annotate(
+				OpenApi.Description,
+				"List up to 50 named version profiles for an agent. Choose a fixed version or follow latest. Every move and every followed publication advances the generation.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "agents",
+				"x-forge-method-name": "listProfiles",
+				"x-checkfu-endpoint": { group: "agents", endpoint: "listProfiles" },
+				"x-checkfu-mcp": { name: "agents_listProfiles" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("createProfile", "/v1/agents/:agent_id/profiles", {
+			params: agentParams,
+			payload: Schema.Struct({ ...profileTarget, name: AgentProfileName }),
+			success: agentProfile.pipe(HttpApiSchema.status(201)),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Create a named profile for an agent version")
+			.annotate(
+				OpenApi.Description,
+				"Create a named profile for an agent version. Choose a fixed version or follow latest. Every move and every followed publication advances the generation.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "agents",
+				"x-forge-method-name": "createProfile",
+				"x-checkfu-cli": { versionFlag: "at-version" },
+				"x-checkfu-endpoint": { group: "agents", endpoint: "createProfile" },
+				"x-checkfu-mcp": { name: "agents_createProfile" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("getProfile", "/v1/agents/:agent_id/profiles/:name", {
+			params: { ...agentParams, name: AgentProfileName },
+			success: agentProfile,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Read the current agent version and profile generation")
+			.annotate(
+				OpenApi.Description,
+				"Read the current agent version and profile generation. Choose a fixed version or follow latest. Every move and every followed publication advances the generation.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "agents",
+				"x-forge-method-name": "getProfile",
+				"x-checkfu-endpoint": { group: "agents", endpoint: "getProfile" },
+				"x-checkfu-mcp": { name: "agents_getProfile" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("moveProfile", "/v1/agents/:agent_id/profiles/:name", {
+			params: { ...agentParams, name: AgentProfileName },
+			payload: Schema.Struct({
+				...profileTarget,
+				generation: PositiveInt.annotate({ description: "Expected profile generation" }),
+			}),
+			success: agentProfile,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Move a profile if its generation is still current")
+			.annotate(
+				OpenApi.Description,
+				"Move a profile if its generation is still current. Choose a fixed version or follow latest. Every move and every followed publication advances the generation.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "agents",
+				"x-forge-method-name": "moveProfile",
+				"x-checkfu-cli": { versionFlag: "at-version" },
+				"x-checkfu-endpoint": { group: "agents", endpoint: "moveProfile" },
+				"x-checkfu-mcp": { name: "agents_moveProfile" },
+			}),
+	)
+
 	.add(
 		HttpApiEndpoint.get("experiment", "/v1/agents/:agent_id/experiment", {
 			params: agentParams,
