@@ -432,6 +432,8 @@ describe("agent revision navigation", () => {
 					return { body: { data: [], next_page: null } }
 				case `/v1/automations/${automation.id}`:
 					return { body: automation }
+				case `${agentApiPath}/profiles`:
+					return { body: { data: [{ name: "stable", version: 1, generation: 1 }] } }
 				case `${agentApiPath}/versions`:
 					return { body: { data: [current, ...history], next_page: null } }
 				case `${agentApiPath}/archive`:
@@ -734,7 +736,12 @@ describe("agent revision navigation", () => {
 		const latestSaved = view.getByRole("link", { name: "Version 3 (current)" })
 		expect(latestSaved.getAttribute("href")).toBe(`${agentPath}?view=versions`)
 		expect(latestSaved.getAttribute("aria-current")).toBe("page")
-		expect(view.agentRequests()).toEqual([agentApiPath, `${agentApiPath}/versions?limit=10`])
+		await view.findByText("stable", undefined, routeRenderWait)
+		expect(view.agentRequests()).toEqual([
+			agentApiPath,
+			`${agentApiPath}/profiles`,
+			`${agentApiPath}/versions?limit=10`,
+		])
 		await view.followLink(previous)
 		await view.findByText("Current instructions", undefined, routeRenderWait)
 		expect(view.location().url).toBe(`${agentPath}?version=2&view=versions`)
@@ -753,7 +760,11 @@ describe("agent revision navigation", () => {
 		await click(toggle)
 		expect(view.location().url).toBe(agentPath)
 		expect(view.queryByRole("link", { name: "Version 2" })).toBeNull()
-		expect(view.agentRequests().filter((path) => !path.includes("/versions?"))).toEqual([
+		expect(
+			view
+				.agentRequests()
+				.filter((path) => !path.includes("/versions?") && path !== `${agentApiPath}/profiles`),
+		).toEqual([
 			agentApiPath,
 			`${agentApiPath}?version=2`,
 			`${agentApiPath}?version=1`,
