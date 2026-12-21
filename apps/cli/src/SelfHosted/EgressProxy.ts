@@ -279,7 +279,8 @@ export const relayDestination = (rawUrl: string | undefined, target: URL): URL |
 	const slash = target.pathname.indexOf("/", 1)
 	const host = slash < 0 ? target.pathname.slice(1) : target.pathname.slice(1, slash)
 	const path = slash < 0 ? "/" : target.pathname.slice(slash)
-	const origin = URL.parse(`https://${host}`)
+	const address = `https://${host}`
+	const origin = URL.canParse(address) ? new URL(address) : null
 	if (
 		host === "" ||
 		origin === null ||
