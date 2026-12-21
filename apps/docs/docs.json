@@ -118,6 +118,7 @@
 						"pages": [
 							"reference/http-api",
 							"reference/typescript-sdk",
+							"reference/python-sdk",
 							"reference/cli",
 							"reference/mcp"
 						]

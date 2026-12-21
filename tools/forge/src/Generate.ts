@@ -24,6 +24,7 @@ import { generateMcpFiles } from "./McpTransformer.ts"
 import { exportDeterministicOpenApiJson } from "./OpenApiExport.ts"
 import { generateSdkFiles } from "./SdkTransformer.ts"
 import { terraformResources } from "./Terraform.ts"
+import { pythonClient } from "./Python.ts"
 
 const THIS_DIR = import.meta.dirname
 export const REPO_ROOT = resolve(THIS_DIR, "../../..")
@@ -199,6 +200,7 @@ const buildAllArtifacts = (): ReadonlyArray<EmittedArtifact> => {
 		},
 		...generateApplySchemas(),
 		terraformResources(openApiJson),
+		pythonClient(openApiJson),
 		{
 			relativePath: `${generatedDirectories.sdk}/InboundSourceNames.ts`,
 			content: inboundSourceNames(),
