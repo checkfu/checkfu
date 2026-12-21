@@ -1,3 +1,4 @@
+import { GoalsLive } from "./GoalsHandlers.ts"
 import { HistoryStoresLive } from "./HistoryStoresHandlers.ts"
 import * as ByteSize from "effect/ByteSize"
 import { CallerKeys } from "../Connection/CallerSigning.ts"
@@ -171,6 +172,7 @@ export const ProjectHandlersLive = Layer.mergeAll(
 	VaultsLive,
 	ConnectPagesLive,
 	WebhooksLive,
+	GoalsLive,
 	HistoryStoresLive,
 	MemoryStoresLive,
 	RunnerLive,

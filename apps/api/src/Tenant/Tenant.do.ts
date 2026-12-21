@@ -233,6 +233,18 @@ export type TenantObjectShape = {
 	) => Effect.Effect<ReadonlyArray<TenantBudgetAlert>>
 	/** Keeps a settled run in the workspace's run index, replacing an older copy of it. */
 	readonly recordRunIndex: (row: TenantRunIndexRecord) => Effect.Effect<void>
+	readonly createGoal: (
+		...args: Parameters<TenantStore["createGoal"]>
+	) => Effect.Effect<ReturnType<TenantStore["createGoal"]>>
+	readonly listGoals: (
+		...args: Parameters<TenantStore["listGoals"]>
+	) => Effect.Effect<ReturnType<TenantStore["listGoals"]>>
+	readonly deleteGoal: (
+		...args: Parameters<TenantStore["deleteGoal"]>
+	) => Effect.Effect<ReturnType<TenantStore["deleteGoal"]>>
+	readonly goalRate: (
+		...args: Parameters<TenantStore["goalRate"]>
+	) => Effect.Effect<ReturnType<TenantStore["goalRate"]>>
 	/** Set or revoke the workspace history grant for one reader. */
 	readonly writeHistoryStore: (
 		...args: Parameters<TenantStore["writeHistoryStore"]>
@@ -1223,6 +1235,10 @@ export const TenantDOLive = TenantDO.make(
 					Effect.map(Clock.currentTimeMillis, (nowMs) =>
 						store().updateFailureIssue(workspaceId, id, change, nowMs),
 					),
+				createGoal: (...args) => Effect.sync(() => store().createGoal(...args)),
+				listGoals: (...args) => Effect.sync(() => store().listGoals(...args)),
+				deleteGoal: (...args) => Effect.sync(() => store().deleteGoal(...args)),
+				goalRate: (...args) => Effect.sync(() => store().goalRate(...args)),
 				writeHistoryStore: (...args) => Effect.sync(() => store().writeHistoryStore(...args)),
 				getHistoryStore: (...args) => Effect.sync(() => store().getHistoryStore(...args)),
 				listPeople: (...args) => Effect.sync(() => store().listPeople(...args)),

@@ -143,6 +143,10 @@ export type FileCompleteUploadParams = PromiseOperationTypes["files.completeUplo
 export type FileCreateUploadParams = PromiseOperationTypes["files.createUpload"]["body"]
 /** Parameters for `files.list`. */
 export type FileListParams = PromiseOperationTypes["files.list"]["query"]
+/** Parameters for `goals.create`. */
+export type GoalCreateParams = PromiseOperationTypes["goals.create"]["body"]
+/** Parameters for `goals.rate`. */
+export type GoalRateParams = PromiseOperationTypes["goals.rate"]["query"]
 /** Parameters for `historyStores.read`. */
 export type HistoryStoreReadParams = PromiseOperationTypes["historyStores.read"]["body"]
 /** Parameters for `historyStores.search`. */
@@ -444,6 +448,8 @@ export interface ParamsByOperation {
 	readonly "files.completeUpload": FileCompleteUploadParams
 	readonly "files.createUpload": FileCreateUploadParams
 	readonly "files.list": FileListParams
+	readonly "goals.create": GoalCreateParams
+	readonly "goals.rate": GoalRateParams
 	readonly "historyStores.read": HistoryStoreReadParams
 	readonly "historyStores.search": HistoryStoreSearchParams
 	readonly "historyStores.set": HistoryStoreSetParams

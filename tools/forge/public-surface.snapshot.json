@@ -389,6 +389,57 @@
 					}
 				}
 			},
+			"DELETE /v1/goals/{goal_id}": {
+				"operationId": "goals.delete",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "goal_id",
+						"required": true,
+						"schemaHash": "5d15f73875251dc39a9d9fac037980c75aa94d8fda356c8a88ebdcfee9226297"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["deleted", "id"],
+						"requiredFields": ["deleted", "id"],
+						"schemaHash": "75e39e1fab173ccfa19c60a7bc32042df8f184f837d4d558b185ab41e45dac84"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"DELETE /v1/history_stores/{history_store_id}": {
 				"operationId": "history_stores.delete",
 				"parameters": [
@@ -4813,6 +4864,107 @@
 							"uploaded_parts"
 						],
 						"schemaHash": "91992147db427404791d31c9c079c19d3f312fed9f7a67502acfc975c3059b78"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"GET /v1/goals": {
+				"operationId": "goals.list",
+				"parameters": [],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["data"],
+						"requiredFields": ["data"],
+						"schemaHash": "d932ce7a503d907a30ea96bbc733941a9feab5fab5f3eea57d9f1c3b436ab861"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"GET /v1/goals/{goal_id}/rate": {
+				"operationId": "goals.rate",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "goal_id",
+						"required": true,
+						"schemaHash": "5d15f73875251dc39a9d9fac037980c75aa94d8fda356c8a88ebdcfee9226297"
+					},
+					{
+						"in": "query",
+						"name": "page",
+						"required": false,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["data", "next_page"],
+						"requiredFields": ["data", "next_page"],
+						"schemaHash": "1b2eac56b416e641f3e5c030a81e44bce76e1c16b47ff4807a8b9e99415ee7c0"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13385,6 +13537,65 @@
 					}
 				}
 			},
+			"POST /v1/goals": {
+				"operationId": "goals.create",
+				"parameters": [],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": ["agent_id", "matcher", "name"],
+					"requiredFields": ["agent_id", "matcher", "name"],
+					"schemaHash": "fd34163e70061b6145a1aa1bdb96fe6b5bf01e4c5a9574a7a09c573db5bb5685"
+				},
+				"responses": {
+					"201": {
+						"contentTypes": ["application/json"],
+						"fields": ["agent_id", "created_at", "id", "matcher", "name"],
+						"requiredFields": ["agent_id", "created_at", "id", "matcher", "name"],
+						"schemaHash": "47663d98491238d2e5a9bc57121d4a9f04f72eb6ae04b32a5b69f134b1c2b43b"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"POST /v1/history_stores/{history_store_id}/read": {
 				"operationId": "history_stores.read",
 				"parameters": [
@@ -20684,6 +20895,8 @@
 					"FileCompleteUploadParams",
 					"FileCreateUploadParams",
 					"FileListParams",
+					"GoalCreateParams",
+					"GoalRateParams",
 					"HeaderMap",
 					"HeadersLike",
 					"HistoryStoreReadParams",
@@ -22804,6 +23017,8 @@
 					"FileMount",
 					"FileName",
 					"GitHubRepositoryResource",
+					"GoalCreateParams",
+					"GoalRateParams",
 					"HeaderMap",
 					"HeadersLike",
 					"HistoryStoreReadParams",
@@ -23202,6 +23417,10 @@
 					"filesList",
 					"filesRetrieve",
 					"filesRetrieveUpload",
+					"goalsCreate",
+					"goalsDelete",
+					"goalsList",
+					"goalsRate",
 					"historyStoresDelete",
 					"historyStoresRead",
 					"historyStoresRetrieve",
@@ -24893,6 +25112,26 @@
 				"httpMethod": "GET",
 				"path": "/v1/files/{file_id}/upload",
 				"kind": "unary"
+			},
+			"goals.create": {
+				"httpMethod": "POST",
+				"path": "/v1/goals",
+				"kind": "unary"
+			},
+			"goals.delete": {
+				"httpMethod": "DELETE",
+				"path": "/v1/goals/{goal_id}",
+				"kind": "unary"
+			},
+			"goals.list": {
+				"httpMethod": "GET",
+				"path": "/v1/goals",
+				"kind": "unary"
+			},
+			"goals.rate": {
+				"httpMethod": "GET",
+				"path": "/v1/goals/{goal_id}/rate",
+				"kind": "paginated"
 			},
 			"historyStores.delete": {
 				"httpMethod": "DELETE",
@@ -28799,6 +29038,70 @@
 					"aliases": [],
 					"required": false,
 					"type": "KEY"
+				}
+			]
+		},
+		"checkfu goals": {
+			"command": "checkfu goals",
+			"args": [],
+			"flags": []
+		},
+		"checkfu goals create": {
+			"command": "checkfu goals create",
+			"args": [],
+			"flags": [
+				{
+					"name": "agent-id",
+					"aliases": [],
+					"required": false,
+					"type": "ID"
+				},
+				{
+					"name": "matcher",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "name",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				}
+			]
+		},
+		"checkfu goals delete": {
+			"command": "checkfu goals delete",
+			"args": [],
+			"flags": [
+				{
+					"name": "goal-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
+		"checkfu goals list": {
+			"command": "checkfu goals list",
+			"args": [],
+			"flags": []
+		},
+		"checkfu goals rate": {
+			"command": "checkfu goals rate",
+			"args": [],
+			"flags": [
+				{
+					"name": "goal-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "page",
+					"aliases": [],
+					"required": false,
+					"type": "string"
 				}
 			]
 		},

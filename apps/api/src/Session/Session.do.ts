@@ -1,3 +1,4 @@
+import { scoreRunGoals } from "./RunGoals.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { DELETED } from "@checkfu/domain/Listing"
 import {
@@ -1274,10 +1275,26 @@ export const makeSessionObjectController = (
 		}
 		if (item.kind === "run_summary") {
 			const run = decodeSessionRunSummaryOutboxPayload(item.payloadJson)
+			const goals = await runEffect(
+				tenantClient
+					.forTenant(run.workspaceId)
+					.listGoals(run.workspaceId, run.agentId)
+					.pipe(Effect.provideService(TurnTelemetryCaller, "SessionDO:outbox")),
+			)
+			const measured = goals.filter((goal) => goal.created_at <= run.finishedAt)
+			const results =
+				measured.length === 0
+					? {}
+					: scoreRunGoals(
+							measured,
+							store().runEventTypes(run.turn),
+							store().getRun(run.turn)?.output,
+						)
 			await runEffect(
 				tenantClient
 					.forTenant(run.workspaceId)
 					.recordRunIndex({
+						goal_results: results,
 						id: run.runId,
 						workspace_id: run.workspaceId,
 						session_id: run.sessionId,

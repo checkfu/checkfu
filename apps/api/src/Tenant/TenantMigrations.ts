@@ -514,4 +514,12 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE INDEX runs_index_by_actor ON runs_index (workspace_id,actor,finished_at) WHERE actor IS NOT NULL",
 		],
 	},
+	{
+		version: 52,
+		name: "run_goals",
+		statements: [
+			"CREATE TABLE goals (workspace_id TEXT NOT NULL,id TEXT NOT NULL,agent_id TEXT NOT NULL,config TEXT NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(workspace_id,id))",
+			"ALTER TABLE runs_index ADD COLUMN goal_results TEXT NOT NULL DEFAULT '{}'",
+		],
+	},
 ]

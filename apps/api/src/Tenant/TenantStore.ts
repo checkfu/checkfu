@@ -1,3 +1,4 @@
+import { makeTenantGoals } from "./TenantGoals.ts"
 import { makeTenantHistoryStores } from "./TenantHistoryStores.ts"
 import type { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
 import { applyMigrations } from "../Sqlite/Migrations.ts"
@@ -1842,6 +1843,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		for (const table of Object.values(TIME_USAGE_TABLE)) {
 			sql.exec(`DELETE FROM ${table} WHERE workspace_id = ?`, workspaceId)
 		}
+		sql.exec("DELETE FROM goals WHERE workspace_id=?", workspaceId)
 		sql.exec("DELETE FROM history_stores WHERE workspace_id=?", workspaceId)
 		runIndex.deleteWorkspaceRunIndex(workspaceId)
 		failureIssues.deleteWorkspaceFailureIssues(workspaceId)
@@ -2075,6 +2077,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		listFailureIssues: failureIssues.listFailureIssues,
 		getFailureIssue: failureIssues.getFailureIssue,
 		updateFailureIssue: failureIssues.updateFailureIssue,
+		...makeTenantGoals(sql),
 		...makeTenantHistoryStores(sql),
 		listPeople: runIndex.listPeople,
 		listRunIndex: runIndex.listRunIndex,

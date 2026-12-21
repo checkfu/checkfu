@@ -1,3 +1,4 @@
+import { AgentId } from "@checkfu/sdk/SchemaPrimitives"
 import { describe, expect, it } from "vitest"
 import {
 	decodeSessionRunSummaryOutboxPayload,
@@ -395,9 +396,20 @@ describe("run summaries", () => {
 					fields.finished_at,
 				)
 			const start = 400 * day
-			run("r1", { finished_at: start + 1, started_at: start - 999 })
+			const goal = {
+				name: "A message",
+				agent_id: AgentId.make("agnt_a"),
+				matcher: { type: "event", event_type: "user.message" },
+			} as const
+			for (let index = 0; index < 50; index++) {
+				expect(tenant.createGoal("ws_1", `goal_${index}`, goal, 0)).toBe(true)
+			}
+			expect(tenant.createGoal("ws_1", "goal_over", goal, 0)).toBe(false)
+			expect(tenant.createGoal("ws_2", "goal_other", goal, 0)).toBe(true)
+			run("r1", { goal_results: { goal_0: true }, finished_at: start + 1, started_at: start - 999 })
 			run("r2", { finished_at: start + 2, agent_id: "agnt_b", started_at: start - 2998 })
 			run("r3", {
+				goal_results: { goal_0: false },
 				finished_at: start + 3,
 				status: "failed",
 				error_type: "tool_error",
@@ -487,6 +499,21 @@ describe("run summaries", () => {
 			}
 			run("again", { actor: "person-100", finished_at: start + 500 })
 			run("foreign", { actor: "person-100", workspace_id: "ws_2", finished_at: start + 600 })
+			run("version", { agent_version: 2, finished_at: start + day, goal_results: { goal_0: true } })
+			run("version", {
+				agent_version: 2,
+				finished_at: start + day,
+				goal_results: { goal_0: false },
+			})
+			expect(tenant.goalRate("ws_2", "goal_0", null)).toBeNull()
+			expect(tenant.goalRate("ws_1", "goal_0", null)).toEqual({
+				data: [
+					{ day: 401, agent_version: 2, runs: 1, hits: 1, rate: 1 },
+					{ day: 400, agent_version: 1, runs: 2, hits: 1, rate: 0.5 },
+				],
+				more: false,
+			})
+			expect(tenant.goalRate("ws_1", "goal_0", { day: 401, version: 2 })?.data).toHaveLength(1)
 			const people = tenant.listPeople("ws_1", null, 100)
 			expect(people.data).toHaveLength(100)
 			expect(people.next_page).toBe("person-099")

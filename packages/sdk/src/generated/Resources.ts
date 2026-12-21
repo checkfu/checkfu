@@ -862,6 +862,38 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"files", "getUpload">,
 		EndpointJsonBody<"files", "getUpload">
 	>
+	readonly "goals.create": OperationShape<
+		EndpointParams<"goals", "create">,
+		EndpointQuery<"goals", "create">,
+		RequestBody<"goals", "create">,
+		EndpointSuccess<"goals", "create">,
+		EndpointJsonSuccess<"goals", "create">,
+		EndpointJsonBody<"goals", "create">
+	>
+	readonly "goals.delete": OperationShape<
+		EndpointParams<"goals", "delete">,
+		EndpointQuery<"goals", "delete">,
+		RequestBody<"goals", "delete">,
+		EndpointSuccess<"goals", "delete">,
+		EndpointJsonSuccess<"goals", "delete">,
+		EndpointJsonBody<"goals", "delete">
+	>
+	readonly "goals.list": OperationShape<
+		EndpointParams<"goals", "list">,
+		EndpointQuery<"goals", "list">,
+		RequestBody<"goals", "list">,
+		EndpointSuccess<"goals", "list">,
+		EndpointJsonSuccess<"goals", "list">,
+		EndpointJsonBody<"goals", "list">
+	>
+	readonly "goals.rate": OperationShape<
+		EndpointParams<"goals", "rate">,
+		RelaxOptionalProps<EndpointQuery<"goals", "rate">>,
+		RequestBody<"goals", "rate">,
+		EndpointSuccess<"goals", "rate">,
+		EndpointJsonSuccess<"goals", "rate">,
+		EndpointJsonBody<"goals", "rate">
+	>
 	readonly "historyStores.delete": OperationShape<
 		EndpointParams<"history_stores", "delete">,
 		EndpointQuery<"history_stores", "delete">,
@@ -6819,6 +6851,176 @@ export class EffectFilesResource {
 			),
 			options,
 		)
+	}
+}
+
+export class EffectGoalsResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Measure one agent across versions from now on. Each workspace can have 50 goals. Create a new goal to change the matcher. */
+	create(
+		params: RequestBody<"goals", "create">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"goals", "create">>, CheckfuSdkError>
+	create(
+		params: RequestBody<"goals", "create">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"goals", "create">, CheckfuSdkError>
+	create(
+		params: RequestBody<"goals", "create">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"goals", "create"> | WithResponse<EndpointSuccess<"goals", "create">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("goals.create", options), () =>
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.goals.create",
+					"pre-commit-only",
+					options,
+					() =>
+						this.#runtime.raw.goals.create({
+							payload: requestPayload("goals", "create", params),
+							responseMode: "decoded-and-response",
+						}),
+					decodeResponse(CheckfuApi, { group: "goals", endpoint: "create" }),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Stop evaluating this goal and remove its configuration. No sessions or runs are deleted. */
+	delete(
+		goalId: PathParam<"goals", "delete", "goal_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"goals", "delete">>, CheckfuSdkError>
+	delete(
+		goalId: PathParam<"goals", "delete", "goal_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"goals", "delete">, CheckfuSdkError>
+	delete(
+		goalId: PathParam<"goals", "delete", "goal_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"goals", "delete"> | WithResponse<EndpointSuccess<"goals", "delete">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(decodeEndpointParams("goals", "delete", { goal_id: goalId }), (pathParams) =>
+				EffectFlatMap(forbidIdempotencyKey("goals.delete", options), () =>
+					executeWithRetries(this.#runtime, "checkfu.goals.delete", "idempotent", options, () =>
+						this.#runtime.raw.goals.delete({
+							params: pathParams,
+							responseMode: "decoded-and-response",
+						}),
+					),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Read all goals in this workspace. */
+	list(
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"goals", "list">>, CheckfuSdkError>
+	list(options?: RequestOptions<never>): Effect<EndpointSuccess<"goals", "list">, CheckfuSdkError>
+	list(
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"goals", "list"> | WithResponse<EndpointSuccess<"goals", "list">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("goals.list", options), () =>
+				executeWithRetries(this.#runtime, "checkfu.goals.list", "idempotent", options, () =>
+					this.#runtime.raw.goals.list({
+						responseMode: "decoded-and-response",
+					}),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Read hits divided by measured runs by UTC completion day and agent version, newest day first. Includes only days with measured runs in the retained 90 day index. Compare weeks by dividing total hits by total runs in each week. */
+	rate(
+		goalId: PathParam<"goals", "rate", "goal_id">,
+		params: RelaxOptionalProps<EndpointQuery<"goals", "rate">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"goals", "rate">>, CheckfuSdkError>
+	rate(
+		goalId: PathParam<"goals", "rate", "goal_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"goals", "rate">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"goals", "rate">, CheckfuSdkError>
+	rate(
+		goalId: PathParam<"goals", "rate", "goal_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"goals", "rate">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"goals", "rate"> | WithResponse<EndpointSuccess<"goals", "rate">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(decodeEndpointParams("goals", "rate", { goal_id: goalId }), (pathParams) =>
+				EffectFlatMap(forbidIdempotencyKey("goals.rate", options), () =>
+					executeWithRetries(this.#runtime, "checkfu.goals.rate", "idempotent", options, () =>
+						this.#runtime.raw.goals.rate({
+							params: pathParams,
+							query: params?.["page"] === undefined ? {} : { page: params?.["page"] },
+							responseMode: "decoded-and-response",
+						}),
+					),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Auto-paginate pages for Read hits divided by measured runs by UTC completion day and agent version, newest day first. Includes only days with measured runs in the retained 90 day index. Compare weeks by dividing total hits by total runs in each week. */
+	ratePages(
+		goalId: PathParam<"goals", "rate", "goal_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"goals", "rate">>,
+		options?: RequestOptions<never>,
+	): Stream<EndpointSuccess<"goals", "rate">, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedPagesEffect(
+				(page) =>
+					this.rate(goalId, { ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
+	}
+
+	/** Auto-paginate items for Read hits divided by measured runs by UTC completion day and agent version, newest day first. Includes only days with measured runs in the retained 90 day index. Compare weeks by dividing total hits by total runs in each week. */
+	rateStream(
+		goalId: PathParam<"goals", "rate", "goal_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"goals", "rate">>,
+		options?: RequestOptions<never>,
+	): Stream<ItemOf<EndpointSuccess<"goals", "rate">>, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedStreamEffect(
+				(page) =>
+					this.rate(goalId, { ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
 	}
 }
 
@@ -14199,6 +14401,7 @@ export class EffectResources {
 	readonly evalRuns: EffectEvalRunsResource
 	readonly evalSets: EffectEvalSetsResource
 	readonly files: EffectFilesResource
+	readonly goals: EffectGoalsResource
 	readonly historyStores: EffectHistoryStoresResource
 	readonly inboundBindings: EffectInboundBindingsResource
 	readonly inboundChannels: EffectInboundChannelsResource
@@ -14230,6 +14433,7 @@ export class EffectResources {
 		this.evalRuns = new EffectEvalRunsResource(runtime)
 		this.evalSets = new EffectEvalSetsResource(runtime)
 		this.files = new EffectFilesResource(runtime)
+		this.goals = new EffectGoalsResource(runtime)
 		this.historyStores = new EffectHistoryStoresResource(runtime)
 		this.inboundBindings = new EffectInboundBindingsResource(runtime)
 		this.inboundChannels = new EffectInboundChannelsResource(runtime)

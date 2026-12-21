@@ -3255,6 +3255,12 @@ export const makeSessionStore = (
 			return searchHistory(sql, input, state.status === "running" ? state.turn : undefined)
 		},
 		readHistory: (input: Parameters<typeof readHistory>[1]) => readHistory(sql, input),
+		runEventTypes: (turn: number) =>
+			new Set(
+				sqlAll(sql, "SELECT DISTINCT type FROM events WHERE turn=?", turn).map((row) =>
+					rowString(row, "type"),
+				),
+			),
 		getRun,
 		getRunForEvent,
 		getTurnActor,

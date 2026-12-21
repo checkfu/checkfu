@@ -1,3 +1,4 @@
+import { RunGoalConfig } from "./RunGoal.ts"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as HttpApi from "effect/http-api/HttpApi"
@@ -11258,6 +11259,99 @@ const Vaults = HttpApiGroup.make("vaults")
 	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
+const GoalId = Schema.String.check(Schema.isPattern(/^goal_[0-9a-f]{24}$/u))
+const goalParams = { goal_id: GoalId.annotate({ description: "The goal ID." }) }
+const GoalResource = Schema.Struct({
+	id: GoalId,
+	...RunGoalConfig.fields,
+	created_at: Schema.DateTimeUtc,
+})
+const Goals = HttpApiGroup.make("goals")
+	.add(
+		HttpApiEndpoint.post("create", "/v1/goals", {
+			payload: RunGoalConfig,
+			success: GoalResource.pipe(HttpApiSchema.status(201)),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Create a goal")
+			.annotate(
+				OpenApi.Description,
+				"Measure one agent across versions from now on. Each workspace can have 50 goals. Create a new goal to change the matcher.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "goals",
+				"x-forge-method-name": "create",
+				"x-checkfu-endpoint": { group: "goals", endpoint: "create" },
+				"x-checkfu-mcp": false,
+				"x-checkfu-cli": { groupDescription: "Measure agent outcomes by day and version" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("list", "/v1/goals", {
+			success: Schema.Struct({ data: Schema.Array(GoalResource) }),
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List goals")
+			.annotate(OpenApi.Description, "Read all goals in this workspace.")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "goals",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": { group: "goals", endpoint: "list" },
+				"x-checkfu-mcp": false,
+				"x-checkfu-cli": { groupDescription: "Measure agent outcomes by day and version" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("rate", "/v1/goals/:goal_id/rate", {
+			params: goalParams,
+			query: { page: Schema.optionalKey(NextPage) },
+			success: listResponse(
+				Schema.Struct({
+					day: Schema.String,
+					agent_version: PositiveInt,
+					runs: NonNegativeInt,
+					hits: NonNegativeInt,
+					rate: Schema.Finite,
+				}),
+			),
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Read daily goal rates")
+			.annotate(
+				OpenApi.Description,
+				"Read hits divided by measured runs by UTC completion day and agent version, newest day first. Includes only days with measured runs in the retained 90 day index. Compare weeks by dividing total hits by total runs in each week.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "goals",
+				"x-forge-method-name": "rate",
+				"x-checkfu-endpoint": { group: "goals", endpoint: "rate" },
+				"x-checkfu-mcp": false,
+				"x-checkfu-cli": { groupDescription: "Measure agent outcomes by day and version" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.delete("delete", "/v1/goals/:goal_id", {
+			params: goalParams,
+			success: Schema.Struct({ id: GoalId, deleted: Schema.Boolean }),
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Delete a goal")
+			.annotate(
+				OpenApi.Description,
+				"Stop evaluating this goal and remove its configuration. No sessions or runs are deleted.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "goals",
+				"x-forge-method-name": "delete",
+				"x-checkfu-endpoint": { group: "goals", endpoint: "delete" },
+				"x-checkfu-mcp": false,
+				"x-checkfu-cli": { groupDescription: "Measure agent outcomes by day and version" },
+			}),
+	)
+
+	.middleware(WorkspaceScope)
+	.middleware(Authentication)
+
 const historyStoreParams = {
 	history_store_id: SessionId.annotate({
 		description: "The reader session ID, also the ID of its history store.",
@@ -12882,6 +12976,7 @@ type CheckfuApiGroup =
 	| typeof ConnectPages
 	| typeof Webhooks
 	| typeof MemoryStores
+	| typeof Goals
 	| typeof HistoryStores
 	| typeof Runner
 
@@ -12922,6 +13017,7 @@ export const CheckfuApi: HttpApi.HttpApi<
 		ConnectPages.annotateEndpoints(ApiAccess, ["connect_link"]),
 		Webhooks.annotateEndpoints(ApiAccess, apiKeys),
 		MemoryStores.annotateEndpoints(ApiAccess, apiKeys),
+		Goals.annotateEndpoints(ApiAccess, rootKey),
 		HistoryStores.annotateEndpoints(ApiAccess, rootKey),
 		Runner.annotateEndpoints(ApiAccess, ["runner_key"]),
 	)
