@@ -169,7 +169,23 @@ On `cloud` environments, pick container resources with `config.machine.instance_
 
 ## Browser
 
-Set `config.browser` to `{ "type": "cloud" }` to attach Cloudflare Browser Run for the [`browser_toolset`](/concepts/tools#browser-tools). Sessions whose Agent enables browser tools require an Environment with `config.browser` enabled. The cloud browser runs outside the sandbox and can currently reach any public site regardless of `networking`.
+An Agent with the [browser toolset](/concepts/tools#browser-tools) needs a browser on its Environment.
+
+For a cloud browser, set `config.browser` to `{ "type": "cloud" }` and enable `CHECKFU_BROWSER_ENABLED` on the deployment. With limited networking, include at least one public hostname in `networking.allowed_hosts`.
+
+To use a browser you operate, update the runner and rebuild its sandbox image. Set the following Environment configuration, replacing the example URL with the browser's CDP WebSocket endpoint.
+
+```json
+{
+	"type": "self_hosted",
+	"networking": { "type": "unrestricted" },
+	"browser": { "type": "cdp", "url": "wss://browser.example.com/session" }
+}
+```
+
+The runner connects through its egress proxy. Use a public `wss` address without credentials, a query or a fragment. Environment readers can see the URL. Restrict the service to your runner's egress addresses and give each connection an isolated, disposable browser. Never point it at a personal or shared browser.
+
+The browser service controls where pages can connect. Block access to internal networks there. Checkfu rejects limited networking for this provider because the runner cannot enforce a page allowlist on a remote browser. Each call starts fresh. Live view and human handoff are unavailable.
 
 ## Cloud vs. self-hosted
 
