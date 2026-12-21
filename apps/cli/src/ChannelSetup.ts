@@ -13,12 +13,13 @@ import { decodePayload } from "./Input.ts"
 export const CHANNEL_VAULT_NAME = "Channel credentials"
 const MAX_LIST_PAGES = 20
 
-export const listAll = <T>(
+export const listAll = <T, R = never>(
 	fetchPage: (
 		page: string | undefined,
 	) => Effect.Effect<
 		{ readonly data: ReadonlyArray<T>; readonly next_page: string | null },
-		CliFailure
+		CliFailure,
+		R
 	>,
 ) =>
 	Effect.gen(function* () {
@@ -28,11 +29,13 @@ export const listAll = <T>(
 			const response = yield* fetchPage(page)
 			all.push(...response.data)
 			if (response.next_page === null) {
-				break
+				return all
 			}
 			page = response.next_page
 		}
-		return all
+		return yield* usageError(
+			`Listing exceeded ${MAX_LIST_PAGES} pages. Narrow the selection and retry.`,
+		)
 	})
 
 /** A trimmed, non-empty secret from the environment variable, or none. */

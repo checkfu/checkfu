@@ -30,7 +30,7 @@ interface ChannelInput {
 	readonly signing_secret?: string
 }
 
-interface Channel extends Omit<ChannelInput, "credential" | "signing_secret"> {
+interface Channel extends Omit<ChannelInput, "signing_secret"> {
 	readonly id: string
 	readonly bot_user_id: string
 	readonly path: string
@@ -98,11 +98,7 @@ const fakeChannels = () => {
 			return Response.json({ data: Array.from(channels.values()), next_page: null })
 		}
 		if (url.pathname === "/v1/inbound_channels" && request.method === "POST") {
-			const {
-				credential: _credential,
-				signing_secret: _secret,
-				...input
-			} = JSON.parse(body ?? "{}") as ChannelInput
+			const { signing_secret: _secret, ...input } = JSON.parse(body ?? "{}") as ChannelInput
 			created += 1
 			const id = `inc_${String(created).padStart(24, "0")}`
 			const path = `/v1/incoming/${id}`
@@ -222,6 +218,141 @@ const expectNoSecrets = (...texts: ReadonlyArray<string>) => {
 const layer = Layer.merge(NodeFileSystem.layer, Path.layer)
 
 describe("checkfu apply with channel files", () => {
+	it.live(
+		"exports linked channels without secrets and preserves existing credentials on prune",
+		() =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeTestServer()
+					const fake = fakeChannels()
+					const files = yield* project
+					yield* files.write(
+						"channels/second.yaml",
+						"channel: slack\nagent: ../agents/support.md\napplication_id: A0123456789\ntoken_env: BOT\nsigning_secret_env: SECRET\n",
+					)
+					const options = {
+						fileSystem: NodeFileSystem.layer,
+						env: env(),
+						interceptFetch: fake.intercept,
+					}
+					rows(
+						yield* cli.run(["apply", "--lock-file", files.lockFile, "--yes", files.root], {
+							...options,
+							env: env({ TELEGRAM_BOT_TOKEN: TOKEN, BOT: SLACK_TOKEN, SECRET: SIGNING_SECRET }),
+						}),
+					)
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const target = yield* fs.makeTempDirectoryScoped()
+					// A channel finished in the dashboard learns its application ID on first delivery.
+					for (const [id, { application_id: _application, ...channel }] of fake.channels) {
+						if (channel.type === "slack") {
+							fake.channels.set(id, channel)
+						}
+					}
+					const exported = yield* cli.run(
+						["export", "--path", target, "--include", "agents,environments,channels"],
+						options,
+					)
+					expect(rows(exported)).toHaveLength(4)
+					const read = (file: string) => fs.readFileString(path.join(target, file))
+					const locked = yield* read("checkfu-lock.json")
+					const yaml = yield* read("channels/slack.yaml")
+					expectNoSecrets(
+						exported.stdout,
+						exported.stderr,
+						locked,
+						yaml,
+						yield* read("channels/telegram.yaml"),
+					)
+					expect(yaml).toContain("agent: ../agents/support.yaml")
+					expect(yaml).toContain("environment: ../environments/cloud.yaml")
+					expect(yaml).toContain("signing_secret_env: SLACK_SIGNING_SECRET")
+					expect(yaml).toContain("token_env: SLACK_TOKEN")
+					expect(
+						(JSON.parse(locked) as Lock).resources["./channels/slack.yaml"]?.credential,
+					).toEqual(
+						(JSON.parse(yield* files.lock) as Lock).resources["./channels/second.yaml"]?.credential,
+					)
+					const preview = rows(
+						yield* cli.run(
+							["apply", "--lock-file", path.join(target, "checkfu-lock.json"), "--dry-run", target],
+							options,
+						),
+					)
+					expect(preview.map(({ action }) => action)).toEqual(Array(4).fill("unchanged"))
+					yield* fs.remove(path.join(target, "channels/slack.yaml"))
+					expect(
+						row(
+							yield* cli.run(
+								[
+									"apply",
+									"--lock-file",
+									path.join(target, "checkfu-lock.json"),
+									"--yes",
+									"--prune",
+									target,
+								],
+								options,
+							),
+							"./channels/slack.yaml",
+						),
+					).toMatchObject({ action: "revoke" })
+					expect(fake.calls("DELETE", /\/credentials\/[^/]+$/u)).toHaveLength(0)
+				}).pipe(Effect.provide(layer)),
+			),
+	)
+	it.live("exports same-type channels by ID and refuses an older response before writing", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const fake = fakeChannels()
+				const files = yield* project
+				yield* files.write(
+					"channels/another.yaml",
+					"channel: telegram\nagent: ../agents/support.md\ntoken_env: SECOND\n",
+				)
+				const options = {
+					fileSystem: NodeFileSystem.layer,
+					env: env(),
+					interceptFetch: fake.intercept,
+				}
+				rows(
+					yield* cli.run(["apply", "--lock-file", files.lockFile, "--yes", files.root], {
+						...options,
+						env: env({ TELEGRAM_BOT_TOKEN: TOKEN, SECOND: SLACK_TOKEN }),
+					}),
+				)
+				const fs = yield* FileSystem.FileSystem
+				const path = yield* Path.Path
+				const target = yield* fs.makeTempDirectoryScoped()
+				const run = (root: string) =>
+					cli.run(["export", "--path", root, "--include", "channels"], options)
+				expect(rows(yield* run(target)).map(({ file }) => file)).toEqual([
+					"./channels/telegram.yaml",
+					"./channels/telegram-2.yaml",
+				])
+				const yaml = yield* fs.readFileString(path.join(target, "channels/telegram-2.yaml"))
+				expect(yaml).toContain("token_env: TELEGRAM_2_TOKEN")
+				expect(yaml).not.toContain("../")
+				const preview = rows(
+					yield* cli.run(
+						["apply", "--lock-file", path.join(target, "checkfu-lock.json"), "--dry-run", target],
+						options,
+					),
+				)
+				expect(preview.map(({ action }) => action)).toEqual(["unchanged", "unchanged"])
+				for (const [id, { credential: _credential, ...legacy }] of fake.channels) {
+					fake.channels.set(id, legacy)
+				}
+				const empty = yield* fs.makeTempDirectoryScoped()
+				const refused = yield* run(empty)
+				expect(refused.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(refused.stderr).toContain("has no credential reference")
+				expect(yield* fs.readDirectory(empty)).toEqual([])
+			}).pipe(Effect.provide(layer)),
+		),
+	)
 	it.live("creates, keeps, updates, replaces and revokes a channel from its file", () =>
 		Effect.scoped(
 			Effect.gen(function* () {

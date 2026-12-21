@@ -32796,9 +32796,11 @@
 				"agent",
 				"application_id",
 				"channel",
+				"connection_requests",
 				"environment",
 				"identity_id",
 				"recipient",
+				"sender_vaults",
 				"senders",
 				"settings",
 				"signing_secret_env",
@@ -32810,7 +32812,7 @@
 			],
 			"required": ["agent", "channel", "token_env"],
 			"defs": [],
-			"schemaHash": "e6bbcb3019f5eab8f3f1248d589c58974092dd23c1b73d36a9ba705a4d1d6a9a"
+			"schemaHash": "f4d232ac160df6d805950bf155332de973e3812a80eaf7fb1110f0ed32b2ff40"
 		},
 		"environment": {
 			"fields": ["$schema", "config", "description", "metadata", "name", "type"],
