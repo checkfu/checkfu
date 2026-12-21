@@ -5062,7 +5062,7 @@ it(
 			expect(setup.steps[2]).toContain(`POST /v1/inbound_channels/${created.id} with credential`)
 			const listed = yield* api("GET", "/v1/inbound_channels")
 			expect(yield* Effect.promise(() => listed.json())).toMatchObject({
-				data: [{ id: created.id, registration: { status: "pending" } }],
+				data: [{ id: created.id, credential: null, registration: { status: "pending" } }],
 			})
 
 			// Slack checks the request URL while the app is made, before its signing secret exists.
@@ -5103,6 +5103,7 @@ it(
 			expect(finished.status, JSON.stringify(channel)).toBe(200)
 			expect(channel).toMatchObject({
 				id: created.id,
+				credential,
 				team_id: "TLOCAL",
 				bot_user_id: "UBOT",
 				registration: { status: "manual" },
@@ -5125,7 +5126,10 @@ it(
 			)
 			expect(replies).toEqual(["Reply to Hello"])
 			const bound = yield* api("GET", `/v1/inbound_channels/${created.id}`)
-			expect(yield* Effect.promise(() => bound.json())).toMatchObject({ application_id: "ALOCAL" })
+			expect(yield* Effect.promise(() => bound.json())).toMatchObject({
+				credential,
+				application_id: "ALOCAL",
+			})
 			const foreign = yield* signed(pendingMessage("1750000000.000003", "Other app", "AOTHER"))
 			expect(yield* Effect.promise(() => foreign.json())).toEqual({ status: "ignored" })
 		}),

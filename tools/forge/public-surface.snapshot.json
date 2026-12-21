@@ -5251,7 +5251,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "aed5c1301a75724f4b0a016de64571f25897d825d279b36ed0aabdb5404e2a34"
+						"schemaHash": "a45b5f90396c4646712e0df7f825e9e19e88f9bb59142e87c6878df7f6d168a6"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -5305,6 +5305,7 @@
 							"application_id",
 							"bot_user_id",
 							"connection_requests",
+							"credential",
 							"environment_id",
 							"id",
 							"identity_id",
@@ -5322,7 +5323,7 @@
 							"type"
 						],
 						"requiredFields": ["agent_id", "environment_id", "id", "path", "type"],
-						"schemaHash": "b3c119bdc23617016402a54d11bb110c3db5e5f4094f99a4fc560c001e569e71"
+						"schemaHash": "71fec71ccef251ddd1a3f0c69c55e744e75f2243574aebb8109eb45d5c5fbf86"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13980,6 +13981,7 @@
 							"application_id",
 							"bot_user_id",
 							"connection_requests",
+							"credential",
 							"environment_id",
 							"id",
 							"identity_id",
@@ -13997,7 +13999,7 @@
 							"type"
 						],
 						"requiredFields": ["agent_id", "environment_id", "id", "path", "type"],
-						"schemaHash": "b3c119bdc23617016402a54d11bb110c3db5e5f4094f99a4fc560c001e569e71"
+						"schemaHash": "71fec71ccef251ddd1a3f0c69c55e744e75f2243574aebb8109eb45d5c5fbf86"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -14074,6 +14076,7 @@
 							"application_id",
 							"bot_user_id",
 							"connection_requests",
+							"credential",
 							"environment_id",
 							"id",
 							"identity_id",
@@ -14091,7 +14094,7 @@
 							"type"
 						],
 						"requiredFields": ["agent_id", "environment_id", "id", "path", "type"],
-						"schemaHash": "b3c119bdc23617016402a54d11bb110c3db5e5f4094f99a4fc560c001e569e71"
+						"schemaHash": "71fec71ccef251ddd1a3f0c69c55e744e75f2243574aebb8109eb45d5c5fbf86"
 					},
 					"400": {
 						"contentTypes": ["application/json"],

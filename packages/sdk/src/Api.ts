@@ -6254,6 +6254,12 @@ export const CreateInboundChannel = Schema.Struct({
 export type CreateInboundChannel = typeof CreateInboundChannel.Type
 /** Response schema for a bound inbound conversation channel. */
 export const InboundChannel = Schema.Struct({
+	credential: Schema.NullOr(InboundChannelCredential)
+		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null)))
+		.annotate({
+			description:
+				"The vault reference used for replies. Null while pending or when reading an older server.",
+		}),
 	id: InboundChannelId,
 	...inboundChannelTarget,
 	bot_user_id: Schema.optionalKey(channelResource).annotate({

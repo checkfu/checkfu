@@ -8305,6 +8305,7 @@ export type JsonUpdateInboundBindingBodyInput = {
 	readonly metadata?: JsonResourceMetadataPatchInput | null | undefined
 }
 export type JsonInboundChannel = {
+	readonly credential: { readonly vault_id: string; readonly credential_id: string } | null
 	readonly id: string
 	readonly type: string
 	readonly agent_id: string
@@ -12421,6 +12422,7 @@ export interface PromiseOperationTypes {
 			readonly verification_token?: JsonSecretInput | undefined
 		}
 		readonly result: {
+			readonly credential: { readonly vault_id: string; readonly credential_id: string } | null
 			readonly id: string
 			readonly type: string
 			readonly agent_id: string

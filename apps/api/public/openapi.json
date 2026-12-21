@@ -48782,6 +48782,28 @@
 								"schema": {
 									"type": "object",
 									"properties": {
+										"credential": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"vault_id": {
+															"type": "string",
+															"minLength": 1
+														},
+														"credential_id": {
+															"type": "string",
+															"minLength": 1
+														}
+													},
+													"required": ["vault_id", "credential_id"],
+													"additionalProperties": false
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
 										"id": {
 											"type": "string",
 											"pattern": "^inc_[0-9a-f]{24}$"
@@ -49987,6 +50009,28 @@
 											"items": {
 												"type": "object",
 												"properties": {
+													"credential": {
+														"anyOf": [
+															{
+																"type": "object",
+																"properties": {
+																	"vault_id": {
+																		"type": "string",
+																		"minLength": 1
+																	},
+																	"credential_id": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"required": ["vault_id", "credential_id"],
+																"additionalProperties": false
+															},
+															{
+																"type": "null"
+															}
+														]
+													},
 													"id": {
 														"type": "string",
 														"pattern": "^inc_[0-9a-f]{24}$"
@@ -50660,6 +50704,28 @@
 								"schema": {
 									"type": "object",
 									"properties": {
+										"credential": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"vault_id": {
+															"type": "string",
+															"minLength": 1
+														},
+														"credential_id": {
+															"type": "string",
+															"minLength": 1
+														}
+													},
+													"required": ["vault_id", "credential_id"],
+													"additionalProperties": false
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
 										"id": {
 											"type": "string",
 											"pattern": "^inc_[0-9a-f]{24}$"
@@ -51305,6 +51371,28 @@
 								"schema": {
 									"type": "object",
 									"properties": {
+										"credential": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"vault_id": {
+															"type": "string",
+															"minLength": 1
+														},
+														"credential_id": {
+															"type": "string",
+															"minLength": 1
+														}
+													},
+													"required": ["vault_id", "credential_id"],
+													"additionalProperties": false
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
 										"id": {
 											"type": "string",
 											"pattern": "^inc_[0-9a-f]{24}$"
