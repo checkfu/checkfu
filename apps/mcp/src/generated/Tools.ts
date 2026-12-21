@@ -16,6 +16,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: true,
 	},
 	{
+		name: "agents_changeExperiment",
+		title: "Plan or change an agent experiment",
+		description:
+			"Plan a split for the saved draft. Read the experiment before applying, promoting, discarding or undoing promotion.",
+		method: "POST",
+		path: "/v1/agents/{agent_id}/experiment",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
+	},
+	{
 		name: "agents_createAgent",
 		title: "Create an agent",
 		description:
@@ -24,6 +35,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/agents",
 		readOnly: false,
 		idempotent: false,
+		destructive: false,
+	},
+	{
+		name: "agents_experiment",
+		title: "Read an agent experiment and compare its versions",
+		description:
+			"Read traffic share, a confirmation token and results over retained runs assigned to this experiment.",
+		method: "GET",
+		path: "/v1/agents/{agent_id}/experiment",
+		readOnly: true,
+		idempotent: true,
 		destructive: false,
 	},
 	{

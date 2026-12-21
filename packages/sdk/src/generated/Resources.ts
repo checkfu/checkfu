@@ -70,6 +70,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"agents", "archive">,
 		EndpointJsonBody<"agents", "archive">
 	>
+	readonly "agents.changeExperiment": OperationShape<
+		EndpointParams<"agents", "changeExperiment">,
+		EndpointQuery<"agents", "changeExperiment">,
+		RequestBody<"agents", "changeExperiment">,
+		EndpointSuccess<"agents", "changeExperiment">,
+		EndpointJsonSuccess<"agents", "changeExperiment">,
+		EndpointJsonBody<"agents", "changeExperiment">
+	>
 	readonly "agents.create": OperationShape<
 		EndpointParams<"agents", "create">,
 		EndpointQuery<"agents", "create">,
@@ -77,6 +85,14 @@ export interface CheckfuOperations {
 		EndpointSuccess<"agents", "create">,
 		EndpointJsonSuccess<"agents", "create">,
 		EndpointJsonBody<"agents", "create">
+	>
+	readonly "agents.experiment": OperationShape<
+		EndpointParams<"agents", "experiment">,
+		RelaxOptionalProps<EndpointQuery<"agents", "experiment">>,
+		RequestBody<"agents", "experiment">,
+		EndpointSuccess<"agents", "experiment">,
+		EndpointJsonSuccess<"agents", "experiment">,
+		EndpointJsonBody<"agents", "experiment">
 	>
 	readonly "agents.list": OperationShape<
 		EndpointParams<"agents", "list">,
@@ -2265,6 +2281,51 @@ export class EffectAgentsResource {
 		)
 	}
 
+	/** Plan a split for the saved draft. Read the experiment before applying, promoting, discarding or undoing promotion. */
+	changeExperiment(
+		agentId: PathParam<"agents", "changeExperiment", "agent_id">,
+		params: RequestBody<"agents", "changeExperiment">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"agents", "changeExperiment">>, CheckfuSdkError>
+	changeExperiment(
+		agentId: PathParam<"agents", "changeExperiment", "agent_id">,
+		params: RequestBody<"agents", "changeExperiment">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"agents", "changeExperiment">, CheckfuSdkError>
+	changeExperiment(
+		agentId: PathParam<"agents", "changeExperiment", "agent_id">,
+		params: RequestBody<"agents", "changeExperiment">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"agents", "changeExperiment">
+		| WithResponse<EndpointSuccess<"agents", "changeExperiment">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("agents", "changeExperiment", { agent_id: agentId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("agents.changeExperiment", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.agents.changeExperiment",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.agents.changeExperiment({
+									params: pathParams,
+									payload: requestPayload("agents", "changeExperiment", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "agents", endpoint: "changeExperiment" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+
 	/** Create a reusable agent configuration with a model and an optional system prompt. */
 	create(
 		params: RequestBody<"agents", "create">,
@@ -2296,6 +2357,52 @@ export class EffectAgentsResource {
 						}),
 					decodeResponse(CheckfuApi, { group: "agents", endpoint: "create" }),
 				),
+			),
+			options,
+		)
+	}
+
+	/** Read traffic share, a confirmation token and results over retained runs assigned to this experiment. */
+	experiment(
+		agentId: PathParam<"agents", "experiment", "agent_id">,
+		params: RelaxOptionalProps<EndpointQuery<"agents", "experiment">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"agents", "experiment">>, CheckfuSdkError>
+	experiment(
+		agentId: PathParam<"agents", "experiment", "agent_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"agents", "experiment">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"agents", "experiment">, CheckfuSdkError>
+	experiment(
+		agentId: PathParam<"agents", "experiment", "agent_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"agents", "experiment">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"agents", "experiment"> | WithResponse<EndpointSuccess<"agents", "experiment">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("agents", "experiment", { agent_id: agentId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("agents.experiment", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.agents.experiment",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.agents.experiment({
+									params: pathParams,
+									query:
+										params?.["experiment_id"] === undefined
+											? {}
+											: { experiment_id: params?.["experiment_id"] },
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
 			),
 			options,
 		)

@@ -1,3 +1,5 @@
+import type { ExperimentChange } from "../Tenant/TenantExperiments.ts"
+import type { TenantAgentMutationResult } from "../Tenant/TenantResourceStore.ts"
 import {
 	AgentId,
 	AgentVersionId,
@@ -101,6 +103,7 @@ import { checkAutomationArchiveConflict } from "./ArchiveInventory.ts"
 import { makeArtifactInputs } from "./ArtifactInputs.ts"
 import {
 	handled,
+	sha256Json,
 	idempotentId,
 	randomId,
 	recordedAt,
@@ -195,6 +198,21 @@ const publicModel = ({
 	...(provider_credential_id === "" ? {} : { provider_credential_id }),
 	...(isAgentEffort(effort) ? { effort } : {}),
 })
+
+// Wilson score interval for a binomial proportion at 95% confidence.
+const interval = (count: number, n: number) => {
+	if (n === 0) {
+		return null
+	}
+	const z = 1.959963984540054
+	const p = count / n
+	const center = p + (z * z) / (2 * n)
+	const margin = z * Math.sqrt((p * (1 - p) + (z * z) / (4 * n)) / n)
+	return {
+		low: Math.max(0, (center - margin) / (1 + (z * z) / n)),
+		high: Math.min(1, (center + margin) / (1 + (z * z) / n)),
+	}
+}
 
 const appendSkillHistory = (
 	history: string,
@@ -665,11 +683,48 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 		 * Checks an update against the agent as it is. In publish mode it also saves the result as the
 		 * next version (and drops the draft when the update is that draft); in draft mode it saves nothing.
 		 */
+		const recorded = Effect.fnUntraced(function* (
+			workspaceId: WorkspaceId,
+			id: AgentId,
+			updated: TenantAgentMutationResult,
+		) {
+			const tenant = tenants.forTenant(workspaceId)
+			if (updated.status === "not_found") {
+				return yield* reject(404, "Agent does not exist.", { resource_id: id })
+			}
+			if (updated.status === "archived") {
+				return yield* rejectArchived("Agent is archived and cannot be modified.", id)
+			}
+			if (updated.status === "version_conflict") {
+				return yield* reject(
+					409,
+					"The version or experiment changed. Finish any running experiment before publishing.",
+				)
+			}
+			if (updated.status !== "ok") {
+				return yield* reject(500, "Failed to update agent.")
+			}
+			yield* tenant.recordListingRows([agentListingRow(updated.agent, LISTED, false)], [])
+			yield* publishEvent({
+				event_type: "agent.updated",
+				resource_id: id,
+				change: updated.agent.version,
+				workspace_id: workspaceId,
+				occurred_at: updated.agent.updated_at,
+			})
+			return updated.agent
+		})
 		const updateAgent = Effect.fnUntraced(function* (
 			workspaceId: WorkspaceId,
 			id: AgentId,
 			payload: AgentUpdate,
-			mode: { readonly type: "publish"; readonly clearDraft: boolean } | { readonly type: "draft" },
+			mode:
+				| {
+						readonly type: "publish"
+						readonly clearDraft: boolean
+						readonly experiment?: ExperimentChange
+				  }
+				| { readonly type: "draft" },
 		) {
 			const tenant = tenants.forTenant(workspaceId)
 			const {
@@ -846,6 +901,9 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				return head
 			}
 			if (unchanged) {
+				if (mode.experiment) {
+					return yield* reject(409, "An experiment needs a draft that changes the agent.")
+				}
 				if (mode.clearDraft && head.draft_json !== "") {
 					const cleared = yield* tenant.setAgentDraftV2({
 						id,
@@ -885,32 +943,165 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				max_identical_tool_calls: nextMaxIdenticalToolCalls,
 				handoff_tools: nextHandoffTools,
 				clear_draft: mode.clearDraft,
+				...(mode.experiment ? { experiment: mode.experiment } : {}),
 				metadata_json: nextMetadataJson,
 			})
-			if (updated.status === "not_found") {
-				return yield* reject(404, "Agent does not exist.", { resource_id: id })
-			}
-			if (updated.status === "archived") {
-				return yield* rejectArchived("Agent is archived and cannot be modified.", id)
-			}
-			if (updated.status === "version_conflict") {
-				return yield* reject(409, "Agent version does not match.")
-			}
-			if (updated.status !== "ok") {
-				return yield* reject(500, "Failed to update agent.")
-			}
-			yield* tenant.recordListingRows([agentListingRow(updated.agent, LISTED, false)], [])
-			yield* publishEvent({
-				event_type: "agent.updated",
-				resource_id: id,
-				change: updated.agent.version,
-				workspace_id: workspaceId,
-				occurred_at: updated.agent.updated_at,
-			})
-			return updated.agent
+			return yield* recorded(workspaceId, id, updated)
 		})
 
 		return handlers
+			.handle("experiment", ({ params, query }) =>
+				Effect.gen(function* () {
+					const workspace = yield* CurrentWorkspace
+					const tenant = tenants.forTenant(workspace)
+					const experiment = yield* tenant.getExperiment(
+						workspace,
+						params.agent_id,
+						query.experiment_id,
+					)
+					if (!experiment) {
+						return yield* reject(404, "No matching experiment.")
+					}
+					const groups = yield* tenant.groupRunIndex(
+						{ workspace_id: workspace, agent_id: params.agent_id, experiment_id: experiment.id },
+						"version",
+					)
+					const goals = yield* tenant.experimentGoals(workspace, experiment.id)
+					const arm = (version: number) => {
+						const row = groups.find((g) => g.key === `${params.agent_id}:${version}`)
+						const runs = row?.runs ?? 0
+						const completed = row?.completed ?? 0
+						const failed = row?.failed ?? 0
+						return {
+							version,
+							runs,
+							completed,
+							failed,
+							completion_95: interval(completed, runs),
+							failure_95: interval(failed, runs),
+							p50_duration_ms: row?.p50_duration_ms ?? null,
+							p90_duration_ms: row?.p90_duration_ms ?? null,
+							cost_micro_usd: row?.cost_micro_usd ?? 0,
+							unpriced_requests: row?.unpriced_requests ?? 0,
+							goals: goals
+								.filter((goal) => goal.version === version)
+								.map(({ goal_id, hits, runs: measured }) => ({
+									goal_id,
+									hits,
+									runs: measured,
+									rate: hits / measured,
+									rate_95: interval(hits, measured),
+								})),
+						}
+					}
+					return {
+						id: experiment.id,
+						state: experiment.state,
+						share: experiment.share,
+						confirmation: experiment.confirmation,
+						baseline: arm(experiment.baseline),
+						candidate: arm(experiment.candidate),
+					}
+				}).pipe(handled),
+			)
+			.handle("changeExperiment", ({ params, payload }) =>
+				Effect.gen(function* () {
+					const workspace = yield* CurrentWorkspace
+					const tenant = tenants.forTenant(workspace)
+					const id = params.agent_id
+					const head = yield* tenant.getAgentV2(id)
+					if (!head || head.workspace_id !== workspace || head.status !== "active") {
+						return yield* reject(404, "Active agent not found.")
+					}
+					const next = yield* randomId(random, "confirm")
+					if (payload.type === "plan") {
+						const key = yield* randomId(random, "exp")
+						if (decodeAgentDraft(head.draft_json)?.base_version !== head.version) {
+							return yield* reject(409, "Save an agent draft before planning an experiment.")
+						}
+						const hash = yield* sha256Json(digest, head.draft_json)
+						if (
+							!(yield* tenant.planExperiment(
+								workspace,
+								id,
+								head.version,
+								head.draft_json,
+								hash,
+								payload.share,
+								key,
+								next,
+							))
+						) {
+							return yield* reject(409, "The agent changed or already has an active experiment.")
+						}
+						return { id: key }
+					}
+					const current = yield* tenant.getExperiment(workspace, id)
+					if (!current || current.confirmation !== payload.confirmation) {
+						return yield* reject(409, "Read the current experiment before confirming a change.")
+					}
+					const confirmation = payload.confirmation
+					if (payload.type === "apply") {
+						const draft = decodeAgentDraft(head.draft_json)
+						if (
+							!draft ||
+							current.state !== "draft" ||
+							head.version !== current.baseline ||
+							current.draft_hash !== (yield* sha256Json(digest, head.draft_json))
+						) {
+							return yield* reject(
+								409,
+								"The planned draft changed. Discard the plan and create another.",
+							)
+						}
+						yield* updateAgent(
+							workspace,
+							id,
+							{ ...draft.changes, version: current.baseline },
+							{
+								type: "publish",
+								clearDraft: true,
+								experiment: { type: "apply", confirmation, next, draft: head.draft_json },
+							},
+						)
+					} else if (
+						payload.type === "promote" ||
+						(payload.type === "discard" && current.state === "draft")
+					) {
+						if (
+							!(yield* tenant.finishExperiment(workspace, id, payload.type, confirmation, next))
+						) {
+							return yield* reject(409, "The experiment cannot make this change.")
+						}
+					} else {
+						if (
+							head.version !== current.candidate ||
+							(payload.type === "undo" ? current.state !== "promoted" : current.state !== "running")
+						) {
+							return yield* reject(409, "The experiment or published agent changed.")
+						}
+						const baseline = yield* tenant.getAgentVersionV2(id, current.baseline)
+						if (!baseline || baseline.workspace_id !== workspace) {
+							return yield* reject(409, "The baseline is unavailable.")
+						}
+						const updated = yield* tenant.updateAgentV2({
+							...baseline,
+							id,
+							expected_version: head.version,
+							version_id: AgentVersionId.make(yield* randomId(random, "aver")),
+							skill_history: appendSkillHistory(
+								head.skill_history,
+								head.skills,
+								head.version + 1,
+								baseline.skills,
+							),
+							experiment: { type: payload.type, confirmation, next },
+						})
+						yield* recorded(workspace, id, updated)
+					}
+					return { id: current.id }
+				}).pipe(handled),
+			)
 			.handle("create", ({ payload, headers }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace

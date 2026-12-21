@@ -57,6 +57,7 @@ export interface TenantRunIndexFilter {
 	readonly finished_before_ms?: number
 	/** Leaves out the runs of the sessions an eval run started for its cases. */
 	readonly without_eval_cases?: boolean
+	readonly experiment_id?: string
 }
 
 /** What runs are grouped by. */
@@ -127,6 +128,12 @@ const whereOf = (filter: TenantRunIndexFilter) => {
 			clauses.push(`${column} = ?`)
 			bindings.push(value)
 		}
+	}
+	if (filter.experiment_id !== undefined) {
+		clauses.push(
+			"EXISTS(SELECT 1 FROM experiment_sessions s WHERE s.session_id=runs_index.session_id AND s.version=runs_index.agent_version AND s.experiment_id=?)",
+		)
+		bindings.push(filter.experiment_id)
 	}
 	equal("session_id", filter.session_id)
 	equal("agent_id", filter.agent_id)

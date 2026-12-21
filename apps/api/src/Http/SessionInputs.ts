@@ -76,7 +76,22 @@ import * as Schema from "effect/Schema"
 import type { CreateSessionResource } from "./Api.ts"
 import { makeArtifactInputs } from "./ArtifactInputs.ts"
 import { isDefaultSessionInputs } from "./AutomationSessionInputs.ts"
-import { idempotentId, reject, rejectArchived } from "./HttpHelpers.ts"
+import { sha256Json, idempotentId, reject, rejectArchived } from "./HttpHelpers.ts"
+
+/** Stable across sessions for a known actor, and across retries for an anonymous session. */
+export const takesCandidate = (
+	digest: Digest.Digest["Service"],
+	split: { readonly id: string; readonly share: number },
+	traffic: { readonly id: string; readonly actor: string | undefined },
+) =>
+	Effect.map(
+		sha256Json(digest, [
+			split.id,
+			traffic.actor === undefined ? "session" : "actor",
+			traffic.actor ?? traffic.id,
+		]),
+		(hash) => Number.parseInt(hash.slice(0, 8), 16) / 2 ** 32 < split.share / 100,
+	)
 
 const isFileMountPath = Schema.is(FileMountPath)
 const decodeResources = Schema.decodeUnknownEffect(SessionResources)
@@ -291,6 +306,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 		agentVersion: number | null,
 		environmentId: EnvironmentId,
 		payload: {
+			readonly traffic?: { readonly id: string; readonly actor: string | undefined }
 			readonly vault_ids?: ReadonlyArray<string>
 			readonly mcp_server_credentials?: ReadonlyArray<{
 				readonly mcp_server_name: string
@@ -337,7 +353,15 @@ export const makeSessionInputs = Effect.gen(function* () {
 			if (environment.status === "archived") {
 				return yield* rejectArchived(`Environment ${environmentId} is archived.`, environmentId)
 			}
-			const pinned = agentVersion ?? head.version
+			const split = agentVersion === null ? head.experiment : undefined
+			const traffic = payload.traffic
+			const experimentId = traffic === undefined ? undefined : split?.id
+			let pinned = agentVersion ?? head.version
+			if (split !== undefined && traffic !== undefined) {
+				if (!(yield* takesCandidate(digest, split, traffic))) {
+					pinned = split.baseline
+				}
+			}
 			if (pinned < 1 || pinned > head.version) {
 				return yield* reject(404, `Agent ${agentId} has no version ${pinned}.`)
 			}
@@ -382,6 +406,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 			if (requested.length === 0 && implied.length === 0) {
 				return {
 					agent_version: pinned,
+					experimentId,
 					agent,
 					text,
 					machine: undefined,
@@ -412,6 +437,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 			}
 			return {
 				agent_version: pinned,
+				experimentId,
 				agent,
 				text,
 				machine: machineText,

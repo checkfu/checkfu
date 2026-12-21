@@ -64,6 +64,72 @@ const agentsArchiveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(agentsArchiveCommandSpec, flags),
 ).pipe(CommandWithDescription("Archive an agent"))
 
+const agentsChangeExperimentCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "agents change-experiment",
+	apiGroup: "agents",
+	apiEndpoint: "changeExperiment",
+	hasBody: true,
+	flags: [
+		{
+			propName: "agentId",
+			flagName: "agent-id",
+			wireName: "agent_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "type",
+			flagName: "type",
+			wireName: "type",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "share",
+			flagName: "share",
+			wireName: "share",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "confirmation",
+			flagName: "confirmation",
+			wireName: "confirmation",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const agentsChangeExperimentCommand = CommandMake(
+	"change-experiment",
+	{
+		agentId: FlagString("agent-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Agent ID")),
+		type: FlagLiterals("type", ["plan", "apply", "promote", "discard", "undo"]).pipe(
+			FlagWithDescription("Experiment action"),
+			FlagOptional,
+		),
+		share: FlagInt("share").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Percent of unpinned new sessions assigned to the saved draft"),
+			FlagOptional,
+		),
+		confirmation: FlagString("confirmation").pipe(
+			FlagWithDescription("Current confirmation token from reading this experiment"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(agentsChangeExperimentCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Plan a split for the saved draft. Read the experiment before applying, promoting, discarding or undoing promotion. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const agentsCreateCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "agents create",
 	apiGroup: "agents",
@@ -374,6 +440,48 @@ const agentsCreateCommand = CommandMake(
 			description: "Create an agent from YAML on stdin",
 		},
 	]),
+)
+
+const agentsExperimentCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "agents experiment",
+	apiGroup: "agents",
+	apiEndpoint: "experiment",
+	hasBody: false,
+	flags: [
+		{
+			propName: "agentId",
+			flagName: "agent-id",
+			wireName: "agent_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "experimentId",
+			flagName: "experiment-id",
+			wireName: "experiment_id",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const agentsExperimentCommand = CommandMake(
+	"experiment",
+	{
+		agentId: FlagString("agent-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Agent ID")),
+		experimentId: FlagString("experiment-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Experiment ID, defaults to the latest"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(agentsExperimentCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Read traffic share, a confirmation token and results over retained runs assigned to this experiment.",
+	),
 )
 
 const agentsListCommandSpec: GeneratedOperationDescriptor = {
@@ -7080,10 +7188,17 @@ const inboundBindingsCreateCommandSpec: GeneratedOperationDescriptor = {
 const inboundBindingsCreateCommand = CommandMake(
 	"create",
 	{
-		type: FlagLiterals("type", ["webhook"]).pipe(
-			FlagWithDescription("Source that delivers the events."),
-			FlagOptional,
-		),
+		type: FlagLiterals("type", [
+			"webhook",
+			"github",
+			"linear",
+			"notion",
+			"clerk",
+			"paddle",
+			"polar",
+			"resend",
+			"stripe",
+		]).pipe(FlagWithDescription("Source that delivers the events."), FlagOptional),
 		automationId: FlagString("automation-id").pipe(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Automation the incoming events start."),
@@ -10632,7 +10747,7 @@ const runsCreateCommand = CommandMake(
 		agent: FlagString("agent").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				'Agent to run in the session. Pass an ID to pin the latest version, or pass an object with type "agent", id, and version to pin a specific version, and overrides to change the model, reasoning effort, system prompt, MCP servers or tools for this session. (JSON, YAML, or @file)',
+				'Agent to run in the session. Pass an ID for the latest version or the active experiment split, or pass an object with type "agent", id, and version to pin a specific version, and overrides to change the model, reasoning effort, system prompt, MCP servers or tools for this session. (JSON, YAML, or @file)',
 			),
 			FlagOptional,
 		),
@@ -11071,7 +11186,7 @@ const sessionsCreateCommand = CommandMake(
 		agent: FlagString("agent").pipe(
 			FlagWithMetavar("VALUE|JSON|@FILE"),
 			FlagWithDescription(
-				'Agent to run in the session. Pass an ID to pin the latest version, or pass an object with type "agent", id, and version to pin a specific version, and overrides to change the model, reasoning effort, system prompt, MCP servers or tools for this session. (accepts value, JSON/YAML object, or @file)',
+				'Agent to run in the session. Pass an ID for the latest version or the active experiment split, or pass an object with type "agent", id, and version to pin a specific version, and overrides to change the model, reasoning effort, system prompt, MCP servers or tools for this session. (accepts value, JSON/YAML object, or @file)',
 			),
 			FlagOptional,
 		),
@@ -16193,7 +16308,9 @@ export const buildGeneratedResourceCommands = <
 			CommandWithDescription("Create, list, update and archive agents"),
 			CommandWithSubcommands([
 				agentsArchiveCommand,
+				agentsChangeExperimentCommand,
 				agentsCreateCommand,
+				agentsExperimentCommand,
 				agentsListCommand,
 				agentsMessageCommand,
 				agentsPublishCommand,

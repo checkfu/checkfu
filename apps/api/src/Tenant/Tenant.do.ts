@@ -1,3 +1,4 @@
+import type { ExperimentChange } from "./TenantExperiments.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type { WorkspaceRequestsPerMinute } from "@checkfu/sdk/Limits"
 import * as Clock from "effect/Clock"
@@ -278,6 +279,21 @@ export type TenantObjectShape = {
 	readonly acceptInvite: (
 		...args: Parameters<TenantStore["acceptInvite"]>
 	) => Effect.Effect<ReturnType<TenantStore["acceptInvite"]>>
+	readonly planExperiment: (
+		...args: Parameters<TenantStore["planExperiment"]>
+	) => Effect.Effect<ReturnType<TenantStore["planExperiment"]>>
+	readonly getExperiment: (
+		...args: Parameters<TenantStore["getExperiment"]>
+	) => Effect.Effect<ReturnType<TenantStore["getExperiment"]>>
+	readonly finishExperiment: (
+		...args: Parameters<TenantStore["finishExperiment"]>
+	) => Effect.Effect<ReturnType<TenantStore["finishExperiment"]>>
+	readonly recordExperimentSession: (
+		...args: Parameters<TenantStore["recordExperimentSession"]>
+	) => Effect.Effect<ReturnType<TenantStore["recordExperimentSession"]>>
+	readonly experimentGoals: (
+		...args: Parameters<TenantStore["experimentGoals"]>
+	) => Effect.Effect<ReturnType<TenantStore["experimentGoals"]>>
 	readonly createGoal: (
 		...args: Parameters<TenantStore["createGoal"]>
 	) => Effect.Effect<ReturnType<TenantStore["createGoal"]>>
@@ -951,6 +967,7 @@ export type TenantObjectShape = {
 		readonly stream_idle_timeout_seconds?: number | null
 		readonly max_identical_tool_calls?: number | null
 		readonly handoff_tools?: string
+		readonly experiment?: ExperimentChange
 		readonly clear_draft?: boolean
 		readonly metadata_json: string
 	}) => Effect.Effect<TenantAgentMutationResult>
@@ -1297,6 +1314,12 @@ export const TenantDOLive = TenantDO.make(
 				listInvites: (...args) => Effect.sync(() => store().listInvites(...args)),
 				revokeInvite: (...args) => Effect.sync(() => store().revokeInvite(...args)),
 				acceptInvite: (...args) => Effect.sync(() => store().acceptInvite(...args)),
+				planExperiment: (...args) => Effect.sync(() => store().planExperiment(...args)),
+				getExperiment: (...args) => Effect.sync(() => store().getExperiment(...args)),
+				finishExperiment: (...args) => Effect.sync(() => store().finishExperiment(...args)),
+				recordExperimentSession: (...args) =>
+					Effect.sync(() => store().recordExperimentSession(...args)),
+				experimentGoals: (...args) => Effect.sync(() => store().experimentGoals(...args)),
 				createGoal: (...args) => Effect.sync(() => store().createGoal(...args)),
 				listGoals: (...args) => Effect.sync(() => store().listGoals(...args)),
 				deleteGoal: (...args) => Effect.sync(() => store().deleteGoal(...args)),

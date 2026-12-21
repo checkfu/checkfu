@@ -5,8 +5,12 @@ import type { PromiseOperationTypes } from "./FetchBindings.ts"
 
 /** Parameters for `agents.archive`. */
 export type AgentArchiveParams = PromiseOperationTypes["agents.archive"]["query"]
+/** Parameters for `agents.changeExperiment`. */
+export type AgentChangeExperimentParams = PromiseOperationTypes["agents.changeExperiment"]["body"]
 /** Parameters for `agents.create`. */
 export type AgentCreateParams = PromiseOperationTypes["agents.create"]["body"]
+/** Parameters for `agents.experiment`. */
+export type AgentExperimentParams = PromiseOperationTypes["agents.experiment"]["query"]
 /** Parameters for `agents.list`. */
 export type AgentListParams = PromiseOperationTypes["agents.list"]["query"]
 /** Parameters for `agents.message`. */
@@ -397,7 +401,9 @@ export type WorkspaceMembersUpdateParams =
 /** The params type of each method that takes params, by operation id. */
 export interface ParamsByOperation {
 	readonly "agents.archive": AgentArchiveParams
+	readonly "agents.changeExperiment": AgentChangeExperimentParams
 	readonly "agents.create": AgentCreateParams
+	readonly "agents.experiment": AgentExperimentParams
 	readonly "agents.list": AgentListParams
 	readonly "agents.message": AgentMessageParams
 	readonly "agents.publish": AgentPublishParams

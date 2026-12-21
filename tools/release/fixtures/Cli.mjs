@@ -300,6 +300,19 @@ const publishedDraft = await run(["agents", "publish", ...draftingId, "--current
 assert.equal(publishedDraft.version, 2)
 assert.equal(publishedDraft.name, "Drafted")
 assert.equal(publishedDraft.draft, null)
+await run(["agents", "update", ...draftingId, "--target", "draft", "--name", "Candidate"])
+const experiment = ["agents", "change-experiment", ...draftingId]
+await run([...experiment, "--type", "plan", "--share", "10"])
+for (const [type, state] of [
+	["apply", "draft"],
+	["promote", "running"],
+	["undo", "promoted"],
+]) {
+	const split = await run(["agents", "experiment", ...draftingId])
+	assert.equal(split.state, state)
+	await run([...experiment, "--type", type, "--confirmation", split.confirmation])
+}
+assert.equal((await run(["agents", "experiment", ...draftingId])).state, "discarded")
 await run(["agents", "archive", ...draftingId])
 
 const environment = await run(["environments", "create", "--name", "CLI environment"])

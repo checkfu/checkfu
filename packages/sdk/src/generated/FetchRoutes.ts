@@ -4,7 +4,11 @@ import type { SdkFetchRoute } from "./FetchBindings.ts"
 
 export const agentsArchive =
 	"agents.archive POST /v1/agents/{agent_id}/archive 0 version" as SdkFetchRoute<"agents.archive">
+export const agentsChangeExperiment =
+	"agents.changeExperiment POST /v1/agents/{agent_id}/experiment 24" as SdkFetchRoute<"agents.changeExperiment">
 export const agentsCreate = "agents.create POST /v1/agents 26" as SdkFetchRoute<"agents.create">
+export const agentsExperiment =
+	"agents.experiment GET /v1/agents/{agent_id}/experiment 0 experiment_id" as SdkFetchRoute<"agents.experiment">
 export const agentsList =
 	"agents.list GET /v1/agents 0 page limit order include_archived name" as SdkFetchRoute<"agents.list">
 export const agentsMessage =

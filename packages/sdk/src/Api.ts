@@ -1591,7 +1591,7 @@ const SessionAgentReference = Schema.Union([
 	}),
 ]).annotate({
 	description:
-		'Agent to run in the session. Pass an ID to pin the latest version, or pass an object with type "agent", id, and version to pin a specific version, and overrides to change the model, reasoning effort, system prompt, MCP servers or tools for this session.',
+		'Agent to run in the session. Pass an ID for the latest version or the active experiment split, or pass an object with type "agent", id, and version to pin a specific version, and overrides to change the model, reasoning effort, system prompt, MCP servers or tools for this session.',
 })
 
 const AutomationAgentReference = AgentReference.annotate({
@@ -7431,7 +7431,95 @@ const InboundDeliveries = HttpApiGroup.make("inbound_deliveries").add(
 		}),
 )
 
+const confidence = Schema.NullOr(Schema.Struct({ low: Schema.Finite, high: Schema.Finite }))
+const experimentArm = Schema.Struct({
+	version: PositiveInt,
+	runs: Schema.Int,
+	completed: Schema.Int,
+	failed: Schema.Int,
+	completion_95: confidence,
+	failure_95: confidence,
+	p50_duration_ms: Schema.NullOr(Schema.Finite),
+	p90_duration_ms: Schema.NullOr(Schema.Finite),
+	cost_micro_usd: Schema.Finite,
+	unpriced_requests: Schema.Int,
+	goals: Schema.Array(
+		Schema.Struct({
+			goal_id: Schema.String,
+			runs: Schema.Int,
+			hits: Schema.Int,
+			rate: Schema.Finite,
+			rate_95: confidence,
+		}),
+	),
+})
+const experimentView = Schema.Struct({
+	id: Schema.String,
+	state: Schema.Literals(["draft", "running", "promoted", "discarded"]),
+	share: Schema.Int,
+	confirmation: Schema.String,
+	baseline: experimentArm,
+	candidate: experimentArm,
+})
+const experimentCommand = Schema.Union([
+	Schema.Struct({
+		type: Schema.Literal("plan").annotate({ description: "Experiment action" }),
+		share: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 99 })).annotate({
+			description: "Percent of unpinned new sessions assigned to the saved draft",
+		}),
+	}),
+	Schema.Struct({
+		type: Schema.Literals(["apply", "promote", "discard", "undo"]).annotate({
+			description: "Experiment action",
+		}),
+		confirmation: Schema.String.annotate({
+			description: "Current confirmation token from reading this experiment",
+		}),
+	}),
+])
 const Agents = HttpApiGroup.make("agents")
+	.add(
+		HttpApiEndpoint.get("experiment", "/v1/agents/:agent_id/experiment", {
+			params: agentParams,
+			query: {
+				experiment_id: Schema.optionalKey(
+					Schema.String.annotate({ description: "Experiment ID, defaults to the latest" }),
+				),
+			},
+			success: experimentView,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Read an agent experiment and compare its versions")
+			.annotate(
+				OpenApi.Description,
+				"Read traffic share, a confirmation token and results over retained runs assigned to this experiment.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "agents",
+				"x-forge-method-name": "experiment",
+				"x-checkfu-endpoint": { group: "agents", endpoint: "experiment" },
+				"x-checkfu-mcp": { name: "agents_experiment" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("changeExperiment", "/v1/agents/:agent_id/experiment", {
+			params: agentParams,
+			payload: experimentCommand,
+			success: Schema.Struct({ id: Schema.String }),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Plan or change an agent experiment")
+			.annotate(
+				OpenApi.Description,
+				"Plan a split for the saved draft. Read the experiment before applying, promoting, discarding or undoing promotion.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "agents",
+				"x-forge-method-name": "changeExperiment",
+				"x-checkfu-endpoint": { group: "agents", endpoint: "changeExperiment" },
+				"x-checkfu-mcp": { name: "agents_changeExperiment" },
+			}),
+	)
 	.add(
 		HttpApiEndpoint.post("create", "/v1/agents", {
 			headers: IdempotencyHeaders,

@@ -558,4 +558,15 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE INDEX workspace_invites_pending ON workspace_invites(workspace_id,expires_at) WHERE accepted_at IS NULL AND revoked_at IS NULL",
 		],
 	},
+	{
+		version: 57,
+		name: "agent_experiments",
+		statements: [
+			"CREATE TABLE agent_experiments(id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL,agent_id TEXT NOT NULL,baseline INTEGER NOT NULL,share INTEGER NOT NULL,state TEXT NOT NULL,confirmation TEXT NOT NULL,draft_hash TEXT NOT NULL)",
+			"CREATE INDEX agent_experiments_agent ON agent_experiments(agent_id)",
+			"CREATE UNIQUE INDEX agent_experiments_active ON agent_experiments(agent_id) WHERE state IN ('draft','running')",
+			"CREATE TABLE experiment_sessions(session_id TEXT PRIMARY KEY,experiment_id TEXT NOT NULL,version INTEGER NOT NULL)",
+			"CREATE INDEX experiment_sessions_experiment ON experiment_sessions(experiment_id,session_id)",
+		],
+	},
 ]

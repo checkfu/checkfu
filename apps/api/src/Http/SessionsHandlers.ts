@@ -2510,7 +2510,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					agentId,
 					agentVersion,
 					environmentId,
-					{ ...payload, vault_ids: vaultIds },
+					{
+						...payload,
+						vault_ids: vaultIds,
+						traffic: { id, actor: payload.initial_events?.[0]?.actor },
+					},
 					workspaceId,
 					askedTools === undefined
 						? undefined
@@ -2627,6 +2631,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							}),
 				})
 
+				if (given.experimentId !== undefined) {
+					yield* tenants
+						.forTenant(workspaceId)
+						.recordExperimentSession(given.experimentId, id, given.agent_version)
+				}
 				const unstored = yield* Effect.forEach(payload.resources ?? [], (resource, index) =>
 					Effect.gen(function* () {
 						if (
