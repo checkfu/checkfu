@@ -2602,11 +2602,28 @@ it.skipIf(!required && !chrome)(
 								await click("a", "Version 2")
 								await view(detail, "Read-only revision")
 								await verifyCliExample(2)
+								const rollback = () =>
+									evaluate<void>(
+										`document.querySelector('button[aria-label="Roll back to version 2"]').click()`,
+									)
+								await rollback()
+								await view(detail, "Publish version 2 as version 4?")
+								await click("button", "Cancel")
+								expect((await other.agents.retrieve(agent.id)).version).toBe(3)
+								await rollback()
+								await click("button", "Confirm rollback")
+								await view(detail, "Version 4 (current)")
+								expect(await other.agents.retrieve(agent.id)).toMatchObject({
+									version: 4,
+									system: newerSystem,
+									description: null,
+								})
+								expect((await other.sessions.retrieve(session.id)).agent.version).toBe(2)
 								expect((await other.sessions.list()).data.map((value) => value.id)).toEqual([
 									session.id,
 								])
 								process.stdout.write(
-									JSON.stringify({ browser: version, routes, persistedVersion: 3 }) + "\n",
+									JSON.stringify({ browser: version, routes, persistedVersion: 4 }) + "\n",
 								)
 							}),
 						)
