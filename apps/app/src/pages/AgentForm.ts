@@ -18,6 +18,7 @@ import {
 	problemsOf,
 	same,
 	workspaceToolIssue,
+	modelArgs,
 } from "../agent-draft.ts"
 import type { DraftProblems } from "../agent-draft.ts"
 import {
@@ -43,6 +44,9 @@ import { AgentToolFields } from "./AgentToolFields.ts"
 import { ModeControl } from "./AgentSourceControls.ts"
 import { providerKeySetup } from "./ProviderKeySetup.ts"
 
+const AgentStarters = Component.lazy("AgentStarters", () =>
+	import("./AgentStarters.ts").then((module) => module.AgentStarters),
+)
 const PublishDraft = Component.lazy("AgentPublish", () =>
 	import("./AgentPublish.ts").then(({ AgentPublish }) => AgentPublish),
 )
@@ -93,6 +97,7 @@ const Message = UiSchema.TaggedEnum({
 		submission: Schema.NullOr(Submission),
 	},
 	DiscardCreateDraft: {},
+	ChoosePreset: {},
 	ChangedDraft: { draft: Draft },
 	ChangedText: { field: Editable, value: Schema.String },
 	ChangedGitIdentity: { name: Schema.String, email: Schema.String },
@@ -258,19 +263,10 @@ class WriteAgent extends Command.Service<WriteAgent>()("dashboard/WriteAgent", {
 }
 
 class GetLatest extends Command.Service<GetLatest>()("dashboard/RefreshAgentForm", {
-	args: { id: Schema.String },
-	invalidates: ({ id }) => [GetAgent.entry({ id })],
+	args: { id: Schema.String, saved: Schema.optionalKey(Schema.Boolean) },
+	invalidates: ({ id, saved }) =>
+		saved ? [GetAgent.entry({ id }), CatalogChanged] : [GetAgent.entry({ id })],
 }) {
-	static readonly layer = this.toLayer(() => Effect.void)
-}
-
-class RefreshSavedAgent extends Command.Service<RefreshSavedAgent>()(
-	"dashboard/RefreshSavedAgent",
-	{
-		args: { id: Schema.String },
-		invalidates: ({ id }) => [GetAgent.entry({ id }), CatalogChanged],
-	},
-) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 
@@ -299,6 +295,7 @@ const FormModel = Schema.Struct({
 	draft: Draft,
 	showYaml: Schema.Boolean,
 	showOpenApi: Schema.Boolean,
+	choosing: Schema.Boolean,
 	source: Schema.NullOr(Source),
 	loadingYaml: Schema.Boolean,
 	yamlError: Schema.NullOr(Schema.String),
@@ -352,10 +349,6 @@ export const testSessionPath = (
 		...(accounts.length === 0 ? {} : { mcp_accounts: JSON.stringify(accounts) }),
 	})
 
-const modelArgs = ({ draft }: FormModel) => ({
-	search: draft.model.trim(),
-	...(draft.harness === "" ? {} : { harness: draft.harness }),
-})
 const sourceInvalid = (source: FormModel["source"]) =>
 	source !== null && (source.parsing || (source.touched && source.error !== null))
 const needsReview = (model: FormModel, current: Agent | null) =>
@@ -448,6 +441,7 @@ export const AgentForm = Html.component({
 					(props.current === null ? initialDraft : draftOf(props.current)),
 				showYaml: false,
 				showOpenApi: props.api !== undefined,
+				choosing: false,
 				source: null,
 				loadingYaml: false,
 				yamlError: null,
@@ -517,6 +511,7 @@ export const AgentForm = Html.component({
 					HtmlCommand.focus(DraftField.at("name"), () => Component.noop),
 				)
 			},
+			ChoosePreset: ($) => $.evolve({ choosing: true }),
 			ChangedDraft: ($, { draft }) => $.evolve({ draft, source: null }),
 			ChangedText: ($, { field, value }) =>
 				$.evolve({
@@ -688,7 +683,7 @@ export const AgentForm = Html.component({
 			Saved: ($, { id, version }) => {
 				const { base, testRun } = $.model
 				const saved = $.evolve({ pending: false, testRun: null, saved: true }).run(
-					RefreshSavedAgent.make({ id }),
+					GetLatest.make({ id, saved: true }),
 				)
 				if (testRun === null) {
 					return saved.emit(AgentEditorEvents.Saved({ id }))
@@ -750,6 +745,10 @@ export const AgentForm = Html.component({
 		view: (h, model) => {
 			const { draft, base, showYaml, source, loadingYaml, yamlError, pending, error, draftTicket } =
 				model
+			const fallback = (result: { readonly _tag: string }) =>
+				result._tag === "Failure"
+					? h.p.attr("role", "alert").children("Could not load the editor.")
+					: h.p.attr("role", "status").children("Loading editor…")
 			if (model.openingDraft) {
 				return h.p.attr("role", "status").children("Opening editor…")
 			}
@@ -761,7 +760,7 @@ export const AgentForm = Html.component({
 					SignIn(h, {
 						props: { embedded: true },
 						onEmit: { Authenticated: () => Message.Authenticated() },
-						fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
+						fallback,
 					}),
 				)
 			}
@@ -769,6 +768,7 @@ export const AgentForm = Html.component({
 				return providerKeySetup(h, (id) => Message.CloseCredential({ id }))
 			}
 			const problems = problemsOf(draft)
+			const disabled = !canSubmit(model, h.props.current, problems)
 			const blocked = pending
 			const hasDraft = draftTicket !== null && hasCreateDraft(model)
 			const review = needsReview(model, h.props.current)
@@ -820,7 +820,7 @@ export const AgentForm = Html.component({
 											disabled: !canPublish(model, h.props.current),
 										},
 										onEmit: { Publish: () => Message.Submit({ action: "publish" }) },
-										fallback: () => h.p.attr("role", "status").children("Loading draft…"),
+										fallback,
 									}),
 							model.draftRestored
 								? h.p.attr("role", "status").attrs(sx(ui.hint)).children("Draft restored.")
@@ -851,16 +851,22 @@ export const AgentForm = Html.component({
 												Changed: Message.ChangedYaml,
 												Discarded: () => Message.DiscardInvalidYaml(),
 											},
-											fallback: (result) =>
-												h.p
-													.attr("role", "status")
-													.children(
-														result._tag === "Failure"
-															? "Could not load the YAML editor."
-															: "Loading YAML…",
-													),
+											fallback,
 										})
 								: h.div.attrs(sx(styles.fields)).children(
+										h.props.create && !h.props.api && !h.props.server
+											? model.choosing
+												? AgentStarters(h, {
+														props: { draft, blocked },
+														onEmit: { Picked: Message.ChangedDraft },
+														fallback,
+													})
+												: same(draft, emptyDraft)
+													? Button(h, { type: "button", variant: "outline" })
+															.on("click", Message.ChoosePreset())
+															.children("Choose a preset")
+													: null
+											: null,
 										section(
 											"Definition",
 											h.div
@@ -944,7 +950,7 @@ export const AgentForm = Html.component({
 														? h.p
 																.attrs({ role: "status", ...sx(ui.controlHint) })
 																.children(
-																	"No model suggestions are available for this harness. Add a provider key, enter a model ID, or choose another harness.",
+																	"No models found. Add a provider key, enter a model ID or change harness.",
 																)
 														: null,
 													errorOf(h.queries.models) !== undefined ||
@@ -970,7 +976,7 @@ export const AgentForm = Html.component({
 															id: "agent-model-effort",
 															label: "Reasoning effort",
 															description: isAgentHarness(draft.harness)
-																? "Higher effort may take longer. The model uses the closest level it supports."
+																? "Higher effort can take longer. Models use the nearest supported level."
 																: "This harness uses its default. You can clear the saved level here.",
 														},
 														(attrs) => [
@@ -1016,8 +1022,7 @@ export const AgentForm = Html.component({
 															Add: () => Message.AddCredential(),
 															Focused: () => Message.CredentialFocusRestored(),
 														},
-														fallback: () =>
-															h.p.attr("role", "status").children("Loading model credential…"),
+														fallback,
 													}),
 										),
 										section(
@@ -1065,7 +1070,7 @@ export const AgentForm = Html.component({
 													description:
 														draft.builtins === undefined
 															? "Restrict this version to replies. Tool settings stay saved."
-															: "Restrict this version to replies. Reset workspace tool policies before saving.",
+															: "Replies only. Reset workspace tool policies before saving.",
 												},
 												(attrs) => [
 													h.input
@@ -1123,17 +1128,17 @@ export const AgentForm = Html.component({
 								base === null
 									? null
 									: Button(h, { type: "button", variant: "outline" })
-											.disabled(!edited(model) || !canSubmit(model, h.props.current, problems))
+											.disabled(!edited(model) || disabled)
 											.on("click", Message.Submit({ action: "draft" }))
 											.children("Save draft"),
 								Button(h, { type: "submit" })
 									.ref(SaveButton)
-									.disabled(!canSubmit(model, h.props.current, problems))
+									.disabled(disabled)
 									.children(base === null ? "Create agent" : "Save new version"),
 								Button(h, { type: "submit", variant: "outline" })
 									.attrs({ name: "save_action", value: "test" })
 									.ref(TestButton)
-									.disabled(!canSubmit(model, h.props.current, problems))
+									.disabled(disabled)
 									.children(base === null ? "Create and test" : "Save and test"),
 							),
 						),
@@ -1151,7 +1156,7 @@ export const AgentForm = Html.component({
 			LoadYaml.layer,
 			ParseYaml.layer,
 			WriteAgent.layer,
-			RefreshSavedAgent.layer,
+
 			GetLatest.layer,
 			ReviewAgentDraft.layer,
 		]),

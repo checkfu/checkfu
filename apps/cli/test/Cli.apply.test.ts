@@ -41,6 +41,38 @@ const plan = (result: CliRunResult) => {
 }
 
 describe("YAML projects", () => {
+	it("previews, applies and reconciles the four starter agents", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					for (const name of ["coding", "research", "shell", "plain"]) {
+						const root = yield* fs.makeTempDirectoryScoped()
+						yield* fs.copy(
+							new URL("../../../examples/" + name, import.meta.url).pathname,
+							path.join(root, "example"),
+						)
+						const apply = (flag: string) =>
+							cli.run(
+								[
+									"apply",
+									"--lock-file",
+									path.join(root, "checkfu-lock.json"),
+									flag,
+									path.join(root, "example"),
+								],
+								{ fileSystem: NodeFileSystem.layer },
+							)
+						expect(plan(yield* apply("--dry-run"))).toMatchObject([{ action: "create" }])
+						expect(plan(yield* apply("--yes"))).toMatchObject([{ action: "create" }])
+						expect(plan(yield* apply("--dry-run"))).toMatchObject([{ action: "unchanged" }])
+					}
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		))
+
 	it("applies and previews a workflow that maps literal dotted fields", () =>
 		Effect.runPromise(
 			Effect.scoped(

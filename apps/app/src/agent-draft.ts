@@ -87,6 +87,14 @@ export interface AgentDraft {
 	readonly savedModel?: string | undefined
 }
 
+export const modelArgs = (
+	{ draft }: { readonly draft: AgentDraft },
+	search = draft.model.trim(),
+) => ({
+	search,
+	...(draft.harness === "" ? {} : { harness: draft.harness }),
+})
+
 export const emptyDraft: AgentDraft = {
 	name: "",
 	harness: DEFAULT_AGENT_HARNESS,

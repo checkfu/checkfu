@@ -80,7 +80,7 @@ describe("reasoning effort parity across harnesses", () => {
 				])
 				expect(options.every((option) => !option.disabled)).toBe(true)
 				expect(page.container.textContent).toContain(
-					"Higher effort may take longer. The model uses the closest level it supports.",
+					"Higher effort can take longer. Models use the nearest supported level.",
 				)
 				await choose(effort, "high")
 				expect(effort.value).toBe("high")
