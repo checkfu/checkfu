@@ -706,6 +706,7 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 				throw new Error("The binding test did not create a complete inventory.")
 			}
 			expect(first.data[0]).toEqual({
+				automation_status: "active",
 				id: firstId,
 				path: `/v1/incoming/${firstId}`,
 				type: "linear",

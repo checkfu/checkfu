@@ -747,10 +747,17 @@ it(
 			})
 			const sentToWorkflowProvider = () =>
 				custody.calls.filter(({ url }) => url === workflowChatEndpoint)
-			const queued = await api.apiJson<{ readonly id: string }>(
-				`/v1/automations/${automation.id}/run`,
-				{ method: "POST", body: {}, signal },
-			)
+			const runPath = `/v1/automations/${automation.id}/run`
+			const refused = await api.apiJson(runPath, {
+				method: "POST",
+				body: { input: { note: "Read the note." } },
+				signal,
+			})
+			expect(refused).toMatchObject({
+				status: 400,
+				body: { error: { message: "run takes no body. Send input to run_with_input." } },
+			})
+			const queued = await api.apiJson<{ readonly id: string }>(runPath, { method: "POST", signal })
 			expect(queued.status).toBe(201)
 			const run = () =>
 				api.apiJson<{ readonly status: string }>(`/v1/automation_runs/${queued.body.id}`)
