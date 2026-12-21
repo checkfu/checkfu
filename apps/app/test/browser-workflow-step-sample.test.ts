@@ -108,15 +108,18 @@ it.skipIf(!required && !chrome)(
 								await text("x-order")
 								await text('{"id":43,"paid":true}')
 								await click("Save workflow")
+								await expect
+									.poll(() => client.automations.retrieve(id))
+									.toMatchObject({
+										nodes: {
+											request: {
+												url: "{{trigger.body.destination}}",
+												body: "{{trigger.body.order}}",
+											},
+										},
+									})
 							}),
 						)
-						await expect
-							.poll(() => client.automations.retrieve(id))
-							.toMatchObject({
-								nodes: {
-									request: { url: "{{trigger.body.destination}}", body: "{{trigger.body.order}}" },
-								},
-							})
 						expect((await client.automations.runs.list(id)).data).toEqual([])
 						expect(requests).toEqual([])
 						const input = {
@@ -403,18 +406,21 @@ it.skipIf(!required && !chrome)(
 								await click("Preview selected step")
 								await text("Would run an action for each item")
 								await click("Save workflow")
+								await expect
+									.poll(() => client.automations.retrieve(id))
+									.toMatchObject({
+										nodes: {
+											batch: {
+												items: "{{trigger#/body/order.list}}",
+												do: {
+													url: "{{trigger#/item/send~1to}}",
+													body: "{{trigger#/item/order.data}}",
+												},
+											},
+										},
+									})
 							}),
 						)
-						await expect
-							.poll(() => client.automations.retrieve(id))
-							.toMatchObject({
-								nodes: {
-									batch: {
-										items: "{{trigger#/body/order.list}}",
-										do: { url: "{{trigger#/item/send~1to}}", body: "{{trigger#/item/order.data}}" },
-									},
-								},
-							})
 						expect(received).toEqual([])
 						expect((await client.automations.runs.list(id)).data).toEqual([])
 						const input = {
@@ -525,21 +531,21 @@ it.skipIf(!required && !chrome)(
 								await text("Item 1 of 2")
 								expect(JSON.parse(await toolArguments())).toEqual({ path: { id: 42 } })
 								await click("Save workflow")
+								await expect
+									.poll(() => client.automations.retrieve(id))
+									.toMatchObject({
+										nodes: {
+											update: {
+												items: "{{trigger#/body/order.list}}",
+												do: {
+													target: { type: "openapi", url: "connection:tracker" },
+													arguments: { path: { id: "{{trigger#/item/issue~1id}}" } },
+												},
+											},
+										},
+									})
 							}),
 						)
-						await expect
-							.poll(() => client.automations.retrieve(id))
-							.toMatchObject({
-								nodes: {
-									update: {
-										items: "{{trigger#/body/order.list}}",
-										do: {
-											target: { type: "openapi", url: "connection:tracker" },
-											arguments: { path: { id: "{{trigger#/item/issue~1id}}" } },
-										},
-									},
-								},
-							})
 						expect((await client.automations.runs.list(id)).data).toEqual([])
 					} finally {
 						await client.close()
@@ -808,34 +814,34 @@ it.skipIf(!required && !chrome)(
 									await choose("workflow-each-add-list-sample", "nodes.read.output.body.labels")
 									await click("Cancel step")
 									await click("Save workflow")
+									await expect
+										.poll(() => client.automations.retrieve(automation.id))
+										.toMatchObject({
+											revision: 2,
+											run_count: 1,
+											nodes: {
+												done: { type: "end", result: "Paid: {{nodes.read.output.body.paid}}" },
+												http_1: { type: "http", body: "{{nodes.read.output.body}}" },
+												tool_1: {
+													type: "tool",
+													arguments: {
+														body: {
+															id: 0,
+															paid: false,
+															channel: "ops",
+															labels: "{{nodes.read.output.body.labels}}",
+															"delivery.note": "{{nodes#/read/output/body/delivery.note}}",
+														},
+													},
+												},
+											},
+										})
 								}),
 							TEST_API_KEY,
 							"https://api.test",
 							undefined,
 							{ previewOpenApi },
 						)
-						await expect
-							.poll(() => client.automations.retrieve(automation.id))
-							.toMatchObject({
-								revision: 2,
-								run_count: 1,
-								nodes: {
-									done: { type: "end", result: "Paid: {{nodes.read.output.body.paid}}" },
-									http_1: { type: "http", body: "{{nodes.read.output.body}}" },
-									tool_1: {
-										type: "tool",
-										arguments: {
-											body: {
-												id: 0,
-												paid: false,
-												channel: "ops",
-												labels: "{{nodes.read.output.body.labels}}",
-												"delivery.note": "{{nodes#/read/output/body/delivery.note}}",
-											},
-										},
-									},
-								},
-							})
 						expect(requests).toEqual([graph.nodes.read.url])
 					} finally {
 						await client.close()
@@ -1000,6 +1006,12 @@ it.skipIf(!required && !chrome)(
 								await text("Would send HTTP request")
 								expect(deliveries).toEqual([undefined, undefined])
 								await click("Save workflow")
+								await expect
+									.poll(() => client.automations.retrieve(automation.id))
+									.toMatchObject({
+										revision: changed.revision + 1,
+										nodes: { notify: { body: "{{nodes.measure.output.0.quantity}}" } },
+									})
 							}),
 						)
 						const browserRequests = apiRequests
@@ -1025,12 +1037,6 @@ it.skipIf(!required && !chrome)(
 								`${runPath}/steps/1/output?branch_id=${secondMeasure}`,
 							].sort(),
 						)
-						await expect
-							.poll(() => client.automations.retrieve(automation.id))
-							.toMatchObject({
-								revision: changed.revision + 1,
-								nodes: { notify: { body: "{{nodes.measure.output.0.quantity}}" } },
-							})
 						const second = await client.automations.runWithInput(automation.id, { input: input(9) })
 						await expect
 							.poll(() => client.automationRuns.retrieve(second.id), { timeout: 20_000 })
@@ -1183,19 +1189,19 @@ it.skipIf(!required && !chrome)(
 								await text("Would start agent")
 								await text("Review: 42")
 								await click("Save workflow")
+								await expect
+									.poll(() => client.automations.retrieve(automation.id))
+									.toMatchObject({
+										nodes: {
+											summarize: {
+												prompt:
+													"Summarize: {{nodes.prepare.output.0.quantity}} {{trigger.body.reference}}",
+											},
+											review: { prompt: "Review: {{nodes.prepare.output.0.quantity}}" },
+										},
+									})
 							}),
 						)
-						await expect
-							.poll(() => client.automations.retrieve(automation.id))
-							.toMatchObject({
-								nodes: {
-									summarize: {
-										prompt:
-											"Summarize: {{nodes.prepare.output.0.quantity}} {{trigger.body.reference}}",
-									},
-									review: { prompt: "Review: {{nodes.prepare.output.0.quantity}}" },
-								},
-							})
 						expect((await client.automations.runs.list(automation.id)).data).toMatchObject([
 							{ id: first.id, session_id: null },
 						])
