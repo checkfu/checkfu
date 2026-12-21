@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { mcpPermission } from "../src/Pi/PiActions.ts"
 import { continuationOf } from "../src/Pi/PiMcp.ts"
-import { builtinPermission, builtinToolOf } from "../src/Protocol/BuiltinTools.ts"
+import { builtinPermission, builtinToolOf, canPrewarm } from "../src/Protocol/BuiltinTools.ts"
 
 const reads = { name: "search", annotations: { readOnlyHint: true } }
 const writes = { name: "save", annotations: { readOnlyHint: false, destructiveHint: false } }
@@ -101,4 +101,17 @@ describe("the answers a person's result gives an MCP call paused for input", () 
 			meal: { action: "decline" },
 		})
 	})
+})
+
+it("prewarms only at the configured time for an allowed command", () => {
+	expect(canPrewarm(undefined, "bash")).toBe(true)
+	expect(canPrewarm(undefined, "process_start")).toBe(true)
+	expect(canPrewarm(undefined, "read")).toBe(false)
+	expect(canPrewarm(undefined)).toBe(false)
+	expect(canPrewarm({ prewarm: "never" }, "bash")).toBe(false)
+	expect(canPrewarm({ prewarm: "at_turn_start" }, "bash")).toBe(false)
+	expect(canPrewarm({ prewarm: "at_turn_start" })).toBe(true)
+	expect(canPrewarm({ prewarm: "at_turn_start", default: { enabled: false } })).toBe(false)
+	expect(canPrewarm({ tools: { bash: { policy: "always_ask" } } }, "bash")).toBe(false)
+	expect(canPrewarm({ tools: { process_start: { enabled: false } } }, "process_start")).toBe(false)
 })

@@ -270,6 +270,7 @@ export const PiSessionLive = PiSession.make(
 						const owner = workspace(session)
 						return {
 							declarations: workspaceToolDeclarations,
+							prewarm: (turn, when) => run(owner.prewarm({ turn }, when)),
 							enter: (turn) =>
 								run(
 									traceRpcEffect(

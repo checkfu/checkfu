@@ -655,6 +655,12 @@ export const BUILTIN_TOOL_SERVER = "builtin"
 
 export const AgentToolset = Schema.Struct({
 	type: Schema.Literal("agent_toolset"),
+	prewarm: Schema.optionalKey(Schema.Literals(["never", "on_tool_call", "at_turn_start"])).annotate(
+		{
+			description:
+				"Start a cloud machine when a command begins streaming (on_tool_call, the default), at turn start if the previous turn ran a command (at_turn_start), or only on demand (never). Setup still waits for use.",
+		},
+	),
 	default_config: Schema.optionalKey(PermissionConfig).annotate({
 		description:
 			"Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_search and ask_user, which this default never turns on.",

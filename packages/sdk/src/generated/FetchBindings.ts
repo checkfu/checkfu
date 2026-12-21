@@ -5551,6 +5551,7 @@ export type JsonBuiltinToolName =
 	| "ask_user"
 export type JsonAgentToolset = {
 	readonly type: "agent_toolset"
+	readonly prewarm?: "never" | "on_tool_call" | "at_turn_start"
 	readonly default_config?: {
 		readonly enabled?: boolean
 		readonly permission_policy?: { readonly type: JsonPermissionPolicy }
@@ -5728,6 +5729,7 @@ export type JsonAgentToolInput =
 	  }
 	| {
 			readonly type: "agent_toolset"
+			readonly prewarm?: "never" | "on_tool_call" | "at_turn_start"
 			readonly default_config?: {
 				readonly enabled?: boolean
 				readonly permission_policy?: { readonly type: JsonPermissionPolicy }
@@ -6039,6 +6041,7 @@ export type JsonAgentToolInputInput =
 	  }
 	| {
 			readonly type: "agent_toolset"
+			readonly prewarm?: "never" | "on_tool_call" | "at_turn_start" | undefined
 			readonly default_config?:
 				| {
 						readonly enabled?: boolean | undefined

@@ -1059,6 +1059,7 @@ describe("tool calls that wait on an answer", () => {
 				Effect.gen(function* () {
 					const toolset = {
 						type: "agent_toolset",
+						prewarm: "never",
 						configs: [
 							{ name: "bash", enabled: false },
 							{ name: "write", permission_policy: { type: "always_ask" } },
@@ -1108,6 +1109,7 @@ describe("tool calls that wait on an answer", () => {
 					expect(harness.requests.length).toBeGreaterThanOrEqual(3)
 					for (const request of harness.requests) {
 						expect(request.builtins).toEqual({
+							prewarm: "never",
 							tools: { bash: { enabled: false }, write: { policy: "always_ask" } },
 						})
 						expect(request.tools).toBeUndefined()

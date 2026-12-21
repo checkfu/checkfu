@@ -2128,6 +2128,92 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		return Date.parse(result?.processed_at ?? "") - sent
 	}
 
+	it("starts the cloud machine before command arguments finish and never runs an interrupted call", async () => {
+		const { id } = await createSession()
+		const release = Promise.withResolvers<void>()
+		const streaming = Promise.withResolvers<void>()
+		fakeOpenAI.setHandler(() => ({
+			kind: "tool_call",
+			name: "bash",
+			arguments: { command: "echo cancelled" },
+			beforeArguments: () => {
+				streaming.resolve()
+				return release.promise
+			},
+		}))
+		try {
+			const send = async (
+				event: ReturnType<typeof userMessage> | { readonly type: "user.interrupt" },
+			) => {
+				const result = await apiJson(`/v1/sessions/${id}/events`, {
+					method: "POST",
+					body: { events: [event] },
+				})
+				expect(result.status).toBe(200)
+			}
+			await send(userMessage("Start a command."))
+			await streaming.promise
+			await expect
+				.poll(
+					() => {
+						const lines = stripAnsi(workerLogs.join("")).split("\n")
+						return lines.some(
+							(line, index) =>
+								line.includes("workspace.machine.started") &&
+								(line.includes(id) || lines[index + 1]?.includes(id) === true),
+						)
+					},
+					{ timeout: 45_000 },
+				)
+				.toBe(true)
+			await send({ type: "user.interrupt" })
+			await waitForSession(id, (s) => s.status === "idle", 45_000)
+			expect(
+				(await listAllEvents(id)).filter((event) => event.type === "agent.tool_result"),
+			).toEqual([])
+		} finally {
+			release.resolve()
+		}
+	}, 90_000)
+
+	it("runs one streamed command with and without cloud prewarming", async () => {
+		const source = await apiJson<{ readonly model: { readonly id: string } }>(
+			`/v1/agents/${agentId}`,
+		)
+		const run = async (mode: "on_tool_call" | "never") => {
+			const agent = await createResource<{ readonly id: string }>("/v1/agents", {
+				name: `Warm ${mode}`,
+				model: source.body.model,
+				tools: [{ type: "agent_toolset", prewarm: mode }],
+			})
+			const session = await createResource<SessionResource>("/v1/sessions", {
+				agent: agent.id,
+				environment_id: environmentId,
+			})
+			let released = 0
+			const beforeArguments = async () => {
+				await sleep(500)
+				released = Date.now()
+			}
+			fakeOpenAI.setHandler((req) =>
+				req.toolOutputs.length === 0
+					? { kind: "tool_call", name: "bash", arguments: { command: "echo 10" }, beforeArguments }
+					: { kind: "reply", text: "Done" },
+			)
+			const sent = Date.now()
+			const elapsed = await firstCommand(session.id, 1)
+			expect(released).toBeGreaterThan(sent)
+			process.stderr.write(
+				`prewarm ${mode}: first command ${elapsed} ms, ${sent + elapsed - released} ms after arguments\n`,
+			)
+			expect(
+				(await apiFetch(`/v1/sessions/${session.id}/archive`, { method: "POST" })).status,
+			).toBe(200)
+		}
+		await run("never")
+		await run("on_tool_call")
+	}, 300_000)
+
 	it("times a ten-package environment's first command for a new layer, a restored machine and a woken one", async () => {
 		const packages = [
 			"is-number@7.0.0",

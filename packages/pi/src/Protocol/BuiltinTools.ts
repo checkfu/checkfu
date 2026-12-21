@@ -45,7 +45,10 @@ export const BuiltinToolConfig = Schema.Struct({
 })
 export type BuiltinToolConfig = typeof BuiltinToolConfig.Type
 
+/** When to begin starting a cold cloud machine. */
+export const Prewarm = Schema.Literals(["never", "on_tool_call", "at_turn_start"])
 export const BuiltinTools = Schema.Struct({
+	prewarm: Schema.optionalKey(Prewarm),
 	default: Schema.optionalKey(BuiltinToolConfig),
 	tools: Schema.optionalKey(
 		Schema.Record(Schema.String, BuiltinToolConfig).check(
@@ -97,6 +100,19 @@ export const builtinPermission = (
 		config?.default?.policy ??
 		(name === CHANNEL_MESSAGE_TOOL ? "always_ask" : "always_allow")
 	return policy === "always_ask" ? "ask" : "allow"
+}
+
+/** A speculative start is limited to command tools allowed without confirmation. */
+export const canPrewarm = (config: BuiltinTools | undefined, command?: string): boolean => {
+	const allowed = (name: string) => builtinPermission(config, name) === "allow"
+	if (command === undefined) {
+		return config?.prewarm === "at_turn_start" && (allowed("bash") || allowed("process_start"))
+	}
+	return (
+		(command === "bash" || command === "process_start") &&
+		(config?.prewarm ?? "on_tool_call") === "on_tool_call" &&
+		allowed(command)
+	)
 }
 
 /** The built-in tools a turn removes, except names an agent's own custom tool already uses. */

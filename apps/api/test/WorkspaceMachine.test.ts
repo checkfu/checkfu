@@ -806,6 +806,46 @@ describe("workspace machine", () => {
 		])
 	})
 
+	it("a first command joins a cold prewarm without a second start or speculative setup", async () => {
+		const { machine, state, touches } = makeMachine(undefined, {
+			setup: () => ({ script: "echo setup" }),
+		})
+		const opening = deferred()
+		const started = deferred()
+		Object.defineProperty(state, "opening", {
+			get: () => {
+				started.release()
+				return opening.held
+			},
+		})
+		const warm = machine.prewarm(new AbortController().signal)
+		await started.held
+		expect(touches()).toBe(0)
+		expect(state.commands).toHaveLength(0)
+		const command = machine.command(["true"], { cwd: "/", seconds: 5 }, undefined)
+		opening.release()
+		await warm
+		await command
+		expect(state.openAttempts).toBe(1)
+		expect(state.commands).toHaveLength(2)
+		expect(await machine.prewarm(new AbortController().signal)).toBe(false)
+	})
+
+	it("an unused prewarm leaves setup untouched, can sleep, and respects a paused workspace", async () => {
+		const { machine, state, touches } = makeMachine(undefined, {
+			setup: () => ({ script: "echo setup" }),
+		})
+		const signal = new AbortController().signal
+		expect(await machine.prewarm(signal)).toBe(true)
+		expect(state.commands).toHaveLength(0)
+		expect(touches()).toBe(0)
+		expect(await machine.sleep()).toBe(true)
+		expect(await machine.prewarm(signal)).toBe(true)
+		const paused = makeMachine(undefined, { startPaused: async () => true })
+		await expect(paused.machine.prewarm(signal)).rejects.toThrow("paused")
+		expect(paused.state.openAttempts).toBe(0)
+	})
+
 	it("counts every call into the machine as activity, and is busy only while one runs", async () => {
 		const { machine, state, touches } = makeMachine()
 		const running = deferred()
