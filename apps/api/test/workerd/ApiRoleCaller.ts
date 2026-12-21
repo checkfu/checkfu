@@ -37,6 +37,7 @@ const probes: Record<
 	keyof ApiShape,
 	(api: ApiClient, session: string) => Effect.Effect<ApiRoleProbeResult>
 > = {
+	dashboardSession: (api) => probe(api.dashboardSession({ type: "inspect", token: "invalid" })),
 	startMcpAuthorization: (api) =>
 		probe(
 			api.startMcpAuthorization({

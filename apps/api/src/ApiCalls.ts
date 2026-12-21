@@ -27,6 +27,36 @@ export type CredentialAccess = typeof CredentialAccess.Type
 /** Schema definitions for RPC calls exposed by `ApiWorker`. */
 export const ApiCalls = {
 	...OAuthApiCalls,
+	dashboardSession: {
+		args: Schema.Tuple([
+			Schema.Union([
+				Schema.Struct({ type: Schema.Literal("open"), key: Schema.String }),
+				Schema.Struct({ type: Schema.Literals(["inspect", "list"]), token: Schema.String }),
+				Schema.Struct({ type: Schema.Literal("revoke"), token: Schema.String, id: Schema.String }),
+			]),
+		]),
+		result: Schema.NullOr(
+			Schema.Union([
+				Schema.Struct({ type: Schema.Literal("opened"), id: Schema.String, token: Schema.String }),
+				Schema.Struct({
+					type: Schema.Literal("active"),
+					id: Schema.String,
+					workspace_id: Schema.NullOr(Schema.String),
+				}),
+				Schema.Struct({ type: Schema.Literal("revoked") }),
+				Schema.Struct({
+					type: Schema.Literal("sessions"),
+					sessions: Schema.Array(
+						Schema.Struct({
+							id: Schema.String,
+							created_at: Schema.Finite,
+							expires_at: Schema.Finite,
+						}),
+					),
+				}),
+			]),
+		),
+	},
 	previewMcpTools: { args: Schema.Tuple([McpPreviewRequest]), result: McpPreview },
 	previewOpenApi: { args: Schema.Tuple([Schema.JsonObject]), result: OpenApiPreview },
 	credentialAccess: {

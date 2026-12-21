@@ -149,6 +149,20 @@ it(
 					})
 				const removed = idOf((yield* add(gone.workspace)).body)
 				const retained = idOf((yield* add(kept.workspace)).body)
+				yield* directory.openDashboard(
+					"remove",
+					"one",
+					gone.workspace,
+					removed,
+					Number.MAX_SAFE_INTEGER,
+				)
+				yield* directory.openDashboard(
+					"keep",
+					"two",
+					kept.workspace,
+					retained,
+					Number.MAX_SAFE_INTEGER,
+				)
 				const before = yield* remaining(gone.workspace)
 				expect(before).toMatchObject({ sessions: 1, vaults: 1, usage: 1 })
 				expect(before.audit).toBeGreaterThan(0)
@@ -160,6 +174,8 @@ it(
 				})
 				expect((yield* call("GET", path)).status).toBe(404)
 				expect(yield* remaining(gone.workspace)).toEqual(PURGED)
+				expect(yield* directory.getDashboard("remove")).toBeNull()
+				expect(yield* directory.getDashboard("keep")).toMatchObject({ member: retained })
 				expect(yield* directory.activeMember(gone.workspace, removed)).toBeNull()
 				expect(yield* directory.activeMember(kept.workspace, retained)).toMatchObject({
 					id: retained,

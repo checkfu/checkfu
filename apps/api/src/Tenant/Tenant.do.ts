@@ -254,6 +254,18 @@ export type TenantObjectShape = {
 	readonly activeMember: (
 		...args: Parameters<TenantStore["activeMember"]>
 	) => Effect.Effect<ReturnType<TenantStore["activeMember"]>>
+	readonly openDashboard: (
+		...args: Parameters<TenantStore["openDashboard"]>
+	) => Effect.Effect<ReturnType<TenantStore["openDashboard"]>>
+	readonly getDashboard: (
+		...args: Parameters<TenantStore["getDashboard"]>
+	) => Effect.Effect<ReturnType<TenantStore["getDashboard"]>>
+	readonly listDashboards: (
+		...args: Parameters<TenantStore["listDashboards"]>
+	) => Effect.Effect<ReturnType<TenantStore["listDashboards"]>>
+	readonly revokeDashboard: (
+		...args: Parameters<TenantStore["revokeDashboard"]>
+	) => Effect.Effect<ReturnType<TenantStore["revokeDashboard"]>>
 	readonly createGoal: (
 		...args: Parameters<TenantStore["createGoal"]>
 	) => Effect.Effect<ReturnType<TenantStore["createGoal"]>>
@@ -1265,6 +1277,10 @@ export const TenantDOLive = TenantDO.make(
 				membership: (...args) => Effect.sync(() => store().membership(...args)),
 				changeMembership: (...args) => Effect.sync(() => store().changeMembership(...args)),
 				activeMember: (...args) => Effect.sync(() => store().activeMember(...args)),
+				openDashboard: (...args) => Effect.sync(() => store().openDashboard(...args)),
+				getDashboard: (...args) => Effect.sync(() => store().getDashboard(...args)),
+				listDashboards: (...args) => Effect.sync(() => store().listDashboards(...args)),
+				revokeDashboard: (...args) => Effect.sync(() => store().revokeDashboard(...args)),
 				createGoal: (...args) => Effect.sync(() => store().createGoal(...args)),
 				listGoals: (...args) => Effect.sync(() => store().listGoals(...args)),
 				deleteGoal: (...args) => Effect.sync(() => store().deleteGoal(...args)),

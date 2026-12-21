@@ -1,3 +1,7 @@
+import type { ApiCalls } from "../ApiCalls.ts"
+import * as SecureRandom from "effect/crypto/SecureRandom"
+import * as Base64Url from "effect/encoding/Base64Url"
+import type { TenantNamedApiKeyRecord } from "../Tenant/TenantStore.ts"
 import { ApiKeyId, DEFAULT_WORKSPACE_ID, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import * as Clock from "effect/Clock"
@@ -95,6 +99,137 @@ export const NamedApiKeysEnabled = Context.Reference<boolean>("@checkfu/api/Name
 	defaultValue: () => true,
 })
 
+const currentKey = (client: TenantClient["Service"], state: TenantNamedApiKeyRecord) =>
+	Effect.gen(function* (): Effect.fn.Return<NamedAuthResult> {
+		const now = yield* Clock.currentTimeMillis
+		if (state.expires_at !== null && state.expires_at <= now) {
+			return { caller: "expired", keyId: state.id, expiresAt: state.expires_at }
+		}
+		let scopes = state.scopes
+		if (state.member_id !== undefined && state.member_id !== null) {
+			const member = yield* client.directory.activeMember(state.workspace_id, state.member_id)
+			if (!member) {
+				return NO_CALLER
+			}
+			scopes = memberScopes(member.role, scopes)
+		}
+		if (state.last_used_at === null || now - state.last_used_at >= NAMED_KEY_USE_INTERVAL_MS) {
+			yield* client.directory.recordNamedApiKeyUse(state.id)
+		}
+		return {
+			caller: "named",
+			keyId: state.id,
+			workspaceId: isWorkspaceId(state.workspace_id) ? WorkspaceId.make(state.workspace_id) : null,
+			scopes,
+			memberId: state.member_id ?? null,
+		}
+	})
+
+const DASHBOARD_TOKEN = /^cfds_[A-Za-z0-9_-]{43}$/u
+const makeDashboardAccess = Effect.gen(function* () {
+	const tenants = yield* Effect.serviceOption(TenantClient)
+	const enabled = yield* NamedApiKeysEnabled
+	const digest = yield* Digest.Digest
+	const secret = yield* optionalSecret("CHECKFU_API_KEY").pipe(Effect.orDie)
+	const rootId =
+		secret === null
+			? null
+			: "root_" + (yield* hashApiKey(digest, "dashboard-root:" + Redacted.value(secret)))
+	const resolve = (token: string) =>
+		Effect.gen(function* () {
+			if (!DASHBOARD_TOKEN.test(token) || rootId === null || Option.isNone(tenants)) {
+				return null
+			}
+			const client = tenants.value
+			const session = yield* client.directory.getDashboard(yield* hashApiKey(digest, token))
+			if (session === null) {
+				return null
+			}
+			if (session.principal === rootId) {
+				return { session, auth: { caller: "root" as const } }
+			}
+			if (!enabled || session.member === null) {
+				return null
+			}
+			const key = yield* client.directory.getNamedApiKey(session.principal)
+			if (
+				!key ||
+				key.status !== "active" ||
+				key.workspace_id !== session.workspace ||
+				key.member_id !== session.member
+			) {
+				return null
+			}
+			const auth = yield* currentKey(client, key)
+			return auth.caller === "named" ? { session, auth } : null
+		})
+	return { resolve, rootId, secret }
+})
+
+type DashboardCall = typeof ApiCalls.dashboardSession
+
+/** Only the dashboard binding can exchange a submitted key or manage its own sign-ins. */
+export const dashboardSession = (command: DashboardCall["args"]["Type"][0]) =>
+	Effect.gen(function* (): Effect.fn.Return<
+		DashboardCall["result"]["Type"],
+		never,
+		TenantClient | Digest.Digest | SecureRandom.SecureRandom | Mac.Mac
+	> {
+		const { directory } = yield* TenantClient
+		const { resolve, rootId, secret } = yield* makeDashboardAccess
+		if (secret === null || rootId === null) {
+			return null
+		}
+		if (command.type === "open") {
+			const mac = yield* Mac.Mac
+			const salt = yield* mac.generateKey(Mac.hmacSha256).pipe(Effect.orDie)
+			const tag = yield* mac.sign(salt, utf8.encode(Redacted.value(secret))).pipe(Effect.orDie)
+			const root = yield* mac.verify(salt, tag, utf8.encode(command.key)).pipe(Effect.orDie)
+			let principal = rootId
+			let workspace: string | null = null
+			let member: string | null = null
+			let expires = (yield* Clock.currentTimeMillis) + 3_600_000
+			if (!root) {
+				if (!NAMED_KEY.test(command.key)) {
+					return null
+				}
+				const check = yield* loadNamedCaller
+				const named = yield* check(command.key)
+				if (named.caller !== "named" || !named.memberId || !named.workspaceId) {
+					return null
+				}
+				const key = yield* directory.getNamedApiKey(named.keyId)
+				if (!key || key.status !== "active") {
+					return null
+				}
+				principal = named.keyId
+				workspace = named.workspaceId
+				member = named.memberId
+				expires = Math.min(expires, key.expires_at ?? expires)
+			}
+			const random = yield* SecureRandom.SecureRandom
+			const token = "cfds_" + Base64Url.encode(yield* random.randomBytes(32))
+			const hash = yield* hashApiKey(yield* Digest.Digest, token)
+			const id = yield* directory.openDashboard(hash, principal, workspace, member, expires)
+			return { type: "opened", token, id }
+		}
+		const grant = yield* resolve(command.token)
+		if (!grant) {
+			return null
+		}
+		const { principal, workspace, id } = grant.session
+		switch (command.type) {
+			case "inspect":
+				return { type: "active", id, workspace_id: workspace }
+			case "list":
+				return { type: "sessions", sessions: yield* directory.listDashboards(principal) }
+			case "revoke":
+				return (yield* directory.revokeDashboard(principal, command.id))
+					? { type: "revoked" }
+					: null
+		}
+	})
+
 const loadNamedCaller = Effect.gen(function* () {
 	const digest = yield* Digest.Digest
 	const enabled = yield* NamedApiKeysEnabled
@@ -136,30 +271,7 @@ const loadNamedCaller = Effect.gen(function* () {
 			if (state === null || state.status !== "active" || state.secret_hash !== hash) {
 				return NO_CALLER
 			}
-			const now = yield* Clock.currentTimeMillis
-			if (state.expires_at !== null && state.expires_at <= now) {
-				return { caller: "expired", keyId: state.id, expiresAt: state.expires_at }
-			}
-			let scopes = state.scopes
-			if (state.member_id !== undefined && state.member_id !== null) {
-				const member = yield* client.directory.activeMember(state.workspace_id, state.member_id)
-				if (!member) {
-					return NO_CALLER
-				}
-				scopes = memberScopes(member.role, scopes)
-			}
-			if (state.last_used_at === null || now - state.last_used_at >= NAMED_KEY_USE_INTERVAL_MS) {
-				yield* client.directory.recordNamedApiKeyUse(state.id)
-			}
-			return {
-				caller: "named",
-				keyId: state.id,
-				workspaceId: isWorkspaceId(state.workspace_id)
-					? WorkspaceId.make(state.workspace_id)
-					: null,
-				scopes,
-				memberId: state.member_id ?? null,
-			}
+			return yield* currentKey(client, state)
 		})
 })
 
@@ -213,6 +325,7 @@ const authenticationLayer = <R>(
 		Effect.gen(function* () {
 			const mac = yield* Mac.Mac
 			const fallback = yield* loadFallback
+			const dashboard = yield* makeDashboardAccess
 			const verifySessionToken = yield* makeSessionTokenVerifier
 			const secret = yield* optionalSecret("CHECKFU_API_KEY").pipe(Effect.orDie)
 			const root =
@@ -253,15 +366,30 @@ const authenticationLayer = <R>(
 					const isRoot = yield* mac
 						.verify(root.key, root.tag, utf8.encode(presented))
 						.pipe(Effect.orDie)
-					if (isRoot) {
+					const grant = yield* dashboard.resolve(presented)
+					if (isRoot || grant?.auth.caller === "root") {
 						yield* admit(endpoint, group, "root_key")
 						return yield* handler.pipe(
 							Effect.provideService(ApiCaller, "root"),
 							Effect.provideService(AuthenticatedApiKeyWorkspace, null),
-							Effect.provideService(AuditActor, ROOT_ACTOR),
+							Effect.provideService(AuditActor, grant?.session.id ?? ROOT_ACTOR),
+							Effect.provideService(
+								CallerKeyCheck,
+								grant
+									? Effect.map(
+											dashboard.resolve(presented),
+											(again) => again?.auth.caller === "root",
+										)
+									: null,
+							),
 						)
 					}
-					const named = yield* fallback(presented)
+					const lookup = grant
+						? Effect.map(dashboard.resolve(presented), (again) =>
+								again?.auth.caller === "named" ? again.auth : NO_CALLER,
+							)
+						: fallback(presented)
+					const named = grant?.auth ?? (yield* lookup)
 					if (named.caller === "none") {
 						return yield* reject(401, "Invalid or missing API key.")
 					}
@@ -282,7 +410,7 @@ const authenticationLayer = <R>(
 							CallerKeyCheck,
 							// A check that cannot reach the key's record keeps the stream: only a refusal ends it.
 							Effect.map(
-								fallback(presented),
+								lookup,
 								(again) =>
 									again.caller === "named" &&
 									(again.scopes === null || again.scopes.includes(operationScope(group, endpoint))),
