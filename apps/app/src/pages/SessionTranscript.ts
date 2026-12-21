@@ -1,5 +1,5 @@
 import type { JsonSession, JsonSessionEvent, SessionMessagePreview } from "@checkfu/sdk/client"
-import { Button, ButtonLink } from "@checkfu/ui/controls"
+import { Button } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
@@ -7,12 +7,14 @@ import { Component } from "effect/ui"
 import type { View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
-import { vaultCredentialPath } from "../effect-ui/Navigation.ts"
 import { captureTurnOf } from "../session-capture.ts"
 import { sessionPath, sessionToolAnchor } from "../session-navigation.ts"
 import { toolElapsedOf, turnElapsedOf } from "../session-timing.ts"
 import type { ToolCalls } from "../tool-calls.ts"
 
+const SessionError = Component.lazy("SessionError", () =>
+	import("./SessionError.ts").then(({ SessionError }) => SessionError),
+)
 const SessionToolCall = Component.lazy("SessionToolCall", () =>
 	import("./SessionToolCall.ts").then(({ SessionToolCall }) => SessionToolCall),
 )
@@ -35,14 +37,6 @@ const styles = stylex.create({
 		paddingInline: space.xl,
 		paddingBlock: space.lg,
 	},
-	errorPanel: {
-		borderRadius: radius.lg,
-		backgroundColor: `color-mix(in oklab, ${color.redSurface} 50%, transparent)`,
-		color: color.red,
-		paddingInline: space.lg,
-		paddingBlock: space.md,
-	},
-	disclosure: { cursor: "pointer", color: color.red, fontSize: font.control },
 	highlight: {
 		backgroundColor: color.yellowSurface,
 		color: color.yellow,
@@ -234,54 +228,26 @@ function entry<M>(
 		case "user.interrupt":
 			return h.p.attrs(sx(ui.controlHint)).children("You interrupted the turn.")
 		case "session.error": {
-			const server = event.error.mcp_server_name
-			if (server !== undefined) {
-				const warning = h.p
-					.attrs(sx(ui.controlHint))
-					.children(`The turn continued without ${server}: ${event.error.message}`)
-				const account =
-					event.error.type === "mcp_authentication_failed_error"
-						? mcpAccounts?.find(({ mcp_server_name }) => mcp_server_name === server)
-						: undefined
-				return account?.vault_id === undefined
-					? warning
-					: h.div.attrs(sx(styles.turnFooter)).children(
-							warning,
-							ButtonLink(h, vaultCredentialPath(account.vault_id, account.credential_id), {
-								size: "sm",
-								variant: "outline",
-							})
-								.attrs({
-									target: "_blank",
-									rel: "noopener",
-									"aria-label": `Open current account in Vault (new tab) for ${server}`,
-								})
-								.children("Open current account in Vault (new tab)"),
-						)
-			}
-			return h.div
-				.attrs(sx(styles.stack, styles.errorPanel))
-				.children(
-					h.p.attrs(sx(ui.body)).children(event.error.message),
-					reviewRepositories === undefined
-						? null
-						: h.div
-								.attrs(sx(styles.stack))
-								.children(
-									h.p
-										.attrs(sx(ui.controlHint))
-										.children("Check the repository access, then send a new message to try again."),
-									h.div.children(
-										Button(h, { variant: "outline", size: "sm" })
-											.on("click", reviewRepositories)
-											.children("Review repository access"),
-									),
-								),
-					h.details.children(
-						h.summary.attrs(sx(styles.disclosure)).children("Error details"),
-						h.code.attrs(sx(ui.codeSmall)).children(event.error.type),
-					),
-				)
+			const { type, message, mcp_server_name: server } = event.error
+			const account =
+				type === "mcp_authentication_failed_error" && server !== undefined
+					? mcpAccounts?.find(({ mcp_server_name }) => mcp_server_name === server)
+					: undefined
+			return SessionError(h, {
+				key: String(event.seq),
+				props: {
+					type,
+					message,
+					server: server ?? null,
+					account:
+						account?.vault_id === undefined
+							? null
+							: { vault_id: account.vault_id, credential_id: account.credential_id },
+					reviewRepositories: reviewRepositories !== undefined,
+				},
+				onEmit: { Review: () => reviewRepositories },
+				fallback: () => h.p.attrs(sx(ui.controlHint)).children(message),
+			})
 		}
 		case "session.status_idle": {
 			const reason = event.stop_reason.type
