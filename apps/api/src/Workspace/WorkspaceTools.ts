@@ -74,7 +74,7 @@ export const decodeCopyFileArguments = Schema.decodeUnknownOption(CopyFileArgume
 
 export const BASH_TOOL: WorkspaceTool = {
 	name: "bash",
-	description: `Run a command with bash in the session's Linux machine, which starts the first time this is called. \`cwd\` is the directory to run in, /workspace when left out. Use /workspace for working files. Write deliverables to ${SESSION_OUTPUTS_PATH} to save them for the user after the turn completes. The machine and the file tools share both directories as well as mounted /mnt/skills, /mnt/artifacts, /mnt/session/uploads, and /mnt/memory paths (edits to read-write memory stores sync back to Checkfu). The machine saves /workspace and ${SESSION_OUTPUTS_PATH} when it sleeps after a period of inactivity. Running processes stop, and files and installations elsewhere on the machine are lost, except what the environment's setup installs again each time the machine starts. Keep a setup script in /workspace for anything else. Use copy_file when you want a writable copy of a read-only mounted File, Artifact, or Skill in /workspace. git, node, npm, python3 with pip and venv, ripgrep, jq, curl, unzip and zstd are installed, and only HTTP and HTTPS leave the machine, to the hosts the session's environment allows: clone over https, not ssh. The credentials of the repositories mounted in this session are added to their requests for you; they are never inside the machine. stdout and stderr come back together, and only the end of a long output is returned: send it to a file and read that when you need all of it. \`timeout\` is in seconds, ${BASH_SECONDS} when left out and at most ${MAX_BASH_SECONDS}. A command still running then is stopped, so start a server in the background with its output sent to a file. Once the machine has started, list a very large directory with find in a command: the find tool walks at most 100,000 files and directories.`,
+	description: `Run bash on Linux. Use /workspace (default cwd) for working files. Write deliverables to ${SESSION_OUTPUTS_PATH} to save them for the user. File tools share these and mounted /mnt/skills, /mnt/artifacts, /mnt/session/uploads, and /mnt/memory paths. Writable memory edits sync back. Use copy_file when you want a writable copy of a read-only mounted File, Artifact or Skill. Sleep preserves workspace and outputs but stops processes and discards other installs. Setup runs at startup. Includes git, node, npm, python3, pip, venv, ripgrep, jq, curl, unzip and zstd. Only allowed HTTP(S) hosts are reachable. Clone over HTTPS. Mount credentials are injected outside the machine. Redirect long or background output to a file. Combined stdout and stderr may be truncated. Timeout kills commands after ${BASH_SECONDS}s by default (max ${MAX_BASH_SECONDS}s). Use shell find above 100,000 entries.`,
 	parameters: toolParameters(BashToolArguments),
 }
 
@@ -86,7 +86,7 @@ export const COPY_FILE_TOOL: WorkspaceTool = {
 
 export const ARTIFACT_TOOL: WorkspaceTool = {
 	name: "save_artifact",
-	description: `Save files from /workspace or /mnt/session/outputs as an artifact. Pass an absolute directory and a name. Reusing the name adds a version when the files or source change. To start from an attached artifact, pass its mount path as made_from, such as /mnt/artifacts/document. Read its README.md for the content it expects. Leave inherited paths out of your directory. A .git folder is left out. Use an existing empty directory if the active source supplies every file. Include source files in the limits of ${MAX_TOOL_ARTIFACT_FILES} regular files, ${MAX_TOOL_ARTIFACT_FILE_BYTES / MEBIBYTE} MiB each and ${MAX_TOOL_ARTIFACT_TOTAL_BYTES / MEBIBYTE} MiB total.`,
+	description: `Save an absolute directory under /workspace or /mnt/session/outputs as a named artifact. Reuse its name to version changes. For inherited files, set made_from to the mounted artifact path, read its README.md and omit inherited paths. An empty directory works if everything is inherited. Excludes .git. Include source files in the limits of ${MAX_TOOL_ARTIFACT_FILES} regular files, ${MAX_TOOL_ARTIFACT_FILE_BYTES / MEBIBYTE} MiB each and ${MAX_TOOL_ARTIFACT_TOTAL_BYTES / MEBIBYTE} MiB total.`,
 	parameters: toolParameters(ArtifactToolArguments),
 }
 
@@ -113,14 +113,14 @@ export const RESTORE_TOOL: WorkspaceTool = {
 export const CHANNEL_MESSAGE_TOOL: WorkspaceTool = {
 	name: "send_channel_message",
 	description:
-		"Post a message to a chat conversation without waiting for a message from it, such as a report when long work finishes. Leave conversation_id out to post to the conversation this session started from. Pass a conversation_id (chc_...) to post to another conversation of a channel bound to this session's agent; only conversations the channel has received messages from can be reached. A person approves each message unless the agent allows this tool, and each conversation takes at most 5 messages a minute.",
+		"Send a chat update. Omit conversation_id for the original conversation or pass chc_... for one that has messaged this agent’s channel. Requires approval unless allowed. Limit 5 messages per conversation per minute.",
 	parameters: toolParameters(ChannelMessageArguments),
 }
 
 export const CONNECTION_REQUEST_TOOL: WorkspaceTool = {
 	name: REQUEST_CONNECTION_TOOL,
 	description:
-		"Get a link the person in this conversation opens to connect their account of one service, such as when a tool fails because no account is connected. Pass the service's catalog ID. Put the link in your reply to them. It works for a short time and only for their account, so never post it anywhere else. After they sign in, their next message can use the account.",
+		"Pass a service catalog ID for a short-lived connection link. Share it only in your reply to this person. Once connected, their next message can use the account.",
 	parameters: toolParameters(ConnectionRequestArguments),
 }
 

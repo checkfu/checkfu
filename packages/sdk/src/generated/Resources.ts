@@ -678,6 +678,30 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"catalog_entries", "getOpenApiDocument">,
 		EndpointJsonBody<"catalog_entries", "getOpenApiDocument">
 	>
+	readonly "codingTasks.delegateTask": OperationShape<
+		EndpointParams<"sessions", "delegateTask">,
+		EndpointQuery<"sessions", "delegateTask">,
+		RequestBody<"sessions", "delegateTask">,
+		EndpointSuccess<"sessions", "delegateTask">,
+		EndpointJsonSuccess<"sessions", "delegateTask">,
+		EndpointJsonBody<"sessions", "delegateTask">
+	>
+	readonly "codingTasks.taskArtifacts": OperationShape<
+		EndpointParams<"sessions", "taskArtifacts">,
+		RelaxOptionalProps<EndpointQuery<"sessions", "taskArtifacts">>,
+		RequestBody<"sessions", "taskArtifacts">,
+		EndpointSuccess<"sessions", "taskArtifacts">,
+		EndpointJsonSuccess<"sessions", "taskArtifacts">,
+		EndpointJsonBody<"sessions", "taskArtifacts">
+	>
+	readonly "codingTasks.taskStatus": OperationShape<
+		EndpointParams<"sessions", "taskStatus">,
+		EndpointQuery<"sessions", "taskStatus">,
+		RequestBody<"sessions", "taskStatus">,
+		EndpointSuccess<"sessions", "taskStatus">,
+		EndpointJsonSuccess<"sessions", "taskStatus">,
+		EndpointJsonBody<"sessions", "taskStatus">
+	>
 	readonly "custody.rewrap": OperationShape<
 		EndpointParams<"custody", "rewrap">,
 		EndpointQuery<"custody", "rewrap">,
@@ -5891,6 +5915,137 @@ export class EffectCatalogEntriesResource {
 							options,
 							() =>
 								this.#runtime.raw.catalog_entries.get({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+}
+
+export class EffectCodingTasksResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Run one capped session on its own branch. Retry with Idempotency-Key. Subscribe to session.status_idled and session.status_terminated for signed notifications and check task status after a pause. */
+	delegateTask(
+		params: RequestBody<"sessions", "delegateTask">,
+		options: WithResponseRequestOptions,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "delegateTask">>, CheckfuSdkError>
+	delegateTask(
+		params: RequestBody<"sessions", "delegateTask">,
+		options?: RequestOptions,
+	): Effect<EndpointSuccess<"sessions", "delegateTask">, CheckfuSdkError>
+	delegateTask(
+		params: RequestBody<"sessions", "delegateTask">,
+		options?: AnyRequestOptions,
+	): Effect<
+		| EndpointSuccess<"sessions", "delegateTask">
+		| WithResponse<EndpointSuccess<"sessions", "delegateTask">>,
+		CheckfuSdkError
+	> {
+		return unwrapResponse(
+			EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.codingTasks.delegateTask",
+					key !== undefined ? "idempotent" : "pre-commit-only",
+					withResolvedIdempotencyKey(options, key),
+					() =>
+						this.#runtime.raw.sessions.delegateTask({
+							headers: key === undefined ? {} : { "idempotency-key": key },
+							payload: requestPayload("sessions", "delegateTask", params),
+							responseMode: "decoded-and-response",
+						}),
+					decodeResponse(CheckfuApi, { group: "sessions", endpoint: "delegateTask" }),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Get the output file for the committed range. Download its content with the files API. An empty list means no matching file was saved. */
+	taskArtifacts(
+		sessionId: PathParam<"sessions", "taskArtifacts", "session_id">,
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "taskArtifacts">>,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "taskArtifacts">>, CheckfuSdkError>
+	taskArtifacts(
+		sessionId: PathParam<"sessions", "taskArtifacts", "session_id">,
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "taskArtifacts">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "taskArtifacts">, CheckfuSdkError>
+	taskArtifacts(
+		sessionId: PathParam<"sessions", "taskArtifacts", "session_id">,
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "taskArtifacts">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "taskArtifacts">
+		| WithResponse<EndpointSuccess<"sessions", "taskArtifacts">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "taskArtifacts", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("codingTasks.taskArtifacts", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.codingTasks.taskArtifacts",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.taskArtifacts({
+									params: pathParams,
+									query: {
+										kind: params["kind"],
+									},
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Read the first run and its captured commit range. The agent reports tests and pull request URL. Missing evidence stays null. */
+	taskStatus(
+		sessionId: PathParam<"sessions", "taskStatus", "session_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "taskStatus">>, CheckfuSdkError>
+	taskStatus(
+		sessionId: PathParam<"sessions", "taskStatus", "session_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "taskStatus">, CheckfuSdkError>
+	taskStatus(
+		sessionId: PathParam<"sessions", "taskStatus", "session_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "taskStatus">
+		| WithResponse<EndpointSuccess<"sessions", "taskStatus">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "taskStatus", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("codingTasks.taskStatus", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.codingTasks.taskStatus",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.taskStatus({
 									params: pathParams,
 									responseMode: "decoded-and-response",
 								}),
@@ -15224,6 +15379,7 @@ export class EffectResources {
 	readonly automations: EffectAutomationsResource
 	readonly budgets: EffectBudgetsResource
 	readonly catalogEntries: EffectCatalogEntriesResource
+	readonly codingTasks: EffectCodingTasksResource
 	readonly custody: EffectCustodyResource
 	readonly decisions: EffectDecisionsResource
 	readonly environments: EffectEnvironmentsResource
@@ -15257,6 +15413,7 @@ export class EffectResources {
 		this.automations = new EffectAutomationsResource(runtime)
 		this.budgets = new EffectBudgetsResource(runtime)
 		this.catalogEntries = new EffectCatalogEntriesResource(runtime)
+		this.codingTasks = new EffectCodingTasksResource(runtime)
 		this.custody = new EffectCustodyResource(runtime)
 		this.decisions = new EffectDecisionsResource(runtime)
 		this.environments = new EffectEnvironmentsResource(runtime)

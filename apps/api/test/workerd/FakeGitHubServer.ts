@@ -153,6 +153,24 @@ export const startFakeGitHubServer = async (
 
 	const server = createServer((req, res) => {
 		const url = new URL(req.url ?? "/", "http://127.0.0.1")
+		const destination = repositories.find(
+			({ name }) => url.pathname === "/repos/" + name + "/pulls",
+		)
+		if (
+			destination?.token &&
+			req.method === "POST" &&
+			req.headers.authorization === "Bearer " + destination.token
+		) {
+			respond(
+				req,
+				res,
+				url.pathname,
+				201,
+				{ "content-type": "application/json" },
+				JSON.stringify({ html_url: "https://github.com/" + destination.name + "/pull/17" }),
+			)
+			return
+		}
 		const repository = repositories.find(({ name }) => url.pathname.startsWith(`/${name}/`))
 		if (repository === undefined) {
 			respond(req, res, url.pathname, 404, { "content-type": "text/plain" }, "Not Found")

@@ -1635,6 +1635,71 @@ export class CatalogEntriesResource {
 	}
 }
 
+export class CodingTasksResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Run one capped session on its own branch. Retry with Idempotency-Key. Subscribe to session.status_idled and session.status_terminated for signed notifications and check task status after a pause. */
+	delegateTask(
+		params: PromiseOperationTypes["codingTasks.delegateTask"]["body"],
+		options?: PromiseRequestOptions,
+	): APIPromise<WithRequestId<PromiseOperationTypes["codingTasks.delegateTask"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "codingTasks.delegateTask",
+				method: "POST",
+				path: "/v1/coding_tasks",
+				safety: "idempotency-key-gated",
+				key: "optional",
+			},
+			{ body: params },
+			options,
+		)
+	}
+
+	/** Get the output file for the committed range. Download its content with the files API. An empty list means no matching file was saved. */
+	taskArtifacts(
+		sessionId: PromiseOperationTypes["codingTasks.taskArtifacts"]["path"]["session_id"],
+		params: PromiseOperationTypes["codingTasks.taskArtifacts"]["query"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["codingTasks.taskArtifacts"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "codingTasks.taskArtifacts",
+				method: "GET",
+				path: "/v1/coding_tasks/{session_id}/artifacts",
+				safety: "idempotent",
+				query: ["kind"],
+			},
+			{ path: { session_id: sessionId }, query: params },
+			options,
+		)
+	}
+
+	/** Read the first run and its captured commit range. The agent reports tests and pull request URL. Missing evidence stays null. */
+	taskStatus(
+		sessionId: PromiseOperationTypes["codingTasks.taskStatus"]["path"]["session_id"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["codingTasks.taskStatus"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "codingTasks.taskStatus",
+				method: "GET",
+				path: "/v1/coding_tasks/{session_id}",
+				safety: "idempotent",
+			},
+			{ path: { session_id: sessionId } },
+			options,
+		)
+	}
+}
+
 export class CustodyResource {
 	readonly #runtime: PromiseSdkRuntime
 
@@ -5628,6 +5693,7 @@ export class PromiseResources {
 	readonly automations: AutomationsResource
 	readonly budgets: BudgetsResource
 	readonly catalogEntries: CatalogEntriesResource
+	readonly codingTasks: CodingTasksResource
 	readonly custody: CustodyResource
 	readonly decisions: DecisionsResource
 	readonly environments: EnvironmentsResource
@@ -5661,6 +5727,7 @@ export class PromiseResources {
 		this.automations = new AutomationsResource(runtime)
 		this.budgets = new BudgetsResource(runtime)
 		this.catalogEntries = new CatalogEntriesResource(runtime)
+		this.codingTasks = new CodingTasksResource(runtime)
 		this.custody = new CustodyResource(runtime)
 		this.decisions = new DecisionsResource(runtime)
 		this.environments = new EnvironmentsResource(runtime)
@@ -8288,6 +8355,35 @@ export type JsonUpdateBudgetBodyInput = {
 	readonly hard_limit?: number | undefined
 	readonly action?: "alert" | "block" | undefined
 }
+export type JsonCodingTaskInputInput = {
+	readonly agent: string
+	readonly environment_id?: string | undefined
+	readonly repository: string
+	readonly checkout?:
+		| { readonly type: "branch"; readonly name: string }
+		| { readonly type: "commit"; readonly sha: string }
+		| null
+		| undefined
+	readonly task: string
+	readonly mode: "patch" | "pr"
+	readonly budget_micro_usd: number
+	readonly credential?: string | undefined
+}
+export type JsonSessionRunStatus =
+	| "queued"
+	| "running"
+	| "requires_action"
+	| "completed"
+	| "stopped"
+	| "failed"
+export type JsonFileOrigin =
+	| { readonly type: "upload" }
+	| {
+			readonly type: "session"
+			readonly session_id: string
+			readonly turn: number
+			readonly path: string
+	  }
 export type JsonRewrapCustodyBodyInput = {
 	readonly direction: "seal" | "rotate"
 	readonly cursor?: string | undefined
@@ -8682,14 +8778,6 @@ export type JsonUpdateEvalSetBodyInput = {
 	readonly graders?: ReadonlyArray<JsonEvalGraderInput> | undefined
 }
 export type JsonCompleteFileUploadBodyInput = { readonly sha256: string }
-export type JsonFileOrigin =
-	| { readonly type: "upload" }
-	| {
-			readonly type: "session"
-			readonly session_id: string
-			readonly turn: number
-			readonly path: string
-	  }
 export type JsonCreateFileUploadBodyInput = {
 	readonly filename: string
 	readonly content_type?: string | undefined
@@ -8823,13 +8911,6 @@ export type JsonTestInboundChannelInput = {
 	readonly text: string
 	readonly timeout_ms?: number | undefined
 }
-export type JsonSessionRunStatus =
-	| "queued"
-	| "running"
-	| "requires_action"
-	| "completed"
-	| "stopped"
-	| "failed"
 export type JsonStopReason = {
 	readonly type:
 		| "end_turn"
@@ -12145,6 +12226,62 @@ export interface PromiseOperationTypes {
 					}
 			  }
 	}
+	"codingTasks.delegateTask": {
+		readonly path: never
+		readonly query: never
+		readonly body: JsonCodingTaskInputInput
+		readonly result: {
+			readonly type: "coding_task"
+			readonly id: string
+			readonly branch: string
+			readonly mode: "patch" | "pr"
+			readonly status: JsonSessionRunStatus
+			readonly artifacts: "pending" | "available" | "none"
+			readonly head: string | null
+			readonly base: string | null
+			readonly summary: string | null
+			readonly tests_passed: boolean | null
+			readonly pr_url: string | null
+		}
+	}
+	"codingTasks.taskArtifacts": {
+		readonly path: { readonly session_id: string }
+		readonly query: { readonly kind: "diff" | "patch" }
+		readonly body: never
+		readonly result: {
+			readonly data: ReadonlyArray<{
+				readonly id: string
+				readonly type: "file"
+				readonly filename: string
+				readonly content_type: string
+				readonly mime_type?: string
+				readonly size: number
+				readonly size_bytes?: number
+				readonly sha256: string
+				readonly origin: JsonFileOrigin
+				readonly created_at: string
+				readonly expires_at: string | null
+			}>
+		}
+	}
+	"codingTasks.taskStatus": {
+		readonly path: { readonly session_id: string }
+		readonly query: never
+		readonly body: never
+		readonly result: {
+			readonly type: "coding_task"
+			readonly id: string
+			readonly branch: string
+			readonly mode: "patch" | "pr"
+			readonly status: JsonSessionRunStatus
+			readonly artifacts: "pending" | "available" | "none"
+			readonly head: string | null
+			readonly base: string | null
+			readonly summary: string | null
+			readonly tests_passed: boolean | null
+			readonly pr_url: string | null
+		}
+	}
 	"custody.rewrap": {
 		readonly path: never
 		readonly query: never
@@ -14102,6 +14239,7 @@ export interface PromiseOperationTypes {
 			}
 			readonly resources: ReadonlyArray<
 				| {
+						readonly coding_task?: { readonly mode: "patch" | "pr"; readonly branch: string }
 						readonly id: string
 						readonly type: "github_repository"
 						readonly url: string
@@ -14226,6 +14364,7 @@ export interface PromiseOperationTypes {
 			}
 			readonly resources: ReadonlyArray<
 				| {
+						readonly coding_task?: { readonly mode: "patch" | "pr"; readonly branch: string }
 						readonly id: string
 						readonly type: "github_repository"
 						readonly url: string
@@ -14362,6 +14501,7 @@ export interface PromiseOperationTypes {
 			}
 			readonly resources: ReadonlyArray<
 				| {
+						readonly coding_task?: { readonly mode: "patch" | "pr"; readonly branch: string }
 						readonly id: string
 						readonly type: "github_repository"
 						readonly url: string
@@ -14515,6 +14655,7 @@ export interface PromiseOperationTypes {
 				}
 				readonly resources: ReadonlyArray<
 					| {
+							readonly coding_task?: { readonly mode: "patch" | "pr"; readonly branch: string }
 							readonly id: string
 							readonly type: "github_repository"
 							readonly url: string
@@ -14636,6 +14777,7 @@ export interface PromiseOperationTypes {
 			}
 			readonly resources: ReadonlyArray<
 				| {
+						readonly coding_task?: { readonly mode: "patch" | "pr"; readonly branch: string }
 						readonly id: string
 						readonly type: "github_repository"
 						readonly url: string
@@ -14760,6 +14902,7 @@ export interface PromiseOperationTypes {
 			}
 			readonly resources: ReadonlyArray<
 				| {
+						readonly coding_task?: { readonly mode: "patch" | "pr"; readonly branch: string }
 						readonly id: string
 						readonly type: "github_repository"
 						readonly url: string
@@ -14884,6 +15027,7 @@ export interface PromiseOperationTypes {
 			}
 			readonly resources: ReadonlyArray<
 				| {
+						readonly coding_task?: { readonly mode: "patch" | "pr"; readonly branch: string }
 						readonly id: string
 						readonly type: "github_repository"
 						readonly url: string
@@ -15002,6 +15146,7 @@ export interface PromiseOperationTypes {
 			}
 			readonly resources: ReadonlyArray<
 				| {
+						readonly coding_task?: { readonly mode: "patch" | "pr"; readonly branch: string }
 						readonly id: string
 						readonly type: "github_repository"
 						readonly url: string
@@ -15499,6 +15644,7 @@ export interface PromiseOperationTypes {
 		readonly body: JsonFileMountParamsInput
 		readonly result:
 			| {
+					readonly coding_task?: { readonly mode: "patch" | "pr"; readonly branch: string }
 					readonly id: string
 					readonly type: "github_repository"
 					readonly url: string
@@ -15572,6 +15718,7 @@ export interface PromiseOperationTypes {
 		readonly result: {
 			readonly data: ReadonlyArray<
 				| {
+						readonly coding_task?: { readonly mode: "patch" | "pr"; readonly branch: string }
 						readonly id: string
 						readonly type: "github_repository"
 						readonly url: string
@@ -15641,6 +15788,7 @@ export interface PromiseOperationTypes {
 		readonly body: never
 		readonly result:
 			| {
+					readonly coding_task?: { readonly mode: "patch" | "pr"; readonly branch: string }
 					readonly id: string
 					readonly type: "github_repository"
 					readonly url: string
@@ -15707,6 +15855,7 @@ export interface PromiseOperationTypes {
 		readonly body: JsonUpdateSessionResourceBodyInput
 		readonly result:
 			| {
+					readonly coding_task?: { readonly mode: "patch" | "pr"; readonly branch: string }
 					readonly id: string
 					readonly type: "github_repository"
 					readonly url: string

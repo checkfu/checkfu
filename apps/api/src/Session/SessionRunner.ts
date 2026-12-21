@@ -2292,6 +2292,14 @@ export const makeSessionRunner = Effect.gen(function* () {
 			}
 			const ext: SessionExtendedContext = {
 				...DEFAULT_EXTENDED_CONTEXT,
+				...(input.model_spend_limit_micro_usd !== undefined &&
+				input.resources.some(
+					(resource) =>
+						resource.type === "github_repository" &&
+						resource.coding_task?.branch === "checkfu/" + input.session_id,
+				)
+					? { run_spend_limits: { "1": input.model_spend_limit_micro_usd } }
+					: {}),
 				...(input.created_by_member ? { created_by_member: input.created_by_member } : {}),
 				mcp_server_credentials: input.mcp_server_credentials,
 				machine_credentials: input.machine_credentials,

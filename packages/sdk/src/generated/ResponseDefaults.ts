@@ -179,6 +179,9 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 	"budgets.resume": { object: { blocked_by_unpriced_request: { default: false } } },
 	"budgets.retrieve": { object: { blocked_by_unpriced_request: { default: false } } },
 	"budgets.update": { object: { blocked_by_unpriced_request: { default: false } } },
+	"codingTasks.taskArtifacts": {
+		object: { data: { plan: { array: { object: { expires_at: { default: null } } } } } },
+	},
 	"environments.archive": { object: { runner_key: { default: null } } },
 	"environments.create": { object: { runner_key: { default: null } } },
 	"environments.deleteRunnerKey": { object: { runner_key: { default: null } } },

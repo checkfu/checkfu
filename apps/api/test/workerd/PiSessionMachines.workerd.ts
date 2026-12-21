@@ -947,6 +947,60 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		expect(await replyAfterTurn(session.id, "Where are we?", 1)).toContain("zone eu-west-b eu-west")
 	}, 300_000)
 
+	it.each(["patch", "pr"])(
+		"delivers a coding task mailbox on the mounted branch in %s mode",
+		async (mode) => {
+			fakeOpenAI.setHandler((req) =>
+				req.toolOutputs.length === 0
+					? {
+							kind: "tool_call",
+							name: "bash",
+							arguments: {
+								cwd: "/workspace/repository",
+								command:
+									"set -e; echo change > task.txt; git add task.txt; git commit -qm 'Task change'; git branch --show-current" +
+									(mode === "pr"
+										? '; git push -q origin HEAD && gh api repos/acme/api/pulls -f title=Change -f base=main -f head="$(git branch --show-current)" --jq .html_url'
+										: ""),
+							},
+						}
+					: { kind: "reply", text: "Tests: passed\n" + req.toolOutputs[0] },
+			)
+			const task = await createResource<{ id: string; branch: string }>("/v1/coding_tasks", {
+				agent: agentId,
+				environment_id: environmentId,
+				task: "Add task.txt",
+				repository: "https://github.com/acme/api",
+				credential: TEST_GITHUB_TOKEN,
+				mode,
+				budget_micro_usd: 1_000_000,
+			})
+			await waitForSession(task.id, (s) => s.status === "idle" && s.turn === 1, 240_000)
+			const savedOutputs = await outputsAt(task.id, 1)
+			expect(savedOutputs.files, JSON.stringify(savedOutputs)).toHaveLength(2)
+			const path = "/v1/coding_tasks/" + task.id
+			const status = await apiJson<{ summary: string; base: string; head: string }>(path)
+			expect(status.body.summary).toContain(task.branch)
+			expect(status.body.base).toMatch(/^[0-9a-f]{40}$/u)
+			expect(status.body.head).toMatch(/^[0-9a-f]{40}$/u)
+			expect(status.body).toMatchObject({
+				status: "completed",
+				artifacts: "available",
+				branch: task.branch,
+				tests_passed: true,
+				pr_url: mode === "pr" ? "https://github.com/acme/api/pull/17" : null,
+			})
+			if (mode === "pr") {
+				expect(fakeGitHub.git("acme/api", "rev-parse", task.branch).trim()).toBe(status.body.head)
+			}
+			const saved = await apiJson<{ data: Array<{ id: string }> }>(path + "/artifacts?kind=patch")
+			expect((await fileBytes(saved.body.data[0]?.id ?? "")).toString()).toContain(
+				"Subject: [PATCH] Task change",
+			)
+		},
+		300_000,
+	)
+
 	it("checks out the branch it was asked for when a tag has the same name", async () => {
 		const tree = fakeGitHub.git("acme/api", "rev-parse", "main^{tree}").trim()
 		const tip = fakeGitHub.git("acme/api", "rev-parse", "main").trim()

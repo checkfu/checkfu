@@ -371,7 +371,7 @@ fi
 next=$(mktemp -d "$parent/.clone-XXXXXX")
 trap 'rm -rf -- "$next"' EXIT
 trap 'exit 143' TERM INT HUP
-chmod 755 -- "$next"
+chmod 755 "$next"
 if [ "$kind" = default ]; then
 	if [ "$depth" = full ]; then
 		git clone -q -- "$url" "$next"
@@ -399,6 +399,12 @@ else
 			git checkout -q --detach FETCH_HEAD
 		fi
 	)
+fi
+if [ -n "$6" ]; then
+ git -C "$next" update-ref refs/checkfu/base HEAD
+ git -C "$next" checkout -qb "$6"
+ git -C "$next" config user.name "Checkfu"
+ git -C "$next" config user.email "agent@checkfu.invalid"
 fi
 if [ "$(id -u)" -eq 0 ] && id -u agent >/dev/null 2>&1; then
 	chown -hR agent:agent -- "$next"
@@ -439,8 +445,35 @@ export const cloneCommand = (
 		kind,
 		ref,
 		normalizeCloneDepth(options?.depth),
+		...(repository.coding_task ? [repository.coding_task.branch] : []),
 	]
 }
+
+/** Export committed work as a binary-safe diff and a mailbox without changing the checkout. */
+export const codingArtifacts = (directory: string, outputs: string, branch: string) =>
+	[
+		"sh",
+		"-ec",
+		`cd "$1"
+[ "$(git symbolic-ref --short HEAD)" = "$3" ]
+base=$(git rev-parse --verify refs/checkfu/base)
+head=$(git rev-parse --verify HEAD)
+[ "$head" != "$base" ] || exit 0
+git merge-base --is-ancestor "$base" "$head"
+out=$(mktemp -d "$2/.task-XXXXXX")
+trap 'rm -rf -- "$out"' EXIT
+name=coding-$base-$head
+git diff --binary --no-ext-diff "$base" "$head" > "$out/$name.diff"
+mv -f -- "$out/$name.diff" "$2/"
+if [ -z "$(git rev-list --merges "$base..$head")" ]; then
+ git format-patch --stdout --binary "$base..$head" > "$out/$name.patch"
+ mv -f -- "$out/$name.patch" "$2/"
+fi`,
+		"sh",
+		directory,
+		outputs,
+		branch,
+	] as const
 
 export const CLONE_SECONDS = 600
 

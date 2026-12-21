@@ -1,5 +1,10 @@
 import { RepositoryCheckout } from "@checkfu/domain/Session"
-import { EnvironmentConfig, RepositoryAccess, RepositoryCloneDepth } from "@checkfu/sdk/Schemas"
+import {
+	CodingTaskMount,
+	EnvironmentConfig,
+	RepositoryAccess,
+	RepositoryCloneDepth,
+} from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { MachineCredentialBinding } from "./MachineCredentials.ts"
 
@@ -7,6 +12,7 @@ export const TurnToken = Schema.Struct({ turn: Schema.Finite })
 export type TurnToken = typeof TurnToken.Type
 
 export const RepositoryMount = Schema.Struct({
+	coding_task: Schema.optionalKey(CodingTaskMount),
 	id: Schema.String,
 	url: Schema.String,
 	mount_path: Schema.String,

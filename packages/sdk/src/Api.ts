@@ -8145,7 +8145,111 @@ const SessionMetadataFilter = Schema.String.check(
 	}),
 )
 
+/** A coding task runs once, as the first turn of the returned session. */
+export const CodingTaskInput = Schema.Struct({
+	agent: ResourceId.annotate({ description: "Agent ID for the coding task" }),
+	environment_id: CreateSessionBody.fields.environment_id,
+	repository: GitHubRepositoryParams.fields.url
+		.check(Schema.isMinLength(1))
+		.annotate({ description: "HTTPS repository URL to clone" }),
+	checkout: GitHubRepositoryParams.fields.checkout,
+	task: Schema.String.check(
+		Schema.isMinLength(1),
+		Schema.isMaxLength(32_000),
+		isNotBlank("Task"),
+	).annotate({ description: "Change to make and how to check it" }),
+	mode: Schema.Literals(["patch", "pr"]).annotate({
+		description:
+			"Use patch for read-only repository access or pr to authorize the agent to push its branch and open a pull request",
+	}),
+	budget_micro_usd: RunModelSpendLimit.check(Schema.isGreaterThan(0)),
+	credential: Schema.optionalKey(
+		RepositoryTokenText.annotate({
+			description: "Repository token for a private clone or pull request. Never returned.",
+		}),
+	),
+})
+const CodingTask = Schema.Struct({
+	type: Schema.Literal("coding_task"),
+	id: SessionId,
+	branch: Schema.String,
+	mode: CodingTaskInput.fields.mode,
+	status: SessionRunStatus,
+	artifacts: Schema.Literals(["pending", "available", "none"]).annotate({
+		description:
+			"Output capture follows the idle notification. Poll until available or none before requesting files.",
+	}),
+	head: Schema.NullOr(Schema.String),
+	base: Schema.NullOr(Schema.String),
+	summary: Schema.NullOr(Schema.String),
+	tests_passed: Schema.NullOr(Schema.Boolean),
+	pr_url: Schema.NullOr(Schema.String),
+})
 const Sessions = HttpApiGroup.make("sessions")
+	.add(
+		HttpApiEndpoint.post("delegateTask", "/v1/coding_tasks", {
+			headers: IdempotencyHeaders,
+			payload: CodingTaskInput,
+			success: CodingTask.pipe(HttpApiSchema.status(201)),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Delegate a coding task")
+			.annotate(
+				OpenApi.Description,
+				"Run one capped session on its own branch. Retry with Idempotency-Key. Subscribe to session.status_idled and session.status_terminated for signed notifications and check task status after a pause.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "codingTasks",
+				"x-forge-method-name": "delegateTask",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "delegateTask" },
+				"x-checkfu-mcp": { name: "delegate_task", destructive: true },
+				"x-checkfu-cli": { groupDescription: "Delegate coding tasks and read their results" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("taskStatus", "/v1/coding_tasks/:session_id", {
+			params: sessionParams,
+			success: CodingTask,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Read a coding task")
+			.annotate(
+				OpenApi.Description,
+				"Read the first run and its captured commit range. The agent reports tests and pull request URL. Missing evidence stays null.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "codingTasks",
+				"x-forge-method-name": "taskStatus",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "taskStatus" },
+				"x-checkfu-mcp": { name: "task_status" },
+				"x-checkfu-cli": { groupDescription: "Delegate coding tasks and read their results" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("taskArtifacts", "/v1/coding_tasks/:session_id/artifacts", {
+			params: sessionParams,
+			query: {
+				kind: Schema.Literals(["diff", "patch"]).annotate({
+					description: "Choose diff for git apply or patch for git am",
+				}),
+			},
+			success: Schema.Struct({ data: Schema.Array(FileResource) }),
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List coding task files")
+			.annotate(
+				OpenApi.Description,
+				"Get the output file for the committed range. Download its content with the files API. An empty list means no matching file was saved.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "codingTasks",
+				"x-forge-method-name": "taskArtifacts",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "taskArtifacts" },
+				"x-checkfu-mcp": { name: "task_artifacts" },
+				"x-checkfu-cli": { groupDescription: "Delegate coding tasks and read their results" },
+			}),
+	)
+
 	.add(
 		HttpApiEndpoint.post("create", "/v1/sessions", {
 			headers: IdempotencyHeaders,

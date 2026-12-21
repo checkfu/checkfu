@@ -2025,7 +2025,14 @@ export const RepositoryCloneDepth = Schema.Int.check(
 		"Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit.",
 })
 
+export const CodingTaskMount = Schema.Struct({
+	mode: Schema.Literals(["patch", "pr"]),
+	branch: Schema.String.check(
+		Schema.isPattern(/^checkfu\/[A-Za-z0-9_-]+$/u, { expected: "a task branch" }),
+	),
+})
 export const GitHubRepositoryResource = Schema.Struct({
+	coding_task: Schema.optionalKey(CodingTaskMount),
 	id: SessionResourceId,
 	type: Schema.Literal("github_repository"),
 	url: RepositoryUrl,

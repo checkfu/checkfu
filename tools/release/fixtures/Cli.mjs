@@ -1427,6 +1427,23 @@ await run(["memory-stores", "archive", ...storeId])
 await run(["memory-stores", "delete", ...storeId])
 await run(["vaults", "archive", ...vaultId])
 await run(["vaults", "delete", ...vaultId])
+const coding = await run(
+	["coding-tasks", "delegate-task", "--idempotency-key", "installed-coding"],
+	{
+		agent: agent.id,
+		repository: "https://github.com/acme/api",
+		task: "Review the tests",
+		mode: "patch",
+		budget_micro_usd: 50_000,
+	},
+)
+const codingId = ["--session-id", coding.id]
+assert.equal(coding.branch, "checkfu/" + coding.id)
+assert.equal((await run(["coding-tasks", "task-status", ...codingId])).branch, coding.branch)
+assert.deepEqual(
+	(await run(["coding-tasks", "task-artifacts", ...codingId, "--kind", "patch"])).data,
+	[],
+)
 await run(["agents", "archive", ...agentId])
 await run(["environments", "archive", ...environmentId])
 await run(["environments", "delete", ...environmentId])
