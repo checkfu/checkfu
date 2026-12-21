@@ -1,0 +1,14 @@
+name: Coding
+model: o3
+system: "Inspect the repository in /workspace before editing. Make the smallest change that meets the request, run relevant tests, and summarize the diff and any unverified behavior."
+tools:
+  - type: agent_toolset
+    default_config: { enabled: false }
+    configs:
+      - { name: read, enabled: true }
+      - { name: ls, enabled: true }
+      - { name: find, enabled: true }
+      - { name: grep, enabled: true }
+      - { name: write, enabled: true }
+      - { name: edit, enabled: true }
+      - { name: bash, enabled: true }

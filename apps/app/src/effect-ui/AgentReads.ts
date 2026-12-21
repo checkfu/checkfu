@@ -5,14 +5,8 @@ import { Effect, Schema } from "effect"
 import { checkfu } from "../api.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
 
-const PermissionConfig = {
-	enabled: Schema.optionalKey(Schema.Boolean),
-	permission_policy: Schema.optionalKey(
-		Schema.Struct({ type: Schema.Literals(["always_allow", "always_ask"]) }),
-	),
-}
 const ConnectorPermissionConfig = {
-	...PermissionConfig,
+	enabled: Schema.optionalKey(Schema.Boolean),
 	permission_policy: Schema.optionalKey(
 		Schema.Struct({ type: Schema.Literals(["always_allow", "always_ask", "allow_read_only"]) }),
 	),
@@ -26,24 +20,7 @@ export const McpToolset = Schema.Struct({
 	default_config: Schema.optionalKey(Schema.Struct(ConnectorPermissionConfig)),
 	configs: ToolConfigs,
 })
-export const WorkspaceToolName = Schema.Literals([
-	"read",
-	"ls",
-	"find",
-	"grep",
-	"write",
-	"edit",
-	"delete",
-	"bash",
-	"copy_file",
-	"save_artifact",
-	"send_channel_message",
-	"codemode",
-	"workspace_history",
-	"workspace_diff",
-	"workspace_restore",
-])
-export const WorkspaceToolPermission = Schema.Struct(PermissionConfig)
+
 const isAgentToolset = (value: unknown): value is ApiAgentToolset =>
 	typeof value === "object" && value !== null && "type" in value && value.type === "agent_toolset"
 // Read by kind with the SDK's type, so a built-in tool or a setting the form has no editor for

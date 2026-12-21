@@ -1,0 +1,8 @@
+name: Shell
+model: o3
+system: "Use bash to inspect the workspace and run the requested commands. Ask before destructive operations. Report exit codes and relevant output."
+tools:
+  - type: agent_toolset
+    default_config: { enabled: false }
+    configs:
+      - { name: bash, enabled: true }

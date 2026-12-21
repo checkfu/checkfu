@@ -24,6 +24,74 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 const model = "browser-journey-model"
 
 it.skipIf(!required && !chrome)(
+	"switches starter presets and saves an editable research agent",
+	{ timeout: 60_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const client = new Checkfu({
+						baseURL: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						await withDashboard(apiFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { click, fill } = connectionControls(browser)
+								await browser.send("Page.navigate", { url: origin + "/agents/new" })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await click("Choose a preset")
+								for (const name of ["Coding", "Shell", "Plain assistant", "Research"]) {
+									await click(name)
+									await until(
+										() =>
+											browser.evaluate<boolean>(
+												"document.querySelector('#agent-name').value===" +
+													JSON.stringify(name) +
+													" && !!document.querySelector('#agent-model').value && !!document.querySelector('#agent-system').value",
+											),
+										"filled " + name,
+									)
+								}
+								await fill("#agent-system", "Consult primary sources.")
+								await click("Create agent")
+								await until(
+									() =>
+										browser.evaluate<boolean>(
+											"location.pathname.startsWith('/agents/')&&location.pathname!=='/agents/new'",
+										),
+									"saved research agent",
+								)
+								const saved = (await client.agents.list()).data[0]
+								expect(saved).toMatchObject({
+									name: "Research",
+									system: "Consult primary sources.",
+									tools: [
+										{
+											type: "agent_toolset",
+											default_config: { enabled: false },
+											configs: ["web_search", "web_fetch", "web_extract"].map((name) => ({
+												name,
+												enabled: true,
+											})),
+										},
+									],
+								})
+							}),
+						)
+					} finally {
+						await client.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
+it.skipIf(!required && !chrome)(
 	"opens provider credentials after selecting an Agent harness and restores focus on cancel",
 	{ timeout: 60_000, tags: ["acceptance"] },
 	async () => {

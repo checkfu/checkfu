@@ -6,13 +6,39 @@ import { UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
-import {
-	AgentToolset,
-	WorkspaceToolName,
-	WorkspaceToolPermission,
-} from "../effect-ui/AgentReads.ts"
+import { AgentToolset } from "../effect-ui/AgentReads.ts"
 
+const PermissionConfig = {
+	enabled: Schema.optionalKey(Schema.Boolean),
+	permission_policy: Schema.optionalKey(
+		Schema.Struct({ type: Schema.Literals(["always_allow", "always_ask"]) }),
+	),
+}
+const WorkspaceToolPermission = Schema.Struct(PermissionConfig)
+const WorkspaceToolName = Schema.Literals([
+	"read",
+	"ls",
+	"find",
+	"grep",
+	"write",
+	"edit",
+	"delete",
+	"bash",
+	"copy_file",
+	"save_artifact",
+	"send_channel_message",
+	"codemode",
+	"workspace_history",
+	"workspace_diff",
+	"workspace_restore",
+	"web_search",
+	"web_fetch",
+	"web_extract",
+])
 const labels: Record<typeof WorkspaceToolName.Type, string> = {
+	web_search: "Search the web",
+	web_fetch: "Fetch web pages",
+	web_extract: "Extract page content",
 	read: "Read files",
 	ls: "List directories",
 	find: "Find files",
@@ -153,7 +179,9 @@ export const AgentWorkspaceTools = Html.component({
 						.children(
 							h.option
 								.attr("value", "inherit")
-								.children(`${defaultLabel} (${name === null ? "Enabled" : defaultAvailability})`),
+								.children(
+									`${defaultLabel} (${name === null ? "Enabled" : name.startsWith("web_") ? "Disabled" : defaultAvailability})`,
+								),
 							h.option.attr("value", "enabled").children("Enabled"),
 							h.option.attr("value", "disabled").children("Disabled"),
 						),

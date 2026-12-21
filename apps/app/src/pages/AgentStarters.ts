@@ -1,0 +1,82 @@
+import { Button } from "@checkfu/ui/controls"
+import { ui } from "@checkfu/ui/layout-styles"
+import { sx } from "@checkfu/ui/sx"
+import { Component, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
+import { Schema } from "effect"
+import { Draft, ListModels } from "../effect-ui/AgentData.ts"
+import { valueOf } from "../effect-ui/query-result.ts"
+import { same, emptyDraft } from "../agent-draft.ts"
+import { starters, starterDraft } from "../agent-starters.ts"
+import { agentStyles as styles } from "../agent-styles.ts"
+
+const Event = UiSchema.TaggedEnum({ Picked: { draft: Draft } })
+export const AgentStarters = Html.component({
+	name: "AgentStarters",
+	props: Schema.Struct({ draft: Draft, blocked: Schema.Boolean }),
+	message: Event,
+	events: Event,
+	model: Schema.Null,
+	restore: false,
+	queries: {
+		models: {
+			query: ListModels,
+			args: ({ props }) => ({
+				search: "",
+				...(props.draft.harness === "" ? {} : { harness: props.draft.harness }),
+			}),
+		},
+	},
+})
+	.make({
+		init: () => null,
+		update: { Picked: ($, event) => $.emit(event) },
+		view: (h) => {
+			const { draft, blocked } = h.props
+			const suggestions = valueOf(h.queries.models)
+			const starterModel = draft.model.trim() || suggestions?.items[0]?.id || "o3"
+			const showStarters =
+				same(draft, { ...emptyDraft, model: draft.model }) ||
+				starters.some((item) => same(draft, starterDraft(item, draft.model)))
+
+			return showStarters
+				? h.div
+						.key("starters")
+						.attrs(sx(styles.fields))
+						.children(
+							h.h2.attrs(sx(styles.sectionTitle)).children("Start from a preset"),
+							h.div.attrs(sx(styles.row)).children(
+								starters.map((item) =>
+									Button(h, {
+										variant: draft.name === item.name ? "default" : "outline",
+										type: "button",
+									})
+										.key(item.name)
+										.disabled(blocked || h.queries.models.waiting)
+										.on(
+											"click",
+											Event.Picked({
+												draft: starterDraft(item, starterModel),
+											}),
+										)
+										.children(item.name),
+								),
+							),
+							h.p
+								.attrs(sx(ui.controlHint))
+								.children(
+									draft.name === "Coding"
+										? "File tools and bash. Mount your repository when you start a session."
+										: draft.name === "Shell"
+											? "Bash only. Shell commands can read and change files."
+											: draft.name === "Research"
+												? "Search and read web pages. Search requires unrestricted networking."
+												: draft.name === "Plain assistant"
+													? "Replies only. No tools."
+													: "Choose a starting point or fill in the form below. You can edit all fields.",
+								),
+						)
+				: h.div.attrs({ hidden: "" }).children()
+		},
+	})
+	.pipe(Component.provide([ListModels.layer]))
