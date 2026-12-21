@@ -1,6 +1,7 @@
 import {
 	AgentGitIdentity,
 	CredentialAuth,
+	EnvironmentBuild,
 	EnvironmentConfig,
 	OpenApiSelection,
 	ProviderCredentialId,
@@ -131,6 +132,10 @@ export const SessionHostCalls = {
 			OpenApiImportOptions,
 		]),
 		result: OpenApiImportOutcome,
+	},
+	environmentBuild: {
+		args: Schema.Tuple([Schema.String, EnvironmentConfig, Schema.Literals(["read", "rebuild"])]),
+		result: EnvironmentBuild,
 	},
 	prepareWorkspace: {
 		args: Schema.Tuple([

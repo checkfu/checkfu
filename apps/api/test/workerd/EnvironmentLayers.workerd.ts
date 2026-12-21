@@ -4,6 +4,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import type { Sandbox } from "../../src/Sandbox/Sandboxes.ts"
 import {
 	buildLayer,
+	layerStatus,
+	trackLayerBuild,
 	layerRetryAt,
 	layerStoreOf,
 	provisionFromLayer,
@@ -62,7 +64,9 @@ describe("environment layers in containers of the machine's image", () => {
 				build: async (plan: MachineSetupPlan) => {
 					const builder = await machine()
 					built.push(builder.incarnation)
-					return buildLayer(builder, plan, { environmentId: "env_layers", store, now })
+					return trackLayerBuild(store, "env_layers", plan, {}, () =>
+						buildLayer(builder, plan, { environmentId: "env_layers", store, now }),
+					)
 				},
 			},
 		}
@@ -106,6 +110,7 @@ describe("environment layers in containers of the machine's image", () => {
 			const firstStarted = Date.now()
 			expect(await provisionFromLayer(first, plan, provisioner)).toMatchObject({ ok: true })
 			const firstMs = Date.now() - firstStarted
+			expect((await layerStatus(store, "env_layers", plan)).state).toBe("ready")
 			expect(built).toHaveLength(1)
 
 			const second = await machine()
@@ -172,8 +177,16 @@ describe("environment layers in containers of the machine's image", () => {
 				"the registry is down",
 			)
 			const keys = [...objects.keys()]
-			expect(keys.map((key) => key.split("/").at(-1))).toEqual(["failure.json"])
-			const prefix = keys[0]?.slice(0, -"failure.json".length) ?? ""
+			expect(
+				keys
+					.map((key) => key.split("/").at(-1))
+					.toSorted((a, b) => (a ?? "").localeCompare(b ?? "")),
+			).toEqual(["build.json", "failure.json"])
+			const status = await layerStatus(store, "env_layers", plan)
+			expect(status).toMatchObject({ state: "failed", error_code: "script" })
+			expect(status.state === "failed" && status.log_tail).toContain("the registry is down")
+			const prefix =
+				keys.find((key) => key.endsWith("/failure.json"))?.slice(0, -"failure.json".length) ?? ""
 
 			const waiting = await provisionFromLayer(await machine(), plan, provisioner)
 			expect(waiting).toMatchObject({ ok: false, step: "script" })
@@ -191,6 +204,19 @@ describe("environment layers in containers of the machine's image", () => {
 			expect(await store.failure(prefix)).toMatchObject({
 				failures: 2,
 				retry_at: layerRetryAt(2, now),
+			})
+			const builder = await machine()
+			const rebuild = () =>
+				buildLayer(builder, plan, {
+					store,
+					environmentId: "env_layers",
+					now: () => now,
+					rebuild: true,
+				})
+			await trackLayerBuild(store, "env_layers", plan, {}, rebuild)
+			expect(await store.failure(prefix)).toMatchObject({
+				failures: 1,
+				retry_at: layerRetryAt(1, now),
 			})
 		},
 	)

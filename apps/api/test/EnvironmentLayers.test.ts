@@ -5,7 +5,13 @@ import { join } from "node:path"
 import * as Effect from "effect/Effect"
 import { afterEach, describe, expect, it } from "vitest"
 import type { ExecResult, Sandbox } from "../src/Sandbox/Sandboxes.ts"
-import { baseFingerprint } from "../src/Workspace/EnvironmentLayers.ts"
+import {
+	baseFingerprint,
+	layerStatus,
+	layerStoreOf,
+	trackLayerBuild,
+	layerParts,
+} from "../src/Workspace/EnvironmentLayers.ts"
 
 const directories: Array<string> = []
 afterEach(() => {
@@ -44,5 +50,60 @@ describe("a machine's base image fingerprint", () => {
 		const recorded = "f".repeat(64)
 		writeFileSync(record, `${recorded}\n`)
 		expect(await baseFingerprint(localMachine, undefined, record)).toBe(recorded)
+	})
+})
+
+describe("environment build reporting", () => {
+	const memoryStore = () => {
+		const objects = new Map<string, Uint8Array>()
+		return layerStoreOf({
+			read: (key) => Promise.resolve(objects.get(key) ?? null),
+			write: (key, bytes) => {
+				objects.set(key, bytes)
+				return Promise.resolve()
+			},
+			remove: (key) => {
+				objects.delete(key)
+				return Promise.resolve()
+			},
+		})
+	}
+	it("tracks pending setup, bounds UTF-8 logs and hides environment values", async () => {
+		const store = memoryStore()
+		const plan = { script: "false" }
+		const read = () => layerStatus(store, "env", plan)
+		expect((await read()).state).toBe("never_built")
+		await trackLayerBuild(store, "env", plan, { TOKEN: "private" }, async () => {
+			expect((await read()).state).toBe("pending")
+			return { ok: false, step: "script", tail: "😀".repeat(1200) + " private" }
+		})
+		const status = await read()
+		if (status.state !== "failed") {
+			throw new Error("Expected a failed build")
+		}
+		expect(status.log_tail).toBe("😀".repeat(1021) + " [redacted]")
+		expect((await layerStatus(store, "env", { script: "true" })).state).toBe("never_built")
+		await expect(
+			trackLayerBuild(store, "env", plan, {}, () => Promise.reject(new Error("private"))),
+		).rejects.toThrow("private")
+		expect(await read()).toMatchObject({ state: "failed", error_code: "start" })
+		expect(JSON.stringify(await read())).not.toContain("private")
+	})
+	it("continues reading the original parts during a replacement build", async () => {
+		const store = memoryStore()
+		const manifest = { format: 1 as const, parts: 1, seconds: 0, bytes: 1 }
+		const collect = async (parts: AsyncIterable<Uint8Array>) => {
+			const result: Array<Uint8Array> = []
+			for await (const part of parts) {
+				result.push(part)
+			}
+			return result
+		}
+		await store.writePart("cache/", 0, Uint8Array.of(1))
+		await store.writePart("cache/next/", 0, Uint8Array.of(2))
+		expect(await collect(layerParts(store, "cache/", manifest))).toEqual([Uint8Array.of(1)])
+		expect(await collect(layerParts(store, "cache/", { ...manifest, generation: "next" }))).toEqual(
+			[Uint8Array.of(2)],
+		)
 	})
 })

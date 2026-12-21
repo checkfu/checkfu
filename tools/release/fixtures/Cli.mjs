@@ -288,6 +288,7 @@ await run(["agents", "archive", ...draftingId])
 
 const environment = await run(["environments", "create", "--name", "CLI environment"])
 const environmentId = ["--environment-id", environment.id]
+await fails(["environments", "rebuild", ...environmentId], 1, /400/)
 await run([
 	"environments",
 	"update",

@@ -1783,6 +1783,24 @@ export class EnvironmentsResource {
 		)
 	}
 
+	/** Build the saved cloud setup in a fresh machine now, even during retry backoff. Returns the build status including the last 4 KiB of output on failure. */
+	rebuild(
+		environmentId: PromiseOperationTypes["environments.rebuild"]["path"]["environment_id"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["environments.rebuild"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "environments.rebuild",
+				method: "POST",
+				path: "/v1/environments/{environment_id}/rebuild",
+				safety: "pre-commit-only",
+			},
+			{ path: { environment_id: environmentId } },
+			options,
+		)
+	}
+
 	/** Retrieve an environment by ID */
 	retrieve(
 		environmentId: PromiseOperationTypes["environments.retrieve"]["path"]["environment_id"],
@@ -8158,6 +8176,17 @@ export type JsonDockerfileImportResult = {
 	readonly base_image: string | null
 	readonly unmapped: ReadonlyArray<JsonDockerfileUnmappedLine>
 }
+export type JsonEnvironmentBuild =
+	| { readonly state: "never_built"; readonly started_at: null; readonly finished_at: null }
+	| { readonly state: "pending"; readonly started_at: string; readonly finished_at: null }
+	| { readonly state: "ready"; readonly started_at: string; readonly finished_at: string }
+	| {
+			readonly state: "failed"
+			readonly started_at: string
+			readonly finished_at: string
+			readonly error_code: string
+			readonly log_tail: string
+	  }
 export type JsonUpdateEnvironmentBodyInput = {
 	readonly version?: number | undefined
 	readonly name?: string | undefined
@@ -11720,6 +11749,17 @@ export interface PromiseOperationTypes {
 		readonly query: { readonly version?: number | undefined }
 		readonly body: never
 		readonly result: {
+			readonly build?:
+				| { readonly state: "never_built"; readonly started_at: null; readonly finished_at: null }
+				| { readonly state: "pending"; readonly started_at: string; readonly finished_at: null }
+				| { readonly state: "ready"; readonly started_at: string; readonly finished_at: string }
+				| {
+						readonly state: "failed"
+						readonly started_at: string
+						readonly finished_at: string
+						readonly error_code: string
+						readonly log_tail: string
+				  }
 			readonly id: string
 			readonly type: "environment"
 			readonly version: number
@@ -11739,6 +11779,17 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: JsonCreateEnvironmentBodyInput
 		readonly result: {
+			readonly build?:
+				| { readonly state: "never_built"; readonly started_at: null; readonly finished_at: null }
+				| { readonly state: "pending"; readonly started_at: string; readonly finished_at: null }
+				| { readonly state: "ready"; readonly started_at: string; readonly finished_at: string }
+				| {
+						readonly state: "failed"
+						readonly started_at: string
+						readonly finished_at: string
+						readonly error_code: string
+						readonly log_tail: string
+				  }
 			readonly id: string
 			readonly type: "environment"
 			readonly version: number
@@ -11775,6 +11826,17 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: never
 		readonly result: {
+			readonly build?:
+				| { readonly state: "never_built"; readonly started_at: null; readonly finished_at: null }
+				| { readonly state: "pending"; readonly started_at: string; readonly finished_at: null }
+				| { readonly state: "ready"; readonly started_at: string; readonly finished_at: string }
+				| {
+						readonly state: "failed"
+						readonly started_at: string
+						readonly finished_at: string
+						readonly error_code: string
+						readonly log_tail: string
+				  }
 			readonly id: string
 			readonly type: "environment"
 			readonly version: number
@@ -11807,6 +11869,17 @@ export interface PromiseOperationTypes {
 		readonly body: never
 		readonly result: {
 			readonly data: ReadonlyArray<{
+				readonly build?:
+					| { readonly state: "never_built"; readonly started_at: null; readonly finished_at: null }
+					| { readonly state: "pending"; readonly started_at: string; readonly finished_at: null }
+					| { readonly state: "ready"; readonly started_at: string; readonly finished_at: string }
+					| {
+							readonly state: "failed"
+							readonly started_at: string
+							readonly finished_at: string
+							readonly error_code: string
+							readonly log_tail: string
+					  }
 				readonly id: string
 				readonly type: "environment"
 				readonly version: number
@@ -11823,11 +11896,28 @@ export interface PromiseOperationTypes {
 			readonly next_page: string | null
 		}
 	}
+	"environments.rebuild": {
+		readonly path: { readonly environment_id: string }
+		readonly query: never
+		readonly body: never
+		readonly result: JsonEnvironmentBuild
+	}
 	"environments.retrieve": {
 		readonly path: { readonly environment_id: string }
 		readonly query: never
 		readonly body: never
 		readonly result: {
+			readonly build?:
+				| { readonly state: "never_built"; readonly started_at: null; readonly finished_at: null }
+				| { readonly state: "pending"; readonly started_at: string; readonly finished_at: null }
+				| { readonly state: "ready"; readonly started_at: string; readonly finished_at: string }
+				| {
+						readonly state: "failed"
+						readonly started_at: string
+						readonly finished_at: string
+						readonly error_code: string
+						readonly log_tail: string
+				  }
 			readonly id: string
 			readonly type: "environment"
 			readonly version: number
@@ -11847,6 +11937,17 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: JsonUpdateEnvironmentBodyInput
 		readonly result: {
+			readonly build?:
+				| { readonly state: "never_built"; readonly started_at: null; readonly finished_at: null }
+				| { readonly state: "pending"; readonly started_at: string; readonly finished_at: null }
+				| { readonly state: "ready"; readonly started_at: string; readonly finished_at: string }
+				| {
+						readonly state: "failed"
+						readonly started_at: string
+						readonly finished_at: string
+						readonly error_code: string
+						readonly log_tail: string
+				  }
 			readonly id: string
 			readonly type: "environment"
 			readonly version: number

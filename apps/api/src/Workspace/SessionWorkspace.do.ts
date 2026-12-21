@@ -4,7 +4,7 @@ import { isToolResultFileName } from "./ToolResultFileName.ts"
 import { SCRIPT_OUTPUT, SESSION_STATE_IGNORE, WORKING_DIRECTORY } from "./WorkspacePolicy.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { AgentGitIdentity } from "@checkfu/sdk/Schemas"
-import type { EnvironmentConfig } from "@checkfu/sdk/Schemas"
+import type { EnvironmentBuild, EnvironmentConfig } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import type { Workspace } from "@cloudflare/computer"
 import type { MachineScript } from "./ProcessTools.ts"
@@ -84,9 +84,16 @@ import type { FencedTurn, TurnToken, WorkspaceTaskId } from "./WorkspaceFence.ts
 import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import { makeRepoWorkspaceDisk } from "./RepoWorkspaceDisk.ts"
 import type { WorkspaceCheckpointStore } from "./RepoWorkspaceDisk.ts"
-import { machineSetupOf, runSetup } from "./MachineSetup.ts"
+import { hasSetup, machineSetupOf, runSetup } from "./MachineSetup.ts"
 import type { MachineSetupPlan, SetupOutcome } from "./MachineSetup.ts"
-import { buildLayer, layerBuildKey, layerStoreOf, provisionFromLayer } from "./EnvironmentLayers.ts"
+import {
+	layerStatus,
+	trackLayerBuild,
+	buildLayer,
+	layerBuildKey,
+	layerStoreOf,
+	provisionFromLayer,
+} from "./EnvironmentLayers.ts"
 import { storeInParts } from "./PartUpload.ts"
 import { AGENT_COMMIT, isMachineStartFailed, makeWorkspaceMachine } from "./WorkspaceMachine.ts"
 import type { StoredFiles } from "./WorkspaceMachine.ts"
@@ -494,6 +501,11 @@ export interface SessionWorkspaceShape {
 		token: TurnToken,
 		taskId: number,
 	) => Effect.Effect<boolean>
+	readonly environmentBuild: (
+		id: string,
+		config: EnvironmentConfig,
+		action: "read" | "rebuild",
+	) => Effect.Effect<EnvironmentBuild>
 	readonly prepare: (
 		token: TurnToken,
 		repositories: ReadonlyArray<RepositoryMount>,
@@ -803,43 +815,47 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					write: (key, bytes) => runObject(Effect.asVoid(artifactBucket.put(key, bytes))),
 					remove: (key) => runObject(artifactBucket.delete(key)),
 				})
+				let rebuilding: Promise<unknown> | undefined
 				const buildLayerFor =
 					(
 						environmentId: string,
 						env: Readonly<Record<string, string>>,
 						signal: AbortSignal | undefined,
+						rebuild = false,
 					) =>
-					async (plan: MachineSetupPlan) => {
-						const key = layerBuildKey(sessionId)
-						const builder = await runObject(cloud.open(key))
-						try {
-							const built = await buildLayer(builder, plan, {
-								environmentId,
-								store: layers,
-								now: Date.now,
-								env,
-								...(signal === undefined ? {} : { signal }),
-							})
-							if (built?.ok === true) {
-								fork(
-									Effect.logInfo("Environment layer built").pipe(
-										Effect.annotateLogs({
-											session_id: sessionId,
-											environment_id: environmentId,
-											...built.manifest,
-										}),
-									),
-								)
+					(plan: MachineSetupPlan) =>
+						trackLayerBuild(layers, environmentId, plan, env, async () => {
+							const key = layerBuildKey(sessionId)
+							const builder = await runObject(cloud.open(key))
+							try {
+								const built = await buildLayer(builder, plan, {
+									environmentId,
+									store: layers,
+									rebuild,
+									now: Date.now,
+									env,
+									...(signal === undefined ? {} : { signal }),
+								})
+								if (built?.ok === true) {
+									fork(
+										Effect.logInfo("Environment layer built").pipe(
+											Effect.annotateLogs({
+												session_id: sessionId,
+												environment_id: environmentId,
+												...built.manifest,
+											}),
+										),
+									)
+								}
+								return built
+							} finally {
+								await runObject(cloud.remove(key)).catch((error: unknown) => {
+									void runPromise(
+										Effect.logWarning("Layer build machine not removed", sessionId, error),
+									)
+								})
 							}
-							return built
-						} finally {
-							await runObject(cloud.remove(key)).catch((error: unknown) => {
-								void runPromise(
-									Effect.logWarning("Layer build machine not removed", sessionId, error),
-								)
-							})
-						}
-					}
+						})
 				const provisionMachine = async (
 					sandbox: Sandbox,
 					plan: MachineSetupPlan,
@@ -1851,6 +1867,27 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						),
 					stopTask: (token: TurnToken, taskId: WorkspaceTaskId) =>
 						Effect.promise(() => fence.stopTask(token, taskId)),
+					environmentBuild: (id: string, config: EnvironmentConfig, action: "read" | "rebuild") =>
+						Effect.promise(async () => {
+							const plan = machineSetupOf(config)
+							if (sessionId !== `build-${id}` || config.type !== "cloud" || !hasSetup(plan)) {
+								throw new Error("Invalid environment build target.")
+							}
+							if (action === "rebuild") {
+								if (rebuilding !== undefined) {
+									throw new Error("An environment rebuild is in progress.")
+								}
+								storage.kv.put(ENVIRONMENT_CONFIG, { turn: 0, config, environment_id: id })
+								try {
+									rebuilding = buildLayerFor(id, config.env ?? {}, undefined, true)(plan)
+									await rebuilding
+								} finally {
+									rebuilding = undefined
+									storage.kv.delete(ENVIRONMENT_CONFIG)
+								}
+							}
+							return layerStatus(layers, id, plan)
+						}),
 					prepare: (
 						token: TurnToken,
 						repositories: ReadonlyArray<RepositoryMount>,

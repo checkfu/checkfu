@@ -5679,6 +5679,38 @@ const environmentsListCommand = CommandMake(
 	),
 )
 
+const environmentsRebuildCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "environments rebuild",
+	apiGroup: "environments",
+	apiEndpoint: "rebuild",
+	hasBody: false,
+	flags: [
+		{
+			propName: "environmentId",
+			flagName: "environment-id",
+			wireName: "environment_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const environmentsRebuildCommand = CommandMake(
+	"rebuild",
+	{
+		environmentId: FlagString("environment-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Environment ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(environmentsRebuildCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Build the saved cloud setup in a fresh machine now, even during retry backoff. Returns the build status including the last 4 KiB of output on failure.",
+	),
+)
+
 const environmentsRetrieveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "environments retrieve",
 	apiGroup: "environments",
@@ -15692,6 +15724,7 @@ export const buildGeneratedResourceCommands = <
 				environmentsDeleteRunnerKeyCommand,
 				environmentsImportDockerfileCommand,
 				environmentsListCommand,
+				environmentsRebuildCommand,
 				environmentsRetrieveCommand,
 				environmentsUpdateCommand,
 				...(extras?.["environments"] ?? ([] as const)),

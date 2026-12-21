@@ -498,6 +498,12 @@ describe("Cloudflare Forge pipeline", () => {
 			{ group: "environments", name: "list", httpMethod: "GET", path: "/v1/environments" },
 			{
 				group: "environments",
+				name: "rebuild",
+				httpMethod: "POST",
+				path: "/v1/environments/{environment_id}/rebuild",
+			},
+			{
+				group: "environments",
 				name: "retrieve",
 				httpMethod: "GET",
 				path: "/v1/environments/{environment_id}",

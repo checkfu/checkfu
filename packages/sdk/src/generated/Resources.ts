@@ -734,6 +734,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"environments", "list">,
 		EndpointJsonBody<"environments", "list">
 	>
+	readonly "environments.rebuild": OperationShape<
+		EndpointParams<"environments", "rebuild">,
+		EndpointQuery<"environments", "rebuild">,
+		RequestBody<"environments", "rebuild">,
+		EndpointSuccess<"environments", "rebuild">,
+		EndpointJsonSuccess<"environments", "rebuild">,
+		EndpointJsonBody<"environments", "rebuild">
+	>
 	readonly "environments.retrieve": OperationShape<
 		EndpointParams<"environments", "get">,
 		EndpointQuery<"environments", "get">,
@@ -6082,6 +6090,46 @@ export class EffectEnvironmentsResource {
 				query?.page,
 			)
 		})
+	}
+
+	/** Build the saved cloud setup in a fresh machine now, even during retry backoff. Returns the build status including the last 4 KiB of output on failure. */
+	rebuild(
+		environmentId: PathParam<"environments", "rebuild", "environment_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"environments", "rebuild">>, CheckfuSdkError>
+	rebuild(
+		environmentId: PathParam<"environments", "rebuild", "environment_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"environments", "rebuild">, CheckfuSdkError>
+	rebuild(
+		environmentId: PathParam<"environments", "rebuild", "environment_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"environments", "rebuild">
+		| WithResponse<EndpointSuccess<"environments", "rebuild">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("environments", "rebuild", { environment_id: environmentId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("environments.rebuild", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.environments.rebuild",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.environments.rebuild({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
 	}
 
 	/** Retrieve an environment by ID */
