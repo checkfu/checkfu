@@ -34,6 +34,7 @@ describe("web tools are opt-in", () => {
 			"web_fetch",
 			"web_extract",
 			"web_search",
+			"web_screenshot",
 			"history_search",
 			"history_read",
 			"ask_user",
@@ -42,6 +43,7 @@ describe("web tools are opt-in", () => {
 			"web_fetch",
 			"web_extract",
 			"web_search",
+			"web_screenshot",
 			"history_search",
 			"history_read",
 			"ask_user",
@@ -54,6 +56,7 @@ describe("web tools are opt-in", () => {
 			tools: {
 				web_fetch: { enabled: true },
 				web_extract: { enabled: true },
+				web_screenshot: { enabled: true },
 				web_search: { enabled: true, policy: "always_allow" as const },
 			},
 		}
@@ -71,6 +74,7 @@ describe("web tools are opt-in", () => {
 		expect(disabledBuiltinTools(undefined, ["web_search"])).toEqual([
 			"web_fetch",
 			"web_extract",
+			"web_screenshot",
 			"history_search",
 			"history_read",
 			"ask_user",
@@ -78,6 +82,7 @@ describe("web tools are opt-in", () => {
 		expect(webExtension(undefined, ["web_search"]).tools?.map(({ name }) => name)).toEqual([
 			"web_fetch",
 			"web_extract",
+			"web_screenshot",
 		])
 	})
 })
@@ -96,6 +101,7 @@ describe("web tool networking", () => {
 	it("offers tools that say they are unavailable on a deployment without Workers AI, whatever a call passes", async () => {
 		const calls = {
 			web_fetch: { url: "https://example.com/" },
+			web_screenshot: { url: "https://example.com/" },
 			web_extract: { url: "https://example.com/" },
 			web_search: { query: "x" },
 		}
@@ -120,7 +126,10 @@ describe("web tools over the bindings", () => {
 		vi.unstubAllGlobals()
 	})
 
-	const tools = async (networking: EnvironmentNetworking | undefined) => {
+	const tools = async (
+		networking: EnvironmentNetworking | undefined,
+		extra: Partial<Parameters<typeof loadWebTools>[0]> = {},
+	) => {
 		const websearch = vi.fn(async () => new Response("{}"))
 		const converted: Array<string> = []
 		// Stands in for Workers AI: it hands back the HTML it was given, so a test reads what was converted.
@@ -136,8 +145,8 @@ describe("web tools over the bindings", () => {
 			}
 		}
 		const ai = { toMarkdown, websearch } as never
-		const [fetchTool, extractTool, searchTool] = await loadWebTools(
-			{ ai, gateway: "gw" },
+		const [fetchTool, extractTool, searchTool, shot] = await loadWebTools(
+			{ ai, gateway: "gw", ...extra },
 			() => networking,
 		)
 		if (fetchTool === undefined || extractTool === undefined || searchTool === undefined) {
@@ -153,6 +162,7 @@ describe("web tools over the bindings", () => {
 			extractName: extractTool.name,
 			fetch: (url: string) => run(fetchTool, { url }),
 			extract: (url: string) => run(extractTool, { url }),
+			screenshot: (url: string) => run(shot, { url }),
 			search: (query: string) => run(searchTool, { query }),
 		}
 	}
@@ -242,6 +252,75 @@ describe("web tools over the bindings", () => {
 		expect(served).not.toHaveBeenCalled()
 	})
 
+	it("renders a static page with no browser network and rechecks every redirect", async () => {
+		const png =
+			"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+		const screenshot = vi.fn(
+			async () =>
+				new Response(
+					Uint8Array.from(atob(png), (c) => c.charCodeAt(0)),
+					{ headers: { "content-type": "image/png" } },
+				),
+		)
+		const served = vi.fn(async (input: RequestInfo | URL) =>
+			String(input).endsWith("/redirect")
+				? new Response(null, { status: 302, headers: { location: "https://outside.example/" } })
+				: new Response("<html><article>News</article></html>", {
+						headers: { "content-type": "text/html" },
+					}),
+		)
+		vi.stubGlobal("fetch", served)
+		const web = await tools(limited(["docs.example.com"]), { screenshot })
+		expect(await web.screenshot("https://outside.example/")).toMatchObject({ isError: true })
+		expect(await web.screenshot("http://127.0.0.1/")).toMatchObject({ isError: true })
+		expect(served).not.toHaveBeenCalled()
+		expect(await web.screenshot("https://docs.example.com/redirect")).toMatchObject({
+			isError: true,
+		})
+		expect(screenshot).not.toHaveBeenCalled()
+		expect(await web.screenshot("https://docs.example.com/")).toMatchObject({
+			output: [{ type: "image", mimeType: "image/png", data: png }],
+		})
+		expect(screenshot).toHaveBeenCalledWith(
+			expect.objectContaining({
+				html: expect.stringContaining("News"),
+				setJavaScriptEnabled: false,
+				rejectRequestPattern: ["/.*/"],
+			}),
+		)
+		expect(served).toHaveBeenCalledTimes(2)
+	})
+
+	it("uses the saved search first, never repeats a 2xx and falls back after a service failure", async () => {
+		const savedSearch = vi.fn(async () =>
+			Response.json({ items: [{ url: "https://example.com", title: "Saved search" }] }),
+		)
+		const web = await tools({ type: "unrestricted" }, { savedSearch })
+		expect(textOf(await web.search("news"))).toContain("Saved search")
+		for (const status of [200, 202, 204]) {
+			savedSearch.mockResolvedValueOnce(
+				new Response(status === 204 ? null : '{"error":true}', { status }),
+			)
+			expect(await web.search("news")).toMatchObject({ isError: true })
+		}
+		expect(web.websearch).not.toHaveBeenCalled()
+		savedSearch.mockResolvedValueOnce(new Response(null, { status: 503 }))
+		await web.search("news")
+		expect(web.websearch).toHaveBeenCalledTimes(1)
+		const blocked = await tools(limited([]), { savedSearch })
+		await blocked.search("news")
+		expect(savedSearch).toHaveBeenCalledTimes(5)
+	})
+
+	it("can search with only the saved provider", async () => {
+		const savedSearch = vi.fn(async () =>
+			Response.json({ items: [{ url: "https://example.com", title: "Independent" }] }),
+		)
+		const web = await tools({ type: "unrestricted" }, { ai: undefined, savedSearch })
+		expect(textOf(await web.search("news"))).toContain("Independent")
+		expect(web.websearch).not.toHaveBeenCalled()
+	})
+
 	it("searches through the gateway only with unrestricted networking", async () => {
 		const blocked = await tools(limited(["example.com"]))
 		const refused = await blocked.search("checkfu")
@@ -250,7 +329,10 @@ describe("web tools over the bindings", () => {
 		expect(blocked.websearch).not.toHaveBeenCalled()
 
 		const open = await tools({ type: "unrestricted" })
-		await open.search("checkfu")
+		expect(await open.search("checkfu")).toMatchObject({
+			isError: true,
+			details: { retryable: false },
+		})
 		expect(open.websearch).toHaveBeenCalledWith(
 			expect.objectContaining({ gatewayId: "gw", query: "checkfu" }),
 		)
