@@ -5269,6 +5269,70 @@ export class WebhooksResource {
 	}
 }
 
+export class WorkspacesInvitesResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Invite a workspace member. The invitation link works once and expires after 24 hours. */
+	create(
+		workspaceId: PromiseOperationTypes["workspaces.invites.create"]["path"]["workspace_id"],
+		params: PromiseOperationTypes["workspaces.invites.create"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["workspaces.invites.create"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "workspaces.invites.create",
+				method: "POST",
+				path: "/v1/workspaces/{workspace_id}/invites",
+				safety: "pre-commit-only",
+			},
+			{ path: { workspace_id: workspaceId }, body: params },
+			options,
+		)
+	}
+
+	/** Revoke a workspace invitation. The invitation link works once and expires after 24 hours. */
+	delete(
+		workspaceId: PromiseOperationTypes["workspaces.invites.delete"]["path"]["workspace_id"],
+		inviteId: PromiseOperationTypes["workspaces.invites.delete"]["path"]["invite_id"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["workspaces.invites.delete"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "workspaces.invites.delete",
+				method: "DELETE",
+				path: "/v1/workspaces/{workspace_id}/invites/{invite_id}",
+				safety: "idempotent",
+			},
+			{ path: { workspace_id: workspaceId, invite_id: inviteId } },
+			options,
+		)
+	}
+
+	/** List pending workspace invitations. The invitation link works once and expires after 24 hours. */
+	list(
+		workspaceId: PromiseOperationTypes["workspaces.invites.list"]["path"]["workspace_id"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["workspaces.invites.list"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "workspaces.invites.list",
+				method: "GET",
+				path: "/v1/workspaces/{workspace_id}/invites",
+				safety: "idempotent",
+			},
+			{ path: { workspace_id: workspaceId } },
+			options,
+		)
+	}
+}
+
 export class WorkspacesMembersResource {
 	readonly #runtime: PromiseSdkRuntime
 
@@ -5374,10 +5438,12 @@ export class WorkspacesMembersResource {
 
 export class WorkspacesResource {
 	readonly #runtime: PromiseSdkRuntime
+	readonly invites: WorkspacesInvitesResource
 	readonly members: WorkspacesMembersResource
 
 	constructor(runtime: PromiseSdkRuntime) {
 		this.#runtime = runtime
+		this.invites = new WorkspacesInvitesResource(runtime)
 		this.members = new WorkspacesMembersResource(runtime)
 	}
 
@@ -17364,6 +17430,50 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
+		}
+	}
+	"workspaces.invites.create": {
+		readonly path: { readonly workspace_id: string }
+		readonly query: never
+		readonly body: {
+			readonly identifier: string
+			readonly display_name?: string | undefined
+			readonly role: "owner" | "admin" | "member" | "viewer"
+		}
+		readonly result: {
+			readonly identifier: string
+			readonly display_name: string
+			readonly role: "owner" | "admin" | "member" | "viewer"
+			readonly id: string
+			readonly workspace_id: string
+			readonly created_by: string
+			readonly created_at: string
+			readonly expires_at: string
+			readonly token: string
+			readonly accept_url: string
+		}
+	}
+	"workspaces.invites.delete": {
+		readonly path: { readonly workspace_id: string; readonly invite_id: string }
+		readonly query: never
+		readonly body: never
+		readonly result: { readonly id: string; readonly deleted: boolean }
+	}
+	"workspaces.invites.list": {
+		readonly path: { readonly workspace_id: string }
+		readonly query: never
+		readonly body: never
+		readonly result: {
+			readonly data: ReadonlyArray<{
+				readonly identifier: string
+				readonly display_name: string
+				readonly role: "owner" | "admin" | "member" | "viewer"
+				readonly id: string
+				readonly workspace_id: string
+				readonly created_by: string
+				readonly created_at: string
+				readonly expires_at: string
+			}>
 		}
 	}
 	"workspaces.members.create": {

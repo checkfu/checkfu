@@ -133,6 +133,11 @@ await fails(
 const workspace = await run(["workspaces", "create", "--name", "Review queue"])
 const workspaceId = ["--workspace-id", workspace.id]
 const workspacePath = `workspaces/${workspace.id}`
+const invites = (method, ...args) => ["workspaces:invites", method, ...workspaceId, ...args]
+const invitation = await run(invites("create"), { identifier: "candidate", role: "viewer" })
+assert.equal(new URL(invitation.accept_url).hash, "#" + invitation.token)
+assert.equal((await run(invites("list"))).data[0].id, invitation.id)
+assert.equal((await run(invites("delete", "--invite-id", invitation.id))).deleted, true)
 const members = (method, ...args) => ["workspaces:members", method, ...workspaceId, ...args]
 const reader = await run(members("create"), {
 	identifier: "reader",

@@ -15658,6 +15658,150 @@ const workspacesUpdateCommand = CommandMake(
 	),
 )
 
+const workspacesInvitesCreateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "workspaces:invites create",
+	apiGroup: "workspace_invites",
+	apiEndpoint: "create",
+	hasBody: true,
+	flags: [
+		{
+			propName: "workspaceId",
+			flagName: "workspace-id",
+			wireName: "workspace_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "identifier",
+			flagName: "identifier",
+			wireName: "identifier",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "displayName",
+			flagName: "display-name",
+			wireName: "display_name",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "role",
+			flagName: "role",
+			wireName: "role",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+	],
+}
+
+const workspacesInvitesCreateCommand = CommandMake(
+	"create",
+	{
+		workspaceId: FlagString("workspace-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Workspace ID"),
+		),
+		identifier: FlagString("identifier").pipe(
+			FlagWithDescription("A distinct name or email in this workspace."),
+			FlagOptional,
+		),
+		displayName: FlagString("display-name").pipe(
+			FlagWithDescription("Name to show in the members list."),
+			FlagOptional,
+		),
+		role: FlagLiterals("role", ["owner", "admin", "member", "viewer"]).pipe(
+			FlagWithDescription("The permissions this member has."),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(workspacesInvitesCreateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Invite a workspace member. The invitation link works once and expires after 24 hours. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
+const workspacesInvitesDeleteCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "workspaces:invites delete",
+	apiGroup: "workspace_invites",
+	apiEndpoint: "delete",
+	hasBody: false,
+	flags: [
+		{
+			propName: "workspaceId",
+			flagName: "workspace-id",
+			wireName: "workspace_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "inviteId",
+			flagName: "invite-id",
+			wireName: "invite_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const workspacesInvitesDeleteCommand = CommandMake(
+	"delete",
+	{
+		workspaceId: FlagString("workspace-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Workspace ID"),
+		),
+		inviteId: FlagString("invite-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("The invitation ID."),
+		),
+	},
+	(flags) => invokeGeneratedOperation(workspacesInvitesDeleteCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Revoke a workspace invitation. The invitation link works once and expires after 24 hours.",
+	),
+)
+
+const workspacesInvitesListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "workspaces:invites list",
+	apiGroup: "workspace_invites",
+	apiEndpoint: "list",
+	hasBody: false,
+	flags: [
+		{
+			propName: "workspaceId",
+			flagName: "workspace-id",
+			wireName: "workspace_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const workspacesInvitesListCommand = CommandMake(
+	"list",
+	{
+		workspaceId: FlagString("workspace-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Workspace ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(workspacesInvitesListCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List pending workspace invitations. The invitation link works once and expires after 24 hours.",
+	),
+)
+
 const workspacesMembersCreateCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "workspaces:members create",
 	apiGroup: "workspace_members",
@@ -15985,6 +16129,7 @@ export const buildGeneratedResourceCommands = <
 	const WebhooksExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const WebhooksDeliveriesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const WorkspacesExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const WorkspacesInvitesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const WorkspacesMembersExtras extends ReadonlyArray<Command.Any> = readonly [],
 >(extras?: {
 	readonly agents?: AgentsExtras
@@ -16040,6 +16185,7 @@ export const buildGeneratedResourceCommands = <
 	readonly webhooks?: WebhooksExtras
 	readonly "webhooks:deliveries"?: WebhooksDeliveriesExtras
 	readonly workspaces?: WorkspacesExtras
+	readonly "workspaces:invites"?: WorkspacesInvitesExtras
 	readonly "workspaces:members"?: WorkspacesMembersExtras
 }) =>
 	[
@@ -16606,6 +16752,15 @@ export const buildGeneratedResourceCommands = <
 				workspacesRetrieveCommand,
 				workspacesUpdateCommand,
 				...(extras?.["workspaces"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("workspaces:invites").pipe(
+			CommandWithDescription("Invite people to a workspace and revoke pending invitations"),
+			CommandWithSubcommands([
+				workspacesInvitesCreateCommand,
+				workspacesInvitesDeleteCommand,
+				workspacesInvitesListCommand,
+				...(extras?.["workspaces:invites"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("workspaces:members").pipe(

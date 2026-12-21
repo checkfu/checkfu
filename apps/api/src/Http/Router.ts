@@ -85,6 +85,7 @@ import {
 import { VaultsLive } from "./VaultsHandlers.ts"
 import { WebhooksLive } from "./WebhooksHandlers.ts"
 import { WorkspaceScopeLive } from "./WorkspaceContext.ts"
+import { InvitesLive, InvitePageLive, InvitationLive } from "./InvitesHandlers.ts"
 import { MembersLive } from "./MembersHandlers.ts"
 import { WorkspacesLive } from "./WorkspacesHandlers.ts"
 
@@ -196,6 +197,9 @@ const ApiMiddlewareLive = Layer.mergeAll(
 const ApiLive = HttpApiBuilder.layer(CheckfuApi).pipe(
 	Layer.provide([
 		ProjectHandlersLive,
+		InvitesLive,
+		InvitationLive,
+		InvitePageLive,
 		MembersLive,
 		WorkspacesLive,
 		ApiKeysLive,

@@ -509,6 +509,8 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 	it("rejects missing and wrong credentials on every operation that uses the API key", async () => {
 		const noApiKeyOperations = [
 			"GET /health",
+			"GET /v1/invites/accept",
+			"POST /v1/invites/accept",
 			"GET /.well-known/jwks.json",
 			"POST /v1/sessions/{session_id}/tool_callbacks/{custom_tool_use_id}",
 			"GET /connect/{token}",
@@ -936,6 +938,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/inbound_channels/{channel_id}/test",
 						"/v1/incoming/{binding_id}",
 						"/v1/incoming/{binding_id}/{kind}/{nonce}",
+						"/v1/invites/accept",
 						"/v1/issues",
 						"/v1/issues/{issue_id}",
 						"/v1/memory_stores",
@@ -1012,6 +1015,8 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/workspaces",
 						"/v1/workspaces/{workspace_id}",
 						"/v1/workspaces/{workspace_id}/archive",
+						"/v1/workspaces/{workspace_id}/invites",
+						"/v1/workspaces/{workspace_id}/invites/{invite_id}",
 						"/v1/workspaces/{workspace_id}/members",
 						"/v1/workspaces/{workspace_id}/members/sync",
 						"/v1/workspaces/{workspace_id}/members/{member_id}",

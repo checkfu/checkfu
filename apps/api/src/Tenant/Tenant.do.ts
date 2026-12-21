@@ -266,6 +266,18 @@ export type TenantObjectShape = {
 	readonly revokeDashboard: (
 		...args: Parameters<TenantStore["revokeDashboard"]>
 	) => Effect.Effect<ReturnType<TenantStore["revokeDashboard"]>>
+	readonly createInvite: (
+		...args: Parameters<TenantStore["createInvite"]>
+	) => Effect.Effect<ReturnType<TenantStore["createInvite"]>>
+	readonly listInvites: (
+		...args: Parameters<TenantStore["listInvites"]>
+	) => Effect.Effect<ReturnType<TenantStore["listInvites"]>>
+	readonly revokeInvite: (
+		...args: Parameters<TenantStore["revokeInvite"]>
+	) => Effect.Effect<ReturnType<TenantStore["revokeInvite"]>>
+	readonly acceptInvite: (
+		...args: Parameters<TenantStore["acceptInvite"]>
+	) => Effect.Effect<ReturnType<TenantStore["acceptInvite"]>>
 	readonly createGoal: (
 		...args: Parameters<TenantStore["createGoal"]>
 	) => Effect.Effect<ReturnType<TenantStore["createGoal"]>>
@@ -1281,6 +1293,10 @@ export const TenantDOLive = TenantDO.make(
 				getDashboard: (...args) => Effect.sync(() => store().getDashboard(...args)),
 				listDashboards: (...args) => Effect.sync(() => store().listDashboards(...args)),
 				revokeDashboard: (...args) => Effect.sync(() => store().revokeDashboard(...args)),
+				createInvite: (...args) => Effect.sync(() => store().createInvite(...args)),
+				listInvites: (...args) => Effect.sync(() => store().listInvites(...args)),
+				revokeInvite: (...args) => Effect.sync(() => store().revokeInvite(...args)),
+				acceptInvite: (...args) => Effect.sync(() => store().acceptInvite(...args)),
 				createGoal: (...args) => Effect.sync(() => store().createGoal(...args)),
 				listGoals: (...args) => Effect.sync(() => store().listGoals(...args)),
 				deleteGoal: (...args) => Effect.sync(() => store().deleteGoal(...args)),

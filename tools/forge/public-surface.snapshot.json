@@ -1360,6 +1360,63 @@
 					}
 				}
 			},
+			"DELETE /v1/workspaces/{workspace_id}/invites/{invite_id}": {
+				"operationId": "workspace_invites.delete",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "invite_id",
+						"required": true,
+						"schemaHash": "25121d237cc26ed432a6c3a2f6286a5770fbeab1bfe244f6e3540ce5858d71a8"
+					},
+					{
+						"in": "path",
+						"name": "workspace_id",
+						"required": true,
+						"schemaHash": "29ec966ad6b37d138ce2bb9a66d3242c99e3e644bdc66b199a9e593f801851d5"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["deleted", "id"],
+						"requiredFields": ["deleted", "id"],
+						"schemaHash": "828866edee16ad81f716d93d8f161be028da0c221dab078a4d94499d03e5f639"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"DELETE /v1/workspaces/{workspace_id}/members/{member_id}": {
 				"operationId": "workspace_members.delete",
 				"parameters": [
@@ -5918,6 +5975,18 @@
 					}
 				}
 			},
+			"GET /v1/invites/accept": {
+				"operationId": "invite_page.show",
+				"parameters": [],
+				"responses": {
+					"200": {
+						"contentTypes": ["text/html"],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "799695019cd834932a43be5f47b247ffeaa7237de473cc29b7a2e4feaf20b13f"
+					}
+				}
+			},
 			"GET /v1/issues": {
 				"operationId": "sessions.listIssues",
 				"parameters": [
@@ -9490,6 +9559,57 @@
 							"updated_at"
 						],
 						"schemaHash": "e296ba5f0186d40e661bdab69a4336cc30744f0c440091522ebe31ba584f7bb3"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"GET /v1/workspaces/{workspace_id}/invites": {
+				"operationId": "workspace_invites.list",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "workspace_id",
+						"required": true,
+						"schemaHash": "29ec966ad6b37d138ce2bb9a66d3242c99e3e644bdc66b199a9e593f801851d5"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["data"],
+						"requiredFields": ["data"],
+						"schemaHash": "0a1e6626e1b83467bd829c0041dc2c68606e35a9a50eb2e991d2b74a8f4fb1ee"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -15151,6 +15271,57 @@
 					}
 				}
 			},
+			"POST /v1/invites/accept": {
+				"operationId": "invitation.accept",
+				"parameters": [],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": ["token"],
+					"requiredFields": ["token"],
+					"schemaHash": "de0a11b906faa4f24efcf168143712b88aa5d1b3634033fbb2f53e8841356cb7"
+				},
+				"responses": {
+					"201": {
+						"contentTypes": ["application/json"],
+						"fields": ["api_key", "member"],
+						"requiredFields": ["api_key", "member"],
+						"schemaHash": "7b64a88426a1ff8d2fa55de329efcaa43f02a32edd08db40319e9a0cd86de178"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"POST /v1/issues/{issue_id}": {
 				"operationId": "sessions.updateIssue",
 				"parameters": [
@@ -19218,6 +19389,94 @@
 					}
 				}
 			},
+			"POST /v1/workspaces/{workspace_id}/invites": {
+				"operationId": "workspace_invites.create",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "workspace_id",
+						"required": true,
+						"schemaHash": "29ec966ad6b37d138ce2bb9a66d3242c99e3e644bdc66b199a9e593f801851d5"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": ["display_name", "identifier", "role"],
+					"requiredFields": ["identifier", "role"],
+					"schemaHash": "c51987c9f201b4391a1c768e777b70012c8368f0910da9daff52d3b2da58f440"
+				},
+				"responses": {
+					"201": {
+						"contentTypes": ["application/json"],
+						"fields": [
+							"accept_url",
+							"created_at",
+							"created_by",
+							"display_name",
+							"expires_at",
+							"id",
+							"identifier",
+							"role",
+							"token",
+							"workspace_id"
+						],
+						"requiredFields": [
+							"accept_url",
+							"created_at",
+							"created_by",
+							"display_name",
+							"expires_at",
+							"id",
+							"identifier",
+							"role",
+							"token",
+							"workspace_id"
+						],
+						"schemaHash": "436d3ee9b2ba5606324753c0b766f8f3798f938356013aea965bffa54d460202"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"POST /v1/workspaces/{workspace_id}/members": {
 				"operationId": "workspace_members.create",
 				"parameters": [
@@ -21754,6 +22013,7 @@
 					"WebhookUpdateParams",
 					"WithRequestId",
 					"WorkspaceCreateParams",
+					"WorkspaceInvitesCreateParams",
 					"WorkspaceListParams",
 					"WorkspaceMembersCreateParams",
 					"WorkspaceMembersSyncParams",
@@ -23945,6 +24205,7 @@
 					"Workspace",
 					"WorkspaceCreateParams",
 					"WorkspaceId",
+					"WorkspaceInvitesCreateParams",
 					"WorkspaceLimits",
 					"WorkspaceListParams",
 					"WorkspaceMembersCreateParams",
@@ -24258,6 +24519,9 @@
 					"workspacesArchive",
 					"workspacesCreate",
 					"workspacesDelete",
+					"workspacesInvitesCreate",
+					"workspacesInvitesDelete",
+					"workspacesInvitesList",
 					"workspacesList",
 					"workspacesMembersCreate",
 					"workspacesMembersDelete",
@@ -26552,6 +26816,21 @@
 			"workspaces.delete": {
 				"httpMethod": "DELETE",
 				"path": "/v1/workspaces/{workspace_id}",
+				"kind": "unary"
+			},
+			"workspaces.invites.create": {
+				"httpMethod": "POST",
+				"path": "/v1/workspaces/{workspace_id}/invites",
+				"kind": "unary"
+			},
+			"workspaces.invites.delete": {
+				"httpMethod": "DELETE",
+				"path": "/v1/workspaces/{workspace_id}/invites/{invite_id}",
+				"kind": "unary"
+			},
+			"workspaces.invites.list": {
+				"httpMethod": "GET",
+				"path": "/v1/workspaces/{workspace_id}/invites",
 				"kind": "unary"
 			},
 			"workspaces.list": {
@@ -33966,6 +34245,71 @@
 					"required": false,
 					"type": "string"
 				},
+				{
+					"name": "workspace-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
+		"checkfu workspaces:invites": {
+			"command": "checkfu workspaces:invites",
+			"args": [],
+			"flags": []
+		},
+		"checkfu workspaces:invites create": {
+			"command": "checkfu workspaces:invites create",
+			"args": [],
+			"flags": [
+				{
+					"name": "display-name",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "identifier",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "role",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
+				},
+				{
+					"name": "workspace-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
+		"checkfu workspaces:invites delete": {
+			"command": "checkfu workspaces:invites delete",
+			"args": [],
+			"flags": [
+				{
+					"name": "invite-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "workspace-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
+		"checkfu workspaces:invites list": {
+			"command": "checkfu workspaces:invites list",
+			"args": [],
+			"flags": [
 				{
 					"name": "workspace-id",
 					"aliases": [],

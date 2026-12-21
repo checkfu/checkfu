@@ -15,7 +15,7 @@ import { CheckfuApi, namedKeyScopes } from "./Api.ts"
 import { ActingMember, NAMED_KEY_PREFIX, apiKeyIdOf, hashApiKey } from "./ApiKeyAuth.ts"
 import { handled, reject } from "./HttpHelpers.ts"
 
-const apiKeyResource = (record: TenantNamedApiKeyRecord): ApiKeyResource => ({
+export const apiKeyResource = (record: TenantNamedApiKeyRecord): ApiKeyResource => ({
 	id: ApiKeyId.make(record.id),
 	...(record.member_id ? { member_id: record.member_id } : {}),
 	...(record.created_by_member ? { created_by_member: record.created_by_member } : {}),

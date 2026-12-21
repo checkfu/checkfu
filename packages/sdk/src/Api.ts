@@ -1696,6 +1696,7 @@ export const ApiPrincipal = Schema.Literals([
 	"callback_token",
 	"vendor_signature",
 	"connect_link",
+	"invite_token",
 	"anyone",
 ])
 /** One kind of caller an operation accepts. */
@@ -12390,6 +12391,121 @@ const MemberList = Schema.Struct({
 	members: Schema.Array(MemberResource),
 })
 const memberParams = { ...workspaceParams, member_id: MemberId }
+const InviteId = Schema.String.check(
+	Schema.isPattern(/^inv_[0-9a-f]{24}$/u, { expected: "a workspace invitation ID" }),
+).annotate({ description: "The invitation ID." })
+const InviteInput = Schema.Struct({
+	...MemberInput.fields,
+	display_name: Schema.optionalKey(MemberInput.fields.display_name),
+})
+const InviteResource = Schema.Struct({
+	...MemberInput.fields,
+	id: InviteId,
+	workspace_id: WorkspaceId,
+	created_by: Schema.String,
+	created_at: Schema.DateTimeUtc,
+	expires_at: Schema.DateTimeUtc,
+})
+const InviteToken = Schema.String.check(
+	Schema.isPattern(/^invite_[A-Za-z0-9_-]{43}$/u, { expected: "an invitation token" }),
+)
+const CreatedInvite = Schema.Struct({
+	...InviteResource.fields,
+	token: InviteToken,
+	accept_url: Schema.String,
+})
+const InvitePage = HttpApiGroup.make("invite_page").add(
+	HttpApiEndpoint.get("show", "/v1/invites/accept", {
+		success: Schema.String.pipe(HttpApiSchema.asText()),
+	})
+		.annotate(OpenApi.Summary, "Open the invitation confirmation page")
+		.annotate(OpenApi.Override, {
+			"x-forge-skip": true,
+			responses: { 200: connectHtml("Confirm before redeeming the token in the link fragment.") },
+		}),
+)
+const Invitation = HttpApiGroup.make("invitation").add(
+	HttpApiEndpoint.post("accept", "/v1/invites/accept", {
+		payload: Schema.Struct({ token: InviteToken }),
+		success: Schema.Struct({ member: MemberResource, api_key: ApiKey }).pipe(
+			HttpApiSchema.status(201),
+		),
+		error: BodyErrors,
+	})
+		.annotate(OpenApi.Summary, "Accept a workspace invitation")
+		.annotate(
+			OpenApi.Description,
+			"Redeem the invitation token once. Save the returned member key now. Its secret cannot be retrieved again.",
+		)
+		.annotate(OpenApi.Override, { "x-forge-skip": true }),
+)
+const Invites = HttpApiGroup.make("workspace_invites")
+	.add(
+		HttpApiEndpoint.post("create", "/v1/workspaces/:workspace_id/invites", {
+			params: workspaceParams,
+			payload: InviteInput,
+			success: CreatedInvite.pipe(HttpApiSchema.status(201)),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Invite a workspace member")
+			.annotate(
+				OpenApi.Description,
+				"Invite a workspace member. The invitation link works once and expires after 24 hours.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "workspaces.invites",
+				"x-forge-method-name": "create",
+				"x-checkfu-endpoint": { group: "workspace_invites", endpoint: "create" },
+				"x-checkfu-mcp": false,
+				"x-checkfu-cli": {
+					groupDescription: "Invite people to a workspace and revoke pending invitations",
+				},
+			}),
+	)
+	.add(
+		HttpApiEndpoint.delete("delete", "/v1/workspaces/:workspace_id/invites/:invite_id", {
+			params: { ...workspaceParams, invite_id: InviteId },
+			success: Schema.Struct({ id: InviteId, deleted: Schema.Boolean }),
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Revoke a workspace invitation")
+			.annotate(
+				OpenApi.Description,
+				"Revoke a workspace invitation. The invitation link works once and expires after 24 hours.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "workspaces.invites",
+				"x-forge-method-name": "delete",
+				"x-checkfu-endpoint": { group: "workspace_invites", endpoint: "delete" },
+				"x-checkfu-mcp": false,
+				"x-checkfu-cli": {
+					groupDescription: "Invite people to a workspace and revoke pending invitations",
+				},
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("list", "/v1/workspaces/:workspace_id/invites", {
+			params: workspaceParams,
+			success: Schema.Struct({ data: Schema.Array(InviteResource) }),
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List pending workspace invitations")
+			.annotate(
+				OpenApi.Description,
+				"List pending workspace invitations. The invitation link works once and expires after 24 hours.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "workspaces.invites",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": { group: "workspace_invites", endpoint: "list" },
+				"x-checkfu-mcp": false,
+				"x-checkfu-cli": {
+					groupDescription: "Invite people to a workspace and revoke pending invitations",
+				},
+			}),
+	)
+	.middleware(WorkspaceScope)
+	.middleware(Authentication)
 const Members = HttpApiGroup.make("workspace_members")
 	.add(
 		HttpApiEndpoint.post("create", "/v1/workspaces/:workspace_id/members", {
@@ -13241,6 +13357,9 @@ type CheckfuApiGroup =
 	| typeof CallerKeys
 	| typeof ToolCallbacks
 	| typeof Auth
+	| typeof Invites
+	| typeof Invitation
+	| typeof InvitePage
 	| typeof Members
 	| typeof Workspaces
 	| typeof ApiKeys
@@ -13284,6 +13403,9 @@ export const CheckfuApi: HttpApi.HttpApi<
 		CallerKeys.annotateEndpoints(ApiAccess, ["anyone"]),
 		ToolCallbacks.annotateEndpoints(ApiAccess, ["callback_token"]),
 		Auth.annotateEndpoints(ApiAccess, apiKeys),
+		Invites.annotateEndpoints(ApiAccess, rootKey),
+		Invitation.annotateEndpoints(ApiAccess, ["invite_token"]),
+		InvitePage.annotateEndpoints(ApiAccess, ["anyone"]),
 		Members.annotateEndpoints(ApiAccess, rootKey),
 		Workspaces.annotateEndpoints(ApiAccess, apiKeys),
 		ApiKeys.annotateEndpoints(ApiAccess, rootKey),
