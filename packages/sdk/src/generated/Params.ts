@@ -19,6 +19,8 @@ export type AgentMessageParams = PromiseOperationTypes["agents.message"]["body"]
 export type AgentPublishParams = PromiseOperationTypes["agents.publish"]["body"]
 /** Parameters for `agents.retrieve`. */
 export type AgentRetrieveParams = PromiseOperationTypes["agents.retrieve"]["query"]
+/** Parameters for `agents.rollback`. */
+export type AgentRollbackParams = PromiseOperationTypes["agents.rollback"]["body"]
 /** Parameters for `agents.suggestInstructions`. */
 export type AgentSuggestInstructionsParams =
 	PromiseOperationTypes["agents.suggestInstructions"]["query"]
@@ -417,6 +419,7 @@ export interface ParamsByOperation {
 	readonly "agents.message": AgentMessageParams
 	readonly "agents.publish": AgentPublishParams
 	readonly "agents.retrieve": AgentRetrieveParams
+	readonly "agents.rollback": AgentRollbackParams
 	readonly "agents.suggestInstructions": AgentSuggestInstructionsParams
 	readonly "agents.testInstructionSuggestions": AgentTestInstructionSuggestionsParams
 	readonly "agents.update": AgentUpdateParams

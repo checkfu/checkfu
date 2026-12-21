@@ -17,6 +17,8 @@ export const agentsPublish =
 	"agents.publish POST /v1/agents/{agent_id}/publish 24" as SdkFetchRoute<"agents.publish">
 export const agentsRetrieve =
 	"agents.retrieve GET /v1/agents/{agent_id} 0 version" as SdkFetchRoute<"agents.retrieve">
+export const agentsRollback =
+	"agents.rollback POST /v1/agents/{agent_id}/rollback 24" as SdkFetchRoute<"agents.rollback">
 export const agentsSuggestEvalCases =
 	"agents.suggestEvalCases GET /v1/agents/{agent_id}/eval_suggestions 0" as SdkFetchRoute<"agents.suggestEvalCases">
 export const agentsSuggestInstructions =

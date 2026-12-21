@@ -714,6 +714,30 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			})
 			return updated.agent
 		})
+		type Publication = Omit<
+			Parameters<ReturnType<typeof tenants.forTenant>["updateAgentV2"]>[0],
+			"id" | "expected_version" | "version_id" | "skill_history"
+		>
+		const publish = Effect.fnUntraced(function* (
+			workspace: WorkspaceId,
+			id: AgentId,
+			head: TenantAgentRecord,
+			fields: Publication,
+		) {
+			const updated = yield* tenants.forTenant(workspace).updateAgentV2({
+				...fields,
+				id,
+				expected_version: head.version,
+				version_id: AgentVersionId.make(yield* randomId(random, "aver")),
+				skill_history: appendSkillHistory(
+					head.skill_history,
+					head.skills,
+					head.version + 1,
+					fields.skills,
+				),
+			})
+			return yield* recorded(workspace, id, updated)
+		})
 		const updateAgent = Effect.fnUntraced(function* (
 			workspaceId: WorkspaceId,
 			id: AgentId,
@@ -914,11 +938,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				}
 				return head
 			}
-			const nextVersion = head.version + 1
-			const updated = yield* tenant.updateAgentV2({
-				id,
-				expected_version: head.version,
-				version_id: AgentVersionId.make(yield* randomId(random, "aver")),
+			return yield* publish(workspaceId, id, head, {
 				name: nextName,
 				harness,
 				replies_only: repliesOnly,
@@ -932,7 +952,6 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				mcp_servers: nextMcpServers,
 				tools: nextTools,
 				skills: nextSkills,
-				skill_history: appendSkillHistory(head.skill_history, head.skills, nextVersion, nextSkills),
 				subagents: nextSubagents,
 				requires_action_timeout_seconds: nextActionTimeout,
 				git_identity: nextGitIdentity,
@@ -946,7 +965,6 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				...(mode.experiment ? { experiment: mode.experiment } : {}),
 				metadata_json: nextMetadataJson,
 			})
-			return yield* recorded(workspaceId, id, updated)
 		})
 
 		return handlers
@@ -1084,20 +1102,10 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						if (!baseline || baseline.workspace_id !== workspace) {
 							return yield* reject(409, "The baseline is unavailable.")
 						}
-						const updated = yield* tenant.updateAgentV2({
+						yield* publish(workspace, id, head, {
 							...baseline,
-							id,
-							expected_version: head.version,
-							version_id: AgentVersionId.make(yield* randomId(random, "aver")),
-							skill_history: appendSkillHistory(
-								head.skill_history,
-								head.skills,
-								head.version + 1,
-								baseline.skills,
-							),
 							experiment: { type: payload.type, confirmation, next },
 						})
-						yield* recorded(workspace, id, updated)
 					}
 					return { id: current.id }
 				}).pipe(handled),
@@ -1409,6 +1417,31 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						return yield* reject(500, "Failed to save the agent's draft.")
 					}
 					return render(saved.agent)
+				}).pipe(handled),
+			)
+			.handle("rollback", ({ params, payload }) =>
+				Effect.gen(function* () {
+					const workspace = yield* CurrentWorkspace
+					const id = params.agent_id
+					const tenant = tenants.forTenant(workspace)
+					const head = yield* tenant.getAgentV2(id)
+					if (head === null || head.workspace_id !== workspace) {
+						return yield* reject(404, "Agent does not exist.", { resource_id: id })
+					}
+					if (head.status !== "active") {
+						return yield* rejectArchived("Agent is archived and cannot be modified.", id)
+					}
+					if (head.version !== payload.version) {
+						return yield* reject(409, "Agent version does not match.")
+					}
+					if (payload.to_version === head.version) {
+						return yield* reject(400, "Choose an earlier agent version.")
+					}
+					const source = yield* tenant.getAgentVersionV2(id, payload.to_version)
+					if (source === null || source.workspace_id !== workspace) {
+						return yield* reject(404, "Agent version not found.")
+					}
+					return render(yield* publish(workspace, id, head, source))
 				}).pipe(handled),
 			)
 			.handle("publish", ({ params, payload }) =>

@@ -52,6 +52,7 @@
 	"agents.update": ["POST", "/v1/agents/{agent_id}", "body"],
 	"agents.versions.list": ["GET", "/v1/agents/{agent_id}/versions", "query"],
 	"agents.publish": ["POST", "/v1/agents/{agent_id}/publish", "body"],
+	"agents.rollback": ["POST", "/v1/agents/{agent_id}/rollback", "body"],
 	"agents.archive": ["POST", "/v1/agents/{agent_id}/archive", "query"],
 	"models.list": ["GET", "/v1/models", "query"],
 	"models.retrieve": ["GET", "/v1/models/{model_id}", "query"],

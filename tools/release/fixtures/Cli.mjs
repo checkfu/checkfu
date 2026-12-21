@@ -313,6 +313,19 @@ for (const [type, state] of [
 	await run([...experiment, "--type", type, "--confirmation", split.confirmation])
 }
 assert.equal((await run(["agents", "experiment", ...draftingId])).state, "discarded")
+const agentRollback = [
+	"agents",
+	"rollback",
+	...draftingId,
+	"--current-version",
+	"4",
+	"--to-version",
+	"1",
+]
+const restoredAgent = await run(agentRollback)
+assert.equal(restoredAgent.name, drafting.name)
+assert.equal(restoredAgent.version, 5)
+await fails(agentRollback, 5, /409/)
 await run(["agents", "archive", ...draftingId])
 
 const environment = await run(["environments", "create", "--name", "CLI environment"])

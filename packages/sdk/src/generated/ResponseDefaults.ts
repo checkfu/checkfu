@@ -31,6 +31,9 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 	"agents.retrieve": {
 		object: { skills: { default: [] }, subagents: { default: null }, draft: { default: null } },
 	},
+	"agents.rollback": {
+		object: { skills: { default: [] }, subagents: { default: null }, draft: { default: null } },
+	},
 	"agents.suggestInstructions": {
 		object: {
 			baseline: {
