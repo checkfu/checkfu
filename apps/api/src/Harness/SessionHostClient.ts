@@ -37,8 +37,13 @@ export const TraceTransportLive = Layer.effect(
 		const harness = yield* Workers.bindWorker(SessionHostWorker)
 		return {
 			sealTraceHeaders: (...args) =>
-				harnessCall(Effect.suspend(() => harness.sealTraceHeaders(...args))),
-			sendTrace: (...args) => harnessCall(Effect.suspend(() => harness.sendTrace(...args))),
+				harnessCall(Effect.suspend(() => harness.sealTraceHeaders(...args))).pipe(
+					Effect.orElseSucceed(() => null),
+				),
+			sendTrace: (...args) =>
+				harnessCall(Effect.suspend(() => harness.sendTrace(...args))).pipe(
+					Effect.orElseSucceed(() => null),
+				),
 		}
 	}),
 )

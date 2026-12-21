@@ -68,9 +68,7 @@ export const ExportersLive = HttpApiBuilder.group(CheckfuApi, "otel_exporters", 
 					}
 					const id = yield* randomId(random, "otel")
 					const sealed = yield* (
-						host
-							?.sealTraceHeaders(workspace, id, endpoint, clean)
-							.pipe(Effect.orElseSucceed(() => null)) ?? Effect.succeed(null)
+						host?.sealTraceHeaders(workspace, id, endpoint, clean) ?? Effect.succeed(null)
 					)
 					if (sealed === null) {
 						return yield* reject(503, "Trace header custody unavailable.")
@@ -129,9 +127,8 @@ export const ExportersLive = HttpApiBuilder.group(CheckfuApi, "otel_exporters", 
 						resourceSpans: [{ scopeSpans: [{ scope: { name: "checkfu" }, spans: [span] }] }],
 					})
 					const status = yield* (
-						host
-							?.sendTrace(workspace, row.id, row.config.endpoint, row.sealed, body)
-							.pipe(Effect.orElseSucceed(() => null)) ?? Effect.succeed(null)
+						host?.sendTrace(workspace, row.id, row.config.endpoint, row.sealed, body) ??
+						Effect.succeed(null)
 					)
 					const outcome: ExportResult = {
 						at: yield* Clock.currentTimeMillis,

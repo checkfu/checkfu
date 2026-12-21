@@ -1,6 +1,5 @@
 import * as Context from "effect/Context"
 import type * as Effect from "effect/Effect"
-import type { HarnessCallFailed } from "../HarnessCall.ts"
 
 export class TraceTransport extends Context.Service<
 	TraceTransport,
@@ -10,13 +9,13 @@ export class TraceTransport extends Context.Service<
 			id: string,
 			endpoint: string,
 			headers: Readonly<Record<string, string>>,
-		) => Effect.Effect<string | null, HarnessCallFailed>
+		) => Effect.Effect<string | null>
 		readonly sendTrace: (
 			workspace: string,
 			id: string,
 			endpoint: string,
 			sealed: string,
 			body: string,
-		) => Effect.Effect<number | null, HarnessCallFailed>
+		) => Effect.Effect<number | null>
 	}
 >()("@checkfu/api/TraceTransport") {}
