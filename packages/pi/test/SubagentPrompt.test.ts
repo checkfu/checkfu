@@ -9,9 +9,6 @@ describe("the subagents prompt", () => {
 				{
 					name: "reader",
 					description: "Reads notes.",
-					system: "",
-					provider: "openai",
-					modelId: "gpt-4o-mini",
 				},
 			],
 		})
