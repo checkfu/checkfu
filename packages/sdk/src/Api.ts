@@ -1,3 +1,4 @@
+import { RELEASE_VERSION } from "./ServerVersion.ts"
 import { MemberRole } from "./SchemaPrimitives.ts"
 import { RunGoalConfig } from "./RunGoal.ts"
 import * as Context from "effect/Context"
@@ -5280,8 +5281,7 @@ const IdempotencyHeaders = Schema.Struct({
 	),
 })
 
-/** The release this server was built from: the version a release tag names. Kept equal to apps/cli/package.json by a test. */
-export const RELEASE_VERSION = "0.0.7"
+export { RELEASE_VERSION }
 
 const Health = HttpApiGroup.make("health").add(
 	HttpApiEndpoint.get("health", "/health", {
