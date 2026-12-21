@@ -112,7 +112,9 @@ describe("checkfu export (KIR-876)", () => {
 					expect(credential.exitCode, credential.stderr).toBe(0)
 
 					const target = yield* fs.makeTempDirectoryScoped()
-					const exported = rows(yield* cli.run(["export", "--path", target], options))
+					const result = yield* cli.run(["export", "--path", target], options)
+					expect(result.stderr).toContain("Skipped channels")
+					const exported = rows(result)
 					expect(exported.map(({ file }) => file).sort()).toEqual([
 						"./agents/made-in-the-dashboard.yaml",
 						"./agents/reviewer.yaml",
@@ -159,7 +161,7 @@ describe("checkfu export (KIR-876)", () => {
 			),
 		))
 
-	it("refuses channels in --include and names why", () =>
+	it("refuses unknown directories in --include", () =>
 		Effect.runPromise(
 			Effect.scoped(
 				Effect.gen(function* () {
@@ -167,13 +169,13 @@ describe("checkfu export (KIR-876)", () => {
 					const fs = yield* FileSystem.FileSystem
 					const target = yield* fs.makeTempDirectoryScoped()
 					const refused = yield* cli.run(
-						["export", "--path", target, "--include", "agents,channels"],
+						["export", "--path", target, "--include", "agents,unknown"],
 						{
 							fileSystem: NodeFileSystem.layer,
 						},
 					)
 					expect(refused.exitCode).toBe(USAGE_EXIT_CODE)
-					expect(refused.stderr).toContain("Channels are not exported")
+					expect(refused.stderr).toContain("unknown is not one of them")
 				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
 			),
 		))

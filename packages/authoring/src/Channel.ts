@@ -28,6 +28,8 @@ export const ChannelDefinition = Schema.Struct({
 		}),
 	),
 	senders: fields.senders,
+	sender_vaults: fields.sender_vaults,
+	connection_requests: fields.connection_requests,
 	application_id: fields.application_id,
 	team_id: fields.team_id,
 	identity_id: fields.identity_id,
@@ -50,6 +52,8 @@ export type ChannelDefinition = typeof ChannelDefinition.Type
 
 /** The fields only a create sets: changing one replaces the channel. */
 export const channelCreateInputs = [
+	"sender_vaults",
+	"connection_requests",
 	"application_id",
 	"team_id",
 	"identity_id",

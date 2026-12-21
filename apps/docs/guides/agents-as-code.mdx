@@ -63,7 +63,9 @@ checkfu export --path project
 checkfu apply project --dry-run
 ```
 
-`export` writes each live Agent, Environment, Automation, Memory Store and Vault to `agents/`, `environments/`, `automations/`, `memory_stores/` and `vaults/`, and writes a `checkfu-lock.json` that matches them, so the dry run reports every one unchanged. An Automation names the exported resources by file, and pins an Agent version only when it runs an older one. `--include agents,automations` exports only those kinds. Secrets are never written: Vault credentials stay in the Vault. Channels are not exported yet.
+`export` writes each live Agent, Environment, Automation, Memory Store and Vault to `agents/`, `environments/`, `automations/`, `memory_stores/` and `vaults/`, and writes a `checkfu-lock.json` that matches them, so the dry run reports every one unchanged. An Automation names the exported resources by file, and pins an Agent version only when it runs an older one. `--include agents,automations` exports only those kinds. Secrets are never written: Vault credentials stay in the Vault. Channel files in `channels/` refer to exported agents and environments by file. With `--include channels` alone, they use IDs instead. The lockfile records the existing reply credential by ID. Pruning or replacing an exported channel leaves that credential in the vault.
+
+Channel files suggest environment variable names for tokens and other secrets. Set those variables before recreating a channel or rotating its secrets. You can run a dry run against the original workspace without setting them. Finish pending channel setups before exporting channels. If the channel service is unavailable, the default export warns and skips channels. Explicitly requesting channels makes that error stop the export.
 
 ## Files and schemas
 

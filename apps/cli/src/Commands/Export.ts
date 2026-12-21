@@ -1,3 +1,4 @@
+import { channelCreateInputs } from "@checkfu/authoring/channel"
 import { projectLockfileName } from "@checkfu/authoring/lockfile"
 import type { LockEntry } from "@checkfu/authoring/lockfile"
 import { resourceKinds } from "@checkfu/authoring/project"
@@ -12,16 +13,18 @@ import * as Schema from "effect/Schema"
 import { stringify } from "yaml"
 import { listAll } from "../ChannelSetup.ts"
 import type { CheckfuClient } from "../Client.ts"
-import { formatClientError, usageError } from "../Errors.ts"
+import { formatClientError, isApiErrorEnvelope, usageError } from "../Errors.ts"
 import type { CliFailure } from "../Errors.ts"
+import { channelHash, channelRequirements } from "../Project/Channels.ts"
 import { writeLockfile } from "../Project/Lockfile.ts"
 import { hashOf } from "../Project/Plan.ts"
 import { readRemote, remoteBody } from "../Project/Resources.ts"
 import type { Resource } from "../Project/Resources.ts"
 import { directories, fileType } from "../Project/Source.ts"
 import { getClient, renderOutput } from "../RootCommand.ts"
+import { writeStderrLine } from "../TerminalOutput.ts"
 
-const exportable = resourceKinds.map((kind) => directories[kind])
+const exportable = [...resourceKinds.map((kind) => directories[kind]), "channels"]
 
 const flags = {
 	path: Flag.String("path").pipe(
@@ -95,6 +98,12 @@ const withField = (
 	value: Schema.Json | undefined,
 ): Schema.JsonObject =>
 	value === undefined ? object : Object.fromEntries([...Object.entries(object), [field, value]])
+
+interface PlannedFile {
+	readonly file: string
+	readonly contents: string
+	readonly entry: LockEntry
+}
 
 interface Exported {
 	/** The file's path as an automation file names it. */
@@ -206,24 +215,21 @@ const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
 		const unknown = named.filter((entry) => !exportable.some((directory) => directory === entry))
 		if (unknown.length > 0) {
 			return yield* usageError(
-				`--include takes ${exportable.join(", ")}; ${unknown.join(", ")} is not one of them.${
-					unknown.includes("channels")
-						? " Channels are not exported: the API does not name the Vault credential that holds a channel's token, so its lock entry cannot be written."
-						: ""
-				}`,
+				`--include takes ${exportable.join(", ")}; ${unknown.join(", ")} is not one of them.`,
 			)
 		}
 		const kinds = resourceKinds.filter((kind) => named.includes(directories[kind]))
-		const { api, baseUrl } = yield* getClient
+		const client = yield* getClient
+		const { api, baseUrl } = client
 		const files = new Map<string, Exported>()
 		const taken = new Set<string>()
 		const written: Array<{
 			readonly file: string
-			readonly kind: ResourceKind
+			readonly kind: LockEntry["kind"]
 			readonly id: string
 		}> = []
 		const lock: Record<string, LockEntry> = {}
-		const planned: Array<{
+		const resources: Array<{
 			readonly file: string
 			readonly kind: ResourceKind
 			readonly resource: Resource
@@ -245,16 +251,10 @@ const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
 					reference: `../${file}`,
 					...(resource.type === "agent" ? { version: resource.version } : {}),
 				})
-				planned.push({ file, kind, resource })
+				resources.push({ file, kind, resource })
 			}
 		}
-		for (const { file } of planned) {
-			const target = path.join(root, file)
-			if ((yield* fileType(target)) !== undefined) {
-				return yield* usageError(`${target} already exists. Export into an empty folder.`)
-			}
-		}
-		for (const { file, kind, resource } of planned) {
+		const planned = resources.map(({ file, kind, resource }): PlannedFile => {
 			const { body } = remoteBody(resource)
 			const document: Schema.JsonObject = Object.fromEntries([
 				["type", kind],
@@ -263,6 +263,90 @@ const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
 			const contents = stringify(
 				kind === "automation" ? withFileReferences(document, files) : document,
 			)
+			return { file, contents, entry: { kind, id: resource.id, hash: hashOf(resource) } }
+		})
+		if (named.includes("channels")) {
+			const requirementsOf = channelRequirements(client)
+
+			const channels = yield* listAll((page) =>
+				api.inbound_channels.list(pageQuery(page)).pipe(
+					Effect.catch((error) => {
+						if (
+							page === undefined &&
+							Option.isNone(options.include) &&
+							isApiErrorEnvelope(error) &&
+							error.error.type === "service_unavailable"
+						) {
+							return writeStderrLine(
+								"Skipped channels because the service is unavailable. Use --include channels to retry.",
+							).pipe(Effect.as({ data: [], next_page: null }))
+						}
+						return Effect.fail(formatClientError(error))
+					}),
+				),
+			)
+			for (const channel of channels) {
+				const { credential, id, type, agent_id, environment_id } = channel
+				if (credential === null) {
+					return yield* usageError(
+						`Channel ${id} has no credential reference. Finish setup or update the server, or use --include to export other resources.`,
+					)
+				}
+				const requirements = yield* requirementsOf(type)
+				if (typeof requirements === "string") {
+					return yield* usageError(requirements)
+				}
+				const base = slug(type) || "channel"
+				let name = base
+				for (let index = 2; taken.has(`channel/${name}`); index++) {
+					name = `${base}-${index}`
+				}
+				taken.add(`channel/${name}`)
+				const prefix = name
+					.toUpperCase()
+					.replaceAll("-", "_")
+					.replace(/^(?=[0-9])/u, "CHANNEL_")
+				const sources = {
+					token_env: `${prefix}_TOKEN`,
+					...(requirements.inputs.includes("signing_secret")
+						? { signing_secret_env: `${prefix}_SIGNING_SECRET` }
+						: {}),
+					...(requirements.inputs.includes("verification_token")
+						? { verification_token_env: `${prefix}_VERIFICATION_TOKEN` }
+						: {}),
+				}
+				const contents = stringify({
+					channel: type,
+					agent: files.get(agent_id)?.reference ?? agent_id,
+					environment: files.get(environment_id)?.reference ?? environment_id,
+					...Object.fromEntries(
+						[...channelCreateInputs, "senders" as const].flatMap((field) =>
+							channel[field] === undefined ? [] : [[field, channel[field]] as const],
+						),
+					),
+					...sources,
+				})
+				planned.push({
+					file: `channels/${name}.yaml`,
+					contents,
+					entry: {
+						kind: "channel",
+						id,
+						hash: channelHash(channel),
+						credential,
+						external_credential: true,
+						...sources,
+					},
+				})
+			}
+		}
+		for (const { file } of planned) {
+			const target = path.join(root, file)
+			if ((yield* fileType(target)) !== undefined) {
+				return yield* usageError(`${target} already exists. Export into an empty folder.`)
+			}
+		}
+		for (const { file, contents, entry } of planned) {
 			const target = path.join(root, file)
 			yield* fs
 				.makeDirectory(path.dirname(target), { recursive: true })
@@ -274,8 +358,8 @@ const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
 			yield* fs
 				.writeFileString(target, contents, { flag: "wx" })
 				.pipe(Effect.mapError((error) => usageError(`Could not write ${target}: ${error.message}`)))
-			lock[`./${file}`] = { kind, id: resource.id, hash: hashOf(resource) }
-			written.push({ file: `./${file}`, kind, id: resource.id })
+			lock[`./${file}`] = entry
+			written.push({ file: `./${file}`, kind: entry.kind, id: entry.id })
 		}
 		yield* writeLockfile(lockFile, { version: 1, base_url: baseUrl, resources: lock })
 		return yield* renderOutput(written)
@@ -283,6 +367,6 @@ const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
 
 export const exportCommand = Command.make("export", flags, runExport).pipe(
 	Command.withDescription(
-		"Write the workspace's Agents, Environments, Automations, Memory Stores and Vaults as the files checkfu apply reads, with a lockfile that matches them. Secrets are never written. Then checkfu apply --dry-run reports each one unchanged.",
+		"Write the workspace's Agents, Environments, Automations, Memory Stores, Vaults and Channels as the files checkfu apply reads, with a lockfile that matches them. Secrets are never written. Then checkfu apply --dry-run reports each one unchanged.",
 	),
 )

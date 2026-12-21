@@ -107,6 +107,43 @@ const missingSecrets = (source: ProjectChannel) =>
 const unsetReason = (unset: ReadonlyArray<string>) =>
 	`${unset.join(" and ")} ${unset.length === 1 ? "is" : "are"} not set. Export the secret in that environment variable and apply again.`
 
+export const channelRequirements = (client: CheckfuClient) => {
+	const { api } = client
+	const catalog = new Map<string, Requirements | string>()
+	let offered: ReadonlyArray<string> | undefined
+	return Effect.fnUntraced(function* (type: string) {
+		const known = catalog.get(type)
+		if (known !== undefined) {
+			return known
+		}
+		const entry = yield* api.catalog_entries
+			.get({ params: { catalog_entry_id: type } })
+			.pipe(
+				Effect.catch((error) =>
+					isApiErrorEnvelope(error) && error.error.type === "not_found_error"
+						? Effect.succeed(null)
+						: Effect.fail(formatClientError(error)),
+				),
+			)
+		let found: Requirements | string
+		if (entry === null || !entry.kinds.includes("channel")) {
+			offered ??= (yield* catalogChannels(client)).map(({ id }) => id)
+			found = `${type} is not a catalog channel. Choose one of: ${offered.join(", ")}.`
+		} else if (entry.channel === undefined) {
+			found = `${entry.name} channels are not created from a project file. Use the dashboard or the inbound channels API.`
+		} else {
+			found = {
+				name: entry.name,
+				credential: entry.channel.credential,
+				inputs: entry.channel.inputs,
+				apiSettings: new Set((entry.api?.settings ?? []).map(({ id }) => id)),
+			}
+		}
+		catalog.set(type, found)
+		return found
+	})
+}
+
 /** Plans each channel file against its lock entry and the channel the API has. */
 export const planChannels = (
 	client: CheckfuClient,
@@ -118,40 +155,7 @@ export const planChannels = (
 ) =>
 	Effect.gen(function* () {
 		const { api } = client
-		const catalog = new Map<string, Requirements | string>()
-		let offered: ReadonlyArray<string> | undefined
-		const requirementsOf = Effect.fnUntraced(function* (type: string) {
-			const known = catalog.get(type)
-			if (known !== undefined) {
-				return known
-			}
-			const entry = yield* api.catalog_entries
-				.get({ params: { catalog_entry_id: type } })
-				.pipe(
-					Effect.catch((error) =>
-						isApiErrorEnvelope(error) && error.error.type === "not_found_error"
-							? Effect.succeed(null)
-							: Effect.fail(formatClientError(error)),
-					),
-				)
-			let found: Requirements | string
-			if (entry === null || !entry.kinds.includes("channel")) {
-				offered ??= (yield* catalogChannels(client)).map(({ id }) => id)
-				found = `${type} is not a catalog channel. Choose one of: ${offered.join(", ")}.`
-			} else if (entry.channel === undefined) {
-				found = `${entry.name} channels are not created from a project file. Use the dashboard or the inbound channels API.`
-			} else {
-				found = {
-					name: entry.name,
-					credential: entry.channel.credential,
-					inputs: entry.channel.inputs,
-					apiSettings: new Set((entry.api?.settings ?? []).map(({ id }) => id)),
-				}
-			}
-			catalog.set(type, found)
-			return found
-		})
-
+		const requirementsOf = channelRequirements(client)
 		const channels: Array<PlannedChannel> = []
 		for (const source of sources) {
 			const file = source.key
@@ -193,26 +197,22 @@ export const planChannels = (
 				channels.push(blocked("The agent or environment reference could not be resolved."))
 				continue
 			}
-			const needed = requirements.inputs.flatMap((input) => {
-				const field =
-					input === "signing_secret"
-						? "signing_secret_env"
-						: input === "verification_token"
-							? "verification_token_env"
-							: input
-				return Object.hasOwn(definition, field) ? [] : [field]
-			})
-			if (needed.length > 0) {
-				channels.push(
-					blocked(
+			const create = Effect.fnUntraced(function* (row: PlanRow) {
+				const needed = requirements.inputs.flatMap((input) => {
+					const field =
+						input === "signing_secret"
+							? "signing_secret_env"
+							: input === "verification_token"
+								? "verification_token_env"
+								: input
+					return Object.hasOwn(definition, field) ? [] : [field]
+				})
+				if (needed.length > 0) {
+					return blocked(
 						`${requirements.name} also needs ${needed.join(", ")}. Add ${needed.length === 1 ? "it" : "them"} to the file.`,
 						lock?.id,
-					),
-				)
-				continue
-			}
-
-			const create = Effect.fnUntraced(function* (row: PlanRow) {
+					)
+				}
 				const unset = yield* missingSecrets(source)
 				return unset.length === 0 ? plan(row) : blocked(unsetReason(unset), row.id ?? lock?.id)
 			})
@@ -490,7 +490,9 @@ export const executeChannels = <R>(
 			delete lock.resources[file]
 			yield* lock.save
 			// The token stays usable until the channel that registered it is gone.
-			yield* forgetCredential(api, entry)
+			if (!entry.external_credential) {
+				yield* forgetCredential(api, entry)
+			}
 		})
 
 		for (const planned of plan.channels) {
@@ -575,11 +577,11 @@ export const executeChannels = <R>(
 							credential: { vault_id: vaultId, credential_id: credential.id },
 							...(definition.senders === undefined ? {} : { senders: definition.senders }),
 							...Object.fromEntries(
-								(
-									["application_id", "team_id", "identity_id", "space", "recipient"] as const
-								).flatMap((field) =>
-									definition[field] === undefined ? [] : [[field, definition[field]] as const],
-								),
+								channelCreateInputs
+									.filter((field) => field !== "settings")
+									.flatMap((field) =>
+										definition[field] === undefined ? [] : [[field, definition[field]] as const],
+									),
 							),
 							...(definition.settings !== undefined && requirements.inputs.includes("settings")
 								? { settings: definition.settings }

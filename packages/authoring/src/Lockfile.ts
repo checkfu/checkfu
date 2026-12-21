@@ -51,6 +51,7 @@ const ChannelEntry = Schema.Struct({
 	id: InboundChannelId,
 	hash: fingerprint,
 	credential: Schema.Struct({ vault_id: VaultId, credential_id: CredentialId }),
+	external_credential: Schema.optionalKey(Schema.Literal(true)),
 	token_env: ChannelDefinition.fields.token_env,
 	signing_secret_env: ChannelDefinition.fields.signing_secret_env,
 	verification_token_env: ChannelDefinition.fields.verification_token_env,
