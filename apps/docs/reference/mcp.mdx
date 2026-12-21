@@ -71,8 +71,10 @@ console.log(result.structuredContent)
 | Authentication    | `Authorization: Bearer <key>` or `x-api-key` (root or named API key). No OAuth.          |
 | Workspace header  | Optional `X-Checkfu-Workspace` is forwarded to `ApiWorker` (defaults to `ws_default`).   |
 | Transport         | Streamable HTTP, stateless JSON-RPC over `POST` (`Cache-Control: no-store` on responses) |
-| Protocol revision | `2026-07-28` only (clients limited to `2025-11-25` or earlier cannot connect)            |
+| Protocol revision | `2025-03-26`, `2025-06-18`, `2025-11-25` and `2026-07-28`                                |
 | Body & timeouts   | Max request body `16,248,832` bytes; `5s` auth verification timeout; `60s` per API call  |
+
+The 2025 revisions use `initialize`. Send the agreed revision in `MCP-Protocol-Version` on subsequent posts. A 2025 request without that header uses the March format. The March revision also accepts batches of up to 20 messages. The 2026 revision uses `server/discover`. No session cookie or sticky routing is needed.
 
 Missing or invalid credentials return `401`; if `ApiWorker` cannot verify the key within five seconds, `McpWorker` returns `503`.
 

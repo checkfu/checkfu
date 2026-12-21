@@ -18,6 +18,7 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
+import { legacyRequest } from "./LegacyTransport.ts"
 import { CODE_MODE_TOOLS, findMatchingOperation, normalizeApiPath } from "./CodeMode.ts"
 import type { CodeModeToolDefinition } from "./CodeMode.ts"
 import { GENERATED_API_VERSION, GENERATED_TOOLS } from "./generated/Tools.ts"
@@ -341,7 +342,7 @@ const searchScore = (tool: GeneratedToolDescriptor, terms: ReadonlyArray<string>
 	}
 }
 
-const makeCodeModeLayer = (
+const makeCodeMode = (
 	catalog: ReadonlyArray<GeneratedToolDescriptor>,
 	includesOperation?: (operation: Pick<GeneratedToolDescriptor, "method" | "path">) => boolean,
 ) => {
@@ -360,8 +361,8 @@ const makeCodeModeLayer = (
 			: `Operation ${method} ${path} is not enabled on this MCP endpoint.`
 	}
 
-	const handlers = toolkit.toLayer(
-		Effect.map(CheckfuApiClient, (client) => ({
+	const handlers = (client: HttpClient.HttpClient) => {
+		return {
 			search: (input: unknown): Effect.Effect<Schema.JsonObject, Schema.Json> =>
 				Effect.gen(function* () {
 					const args = yield* decodeSearchInput(input, { onExcessProperty: "error" }).pipe(
@@ -544,20 +545,24 @@ const makeCodeModeLayer = (
 					}
 					return yield* executeInOrder(client, validated, false)
 				}),
-		})),
-	)
-
-	return Layer.mergeAll(
-		McpServer.layerHttpRequestScoped({
-			name: "checkfu",
-			version: GENERATED_API_VERSION,
-			instructions: INSTRUCTIONS,
-			path: MCP_PATH,
-			protocols: [McpProtocol.v2026_07_28],
-			registrations: McpServer.toolkit(toolkit).pipe(Layer.provide(handlers)),
-		}),
-		HealthLive,
-	)
+		}
+	}
+	return {
+		handlers,
+		layer: Layer.mergeAll(
+			McpServer.layerHttpRequestScoped({
+				name: "checkfu",
+				version: GENERATED_API_VERSION,
+				instructions: INSTRUCTIONS,
+				path: MCP_PATH,
+				protocols: [McpProtocol.v2026_07_28],
+				registrations: McpServer.toolkit(toolkit).pipe(
+					Layer.provide(toolkit.toLayer(Effect.map(CheckfuApiClient, handlers))),
+				),
+			}),
+			HealthLive,
+		),
+	}
 }
 
 const API_ORIGIN = "https://api.checkfu.internal"
@@ -674,6 +679,7 @@ const readCredentialVerdict = async (
 }
 
 const admission = <E, R>(
+	handlers: ReturnType<typeof makeCodeMode>["handlers"],
 	app: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
 ): Effect.Effect<
 	HttpServerResponse.HttpServerResponse,
@@ -750,7 +756,22 @@ const admission = <E, R>(
 		if (oversized) {
 			return yield* errorResponse(413, "payload_too_large", "Request body is too large.")
 		}
-		return yield* app.pipe(
+		const version = request.headers["mcp-protocol-version"]
+		const legacy =
+			request.method === "POST" &&
+			request.url.split("?")[0] === MCP_PATH &&
+			(version?.startsWith("2025-") === true ||
+				(version === undefined && request.headers["mcp-method"] === undefined))
+		const transport = legacy
+			? legacyRequest(
+					request,
+					Effect.map(HttpClient.HttpClient, (client) =>
+						handlers(HttpClient.mapRequest(client, HttpClientRequest.prependUrl(API_ORIGIN))),
+					),
+					INSTRUCTIONS,
+				).pipe(Effect.provide(FetchHttpClient.layer))
+			: app
+		return yield* transport.pipe(
 			Effect.provideService(FetchHttpClient.Fetch, (input, init) => api.fetch(input, init)),
 			bodyLimit,
 			HttpEffect.withPreResponseHandler((_, response) =>
@@ -763,9 +784,10 @@ export const makeMcpWebHandler = (options?: {
 	readonly includesOperation?: (
 		operation: Pick<GeneratedToolDescriptor, "method" | "path">,
 	) => boolean
-}) =>
-	HttpRouter.toWebHandler(
-		makeCodeModeLayer(GENERATED_TOOLS, options?.includesOperation).pipe(
+}) => {
+	const { layer, handlers } = makeCodeMode(GENERATED_TOOLS, options?.includesOperation)
+	return HttpRouter.toWebHandler(
+		layer.pipe(
 			Layer.provide(
 				Layer.effect(
 					CheckfuApiClient,
@@ -782,5 +804,6 @@ export const makeMcpWebHandler = (options?: {
 				),
 			),
 		),
-		{ middleware: admission, disableLogger: true },
+		{ middleware: (app) => admission(handlers, app), disableLogger: true },
 	)
+}
