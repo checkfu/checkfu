@@ -4,7 +4,7 @@ import * as Schema from "effect/Schema"
 import * as IpNetwork from "effect/net/IpNetwork"
 import * as NetAddress from "effect/net/NetAddress"
 import { BROWSER_TOOL_NAMES } from "./BrowserTools.ts"
-import { BUILTIN_TOOL_NAMES, BuiltinToolName } from "./BuiltinTools.ts"
+import { BUILTIN_TOOL_NAMES, BuiltinToolName, Prewarm } from "./BuiltinTools.ts"
 import { MAX_MESSAGE_TEXT_LENGTH, MAX_QUERY_INTEGER } from "./Limits.ts"
 
 export const MAX_IDENTIFIER_LENGTH = 256
@@ -459,6 +459,7 @@ export type OpenApiToolset = typeof OpenApiToolset.Type
 
 const AgentToolset = Schema.Struct({
 	type: Schema.Literal("agent_toolset"),
+	prewarm: Schema.optionalKey(Prewarm),
 	default_config: Schema.optionalKey(PermissionConfig).annotate({
 		description:
 			"Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default.",

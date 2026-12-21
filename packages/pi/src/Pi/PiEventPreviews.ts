@@ -1,3 +1,4 @@
+import { getCurrentTools } from "@earendil-works/pi-ai/utils/transcript"
 import { makePreviewEvents } from "../Protocol/PreviewEvents.ts"
 import type { PreviewPacket, PreviewRequest } from "../Protocol/PreviewEvents.ts"
 import type { AssistantMessageEventStream } from "@earendil-works/pi-ai"
@@ -9,12 +10,24 @@ export const observeSessionPreviews = (
 	sessionId: string,
 	request: PreviewRequest,
 	publish: (packet: PreviewPacket) => void,
+	onCommand?: (turn: number, name: string) => void,
 ): AssistantMessageEventStream => {
 	const original = source[Symbol.asyncIterator].bind(source)
 	source[Symbol.asyncIterator] = async function* () {
 		const events = makePreviewEvents(sessionId, request, publish)
 		for await (const event of { [Symbol.asyncIterator]: original }) {
 			switch (event.type) {
+				case "toolcall_start":
+				case "toolcall_delta": {
+					const tool = event.partial.content[event.contentIndex]
+					if (
+						tool?.type === "toolCall" &&
+						(tool.name === "bash" || tool.name === "process_start")
+					) {
+						onCommand?.(request.turn, tool.name)
+					}
+					break
+				}
 				case "thinking_start":
 					events.start("agent.thinking", event.partial.timestamp)
 					break
@@ -40,11 +53,25 @@ export const previewModelRequests = (
 	sessionId: string,
 	request: () => PreviewRequest | undefined,
 	publish: (packet: PreviewPacket) => void,
+	onCommand?: (turn: number, name: string) => void,
 ): MutableModels => ({
 	...models,
 	streamSimple: (model, context, options) => {
 		const owner = request()
+		const seen = new Set<string>()
 		const source = models.streamSimple(model, context, options)
-		return owner === undefined ? source : observeSessionPreviews(source, sessionId, owner, publish)
+		return owner === undefined
+			? source
+			: observeSessionPreviews(source, sessionId, owner, publish, (turn, name) => {
+					if (seen.has(name)) {
+						return
+					}
+					seen.add(name)
+					if (
+						(context.tools ?? getCurrentTools(context.messages)).some((tool) => tool.name === name)
+					) {
+						onCommand?.(turn, name)
+					}
+				})
 	},
 })

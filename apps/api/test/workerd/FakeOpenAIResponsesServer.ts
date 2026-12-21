@@ -56,6 +56,7 @@ export type FakeOpenAIAction =
 			readonly callId?: string
 			readonly name: string
 			readonly arguments: Schema.JsonObject
+			readonly beforeArguments?: () => Promise<void>
 			readonly preamble?: { readonly text: string; readonly release: Promise<void> }
 	  }
 	| {
@@ -358,6 +359,7 @@ const writeToolCallEvents = async (
 	name: string,
 	args: Schema.JsonObject,
 	preamble?: { readonly text: string; readonly release: Promise<void> },
+	beforeArguments?: () => Promise<void>,
 ): Promise<void> => {
 	const item = {
 		id: `fc_${callId}`,
@@ -448,6 +450,7 @@ const writeToolCallEvents = async (
 			item: { ...item, arguments: "", status: "in_progress" },
 		}),
 	)
+	await beforeArguments?.()
 	res.write(
 		sseEvent("response.function_call_arguments.delta", {
 			type: "response.function_call_arguments.delta",
@@ -620,6 +623,7 @@ export const startFakeOpenAIResponsesServer = async (
 					action.name,
 					action.arguments,
 					action.preamble,
+					action.beforeArguments,
 				)
 				return
 			}

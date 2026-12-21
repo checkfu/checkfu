@@ -101,6 +101,7 @@ export const builtinToolsOf = (tools: ReadonlyArray<AgentTool>): BuiltinTools | 
 	return toolset === undefined
 		? undefined
 		: {
+				...(toolset.prewarm === undefined ? {} : { prewarm: toolset.prewarm }),
 				...(toolset.default_config === undefined
 					? {}
 					: { default: builtinConfig(toolset.default_config) }),

@@ -55,6 +55,7 @@ const PlannedWorkspace = SessionWorkspace.make(
 			readOutputs: planOnly,
 			writeScriptOutput: planOnly,
 			saveToolResultFiles: planOnly,
+			prewarm: planOnly,
 			environmentBuild: planOnly,
 			prepare: planOnly,
 			storeRepositoryToken: planOnly,

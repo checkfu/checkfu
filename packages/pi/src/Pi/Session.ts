@@ -47,7 +47,7 @@ import {
 	liveViewOf,
 } from "../Protocol/BrowserTools.ts"
 import type { SessionBrowserLiveView } from "../Protocol/BrowserTools.ts"
-import { builtinToolOf } from "../Protocol/BuiltinTools.ts"
+import { builtinToolOf, canPrewarm } from "../Protocol/BuiltinTools.ts"
 import { decodeAgentTools } from "../Protocol/Connectors.ts"
 import type { AgentTool, CustomTool } from "../Protocol/Connectors.ts"
 import { Unattended } from "../Protocol/SessionFields.ts"
@@ -101,6 +101,7 @@ type RawDurableObjectState = WorkerObjectState
 
 /** Workspace host interface extended with script output file persistence for codemode runs. */
 export interface PiWorkspace extends HarnessWorkspace {
+	readonly prewarm?: (turn: number, when: "on_tool_call" | "at_turn_start") => Promise<void>
 	readonly writeScriptOutput: (
 		turn: number,
 		path: string,
@@ -424,6 +425,21 @@ export const makePiSession = (
 			rawCtx.storage.kv.put<PiAdmittedExecution>(ADMITTED_EXECUTION, next)
 			cachedAdmittedExecution = next
 			admittedExecutionLoaded = true
+		}
+		let warmedTurn: number | undefined
+		const prewarm = (turn: number, command?: string) => {
+			const current = admittedExecution()
+			if (
+				current?.turn !== turn ||
+				workspace.prewarm === undefined ||
+				warmedTurn === turn ||
+				!canPrewarm(current.builtins, command)
+			) {
+				return
+			}
+			warmedTurn = turn
+			const when = command === undefined ? "at_turn_start" : "on_tool_call"
+			rawCtx.waitUntil(workspace.prewarm(turn, when).catch(() => undefined))
 		}
 		const admittedTurn = (): number => admittedExecution()?.turn ?? 0
 		const webBindings = options.web
@@ -766,6 +782,7 @@ export const makePiSession = (
 							(packet) => {
 								PubSub.publishUnsafe(previews, packet)
 							},
+							prewarm,
 						),
 						turnTiming.token,
 					),
@@ -870,6 +887,13 @@ export const makePiSession = (
 							? {}
 							: { networking: request.networking }),
 					})
+				}
+				if (
+					request.repliesOnly !== true &&
+					request.builtins?.prewarm === "at_turn_start" &&
+					execution?.operationId === request.operationId
+				) {
+					prewarm(request.turn)
 				}
 				if (request.unattended !== undefined) {
 					keepUnattended(request.unattended)

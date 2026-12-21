@@ -194,6 +194,7 @@ const isScriptOutputPath = (path: string): boolean =>
 	path.startsWith(`${SCRIPT_OUTPUT.directory}/`) && !path.split("/").includes("..")
 const hasWritableMemory = (snapshot: SandboxMountSnapshot | undefined): boolean =>
 	snapshot?.memoryStores.some((store) => store.access === "read_write") === true
+const LAST_COMMAND_TURN = "last-command-turn"
 const ENVIRONMENT_CONFIG = "environment-config"
 const MACHINE_CREDENTIALS = "machine-credentials"
 const GIT_IDENTITY = "git-identity"
@@ -501,6 +502,10 @@ export interface SessionWorkspaceShape {
 		token: TurnToken,
 		taskId: number,
 	) => Effect.Effect<boolean>
+	readonly prewarm: (
+		token: TurnToken,
+		when: "on_tool_call" | "at_turn_start",
+	) => Effect.Effect<void>
 	readonly environmentBuild: (
 		id: string,
 		config: EnvironmentConfig,
@@ -1734,6 +1739,24 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						}
 						return HttpServerResponse.fromWeb(yield* Effect.promise(() => workspaceFetch(request)))
 					}).pipe(Effect.orDie),
+					prewarm: (token: TurnToken, when: "on_tool_call" | "at_turn_start") =>
+						Effect.promise(async () => {
+							const pinned = preparedEnvironment()
+							if (
+								pinned?.turn !== token.turn ||
+								pinned.config?.type !== "cloud" ||
+								storage.kv.get(DISCARDED) === true ||
+								(when === "at_turn_start" &&
+									storage.kv.get<number>(LAST_COMMAND_TURN) !== token.turn - 1)
+							) {
+								return
+							}
+							await fence.run(token, async (signal) => {
+								if (await machine.prewarm(signal)) {
+									await runObject(sleepAfter(Duration.seconds(30)))
+								}
+							})
+						}),
 					enter: (token: TurnToken): Effect.Effect<boolean> =>
 						Effect.promise(
 							async () =>
@@ -1809,6 +1832,12 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 														boundWorkspaceResult(call.name, raw),
 													)
 										const machine = machineTime()
+										if (
+											machine !== undefined &&
+											(call.name === "bash" || call.name === "process_start")
+										) {
+											storage.kv.put(LAST_COMMAND_TURN, token.turn)
+										}
 										return {
 											kind: "tool",
 											value: machine === undefined ? value : { ...value, machine },

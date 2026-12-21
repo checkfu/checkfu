@@ -1094,6 +1094,11 @@
 								"type": "string",
 								"enum": ["agent_toolset"]
 							},
+							"prewarm": {
+								"type": "string",
+								"enum": ["never", "on_tool_call", "at_turn_start"],
+								"description": "Start a cloud machine when a command begins streaming (on_tool_call, the default), at turn start if the previous turn ran a command (at_turn_start), or only on demand (never). Setup still waits for use."
+							},
 							"default_config": {
 								"type": "object",
 								"properties": {

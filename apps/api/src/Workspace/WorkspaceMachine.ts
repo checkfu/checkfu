@@ -1107,6 +1107,20 @@ export const makeWorkspaceMachine = (options: {
 	}
 
 	return {
+		prewarm: (signal: AbortSignal): Promise<boolean> =>
+			inTurn(async () => {
+				const phase = record().phase
+				if (
+					signal.aborted ||
+					attached !== undefined ||
+					active > 0 ||
+					(phase !== "local" && phase !== "asleep")
+				) {
+					return false
+				}
+				attached = (await settle(signal, true)).sandbox
+				return active === 0
+			}),
 		inMachine: ((call, signal?: AbortSignal, access?: SandboxCallOptions) =>
 			inMachine(call, signal, access)) satisfies InSandbox,
 		inRunningMachine: async <A, E>(
