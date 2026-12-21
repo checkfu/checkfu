@@ -4,21 +4,23 @@ import { rowNullableNumber, rowString, rowNumber, sqlAll, sqlOne } from "../Sqli
 import type { SqlRow, DoSql } from "../Sqlite/SqlStorage.ts"
 
 import type { TenantNamedApiKeyRecord } from "./TenantControlPlaneStore.ts"
-interface Input {
+
+/** A member supplied by a directory sync, invite or direct creation. */
+export interface TenantMemberInput {
 	readonly id: string
 	readonly identifier: string
 	readonly display_name: string
 	readonly role: MemberRole
 }
 type Change =
-	| { readonly type: "create"; readonly member: Input }
+	| { readonly type: "create"; readonly member: TenantMemberInput }
 	| { readonly type: "update"; readonly id: string; readonly role: MemberRole }
 	| { readonly type: "delete"; readonly id: string }
 	| {
 			readonly type: "sync"
 			readonly revision: number
 			readonly watermark: number
-			readonly members: ReadonlyArray<Input>
+			readonly members: ReadonlyArray<TenantMemberInput>
 	  }
 
 const role = Schema.decodeUnknownSync(MemberRole)
@@ -82,7 +84,7 @@ export const makeMembership = (
 			return "missing" as const
 		}
 		const ts = now()
-		const insert = (member: Input) => {
+		const insert = (member: TenantMemberInput) => {
 			sql.exec(
 				"UPDATE workspace_invites SET revoked_at=? WHERE workspace_id=? AND identifier=? AND accepted_at IS NULL AND revoked_at IS NULL",
 				ts,
@@ -189,7 +191,7 @@ export const makeMembership = (
 			workspace,
 			now(),
 		).map(invite)
-	const createInvite = (workspace: string, input: Input, hash: string, actor: string) =>
+	const createInvite = (workspace: string, input: TenantMemberInput, hash: string, actor: string) =>
 		sql.transaction(() => {
 			const directory = membership(workspace)
 			if (!directory) {
