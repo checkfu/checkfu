@@ -12,7 +12,7 @@ import type { CliFailure } from "./Errors.ts"
 import { writeStderrLine } from "./TerminalOutput.ts"
 
 export const dashboardOrigin = (value: string) => {
-	const url = URL.parse(value)
+	const url = URL.canParse(value) ? new URL(value) : undefined
 	return url &&
 		!url.username &&
 		!url.password &&
@@ -81,7 +81,8 @@ const listener = (issuer: string, state: string) =>
 	>((resume) => {
 		const received = Promise.withResolvers<string>()
 		const server = createServer((request, response) => {
-			const url = URL.parse(request.url ?? "", redirect)
+			const path = request.url ?? ""
+			const url = URL.canParse(path, redirect) ? new URL(path, redirect) : undefined
 			if (
 				request.method !== "GET" ||
 				!url ||
