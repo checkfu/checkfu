@@ -25,6 +25,7 @@ export const BUILTIN_TOOL_NAMES = [
 	"web_fetch",
 	"web_extract",
 	"web_search",
+	"web_screenshot",
 	"history_search",
 	"history_read",
 	"search_history",
@@ -78,6 +79,7 @@ export const OPT_IN_BUILTIN_TOOLS: ReadonlyArray<BuiltinToolName> = [
 	"web_fetch",
 	"web_extract",
 	"web_search",
+	"web_screenshot",
 	"ask_user",
 ]
 

@@ -642,6 +642,7 @@ export const BUILTIN_TOOL_NAMES = [
 	"codemode",
 	"web_fetch",
 	"web_extract",
+	"web_screenshot",
 	"web_search",
 	"history_search",
 	"history_read",
@@ -663,14 +664,14 @@ export const AgentToolset = Schema.Struct({
 	),
 	default_config: Schema.optionalKey(PermissionConfig).annotate({
 		description:
-			"Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_search and ask_user, which this default never turns on.",
+			"Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search and ask_user, which this default never turns on.",
 	}),
 	configs: Schema.optionalKey(
 		Schema.Array(Schema.Struct({ name: BuiltinToolName, ...PermissionConfig.fields }))
 			.check(Schema.isMaxLength(BUILTIN_TOOL_NAMES.length))
 			.annotate({
 				description:
-					"Per-tool overrides. web_fetch, web_extract and web_search are off unless a config names them with enabled: true. web_fetch and web_extract reach only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking.",
+					"Per-tool overrides. web_fetch, web_extract, web_screenshot and web_search are off unless a config names them with enabled: true. web_fetch, web_extract and web_screenshot reach only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking.",
 			}),
 	),
 })

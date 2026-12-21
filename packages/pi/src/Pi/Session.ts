@@ -293,16 +293,12 @@ export const makePiSession = (
 
 		// Load workerd-only modules after Alchemy has evaluated the stack.
 		const [
-			{ Lifecycle: LifecycleClass },
-			{ PiHarness: PiHarnessClass },
-			{ RemoteCodemodeSandbox },
+			{ Lifecycle: LifecycleClass, PiHarness: PiHarnessClass, RemoteCodemodeSandbox },
 			{ ModelReceiptRecovery },
 			withToolSurface,
 		] = yield* Effect.promise(() =>
 			Promise.all([
-				import("agents/lifecycle"),
-				import("agents/harness/pi"),
-				import("@earendil-works/pi-codemode/portable"),
+				import("./SessionRuntime.ts"),
 				import("../Harness/ModelReceiptRecovery.ts"),
 				loadToolSurface(),
 			]),
@@ -349,7 +345,8 @@ export const makePiSession = (
 			if (browserBindings === undefined) {
 				return undefined
 			}
-			const { Browser, DurableBrowserSessionStore, browserRun } = await import("agents/browser")
+			const { Browser, DurableBrowserSessionStore, browserRun } =
+				await import("./BrowserRuntime.ts")
 			const provider =
 				policy?.type === "limited"
 					? browserRun(browserBindings.browser, {
@@ -398,7 +395,7 @@ export const makePiSession = (
 			}
 			const [browser, { browserTool }] = await Promise.all([
 				openStoredBrowser(policy),
-				import("agents/browser/pi"),
+				import("./BrowserRuntime.ts"),
 			])
 			if (browser === undefined) {
 				return undefined
@@ -448,7 +445,7 @@ export const makePiSession = (
 			webBindings === undefined
 				? undefined
 				: yield* Effect.promise(() =>
-						loadWebTools(webBindings, () => admittedExecution()?.networking),
+						loadWebTools(webBindings, () => admittedExecution()?.networking, sessionId),
 					)
 		const sessionHistory = options.history?.(sessionId, admittedTurn)
 		const currentOperationId = (): string | null => admittedExecution()?.operationId ?? null

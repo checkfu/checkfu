@@ -43,7 +43,9 @@ import { SCRIPT_OUTPUT } from "../Workspace/WorkspacePolicy.ts"
 import { workspaceToolDeclarations } from "../Workspace/WorkspaceTools.ts"
 import { checkCatalogProviderCredentials } from "./PiCatalog.ts"
 import { readBrowserBindings } from "./PiBrowserBindings.ts"
-import { readWebBindings } from "./PiWebBindings.ts"
+import * as HttpServerRequest from "effect/http/HttpServerRequest"
+import * as HttpServerResponse from "effect/http/HttpServerResponse"
+import { readWebBindings, savedWebSearch } from "./PiWebBindings.ts"
 import { codemodeSandboxes } from "./PiCodemode.ts"
 import { toProviderRuntimeConfig } from "./PiModels.ts"
 import type { ProviderApiKeysInput } from "./PiModels.ts"
@@ -249,7 +251,30 @@ export const PiSessionLive = PiSession.make(
 					state: instrumentedState,
 					providers,
 					...(browser === undefined ? {} : { browser }),
-					...(web === undefined ? {} : { web }),
+					web: {
+						...web,
+						savedSearch: savedWebSearch(
+							(id) => run(api.machineCredentials(id)),
+							async (binding, request, signal) => {
+								if (
+									(await run(api.credentialAccess(binding.vault_id, binding.credential_id), {
+										signal,
+									})) !== "held"
+								) {
+									return new Response(null, { status: 403 })
+								}
+								return run(
+									connection(binding.vault_id)
+										.fetch(HttpServerRequest.fromWeb(request))
+										.pipe(
+											Effect.map((response) => HttpServerResponse.toWeb(response)),
+											Effect.orDie,
+										),
+									{ signal },
+								)
+							},
+						),
+					},
 					scriptOutput: SCRIPT_OUTPUT,
 					modelCredentials: makeProviderCredentialClient(() =>
 						connection(PROVIDER_CREDENTIAL_REGISTRY),

@@ -1,3 +1,4 @@
+import { savedWebSearch } from "../src/Pi/PiWebBindings.ts"
 import { describe, expect, it } from "@effect/vitest"
 import { MachineCredentialEnv, MachineCredentialRequests } from "@checkfu/sdk/Schemas"
 import * as Result from "effect/Result"
@@ -399,4 +400,24 @@ describe("what the machine and the agent are told", () => {
 		expect(text).not.toContain("exact")
 		expect(describeMachineCredentials([])).toBeNull()
 	})
+})
+
+it("uses the search credential of that session only for its one configured address", async () => {
+	const binding = { ...docs, env: "WEB_SEARCH_KEY" }
+	const requests: Array<Request> = []
+	const search = savedWebSearch(
+		async (id) => (id === "configured" ? [docs, binding] : [docs]),
+		async (chosen, request) => {
+			expect(chosen).toBe(binding)
+			requests.push(request)
+			return Response.json({ items: [] })
+		},
+	)
+	expect(await search("other", "test", 3)).toBeUndefined()
+	expect((await search("configured", "https://example.org/", 3))?.ok).toBe(true)
+	expect(requests).toHaveLength(1)
+	expect(requests[0]?.url).toBe(docs.targets[0])
+	expect(requests[0]?.headers.get(CREDENTIAL_HEADER)).toBe(docs.credential_id)
+	expect(requests[0]?.redirect).toBe("manual")
+	expect(await requests[0]?.json()).toEqual({ query: "https://example.org/", limit: 3 })
 })
