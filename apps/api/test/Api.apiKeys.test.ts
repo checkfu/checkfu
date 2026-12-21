@@ -1,3 +1,5 @@
+import type { ApiCalls } from "../src/ApiCalls.ts"
+import type * as SecureRandom from "effect/crypto/SecureRandom"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
 import * as Clock from "effect/Clock"
@@ -10,12 +12,17 @@ import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
 import * as Struct from "effect/Struct"
 import { CheckfuApi } from "../src/Http/Api.ts"
-import { AuthenticationLive, NamedApiKeysEnabled } from "../src/Http/ApiKeyAuth.ts"
+import {
+	dashboardSession,
+	AuthenticationLive,
+	NamedApiKeysEnabled,
+} from "../src/Http/ApiKeyAuth.ts"
 import { ProjectHandlersLive, makeApiHandler, makeApiHandlerFor } from "../src/Http/Router.ts"
 import { WorkspaceContext, WorkspaceScopeLive } from "../src/Http/WorkspaceContext.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import {
 	AUTH_HEADERS,
+	TEST_API_KEY,
 	makeAssistantReply,
 	makePiDurableTestLayer,
 	sendRequest,
@@ -63,6 +70,9 @@ const run = async <A, E>(
 			headers?: Readonly<Record<string, string>>,
 		) => Effect.Effect<{ readonly status: number; readonly body: unknown }>,
 		tenants: TenantClient["Service"],
+		dashboard: (
+			command: Parameters<typeof dashboardSession>[0],
+		) => Effect.Effect<typeof ApiCalls.dashboardSession.result.Type>,
 	) => Effect.Effect<A, E>,
 	wrapLayer?: Layer.Layer<TenantClient, never, TenantClient>,
 ): Promise<A> => {
@@ -75,6 +85,9 @@ const run = async <A, E>(
 			Effect.gen(function* () {
 				const tenants = yield* TenantClient
 				const { fetch: apiFetch } = yield* makeApiHandler
+				const context = yield* Effect.context<
+					TenantClient | Digest.Digest | Mac.Mac | SecureRandom.SecureRandom
+				>()
 				return yield* body(
 					(method, path, payload, headers = AUTH_HEADERS) =>
 						Effect.gen(function* () {
@@ -87,6 +100,7 @@ const run = async <A, E>(
 							return { status: res.status, body: yield* Effect.promise(() => res.json()) }
 						}),
 					tenants,
+					(command) => dashboardSession(command).pipe(Effect.provide(context)),
 				)
 			}).pipe(Effect.scoped, Effect.provide(layer)),
 		)
@@ -96,6 +110,62 @@ const run = async <A, E>(
 }
 
 describe("Named API keys", () => {
+	it("revokes dashboard credentials and follows role changes without exposing keys", async () => {
+		await run((call, _tenants, dashboard) =>
+			Effect.gen(function* () {
+				const open = (key: string) => dashboard({ type: "open", key })
+				expect(yield* open("wrong")).toBeNull()
+				const owner = yield* open(TEST_API_KEY)
+				if (owner?.type !== "opened") {
+					throw new Error("sign-in failed")
+				}
+				expect(owner.token).not.toContain(TEST_API_KEY)
+				const path = "/v1/workspaces/ws_default/members"
+				const added = yield* call(
+					"POST",
+					path,
+					{ identifier: "reader", display_name: "Reader", role: "viewer" },
+					bearer(owner.token),
+				)
+				expect(added.status).toBe(201)
+				const id = (added.body as { id: string }).id
+				const key = decodeKey(
+					(yield* call("POST", "/v1/api_keys", {
+						name: "Reader",
+						workspace_id: "ws_default",
+						member_id: id,
+					})).body,
+				)
+				const reader = yield* open(key.secret ?? "")
+				if (reader?.type !== "opened") {
+					throw new Error("member sign-in failed")
+				}
+				const token = reader.token
+				const headers = bearer(token)
+				expect(yield* open(token)).toBeNull()
+				expect((yield* call("GET", "/v1/agents", undefined, headers)).status).toBe(200)
+				expect(
+					(yield* call("POST", "/v1/agents", { name: "A", model: "gpt-4o-mini" }, headers)).status,
+				).toBe(403)
+				expect(yield* dashboard({ type: "revoke", token, id: owner.id })).toBeNull()
+				const list = yield* dashboard({ type: "list", token })
+				expect(list).toMatchObject({ type: "sessions", sessions: [{ id: reader.id }] })
+				expect(JSON.stringify(list)).not.toContain(token)
+				yield* call("PATCH", path + "/" + id, { role: "member" })
+				expect(
+					(yield* call("POST", "/v1/agents", { name: "A", model: "gpt-4o-mini" }, headers)).status,
+				).toBe(201)
+				yield* call("DELETE", path + "/" + id)
+				expect((yield* call("GET", "/v1/agents", undefined, headers)).status).toBe(401)
+				expect(yield* dashboard({ type: "inspect", token })).toBeNull()
+				expect(yield* dashboard({ type: "revoke", token: owner.token, id: owner.id })).toEqual({
+					type: "revoked",
+				})
+				expect((yield* call("GET", path, undefined, bearer(owner.token))).status).toBe(401)
+			}),
+		)
+	})
+
 	it("enforces the current role of member keys and refuses stale membership snapshots", async () => {
 		await run((call) =>
 			Effect.gen(function* () {

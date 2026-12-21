@@ -111,6 +111,7 @@ import {
 	TenantUsageStore,
 } from "./Tenant/TenantDataStores.ts"
 import { ApiTracerDisabledWhen, makeApiHandler } from "./Http/Router.ts"
+import { dashboardSession } from "./Http/ApiKeyAuth.ts"
 import { previewOpenApiToolset } from "./Http/OpenApiTools.ts"
 import { WorkspaceRateLimiterLive } from "./Http/WorkspaceRateLimit.ts"
 import { SessionHarnessLive } from "./Harness/SessionHarness.ts"
@@ -661,6 +662,8 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 			from("app")(oauth.mcpAuthorizationStatus(...args).pipe(Effect.provide(services))),
 		previewMcpTools: (request) =>
 			from("app")(oauth.previewMcpTools(request).pipe(Effect.provide(services))),
+		dashboardSession: (command) =>
+			from("app")(dashboardSession(command).pipe(Effect.provide(services))),
 		previewOpenApi: (request) =>
 			from("app")(previewOpenApiToolset(request).pipe(Effect.provide(services))),
 		fetch: handler.fetch,

@@ -541,4 +541,13 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"ALTER TABLE named_api_keys ADD COLUMN created_by_member TEXT",
 		],
 	},
+	{
+		version: 55,
+		name: "dashboard_sessions",
+		statements: [
+			"CREATE TABLE dashboard_sessions (id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, principal TEXT NOT NULL, workspace_id TEXT, member_id TEXT, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, revoked_at INTEGER)",
+			"CREATE INDEX dashboard_expiration ON dashboard_sessions(expires_at)",
+			"CREATE INDEX dashboard_principal ON dashboard_sessions(principal,created_at)",
+		],
+	},
 ]

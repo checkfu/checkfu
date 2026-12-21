@@ -3,6 +3,7 @@ import {
 	DEFAULT_WORKSPACE_REQUESTS_PER_MINUTE,
 	WORKSPACE_REQUESTS_PER_MINUTE,
 } from "@checkfu/sdk/Limits"
+import { makeDashboardStore } from "./TenantDashboard.ts"
 import { makeMembership } from "./TenantMembers.ts"
 import type { WorkspaceRequestsPerMinute } from "@checkfu/sdk/Limits"
 import * as Option from "effect/Option"
@@ -955,6 +956,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			}
 			const ts = nowMs ?? now()
 			const nextRevision = existing.revision + 1
+			sql.exec("DELETE FROM dashboard_sessions WHERE workspace_id=?", id)
 			sql.exec("DELETE FROM workspace_members WHERE workspace_id=?", id)
 			sql.exec(
 				"UPDATE workspaces SET status = 'erased', name = '', name_search = '', description = '', metadata_json = '{}', revision = ?, updated_at = ? WHERE id = ?",
@@ -2583,6 +2585,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 	return {
 		getWorkspace,
 		...makeMembership(sql, now),
+		...makeDashboardStore(sql, now),
 		ensureDefaultWorkspace,
 		createWorkspace,
 		updateWorkspace,
