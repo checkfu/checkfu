@@ -51,7 +51,140 @@ const connectMcp = async (
 	return client
 }
 
-describe("Checkfu 3-tool Code Mode MCP server", () => {
+describe("Checkfu Code Mode MCP server", () => {
+	it.live("connects a legacy client and calls a tool without sticky sessions", () =>
+		Effect.gen(function* () {
+			const { fetchWeb } = yield* makeTestServer
+			yield* Effect.promise(async () => {
+				const client = new Client(
+					{ name: "checkfu-test", version: "1" },
+					{ versionNegotiation: { mode: "legacy" } },
+				)
+				try {
+					await client.connect(
+						new StreamableHTTPClientTransport(new URL(MCP_URL), {
+							requestInit: { headers: { authorization: `Bearer ${TEST_API_KEY}` } },
+							fetch: fetchWeb,
+						}),
+					)
+					expect((await client.listTools()).tools.map((t) => t.name)).toContain("search")
+					const result = await client.callTool({
+						name: "search",
+						arguments: { path_prefix: "/v1/agents" },
+					})
+					expect(JSON.stringify(result.content)).toContain("/v1/agents")
+				} finally {
+					await client.close()
+				}
+			})
+		}).pipe(Effect.scoped),
+	)
+	for (const protocolVersion of ["2025-03-26", "2025-06-18", "2025-11-25"]) {
+		it.live("negotiates, lists and calls tools over " + protocolVersion, () =>
+			Effect.gen(function* () {
+				const { fetchWeb } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const rpc = async (method: string, params: unknown, version?: string, id?: number) =>
+						fetchWeb(MCP_URL, {
+							method: "POST",
+							headers: {
+								"content-type": "application/json",
+								accept: "application/json, text/event-stream",
+								authorization: `Bearer ${TEST_API_KEY}`,
+								...(version === undefined ? {} : { "mcp-protocol-version": version }),
+							},
+							body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+						})
+					const init = {
+						protocolVersion,
+						capabilities: {},
+						clientInfo: { name: "checkfu-test", version: "1" },
+					}
+					const opened = await rpc("initialize", init, undefined, 1)
+					expect(opened.status).toBe(200)
+					expect(opened.headers.get("cache-control")).toBe("no-store")
+					expect(opened.headers.has("mcp-session-id")).toBe(false)
+					const legacyList = JSON.stringify({ jsonrpc: "2.0", method: "tools/list", id: 2 })
+					expect(
+						(
+							await fetchWeb(
+								listToolsRequest("/mcp", { "mcp-protocol-version": protocolVersion }, legacyList),
+							)
+						).status,
+					).toBe(401)
+					expect(
+						(
+							await fetchWeb(
+								listToolsRequest(
+									"/mcp",
+									{
+										"mcp-protocol-version": protocolVersion,
+										authorization: `Bearer ${TEST_API_KEY}`,
+										origin: "https://example.test",
+									},
+									legacyList,
+								),
+							)
+						).status,
+					).toBe(403)
+
+					expect(await opened.json()).toMatchObject({
+						id: 1,
+						result: { protocolVersion, capabilities: { tools: {} } },
+					})
+					expect((await rpc("notifications/initialized", {}, protocolVersion)).status).toBe(202)
+					const list = await rpc("tools/list", {}, protocolVersion, 2)
+					expect(await list.json()).toMatchObject({
+						id: 2,
+						result: {
+							tools: expect.arrayContaining([expect.objectContaining({ name: "search" })]),
+						},
+					})
+					const called = await rpc(
+						"tools/call",
+						{ name: "execute_read", arguments: { calls: [{ method: "GET", path: "/v1/agents" }] } },
+						protocolVersion === "2025-03-26" ? undefined : protocolVersion,
+						3,
+					)
+					expect(await called.json()).toMatchObject({
+						id: 3,
+						result: { content: [{ type: "text", text: expect.stringContaining("200") }] },
+					})
+					expect((await rpc("initialize", init, "2026-07-28", 4)).status).toBe(400)
+					expect(
+						(
+							await rpc(
+								"initialize",
+								init,
+								protocolVersion === "2025-11-25" ? "2025-03-26" : "2025-11-25",
+								6,
+							)
+						).status,
+					).toBe(400)
+					const batch = await fetchWeb(MCP_URL, {
+						method: "POST",
+						headers: {
+							"content-type": "application/json",
+							accept: "application/json, text/event-stream",
+							authorization: `Bearer ${TEST_API_KEY}`,
+							"mcp-protocol-version": protocolVersion,
+						},
+						body: JSON.stringify([
+							{ jsonrpc: "2.0", method: "ping", id: 7 },
+							{ jsonrpc: "2.0", method: "notifications/initialized" },
+						]),
+					})
+					if (protocolVersion === "2025-03-26") {
+						expect(await batch.json()).toEqual([{ jsonrpc: "2.0", id: 7, result: {} }])
+					} else {
+						expect(batch.status).toBe(400)
+					}
+					expect((await rpc("tools/list", {}, "1999-01-01", 5)).status).toBe(400)
+				})
+			}).pipe(Effect.scoped),
+		)
+	}
+
 	it.live(
 		"exposes its 4 tools (search, execute_read, execute_write, message) under 6 KB total",
 		() =>
