@@ -110,6 +110,9 @@ it("assigns only unpinned sessions, compares their runs and guards experiment tr
 				expect((yield* change("apply", planned.confirmation)).status).toBe(200)
 				expect((yield* change("promote", planned.confirmation)).status).toBe(409)
 				expect((yield* call("POST", path, { name: "Unrelated change" })).status).toBe(409)
+				expect(
+					(yield* call("POST", path + "/rollback", { version: 2, to_version: 1 })).status,
+				).toBe(409)
 				const running = yield* read()
 				expect(running.state).toBe("running")
 				const goal = yield* call<{ id: string }>("POST", "/v1/goals", {

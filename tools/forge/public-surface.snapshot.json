@@ -10823,6 +10823,115 @@
 					}
 				}
 			},
+			"POST /v1/agents/{agent_id}/rollback": {
+				"operationId": "agents.rollback",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "agent_id",
+						"required": true,
+						"schemaHash": "9ac136edb99a2063b3091602181c8d2022fdccb5b514991319d58544c2e57e95"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": ["to_version", "version"],
+					"requiredFields": ["to_version", "version"],
+					"schemaHash": "111e274e230e617323a11773b0a16cc875cd78c312834e708a59d5bc195defae"
+				},
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": [
+							"archived_at",
+							"created_at",
+							"default_model_spend_limit_micro_usd",
+							"description",
+							"draft",
+							"git_identity",
+							"handoff_tools",
+							"harness",
+							"id",
+							"max_identical_tool_calls",
+							"mcp_servers",
+							"memory_stores",
+							"metadata",
+							"model",
+							"name",
+							"replies_only",
+							"requires_action_timeout_seconds",
+							"skills",
+							"stream_idle_timeout_seconds",
+							"subagents",
+							"system",
+							"tools",
+							"turn_timeout_seconds",
+							"type",
+							"updated_at",
+							"version",
+							"warnings"
+						],
+						"requiredFields": [
+							"archived_at",
+							"created_at",
+							"description",
+							"harness",
+							"id",
+							"mcp_servers",
+							"metadata",
+							"model",
+							"name",
+							"system",
+							"tools",
+							"type",
+							"updated_at",
+							"version"
+						],
+						"schemaHash": "0d51c3dc10e6b06e9b6c049981760049dd3da6be15b7e8e15fa540d117e25c6a"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"POST /v1/api_keys": {
 				"operationId": "api_keys.create",
 				"parameters": [],
@@ -22370,6 +22479,7 @@
 					"AgentMessageParams",
 					"AgentPublishParams",
 					"AgentRetrieveParams",
+					"AgentRollbackParams",
 					"AgentSuggestInstructionsParams",
 					"AgentTestInstructionSuggestionsParams",
 					"AgentUpdateParams",
@@ -22858,6 +22968,7 @@
 					"RestoreAutomationDraftBody",
 					"RestoreSessionWorkspaceBody",
 					"RewrapCustodyBody",
+					"RollbackAgentBody",
 					"RunIndexGroup",
 					"RunIndexGroupBy",
 					"RunIndexItem",
@@ -23098,6 +23209,7 @@
 					"RestoreAutomationDraftBody",
 					"RestoreSessionWorkspaceBody",
 					"RewrapCustodyBody",
+					"RollbackAgentBody",
 					"RunIndexGroup",
 					"RunIndexGroupBy",
 					"RunIndexItem",
@@ -23376,6 +23488,7 @@
 					"RestoreAutomationDraftBody",
 					"RestoreSessionWorkspaceBody",
 					"RewrapCustodyBody",
+					"RollbackAgentBody",
 					"RunIndexGroup",
 					"RunIndexGroupBy",
 					"RunIndexItem",
@@ -23616,6 +23729,7 @@
 					"RestoreAutomationDraftBody",
 					"RestoreSessionWorkspaceBody",
 					"RewrapCustodyBody",
+					"RollbackAgentBody",
 					"RunIndexGroup",
 					"RunIndexGroupBy",
 					"RunIndexItem",
@@ -24418,6 +24532,7 @@
 					"AgentModelWithCredential",
 					"AgentPublishParams",
 					"AgentRetrieveParams",
+					"AgentRollbackParams",
 					"AgentSkills",
 					"AgentSnapshot",
 					"AgentSubagents",
@@ -24923,6 +25038,7 @@
 					"agentsMessage",
 					"agentsPublish",
 					"agentsRetrieve",
+					"agentsRollback",
 					"agentsSuggestEvalCases",
 					"agentsSuggestInstructions",
 					"agentsTestInstructionSuggestions",
@@ -26279,6 +26395,11 @@
 			"agents.retrieve": {
 				"httpMethod": "GET",
 				"path": "/v1/agents/{agent_id}",
+				"kind": "unary"
+			},
+			"agents.rollback": {
+				"httpMethod": "POST",
+				"path": "/v1/agents/{agent_id}/rollback",
 				"kind": "unary"
 			},
 			"agents.suggestEvalCases": {
@@ -27917,6 +28038,30 @@
 					"aliases": [],
 					"required": false,
 					"type": "N"
+				}
+			]
+		},
+		"checkfu agents rollback": {
+			"command": "checkfu agents rollback",
+			"args": [],
+			"flags": [
+				{
+					"name": "agent-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "current-version",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
+					"name": "to-version",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
 				}
 			]
 		},
@@ -35519,6 +35664,13 @@
 			"agents_publishAgent": {
 				"method": "POST",
 				"path": "/v1/agents/{agent_id}/publish",
+				"readOnly": false,
+				"idempotent": false,
+				"destructive": true
+			},
+			"agents_rollbackAgent": {
+				"method": "POST",
+				"path": "/v1/agents/{agent_id}/rollback",
 				"readOnly": false,
 				"idempotent": false,
 				"destructive": true

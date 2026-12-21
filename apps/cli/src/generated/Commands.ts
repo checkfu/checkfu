@@ -732,6 +732,61 @@ const agentsRetrieveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(agentsRetrieveCommandSpec, flags),
 ).pipe(CommandWithDescription("Retrieve an agent by ID"))
 
+const agentsRollbackCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "agents rollback",
+	apiGroup: "agents",
+	apiEndpoint: "rollback",
+	hasBody: true,
+	flags: [
+		{
+			propName: "agentId",
+			flagName: "agent-id",
+			wireName: "agent_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "version",
+			flagName: "current-version",
+			wireName: "version",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "toVersion",
+			flagName: "to-version",
+			wireName: "to_version",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+	],
+}
+
+const agentsRollbackCommand = CommandMake(
+	"rollback",
+	{
+		agentId: FlagString("agent-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Agent ID")),
+		version: FlagInt("current-version").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Current published version of the agent"),
+			FlagOptional,
+		),
+		toVersion: FlagInt("to-version").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Earlier version to restore as a new version"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(agentsRollbackCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 409 if the current version changed or an experiment is running. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const agentsSuggestEvalCasesCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "agents suggest-eval-cases",
 	apiGroup: "sessions",
@@ -16646,6 +16701,7 @@ export const buildGeneratedResourceCommands = <
 				agentsMessageCommand,
 				agentsPublishCommand,
 				agentsRetrieveCommand,
+				agentsRollbackCommand,
 				agentsSuggestEvalCasesCommand,
 				agentsSuggestInstructionsCommand,
 				agentsTestInstructionSuggestionsCommand,

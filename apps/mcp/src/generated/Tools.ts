@@ -102,6 +102,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: true,
 	},
 	{
+		name: "agents_rollbackAgent",
+		title: "Restore an earlier agent version",
+		description:
+			"Publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 409 if the current version changed or an experiment is running.",
+		method: "POST",
+		path: "/v1/agents/{agent_id}/rollback",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
+	},
+	{
 		name: "agents_suggestEvalCases",
 		title: "Suggest eval cases from an agent's runs",
 		description:

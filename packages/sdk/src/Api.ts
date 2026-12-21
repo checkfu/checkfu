@@ -1259,6 +1259,14 @@ export const AgentDraft = Schema.Struct({
 /** Decoded type of an agent's draft. */
 export type AgentDraft = typeof AgentDraft.Type
 
+/** Restore an earlier immutable version only while the expected head is current. */
+export const RollbackAgentBody = Schema.Struct({
+	version: PositiveInt.annotate({ description: "Current published version of the agent" }),
+	to_version: PositiveInt.annotate({ description: "Earlier version to restore as a new version" }),
+})
+/** Input for restoring a published agent version. */
+export type RollbackAgentBody = typeof RollbackAgentBody.Type
+
 /** Request body schema for publishing an agent's draft. */
 export const PublishAgentBody = Schema.Struct({
 	version: Schema.optionalKey(
@@ -7666,6 +7674,25 @@ const Agents = HttpApiGroup.make("agents")
 				"x-forge-method-name": "publish",
 				"x-checkfu-endpoint": { group: "agents", endpoint: "publish" },
 				"x-checkfu-mcp": { name: "agents_publishAgent" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("rollback", "/v1/agents/:agent_id/rollback", {
+			params: agentParams,
+			payload: RollbackAgentBody,
+			success: AgentResource,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Restore an earlier agent version")
+			.annotate(
+				OpenApi.Description,
+				"Publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 409 if the current version changed or an experiment is running.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "agents",
+				"x-forge-method-name": "rollback",
+				"x-checkfu-endpoint": { group: "agents", endpoint: "rollback" },
+				"x-checkfu-mcp": { name: "agents_rollbackAgent", destructive: true },
 			}),
 	)
 	.add(

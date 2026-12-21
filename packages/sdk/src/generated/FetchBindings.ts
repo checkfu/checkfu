@@ -229,6 +229,25 @@ export class AgentsResource {
 		)
 	}
 
+	/** Publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 409 if the current version changed or an experiment is running. */
+	rollback(
+		agentId: PromiseOperationTypes["agents.rollback"]["path"]["agent_id"],
+		params: PromiseOperationTypes["agents.rollback"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["agents.rollback"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "agents.rollback",
+				method: "POST",
+				path: "/v1/agents/{agent_id}/rollback",
+				safety: "pre-commit-only",
+			},
+			{ path: { agent_id: agentId }, body: params },
+			options,
+		)
+	}
+
 	/** Suggest up to ten eval cases from the agent's runs of the last seven days, by fixed rules and without a model: the messages of failed runs, and the newest message of each common shape among completed runs, with its reply as the expected one. The answer holds a set ready to create. */
 	suggestEvalCases(
 		agentId: PromiseOperationTypes["agents.suggestEvalCases"]["path"]["agent_id"],
@@ -6550,6 +6569,7 @@ export type JsonAgentMessageResource = {
 	readonly text: string | null
 }
 export type JsonPublishAgentBodyInput = { readonly version?: number | undefined }
+export type JsonRollbackAgentBodyInput = { readonly version: number; readonly to_version: number }
 export type JsonEvalCase = {
 	readonly id: string
 	readonly input: string
@@ -10257,6 +10277,40 @@ export interface PromiseOperationTypes {
 		readonly path: { readonly agent_id: string }
 		readonly query: { readonly version?: number | undefined }
 		readonly body: never
+		readonly result: {
+			readonly id: string
+			readonly type: "agent"
+			readonly version: number
+			readonly name: string
+			readonly harness: string
+			readonly replies_only?: boolean
+			readonly model: JsonAgentModelWithCredential
+			readonly system: string | null
+			readonly description: string | null
+			readonly mcp_servers: ReadonlyArray<JsonMcpServer>
+			readonly tools: ReadonlyArray<JsonAgentTool>
+			readonly skills: ReadonlyArray<JsonSkillMountParams>
+			readonly subagents: JsonAgentSubagents | null
+			readonly requires_action_timeout_seconds?: number
+			readonly git_identity?: { readonly name: string; readonly email: string }
+			readonly default_model_spend_limit_micro_usd?: number
+			readonly memory_stores?: ReadonlyArray<JsonAgentMemoryStore>
+			readonly turn_timeout_seconds?: number
+			readonly stream_idle_timeout_seconds?: number
+			readonly max_identical_tool_calls?: number
+			readonly handoff_tools?: ReadonlyArray<string>
+			readonly metadata: JsonResourceMetadata
+			readonly created_at: string
+			readonly updated_at: string
+			readonly archived_at: string | null
+			readonly warnings?: ReadonlyArray<JsonResourceWarning>
+			readonly draft: JsonAgentDraft | null
+		}
+	}
+	"agents.rollback": {
+		readonly path: { readonly agent_id: string }
+		readonly query: never
+		readonly body: JsonRollbackAgentBodyInput
 		readonly result: {
 			readonly id: string
 			readonly type: "agent"

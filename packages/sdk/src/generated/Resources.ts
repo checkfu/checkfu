@@ -126,6 +126,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"agents", "get">,
 		EndpointJsonBody<"agents", "get">
 	>
+	readonly "agents.rollback": OperationShape<
+		EndpointParams<"agents", "rollback">,
+		EndpointQuery<"agents", "rollback">,
+		RequestBody<"agents", "rollback">,
+		EndpointSuccess<"agents", "rollback">,
+		EndpointJsonSuccess<"agents", "rollback">,
+		EndpointJsonBody<"agents", "rollback">
+	>
 	readonly "agents.suggestEvalCases": OperationShape<
 		EndpointParams<"sessions", "suggestEvalCases">,
 		EndpointQuery<"sessions", "suggestEvalCases">,
@@ -2636,6 +2644,50 @@ export class EffectAgentsResource {
 						}),
 					),
 				),
+			),
+			options,
+		)
+	}
+
+	/** Publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 409 if the current version changed or an experiment is running. */
+	rollback(
+		agentId: PathParam<"agents", "rollback", "agent_id">,
+		params: RequestBody<"agents", "rollback">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"agents", "rollback">>, CheckfuSdkError>
+	rollback(
+		agentId: PathParam<"agents", "rollback", "agent_id">,
+		params: RequestBody<"agents", "rollback">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"agents", "rollback">, CheckfuSdkError>
+	rollback(
+		agentId: PathParam<"agents", "rollback", "agent_id">,
+		params: RequestBody<"agents", "rollback">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"agents", "rollback"> | WithResponse<EndpointSuccess<"agents", "rollback">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("agents", "rollback", { agent_id: agentId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("agents.rollback", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.agents.rollback",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.agents.rollback({
+									params: pathParams,
+									payload: requestPayload("agents", "rollback", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "agents", endpoint: "rollback" }),
+						),
+					),
 			),
 			options,
 		)
