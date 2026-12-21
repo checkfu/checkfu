@@ -213,7 +213,10 @@ it(
 			)
 			expect(created.body).not.toHaveProperty("space")
 			expect(JSON.stringify(created.body)).not.toContain(secret)
-			expect(JSON.stringify(created.body)).not.toContain(credential.id)
+			expect(created.body).toMatchObject({
+				credential: { vault_id: vault.id, credential_id: credential.id },
+			})
+			expect(JSON.stringify(created.body)).not.toContain(token)
 			const bindings = await api.apiJson<{
 				readonly data: ReadonlyArray<{ readonly id: string }>
 				readonly next_page: string | null
@@ -221,6 +224,7 @@ it(
 			expect(bindings.status).toBe(200)
 			expect(bindings.body).toEqual({ data: [created.body], next_page: null })
 			expect(JSON.stringify(bindings.body)).not.toContain(secret)
+			expect(JSON.stringify(bindings.body)).not.toContain(token)
 			const post = (payload: JsonObject, tampered = false, path = created.body.path) => {
 				const body = JSON.stringify(payload)
 				return fetch(baseUrl + path, {
