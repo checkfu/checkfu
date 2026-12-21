@@ -1659,7 +1659,7 @@ export const ToolAnnotations = Schema.Struct({
 export type ToolAnnotations = typeof ToolAnnotations.Type
 
 export const PermissionRule = Schema.Struct({
-	name: Schema.String.check(Schema.isBetweenLength(1, 128)),
+	name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)),
 	match: Schema.Literals(["prefix", "exclude"]),
 })
 export type PermissionRule = typeof PermissionRule.Type

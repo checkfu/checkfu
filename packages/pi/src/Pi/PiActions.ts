@@ -1,4 +1,4 @@
-import { connectorRules } from "../Protocol/Connectors.ts"
+import { connectorRules } from "../Protocol/ConnectorRules.ts"
 import type { AgentTool, CustomTool, McpServerBinding } from "../Protocol/Connectors.ts"
 import { toolUseDisplay, toolUseId, toolUseOf, turnCalls } from "../Protocol/ToolEventBounds.ts"
 import type { ToolDisplay, TurnCalls } from "../Protocol/ToolEventBounds.ts"

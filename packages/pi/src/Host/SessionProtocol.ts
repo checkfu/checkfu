@@ -84,13 +84,13 @@ export type {
 	HistoryTurnPage,
 	PiHistory,
 } from "../Protocol/History.ts"
+export { connectorRules } from "../Protocol/ConnectorRules.ts"
 export { NO_BROWSER_LIVE_VIEW, SessionBrowserLiveView } from "../Protocol/BrowserTools.ts"
 export { browserNetworkingProblem } from "../Protocol/BrowserNetworking.ts"
 export {
 	AgentToolsText,
 	MAX_AGENT_TOOLS_TEXT_LENGTH,
 	McpServerBinding,
-	connectorRules,
 	decodeAgentTools,
 	mcpHostAllowed,
 	openApiToolsets,
