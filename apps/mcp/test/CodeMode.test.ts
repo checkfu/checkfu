@@ -6,6 +6,17 @@ const errorText = (result: Awaited<ReturnType<typeof callServedTool>>["result"])
 	JSON.stringify(result.content)
 
 describe("Code Mode MCP (search, execute_read, execute_write, message)", () => {
+	it("rejects both mutating tools before dispatch under an OAuth read grant", async () => {
+		const token = "cfom_r_" + "x".repeat(43)
+		for (const name of ["message", "execute_write"]) {
+			const { result, calls } = await callServedTool(name, {}, undefined, token)
+			expect(errorText(result)).toContain("mcp:write")
+			expect(calls).toEqual([])
+		}
+		expect(
+			(await callServedTool("search", { query: "agents" }, undefined, token)).result.isError,
+		).not.toBe(true)
+	})
 	it("exposes its 4 tools with total descriptor payload under 6 KB", () => {
 		expect(CODE_MODE_TOOLS.map((t) => t.name)).toEqual([
 			"search",

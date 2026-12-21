@@ -194,6 +194,28 @@ describe("Named API keys", () => {
 					throw new Error("member sign-in failed")
 				}
 				const token = reader.token
+				const issue = {
+					type: "authorize",
+					token,
+					code: "code",
+					binding: "client",
+					proof: "challenge",
+				} as const
+				expect(yield* dashboard({ ...issue, token: owner.token })).toBeNull()
+				expect(yield* dashboard(issue)).toEqual({ type: "granted" })
+				const access = "cfom_r_" + "x".repeat(43)
+				const exchange = {
+					type: "exchange",
+					token: "code",
+					binding: "client",
+					proof: "challenge",
+					access,
+					refresh: "refresh",
+				} as const
+				expect(yield* dashboard(exchange)).toEqual({ type: "granted" })
+				expect(yield* dashboard({ type: "inspect", token: access })).toBeNull()
+				expect((yield* call("GET", "/v1/agents", undefined, bearer(access))).status).toBe(200)
+				expect((yield* call("GET", "/v1/api_keys", undefined, bearer(access))).status).toBe(403)
 				const headers = bearer(token)
 				expect(yield* open(token)).toBeNull()
 				expect((yield* call("GET", "/v1/agents", undefined, headers)).status).toBe(200)
@@ -205,6 +227,12 @@ describe("Named API keys", () => {
 				expect(list).toMatchObject({ type: "sessions", sessions: [{ id: reader.id }] })
 				expect(JSON.stringify(list)).not.toContain(token)
 				yield* call("PATCH", path + "/" + id, { role: "member" })
+				expect(
+					(yield* call("POST", "/v1/agents", { name: "A", model: "gpt-4o-mini" }, bearer(access)))
+						.status,
+				).toBe(403)
+				yield* dashboard({ type: "invalidate", token: "refresh" })
+				expect((yield* call("GET", "/v1/agents", undefined, bearer(access))).status).toBe(401)
 				expect(
 					(yield* call("POST", "/v1/agents", { name: "A", model: "gpt-4o-mini" }, headers)).status,
 				).toBe(201)

@@ -342,6 +342,14 @@ const searchScore = (tool: GeneratedToolDescriptor, terms: ReadonlyArray<string>
 	}
 }
 
+const requireWrite = Effect.gen(function* () {
+	const keys = Object.values(yield* callerCredentials)
+	if (keys.some((key) => /^(?:Bearer\s+)?cfom_r_/iu.test(key))) {
+		return yield* Effect.fail(
+			toolError("permission_error", "This tool requires the mcp:write scope."),
+		)
+	}
+})
 const makeCodeMode = (
 	catalog: ReadonlyArray<GeneratedToolDescriptor>,
 	includesOperation?: (operation: Pick<GeneratedToolDescriptor, "method" | "path">) => boolean,
@@ -448,6 +456,7 @@ const makeCodeMode = (
 
 			message: (input: unknown): Effect.Effect<Schema.JsonObject, Schema.Json> =>
 				Effect.gen(function* () {
+					yield* requireWrite
 					const args = yield* decodeMessageInput(input, { onExcessProperty: "error" }).pipe(
 						Effect.mapError((error) => toolError("invalid_request_error", error.message)),
 					)
@@ -475,6 +484,7 @@ const makeCodeMode = (
 
 			execute_write: (input: unknown): Effect.Effect<Schema.JsonObject, Schema.Json> =>
 				Effect.gen(function* () {
+					yield* requireWrite
 					const args = yield* decodeExecuteWriteInput(input, {
 						onExcessProperty: "error",
 					}).pipe(Effect.mapError((error) => toolError("invalid_request_error", error.message)))
@@ -695,7 +705,12 @@ const admission = <E, R>(
 			return yield* app
 		}
 		const api = yield* ApiBinding
-		if (!hasCredential(request.headers)) {
+		if (
+			!hasCredential(request.headers) ||
+			Object.values(credentialHeaders(request.headers)).some((value) =>
+				/^(?:Bearer\s+)?cfoa_[rw]_/iu.test(value),
+			)
+		) {
 			return yield* unauthorizedResponse
 		}
 		const verdict = yield* Effect.tryPromise({

@@ -23,6 +23,7 @@ export const callServedTool = async (
 		status: 200,
 		body: {},
 	}),
+	token = "cfk_served_tools_test",
 ) => {
 	const calls: Array<ApiCall> = []
 	const api: ApiBinding["Service"] = {
@@ -51,7 +52,7 @@ export const callServedTool = async (
 	try {
 		await client.connect(
 			new StreamableHTTPClientTransport(new URL(MCP_URL), {
-				requestInit: { headers: { authorization: "Bearer cfk_served_tools_test" } },
+				requestInit: { headers: { authorization: "Bearer " + token } },
 				fetch: (input, init) =>
 					mcp.handler(
 						typeof input === "string" || "href" in input ? new Request(input, init) : input,

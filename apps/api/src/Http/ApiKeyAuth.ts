@@ -126,6 +126,19 @@ const currentKey = (client: TenantClient["Service"], state: TenantNamedApiKeyRec
 	})
 
 const DASHBOARD_TOKEN = /^cfds_[A-Za-z0-9_-]{43}$/u
+const DELEGATED_TOKEN = /^cfo[am]_[rw]_[A-Za-z0-9_-]{43}$/u
+const delegatedScopes = (token: string, allowed: ReadonlyArray<string> | null) =>
+	(allowed ?? namedKeyScopes()).filter((scope) => {
+		const [group, mode] = scope.split(":")
+		return (
+			["auth", "agents", "sessions", "files", "artifacts", "models", "environments"].includes(
+				group ?? "",
+			) &&
+			(mode === "read" ||
+				((token.startsWith("cfom_w_") || token.startsWith("cfoa_w_")) &&
+					(group === "agents" || group === "sessions")))
+		)
+	})
 const makeDashboardAccess = Effect.gen(function* () {
 	const tenants = yield* Effect.serviceOption(TenantClient)
 	const enabled = yield* NamedApiKeysEnabled
@@ -137,16 +150,28 @@ const makeDashboardAccess = Effect.gen(function* () {
 			: "root_" + (yield* hashApiKey(digest, "dashboard-root:" + Redacted.value(secret)))
 	const resolve = (token: string) =>
 		Effect.gen(function* () {
-			if (!DASHBOARD_TOKEN.test(token) || rootId === null || Option.isNone(tenants)) {
+			const delegated = DELEGATED_TOKEN.test(token)
+			if (
+				(!DASHBOARD_TOKEN.test(token) && !delegated) ||
+				rootId === null ||
+				Option.isNone(tenants)
+			) {
 				return null
 			}
 			const client = tenants.value
-			const session = yield* client.directory.getDashboard(yield* hashApiKey(digest, token))
+			const hash = yield* hashApiKey(digest, token)
+			const parent = delegated
+				? yield* client.directory.oauthGrant({ type: "resolve", hash })
+				: hash
+			if (parent === null) {
+				return null
+			}
+			const session = yield* client.directory.getDashboard(parent)
 			if (session === null) {
 				return null
 			}
 			if (session.principal === rootId) {
-				return { session, auth: { caller: "root" as const } }
+				return delegated ? null : { session, auth: { caller: "root" as const } }
 			}
 			if (!enabled || session.member === null) {
 				return null
@@ -161,7 +186,12 @@ const makeDashboardAccess = Effect.gen(function* () {
 				return null
 			}
 			const auth = yield* currentKey(client, key)
-			return auth.caller === "named" ? { session, auth } : null
+			return auth.caller === "named"
+				? {
+						session,
+						auth: delegated ? { ...auth, scopes: delegatedScopes(token, auth.scopes) } : auth,
+					}
+				: null
 		})
 	return { resolve, rootId, secret }
 })
@@ -213,12 +243,51 @@ export const dashboardSession = (command: DashboardCall["args"]["Type"][0]) =>
 			const id = yield* directory.openDashboard(hash, principal, workspace, member, expires)
 			return { type: "opened", token, id }
 		}
+		const digest = yield* Digest.Digest
+		const hash = (value: string) => hashApiKey(digest, value)
+		if (command.type === "invalidate") {
+			yield* directory.oauthGrant({ type: "revoke", hash: yield* hash(command.token) })
+			return { type: "revoked" }
+		}
+		if (command.type === "exchange") {
+			if (!DELEGATED_TOKEN.test(command.access)) {
+				return null
+			}
+			const session = yield* directory.oauthGrant({
+				type: "exchange",
+				hash: yield* hash(command.token),
+				binding: command.binding,
+				proof: command.proof,
+				access: yield* hash(command.access),
+				refresh: yield* hash(command.refresh),
+			})
+			if (!session || !(yield* resolve(command.access))) {
+				return null
+			}
+			return { type: "granted" }
+		}
+		if (!DASHBOARD_TOKEN.test(command.token)) {
+			return null
+		}
 		const grant = yield* resolve(command.token)
 		if (!grant) {
 			return null
 		}
 		const { principal, workspace, id } = grant.session
 		switch (command.type) {
+			case "authorize": {
+				if (grant.auth.caller !== "named") {
+					return null
+				}
+				const issued = yield* directory.oauthGrant({
+					type: "issue",
+					session: yield* hash(command.token),
+					hash: yield* hash(command.code),
+					binding: command.binding,
+					proof: command.proof,
+				})
+				return issued ? { type: "granted" } : null
+			}
 			case "inspect":
 				return { type: "active", id, workspace_id: workspace }
 			case "list":

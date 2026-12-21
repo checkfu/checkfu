@@ -290,6 +290,7 @@ const makeTenantClientLayer = <E, R>(
 					agentProfiles: (...args) => call("agentProfiles", (s) => s.agentProfiles(...args)),
 					saveAgentProfile: (...args) =>
 						call("saveAgentProfile", (s) => s.saveAgentProfile(...args)),
+					oauthGrant: (...args) => call("oauthGrant", (s) => s.oauthGrant(...args)),
 					createGoal: (...args) => call("createGoal", (s) => s.createGoal(...args)),
 					listGoals: (...args) => call("listGoals", (s) => s.listGoals(...args)),
 					deleteGoal: (...args) => call("deleteGoal", (s) => s.deleteGoal(...args)),
@@ -695,6 +696,7 @@ export const makeTenantClientFromStores = (
 			experimentGoals: (...args) => Effect.sync(() => s().experimentGoals(...args)),
 			agentProfiles: (...args) => Effect.sync(() => s().agentProfiles(...args)),
 			saveAgentProfile: (...args) => Effect.sync(() => s().saveAgentProfile(...args)),
+			oauthGrant: (...args) => Effect.sync(() => s().oauthGrant(...args)),
 			createGoal: (...args) => Effect.sync(() => s().createGoal(...args)),
 			listGoals: (...args) => Effect.sync(() => s().listGoals(...args)),
 			deleteGoal: (...args) => Effect.sync(() => s().deleteGoal(...args)),
