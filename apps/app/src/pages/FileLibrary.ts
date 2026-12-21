@@ -506,12 +506,10 @@ export const FileLibrary = Html.component({
 				)
 			const list = h.div.attrs(sx(styles.stack, styles.list)).children(
 				listError === undefined ? null : errorNotice(listError, Message.RetryList()),
-				files === undefined && listError === undefined
-					? h.p.attr("role", "status").children("Loading saved Files…")
-					: null,
-				files === undefined
+				files === undefined && listError !== undefined
 					? null
 					: DataTable(h, {
+							...(files === undefined ? { pending: 5 } : {}),
 							label: "Saved Files",
 							stackOnSmall: true,
 							rows,

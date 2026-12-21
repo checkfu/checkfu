@@ -28,6 +28,7 @@
 		"@checkfu/integrations": "catalog:",
 		"@checkfu/sdk": "workspace:*",
 		"@checkfu/ui": "workspace:*",
+		"@fontsource-variable/inter": "5.3.1",
 		"@stylexjs/stylex": "0.19.2",
 		"effect": "catalog:",
 		"fflate": "0.8.3"

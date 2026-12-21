@@ -898,9 +898,6 @@ export const Webhooks = Html.component({
 											])
 										: Loading(h, "Loading registration form…"),
 							}),
-					AsyncResult.isInitial(queries.directory)
-						? Loading(h, "Loading webhook endpoints…")
-						: null,
 					showError
 						? ReadError(
 								h,
@@ -908,14 +905,13 @@ export const Webhooks = Html.component({
 								WebhooksMessage.ClickedRetryEndpoints(),
 							)
 						: null,
-					directory === undefined
+					directory === undefined && (setupSignedOut || !AsyncResult.isInitial(queries.directory))
 						? null
-						: directory.items.length === 0
-							? directory.more._tag === "End" && !showError
-								? h.p.children("No webhook endpoints.")
-								: null
+						: directory?.items.length === 0 && (directory.more._tag !== "End" || showError)
+							? null
 							: DataTable(h, {
-									rows: directory.items,
+									rows: directory?.items ?? [],
+									...(directory === undefined ? { pending: 5 } : {}),
 									rowKey: ({ id }) => id,
 									empty: "No webhook endpoints.",
 									columns: [

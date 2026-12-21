@@ -1,20 +1,23 @@
 import * as stylex from "@stylexjs/stylex"
 
 export const color = stylex.defineVars({
-	background: "light-dark(oklch(1 0 0), oklch(0.185 0 0))",
-	foreground: "light-dark(oklch(0.145 0 0), oklch(0.92 0 0))",
-	primary: "light-dark(oklch(0.205 0 0), oklch(0.922 0 0))",
-	onPrimary: "light-dark(oklch(0.985 0 0), oklch(0.205 0 0))",
-	muted: "light-dark(oklch(0.97 0 0), oklch(0.255 0 0))",
-	mutedText: "light-dark(oklch(0.5 0 0), oklch(0.66 0 0))",
-	accent: "light-dark(oklch(0.955 0 0), oklch(0.285 0 0))",
-	danger: "light-dark(oklch(0.55 0.19 27), oklch(0.66 0.17 25))",
-	border: "light-dark(oklch(0.922 0 0), oklch(1 0 0 / 10%))",
-	input: "light-dark(oklch(0.898 0 0), oklch(1 0 0 / 14%))",
+	ground: "light-dark(#fdfdfd, #0e0e10)",
+	navLabel: "light-dark(#414144, #cfcfd1)",
+	navCurrent: "light-dark(#efeff0, #1c1c1e)",
+	background: "light-dark(#ffffff, #111113)",
+	foreground: "light-dark(#18181b, #fafafa)",
+	primary: "light-dark(#7a2248, #dd90ae)",
+	onPrimary: "light-dark(#ffffff, #2a0b18)",
+	muted: "light-dark(#f7f7f8, #18181b)",
+	mutedText: "light-dark(#5c5c66, #a1a1aa)",
+	accent: "light-dark(#efeff1, #27272a)",
+	danger: "light-dark(#a32824, #fa9696)",
+	border: "light-dark(#ececef, #232327)",
+	input: "light-dark(#e2e2e6, #303036)",
 	controlBackground: "light-dark(transparent, oklch(1 0 0 / 4.2%))",
-	outlineBackground: "light-dark(oklch(1 0 0), oklch(1 0 0 / 4.2%))",
-	outlineBorder: "light-dark(oklch(0.922 0 0), oklch(1 0 0 / 14%))",
-	focus: "light-dark(oklch(0.708 0 0), oklch(0.556 0 0))",
+	outlineBackground: "light-dark(#ffffff, #111113)",
+	outlineBorder: "light-dark(#e2e2e6, #303036)",
+	focus: "light-dark(#7a2248, #dd90ae)",
 	green: "light-dark(#1c3829, #b5e0c4)",
 	greenSurface: "light-dark(#dbeddb, rgb(45 85 64 / 0.45))",
 	yellow: "light-dark(#402c1b, #f0d8a8)",
@@ -28,13 +31,13 @@ export const color = stylex.defineVars({
 })
 
 export const font = stylex.defineVars({
-	sans: '-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji"',
+	sans: '"Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif',
 	mono: 'ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace',
 	meta: "11px",
 	xs: "0.75rem",
 	control: "13px",
-	sm: "0.875rem",
-	body: "15px",
+	sm: "13px",
+	body: "14px",
 	base: "1rem",
 	lg: "1.125rem",
 })
@@ -54,8 +57,8 @@ export const space = stylex.defineVars({
 export const radius = stylex.defineVars({
 	xs: "0.25rem",
 	sm: "0.4375rem",
-	md: "0.53125rem",
-	lg: "0.625rem",
+	md: "8px",
+	lg: "8px",
 	full: "9999px",
 })
 

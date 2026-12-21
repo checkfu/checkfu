@@ -925,6 +925,13 @@ it.skipIf(!required && !chrome)(
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await click("Sign in")
 								const page = await evaluate<number>("performance.timeOrigin")
+								await until(
+									() =>
+										evaluate<boolean>(
+											"location.pathname === '/sessions/new' && !!document.querySelector('#session-start-hint')",
+										),
+									"the signed-in Session draft",
+								)
 								const draftUrl = await evaluate<string>("location.href")
 								const pickRequired = async (kind: string, label: string, id: string) => {
 									await until(

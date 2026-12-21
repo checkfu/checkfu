@@ -1,6 +1,7 @@
 import { Button, Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { Logo } from "./Logo.ts"
+import { AppFrame } from "@checkfu/ui/app-frame"
 import { shellStyles } from "@checkfu/ui/shell-styles"
 import { sx } from "@checkfu/ui/sx"
 import { STORAGE_KEY } from "@checkfu/ui/theme-script"
@@ -150,7 +151,7 @@ const dashboardTitle = (route: DashboardRoute) => {
 }
 
 const styles = stylex.create({
-	logo: { height: 22, width: "auto", display: "block" },
+	logo: { height: 18, width: "auto", display: "block" },
 	// The workspace switcher's trigger is a small button, 28 high: its place until it is drawn.
 	workspaceSlot: { minHeight: 28 },
 })
@@ -356,7 +357,8 @@ export const Dashboard = Html.component({
 					: route._tag === "Home"
 						? null
 						: renderCoreRoute(h, route, fallback, !ready, access === false, ChangedOperation)
-			return h.div.attrs(sx(shellStyles.root)).children(
+			return AppFrame(
+				h,
 				h.a
 					.attrs({ href: "#dashboard-main", ...sx(shellStyles.skip) })
 					.on(

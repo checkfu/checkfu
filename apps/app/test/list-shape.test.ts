@@ -160,3 +160,20 @@ it("draws the catalogs the same way: the table's rows while the first answer is 
 	expect(rows(page.container)).toHaveLength(1)
 	expect(page.container.querySelector("table[aria-busy='true']")).toBeNull()
 })
+
+it.each(["/webhooks", "/api-keys", "/files"])(
+	"keeps the table in place on the first read of %s",
+	async (path) => {
+		const server = heldList(() => [])
+		const page = await mountRoute(path)
+		try {
+			await waitFor(() =>
+				expect(page.container.querySelector("table[aria-busy='true']")).not.toBeNull(),
+			)
+			expect(rows(page.container)).toHaveLength(5)
+		} finally {
+			await server.release()
+		}
+		await waitFor(() => expect(page.container.querySelector("table[aria-busy='true']")).toBeNull())
+	},
+)

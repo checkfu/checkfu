@@ -1,3 +1,4 @@
+import { PendingBlock } from "@checkfu/ui/pending-block"
 import { PageHeader } from "@checkfu/ui/collection"
 import { CopyButton } from "@checkfu/ui/clipboard"
 import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
@@ -765,7 +766,7 @@ export const Integrations = Html.component({
 									.children("Retry"),
 							]),
 					page === undefined && error === undefined
-						? h.p.attr("role", "status").children("Loading endpoints…")
+						? PendingBlock(h, "Loading endpoints", 3)
 						: null,
 					endpoints?.length === 0 && page?.more._tag === "End"
 						? h.p

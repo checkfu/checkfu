@@ -56,7 +56,7 @@ const browserRuntime = (id: string) => {
 		/\/(?:src\/(?:Boundary|ErrorCodes|Fetch|IdempotencyKey|Limits|PathSegment)|generated\/(?:FetchBindings|OperationBindings))\.[tj]s$/u.test(
 			path,
 		) ||
-		/\/compact-dashboard\/(?:controls|control-styles|header-styles|layout-styles|page-header|shell-styles|tokens\.stylex|sx)\.ts$/u.test(
+		/\/compact-dashboard\/(?:app-frame|controls|control-styles|header-styles|layout-styles|page-header|shell-styles|tokens\.stylex|sx)\.ts$/u.test(
 			path,
 		)
 	)
