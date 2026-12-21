@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect"
 import { ApiWorker } from "../api/src/Api.ts"
 import { COMPATIBILITY_DATE } from "../api/src/Compatibility.ts"
 
-export const dashboard = (secret: Output<Redacted<string>>) =>
+export const dashboard = (secret: Output<Redacted<string>>, mcp: Cloudflare.Worker) =>
 	Effect.gen(function* () {
 		const api = yield* ApiWorker
 
@@ -16,6 +16,7 @@ export const dashboard = (secret: Output<Redacted<string>>) =>
 			observability: { enabled: true, logs: { enabled: true, invocationLogs: false } },
 			env: {
 				API: api,
+				MCP: mcp,
 				CHECKFU_PUBLIC_API_URL: api.url.as<string>(),
 				CHECKFU_DASHBOARD_SECRET: secret,
 			},

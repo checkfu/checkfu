@@ -20,7 +20,7 @@ import {
 	USAGE_EXIT_CODE,
 } from "./Errors.ts"
 import type { CliFailure } from "./Errors.ts"
-import { readSavedConnection } from "./SavedConnection.ts"
+import { activeConnection } from "./SavedConnection.ts"
 import { writeStdoutLine } from "./TerminalOutput.ts"
 import { OUTPUT_FORMATS, SUPPORTED_TRANSFORMS, formatOutput, parseTransform } from "./Transform.ts"
 
@@ -87,7 +87,7 @@ export const getClient: Effect.Effect<
 	| Path.Path
 > = Effect.gen(function* () {
 	const root = yield* RootCommand
-	return yield* makeCheckfuClient(root.baseUrl, readSavedConnection)
+	return yield* makeCheckfuClient(root.baseUrl, activeConnection)
 })
 
 export const renderOutput = (

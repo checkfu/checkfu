@@ -1670,6 +1670,22 @@ it(
 			await expect(readFile(join(config, "config.json"))).rejects.toMatchObject({
 				code: "ENOENT",
 			})
+			const clientFile = join(scratch, "client.json")
+			await writeFile(
+				clientFile,
+				JSON.stringify({ mcpServers: { existing: { url: "https://example.com" } } }),
+			)
+			const add = ["mcp", "add", clientFile, "--dashboard", "https://app.test"]
+			await run(add)
+			expect(JSON.parse(await readFile(clientFile, "utf8"))).toEqual({
+				mcpServers: {
+					existing: { url: "https://example.com" },
+					checkfu: { type: "http", url: "https://app.test/mcp" },
+				},
+			})
+			await expect(run(add)).rejects.toMatchObject({
+				stderr: expect.stringContaining("already has"),
+			})
 			const logged = await run(["--base-url", url, "login"], { CHECKFU_API_KEY: TEST_API_KEY })
 			expect(logged.stderr).toContain("Connected to")
 			expect(logged.stderr).not.toContain(TEST_API_KEY)

@@ -16,7 +16,7 @@ import type { CheckfuClient } from "../Client.ts"
 import { failure, formatClientError, usageError } from "../Errors.ts"
 import { COMMAND } from "../Invocation.ts"
 import { RootCommand, getClient, renderOutput } from "../RootCommand.ts"
-import { readSavedConnection } from "../SavedConnection.ts"
+import { activeConnection } from "../SavedConnection.ts"
 
 const DOCTOR_HARNESSES: ReadonlyArray<AgentHarness> = AGENT_HARNESSES
 
@@ -250,8 +250,8 @@ export const doctorCommand = Command.make("doctor", doctorFlags, (input) =>
 			return yield* usageError("--timeout must be a positive number of seconds.")
 		}
 		const root = yield* RootCommand
-		const baseUrl = yield* resolveBaseUrl(root.baseUrl, readSavedConnection)
-		const apiKey = yield* resolveApiKey(baseUrl, readSavedConnection)
+		const baseUrl = yield* resolveBaseUrl(root.baseUrl, activeConnection)
+		const apiKey = yield* resolveApiKey(baseUrl, activeConnection)
 		yield* verifyApiKey(baseUrl, Redacted.value(apiKey))
 		const health = yield* readServerHealth(baseUrl)
 		const client = yield* getClient

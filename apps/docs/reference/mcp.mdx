@@ -27,7 +27,43 @@ sequenceDiagram
     MCP-->>Client: structuredContent: { results }
 ```
 
-## Connect a client
+## Connect a local client through the dashboard
+
+Sign in to the dashboard with a member account. A root session cannot approve a grant.
+Set the client URL to the dashboard origin followed by `/mcp`. For a JSON client
+configuration that uses `mcpServers`, run
+
+```sh
+checkfu mcp add ./client.json --dashboard "$DASHBOARD_ORIGIN"
+```
+
+This adds an HTTP entry named `checkfu` without a key and refuses to replace an existing entry.
+Connect from the client, check the workspace and callback address in the browser, then approve.
+Only approve a connection you started.
+
+Clients discover the issuer through `/.well-known/oauth-protected-resource/mcp` and
+`/.well-known/oauth-authorization-server`. Register one HTTP loopback redirect with
+`POST /v1/oauth/register` as a public client. Use the authorization code flow with
+state and S256 PKCE at `/v1/oauth/authorize`. Include the dashboard MCP URL as
+`resource` during authorization and on every exchange at `/v1/oauth/token`.
+Request `mcp:read` for search and reads, or `mcp:read mcp:write` to also send
+messages and execute writes. Grants cover agents and sessions plus read access
+to files, artifacts, environments and models, subject to the member’s permissions.
+
+Access tokens last up to five minutes. Replace the refresh token after every use.
+Reusing a spent refresh token revokes the grant. To disconnect, post the client ID
+and token to `/v1/oauth/revoke`. Signing out of the dashboard ends associated access.
+
+For CLI access to the API, open the link printed by the first command and approve
+`api:read api:write`. The CLI saves separate API credentials and refreshes them as needed.
+Run the second command to revoke the saved grant.
+
+```sh
+checkfu --base-url "$CHECKFU_API_URL" login --browser "$DASHBOARD_ORIGIN"
+checkfu logout
+```
+
+## Connect with an API key on the dedicated MCP host
 
 <CodeGroup>
 
@@ -63,16 +99,16 @@ console.log(result.structuredContent)
 
 ## Connection properties
 
-| Property          | Value                                                                                    |
-| :---------------- | :--------------------------------------------------------------------------------------- |
-| Production URL    | The `MCP` URL printed by `checkfu deploy`, or `https://<CHECKFU_MCP_DOMAIN>/mcp`         |
-| Local URL         | `http://localhost:1338/mcp` under `bun run dev`                                          |
-| Health check      | `GET /health` (unauthenticated, returns `{"status":"ok","version":"<release>"}`)         |
-| Authentication    | `Authorization: Bearer <key>` or `x-api-key` (root or named API key). No OAuth.          |
-| Workspace header  | Optional `X-Checkfu-Workspace` is forwarded to `ApiWorker` (defaults to `ws_default`).   |
-| Transport         | Streamable HTTP, stateless JSON-RPC over `POST` (`Cache-Control: no-store` on responses) |
-| Protocol revision | `2025-03-26`, `2025-06-18`, `2025-11-25` and `2026-07-28`                                |
-| Body & timeouts   | Max request body `16,248,832` bytes; `5s` auth verification timeout; `60s` per API call  |
+| Property          | Value                                                                                                   |
+| :---------------- | :------------------------------------------------------------------------------------------------------ |
+| Production URL    | The `MCP` URL printed by `checkfu deploy`, or `https://<CHECKFU_MCP_DOMAIN>/mcp`                        |
+| Local URL         | `http://localhost:1338/mcp` under `bun run dev`                                                         |
+| Health check      | `GET /health` (unauthenticated, returns `{"status":"ok","version":"<release>"}`)                        |
+| Authentication    | `Authorization: Bearer <key>` or `x-api-key` (root or named API key). Use the dashboard host for OAuth. |
+| Workspace header  | Optional `X-Checkfu-Workspace` is forwarded to `ApiWorker` (defaults to `ws_default`).                  |
+| Transport         | Streamable HTTP, stateless JSON-RPC over `POST` (`Cache-Control: no-store` on responses)                |
+| Protocol revision | `2025-03-26`, `2025-06-18`, `2025-11-25` and `2026-07-28`                                               |
+| Body & timeouts   | Max request body `16,248,832` bytes; `5s` auth verification timeout; `60s` per API call                 |
 
 The 2025 revisions use `initialize`. Send the agreed revision in `MCP-Protocol-Version` on subsequent posts. A 2025 request without that header uses the March format. The March revision also accepts batches of up to 20 messages. The 2026 revision uses `server/discover`. No session cookie or sticky routing is needed.
 

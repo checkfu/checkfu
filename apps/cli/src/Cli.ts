@@ -16,6 +16,7 @@ import { deployCommand, destroyCommand } from "./Commands/Deploy.ts"
 import { doctorCommand } from "./Commands/Doctor.ts"
 import { exportCommand } from "./Commands/Export.ts"
 import { filesCommands } from "./Commands/Files.ts"
+import { mcpCommand } from "./Commands/Mcp.ts"
 import { loginCommand, logoutCommand } from "./Commands/Login.ts"
 import { runCommand } from "./Commands/Run.ts"
 import { runnerCommand } from "./Commands/Runner.ts"
@@ -38,6 +39,7 @@ export const CheckfuCli = RootCommand.pipe(
 		doctorCommand,
 		exportCommand,
 		loginCommand,
+		mcpCommand,
 		logoutCommand,
 		destroyCommand,
 		runCommand,

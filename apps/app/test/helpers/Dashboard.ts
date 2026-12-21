@@ -44,6 +44,7 @@ export const withDashboard = async <A>(
 	publicApiUrl = "https://api.test",
 	assetDirectory = dist,
 	ownerApi?: DashboardOwnerApi,
+	mcp?: typeof globalThis.fetch,
 ): Promise<A> => {
 	await access(resolve(assetDirectory, "index.html")).catch((error: unknown) => {
 		throw new Error("Build the dashboard with bun run --cwd apps/app build before opening it.", {
@@ -83,6 +84,7 @@ export const withDashboard = async <A>(
 				CHECKFU_PUBLIC_API_URL: publicApiUrl,
 				OWNER_API: { ...ownerApi, dashboardSession: api.dashboardSession },
 				API: { fetch: api.fetch },
+				...(mcp ? { MCP: { fetch: mcp } } : {}),
 				ASSETS: { fetch: assets(assetDirectory) },
 			})
 			outgoing.writeHead(response.status, Object.fromEntries(response.headers))

@@ -15,6 +15,7 @@ import {
 	DASHBOARD_SCOPE_RELOAD,
 	DASHBOARD_SCOPE_REQUEST,
 } from "./session-scope.ts"
+import { clientAuthorization } from "./client-authorization.ts"
 import { ownerOAuthRoutes } from "./oauth.ts"
 import { THEME_SCRIPT } from "@checkfu/ui/theme-script"
 import { makeRpcStub } from "@alchemy.run/cloudflare/Workers/Rpc"
@@ -33,6 +34,7 @@ import type { ApiShape } from "../api/src/Api.ts"
 
 interface Env {
 	readonly OWNER_API?: unknown
+	readonly MCP?: { readonly fetch: typeof globalThis.fetch }
 	readonly API: { readonly fetch: typeof globalThis.fetch }
 	readonly ASSETS: { readonly fetch: typeof globalThis.fetch }
 	readonly CHECKFU_DASHBOARD_SECRET?: string
@@ -300,6 +302,10 @@ export default {
 			}
 			url.hostname = local
 			return Response.redirect(url.href, 307)
+		}
+		const delegated = await clientAuthorization(request, env, now, boundedText)
+		if (delegated) {
+			return delegated
 		}
 		if (unsafe && request.headers.get("origin") !== url.origin) {
 			return new Response(null, { status: 403 })
