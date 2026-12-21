@@ -19,7 +19,13 @@ import { AGENT_UNIX_USER, TIMED_OUT } from "../Sandbox/Sandboxes.ts"
 import type { Sandbox, Sandboxes } from "../Sandbox/Sandboxes.ts"
 import { asMachineSetup, currentTurnSignal, noteMachineSetup } from "./CallSignal.ts"
 import { COMMAND_MARK, commandReport, runMachineCommand } from "./MachineCommand.ts"
-import { hasSetup, runSetup, setupNotice, setupPlanDigest } from "./MachineSetup.ts"
+import {
+	AGENT_PACKAGE_ENV,
+	hasSetup,
+	runSetup,
+	setupNotice,
+	setupPlanDigest,
+} from "./MachineSetup.ts"
 import type { MachineSetupPlan, SetupOutcome } from "./MachineSetup.ts"
 import type { InSandbox, SandboxCallOptions } from "./SandboxMount.ts"
 import { inPieces } from "./RepoWorkspaceDisk.ts"
@@ -1196,6 +1202,7 @@ export const makeWorkspaceMachine = (options: {
 									? { ...DEFAULT_GIT_IDENTITY, ...settings.env }
 									: {
 											HOME: AGENT_HOME,
+											...AGENT_PACKAGE_ENV,
 											USER: AGENT_UNIX_USER,
 											LOGNAME: AGENT_UNIX_USER,
 											...options.environment?.(),
@@ -1262,6 +1269,7 @@ export const makeWorkspaceMachine = (options: {
 								markStderr: true,
 								env: {
 									HOME: AGENT_HOME,
+									...AGENT_PACKAGE_ENV,
 									USER: AGENT_UNIX_USER,
 									LOGNAME: AGENT_UNIX_USER,
 									...options.environment?.(),
@@ -1309,6 +1317,7 @@ export const makeWorkspaceMachine = (options: {
 						timeout: settings.seconds * 1000,
 						env: {
 							HOME: AGENT_HOME,
+							...AGENT_PACKAGE_ENV,
 							USER: AGENT_UNIX_USER,
 							LOGNAME: AGENT_UNIX_USER,
 							...options.environment?.(),

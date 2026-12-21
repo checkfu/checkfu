@@ -378,7 +378,10 @@ describe("machine setup", () => {
 		const setupEnv = state.envs[state.commands.findIndex(isSetup)]
 		const commandEnv =
 			state.envs[state.commands.findIndex((command) => command.at(-1) === "--version")]
-		expect(setupEnv).toMatchObject({ GH_TOKEN: placeholder, DEBIAN_FRONTEND: "noninteractive" })
+		expect(setupEnv).toMatchObject({
+			CHECKFU_SETUP_VAR_GH_TOKEN: placeholder,
+			DEBIAN_FRONTEND: "noninteractive",
+		})
 		expect(commandEnv).toMatchObject({ GH_TOKEN: placeholder })
 		expect(JSON.stringify(state.envs)).not.toContain("ghp_")
 	})

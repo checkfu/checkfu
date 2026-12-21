@@ -13,9 +13,13 @@ import type {
 import * as Effect from "effect/Effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import type { Sandbox } from "../Sandbox/Sandboxes.ts"
-import { TIMED_OUT } from "../Sandbox/Sandboxes.ts"
+import { AGENT_UNIX_USER, sandboxCommand, TIMED_OUT } from "../Sandbox/Sandboxes.ts"
 import { runMachineCommand } from "./MachineCommand.ts"
 
+export const AGENT_PACKAGE_ENV = {
+	PATH: "/home/agent/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+	NPM_CONFIG_PREFIX: "/home/agent/.local",
+}
 export const SETUP_TIMEOUT_SECONDS = 300
 export const SETUP_STATE = "/var/lib/checkfu-setup"
 export const SETUP_LOCK = `${SETUP_STATE}.lock`
@@ -130,7 +134,10 @@ const REPORT = [
 ].join("\n")
 const COMPACT = `if [ -f "$dir/output" ]; then tail -c ${TAIL_BYTES} "$dir/output" > "$dir/tail" && mv -f "$dir/tail" "$dir/output"; fi`
 
+const dropPrivileges = sandboxCommand([], { user: AGENT_UNIX_USER }).join(" ")
 const DRIVER = [
+	'safe() { if [ -e /etc/ld.so.preload ] || [ -L /etc/ld.so.preload ]; then echo "Unsupported ld.so.preload" >&2; return 1; fi; }',
+	"safe || exit 1",
 	'dir=$1; plan=$2; shift 2; mkdir -p "$dir"',
 	`report() { ${REPORT}\n}`,
 	`compact() { ${COMPACT}; }`,
@@ -148,31 +155,46 @@ const DRIVER = [
 	'n=$1; shift; cargo=("${@:1:$n}"); shift "$n"',
 	'n=$1; shift; go=("${@:1:$n}"); shift "$n"',
 	"script=$1",
+	'strip() { safe && find / -xdev -cnewer "$dir/plan" -type f -perm /6000 -execdir chmod ug-s -- {} +; }',
+	"vars=()",
+	'for key in "${!CHECKFU_SETUP_VAR_@}"; do vars+=("${key#CHECKFU_SETUP_VAR_}=${!key}"); unset "$key"; done',
+	'install() { dpkg --configure -a && apt-get update -qq && apt-get install -y -qq --no-install-recommends -- "$@"; code=$?; strip || return 1; return "$code"; }',
 	'if [ "${#apt[@]}" -gt 0 ]; then',
-	"\tstep apt",
-	'\t{ dpkg --configure -a && apt-get update -qq && apt-get install -y -qq --no-install-recommends -- "${apt[@]}"; } 3>&- || fail apt $?',
+	" step apt",
+	' install "${apt[@]}" 3>&- || fail apt $?',
 	"fi",
+	'if [ "${#cargo[@]}" -gt 0 ] && ! command -v cargo >/dev/null; then',
+	" step cargo",
+	" install cargo 3>&- || fail cargo $?",
+	"fi",
+	'if [ "${#go[@]}" -gt 0 ] && ! command -v go >/dev/null; then',
+	" step go",
+	" install golang-go 3>&- || fail go $?",
+	"fi",
+	"agent() { " +
+		dropPrivileges +
+		' env -- HOME=/home/agent USER=agent LOGNAME=agent PATH="/home/agent/.local/bin:$PATH" NPM_CONFIG_PREFIX=/home/agent/.local "${vars[@]}" "$@" 3>&-; }',
 	'if [ "${#npm[@]}" -gt 0 ]; then',
-	"\tstep npm",
-	'\tnpm install -g --no-fund --no-audit -- "${npm[@]}" 3>&- || fail npm $?',
+	" step npm",
+	' agent npm install -g --no-fund --no-audit -- "${npm[@]}" || fail npm $?',
 	"fi",
 	'if [ "${#pip[@]}" -gt 0 ]; then',
-	"\tstep pip",
-	'\tpython3 -P -m pip install --break-system-packages --no-input --disable-pip-version-check -- "${pip[@]}" 3>&- || fail pip $?',
+	" step pip",
+	' agent python3 -P -m pip install --user --break-system-packages --no-input --disable-pip-version-check -- "${pip[@]}" || fail pip $?',
 	"fi",
-	'toolchain() { command -v "$1" >/dev/null || { dpkg --configure -a && apt-get update -qq && apt-get install -y -qq --no-install-recommends "$2"; }; }',
 	'if [ "${#cargo[@]}" -gt 0 ]; then',
-	"\tstep cargo",
-	'\t{ toolchain cargo cargo && cargo install --locked --root /usr/local "${cargo[@]}"; } 3>&- || fail cargo $?',
+	" step cargo",
+	' agent cargo install --locked --root /home/agent/.local "${cargo[@]}" || fail cargo $?',
 	"fi",
 	'if [ "${#go[@]}" -gt 0 ]; then',
-	"\tstep go",
-	'\t{ toolchain go golang-go && for module in "${go[@]}"; do GOBIN=/usr/local/bin go install "$module" || exit; done; } 3>&- || fail go $?',
+	" step go",
+	' for module in "${go[@]}"; do agent GOBIN=/home/agent/.local/bin go install "$module" || fail go $?; done',
 	"fi",
 	'if [ -n "$script" ]; then',
-	"\tstep script",
-	'\tbash "$script" </dev/null 3>&- || fail script $?',
+	" step script",
+	' agent bash "$script" </dev/null; code=$?; if [ "$code" -ne 0 ]; then strip; fail script "$code"; fi',
 	"fi",
+	"strip || fail start 1",
 	"finish 0",
 ].join("\n")
 
@@ -186,6 +208,7 @@ export const setupPlanDigest = async (
 		return ""
 	}
 	const canonical = JSON.stringify([
+		"agent-v1",
 		SETUP_PACKAGE_MANAGERS.map((manager) => setup.packages?.[manager] ?? []),
 		setup.script ?? null,
 		Object.entries(setup.env ?? {}).toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
@@ -332,7 +355,16 @@ export const runSetup = (
 						tailBytes: TAIL_BYTES + 1024,
 						lines: TAIL_BYTES + 1024,
 						markStderr: false,
-						env: { ...setup.env, ...options.env, DEBIAN_FRONTEND: "noninteractive" },
+						// Do not expose user-controlled shell or loader settings to the privileged driver.
+						env: {
+							...Object.fromEntries(
+								Object.entries({ ...setup.env, ...options.env }).map(([name, value]) => [
+									"CHECKFU_SETUP_VAR_" + name,
+									value,
+								]),
+							),
+							DEBIAN_FRONTEND: "noninteractive",
+						},
 						killImmediately: true,
 					},
 					options.signal,

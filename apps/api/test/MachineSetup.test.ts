@@ -452,7 +452,12 @@ describe("the setup command", () => {
 		expect(only?.argv[18]).toBe(SETUP_LOCK)
 		expect(written.get(scriptPath)).toBe("cd /workspace/app")
 		expect(only?.options).toEqual({
-			env: { NODE_ENV: "test", REPO: "credential", DEBIAN_FRONTEND: "noninteractive" },
+			env: {
+				CHECKFU_SETUP_VAR_DEBIAN_FRONTEND: "readline",
+				CHECKFU_SETUP_VAR_NODE_ENV: "test",
+				CHECKFU_SETUP_VAR_REPO: "credential",
+				DEBIAN_FRONTEND: "noninteractive",
+			},
 			timeout: 330_000,
 		})
 		expect(cleanup?.argv).toEqual(["rm", "-f", "--", scriptPath])
@@ -546,6 +551,16 @@ describe("the setup driver, run by bash", () => {
 	const stubbed = (failing?: string) => {
 		directory = realpathSync(mkdtempSync(join(tmpdir(), "checkfu-setup-")))
 		const log = join(directory, "log")
+		writeFileSync(
+			join(directory, "setpriv"),
+			`#!/bin/sh
+[ "$1" = --reuid=agent ] && [ "$2" = --regid=agent ] && [ "$3" = --init-groups ] && [ "$4" = --no-new-privs ] && [ "$5" = -- ] || exit 1
+shift 5
+exec "$@"
+`,
+			{ mode: 0o755 },
+		)
+		writeFileSync(join(directory, "find"), "#!/bin/sh\nexit 0\n", { mode: 0o755 })
 		for (const name of ["apt-get", "dpkg", "npm", "python3", "cargo", "go"]) {
 			const path = join(directory, name)
 			writeFileSync(
@@ -622,7 +637,7 @@ describe("the setup driver, run by bash", () => {
 			"apt-get|update|-qq",
 			"apt-get|install|-y|-qq|--no-install-recommends|--|ripgrep|g++",
 			`npm|install|-g|--no-fund|--no-audit|--|@scope/cli@1.2.3|${odd}`,
-			"python3|-P|-m|pip|install|--break-system-packages|--no-input|--disable-pip-version-check|--|httpie==3.2.4",
+			"python3|-P|-m|pip|install|--user|--break-system-packages|--no-input|--disable-pip-version-check|--|httpie==3.2.4",
 			`script|${directory}`,
 		])
 		expect(existsSync(join(directory, "pwned"))).toBe(false)
@@ -647,7 +662,7 @@ describe("the setup driver, run by bash", () => {
 			"dpkg|--configure|-a",
 			"apt-get|update|-qq",
 			"apt-get|install|-y|-qq|--no-install-recommends|--|ripgrep=14.1.1-1",
-			"cargo|install|--locked|--root|/usr/local|just@1.36.0|tokei",
+			"cargo|install|--locked|--root|/home/agent/.local|just@1.36.0|tokei",
 			"go|install|golang.org/x/tools/gopls@v0.16.2",
 			"go|install|github.com/acme/cli/cmd/acme@v1.0.0",
 		])
@@ -667,7 +682,7 @@ describe("the setup driver, run by bash", () => {
 		if (hostHasCargo) {
 			return
 		}
-		expect(installs).toEqual(["apt-get|install|-y|-qq|--no-install-recommends|cargo"])
+		expect(installs).toEqual(["apt-get|install|-y|-qq|--no-install-recommends|--|cargo"])
 		expect(readSetupResult(result, 0)).toMatchObject({ ok: false, step: "cargo" })
 	})
 

@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { AGENT_UNIX_USER, SandboxError } from "../Sandbox/Sandboxes.ts"
 import type { Sandbox } from "../Sandbox/Sandboxes.ts"
+import { AGENT_PACKAGE_ENV } from "./MachineSetup.ts"
 import type { MachineStore } from "./WorkspaceMachine.ts"
 
 const directory = "/tmp/checkfu-services"
@@ -177,7 +178,12 @@ export const startServices = (
 		}
 		const result = yield* sandbox.exec(["/usr/bin/python3", "-I", "-c", supervise, directory], {
 			user: AGENT_UNIX_USER,
-			env: { HOME: "/home/agent", USER: AGENT_UNIX_USER, LOGNAME: AGENT_UNIX_USER },
+			env: {
+				...AGENT_PACKAGE_ENV,
+				HOME: "/home/agent",
+				USER: AGENT_UNIX_USER,
+				LOGNAME: AGENT_UNIX_USER,
+			},
 			stdin: JSON.stringify({ services, env: config?.env ?? {} }),
 			timeout: (5 + Math.max(0, ...services.map((s) => s.ready.timeout_seconds))) * 1000,
 		})
