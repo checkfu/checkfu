@@ -20,7 +20,6 @@ import {
 	SessionResources,
 	UserMessageBlocks,
 	UserMessageContent,
-	encodeInitialMessages,
 	initialMessagesBytes,
 	ToolResultContent,
 	decodeMachineCredentials,
@@ -92,9 +91,11 @@ import {
 	MAX_MESSAGE_SCHEDULE_AHEAD_MS,
 	MAX_SCHEDULED_USER_MESSAGES,
 } from "@checkfu/sdk/Limits"
+import { FileStore } from "../Files/FileStore.ts"
 import { makeStoreFile } from "../Files/StoreFile.ts"
 import {
-	checkImageBytes,
+	fitImages,
+	ResizeMessageImage,
 	queuedImagesTooLarge,
 	requireImageInput as requireHarnessImageInput,
 	splitImages,
@@ -1745,7 +1746,13 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
 		const usageStore = yield* UsageStore
-		const intake = { digest, tenants, storeFile: yield* makeStoreFile }
+		const intake = {
+			digest,
+			tenants,
+			files: yield* FileStore,
+			resize: yield* ResizeMessageImage,
+			storeFile: yield* makeStoreFile,
+		}
 		const sseKeepaliveInterval = yield* SseKeepaliveInterval
 		const sseMaxConnectionDuration = yield* SseMaxConnectionDuration
 		const list = yield* makeLister
@@ -1941,8 +1948,13 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				return [] as MessageImages
 			}
 			yield* admit
-			yield* checkImageBytes(where, text.map((block) => block.text).join("\n"), pending)
-			return yield* storeImages(intake, pending, scope, workspaceId)
+			const fitted = yield* fitImages(
+				intake,
+				where,
+				text.map((block) => block.text).join("\n"),
+				pending,
+			)
+			return yield* storeImages(intake, fitted, scope, workspaceId)
 		})
 
 		const refuseArchivedSubagents = (agent: AgentVersionSnapshot, workspaceId: WorkspaceId) =>
@@ -2365,13 +2377,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						),
 					),
 				)
-				const initialPlan =
-					messages.length <= 1
-						? undefined
-						: { count: messages.length, messages: encodeInitialMessages(messages) }
 				if (
-					initialPlan !== undefined &&
-					initialMessagesBytes(initialPlan.messages) > MAX_SESSION_INITIAL_MESSAGES_BYTES
+					messages.length > 1 &&
+					initialMessagesBytes(
+						JSON.stringify(messages.map((blocks) => blocks.map((block) => block.text))),
+					) > MAX_SESSION_INITIAL_MESSAGES_BYTES
 				) {
 					return yield* errorResponse(
 						apiError(
@@ -2382,6 +2392,20 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					)
 				}
 				const asked = (payload.resources ?? []).map(askedResource)
+				const storeInitialImages = Effect.fnUntraced(function* (sessionId: SessionId) {
+					const fitted = yield* fitImages(
+						intake,
+						"initial_events",
+						messages.flatMap((blocks) => blocks.map((block) => block.text)).join("\n"),
+						splits.flatMap(({ pending }) => pending),
+					)
+					let offset = 0
+					return yield* Effect.forEach(splits, ({ pending }, index) => {
+						const group = fitted.slice(offset, offset + pending.length)
+						offset += pending.length
+						return storeImages(intake, group, [sessionId, "initial", index], workspaceId)
+					})
+				})
 				const bodyForFingerprint = {
 					...(codingMode ? { codingMode, ...(sourceTask ? { sourceTask } : {}) } : {}),
 					agent_id: agentId,
@@ -2448,12 +2472,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						if (messages.length === 0) {
 							return
 						}
-						const retryImages =
-							imageCount === 0
-								? []
-								: yield* Effect.forEach(splits, ({ pending }, index) =>
-										storeImages(intake, pending, [id, "initial", index], workspaceId),
-									)
+						const retryImages = imageCount === 0 ? [] : yield* storeInitialImages(id)
 						const resent = yield* runner.sendInitialMessages({
 							session_id: id,
 							workspace_id: workspaceId,
@@ -2612,14 +2631,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						"user_message",
 						workspaceId,
 					)
-					yield* checkImageBytes(
-						"initial_events",
-						messages.flatMap((blocks) => blocks.map((block) => block.text)).join("\n"),
-						splits.flatMap(({ pending }) => pending),
-					)
-					initialImages = yield* Effect.forEach(splits, ({ pending }, index) =>
-						storeImages(intake, pending, [id, "initial", index], workspaceId),
-					)
+					initialImages = yield* storeInitialImages(id)
 				}
 				const resources = yield* decodeResources(
 					yield* Effect.forEach(

@@ -1,5 +1,6 @@
 import { MAX_ARTIFACT_PATH_LENGTH, MAX_SESSION_INITIAL_MESSAGES_BYTES } from "@checkfu/sdk/Limits"
 import { Schema } from "effect"
+import { crc32, deflateSync } from "node:zlib"
 import { createHash } from "node:crypto"
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
@@ -99,6 +100,29 @@ interface BatchItemPage {
 	}
 }
 const carefulAdder = (body: unknown) => JSON.stringify(body).includes("Add carefully.")
+const pngChunk = (name: string, data: Buffer) => {
+	const bytes = Buffer.concat([Buffer.alloc(4), Buffer.from(name), data, Buffer.alloc(4)])
+	bytes.writeUInt32BE(data.byteLength)
+	bytes.writeUInt32BE(crc32(bytes.subarray(4, -4)), bytes.length - 4)
+	return bytes
+}
+const largePng = () => {
+	const header = Buffer.from([0, 0, 8, 0, 0, 0, 4, 0, 8, 2, 0, 0, 0])
+	const pixels = Buffer.alloc(1024 * (1 + 2048 * 3))
+	for (let y = 0; y < 1024; y++) {
+		for (let x = 0; x < 2048; x++) {
+			const offset = y * (1 + 2048 * 3) + 1 + x * 3
+			pixels[offset] = x >> 3
+			pixels[offset + 1] = y >> 2
+		}
+	}
+	return Buffer.concat([
+		Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+		pngChunk("IHDR", header),
+		pngChunk("IDAT", deflateSync(pixels, { level: 0 })),
+		pngChunk("IEND", Buffer.alloc(0)),
+	])
+}
 describe("PiSession real Durable Object under workerd", () => {
 	let fakeOpenAI: FakeOpenAIResponsesServer
 	let fakeGitHub: FakeGitHubServer
@@ -148,6 +172,41 @@ describe("PiSession real Durable Object under workerd", () => {
 		await fakeOpenAI?.close()
 		await fakeGitHub?.close()
 	}, 30_000)
+
+	it("fits a six MiB uploaded image to one turn and preserves its original bytes", async () => {
+		const png = largePng()
+		const uploaded = await uploadFile("filename=large.png", new Uint8Array(png))
+		expect(uploaded.status, await uploaded.clone().text()).toBe(201)
+		const file = (await uploaded.json()) as { id: string }
+		const prompt = "Read the downscaled image."
+		const session = await createSession()
+		fakeOpenAI.setHandler(() => ({ kind: "reply", text: "Read it." }))
+		const sent = await apiFetch(`/v1/sessions/${session.id}/events`, {
+			method: "POST",
+			body: {
+				events: [
+					{
+						type: "user.message",
+						content: [
+							{ type: "text", text: prompt },
+							{ type: "image", source: { type: "file", file_id: file.id } },
+						],
+					},
+				],
+			},
+		})
+		expect(sent.status, await sent.text()).toBe(200)
+		const request = await fakeOpenAI.waitForRequest(({ lastUserText }) => lastUserText === prompt)
+		const encoded = JSON.stringify(request.body).match(/data:image\/jpeg;base64,([^"]+)/u)?.[1]
+		expect(encoded).toBeDefined()
+		expect(encoded?.length).toBeLessThan(1_500_000)
+		const original = await apiFetch(`/v1/files/${file.id}/content`)
+		expect(
+			createHash("sha256")
+				.update(new Uint8Array(await original.arrayBuffer()))
+				.digest("hex"),
+		).toBe(createHash("sha256").update(png).digest("hex"))
+	}, 60_000)
 
 	it("reads model image support on the harness Worker and sends exact image bytes", async () => {
 		const png =

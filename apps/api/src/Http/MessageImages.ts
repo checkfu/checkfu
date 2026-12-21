@@ -6,6 +6,8 @@ import { MAX_IMAGE_INPUT_BYTES, harnessAcceptsImages } from "@checkfu/pi/session
 import { isAgentHarness } from "@checkfu/sdk/AgentInput"
 import { DEFAULT_WORKSPACE_ID, IMAGE_MEDIA_TYPES, MAX_MESSAGE_IMAGES } from "@checkfu/sdk/Schemas"
 import type { ImageMediaType, InputBlock, TextBlock, WorkspaceId } from "@checkfu/sdk/Schemas"
+import * as Context from "effect/Context"
+import type { FileStoreService } from "../Files/FileStore.ts"
 import * as Clock from "effect/Clock"
 import type * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
@@ -58,18 +60,28 @@ export const queuedImagesTooLarge = (
 		: `The next turn reads the queued messages together with this one: ${bytes} bytes as JSON with their images in base64, and at most ${MAX_IMAGE_INPUT_BYTES} fit. Wait for the running turn to finish, or send fewer or smaller images.`
 }
 
+/** The worker encodes a scaled copy without replacing the original upload. */
+export const ResizeMessageImage = Context.Reference<
+	| ((
+			input: Stream.Stream<Uint8Array, unknown>,
+			edge: number,
+			quality: number,
+	  ) => Effect.Effect<Uint8Array | null>)
+	| undefined
+>("@checkfu/api/ResizeMessageImage", { defaultValue: () => undefined })
+
 export interface ImageIntake {
+	readonly files: FileStoreService
+	readonly resize: typeof ResizeMessageImage.Service
 	readonly digest: Digest.Digest["Service"]
 	readonly tenants: TenantClientService
 	readonly storeFile: Effect.Success<typeof makeStoreFile>
 }
 
-interface PendingImage {
+type PendingImage = {
 	readonly media_type: ImageMediaType
 	readonly size: number
-	readonly file_id?: string
-	readonly bytes?: Uint8Array
-}
+} & ({ readonly file_id: string } | { readonly bytes: Uint8Array })
 
 export const splitImages = Effect.fn("MessageImages.split")(function* (
 	intake: ImageIntake,
@@ -137,17 +149,98 @@ export const splitImages = Effect.fn("MessageImages.split")(function* (
 	return { text, pending }
 })
 
-export const checkImageBytes = (
+const resizedCopy = Effect.fnUntraced(function* (
+	intake: ImageIntake,
+	image: PendingImage,
+	budget: number,
+) {
+	if (!intake.resize || image.media_type === "image/gif") {
+		return null
+	}
+	if ("file_id" in image) {
+		const signature = yield* intake.files.read(image.file_id, {
+			offset: 0,
+			length: Math.min(12, image.size),
+		})
+		if (signature === null || imageMediaTypeOf(signature) !== image.media_type) {
+			return null
+		}
+	}
+	const edge = Math.min(2048, Math.floor(Math.sqrt(budget * 3)))
+	for (const [side, quality] of [
+		[edge, 85],
+		[Math.floor(edge * 0.7), 85],
+		[Math.floor(edge * 0.7), 60],
+	] as const) {
+		const input = !("file_id" in image)
+			? Stream.succeed(image.bytes)
+			: yield* intake.files.content(image.file_id)
+		if (input === null) {
+			return null
+		}
+		const bytes = yield* intake.resize(input, side, quality)
+		if (bytes === null || imageMediaTypeOf(bytes) !== "image/jpeg") {
+			return null
+		}
+		if (bytes.byteLength <= budget) {
+			return { bytes, size: bytes.byteLength, media_type: "image/jpeg" as const }
+		}
+	}
+	return null
+})
+
+/** Reserve text and small images first, then divide the remaining base64 space across large images. */
+export const fitImages = Effect.fn("MessageImages.fit")(function* (
+	intake: ImageIntake,
 	where: string,
 	text: string,
-	pending: ReadonlyArray<{ readonly size: number }>,
-) => {
+	pending: ReadonlyArray<PendingImage>,
+) {
 	const bytes = imageInputBytes(
 		text,
-		pending.map(({ size }) => size),
+		pending.map((image) => image.size),
 	)
-	return bytes > MAX_IMAGE_INPUT_BYTES ? reject(400, tooLargeMessage(where, bytes)) : Effect.void
-}
+	if (bytes <= MAX_IMAGE_INPUT_BYTES) {
+		return pending
+	}
+	const refused = reject(400, tooLargeMessage(where, bytes))
+	if (pending.length > MAX_MESSAGE_IMAGES) {
+		return yield* refused
+	}
+	const fitted = [...pending]
+	let remaining =
+		MAX_IMAGE_INPUT_BYTES -
+		imageInputBytes(
+			text,
+			pending.map(() => 0),
+		)
+	let count = pending.length
+	const ordered = pending
+		.map((image, index) => ({ image, index }))
+		.sort((a, b) => a.image.size - b.image.size)
+	for (const { image, index } of ordered) {
+		const budget = Math.floor(remaining / (4 * count)) * 3
+		if (budget <= 0) {
+			return yield* refused
+		}
+		if (image.size > budget) {
+			const copy = yield* resizedCopy(intake, image, budget).pipe(
+				Effect.catchTag("FileStoreError", () =>
+					reject(503, "Image storage is unavailable. Retry the request."),
+				),
+			)
+			if (copy === null) {
+				return yield* refused
+			}
+			fitted[index] = copy
+			remaining -= base64Length(copy.size)
+		} else {
+			remaining -= base64Length(image.size)
+		}
+		count--
+	}
+	return fitted
+})
 
 export const storeImages = Effect.fn("MessageImages.store")(function* (
 	intake: ImageIntake,
@@ -157,11 +250,11 @@ export const storeImages = Effect.fn("MessageImages.store")(function* (
 ) {
 	const images: Array<MessageImage> = []
 	for (const [index, image] of pending.entries()) {
-		if (image.file_id !== undefined) {
+		if ("file_id" in image) {
 			images.push({ file_id: image.file_id, media_type: image.media_type })
 			continue
 		}
-		const bytes = image.bytes ?? new Uint8Array()
+		const bytes = image.bytes
 		const id = FileId.make(
 			(yield* idempotentId(intake.digest, "file", ["message-image", ...scope, index])).slice(
 				0,
