@@ -177,7 +177,19 @@ export const activeConnection = Effect.gen(function* () {
 })
 export const disconnect = withConnectionMutation(
 	Effect.gen(function* () {
-		const saved = yield* connection.read
+		const read = yield* Effect.result(connection.read)
+		if (read._tag === "Failure") {
+			const removed = yield* connection.remove
+			if (Option.isSome(removed)) {
+				return yield* configError(
+					"Removed " +
+						removed.value +
+						" but could not read it to revoke browser access. Sign out of the dashboard to end any active grant.",
+				)
+			}
+			return removed
+		}
+		const saved = read.success
 		if (Option.isSome(saved) && saved.value.oauth) {
 			yield* revokeBrowserLogin(saved.value.oauth.issuer, saved.value.oauth.refresh)
 		}

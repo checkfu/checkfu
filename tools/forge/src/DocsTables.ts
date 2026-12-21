@@ -69,6 +69,9 @@ export const generateDocsTables = (
 		generated.push(...extras)
 	}
 
+	// Local client configuration has no HTTP resource.
+	commands.set("mcp", ["add"])
+
 	const resources = new Map<string, Set<string>>()
 	for (const { operationId } of operations) {
 		const [root, ...nested] = operationId.split(".").slice(0, -1)
