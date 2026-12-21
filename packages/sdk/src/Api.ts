@@ -8147,6 +8147,12 @@ const SessionMetadataFilter = Schema.String.check(
 
 /** A coding task runs once, as the first turn of the returned session. */
 export const CodingTaskInput = Schema.Struct({
+	source_task: Schema.optionalKey(
+		SessionId.annotate({
+			description:
+				"Start from a prior task's saved checkout before its first turn, including environment setup. Use the same workspace, agent, cloud environment, repository and checkout. Supply credentials again.",
+		}),
+	),
 	agent: ResourceId.annotate({ description: "Agent ID for the coding task" }),
 	environment_id: CreateSessionBody.fields.environment_id,
 	repository: GitHubRepositoryParams.fields.url
@@ -8170,6 +8176,7 @@ export const CodingTaskInput = Schema.Struct({
 	),
 })
 const CodingTask = Schema.Struct({
+	source_task: CodingTaskInput.fields.source_task,
 	type: Schema.Literal("coding_task"),
 	id: SessionId,
 	branch: Schema.String,

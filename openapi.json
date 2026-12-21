@@ -73941,6 +73941,12 @@
 								"schema": {
 									"type": "object",
 									"properties": {
+										"source_task": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 256,
+											"description": "Start from a prior task's saved checkout before its first turn, including environment setup. Use the same workspace, agent, cloud environment, repository and checkout. Supply credentials again."
+										},
 										"type": {
 											"type": "string",
 											"enum": ["coding_task"]
@@ -74541,6 +74547,12 @@
 							"schema": {
 								"type": "object",
 								"properties": {
+									"source_task": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 256,
+										"description": "Start from a prior task's saved checkout before its first turn, including environment setup. Use the same workspace, agent, cloud environment, repository and checkout. Supply credentials again."
+									},
 									"agent": {
 										"type": "string",
 										"minLength": 1,
@@ -74688,6 +74700,12 @@
 								"schema": {
 									"type": "object",
 									"properties": {
+										"source_task": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 256,
+											"description": "Start from a prior task's saved checkout before its first turn, including environment setup. Use the same workspace, agent, cloud environment, repository and checkout. Supply credentials again."
+										},
 										"type": {
 											"type": "string",
 											"enum": ["coding_task"]
@@ -78048,6 +78066,11 @@
 															"coding_task": {
 																"type": "object",
 																"properties": {
+																	"source_task": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 256
+																	},
 																	"mode": {
 																		"type": "string",
 																		"enum": ["patch", "pr"]
@@ -83162,6 +83185,11 @@
 																		"coding_task": {
 																			"type": "object",
 																			"properties": {
+																				"source_task": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 256
+																				},
 																				"mode": {
 																					"type": "string",
 																					"enum": ["patch", "pr"]
@@ -86265,6 +86293,11 @@
 															"coding_task": {
 																"type": "object",
 																"properties": {
+																	"source_task": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 256
+																	},
 																	"mode": {
 																		"type": "string",
 																		"enum": ["patch", "pr"]
@@ -89316,6 +89349,11 @@
 															"coding_task": {
 																"type": "object",
 																"properties": {
+																	"source_task": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 256
+																	},
 																	"mode": {
 																		"type": "string",
 																		"enum": ["patch", "pr"]
@@ -94215,6 +94253,11 @@
 															"coding_task": {
 																"type": "object",
 																"properties": {
+																	"source_task": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 256
+																	},
 																	"mode": {
 																		"type": "string",
 																		"enum": ["patch", "pr"]
@@ -119709,6 +119752,11 @@
 															"coding_task": {
 																"type": "object",
 																"properties": {
+																	"source_task": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 256
+																	},
 																	"mode": {
 																		"type": "string",
 																		"enum": ["patch", "pr"]
@@ -122890,6 +122938,11 @@
 															"coding_task": {
 																"type": "object",
 																"properties": {
+																	"source_task": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 256
+																	},
 																	"mode": {
 																		"type": "string",
 																		"enum": ["patch", "pr"]
@@ -127222,6 +127275,11 @@
 															"coding_task": {
 																"type": "object",
 																"properties": {
+																	"source_task": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 256
+																	},
 																	"mode": {
 																		"type": "string",
 																		"enum": ["patch", "pr"]
@@ -133588,6 +133646,11 @@
 															"coding_task": {
 																"type": "object",
 																"properties": {
+																	"source_task": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 256
+																	},
 																	"mode": {
 																		"type": "string",
 																		"enum": ["patch", "pr"]
@@ -134416,6 +134479,11 @@
 												"coding_task": {
 													"type": "object",
 													"properties": {
+														"source_task": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 256
+														},
 														"mode": {
 															"type": "string",
 															"enum": ["patch", "pr"]
@@ -135846,6 +135914,11 @@
 												"coding_task": {
 													"type": "object",
 													"properties": {
+														"source_task": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 256
+														},
 														"mode": {
 															"type": "string",
 															"enum": ["patch", "pr"]
@@ -136666,6 +136739,11 @@
 												"coding_task": {
 													"type": "object",
 													"properties": {
+														"source_task": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 256
+														},
 														"mode": {
 															"type": "string",
 															"enum": ["patch", "pr"]

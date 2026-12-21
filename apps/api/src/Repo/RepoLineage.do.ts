@@ -98,6 +98,7 @@ export type RepoLineageShape = {
 	readonly forkRef: (input: {
 		readonly sourceCommitId: string
 		readonly newRefName: string
+		readonly ifMissing?: true
 	}) => Effect.Effect<RefRecord>
 	readonly deleteRef: (refName: string) => Effect.Effect<boolean>
 	readonly listCommitHistory: (

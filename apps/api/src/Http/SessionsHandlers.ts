@@ -286,6 +286,7 @@ import type {
 } from "../Tenant/TenantStore.ts"
 import {
 	decodeHandoffTools,
+	parseTenantEnvironmentConfig,
 	tenantAgentHeadToVersionSnapshot,
 	tenantAgentVersionToSnapshot,
 } from "../Tenant/TenantResourceHelpers.ts"
@@ -2252,10 +2253,53 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}
 				return result
 			})
+		const taskBaseline = Effect.fn(function* (
+			sourceTask: SessionId,
+			id: SessionId,
+			agentId: AgentId,
+			environmentId: EnvironmentId,
+			resources: SessionResources,
+		) {
+			const workspaceId = yield* CurrentWorkspace
+			const source = yield* existing(sourceTask)
+			const previous = source.resources[0]
+			const next = resources[0]
+			if (
+				previous?.type !== "github_repository" ||
+				previous.coding_task?.branch !== "checkfu/" + sourceTask ||
+				next?.type !== "github_repository" ||
+				previous.url !== next.url ||
+				JSON.stringify(previous.checkout) !== JSON.stringify(next.checkout) ||
+				source.environment_id !== environmentId ||
+				source.agent_id !== agentId
+			) {
+				return yield* reject(
+					400,
+					"Use a coding task with the same agent, environment, repository and checkout.",
+				)
+			}
+			if (previous.requires_token && !next.requires_token) {
+				return yield* reject(400, "Supply a new credential for this repository.")
+			}
+			const environment = yield* tenants.forTenant(workspaceId).getEnvironmentV2(environmentId)
+			if (parseTenantEnvironmentConfig(environment)?.type !== "cloud") {
+				return yield* reject(400, "Only cloud workspaces save a reusable checkout.")
+			}
+			const { lineageId, cloneCommitId } = yield* sessions.forSession(sourceTask).getRunCommits(1)
+			if (!cloneCommitId) {
+				return yield* reject(409, "The source task has no saved checkout yet.")
+			}
+			const ref = "refs/heads/task/" + id
+			yield* repos
+				.forLineage(lineageId)
+				.forkRef({ sourceCommitId: cloneCommitId, newRefName: ref, ifMissing: true })
+			return { lineage_id: lineageId, ref_name: ref, head_commit_id: cloneCommitId }
+		})
 		const createSession = (
 			payload: CreateSessionBody,
 			idempotencyKey: string | undefined,
 			codingMode?: "patch" | "pr",
+			sourceTask?: SessionId,
 		) =>
 			Effect.gen(function* () {
 				const workspaceId = yield* CurrentWorkspace
@@ -2339,7 +2383,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}
 				const asked = (payload.resources ?? []).map(askedResource)
 				const bodyForFingerprint = {
-					...(codingMode ? { codingMode } : {}),
+					...(codingMode ? { codingMode, ...(sourceTask ? { sourceTask } : {}) } : {}),
 					agent_id: agentId,
 					agent_version: agentVersion,
 					environment_id: environmentId,
@@ -2596,7 +2640,13 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									id: resourceId,
 									...resource,
 									...(codingMode && index === 0 && resource.type === "github_repository"
-										? { coding_task: { branch: "checkfu/" + id, mode: codingMode } }
+										? {
+												coding_task: {
+													branch: "checkfu/" + id,
+													mode: codingMode,
+													...(sourceTask ? { source_task: sourceTask } : {}),
+												},
+											}
 										: {}),
 								}),
 							),
@@ -2606,7 +2656,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				const spendLimit = sessionModelSpendLimitOf(payload)
 				const firstMessage = messages[0]
 
+				const baseline =
+					sourceTask === undefined
+						? undefined
+						: yield* taskBaseline(sourceTask, id, agentId, environmentId, resources)
 				const opened = yield* runner.openSession({
+					...baseline,
 					created_by_member: yield* ActingMember,
 					session_id: id,
 					workspace_id: workspaceId,
@@ -3185,6 +3240,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						},
 						headers["idempotency-key"],
 						payload.mode,
+						payload.source_task,
 					)
 					if (HttpServerResponse.isHttpServerResponse(opened)) {
 						return opened

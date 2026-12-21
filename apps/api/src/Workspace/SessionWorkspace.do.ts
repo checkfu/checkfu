@@ -1207,9 +1207,25 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						}
 						await initializeWorkspace((await workspace()).fs)
 						// Let the caller retry a sandbox failure before a clone result is available.
-						const cloned = await cloneRepository(machine, repository, signal, {
-							depth: cloneDepthOf(repository.depth),
-						}).catch((error: unknown) => {
+						const task = repository.coding_task
+						const cloned = await (
+							task?.source_task
+								? machine.command(
+										[
+											"sh",
+											"-ec",
+											'git show-ref --verify --quiet "refs/heads/$1" || git branch -m "checkfu/$2" "$1"',
+											"sh",
+											task.branch,
+											task.source_task,
+										],
+										{ cwd: repository.mount_path, seconds: 30 },
+										signal,
+									)
+								: cloneRepository(machine, repository, signal, {
+										depth: cloneDepthOf(repository.depth),
+									})
+						).catch((error: unknown) => {
 							if (signal.aborted) {
 								return null
 							}

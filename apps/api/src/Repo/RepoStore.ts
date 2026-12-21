@@ -1321,7 +1321,14 @@ export const makeRepoStore = (
 	const forkRef = (input: {
 		readonly sourceCommitId: string
 		readonly newRefName: string
+		readonly ifMissing?: true
 	}): RefRecord => {
+		if (input.ifMissing) {
+			const existing = getRef(input.newRefName)
+			if (existing) {
+				return existing
+			}
+		}
 		if (
 			input.sourceCommitId !== "" &&
 			(activeGcDeadCommits?.has(input.sourceCommitId) === true ||

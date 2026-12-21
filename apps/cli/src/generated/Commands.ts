@@ -5316,6 +5316,14 @@ const codingTasksDelegateTaskCommandSpec: GeneratedOperationDescriptor = {
 	hasBody: true,
 	flags: [
 		{
+			propName: "sourceTask",
+			flagName: "source-task",
+			wireName: "source_task",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
 			propName: "agent",
 			flagName: "agent",
 			wireName: "agent",
@@ -5385,6 +5393,12 @@ const codingTasksDelegateTaskCommandSpec: GeneratedOperationDescriptor = {
 const codingTasksDelegateTaskCommand = CommandMake(
 	"delegate-task",
 	{
+		sourceTask: FlagString("source-task").pipe(
+			FlagWithDescription(
+				"Start from a prior task's saved checkout before its first turn, including environment setup. Use the same workspace, agent, cloud environment, repository and checkout. Supply credentials again.",
+			),
+			FlagOptional,
+		),
 		agent: FlagString("agent").pipe(
 			FlagWithDescription("Agent ID for the coding task"),
 			FlagOptional,
