@@ -1,9 +1,11 @@
 import type { RunnerWorkItem, RunnerWorkResult } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
+import * as Clock from "effect/Clock"
 import * as Deferred from "effect/Deferred"
 import type * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Base64 from "effect/encoding/Base64"
+import * as TestClock from "effect/testing/TestClock"
 import * as Fiber from "effect/Fiber"
 import { httpFailure } from "../src/Errors.ts"
 import type { CliFailure } from "../src/Errors.ts"
@@ -119,6 +121,56 @@ const until = (check: () => boolean) =>
 	}).pipe(Effect.timeout("5 seconds"), Effect.orDie)
 
 describe("checkfu runner", () => {
+	it.effect("waits for work without sending empty heartbeats", () =>
+		Effect.gen(function* () {
+			const fake = fakes({ batches: [] })
+			const serving = yield* Effect.forkChild(run(fake, Effect.sleep("55 millis"), "10 millis"))
+			yield* TestClock.adjust("60 millis")
+			yield* Fiber.join(serving)
+			expect(fake.beats).toEqual([])
+		}),
+	)
+	it.effect("retries the same result after a transient failure without repeating the command", () =>
+		Effect.gen(function* () {
+			const fake = fakes({ batches: [[item("work_once", "exec", { argv: ["echo", "ok"] })]] })
+			const attempts: Array<{ readonly id: string; readonly result: RunnerWorkResult }> = []
+			const work: WorkClient = {
+				...fake.work,
+				report: (id, result) =>
+					Effect.suspend(() => {
+						attempts.push({ id, result })
+						return attempts.length === 1
+							? Effect.fail(httpFailure(503, "try again"))
+							: fake.work.report(id, result)
+					}),
+			}
+			const serving = yield* Effect.forkChild(run({ ...fake, work }, Effect.sleep("50 millis")))
+			yield* TestClock.adjust("60 millis")
+			yield* Fiber.join(serving)
+			expect(fake.calls).toEqual(["exec sesn_1 echo ok"])
+			expect(fake.reports).toHaveLength(1)
+			expect(attempts).toEqual([fake.reports[0], fake.reports[0]])
+		}),
+	)
+	it.effect("backs off failed polls and resets the delay after a successful lease", () =>
+		Effect.gen(function* () {
+			const error = httpFailure(503, "unavailable")
+			const fake = fakes({ batches: [error, error, [], error] })
+			const times: Array<number> = []
+			const work: WorkClient = {
+				...fake.work,
+				lease: (capacity, wait) =>
+					Effect.gen(function* () {
+						times.push(yield* Clock.currentTimeMillis)
+						return yield* fake.work.lease(capacity, wait)
+					}),
+			}
+			const serving = yield* Effect.forkChild(run({ ...fake, work }, Effect.sleep("21 millis")))
+			yield* TestClock.adjust("25 millis")
+			yield* Fiber.join(serving)
+			expect(times).toEqual([0, 5, 15, 15, 20])
+		}),
+	)
 	it.live("leases work, runs it on the session's machine and reports each result", () =>
 		Effect.gen(function* () {
 			const big = new Uint8Array(INLINE_WORK_BYTES + 1).fill(97)
@@ -171,7 +223,9 @@ describe("checkfu runner", () => {
 			const serving = yield* Effect.forkChild(run(fake, Deferred.await(stop), "10 millis"))
 			yield* until(() => interrupted)
 			expect(fake.beats.some((leased) => leased.includes("work_hang"))).toBe(true)
-			yield* until(() => fake.beats.at(-1)?.length === 0)
+			const sent = fake.beats.length
+			yield* Effect.sleep("30 millis")
+			expect(fake.beats).toHaveLength(sent)
 			yield* Deferred.succeed(stop, undefined)
 			yield* Fiber.join(serving)
 			expect(fake.reports).toEqual([])

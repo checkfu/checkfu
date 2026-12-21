@@ -52,14 +52,14 @@ describe("EnvironmentWork queue", () => {
 		}),
 	)
 
-	it.effect("wakes a long-polling runner when work arrives", () =>
+	it.live("wakes a long-polling runner within a second of submission", () =>
 		Effect.gen(function* () {
 			const queue = yield* makeWorkQueue(undefined, counter())
 			const polling = yield* Effect.forkChild(queue.lease("runner-a", 1, "25 seconds"))
 			yield* Effect.yieldNow
 			const waiting = yield* Effect.forkChild(queue.submit(request("s1", "start")))
 			yield* Effect.yieldNow
-			const leased = yield* Fiber.join(polling)
+			const leased = yield* Fiber.join(polling).pipe(Effect.timeout("1 second"))
 			expect(leased.map(({ op }) => op)).toEqual(["start"])
 			yield* queue.result("runner-a", leased[0]!.id, ok)
 			expect((yield* Fiber.join(waiting))._tag).toBe("completed")
