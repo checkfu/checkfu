@@ -21,7 +21,7 @@ type OwnerApi = Pick<
 >
 interface Env {
 	readonly OWNER_API?: unknown
-	readonly CHECKFU_API_KEY?: string
+	readonly CHECKFU_DASHBOARD_SECRET?: string
 }
 const TTL = 300
 const ID = /^[A-Za-z0-9_-]{1,128}$/u
@@ -144,7 +144,7 @@ export const ownerOAuthRoutes = async (
 	if (!url.pathname.startsWith("/connections/")) {
 		return undefined
 	}
-	const key = env.CHECKFU_API_KEY
+	const key = env.CHECKFU_DASHBOARD_SECRET
 	if (key === undefined || key === "" || env.OWNER_API === undefined) {
 		return response(503)
 	}
@@ -198,7 +198,7 @@ export const ownerOAuthRoutes = async (
 			}
 			return redirect(`/connections/confirm?vault=${vault}&attempt=${attempt}`)
 		}
-		const session = await authenticateDashboardSession(request, key, now)
+		const session = await authenticateDashboardSession(request, env, now)
 		if (url.pathname === "/connections/confirm" && request.method === "GET") {
 			const route = routing(url.searchParams)
 			if (
@@ -220,6 +220,9 @@ export const ownerOAuthRoutes = async (
 					},
 				},
 			)
+		}
+		if (session !== undefined && session.workspace !== null) {
+			return response(403)
 		}
 		if (session === undefined) {
 			return response(401, "Sign in to the dashboard to complete this connection.")

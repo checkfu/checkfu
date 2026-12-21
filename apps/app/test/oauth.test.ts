@@ -1,3 +1,4 @@
+import { dashboardSecret, fixtureSessions } from "./helpers/DashboardSession.ts"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { OAuthStartRequest } from "../../api/src/Connection/OAuthCalls.ts"
 import { makeOAuthOwner } from "../../api/src/Connection/OAuthOwner.ts"
@@ -67,10 +68,11 @@ const fixture = (
 	const stages: Array<ReadonlyArray<unknown>> = []
 	const confirmations: Array<ReadonlyArray<unknown>> = []
 	const env = {
-		CHECKFU_API_KEY: key,
+		CHECKFU_DASHBOARD_SECRET: dashboardSecret,
 		ASSETS: { fetch: async () => new Response("dashboard") },
 		API: { fetch: async () => new Response(null, { status: 404 }) },
 		OWNER_API: {
+			dashboardSession: fixtureSessions(key),
 			startMcpAuthorization: async (request: OAuthStartRequest) => {
 				starts.push(request)
 				const result = await owner.begin({

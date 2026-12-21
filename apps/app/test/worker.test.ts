@@ -1,3 +1,4 @@
+import { dashboardSecret, fixtureSessions } from "./helpers/DashboardSession.ts"
 import { createHash } from "node:crypto"
 import { THEME_SCRIPT } from "@checkfu/ui/theme-script"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -12,7 +13,7 @@ const makeEnv = (apiKey: string | null = KEY) => {
 	const api = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
 		const request = new Request(input, init)
 		seen.push(request)
-		const accepted = request.headers.get("authorization") === `Bearer ${KEY}`
+		const accepted = request.headers.get("authorization")?.startsWith("Bearer cfds_")
 		return Promise.resolve(new Response(null, { status: accepted ? 200 : 401 }))
 	}
 	const assets = (): Promise<Response> => Promise.resolve(new Response("index"))
@@ -20,7 +21,12 @@ const makeEnv = (apiKey: string | null = KEY) => {
 		env: {
 			API: { fetch: api },
 			ASSETS: { fetch: assets },
-			...(apiKey === null ? {} : { CHECKFU_API_KEY: apiKey }),
+			...(apiKey === null
+				? {}
+				: {
+						CHECKFU_DASHBOARD_SECRET: dashboardSecret,
+						OWNER_API: { dashboardSession: fixtureSessions(apiKey) },
+					}),
 		},
 		seen,
 	}
@@ -91,7 +97,7 @@ describe("app worker", () => {
 		expect(seen).toHaveLength(0)
 	})
 
-	it("adds its own key for a signed-in session and drops caller credentials", async () => {
+	it("supplies a session bearer for a signed-in session and drops caller credentials", async () => {
 		const { env, seen } = makeEnv()
 		const cookie = await sessionCookie(env)
 		await worker.fetch(
@@ -105,7 +111,8 @@ describe("app worker", () => {
 			env,
 		)
 		const forwarded = seen[0]
-		expect(forwarded?.headers.get("authorization")).toBe(`Bearer ${KEY}`)
+		expect(forwarded?.headers.get("authorization")).toMatch(/^Bearer cfds_/u)
+		expect(forwarded?.headers.get("authorization")).not.toContain(KEY)
 		expect(forwarded?.headers.get("x-api-key")).toBeNull()
 		expect(forwarded?.headers.get("cookie")).toBeNull()
 	})
@@ -156,7 +163,10 @@ describe("app worker", () => {
 			})
 			expect((await worker.fetch(unscoped, deployment)).status).toBe(409)
 		}
-		const changedKey = { ...deployment, CHECKFU_API_KEY: "different-owner" }
+		const changedKey = {
+			...deployment,
+			OWNER_API: { dashboardSession: fixtureSessions("different-owner") },
+		}
 		const signInResponse = await worker.fetch(signIn("different-owner"), changedKey)
 		expect(signInResponse.status).toBe(204)
 		const changedCookie = signInResponse.headers.get("set-cookie")?.split(";")[0] ?? ""
@@ -264,7 +274,10 @@ describe("app worker", () => {
 				CHECKFU_PUBLIC_API_URL: "https://other-api.example",
 			}
 			expect((await worker.fetch(send(renewedCookie, scope), changedDeployment)).status).toBe(409)
-			const changedOwner = { ...deployment, CHECKFU_API_KEY: "different-owner" }
+			const changedOwner = {
+				...deployment,
+				OWNER_API: { dashboardSession: fixtureSessions("different-owner") },
+			}
 			const changedSignIn = await worker.fetch(signIn("different-owner"), changedOwner)
 			const changedCookie = changedSignIn.headers.get("set-cookie")?.split(";")[0] ?? ""
 			expect((await worker.fetch(send(changedCookie, scope), changedOwner)).status).toBe(409)
@@ -387,6 +400,19 @@ describe("app worker", () => {
 		}
 	})
 
+	it("refuses a copied cookie immediately after sign-out", async () => {
+		const { env } = makeEnv()
+		const cookie = await sessionCookie(env)
+		expect((await session(env, cookie)).status).toBe(204)
+		await worker.fetch(
+			new Request(ORIGIN + "/auth/sign-out", {
+				method: "POST",
+				headers: { origin: ORIGIN, cookie },
+			}),
+			env,
+		)
+		expect((await session(env, cookie)).status).toBe(401)
+	})
 	it("clears the cookie on sign-out", async () => {
 		const { env } = makeEnv()
 		const response = await worker.fetch(
@@ -495,7 +521,7 @@ it("keeps saved File attachments byte-for-byte behind the dashboard session cook
 		const request = new Request(input, init)
 		expect(new URL(request.url).pathname).toBe("/v1/files/file_saved/content")
 		expect(request.headers.get("cookie")).toBeNull()
-		if (request.headers.get("authorization") !== `Bearer ${KEY}`) {
+		if (!request.headers.get("authorization")?.startsWith("Bearer cfds_")) {
 			return Promise.resolve(new Response(null, { status: 401 }))
 		}
 		return Promise.resolve(

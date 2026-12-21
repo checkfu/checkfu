@@ -75,7 +75,7 @@ export const checkfuStack = (baseline: Effect.Effect<void> = Effect.void) =>
 				env: { API: api },
 				dev: { port: 1338 },
 			})
-			const app = yield* dashboard
+			const app = yield* dashboard(yield* Alchemy.makeRandom("DashboardSessionSecret"))
 			yield* forRetainedStage(keepDurableObjects(RETIRED_DURABLE_OBJECTS))
 			return {
 				api: api.url.as<string>(),
