@@ -316,7 +316,9 @@ describe("self-hosted runner egress and relay proxy", () => {
 							kill: () => Effect.void,
 							stdin: Sink.drain,
 							stdout: Stream.empty,
-							stderr: Stream.empty,
+							stderr: isInspect
+								? Stream.make(new TextEncoder().encode(`error: no such container: ${args.at(-1)}`))
+								: Stream.empty,
 							all: Stream.empty,
 							getInputFd: () => Sink.drain,
 							getOutputFd: () => Stream.empty,

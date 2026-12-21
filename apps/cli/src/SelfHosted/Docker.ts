@@ -1,6 +1,7 @@
 import { MAX_WORK_BODY_BYTES } from "@checkfu/sdk/Limits"
 import { MACHINE_ENTRYPOINT_SCRIPT } from "@checkfu/pi/machine-entrypoint"
-import * as Data from "effect/Data"
+import { MachineFailed } from "./Machines.ts"
+import type { Machines, Ran, MachineCommand } from "./Machines.ts"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as ChildProcess from "effect/process/ChildProcess"
@@ -10,32 +11,6 @@ import { WORKSPACE_RELAY_ORIGIN } from "./EgressProxy.ts"
 
 export const DEFAULT_MAX_STDOUT_BYTES = MAX_WORK_BODY_BYTES + 1
 export const DEFAULT_MAX_STDERR_BYTES = 256 * 1024
-
-export class MachineFailed extends Data.TaggedError("MachineFailed")<{
-	readonly message: string
-}> {}
-
-export interface Ran {
-	readonly exitCode: number
-	readonly stdout: Uint8Array
-	readonly stderr: Uint8Array
-	readonly stdoutTruncated?: boolean
-	readonly stderrTruncated?: boolean
-}
-
-export interface MachineCommand {
-	readonly argv: ReadonlyArray<string>
-	readonly cwd: string | null
-	readonly env: Readonly<Record<string, string>>
-	readonly stdin: Uint8Array | undefined
-}
-
-export interface Machines {
-	readonly start: (session: string) => Effect.Effect<Ran, MachineFailed>
-	readonly exec: (session: string, command: MachineCommand) => Effect.Effect<Ran, MachineFailed>
-	readonly remove: (session: string) => Effect.Effect<Ran, MachineFailed>
-	readonly removeAll: Effect.Effect<void, MachineFailed>
-}
 
 const text = new TextDecoder()
 const empty = new Uint8Array()
@@ -326,8 +301,30 @@ export const dockerMachines = (options: {
 		const start = (session: string) =>
 			Effect.gen(function* () {
 				const container = name(session)
-				const state = yield* docker(["inspect", "-f", "{{.State.Running}}", container])
-				if (state.exitCode === 0 && text.decode(state.stdout).trim() === "true") {
+				const state = yield* docker([
+					"inspect",
+					"--type",
+					"container",
+					"-f",
+					"{{.State.Running}}",
+					container,
+				])
+				const running = text.decode(state.stdout).trim()
+				const diagnostic = text.decode(state.stderr).trim()
+				if (state.exitCode !== 0) {
+					if (
+						state.stderrTruncated ||
+						/^error(?: response from daemon)?: no such (?:container|object): (.+)$/iu.exec(
+							diagnostic,
+						)?.[1] !== container
+					) {
+						return yield* new MachineFailed({
+							message: `docker inspect: ${diagnostic || "could not determine machine state"}`,
+						})
+					}
+				} else if (state.stdoutTruncated || (running !== "true" && running !== "false")) {
+					return yield* new MachineFailed({ message: "docker inspect: invalid machine state" })
+				} else if (running === "true") {
 					return { exitCode: 0, stdout: empty, stderr: empty }
 				}
 				if (state.exitCode === 0) {
@@ -425,6 +422,9 @@ export const dockerMachines = (options: {
 
 		const removeAll = Effect.gen(function* () {
 			const listed = yield* docker(["ps", "-aq", "--no-trunc", "--filter", `label=${runnerLabel}`])
+			if (listed.stdoutTruncated) {
+				return yield* new MachineFailed({ message: "docker ps: incomplete container list" })
+			}
 			if (listed.exitCode !== 0) {
 				return yield* new MachineFailed({
 					message: `docker ps: ${text.decode(listed.stderr).trim()}`,
@@ -435,7 +435,12 @@ export const dockerMachines = (options: {
 				.split(/\s+/u)
 				.filter((id) => id !== "")
 			if (ids.length > 0) {
-				yield* docker(["rm", "-f", ...ids])
+				const removed = yield* docker(["rm", "-f", ...ids])
+				if (removed.exitCode !== 0) {
+					return yield* new MachineFailed({
+						message: `docker rm: ${text.decode(removed.stderr).trim() || "could not remove machines"}`,
+					})
+				}
 			}
 		}).pipe(Effect.ensuring(Effect.sync(() => options.proxy?.onRemoveAll?.())))
 

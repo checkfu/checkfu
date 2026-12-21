@@ -9,7 +9,7 @@ import * as Result from "effect/Result"
 import * as Schedule from "effect/Schedule"
 import { AUTH_EXIT_CODE, NOT_FOUND_EXIT_CODE, RETRY_EXIT_CODE, networkFailure } from "../Errors.ts"
 import type { CliFailure } from "../Errors.ts"
-import type { Machines, Ran } from "./Docker.ts"
+import type { Machines, Ran } from "./Machines.ts"
 import type { SessionAllowlists } from "./SessionAllowlists.ts"
 import type { WorkClient } from "./Work.ts"
 

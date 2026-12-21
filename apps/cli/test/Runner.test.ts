@@ -9,7 +9,7 @@ import * as TestClock from "effect/testing/TestClock"
 import * as Fiber from "effect/Fiber"
 import { httpFailure } from "../src/Errors.ts"
 import type { CliFailure } from "../src/Errors.ts"
-import type { MachineCommand, Machines, Ran } from "../src/SelfHosted/Docker.ts"
+import type { MachineCommand, Machines, Ran } from "../src/SelfHosted/Machines.ts"
 import { INLINE_WORK_BYTES, STOPPED, serve } from "../src/SelfHosted/Serve.ts"
 import type { Heartbeat, WorkClient } from "../src/SelfHosted/Work.ts"
 import { makeSigintController } from "../src/Signals.ts"
@@ -277,7 +277,12 @@ describe("checkfu runner", () => {
 						sigintController: sigint,
 						spawn: (args) => {
 							docker.push(args[0] ?? "")
-							return { exitCode: args[0] === "inspect" ? 1 : 0, stdout: "hi" }
+							return args[0] === "inspect"
+								? {
+										exitCode: 1,
+										stderr: `Error response from daemon: No such container: ${args.at(-1)}`,
+									}
+								: { exitCode: 0, stdout: "hi" }
 						},
 						interceptFetch: async (_next, request) => {
 							authorizations.add(request.headers.get("authorization") ?? "")
@@ -351,7 +356,12 @@ describe("checkfu runner", () => {
 								if (args[0] === "run" && args.some((arg) => arg.startsWith("checkfu.session="))) {
 									dockerRunArgs.push(args)
 								}
-								return { exitCode: args[0] === "inspect" ? 1 : 0, stdout: "" }
+								return args[0] === "inspect"
+									? {
+											exitCode: 1,
+											stderr: `Error response from daemon: No such container: ${args.at(-1)}`,
+										}
+									: { exitCode: 0, stdout: "" }
 							},
 							interceptFetch: async (_next, request) => {
 								const path = new URL(request.url).pathname

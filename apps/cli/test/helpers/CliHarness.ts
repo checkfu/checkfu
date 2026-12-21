@@ -173,6 +173,7 @@ export interface CliRunOptions {
 		env: ChildProcess.CommandOptions["env"],
 	) => {
 		readonly exitCode: number
+		readonly stderr?: string
 		readonly stdout?: string | Stream.Stream<Uint8Array>
 	}
 	readonly terminalReads?: ReadonlyArray<Effect.Effect<string, Terminal.QuitError>>
@@ -635,7 +636,10 @@ export const makeTestServer = (
 								kill: () => Effect.void,
 								stdin: Sink.drain,
 								stdout,
-								stderr: Stream.empty,
+								stderr:
+									result.stderr === undefined
+										? Stream.empty
+										: Stream.make(new TextEncoder().encode(result.stderr)),
 								all: stdout,
 								getInputFd: () => Sink.drain,
 								getOutputFd: () => Stream.empty,
