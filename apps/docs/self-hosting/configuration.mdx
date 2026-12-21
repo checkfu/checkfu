@@ -44,7 +44,7 @@ If your shell exports a `CHECKFU_API_KEY` that differs from the stage's saved ke
 
 The root key lives in `deploy/stages/<stage>/.env` inside your Checkfu config directory. Replace `CHECKFU_API_KEY` there (for example with `openssl rand -hex 32`), ensure your shell does not export the old value, and run `checkfu deploy --stage <name>`. The CLI updates its saved connection automatically.
 
-- The old root key stops working immediately, ending every Dashboard browser session (because Dashboard cookies are signed with the root key).
+- The old root key and Dashboard sign-ins made with it stop working. Member sign-ins keep working. To revoke one browser, open [Sign-ins](/dashboard#browser-sign-ins).
 - [Named API keys](/concepts/api-keys) and Session tokens do not depend on the root key and keep working without interruption—issue named keys to apps so root rotations never cause downtime.
 
 ## Vault encryption keys

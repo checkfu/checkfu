@@ -14,6 +14,7 @@ const sectionScreens = {
 	"/vaults": ["vaults"],
 	"/integrations": ["integrationCatalog"],
 	"/api-keys": ["apiKeys"],
+	"/browser-sessions": ["signIns"],
 	"/members": ["members"],
 	"/traces": ["traces"],
 	"/webhooks": ["webhooks"],

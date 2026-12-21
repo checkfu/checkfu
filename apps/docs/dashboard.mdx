@@ -3,9 +3,15 @@ title: "Dashboard"
 description: "Inspect live Sessions, configure resources, approve tool calls, and manage channels in the browser."
 ---
 
-Open the `Dashboard` URL printed by `checkfu deploy` and sign in with the deployment's root `CHECKFU_API_KEY` or a named API key (`cfk_...`). Browser sessions last seven days; [rotate the API key](/self-hosting/configuration#rotate-the-api-key) to sign every browser out immediately.
+Open the Dashboard URL printed by `checkfu deploy`. Sign in with the deployment’s root `CHECKFU_API_KEY` or a [named key tied to a Workspace member](/concepts/workspaces#members-and-roles). Service keys without a member cannot sign in.
 
-Your permissions match the key you sign in with. A root key accesses every Workspace and manages API keys; a named key cannot manage API keys, and a workspace-pinned key sees only its pinned Workspace. Use the **Workspace switcher** in the sidebar to move between Workspaces.
+A root sign-in can switch Workspaces and manage keys. A member sign-in stays in the assigned Workspace and follows the member’s current role and key scopes. Archiving that key or removing the member ends access on the next request.
+
+## Browser sign-ins
+
+A sign-in lasts up to one hour and ends sooner if the key expires. Open **Sign-ins** to see when browsers using your key signed in and when access expires. Choose **End sign-in** and confirm to revoke another browser. Use **Sign out** to revoke your current session. Signing in on a 33rd browser ends the oldest sign-in for that key.
+
+The Dashboard encrypts and authenticates its browser cookie with an independent secret generated for the stage. It forwards a temporary credential to the API. On upgrade, open browsers must sign in again.
 
 ## Sections
 
