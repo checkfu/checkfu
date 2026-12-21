@@ -1,3 +1,4 @@
+import { withSessionSocket } from "./SessionSocket.ts"
 import { ExportersLive } from "./ExportersHandlers.ts"
 import { GoalsLive } from "./GoalsHandlers.ts"
 import { HistoryStoresLive } from "./HistoryStoresHandlers.ts"
@@ -376,7 +377,7 @@ export const makeApiHandlerFor = Effect.fnUntraced(function* <A, E, R>(
 		)
 	})
 
-	return { fetch }
+	return { fetch: withSessionSocket(fetch) }
 })
 
 export const makeApiHandler = makeApiHandlerFor(ApiLive)

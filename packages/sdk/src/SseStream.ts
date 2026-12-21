@@ -1,3 +1,5 @@
+import { openSessionSocket } from "./SessionSocket.ts"
+import type { SessionTransportOptions } from "./SessionSocket.ts"
 import {
 	APIConnectionError,
 	APIConnectionTimeoutError,
@@ -87,7 +89,7 @@ export interface StreamSessionEventsParams {
 	readonly event_deltas?: ReadonlyArray<SessionPreviewKind> | undefined
 }
 
-export interface SessionStreamOptions extends SseStreamOptions {
+export interface SessionStreamOptions extends SseStreamOptions, SessionTransportOptions {
 	readonly allowUnknownEventTypes?: boolean | undefined
 }
 
@@ -1001,6 +1003,9 @@ export async function* streamSessionEvents(
 						safety: "idempotent",
 					},
 					connectionSignal,
+					options?.transport === "websocket"
+						? openSessionSocket(sessionId, options.onToolChannel)
+						: undefined,
 				),
 			decodeEvent: (raw) => decodeSessionEventJson(raw, allowUnknown),
 			...(effectiveCursor === undefined ? {} : { initialCursor: String(effectiveCursor) }),

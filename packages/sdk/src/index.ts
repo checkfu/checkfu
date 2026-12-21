@@ -65,6 +65,7 @@ export type {
 	RunWithLocalToolsResult,
 	StreamedSessionEvent,
 } from "./LocalTools.ts"
+export type { SessionToolChannel, SessionTransportOptions } from "./SessionSocket.ts"
 export { resumeToolCalls } from "./ToolCallRecovery.ts"
 export type {
 	ApplicationToolContext,

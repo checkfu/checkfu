@@ -1,10 +1,12 @@
+import { Checkfu, runWithLocalTools, defineTool } from "@checkfu/sdk"
+import { TEST_API_KEY } from "./WorkerdStack.ts"
 import type {
 	ListSessionEventsResponse,
 	ListSessionsResponse,
 	SendSessionEventsBody,
 	SendSessionEventsResponse,
 } from "@checkfu/sdk/Api"
-import { expect, it } from "vitest"
+import { expect, it, vi } from "vitest"
 import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
 import { startToolPauseFixture, toolPauseExample } from "./ToolPauseFixture.ts"
 
@@ -164,6 +166,108 @@ it(
 			}
 		} finally {
 			await installed.close()
+		}
+	},
+)
+
+it(
+	"answers a paused local tool over the session socket",
+	{ tags: ["acceptance", "coding-sdk-mcp"], timeout: 180_000 },
+	async ({ signal }) => {
+		const fixture = await startToolPauseFixture(signal)
+		try {
+			const { id } = await fixture.createSession()
+			const methods: Array<string> = []
+			const client = new Checkfu({
+				baseURL: fixture.baseUrl,
+				apiKey: TEST_API_KEY,
+				fetch: (input, init) => {
+					methods.push(init?.method ?? "GET")
+					return fetch(input, init)
+				},
+			})
+			fixture.requestTool()
+			fixture.finishReply()
+			const result = await runWithLocalTools(client, {
+				sessionId: id,
+				tools: [
+					defineTool({
+						name: toolPauseExample.call.name,
+						description: "Read",
+						inputSchema: { type: "object" },
+						execute: () => toolPauseExample.result,
+					}),
+				],
+				prompt: toolPauseExample.task,
+				transport: "websocket",
+				signal: AbortSignal.timeout(30_000),
+			})
+			expect(result.text).toBe(toolPauseExample.reply)
+			expect(methods).toEqual(["GET", "POST"])
+			const unauthorized = new Checkfu({ baseURL: fixture.baseUrl, apiKey: "ck_invalid" })
+			try {
+				await expect(
+					Promise.resolve(
+						unauthorized.sessions.events.stream(
+							id,
+							{},
+							{ transport: "websocket", signal: AbortSignal.timeout(5000) },
+						),
+					),
+				).rejects.toMatchObject({ status: 401 })
+			} finally {
+				await unauthorized.close()
+			}
+			const history = await client.sessions.events.list(id, { order: "asc", limit: 100 })
+			const first = history.data[0]
+			if (!first) {
+				throw new Error("Missing session history")
+			}
+			const opened: Array<WebSocket> = []
+			class ObservedSocket extends WebSocket {
+				constructor(url: URL | string) {
+					super(url)
+					opened.push(this)
+				}
+			}
+			vi.stubGlobal("WebSocket", ObservedSocket)
+			try {
+				const seen: Array<number> = []
+				for await (const event of client.sessions.events.stream(
+					id,
+					{ after: 0 },
+					{
+						transport: "websocket",
+						headers: { "last-event-id": String(first.seq) },
+						signal: AbortSignal.timeout(15_000),
+					},
+				)) {
+					if ("seq" in event && typeof event.seq === "number") {
+						seen.push(event.seq)
+					}
+					if (seen.length === history.data.length - 1) {
+						opened[0]?.close()
+						await client.sessions.events.send(id, {
+							events: [
+								{ type: "user.message", content: [{ type: "text", text: toolPauseExample.setup }] },
+							],
+						})
+					}
+					if (opened.length > 1) {
+						break
+					}
+				}
+				expect(opened.length).toBe(2)
+				expect(seen.at(-1)).toBe((history.data.at(-1)?.seq ?? 0) + 1)
+				expect(seen.slice(0, history.data.length - 1)).toEqual(
+					history.data.slice(1).map((event) => event.seq),
+				)
+			} finally {
+				vi.unstubAllGlobals()
+				await client.close()
+			}
+		} finally {
+			await fixture.close()
 		}
 	},
 )

@@ -21959,6 +21959,8 @@
 					"SessionRunsListParams",
 					"SessionSelectRuntimeParams",
 					"SessionStreamEvent",
+					"SessionToolChannel",
+					"SessionTransportOptions",
 					"SessionUpdateParams",
 					"SessionUsage",
 					"SessionUsageRequestsListParams",

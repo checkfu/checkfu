@@ -1,3 +1,4 @@
+import type { SessionToolChannel, SessionTransportOptions } from "./SessionSocket.ts"
 export type LocalToolJsonPrimitive = string | number | boolean | null
 export type LocalToolJsonValue =
 	| LocalToolJsonPrimitive
@@ -138,7 +139,7 @@ export interface LocalToolSessionClient {
 			readonly stream: (
 				sessionId: string,
 				params: { readonly after?: number },
-				options: { readonly signal?: AbortSignal },
+				options: SessionTransportOptions & { readonly signal?: AbortSignal },
 			) => AsyncIterable<StreamedSessionEvent>
 		}
 	}
@@ -256,6 +257,7 @@ export const runWithLocalTools = async (
 	client: LocalToolSessionClient,
 	options: {
 		readonly sessionId: string
+		readonly transport?: "sse" | "websocket"
 		readonly prompt: string
 		readonly tools: ReadonlyArray<ErasedLocalToolDefinition>
 		readonly signal?: AbortSignal
@@ -274,6 +276,7 @@ export const runWithLocalTools = async (
 		readonly name: string
 		readonly input: LocalToolJsonValue
 	}> = []
+	let channel: SessionToolChannel | undefined
 	let assistantText = ""
 
 	const latest = await events.list(options.sessionId, { limit: 1, order: "desc" })
@@ -321,16 +324,20 @@ export const runWithLocalTools = async (
 			}
 			options.signal?.throwIfAborted()
 			toolRuns.push({ callId: call.callId, toolName: call.name, isError, output })
-			await events.send(options.sessionId, {
-				events: [
-					{
-						type: "user.custom_tool_result",
-						custom_tool_use_id: call.callId,
-						is_error: isError,
-						content: [{ type: "text", text: output }],
-					},
-				],
-			})
+			const result = {
+				type: "user.custom_tool_result",
+				custom_tool_use_id: call.callId,
+				is_error: isError,
+				content: [{ type: "text", text: output }],
+			} as const
+			if (options.transport === "websocket") {
+				if (!channel) {
+					throw new Error("Session did not open a tool channel.")
+				}
+				await channel.submit(result)
+			} else {
+				await events.send(options.sessionId, { events: [result] })
+			}
 		}
 	}
 
@@ -339,7 +346,17 @@ export const runWithLocalTools = async (
 		const stream = events.stream(
 			options.sessionId,
 			lastSeq === undefined ? {} : { after: lastSeq },
-			options.signal === undefined ? {} : { signal: options.signal },
+			{
+				...(options.signal === undefined ? {} : { signal: options.signal }),
+				...(options.transport === "websocket"
+					? {
+							transport: options.transport,
+							onToolChannel: (active: SessionToolChannel) => {
+								channel = active
+							},
+						}
+					: {}),
+			},
 		)
 		for await (const raw of stream) {
 			options.signal?.throwIfAborted()

@@ -228,6 +228,12 @@ Pass `{ allowUnknownEventTypes: true }` as the third argument to `sessions.event
 
 If a batch exceeds the byte limit, combine adjacent text blocks using `blocks.map(({ text }) => text).join("\n")` to preserve the message text. An HTTP 413 accepts no events. To split a batch, keep the same event IDs for those events and send the batches in order. Give each distinct batch its own idempotency key and reuse that key when retrying the same batch.
 
+## Session sockets
+
+The Promise client defaults to SSE. Use `client.sessions.events.stream(id, { after }, { transport: "websocket" })` to switch to a WebSocket. This requires a runtime with a global WebSocket and an endpoint that accepts upgrades. Custom fetch hooks still apply to ordinary HTTP requests. The socket sends the bearer credential, workspace, version and last event ID in its opening message. Use a secure origin outside local development.
+
+Pass `transport: "websocket"` to `runWithLocalTools` to send tool answers over the same connection. It reads the latest cursor and submits the initial prompt over HTTP. For side effects that must survive a restart, use `resumeToolCalls` with a durable store. Capture the latest channel with the stream option `onToolChannel(channel)` and pass it as `channel` to `resumeToolCalls`. It checks the committed pause over HTTP and submits recorded results over the socket. If an acknowledgment is lost, resume again with the same store and the new channel.
+
 ## Reconnecting event streams
 
 `maxReconnectAttempts` limits consecutive reconnects without progress, including a clean response that closes early. A new cursor or a healthy idle connection resets the limit. A generic stream without a cursor also resets the limit when it delivers an event. Session previews are delivered as they arrive and leave the durable cursor unchanged.
