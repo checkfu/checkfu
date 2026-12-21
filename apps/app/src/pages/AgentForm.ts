@@ -950,7 +950,7 @@ export const AgentForm = Html.component({
 														? h.p
 																.attrs({ role: "status", ...sx(ui.controlHint) })
 																.children(
-																	"No model suggestions are available for this harness. Add a provider key, enter a model ID, or choose another harness.",
+																	"No models found. Add a provider key, enter a model ID or change harness.",
 																)
 														: null,
 													errorOf(h.queries.models) !== undefined ||
@@ -976,7 +976,7 @@ export const AgentForm = Html.component({
 															id: "agent-model-effort",
 															label: "Reasoning effort",
 															description: isAgentHarness(draft.harness)
-																? "Higher effort may take longer. The model uses the closest level it supports."
+																? "Higher effort can take longer. Models use the nearest supported level."
 																: "This harness uses its default. You can clear the saved level here.",
 														},
 														(attrs) => [
@@ -1070,7 +1070,7 @@ export const AgentForm = Html.component({
 													description:
 														draft.builtins === undefined
 															? "Restrict this version to replies. Tool settings stay saved."
-															: "Restrict this version to replies. Reset workspace tool policies before saving.",
+															: "Replies only. Reset workspace tool policies before saving.",
 												},
 												(attrs) => [
 													h.input
