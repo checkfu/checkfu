@@ -954,6 +954,7 @@ function configuration(
 			? AgentVersionHistory(h, {
 					props: {
 						id: agent.id,
+						archived: agent.archived_at !== null,
 						version: agent.version,
 						from,
 						...(compare === undefined ? {} : { compare }),

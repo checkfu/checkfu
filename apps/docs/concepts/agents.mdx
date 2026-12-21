@@ -130,6 +130,14 @@ await client.agents.update(agent.id, {
 })
 ```
 
+To undo an edit, open **Version history**, choose **Roll back** beside an earlier version and confirm. Rolling back version 5 to version 2 publishes version 6 with version 2's settings. Existing Sessions keep their pins and the draft stays intact. Finish any running experiment first.
+
+```sh
+checkfu agents rollback --agent-id "$AGENT_ID" --current-version 5 --to-version 2
+```
+
+The equivalent request is `POST /v1/agents/{agent_id}/rollback` with `{"version":5,"to_version":2}`. A stale current version returns `409`. Review the latest version before trying again.
+
 New Sessions default to the latest version. Pin an earlier version explicitly when needed:
 
 ```ts
