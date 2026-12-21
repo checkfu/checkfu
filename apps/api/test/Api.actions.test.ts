@@ -951,6 +951,55 @@ describe("tool calls that wait on an answer", () => {
 		)
 	}, 30_000)
 
+	it("reports the matched prefix and exclusion on MCP tool events", async () => {
+		await world((call) =>
+			Effect.gen(function* () {
+				const prefix = { name: "de", match: "prefix", permission_policy: { type: "always_allow" } }
+				const exclusion = { name: "deploy", match: "exclude" }
+				const tools = (configs: ReadonlyArray<unknown>) => [
+					{
+						type: "mcp_toolset",
+						mcp_server_name: "docs",
+						default_config: { permission_policy: { type: "always_ask" } },
+						configs,
+					},
+				]
+				for (const configs of [
+					[exclusion],
+					[prefix, exclusion, { name: "deploy", permission_policy: { type: "always_allow" } }],
+					[{ ...prefix, enabled: true }],
+					[prefix, prefix],
+				]) {
+					const invalid = yield* call("POST", "/v1/agents", {
+						name: "Rules",
+						model: "gpt-4o-mini",
+						mcp_servers: [{ type: "url", name: "docs", url: "https://example.com/mcp" }],
+						tools: tools(configs),
+					})
+					expect(invalid.status).toBe(400)
+				}
+				const id = yield* session(call, tools([prefix, exclusion]))
+				yield* send(call, id, [message("deploy")])
+				const first = yield* until(call, id, waiting(1), "excluded call did not pause")
+				expect(find(first, "agent.mcp_tool_use")).toMatchObject({
+					evaluated_permission: "ask",
+					permission_source: "default",
+					permission_rule: exclusion,
+				})
+				expect(ran).toEqual([])
+				const other = yield* session(call, tools([prefix]))
+				yield* send(call, other, [message("deploy")])
+				const second = yield* until(call, other, ended, "prefix call did not finish")
+				expect(find(second, "agent.mcp_tool_use")).toMatchObject({
+					evaluated_permission: "allow",
+					permission_source: "configured",
+					permission_rule: { name: "de", match: "prefix" },
+				})
+				expect(ran).toEqual(["prod"])
+			}),
+		)
+	}, 30_000)
+
 	it("only runs MCP tools enabled by their effective configuration", async () => {
 		await world((call) =>
 			Effect.gen(function* () {

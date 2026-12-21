@@ -1367,6 +1367,9 @@ const storedEventOf = (
 				...(parsed.approval_summary === undefined
 					? {}
 					: { approval_summary: parsed.approval_summary }),
+				...(parsed.permission_rule === undefined
+					? {}
+					: { permission_rule: parsed.permission_rule }),
 				...(parsed.permission_source === undefined
 					? {}
 					: { permission_source: parsed.permission_source }),

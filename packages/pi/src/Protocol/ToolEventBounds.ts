@@ -10,6 +10,7 @@ import {
 } from "./SessionFields.ts"
 import type {
 	MachineTime,
+	PermissionRule,
 	PermissionSource,
 	TextBlock,
 	ToolAnnotations,
@@ -71,6 +72,7 @@ export interface ToolDisplay {
 	readonly title?: string
 	readonly annotations?: ToolAnnotations
 	readonly permissionSource?: PermissionSource
+	readonly permissionRule?: PermissionRule
 }
 
 export const clampToolTitle = (title: string): string =>
@@ -79,6 +81,7 @@ export const clampToolTitle = (title: string): string =>
 export const toolUseDisplay = (display: ToolDisplay | undefined) => ({
 	...(display?.title === undefined ? {} : { tool_title: display.title }),
 	...(display?.annotations === undefined ? {} : { tool_annotations: display.annotations }),
+	...(display?.permissionRule === undefined ? {} : { permission_rule: display.permissionRule }),
 	...(display?.permissionSource === undefined
 		? {}
 		: { permission_source: display.permissionSource }),

@@ -4,6 +4,16 @@ import { configuredToolPermission } from "../src/Mcp/ToolPermission.ts"
 const readOnly = { default_config: { permission_policy: { type: "allow_read_only" } } } as const
 
 describe("configured tool permission", () => {
+	it("shows the same family approval and default exception as the session", () => {
+		const tools = {
+			configs: [
+				{ match: "prefix", name: "get", permission_policy: { type: "always_allow" } },
+				{ match: "exclude", name: "getSecret" },
+			],
+		} as const
+		expect(configuredToolPermission(tools, "getInvoice")).toBe("allow")
+		expect(configuredToolPermission(tools, "getSecret")).toBe("ask")
+	})
 	it.each([
 		["get", "allow"],
 		["head", "allow"],

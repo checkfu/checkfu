@@ -18,6 +18,7 @@ import { ModelStopReason, TurnInterrupted } from "../Protocol/TurnStops.ts"
 import {
 	ModelReplyBlockLengths,
 	ModelUsage,
+	PermissionRule,
 	PermissionSource,
 	ResourceId,
 	ToolAnnotations,
@@ -183,6 +184,7 @@ export const HarnessParkedCall = Schema.Struct({
 	tool_title: Schema.optionalKey(ToolTitle),
 	tool_annotations: Schema.optionalKey(ToolAnnotations),
 	permission_source: Schema.optionalKey(PermissionSource),
+	permission_rule: Schema.optionalKey(PermissionRule),
 	input: Schema.JsonObject,
 	subagent_id: Schema.optionalKey(ResourceId),
 })

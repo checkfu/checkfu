@@ -44,6 +44,9 @@ export const toolRecordsOf = (events: ReadonlyArray<ToolEvent>): Array<ToolRecor
 					...(event.tool_annotations === undefined
 						? {}
 						: { tool_annotations: event.tool_annotations }),
+					...(event.permission_rule === undefined
+						? {}
+						: { permission_rule: event.permission_rule }),
 					...(event.permission_source === undefined
 						? {}
 						: { permission_source: event.permission_source }),

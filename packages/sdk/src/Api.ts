@@ -796,16 +796,54 @@ export const RESERVED_TOOL_NAMES: ReadonlyArray<string> = [
 	"request_connection",
 ]
 
+const connectorConfigs = (kind: "mcp_toolset" | "openapi_toolset") =>
+	Schema.optionalKey(
+		McpToolset.fields.configs.schema.check(
+			Schema.makeFilter((configs) => {
+				const seen = new Set<string>()
+				for (const config of configs) {
+					const { match, name } = config
+					const key = (match ?? "exact") + ":" + name
+					if (seen.has(key)) {
+						return `The ${kind} configures "${name}" twice.`
+					}
+					seen.add(key)
+					if (match === undefined) {
+						continue
+					}
+					if (config.enabled !== undefined || config.idempotent !== undefined) {
+						return "Only an exact tool name can configure enabled or idempotent."
+					}
+					if (match === "prefix") {
+						if (config.permission_policy === undefined) {
+							return "A prefix needs a permission_policy."
+						}
+					} else {
+						if (config.permission_policy !== undefined) {
+							return "An exclusion uses the default permission policy."
+						}
+						if (!configs.some((item) => item.match === "prefix" && name.startsWith(item.name))) {
+							return `The exclusion "${name}" matches no prefix.`
+						}
+						if (
+							configs.some(
+								(item) =>
+									item.match === undefined &&
+									item.name === name &&
+									item.permission_policy !== undefined,
+							)
+						) {
+							return `An exact policy already covers the exclusion "${name}".`
+						}
+					}
+				}
+				return true
+			}),
+		),
+	)
 const McpToolsetInput = Schema.Struct({
 	...McpToolset.fields,
-	configs: Schema.optionalKey(
-		McpToolset.fields.configs.schema.check(
-			distinct(
-				(config: { readonly name: string }) => config.name,
-				(name) => `An mcp_toolset configures "${name}" twice.`,
-			),
-		),
-	),
+	configs: connectorConfigs("mcp_toolset"),
 })
 
 const CustomToolInput = Schema.Struct({
@@ -834,14 +872,7 @@ export const MAX_OPENAPI_DOCUMENT_BYTES = 4 * 1024 * 1024
 /** Maximum byte size allowed for an OpenAPI document import with a non-empty include filter (16 MiB). */
 export const MAX_SELECTED_OPENAPI_DOCUMENT_BYTES = 16 * 1024 * 1024
 
-const openApiConfigs = Schema.optionalKey(
-	McpToolset.fields.configs.schema.check(
-		distinct(
-			(config: { readonly name: string }) => config.name,
-			(name) => `An openapi_toolset configures "${name}" twice.`,
-		),
-	),
-)
+const openApiConfigs = connectorConfigs("openapi_toolset")
 
 const OpenApiName = McpServerName.check(notBuiltinServer("openapi_toolset"))
 

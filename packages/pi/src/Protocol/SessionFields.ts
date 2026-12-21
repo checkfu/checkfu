@@ -62,6 +62,11 @@ export const ToolAnnotations = Schema.Struct({
 })
 export type ToolAnnotations = typeof ToolAnnotations.Type
 
+export const PermissionRule = Schema.Struct({
+	name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)),
+	match: Schema.Literals(["prefix", "exclude"]),
+})
+export type PermissionRule = typeof PermissionRule.Type
 export const PermissionSource = Schema.Literals(["configured", "default", "annotation", "method"])
 export type PermissionSource = typeof PermissionSource.Type
 
@@ -222,6 +227,7 @@ export const ToolUse = Schema.Struct({
 	tool_title: Schema.optionalKey(ToolTitle),
 	tool_annotations: Schema.optionalKey(ToolAnnotations),
 	permission_source: Schema.optionalKey(PermissionSource),
+	permission_rule: Schema.optionalKey(PermissionRule),
 	evaluated_permission: Schema.optionalKey(Schema.Literal("allow")),
 	subagent_id: Schema.optionalKey(ResourceId),
 })

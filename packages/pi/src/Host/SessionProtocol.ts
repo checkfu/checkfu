@@ -84,6 +84,7 @@ export type {
 	HistoryTurnPage,
 	PiHistory,
 } from "../Protocol/History.ts"
+export { connectorRules } from "../Protocol/ConnectorRules.ts"
 export { NO_BROWSER_LIVE_VIEW, SessionBrowserLiveView } from "../Protocol/BrowserTools.ts"
 export { browserNetworkingProblem } from "../Protocol/BrowserNetworking.ts"
 export {

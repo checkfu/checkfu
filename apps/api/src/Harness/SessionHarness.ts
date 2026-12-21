@@ -848,6 +848,9 @@ export const SessionHarnessLive = boundedHarness(
 									...(call.tool_annotations === undefined
 										? {}
 										: { tool_annotations: call.tool_annotations }),
+									...(call.permission_rule === undefined
+										? {}
+										: { permission_rule: call.permission_rule }),
 									...(call.permission_source === undefined
 										? {}
 										: { permission_source: call.permission_source }),

@@ -1,9 +1,11 @@
+import { connectorRules } from "../Protocol/ConnectorRules.ts"
 import type { AgentTool, CustomTool, McpServerBinding } from "../Protocol/Connectors.ts"
 import { toolUseDisplay, toolUseId, toolUseOf, turnCalls } from "../Protocol/ToolEventBounds.ts"
 import type { ToolDisplay, TurnCalls } from "../Protocol/ToolEventBounds.ts"
 import {
 	MAX_ACTION_INPUT_JSON_LENGTH,
 	MAX_TOOL_CALLS_PER_TURN,
+	PermissionRule,
 	PermissionSource,
 	ResourceId,
 	ToolAnnotations,
@@ -119,6 +121,7 @@ export const ActionMemo = Schema.Struct({
 	tool_title: Schema.optionalKey(ToolTitle),
 	tool_annotations: Schema.optionalKey(ToolAnnotations),
 	permission_source: Schema.optionalKey(PermissionSource),
+	permission_rule: Schema.optionalKey(PermissionRule),
 	authorization: Schema.optionalKey(ToolAuthorization),
 	input: Schema.JsonObject,
 })
@@ -136,6 +139,7 @@ export type Permission = "allow" | "ask"
 export interface PermissionDecision {
 	readonly permission: Permission
 	readonly source: PermissionSource
+	readonly permissionRule?: PermissionRule
 }
 
 const connectorToolset = (
@@ -157,7 +161,7 @@ export const mcpIdempotent = (
 	const toolset = connectorToolset(tools, server)
 	const configured =
 		toolset?.type === "mcp_toolset" || toolset?.type === "openapi_toolset" ? toolset : undefined
-	const named = configured?.configs?.find((config) => config.name === tool)
+	const named = connectorRules(configured?.configs, tool).exact
 	return (named?.idempotent ?? configured?.default_config?.idempotent) === true
 }
 
@@ -174,12 +178,14 @@ export const mcpPermission = (
 	const toolset = connectorToolset(tools, server)
 	const configured =
 		toolset?.type === "mcp_toolset" || toolset?.type === "openapi_toolset" ? toolset : undefined
-	const named = configured?.configs?.find((config) => config.name === tool.name)
+	const { exact: named, rule } = connectorRules(configured?.configs, tool.name)
 	if ((named?.enabled ?? configured?.default_config?.enabled) === false) {
 		return null
 	}
 	const policy =
-		named?.permission_policy?.type ?? configured?.default_config?.permission_policy?.type
+		rule?.permission_policy?.type ?? configured?.default_config?.permission_policy?.type
+	const matched =
+		rule?.match === undefined ? {} : { permissionRule: { match: rule.match, name: rule.name } }
 	const api = toolset?.type === "openapi_toolset" ? toolset : undefined
 	const operation = api?.operations.find((operation) => operation.name === tool.name)
 	if (policy === undefined) {
@@ -188,6 +194,7 @@ export const mcpPermission = (
 				? toolEffect(tool, { trusted: server.catalog }) === "read"
 				: operation?.effect === "read"
 		return {
+			...matched,
 			permission: reads ? "allow" : "ask",
 			source: !reads ? "default" : api === undefined ? "annotation" : "method",
 		}
@@ -199,13 +206,15 @@ export const mcpPermission = (
 				: (operation?.method === "get" || operation?.method === "head") &&
 					(operation.effect ?? "read") === "read"
 		return {
+			...matched,
 			permission: reads ? "allow" : "ask",
 			source: api === undefined ? "annotation" : "method",
 		}
 	}
 	return {
+		...matched,
 		permission: policy === "always_allow" ? "allow" : "ask",
-		source: named?.permission_policy === undefined ? "default" : "configured",
+		source: rule?.permission_policy === undefined ? "default" : "configured",
 	}
 }
 
@@ -263,6 +272,7 @@ export const gateDecision = (
 		tool: mcp.tool,
 		...(mcp.title === undefined ? {} : { title: mcp.title }),
 		...(mcp.annotations === undefined ? {} : { annotations: mcp.annotations }),
+		...(mcp.permissionRule === undefined ? {} : { permissionRule: mcp.permissionRule }),
 		...(mcp.permissionSource === undefined ? {} : { permissionSource: mcp.permissionSource }),
 		...(mcp.authorization === undefined ? {} : { authorization: mcp.authorization }),
 	}
