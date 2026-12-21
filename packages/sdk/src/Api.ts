@@ -11259,7 +11259,9 @@ const Vaults = HttpApiGroup.make("vaults")
 	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
-const GoalId = Schema.String.check(Schema.isPattern(/^goal_[0-9a-f]{24}$/u))
+const GoalId = Schema.String.check(
+	Schema.isPattern(/^goal_[0-9a-f]{24}$/u, { expected: "a goal ID returned by goals create" }),
+)
 const goalParams = { goal_id: GoalId.annotate({ description: "The goal ID." }) }
 const GoalResource = Schema.Struct({
 	id: GoalId,

@@ -9,6 +9,7 @@ const encode = Schema.encodeSync(config)
 const dayMs = 86_400_000
 const pageSize = 100
 
+/** Workspace goal definitions and daily measurements over retained runs. */
 export const makeTenantGoals = (sql: DoSql) => ({
 	createGoal: (workspace: string, id: string, goal: RunGoalConfig, now: number) =>
 		sqlOne(

@@ -7,7 +7,7 @@ export const RunGoalConfig = Schema.Struct({
 	name: Schema.String.check(
 		Schema.isMinLength(1),
 		Schema.isMaxLength(120),
-		Schema.isPattern(/\S/u),
+		Schema.isPattern(/\S/u, { expected: "a goal name with a non-space character" }),
 	).annotate({ description: "A name for the outcome." }),
 	matcher: Schema.Union([
 		Schema.Struct({

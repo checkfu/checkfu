@@ -21,6 +21,7 @@ const valueAt = (root: Schema.Json, path: ReadonlyArray<string>) => {
 	return current
 }
 
+/** Score each goal once against the event types and validated output of a settled turn. */
 export const scoreRunGoals = (
 	goals: ReadonlyArray<RunGoalConfig & { readonly id: string }>,
 	events: ReadonlySet<string>,
