@@ -8052,6 +8052,18 @@ export type JsonEnvironmentSetupStep = {
 	readonly cwd?: string
 	readonly env?: { readonly [key: string]: string }
 }
+export type JsonEnvironmentService = {
+	readonly command: string
+	readonly cwd?: string
+	readonly env?: { readonly [key: string]: string }
+	readonly name: string
+	readonly ready: {
+		readonly command?: string
+		readonly tcp_port?: number
+		readonly timeout_seconds: number
+	}
+	readonly restart: "never" | "on_failure" | "always"
+}
 export type JsonEnvironmentConfig = {
 	readonly type: JsonEnvironmentType
 	readonly networking: JsonEnvironmentNetworking
@@ -8068,6 +8080,7 @@ export type JsonEnvironmentConfig = {
 		readonly script?: string
 		readonly steps?: ReadonlyArray<JsonEnvironmentSetupStep>
 	}
+	readonly services?: ReadonlyArray<JsonEnvironmentService>
 	readonly browser?: { readonly type: "cloud" }
 	readonly machine?: {
 		readonly instance_type?: "standard-1" | "standard-2" | "standard-3" | "standard-4"
@@ -8085,6 +8098,18 @@ export type JsonEnvironmentSetupStepInput = {
 	readonly command: string
 	readonly cwd?: string | undefined
 	readonly env?: { readonly [key: string]: string } | undefined
+}
+export type JsonEnvironmentServiceInput = {
+	readonly command: string
+	readonly cwd?: string | undefined
+	readonly env?: { readonly [key: string]: string } | undefined
+	readonly name: string
+	readonly ready: {
+		readonly command?: string | undefined
+		readonly tcp_port?: number | undefined
+		readonly timeout_seconds: number
+	}
+	readonly restart: "never" | "on_failure" | "always"
 }
 export type JsonCreateEnvironmentBodyInput = {
 	readonly name: string
@@ -8119,6 +8144,7 @@ export type JsonCreateEnvironmentBodyInput = {
 							readonly steps?: ReadonlyArray<JsonEnvironmentSetupStepInput> | undefined
 					  }
 					| undefined
+				readonly services?: ReadonlyArray<JsonEnvironmentServiceInput> | undefined
 				readonly browser?: { readonly type: "cloud" } | undefined
 				readonly machine?:
 					| {
@@ -8170,6 +8196,7 @@ export type JsonDockerfileImportResult = {
 			readonly script?: string
 			readonly steps?: ReadonlyArray<JsonEnvironmentSetupStep>
 		}
+		readonly services?: ReadonlyArray<JsonEnvironmentService>
 		readonly browser?: { readonly type: "cloud" }
 		readonly machine?: {
 			readonly instance_type?: "standard-1" | "standard-2" | "standard-3" | "standard-4"
@@ -8224,6 +8251,7 @@ export type JsonUpdateEnvironmentBodyInput = {
 							readonly steps?: ReadonlyArray<JsonEnvironmentSetupStepInput> | undefined
 					  }
 					| undefined
+				readonly services?: ReadonlyArray<JsonEnvironmentServiceInput> | undefined
 				readonly browser?: { readonly type: "cloud" } | undefined
 				readonly machine?:
 					| {
@@ -8625,6 +8653,12 @@ export type JsonRunIndexGroup = {
 	readonly p50_duration_ms: number | null
 	readonly p90_duration_ms: number | null
 	readonly p90_first_token_ms: number | null
+}
+export type JsonEnvironmentServiceStatus = {
+	readonly name: string
+	readonly state: "starting" | "ready" | "failed" | "exited"
+	readonly restarts: number
+	readonly log_tail: string
 }
 export type JsonSessionStatus = "idle" | "running" | "terminated"
 export type JsonAgentModel = { readonly id: string }
@@ -13555,6 +13589,7 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: never
 		readonly result: {
+			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 			readonly id: string
 			readonly type: "session"
 			readonly status: JsonSessionStatus
@@ -13677,6 +13712,7 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: JsonCreateSessionBodyInput
 		readonly result: {
+			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 			readonly id: string
 			readonly type: "session"
 			readonly status: JsonSessionStatus
@@ -13811,6 +13847,7 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: JsonForkSessionBodyInput
 		readonly result: {
+			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 			readonly id: string
 			readonly type: "session"
 			readonly status: JsonSessionStatus
@@ -13962,6 +13999,7 @@ export interface PromiseOperationTypes {
 		readonly body: never
 		readonly result: {
 			readonly data: ReadonlyArray<{
+				readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 				readonly id: string
 				readonly type: "session"
 				readonly status: JsonSessionStatus
@@ -14081,6 +14119,7 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: JsonReplaySessionTurnBodyInput
 		readonly result: {
+			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 			readonly id: string
 			readonly type: "session"
 			readonly status: JsonSessionStatus
@@ -14203,6 +14242,7 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: never
 		readonly result: {
+			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 			readonly id: string
 			readonly type: "session"
 			readonly status: JsonSessionStatus
@@ -14325,6 +14365,7 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: { readonly harness: "pi"; readonly model: string | JsonAgentModelInput }
 		readonly result: {
+			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 			readonly id: string
 			readonly type: "session"
 			readonly status: JsonSessionStatus
@@ -14441,6 +14482,7 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: JsonUpdateSessionBodyInput
 		readonly result: {
+			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 			readonly id: string
 			readonly type: "session"
 			readonly status: JsonSessionStatus

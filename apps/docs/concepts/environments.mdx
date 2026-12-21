@@ -86,6 +86,30 @@ Prewarming starts the machine and restores its workspace. It leaves setup and co
 
 In a local worker test with a fresh sandbox per Session, a scripted model waited 500 ms between naming `bash` and sending the arguments for `echo 10`. Over eight runs per setting, the median time from sending the user message to the first tool result was 3.90 seconds with `never` and 3.40 seconds with `on_tool_call`. The overlap depends on how long the model takes to stream the arguments and how long the machine takes to start.
 
+### Services
+
+Use `config.services` for a database, cache or other foreground process the first command needs. For example, this service serves files from the working directory on the machine's loopback interface.
+
+```json
+{
+	"services": [
+		{
+			"name": "preview",
+			"command": "python3 -m http.server 8032 --bind 127.0.0.1",
+			"cwd": "/workspace",
+			"ready": { "tcp_port": 8032, "timeout_seconds": 10 },
+			"restart": "on_failure"
+		}
+	]
+}
+```
+
+Give up to eight services distinct names. Each runs as the agent with an optional absolute `cwd` (default `/`) and optional `env` over the Environment's variables. Self-hosted images need bash and Python 3.9 or newer at `/usr/bin/python3`. Keep secrets out of commands, variables and logs.
+
+After setup or layer restore, services start together before the first command. Each waits up to 1–60 seconds for a connection to `127.0.0.1` on its `tcp_port` or for a `ready.command` to exit successfully. Set exactly one probe. A timeout stops the process and lets the agent continue. Choose `never`, `on_failure` (including timeout), or `always` to control retries. Retries back off to 30 seconds.
+
+While the machine is attached, `GET /v1/sessions/{session_id}` and `process_list` report service names, states, restart counts and the last 1 KiB of combined output per service. Services do not keep an idle machine awake. They start again on the next machine and stay out of the setup layer. To stop all services on the next command, update the Environment with `"services": []`.
+
 ### Packages and setup script
 
 Install extra packages on container start with `config.packages` (`apt`, `npm`, `pip`, `cargo`, `go`) and run a shell setup hook with `config.setup.script` (up to 64 packages, 16,384-character script, 5-minute timeout). Cloud setup runs in its own machine under the Environment's networking policy. Keep setup independent of Session repositories. Machines with the same base image and setup can restore the resulting layer.
@@ -199,7 +223,7 @@ Each work item carries its environment's `limited` allowlist (`allowed_hosts`, p
 
 ## Updates
 
-Updates apply to the latest version and propagate to existing Sessions on their next turn. A running machine whose packages, files, setup or variables changed runs setup again before its next command; a new `instance_type` waits for the next container start. Pass `version` for optimistic locking (`409` on conflict). Without `networking`, fields left out of `config` keep their saved values. With `networking`, `config` replaces the saved configuration, so send `packages`, `env`, `files`, `setup`, `browser` and `machine` again to keep them. Leaving one out is how you remove it.
+Updates apply to the latest version and propagate to existing Sessions on their next turn. A running machine whose packages, files, setup or variables changed runs setup again before its next command; a new `instance_type` waits for the next container start. Pass `version` for optimistic locking (`409` on conflict). Without `networking`, fields left out of `config` keep their saved values. With `networking`, `config` replaces the saved configuration, so send `packages`, `env`, `files`, `setup`, `services`, `browser` and `machine` again to keep them. Leaving one out is how you remove it.
 
 ```ts
 await client.environments.update(environment.id, {

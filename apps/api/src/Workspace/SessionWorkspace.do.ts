@@ -4,7 +4,11 @@ import { isToolResultFileName } from "./ToolResultFileName.ts"
 import { SCRIPT_OUTPUT, SESSION_STATE_IGNORE, WORKING_DIRECTORY } from "./WorkspacePolicy.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { AgentGitIdentity } from "@checkfu/sdk/Schemas"
-import type { EnvironmentBuild, EnvironmentConfig } from "@checkfu/sdk/Schemas"
+import type {
+	EnvironmentBuild,
+	EnvironmentServiceStatus,
+	EnvironmentConfig,
+} from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import type { Workspace } from "@cloudflare/computer"
 import type { MachineScript } from "./ProcessTools.ts"
@@ -506,6 +510,9 @@ export interface SessionWorkspaceShape {
 		token: TurnToken,
 		when: "on_tool_call" | "at_turn_start",
 	) => Effect.Effect<void>
+	readonly serviceStatus: (
+		sessionId: string,
+	) => Effect.Effect<ReadonlyArray<EnvironmentServiceStatus>>
 	readonly environmentBuild: (
 		id: string,
 		config: EnvironmentConfig,
@@ -967,6 +974,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					touched: () => {
 						fork(stayAwake)
 					},
+					serviceConfig: environmentConfig,
 					setup: () => machineSetupOf(environmentConfig()),
 					provision: provisionMachine,
 					ran: noteMachineTime,
@@ -1460,7 +1468,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					if (call.name.startsWith("process_")) {
 						const { isProcessTool, runProcessTool } = await import("./ProcessTools.ts")
 						if (isProcessTool(call.name)) {
-							return runProcessTool(
+							const result = await runProcessTool(
 								call.name,
 								call.arguments,
 								machineScript,
@@ -1471,6 +1479,19 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								},
 								signal,
 							).catch((error: unknown) => failed(messageOf(error)))
+							if (call.name !== "process_list" || result.isError) {
+								return result
+							}
+							const services = await runPromise(machine.serviceStatus())
+							return services.length === 0
+								? result
+								: {
+										...result,
+										content: [
+											...result.content,
+											{ type: "text", text: "Environment services\n" + JSON.stringify(services) },
+										],
+									}
 						}
 					}
 					if (call.name === COPY_FILE_TOOL.name) {
@@ -1896,6 +1917,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						),
 					stopTask: (token: TurnToken, taskId: WorkspaceTaskId) =>
 						Effect.promise(() => fence.stopTask(token, taskId)),
+					serviceStatus: machine.serviceStatus,
 					environmentBuild: (id: string, config: EnvironmentConfig, action: "read" | "rebuild") =>
 						Effect.promise(async () => {
 							const plan = machineSetupOf(config)

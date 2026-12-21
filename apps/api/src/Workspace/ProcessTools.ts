@@ -87,7 +87,8 @@ const descriptions: Record<ProcessToolName, string> = {
 		"Read a background process's output from a byte offset, and whether it still runs or how it exited. Returns the offset to read from next.",
 	process_write: "Write text to a background process's standard input.",
 	process_stop: "Stop a background process and the processes it started.",
-	process_list: "List the background processes started in this machine, with each one's state.",
+	process_list:
+		"List the background processes started in this machine, and the state and recent logs of environment services.",
 	process_watch: `Wait until a background process prints a line that matches a pattern, or exits, or the timeout passes, at most ${MAX_PROCESS_WATCH_SECONDS} seconds. Returns the matched line and the output printed meanwhile.`,
 }
 

@@ -830,6 +830,85 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		},
 	)
 
+	it("readies environment services before bash, reports failures and restarts a crashed service", async () => {
+		const environment = await createResource<{ readonly id: string }>("/v1/environments", {
+			name: "Services",
+			config: {
+				type: "cloud",
+				setup: { script: "mkdir -p /opt/services && echo restored >/opt/services/layer" },
+				services: [
+					{
+						name: "port",
+						command: "python3 -m http.server 8032 --bind 127.0.0.1",
+						cwd: "/opt/services",
+						ready: { tcp_port: 8032, timeout_seconds: 10 },
+						restart: "always",
+					},
+					{
+						name: "worker",
+						command:
+							'if [ ! -f /tmp/once ]; then touch /tmp/once; exit 2; fi; echo "$MODE $(whoami)" > /tmp/ready; sleep 300',
+						env: { MODE: "running" },
+						ready: { command: "test -s /tmp/ready", timeout_seconds: 10 },
+						restart: "on_failure",
+					},
+					{
+						name: "broken",
+						command: "echo unhealthy; sleep 300",
+						ready: { command: "false", timeout_seconds: 1 },
+						restart: "never",
+					},
+				],
+			},
+		})
+		fakeOpenAI.setHandler((req) =>
+			req.toolOutputs.length === 0
+				? {
+						kind: "tool_call",
+						name: "bash",
+						arguments: { command: "curl -fsS http://127.0.0.1:8032/layer && cat /tmp/ready" },
+					}
+				: req.toolOutputs.length === 1
+					? { kind: "tool_call", name: "process_list", arguments: {} }
+					: { kind: "reply", text: req.toolOutputs.join("\n") },
+		)
+		const session = await createResource<SessionResource>("/v1/sessions", {
+			agent: agentId,
+			environment_id: environment.id,
+		})
+		const text = await replyAfterTurn(session.id, "Start services.", 1)
+		expect(text).toContain("restored")
+		expect(text).toContain("running agent")
+		expect(text).toContain("broken")
+		expect(text).toContain("unhealthy")
+		const response = await apiJson<SessionResource>(`/v1/sessions/${session.id}`)
+		expect(response.body).toMatchObject({
+			services: [
+				{ name: "port", state: "ready" },
+				{ name: "worker", state: "ready", restarts: 1 },
+				{ name: "broken", state: "failed" },
+			],
+		})
+		const cleared = await apiJson(`/v1/environments/${environment.id}`, {
+			method: "POST",
+			body: { config: { services: [] } },
+		})
+		expect(cleared.status).toBe(200)
+		fakeOpenAI.setHandler((req) =>
+			req.toolOutputs.length === 0
+				? {
+						kind: "tool_call",
+						name: "bash",
+						arguments: { command: "curl -fsS http://127.0.0.1:8032/layer || echo stopped" },
+					}
+				: { kind: "reply", text: req.toolOutputs.join("\n") },
+		)
+		expect(await replyAfterTurn(session.id, "Check the port.", 2)).toContain("stopped")
+		expect((await apiJson<SessionResource>(`/v1/sessions/${session.id}`)).body).not.toHaveProperty(
+			"services",
+		)
+	}, 180_000)
+
 	it("writes the environment's files, runs its setup steps with their variables, and sets its variables for the agent's commands", async () => {
 		const environment = await createResource<{ readonly id: string }>("/v1/environments", {
 			name: "With variables",
