@@ -1,3 +1,5 @@
+import { exchange, revokeBrowserLogin } from "./BrowserLogin.ts"
+import * as Clock from "effect/Clock"
 import * as Config from "effect/Config"
 import type * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
@@ -13,6 +15,9 @@ import { COMMAND } from "./Invocation.ts"
 export const SavedConnection = Schema.Struct({
 	url: Schema.String,
 	api_key: Schema.String,
+	oauth: Schema.optionalKey(
+		Schema.Struct({ issuer: Schema.String, refresh: Schema.String, expires: Schema.Int }),
+	),
 })
 export type SavedConnection = typeof SavedConnection.Type
 
@@ -145,6 +150,40 @@ const withConnectionMutation = <A, E, R>(operation: Effect.Effect<A, E, R>) =>
 	})
 
 export const readSavedConnection = connection.read
+export const activeConnection = Effect.gen(function* () {
+	const saved = yield* connection.read
+	const now = yield* Clock.currentTimeMillis
+	if (Option.isNone(saved) || !saved.value.oauth || saved.value.oauth.expires > now + 30_000) {
+		return saved
+	}
+	return yield* withConnectionMutation(
+		Effect.gen(function* () {
+			const latest = yield* connection.read
+			if (
+				Option.isNone(latest) ||
+				!latest.value.oauth ||
+				latest.value.oauth.expires > now + 30_000
+			) {
+				return latest
+			}
+			const updated = yield* exchange(latest.value.oauth.issuer, latest.value.url, {
+				grant_type: "refresh_token",
+				refresh_token: latest.value.oauth.refresh,
+			})
+			yield* connection.write(updated)
+			return Option.some(updated)
+		}),
+	)
+})
+export const disconnect = withConnectionMutation(
+	Effect.gen(function* () {
+		const saved = yield* connection.read
+		if (Option.isSome(saved) && saved.value.oauth) {
+			yield* revokeBrowserLogin(saved.value.oauth.issuer, saved.value.oauth.refresh)
+		}
+		return yield* connection.remove
+	}),
+)
 export const writeSavedConnection = (saved: SavedConnection) =>
 	withConnectionMutation(connection.write(saved))
 export const removeSavedConnection = withConnectionMutation(connection.remove)

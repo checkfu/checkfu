@@ -32455,12 +32455,42 @@
 		"checkfu login": {
 			"command": "checkfu login",
 			"args": [],
-			"flags": []
+			"flags": [
+				{
+					"name": "browser",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				}
+			]
 		},
 		"checkfu logout": {
 			"command": "checkfu logout",
 			"args": [],
 			"flags": []
+		},
+		"checkfu mcp": {
+			"command": "checkfu mcp",
+			"args": [],
+			"flags": []
+		},
+		"checkfu mcp add": {
+			"command": "checkfu mcp add",
+			"args": [
+				{
+					"name": "client",
+					"required": true,
+					"variadic": false
+				}
+			],
+			"flags": [
+				{
+					"name": "dashboard",
+					"aliases": [],
+					"required": true,
+					"type": "string"
+				}
+			]
 		},
 		"checkfu memory-stores": {
 			"command": "checkfu memory-stores",
