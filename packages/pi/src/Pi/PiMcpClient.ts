@@ -2,6 +2,7 @@ import * as McpClient from "effect/ai/McpClient"
 import { McpClientError, UnsupportedError } from "effect/ai/McpClientError"
 import * as McpProtocol from "effect/ai/McpProtocol"
 import * as McpSchema from "effect/ai/McpSchema"
+import * as Context from "effect/Context"
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Base64 from "effect/encoding/Base64"
@@ -147,7 +148,12 @@ const leaving = (target: string, exit: McpExit, fetchFn: typeof fetch): HttpClie
 				if (idempotencyKey !== undefined) {
 					headers.set(IDEMPOTENCY_KEY_HEADER, idempotencyKey)
 				}
-				if (toolCall && call.callerToken !== undefined) {
+				if (
+					(toolCall ||
+						headers.get("mcp-method") === "tasks/get" ||
+						headers.get("mcp-method") === "tasks/cancel") &&
+					call.callerToken !== undefined
+				) {
 					headers.set(CALLER_TOKEN_HEADER, call.callerToken)
 				}
 				for (const secret of pass.secrets) {
@@ -227,6 +233,111 @@ const noSharedVersion = (error: McpClientError): McpClientError =>
 			})
 		: error
 
+const TASKS = "io.modelcontextprotocol/tasks"
+const CLIENT_CAPABILITIES = "io.modelcontextprotocol/clientCapabilities"
+type TaskRequest = Extract<McpContinuation, { readonly task: string }>
+const taskRequest = Context.Reference<TaskRequest | undefined>("checkfu/McpTaskRequest", {
+	defaultValue: () => undefined,
+})
+const readTask = Schema.decodeUnknownOption(
+	Schema.Struct({
+		taskId: Schema.String.check(Schema.isBetweenLength(1, 4096)),
+		status: Schema.Literals(["working", "completed", "failed", "cancelled", "input_required"]),
+		pollIntervalMs: Schema.optionalKey(
+			Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 86_400_000 })),
+		),
+		result: Schema.optionalKey(Schema.Unknown),
+	}),
+)
+
+// The client validates ordinary tool results. Intercept task envelopes before that decoder runs.
+class TaskOutcome extends McpClientError {
+	declare readonly outcome: McpCallOutcome
+}
+const taskOutcome = (outcome: McpCallOutcome) =>
+	Object.assign(
+		new TaskOutcome({ reason: new UnsupportedError({ description: "MCP task response" }) }),
+		{ outcome },
+	)
+const record = (value: unknown) => (Predicate.isObject(value) ? value : {})
+const withTasks = (transport: McpClient.Transport): McpClient.Transport => ({
+	...transport,
+	request: (message, tool) =>
+		Effect.gen(function* () {
+			const request = yield* taskRequest
+			if (message.method !== "tools/call" || request === undefined) {
+				return yield* transport.request(message, tool)
+			}
+			const meta = record(message.params?.["_meta"])
+			const caps = record(meta[CLIENT_CAPABILITIES])
+			const _meta = {
+				...meta,
+				[CLIENT_CAPABILITIES]: {
+					...caps,
+					extensions: { ...record(caps["extensions"]), [TASKS]: {} },
+				},
+			}
+			const response =
+				request.task === "start"
+					? yield* transport.request({ ...message, params: { ...message.params, _meta } }, tool)
+					: yield* transport.request({
+							...message,
+							method: "tasks/" + request.task,
+							params: { taskId: request.taskId, _meta },
+						})
+			if ("error" in response) {
+				return response
+			}
+			const type = record(response.result)["resultType"]
+			if (request.task === "start" && type !== "task") {
+				return response
+			}
+			const task = Option.getOrUndefined(readTask(response.result))
+			const failure = (message: string) => taskOutcome({ ok: false, kind: "connection", message })
+			if (
+				!task ||
+				(request.task !== "start" && (type !== "complete" || request.taskId !== task.taskId))
+			) {
+				return yield* failure("The server returned an invalid MCP task.")
+			}
+			if (request.task === "cancel" || task.status === "cancelled") {
+				return yield* failure("The MCP task was cancelled.")
+			}
+			if (task.status === "failed") {
+				return yield* failure("The MCP task failed.")
+			}
+			if (
+				request.task === "get" &&
+				task.status === "completed" &&
+				record(task.result)["resultType"] !== "input_required"
+			) {
+				return { ...response, result: task.result }
+			}
+			if (
+				request.task === "get" &&
+				(task.status === "input_required" || task.status === "completed")
+			) {
+				yield* transport
+					.request({
+						...message,
+						id: String(message.id) + "-cancel",
+						method: "tasks/cancel",
+						params: { taskId: task.taskId, _meta },
+					})
+					.pipe(Effect.ignore)
+				return yield* failure(
+					"The MCP task requested additional input, which this session cannot provide to a background task.",
+				)
+			}
+			return yield* taskOutcome({
+				ok: false,
+				kind: "working",
+				taskId: task.taskId,
+				...(task.pollIntervalMs === undefined ? {} : { pollIntervalMs: task.pollIntervalMs }),
+			})
+		}),
+})
+
 /** Connects to an HTTP MCP server, negotiating supported protocol versions through the egress `exit` guard. */
 export const connectMcp = (
 	url: string,
@@ -245,7 +356,9 @@ export const connectMcp = (
 		}).pipe(
 			Effect.provideServiceEffect(
 				McpClient.Transport,
-				McpClient.http({ url: target, protocol, maxMessageBytes: MAX_MCP_RESPONSE_BYTES }),
+				McpClient.http({ url: target, protocol, maxMessageBytes: MAX_MCP_RESPONSE_BYTES }).pipe(
+					Effect.map(withTasks),
+				),
 			),
 			Effect.provideService(HttpClient.HttpClient, leaving(target, exit, fetchFn)),
 		)
@@ -339,42 +452,67 @@ export const callMcpTool = (
 				kind: "connection" as const,
 				message: "The MCP tool's stored description is unreadable.",
 			}),
-		onSome: (tool) =>
-			client.callTool({ tool, arguments: args, ...continuation }).pipe(
-				Effect.map((result): McpCallOutcome => {
-					const blocks = result.content.map(content)
-					const structured = isJson(result.structuredContent) ? result.structuredContent : undefined
-					const size = structured === undefined ? 0 : JSON.stringify(structured).length
-					if (size > MAX_STRUCTURED_CHARS) {
+		onSome: (tool) => {
+			const tasks =
+				client.protocolVersion === "2026-07-28" &&
+				Predicate.isObject(client.capabilities.extensions?.[TASKS])
+			const request = continuation && "task" in continuation ? continuation : undefined
+			if (!tasks && request && request.task !== "start") {
+				return Effect.succeed<McpCallOutcome>({
+					ok: false,
+					kind: "connection",
+					message: "The server no longer supports MCP tasks.",
+				})
+			}
+			return client
+				.callTool({
+					tool,
+					arguments: args,
+					...(continuation && "inputResponses" in continuation ? continuation : {}),
+				})
+				.pipe(
+					Effect.provideService(taskRequest, tasks ? request : undefined),
+					Effect.map((result): McpCallOutcome => {
+						const blocks = result.content.map(content)
+						const structured = isJson(result.structuredContent)
+							? result.structuredContent
+							: undefined
+						const size = structured === undefined ? 0 : JSON.stringify(structured).length
+						if (size > MAX_STRUCTURED_CHARS) {
+							return {
+								ok: true as const,
+								content: [
+									{
+										type: "text" as const,
+										text: `The tool ran, but its structured result of ${size} characters was left out: a tool result carries at most ${MAX_STRUCTURED_CHARS}.`,
+									},
+									...blocks,
+								],
+								isError: true,
+							}
+						}
 						return {
 							ok: true as const,
-							content: [
-								{
-									type: "text" as const,
-									text: `The tool ran, but its structured result of ${size} characters was left out: a tool result carries at most ${MAX_STRUCTURED_CHARS}.`,
-								},
-								...blocks,
-							],
-							isError: true,
+							content: blocks,
+							...(structured === undefined ? {} : { structuredContent: structured }),
+							isError: result.isError === true,
 						}
-					}
-					return {
-						ok: true as const,
-						content: blocks,
-						...(structured === undefined ? {} : { structuredContent: structured }),
-						isError: result.isError === true,
-					}
-				}),
-				Effect.catchIf(
-					(error) => error.reason._tag === "InputRequiredError",
-					(error) =>
-						Effect.succeed<McpCallOutcome>(
-							error.reason._tag === "InputRequiredError"
-								? pausedForInput(error.reason.result)
-								: { ok: false, kind: "connection", message: error.message },
-						),
-				),
-			),
+					}),
+					Effect.catchIf(
+						(error): error is TaskOutcome => "outcome" in error,
+						(error) => Effect.succeed(error.outcome),
+					),
+					Effect.catchIf(
+						(error) => error.reason._tag === "InputRequiredError",
+						(error) =>
+							Effect.succeed<McpCallOutcome>(
+								error.reason._tag === "InputRequiredError"
+									? pausedForInput(error.reason.result)
+									: { ok: false, kind: "connection", message: error.message },
+							),
+					),
+				)
+		},
 	})
 
 const decodeInputRequests = Schema.decodeUnknownOption(McpInputRequests)

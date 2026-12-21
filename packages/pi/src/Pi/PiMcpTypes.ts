@@ -130,12 +130,16 @@ export const McpInputRequired = Schema.Struct({
 /** A tool call paused for input. */
 export type McpInputRequired = typeof McpInputRequired.Type
 
-/** The answers to a paused call's input requests, sent back with its unchanged request state. */
-export const McpContinuation = Schema.Struct({
-	inputResponses: Schema.Record(Schema.String, Schema.JsonObject),
-	requestState: Schema.optionalKey(Schema.String),
-})
-/** The answers to a paused call. */
+/** Session task negotiation, a task operation, or an answer to an input request. */
+export const McpContinuation = Schema.Union([
+	Schema.Struct({ task: Schema.Literal("start") }),
+	Schema.Struct({ task: Schema.Literals(["get", "cancel"]), taskId: Schema.String }),
+	Schema.Struct({
+		inputResponses: Schema.Record(Schema.String, Schema.JsonObject),
+		requestState: Schema.optionalKey(Schema.String),
+	}),
+])
+/** A task request or answers to a paused call. */
 export type McpContinuation = typeof McpContinuation.Type
 
 /** Declines every input request of a paused call, for a caller no person answers. */
@@ -153,6 +157,12 @@ export const McpCallOutcome = Schema.Union([
 		content: Schema.Array(McpContent),
 		structuredContent: Schema.optionalKey(Schema.Json),
 		isError: Schema.Boolean,
+	}),
+	Schema.Struct({
+		ok: Schema.Literal(false),
+		kind: Schema.Literal("working"),
+		taskId: Schema.String,
+		pollIntervalMs: Schema.optionalKey(Schema.Int),
 	}),
 	McpInputRequired,
 	McpFailure,

@@ -26,6 +26,11 @@ interface Message {
 	readonly id?: number | string
 	readonly method?: string
 	readonly params?: {
+		readonly taskId?: string
+		readonly _meta?: Record<
+			string,
+			{ extensions?: { readonly "io.modelcontextprotocol/tasks"?: object } }
+		>
 		readonly cursor?: string
 		readonly name?: string
 		readonly requestId?: string | number
@@ -62,6 +67,8 @@ export const startScriptedMcpServer = async (
 			readonly description: string
 			readonly inputSchema: unknown
 		}>
+		readonly taskDelayMs?: number
+		readonly taskEnd?: "failed" | "cancelled" | "input_required"
 		readonly hugeBytes?: number
 		readonly answer?: (name: string, args: unknown) => string
 		/** A tools/call without input responses pauses for these input requests (protocol 2026-07-28). */
@@ -101,6 +108,8 @@ export const startScriptedMcpServer = async (
 	}
 	const pages = options.pages ?? 1
 
+	let readyAt = 0
+	const extension = "io.modelcontextprotocol/tasks"
 	const answer = async (
 		message: Message,
 		session: string | undefined,
@@ -116,7 +125,10 @@ export const startScriptedMcpServer = async (
 					? {
 							result: {
 								supportedVersions: [options.protocolVersion],
-								capabilities: { tools: {} },
+								capabilities: {
+									tools: {},
+									...(options.taskDelayMs === undefined ? {} : { extensions: { [extension]: {} } }),
+								},
 								resultType: "complete",
 								ttlMs: 0,
 								cacheScope: "private",
@@ -157,7 +169,46 @@ export const startScriptedMcpServer = async (
 					},
 				}
 			}
+			case "tasks/get":
+			case "tasks/cancel": {
+				if (message.params?.taskId !== "held") {
+					return { error: { code: -32_602, message: "Wrong task" } }
+				}
+				if (message.method === "tasks/get" && options.taskEnd) {
+					return { result: { resultType: "complete", taskId: "held", status: options.taskEnd } }
+				}
+				return {
+					result: {
+						resultType: "complete",
+						taskId: "held",
+						...(message.method === "tasks/cancel"
+							? { status: "cancelled" }
+							: Date.now() < readyAt || methods.filter((m) => m === "tasks/get").length === 1
+								? { status: "working" }
+								: {
+										status: "completed",
+										result: {
+											resultType: "complete",
+											content: [{ type: "text", text: "finished remotely" }],
+										},
+									}),
+					},
+				}
+			}
 			case "tools/call": {
+				if (options.taskDelayMs !== undefined) {
+					if (
+						!message.params?._meta?.["io.modelcontextprotocol/clientCapabilities"]?.extensions?.[
+							extension
+						]
+					) {
+						return { error: { code: -32_602, message: "Tasks missing" } }
+					}
+					readyAt = Date.now() + options.taskDelayMs
+					return {
+						result: { resultType: "task", taskId: "held", status: "working", pollIntervalMs: 1000 },
+					}
+				}
 				calls.push({
 					name: message.params?.name ?? "",
 					arguments: message.params?.arguments,

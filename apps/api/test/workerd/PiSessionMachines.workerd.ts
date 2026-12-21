@@ -3731,6 +3731,84 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		}
 	}, 120_000)
 
+	it.each([false, true])(
+		"resumes a remote MCP task in the same turn or cancels it on interrupt (%s)",
+		async (interrupt) => {
+			const asking = await startScriptedMcpServer({
+				protocolVersion: "2026-07-28",
+				tools: [
+					{
+						name: "book",
+						description: "Books a seat.",
+						inputSchema: { type: "object", properties: { flight: { type: "string" } } },
+					},
+				],
+				taskDelayMs: interrupt ? 60_000 : 1800,
+			})
+			try {
+				const environment = await createResource<{ readonly id: string }>("/v1/environments", {
+					name: "Asking MCP",
+					config: limitedTo([new URL(asking.url).host]),
+				})
+				const agent = await createResource<{ readonly id: string }>("/v1/agents", {
+					name: "Booking Agent",
+					model: "gpt-4o-mini",
+					mcp_servers: [{ type: "url", name: "air", url: asking.url }],
+					tools: [
+						{
+							type: "mcp_toolset",
+							mcp_server_name: "air",
+							default_config: { permission_policy: { type: "always_allow" } },
+						},
+					],
+				})
+				fakeOpenAI.setHandler((req) => {
+					switch (req.toolOutputs.length) {
+						case 0:
+							return { kind: "tool_call", name: "tool_search", arguments: { query: "book" } }
+						case 1:
+							return { kind: "tool_call", name: "mcp__air__book", arguments: { flight: "CF1" } }
+						default:
+							return { kind: "reply", text: `Result: ${req.toolOutputs.at(-1) ?? ""}` }
+					}
+				})
+				const session = await createResource<SessionResource>("/v1/sessions", {
+					agent: agent.id,
+					environment_id: environment.id,
+				})
+				const send = (event: unknown) =>
+					apiJson(`/v1/sessions/${session.id}/events`, {
+						method: "POST",
+						body: { events: [event] },
+					})
+				expect(
+					(await send({ type: "user.message", content: [{ type: "text", text: "Book it." }] }))
+						.status,
+				).toBe(200)
+
+				await expect.poll(() => asking.methods, { timeout: 30_000 }).toContain("tasks/get")
+				if (interrupt) {
+					expect((await send({ type: "user.interrupt" })).status).toBe(200)
+					await expect.poll(() => asking.methods, { timeout: 15_000 }).toContain("tasks/cancel")
+				} else {
+					await expect
+						.poll(
+							async () =>
+								(await listAllEvents(session.id)).find((e) => e.type === "agent.message")
+									?.content?.[0]?.text,
+							{ timeout: 30_000 },
+						)
+						.toContain("finished remotely")
+					expect(asking.methods.filter((m) => m === "tasks/get").length).toBeGreaterThan(1)
+				}
+				expect(asking.methods.filter((m) => m === "tools/call")).toHaveLength(1)
+			} finally {
+				await asking.close()
+			}
+		},
+		90_000,
+	)
+
 	it("pauses a call whose server asks the person for a field, and finishes it with their answer", async () => {
 		const asking = await startScriptedMcpServer({
 			protocolVersion: "2026-07-28",
