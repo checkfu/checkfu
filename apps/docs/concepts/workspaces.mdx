@@ -44,6 +44,37 @@ curl --fail-with-body -s "$CHECKFU_BASE_URL/v1/agents" \
 
 To restrict a service to one Workspace, issue an [API key pinned to that Workspace](/concepts/api-keys#pin-a-key-to-a-workspace).
 
+## Members and roles
+
+Use the root key to add a person to the active Workspace directory. An identifier is a case-insensitive name or email. Adding it does not send an invitation or sign anyone in.
+
+```sh
+checkfu workspaces:members create --workspace-id ws_default \
+  --identifier casey@example.test --display-name Casey --role viewer
+```
+
+Use the returned member ID to issue a key for that person. Keep the secret private.
+
+```sh
+checkfu api-keys create --name casey --workspace-id ws_default --member-id "$MEMBER_ID"
+```
+
+| Role             | Access with a member key                                       |
+| ---------------- | -------------------------------------------------------------- |
+| `viewer`         | Read operations                                                |
+| `member`         | Read operations and writes to Sessions, Agents and Automations |
+| `admin`, `owner` | All operations available to named keys                         |
+
+Explicit key scopes can narrow this access. Root-only operations, including managing the directory, still require the root key. Existing keys without a member ID keep their original permissions.
+
+Open **Members** in the Dashboard to change a role or remove a person. The next request checks the current role. Removal disables all keys tied to that membership. Adding the same identifier again creates a new member ID and requires new keys.
+
+### Synchronize a directory
+
+Read `GET /v1/workspaces/{workspace_id}/members` first. Send the returned `revision`, a strictly increasing integer `watermark` from your source, and the complete list of up to 100 members to `POST /v1/workspaces/{workspace_id}/members/sync`. Each entry supplies `identifier`, `display_name` and `role`. Matching identifiers retain their IDs. Omitted members lose access, so an empty list removes everyone.
+
+A stale revision or repeated or older watermark returns HTTP 409. Read the latest directory and reconcile changes before retrying.
+
 ## Create and update
 
 <CodeGroup>

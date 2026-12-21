@@ -1,0 +1,174 @@
+import {
+	workspacesMembersList,
+	workspacesMembersDelete,
+	workspacesMembersUpdate,
+} from "@checkfu/sdk/fetch"
+import { DataTable, PageHeader } from "@checkfu/ui/collection"
+import { Button, Callout, Select } from "@checkfu/ui/controls"
+import { Command, Component, Head, Query, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
+import { Effect, Schema } from "effect"
+import { apiRequest, errorMessage } from "../api.ts"
+import { CollectionError, collectionError } from "../effect-ui/Collection.ts"
+import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { getActiveWorkspaceId } from "../workspace-selection.ts"
+
+const Updated = Query.Tag("dashboard/Members")
+const roles = ["viewer", "member", "admin", "owner"] as const
+const Role = Schema.Literals(roles)
+const isRole = Schema.is(Role)
+const Member = Schema.Struct({
+	id: Schema.String,
+	display_name: Schema.String,
+	identifier: Schema.String,
+	role: Role,
+})
+class Directory extends Query.Service<Directory>()("dashboard/Directory", {
+	args: {},
+	success: Schema.Array(Member),
+	error: CollectionError,
+	tags: [Updated],
+	staleTime: 0,
+}) {
+	static readonly layer = this.toLayer(() =>
+		Effect.tryPromise({
+			try: async (signal) =>
+				(
+					await apiRequest(workspacesMembersList, {
+						path: { workspace_id: getActiveWorkspaceId() },
+						signal,
+					})
+				).members,
+			catch: collectionError,
+		}),
+	)
+}
+const Change = UiSchema.TaggedEnum({
+	Role: { id: Schema.String, role: Role },
+	Remove: { id: Schema.String },
+})
+const State = UiSchema.TaggedEnum({
+	Idle: {},
+	Confirm: { change: Change },
+	Saving: {},
+	Failed: { message: Schema.String },
+})
+const Message = UiSchema.TaggedEnum({
+	Choose: { id: Schema.String, value: Schema.String },
+	Remove: { id: Schema.String },
+	Cancel: {},
+	Save: {},
+	Saved: {},
+	Failed: { message: Schema.String },
+})
+class Save extends Command.Service<Save>()("dashboard/ChangeMember", {
+	args: { change: Change },
+	success: Message,
+	invalidates: () => [Updated],
+}) {
+	static readonly layer = this.toLayer(({ change }) =>
+		Effect.promise(async (signal) => {
+			try {
+				const path = { workspace_id: getActiveWorkspaceId(), member_id: change.id }
+				if (change._tag === "Remove") {
+					await apiRequest(workspacesMembersDelete, { path, signal })
+				} else {
+					await apiRequest(workspacesMembersUpdate, { path, body: { role: change.role }, signal })
+				}
+				return Message.Saved()
+			} catch (error) {
+				return Message.Failed({ message: errorMessage(error) })
+			}
+		}),
+	)
+}
+export const Members = Html.component({
+	name: "Members",
+	props: Schema.Struct({}),
+	model: Schema.Struct({ state: State }),
+	message: Message,
+	restore: false,
+	queries: { directory: { query: Directory, args: () => ({}) } },
+})
+	.make({
+		head: () => [Head.title("Members · Checkfu")],
+		init: () => ({ state: State.Idle() }),
+		update: {
+			Choose: ($, { id, value }) =>
+				isRole(value)
+					? $.evolve({ state: State.Confirm({ change: Change.Role({ id, role: value }) }) })
+					: $.model,
+			Remove: ($, { id }) => $.evolve({ state: State.Confirm({ change: Change.Remove({ id }) }) }),
+			Cancel: ($) => $.evolve({ state: State.Idle() }),
+			Save: ($) =>
+				$.model.state._tag === "Confirm"
+					? $.evolve({ state: State.Saving() }).run(Save.make({ change: $.model.state.change }))
+					: $.model,
+			Saved: ($) => $.evolve({ state: State.Idle() }),
+			Failed: ($, { message }) => $.evolve({ state: State.Failed({ message }) }),
+		},
+		view: (h, { state }) => {
+			const rows = valueOf(h.queries.directory)
+			const error = errorOf(h.queries.directory)
+			const pending = state._tag === "Confirm" ? state.change : null
+			const busy = state._tag === "Saving"
+			return h.div.children(
+				PageHeader(h, { title: "Members", focus: true }),
+				h.p.children(
+					"Add a member with ",
+					h.code.children("checkfu workspaces:members create --help"),
+					".",
+				),
+				error === undefined ? null : Callout(h, "error", [error.message]),
+				state._tag === "Failed" ? Callout(h, "error", [state.message]) : null,
+				rows === undefined
+					? error === undefined
+						? h.p.children("Loading members…")
+						: null
+					: DataTable(h, {
+							rows,
+							rowKey: (row) => row.id,
+							empty: "No members in this workspace.",
+							columns: [
+								{ key: "name", heading: "Name", cell: (row) => row.display_name },
+								{ key: "identifier", heading: "Identifier", cell: (row) => row.identifier },
+								{
+									key: "role",
+									heading: "Role",
+									cell: ({ id, identifier, role }) =>
+										Select(h)
+											.attr("aria-label", "Role for " + identifier)
+											.disabled(busy || pending !== null)
+											.value(pending?._tag === "Role" && pending.id === id ? pending.role : role)
+											.on("change", ({ value }) => Message.Choose({ id, value }))
+											.children(roles.map((r) => h.option.key(r).attr("value", r).children(r))),
+								},
+								{
+									key: "actions",
+									heading: "Access",
+									cell: ({ id, identifier }) =>
+										pending?.id === id
+											? h.div.children(
+													h.p.children(
+														pending._tag === "Remove"
+															? "Remove " + identifier + " and disable their member keys?"
+															: "Change " + identifier + " to " + pending.role + "?",
+													),
+													Button(h, { size: "sm" })
+														.on("click", Message.Save())
+														.children(pending._tag === "Remove" ? "Confirm removal" : "Save role"),
+													Button(h, { size: "sm", variant: "outline" })
+														.on("click", Message.Cancel())
+														.children("Cancel"),
+												)
+											: Button(h, { size: "sm", variant: "outline" })
+													.disabled(busy || pending !== null)
+													.on("click", Message.Remove({ id }))
+													.children("Remove"),
+								},
+							],
+						}),
+			)
+		},
+	})
+	.pipe(Component.provide([Directory.layer, Save.layer]))
