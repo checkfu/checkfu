@@ -153,6 +153,12 @@ export const catalogEntriesRetrieve =
 	"catalogEntries.retrieve GET /v1/catalog_entries/{catalog_entry_id} 0" as SdkFetchRoute<"catalogEntries.retrieve">
 export const catalogEntriesOpenapiDocumentRetrieve =
 	"catalogEntries.openapiDocument.retrieve GET /v1/catalog_entries/{catalog_entry_id}/openapi_document 0 action settings" as SdkFetchRoute<"catalogEntries.openapiDocument.retrieve">
+export const codingTasksDelegateTask =
+	"codingTasks.delegateTask POST /v1/coding_tasks 26" as SdkFetchRoute<"codingTasks.delegateTask">
+export const codingTasksTaskArtifacts =
+	"codingTasks.taskArtifacts GET /v1/coding_tasks/{session_id}/artifacts 0 kind!" as SdkFetchRoute<"codingTasks.taskArtifacts">
+export const codingTasksTaskStatus =
+	"codingTasks.taskStatus GET /v1/coding_tasks/{session_id} 0" as SdkFetchRoute<"codingTasks.taskStatus">
 export const custodyRewrap =
 	"custody.rewrap POST /v1/custody/rewrap 24" as SdkFetchRoute<"custody.rewrap">
 export const decisionsCreate =

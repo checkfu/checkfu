@@ -474,6 +474,24 @@ describe("Cloudflare Forge pipeline", () => {
 				httpMethod: "GET",
 				path: "/v1/catalog_entries/{catalog_entry_id}/openapi_document",
 			},
+			{
+				group: "coding-tasks",
+				name: "delegate-task",
+				httpMethod: "POST",
+				path: "/v1/coding_tasks",
+			},
+			{
+				group: "coding-tasks",
+				name: "task-artifacts",
+				httpMethod: "GET",
+				path: "/v1/coding_tasks/{session_id}/artifacts",
+			},
+			{
+				group: "coding-tasks",
+				name: "task-status",
+				httpMethod: "GET",
+				path: "/v1/coding_tasks/{session_id}",
+			},
 			{ group: "custody", name: "rewrap", httpMethod: "POST", path: "/v1/custody/rewrap" },
 			{ group: "decisions", name: "create", httpMethod: "POST", path: "/v1/decisions" },
 			{

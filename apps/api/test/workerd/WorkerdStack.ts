@@ -550,6 +550,7 @@ const startAlchemyDevOnce = async (
 				"CHECKFU_API_DOMAIN=none",
 				"CHECKFU_MCP_DOMAIN=none",
 				`CHECKFU_GITHUB_BASE_URL=${gitHubBaseUrl}`,
+				`CHECKFU_GITHUB_API_BASE_URL=${gitHubBaseUrl}`,
 				...(options?.useProductionMachineIdle === true ? [] : ["CHECKFU_MACHINE_IDLE=10 seconds"]),
 				...(options?.oauthProviderUrl === undefined
 					? []
@@ -604,6 +605,7 @@ const startAlchemyDevOnce = async (
 	delete childEnv.CHECKFU_API_DOMAIN
 	delete childEnv.CHECKFU_MCP_DOMAIN
 	delete childEnv.CHECKFU_GITHUB_BASE_URL
+	delete childEnv.CHECKFU_GITHUB_API_BASE_URL
 	delete childEnv.CHECKFU_MACHINE_IDLE
 	delete childEnv.CHECKFU_LOCAL_DEV
 	delete childEnv.CHECKFU_WEBHOOK_LOCAL_RUNTIME

@@ -1,10 +1,10 @@
 import { execFile } from "node:child_process"
-import { mkdir, mkdtemp, rm } from "node:fs/promises"
+import { writeFile, readFile, readdir, mkdir, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { promisify } from "node:util"
 import { afterEach, describe, expect, it } from "vitest"
-import { CLONE } from "../src/Workspace/Repositories.ts"
+import { CLONE, codingArtifacts } from "../src/Workspace/Repositories.ts"
 
 const run = promisify(execFile)
 const roots: Array<string> = []
@@ -36,4 +36,35 @@ describe("repository mount paths", () => {
 		await mkdir(join(cloned, ".git"), { recursive: true })
 		expect(await clone(cloned)).toEqual({ code: 0, stderr: "" })
 	})
+})
+
+it("creates a task branch once and delivers commits and binary changes applicable to clean clones", async () => {
+	const root = await mkdtemp(join(tmpdir(), "task-"))
+	roots.push(root)
+	const git = (dir: string, ...args: Array<string>) =>
+		run("git", ["-C", dir, "-c", "user.email=test@example.com", "-c", "user.name=Test", ...args])
+	const dir = join(root, "work")
+	const source = join(root, "source")
+	const branch = "checkfu/sesn_example"
+	await git(root, "init", "-q", source)
+	await git(source, "commit", "--allow-empty", "-m", "base")
+	const cloneTask = () => run("sh", ["-c", CLONE, "sh", source, dir, "default", "", "1", branch])
+	await cloneTask()
+	await writeFile(join(dir, "a.bin"), new Uint8Array([0, 1, 2]))
+	await git(dir, "add", "a.bin")
+	await git(dir, "commit", "-m", "add binary")
+	await cloneTask()
+	expect((await git(dir, "branch", "--show-current")).stdout.trim()).toBe(branch)
+	const [cmd, ...args] = codingArtifacts(dir, root, branch)
+	await run(cmd, args)
+	for (const kind of ["diff", "patch"]) {
+		const file = (await readdir(root)).find((name) => name.endsWith("." + kind))
+		if (!file) {
+			throw new Error("Missing " + kind)
+		}
+		const target = join(root, kind)
+		await git(root, "clone", "-q", source, target)
+		await git(target, kind === "patch" ? "am" : "apply", join(root, file))
+		expect([...(await readFile(join(target, "a.bin")))]).toEqual([0, 1, 2])
+	}
 })

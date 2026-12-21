@@ -61,6 +61,7 @@ import {
 	GITHUB_HOST,
 	cloneDepthOf,
 	cloneRepository,
+	codingArtifacts,
 	githubApiBaseUrl,
 	githubBaseUrl,
 	repositoryEnvironment,
@@ -1917,7 +1918,28 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								: ((await fence.run({ turn }, (signal) =>
 										!machine.engaged() && !hasLocalWrites()
 											? Promise.resolve<OutputsListing>({ ok: true, files: [], skipped: [] })
-											: withCallSignal(signal, () => onActive((on) => on.outputs.list()), signal),
+											: withCallSignal(
+													signal,
+													async () => {
+														const task =
+															turn === 1
+																? mounted().find((repo) => repo.coding_task !== undefined)
+																: undefined
+														if (task?.coding_task && machine.engaged()) {
+															await machine.command(
+																codingArtifacts(
+																	task.mount_path,
+																	SESSION_OUTPUTS_PATH,
+																	task.coding_task.branch,
+																),
+																{ cwd: WORKING_DIRECTORY, seconds: 30 },
+																signal,
+															)
+														}
+														return onActive((on) => on.outputs.list())
+													},
+													signal,
+												),
 									)) ?? null),
 						),
 					readOutputs: (

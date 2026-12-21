@@ -170,6 +170,9 @@
 		"/v1/environments/{environment_id}/runner_key",
 		"query"
 	],
+	"coding_tasks.delegate_task": ["POST", "/v1/coding_tasks", "body"],
+	"coding_tasks.task_status": ["GET", "/v1/coding_tasks/{session_id}", "query"],
+	"coding_tasks.task_artifacts": ["GET", "/v1/coding_tasks/{session_id}/artifacts", "query"],
 	"sessions.create": ["POST", "/v1/sessions", "body"],
 	"sessions.list": ["GET", "/v1/sessions", "query"],
 	"sessions.retrieve": ["GET", "/v1/sessions/{session_id}", "query"],

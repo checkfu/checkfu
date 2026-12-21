@@ -5309,6 +5309,209 @@ const catalogEntriesOpenapiDocumentRetrieveCommand = CommandMake(
 	),
 )
 
+const codingTasksDelegateTaskCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "coding-tasks delegate-task",
+	apiGroup: "sessions",
+	apiEndpoint: "delegateTask",
+	hasBody: true,
+	flags: [
+		{
+			propName: "agent",
+			flagName: "agent",
+			wireName: "agent",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "environmentId",
+			flagName: "environment-id",
+			wireName: "environment_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "repository",
+			flagName: "repository",
+			wireName: "repository",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "checkout",
+			flagName: "checkout",
+			wireName: "checkout",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "task",
+			flagName: "task",
+			wireName: "task",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "mode",
+			flagName: "mode",
+			wireName: "mode",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "budgetMicroUsd",
+			flagName: "budget-micro-usd",
+			wireName: "budget_micro_usd",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "idempotencyKey",
+			flagName: "idempotency-key",
+			wireName: "idempotency-key",
+			location: "header",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const codingTasksDelegateTaskCommand = CommandMake(
+	"delegate-task",
+	{
+		agent: FlagString("agent").pipe(
+			FlagWithDescription("Agent ID for the coding task"),
+			FlagOptional,
+		),
+		environmentId: FlagString("environment-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription(
+				"Environment ID for the session. Defaults to the workspace's default environment when omitted.",
+			),
+			FlagOptional,
+		),
+		repository: FlagString("repository").pipe(
+			FlagWithDescription("HTTPS repository URL to clone"),
+			FlagOptional,
+		),
+		checkout: FlagString("checkout").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Branch or commit to check out. Defaults to the default branch. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		task: FlagString("task").pipe(
+			FlagWithDescription("Change to make and how to check it"),
+			FlagOptional,
+		),
+		mode: FlagLiterals("mode", ["patch", "pr"]).pipe(
+			FlagWithDescription(
+				"Use patch for read-only repository access or pr to authorize the agent to push its branch and open a pull request",
+			),
+			FlagOptional,
+		),
+		budgetMicroUsd: FlagInt("budget-micro-usd").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"The most this run may spend on models, in millionths of a US dollar, beside any limit of its session. Before each model request Checkfu adds what the run has spent, its requests in flight at their most, and this request at its most (its input plus its largest output at the saved price). When that would pass the limit, the request is not sent and the run ends with stop reason budget_reached. A request with no known price is not sent under a run limit (budget_unavailable). The limit holds for this run only; the next run on the session starts afresh.",
+			),
+			FlagOptional,
+		),
+		idempotencyKey: FlagString("idempotency-key").pipe(
+			FlagWithMetavar("KEY"),
+			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(codingTasksDelegateTaskCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Run one capped session on its own branch. Retry with Idempotency-Key. Subscribe to session.status_idled and session.status_terminated for signed notifications and check task status after a pause. (accepts flags and/or JSON/YAML on stdin; credential is read only from stdin because it carries a secret)",
+	),
+)
+
+const codingTasksTaskArtifactsCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "coding-tasks task-artifacts",
+	apiGroup: "sessions",
+	apiEndpoint: "taskArtifacts",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "kind",
+			flagName: "kind",
+			wireName: "kind",
+			location: "query",
+			kind: "literals",
+			required: true,
+		},
+	],
+}
+
+const codingTasksTaskArtifactsCommand = CommandMake(
+	"task-artifacts",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+		kind: FlagLiterals("kind", ["diff", "patch"]).pipe(
+			FlagWithDescription("Choose diff for git apply or patch for git am"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(codingTasksTaskArtifactsCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Get the output file for the committed range. Download its content with the files API. An empty list means no matching file was saved.",
+	),
+)
+
+const codingTasksTaskStatusCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "coding-tasks task-status",
+	apiGroup: "sessions",
+	apiEndpoint: "taskStatus",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const codingTasksTaskStatusCommand = CommandMake(
+	"task-status",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(codingTasksTaskStatusCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Read the first run and its captured commit range. The agent reports tests and pull request URL. Missing evidence stays null.",
+	),
+)
+
 const custodyRewrapCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "custody rewrap",
 	apiGroup: "custody",
@@ -16203,6 +16406,7 @@ export const buildGeneratedResourceCommands = <
 	const BudgetsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const CatalogEntriesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const CatalogEntriesOpenapiDocumentExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const CodingTasksExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const CustodyExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const DecisionsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const EnvironmentsExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -16259,6 +16463,7 @@ export const buildGeneratedResourceCommands = <
 	readonly budgets?: BudgetsExtras
 	readonly "catalog-entries"?: CatalogEntriesExtras
 	readonly "catalog-entries:openapi-document"?: CatalogEntriesOpenapiDocumentExtras
+	readonly "coding-tasks"?: CodingTasksExtras
 	readonly custody?: CustodyExtras
 	readonly decisions?: DecisionsExtras
 	readonly environments?: EnvironmentsExtras
@@ -16451,6 +16656,15 @@ export const buildGeneratedResourceCommands = <
 			CommandWithSubcommands([
 				catalogEntriesOpenapiDocumentRetrieveCommand,
 				...(extras?.["catalog-entries:openapi-document"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("coding-tasks").pipe(
+			CommandWithDescription("Delegate coding tasks and read their results"),
+			CommandWithSubcommands([
+				codingTasksDelegateTaskCommand,
+				codingTasksTaskArtifactsCommand,
+				codingTasksTaskStatusCommand,
+				...(extras?.["coding-tasks"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("custody").pipe(

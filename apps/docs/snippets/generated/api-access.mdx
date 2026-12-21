@@ -84,6 +84,9 @@
 | `GET`    | `/v1/catalog_entries/{catalog_entry_id}/openapi_document`                        | `root_key`, `named_key`                  | `catalog_entries:read`       |                                   |
 | `GET`    | `/v1/catalog_entries/{catalog_entry_id}`                                         | `root_key`, `named_key`                  | `catalog_entries:read`       |                                   |
 | `GET`    | `/v1/catalog_entries`                                                            | `root_key`, `named_key`                  | `catalog_entries:read`       |                                   |
+| `GET`    | `/v1/coding_tasks/{session_id}/artifacts`                                        | `root_key`, `named_key`                  | `sessions:read`              |                                   |
+| `GET`    | `/v1/coding_tasks/{session_id}`                                                  | `root_key`, `named_key`                  | `sessions:read`              |                                   |
+| `POST`   | `/v1/coding_tasks`                                                               | `root_key`, `named_key`                  | `sessions:write`             |                                   |
 | `POST`   | `/v1/custody/rewrap`                                                             | `root_key`                               |                              |                                   |
 | `POST`   | `/v1/decisions`                                                                  | `root_key`, `named_key`                  | `decisions:write`            |                                   |
 | `POST`   | `/v1/environments/{environment_id}/archive`                                      | `root_key`, `named_key`                  | `environments:write`         |                                   |

@@ -152,6 +152,52 @@ describe("Code Mode MCP interoperability with @modelcontextprotocol/client", () 
 						expect(agentId.startsWith("agent_")).toBe(true)
 						expect(envId.startsWith("env_")).toBe(true)
 
+						const delegated = await client.callTool({
+							name: "execute_write",
+							arguments: {
+								endpoints: [{ method: "POST", path: "/v1/coding_tasks" }],
+								calls: [
+									{
+										method: "POST",
+										path: "/v1/coding_tasks",
+										idempotency_key: "interop-task-1",
+										body: {
+											agent: agentId,
+											environment_id: envId,
+											mode: "patch",
+											repository: "https://github.com/acme/api",
+											budget_micro_usd: 10_000,
+											task: "Review the tests",
+										},
+									},
+								],
+							},
+						})
+						expect(delegated.isError).not.toBe(true)
+						const taskId = (
+							delegated.structuredContent as { results: Array<{ body: { id: string } }> }
+						).results[0]?.body.id
+						expect(taskId).toMatch(/^sess_/u)
+						const read = await client.callTool({
+							name: "execute_read",
+							arguments: {
+								calls: [
+									{ method: "GET", path: "/v1/coding_tasks/" + taskId },
+									{
+										method: "GET",
+										path: "/v1/coding_tasks/" + taskId + "/artifacts",
+										query: { kind: "patch" },
+									},
+								],
+							},
+						})
+						expect(read.isError).not.toBe(true)
+						expect(read.structuredContent).toMatchObject({
+							results: [
+								{ status: 200, body: { branch: "checkfu/" + taskId } },
+								{ status: 200, body: { data: [] } },
+							],
+						})
 						const listed = await client.callTool({
 							name: "execute_read",
 							arguments: { calls: [{ method: "GET", path: "/v1/agents" }] },

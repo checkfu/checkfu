@@ -713,6 +713,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: true,
 	},
 	{
+		name: "delegate_task",
+		title: "Delegate a coding task",
+		description:
+			"Run one capped session on its own branch. Retry with Idempotency-Key. Subscribe to session.status_idled and session.status_terminated for signed notifications and check task status after a pause.",
+		method: "POST",
+		path: "/v1/coding_tasks",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
+	},
+	{
 		name: "environments_archiveEnvironment",
 		title: "Archive an environment",
 		description: "Archive an environment",
@@ -1813,6 +1824,28 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		readOnly: false,
 		idempotent: false,
 		destructive: true,
+	},
+	{
+		name: "task_artifacts",
+		title: "List coding task files",
+		description:
+			"Get the output file for the committed range. Download its content with the files API. An empty list means no matching file was saved.",
+		method: "GET",
+		path: "/v1/coding_tasks/{session_id}/artifacts",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+	},
+	{
+		name: "task_status",
+		title: "Read a coding task",
+		description:
+			"Read the first run and its captured commit range. The agent reports tests and pull request URL. Missing evidence stays null.",
+		method: "GET",
+		path: "/v1/coding_tasks/{session_id}",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
 	},
 	{
 		name: "usage_getUsageSeries",

@@ -2252,7 +2252,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}
 				return result
 			})
-		const createSession = (payload: CreateSessionBody, idempotencyKey: string | undefined) =>
+		const createSession = (
+			payload: CreateSessionBody,
+			idempotencyKey: string | undefined,
+			codingMode?: "patch" | "pr",
+		) =>
 			Effect.gen(function* () {
 				const workspaceId = yield* CurrentWorkspace
 				if (payload.metadata !== undefined && SUBAGENT_PARENT_KEY in payload.metadata) {
@@ -2335,6 +2339,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}
 				const asked = (payload.resources ?? []).map(askedResource)
 				const bodyForFingerprint = {
+					...(codingMode ? { codingMode } : {}),
 					agent_id: agentId,
 					agent_version: agentVersion,
 					environment_id: environmentId,
@@ -2587,7 +2592,13 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 											retryKey,
 											index,
 										]),
-								(resourceId) => ({ id: resourceId, ...resource }),
+								(resourceId) => ({
+									id: resourceId,
+									...resource,
+									...(codingMode && index === 0 && resource.type === "github_repository"
+										? { coding_task: { branch: "checkfu/" + id, mode: codingMode } }
+										: {}),
+								}),
 							),
 					),
 				).pipe(Effect.catchTag("SchemaError", (error) => reject(400, error.message)))
@@ -3076,7 +3087,128 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			)
 		}
 
+		const taskOf = (id: SessionId) =>
+			Effect.gen(function* () {
+				const session = yield* existing(id)
+				const repository = session.resources.find(
+					(resource) =>
+						resource.type === "github_repository" &&
+						resource.coding_task?.branch === "checkfu/" + id,
+				)
+				if (repository?.type !== "github_repository" || repository.coding_task === undefined) {
+					return yield* reject(404, "Coding task not found.")
+				}
+				const record = (yield* sessions
+					.forSession(id)
+					.listSessionOutputs({ order: "asc", limit: 1 })).data[0]
+				const files =
+					record?.turn === 1
+						? decodeSavedOutputs(record.saved_json).flatMap((file) => {
+								const match = /^coding-([0-9a-f]{40})-([0-9a-f]{40})\.(diff|patch)$/u.exec(
+									file.path,
+								)
+								return match && file.size > 0
+									? [{ file, base: match[1], head: match[2], kind: match[3] }]
+									: []
+							})
+						: []
+				return { repository, task: repository.coding_task, files, captured: record !== undefined }
+			})
+		const taskStatus = (id: SessionId) =>
+			Effect.gen(function* () {
+				const { repository, task, files, captured } = yield* taskOf(id)
+				const record = yield* sessions.forSession(id).getRun(1)
+				const run = record === null ? undefined : serializeSessionRun(id, record, [])
+				const summary = run?.text ?? null
+				const pr = summary
+					?.split(/\s+/u)
+					.find(
+						(word) =>
+							word.startsWith(repository.url + "/pull/") &&
+							/^[1-9][0-9]*$/u.test(word.slice(repository.url.length + 6)),
+					)
+				const tests = summary?.match(/^Tests: (passed|failed)$/mu)?.[1]
+				return {
+					type: "coding_task" as const,
+					id,
+					...task,
+					status: run?.status ?? ("queued" as const),
+					artifacts:
+						files.length > 0
+							? ("available" as const)
+							: captured || run?.status === "failed" || run?.status === "stopped"
+								? ("none" as const)
+								: ("pending" as const),
+					base: files[0]?.base ?? null,
+					head: files[0]?.head ?? null,
+					summary,
+					tests_passed: tests === undefined ? null : tests === "passed",
+					pr_url: task.mode === "pr" ? (pr ?? null) : null,
+				}
+			})
 		return handlers
+			.handle("delegateTask", ({ payload, headers }) =>
+				Effect.gen(function* () {
+					if (payload.mode === "pr" && !payload.credential) {
+						return yield* reject(400, "Pull request mode requires a repository credential.")
+					}
+					const instruction =
+						payload.mode === "pr"
+							? "Push only the current task branch and open a pull request against the requested base with gh. Include its URL on a separate line."
+							: "Keep all commits local. Do not push or open a pull request."
+					const opened = yield* createSession(
+						{
+							agent: payload.agent,
+							...(payload.environment_id ? { environment_id: payload.environment_id } : {}),
+							model_spend_limit_micro_usd: payload.budget_micro_usd,
+							resources: [
+								{
+									type: "github_repository",
+									url: payload.repository,
+									mount_path: "/workspace/repository",
+									access: payload.mode === "pr" ? "read_write" : "read_only",
+									...(payload.checkout ? { checkout: payload.checkout } : {}),
+									...(payload.credential ? { authorization_token: payload.credential } : {}),
+								},
+							],
+							initial_events: [
+								{
+									type: "user.message",
+									content: [
+										{
+											type: "text",
+											text: `In /workspace/repository, stay on the prepared task branch. If the clone failed, stop and explain. Commit your changes in a linear history and run relevant tests. ${instruction} Summarize the result. If you ran tests, report Tests: passed or Tests: failed on its own line.\n\n${payload.task}`,
+										},
+									],
+								},
+							],
+						},
+						headers["idempotency-key"],
+						payload.mode,
+					)
+					if (HttpServerResponse.isHttpServerResponse(opened)) {
+						return opened
+					}
+					return yield* taskStatus(opened.id)
+				}).pipe(handled),
+			)
+			.handle("taskStatus", ({ params }) => taskStatus(params.session_id).pipe(handled))
+			.handle("taskArtifacts", ({ params, query }) =>
+				Effect.gen(function* () {
+					const { files } = yield* taskOf(params.session_id)
+					const tenant = tenants.forTenant(yield* CurrentWorkspace)
+					const data = yield* Effect.forEach(
+						files.filter((f) => f.kind === query.kind),
+						({ file }) =>
+							Effect.map(tenant.getFile(file.file_id), (state) =>
+								state?.status === "ready" && state.origin_session_id === params.session_id
+									? [fileResource(file.file_id, state)]
+									: [],
+							),
+					)
+					return { data: data.flat() }
+				}).pipe(handled),
+			)
 			.handle("create", ({ payload, headers }) =>
 				createSession(payload, headers["idempotency-key"]).pipe(handled),
 			)

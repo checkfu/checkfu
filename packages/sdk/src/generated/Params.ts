@@ -112,6 +112,11 @@ export type CatalogEntryListParams = PromiseOperationTypes["catalogEntries.list"
 /** Parameters for `catalogEntries.openapiDocument.retrieve`. */
 export type CatalogEntryOpenapiDocumentRetrieveParams =
 	PromiseOperationTypes["catalogEntries.openapiDocument.retrieve"]["query"]
+/** Parameters for `codingTasks.delegateTask`. */
+export type CodingTaskDelegateTaskParams = PromiseOperationTypes["codingTasks.delegateTask"]["body"]
+/** Parameters for `codingTasks.taskArtifacts`. */
+export type CodingTaskTaskArtifactsParams =
+	PromiseOperationTypes["codingTasks.taskArtifacts"]["query"]
 /** Parameters for `custody.rewrap`. */
 export type CustodyRewrapParams = PromiseOperationTypes["custody.rewrap"]["body"]
 /** Parameters for `decisions.create`. */
@@ -450,6 +455,8 @@ export interface ParamsByOperation {
 	readonly "budgets.update": BudgetUpdateParams
 	readonly "catalogEntries.list": CatalogEntryListParams
 	readonly "catalogEntries.openapiDocument.retrieve": CatalogEntryOpenapiDocumentRetrieveParams
+	readonly "codingTasks.delegateTask": CodingTaskDelegateTaskParams
+	readonly "codingTasks.taskArtifacts": CodingTaskTaskArtifactsParams
 	readonly "custody.rewrap": CustodyRewrapParams
 	readonly "decisions.create": DecisionCreateParams
 	readonly "environments.archive": EnvironmentArchiveParams
