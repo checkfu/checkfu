@@ -6477,6 +6477,63 @@
 					}
 				}
 			},
+			"GET /v1/people": {
+				"operationId": "sessions.listPeople",
+				"parameters": [
+					{
+						"in": "query",
+						"name": "limit",
+						"required": false,
+						"schemaHash": "3986917f9f24defc9a71f36eba30c8f4b6372366c7d09893c89738ad6068099f"
+					},
+					{
+						"in": "query",
+						"name": "page",
+						"required": false,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["data", "next_page"],
+						"requiredFields": ["data", "next_page"],
+						"schemaHash": "74ebdae8b24f2ade6e0b41f185686cd279e6caf672835b90da9ea5de8b1822b2"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"GET /v1/provider_credentials": {
 				"operationId": "provider_credentials.list",
 				"parameters": [
@@ -20700,6 +20757,7 @@
 					"OauthClientUpdateParams",
 					"PageEnvelope",
 					"ParamsByOperation",
+					"PeopleListParams",
 					"PromiseAPIRequestOptions",
 					"PromiseOperationTypes",
 					"PromiseRequestOptions",
@@ -22839,6 +22897,7 @@
 					"PageEnvelope",
 					"ParamsByOperation",
 					"PathOf",
+					"PeopleListParams",
 					"PermissionPolicy",
 					"PermissionSource",
 					"ProviderCredential",
@@ -23201,6 +23260,7 @@
 					"oauthClientsRetrieve",
 					"oauthClientsUpdate",
 					"operationUrl",
+					"peopleList",
 					"providerCredentialsCreate",
 					"providerCredentialsDelete",
 					"providerCredentialsList",
@@ -25118,6 +25178,11 @@
 				"httpMethod": "POST",
 				"path": "/v1/oauth_clients/{oauth_client_id}",
 				"kind": "unary"
+			},
+			"people.list": {
+				"httpMethod": "GET",
+				"path": "/v1/people",
+				"kind": "paginated"
 			},
 			"providerCredentials.create": {
 				"httpMethod": "POST",
@@ -30194,6 +30259,29 @@
 				}
 			]
 		},
+		"checkfu people": {
+			"command": "checkfu people",
+			"args": [],
+			"flags": []
+		},
+		"checkfu people list": {
+			"command": "checkfu people list",
+			"args": [],
+			"flags": [
+				{
+					"name": "limit",
+					"aliases": [],
+					"required": false,
+					"type": "N"
+				},
+				{
+					"name": "page",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				}
+			]
+		},
 		"checkfu provider-credentials": {
 			"command": "checkfu provider-credentials",
 			"args": [],
@@ -33718,6 +33806,13 @@
 			"oauthClients_listOAuthClients": {
 				"method": "GET",
 				"path": "/v1/oauth_clients",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
+			"people_list": {
+				"method": "GET",
+				"path": "/v1/people",
 				"readOnly": true,
 				"idempotent": true,
 				"destructive": false

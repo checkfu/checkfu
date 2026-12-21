@@ -481,6 +481,21 @@ describe("run summaries", () => {
 				"r2",
 				"r1",
 			])
+			for (let index = 0; index < 101; index++) {
+				const actor = `person-${String(index).padStart(3, "0")}`
+				run(actor, { actor, finished_at: start + index })
+			}
+			run("again", { actor: "person-100", finished_at: start + 500 })
+			run("foreign", { actor: "person-100", workspace_id: "ws_2", finished_at: start + 600 })
+			const people = tenant.listPeople("ws_1", null, 100)
+			expect(people.data).toHaveLength(100)
+			expect(people.next_page).toBe("person-099")
+			expect(tenant.listPeople("ws_1", people.next_page, 100)).toEqual({
+				data: [
+					{ actor: "person-100", runs: 2, first_seen_at: start + 100, last_seen_at: start + 500 },
+				],
+				next_page: null,
+			})
 		} finally {
 			close()
 		}

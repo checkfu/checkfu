@@ -267,6 +267,7 @@ const makeTenantClientLayer = <E, R>(
 					writeHistoryStore: (...args) =>
 						call("writeHistoryStore", (s) => s.writeHistoryStore(...args)),
 					getHistoryStore: (...args) => call("getHistoryStore", (s) => s.getHistoryStore(...args)),
+					listPeople: (...args) => call("listPeople", (s) => s.listPeople(...args)),
 					listRunIndex: (filter, after, limit) =>
 						call("listRunIndex", (s) => s.listRunIndex(filter, after, limit)),
 					groupRunIndex: (filter, groupBy) =>
@@ -644,6 +645,7 @@ export const makeTenantClientFromStores = (
 				),
 			writeHistoryStore: (...args) => Effect.sync(() => s().writeHistoryStore(...args)),
 			getHistoryStore: (...args) => Effect.sync(() => s().getHistoryStore(...args)),
+			listPeople: (...args) => Effect.sync(() => s().listPeople(...args)),
 			listRunIndex: (filter, after, limit) =>
 				Effect.sync(() => s().listRunIndex(filter, after, limit)),
 			groupRunIndex: (filter, groupBy) => Effect.sync(() => s().groupRunIndex(filter, groupBy)),

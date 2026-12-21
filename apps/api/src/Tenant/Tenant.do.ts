@@ -241,6 +241,9 @@ export type TenantObjectShape = {
 	readonly getHistoryStore: (
 		...args: Parameters<TenantStore["getHistoryStore"]>
 	) => Effect.Effect<ReturnType<TenantStore["getHistoryStore"]>>
+	readonly listPeople: (
+		...args: Parameters<TenantStore["listPeople"]>
+	) => Effect.Effect<ReturnType<TenantStore["listPeople"]>>
 	/** The runs that pass the filter, newest first. */
 	readonly listRunIndex: (
 		filter: TenantRunIndexFilter,
@@ -1222,6 +1225,7 @@ export const TenantDOLive = TenantDO.make(
 					),
 				writeHistoryStore: (...args) => Effect.sync(() => store().writeHistoryStore(...args)),
 				getHistoryStore: (...args) => Effect.sync(() => store().getHistoryStore(...args)),
+				listPeople: (...args) => Effect.sync(() => store().listPeople(...args)),
 				listRunIndex: (filter, after, limit) =>
 					Effect.sync(() => store().listRunIndex(filter, after, limit)),
 				groupRunIndex: (filter, groupBy) =>

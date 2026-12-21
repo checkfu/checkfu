@@ -8637,6 +8637,35 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(SessionTokenAccess, ["events:read"]),
 	)
 	.add(
+		HttpApiEndpoint.get("listPeople", "/v1/people", {
+			query: { limit: Schema.optionalKey(ListLimitFromString), page: Schema.optionalKey(NextPage) },
+			success: listResponse(
+				Schema.Struct({
+					actor: Actor,
+					runs: NonNegativeInt,
+					first_seen_at: Schema.DateTimeUtc,
+					last_seen_at: Schema.DateTimeUtc,
+				}),
+			),
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List people by actor")
+			.annotate(
+				OpenApi.Description,
+				"List distinct actor labels in this workspace in actor order. Counts and first and last completion times cover retained settled runs (90 days). Unnamed runs are omitted. Labels are supplied per turn and do not establish session ownership.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "people",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "listPeople" },
+				"x-checkfu-mcp": { name: "people_list" },
+				"x-checkfu-cli": {
+					groupDescription: "List the people named on settled runs",
+					intQueryParams: { limit: { min: 1, max: 100, metavar: "N" } },
+				},
+			}),
+	)
+	.add(
 		HttpApiEndpoint.get("listRunIndex", "/v1/runs", {
 			query: {
 				from: Schema.optionalKey(

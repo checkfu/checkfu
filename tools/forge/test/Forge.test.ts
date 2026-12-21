@@ -889,6 +889,7 @@ describe("Cloudflare Forge pipeline", () => {
 				httpMethod: "POST",
 				path: "/v1/oauth_clients/{oauth_client_id}",
 			},
+			{ group: "people", name: "list", httpMethod: "GET", path: "/v1/people" },
 			{
 				group: "provider-credentials",
 				name: "create",

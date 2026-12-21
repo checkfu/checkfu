@@ -507,4 +507,11 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE TABLE history_stores (workspace_id TEXT NOT NULL,reader TEXT NOT NULL,config TEXT NOT NULL,PRIMARY KEY(workspace_id,reader))",
 		],
 	},
+	{
+		version: 51,
+		name: "runs_by_actor",
+		statements: [
+			"CREATE INDEX runs_index_by_actor ON runs_index (workspace_id,actor,finished_at) WHERE actor IS NOT NULL",
+		],
+	},
 ]

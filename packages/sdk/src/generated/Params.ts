@@ -239,6 +239,8 @@ export type OauthClientCreateParams = PromiseOperationTypes["oauthClients.create
 export type OauthClientListParams = PromiseOperationTypes["oauthClients.list"]["query"]
 /** Parameters for `oauthClients.update`. */
 export type OauthClientUpdateParams = PromiseOperationTypes["oauthClients.update"]["body"]
+/** Parameters for `people.list`. */
+export type PeopleListParams = PromiseOperationTypes["people.list"]["query"]
 /** Parameters for `providerCredentials.create`. */
 export type ProviderCredentialCreateParams =
 	PromiseOperationTypes["providerCredentials.create"]["body"]
@@ -479,6 +481,7 @@ export interface ParamsByOperation {
 	readonly "oauthClients.create": OauthClientCreateParams
 	readonly "oauthClients.list": OauthClientListParams
 	readonly "oauthClients.update": OauthClientUpdateParams
+	readonly "people.list": PeopleListParams
 	readonly "providerCredentials.create": ProviderCredentialCreateParams
 	readonly "providerCredentials.list": ProviderCredentialListParams
 	readonly "providerCredentials.update": ProviderCredentialUpdateParams
