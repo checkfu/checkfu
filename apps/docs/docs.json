@@ -69,6 +69,7 @@
 							"concepts/automations",
 							"concepts/channels",
 							"concepts/webhooks",
+							"concepts/traces",
 							"concepts/workspaces",
 							"concepts/budgets",
 							"concepts/evals",

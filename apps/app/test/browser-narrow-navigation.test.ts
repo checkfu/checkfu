@@ -23,6 +23,7 @@ const sections = [
 	["/vaults", "Vaults", "Vaults"],
 	["/integrations?view=catalog", "Integrations", "Integration catalog"],
 	["/api-keys", "API keys", "API keys"],
+	["/traces", "Traces", "Traces"],
 	["/webhooks", "Webhooks", "Webhooks"],
 	["/usage", "Usage", "Usage"],
 ] as const
@@ -896,6 +897,76 @@ it.skipIf(!required && !chrome)(
 							expect(
 								await draft.evaluate<string>('document.getElementById("automation-message").value'),
 							).toBe("Summarize this week’s reading notes.")
+						}),
+					),
+				)
+			}).pipe(Effect.scoped),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
+	"shows a collector retry and updates its status after a test span",
+	{ timeout: 60_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				let sent = false
+				const forward: typeof fetch = async (input, init) => {
+					const request =
+						typeof input === "object" && "method" in input ? input : new Request(input, init)
+					const path = new URL(request.url).pathname
+					const id = "otel_111111111111111111111111"
+					if (path === "/v1/otel_exporters/" + id + "/test" && request.method === "POST") {
+						sent = true
+						return Response.json({ status: "delivered", attempt: 1, http_status: 200, at: 2000 })
+					}
+					if (path === "/v1/otel_exporters") {
+						return Response.json({
+							data: [
+								{
+									id,
+									endpoint: "https://collector.example.test/private-path",
+									name: "Operations",
+									enabled: true,
+									protocol: "otlp_http_json",
+									sample_rate: 0.25,
+									created_at: "2026-01-01T00:00:00.000Z",
+									last_delivery: sent
+										? { status: "delivered", attempt: 1, http_status: 200, at: 2000 }
+										: { status: "retrying", attempt: 2, http_status: 503, at: 1000 },
+								},
+							],
+						})
+					}
+					return apiFetch(input, init)
+				}
+				yield* Effect.promise(() =>
+					withDashboard(forward, (origin) =>
+						withChrome(chrome, async (browser) => {
+							const { evaluate, send } = browser
+							await send("Page.navigate", { url: origin + "/traces" })
+							await enterDashboardKey(browser, TEST_API_KEY)
+							await evaluate("document.querySelector('button[type=submit]').click()")
+							const shows = (text: string) =>
+								until(
+									() =>
+										evaluate<boolean>(`document.body.innerText.includes(${JSON.stringify(text)})`),
+									text,
+								)
+							await shows("retrying · attempt 2 · HTTP 503")
+							await shows("collector.example.test")
+							await shows("25%")
+							expect(await evaluate<string>("document.body.innerText")).not.toContain(
+								"private-path",
+							)
+							await evaluate(
+								"[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Send test').click()",
+							)
+							await shows("delivered · attempt 1 · HTTP 200")
+							expect(sent).toBe(true)
 						}),
 					),
 				)

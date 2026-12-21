@@ -26,6 +26,7 @@ export const screenModules = {
 	integrationCatalog: () => import("../pages/IntegrationCatalog.ts"),
 	apiKeys: () => import("../pages/ApiKeys.ts"),
 	usage: () => import("../pages/Usage.ts"),
+	traces: () => import("../pages/Traces.ts"),
 	webhooks: () => import("../pages/Webhooks.ts"),
 }
 const Sessions = Component.lazy("Sessions", () =>
@@ -71,6 +72,7 @@ const Integrations = Component.lazy("Integrations", () =>
 const IntegrationCatalog = Component.lazy("IntegrationCatalog", () =>
 	screenModules.integrationCatalog().then(({ IntegrationCatalog }) => IntegrationCatalog),
 )
+const Traces = Component.lazy("Traces", () => screenModules.traces().then(({ Traces }) => Traces))
 const Webhooks = Component.lazy("Webhooks", () =>
 	screenModules.webhooks().then(({ Webhooks }) => Webhooks),
 )
@@ -158,6 +160,7 @@ export const coreSidebarGroups: ReadonlyArray<SidebarGroup> = [
 				title: "Integrations",
 			},
 			{ href: "/api-keys", title: "API keys" },
+			{ href: "/traces", title: "Traces" },
 			{ href: "/webhooks", title: "Webhooks" },
 		],
 	},
@@ -235,6 +238,8 @@ export const renderCoreRoute = <M>(
 			return ApiKeys(h, { props: route.search, fallback })
 		case "Usage":
 			return Usage(h, { props: route.search, fallback })
+		case "Traces":
+			return Traces(h, { props: {}, fallback })
 		case "Webhooks":
 			return Webhooks(h, {
 				key: "directory",

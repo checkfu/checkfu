@@ -14,6 +14,7 @@ const sectionScreens = {
 	"/vaults": ["vaults"],
 	"/integrations": ["integrationCatalog"],
 	"/api-keys": ["apiKeys"],
+	"/traces": ["traces"],
 	"/webhooks": ["webhooks"],
 	"/usage": ["usage"],
 } as const satisfies Record<string, ReadonlyArray<keyof typeof screenModules>>
