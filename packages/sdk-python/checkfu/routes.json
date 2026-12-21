@@ -333,6 +333,7 @@
 	"automation_runs.resume": ["POST", "/v1/automation_runs/{automation_run_id}/resume", "body"],
 	"automation_runs.cancel": ["POST", "/v1/automation_runs/{automation_run_id}/cancel", "query"],
 	"automation_runs.list": ["GET", "/v1/automation_runs", "query"],
+	"artifacts.create_link": ["POST", "/v1/artifacts/{artifact_id}/links", "body"],
 	"artifacts.create": ["POST", "/v1/artifacts", "body"],
 	"artifacts.list": ["GET", "/v1/artifacts", "query"],
 	"artifacts.retrieve": ["GET", "/v1/artifacts/{artifact_id}", "query"],
@@ -346,6 +347,7 @@
 		"/v1/artifacts/{artifact_id}/versions/{version}/file",
 		"query"
 	],
+	"files.create_link": ["POST", "/v1/files/{file_id}/links", "body"],
 	"files.list": ["GET", "/v1/files", "query"],
 	"files.retrieve": ["GET", "/v1/files/{file_id}", "query"],
 	"files.delete": ["DELETE", "/v1/files/{file_id}", "query"],

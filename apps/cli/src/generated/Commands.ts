@@ -1549,6 +1549,76 @@ const artifactsCreateCommand = CommandMake(
 	]),
 )
 
+const artifactsCreateLinkCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "artifacts create-link",
+	apiGroup: "artifacts",
+	apiEndpoint: "createLink",
+	hasBody: true,
+	flags: [
+		{
+			propName: "artifactId",
+			flagName: "artifact-id",
+			wireName: "artifact_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "version",
+			flagName: "current-version",
+			wireName: "version",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "file",
+			flagName: "file",
+			wireName: "file",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "expiresInSeconds",
+			flagName: "expires-in-seconds",
+			wireName: "expires_in_seconds",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+	],
+}
+
+const artifactsCreateLinkCommand = CommandMake(
+	"create-link",
+	{
+		artifactId: FlagString("artifact-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Artifact ID"),
+		),
+		version: FlagInt("current-version").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Artifact version number"),
+			FlagOptional,
+		),
+		file: FlagString("file").pipe(
+			FlagWithDescription("Path of the file inside the version"),
+			FlagOptional,
+		),
+		expiresInSeconds: FlagInt("expires-in-seconds").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Seconds until the link expires (900 to 86400)"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(artifactsCreateLinkCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Anyone with the URL can download this file without a key until expiry. The link cannot be revoked individually. Treat it as a secret. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const artifactsDeleteCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "artifacts delete",
 	apiGroup: "artifacts",
@@ -6668,6 +6738,48 @@ const filesCompleteUploadCommand = CommandMake(
 ).pipe(
 	CommandWithDescription(
 		"Join the uploaded parts into the file once every part is in. The file is refused, and the upload kept, when a part is missing; it is refused and removed when its SHA-256 differs. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
+const filesCreateLinkCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "files create-link",
+	apiGroup: "files",
+	apiEndpoint: "createLink",
+	hasBody: true,
+	flags: [
+		{
+			propName: "fileId",
+			flagName: "file-id",
+			wireName: "file_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "expiresInSeconds",
+			flagName: "expires-in-seconds",
+			wireName: "expires_in_seconds",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+	],
+}
+
+const filesCreateLinkCommand = CommandMake(
+	"create-link",
+	{
+		fileId: FlagString("file-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("File ID")),
+		expiresInSeconds: FlagInt("expires-in-seconds").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Seconds until the link expires (900 to 86400)"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(filesCreateLinkCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Anyone with the URL can download this file without a key until expiry. The link cannot be revoked individually. Treat it as a secret. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -16562,6 +16674,7 @@ export const buildGeneratedResourceCommands = <
 			CommandWithDescription("Upload, list, inspect and delete artifacts such as skills"),
 			CommandWithSubcommands([
 				artifactsCreateCommand,
+				artifactsCreateLinkCommand,
 				artifactsDeleteCommand,
 				artifactsInspectSkillCommand,
 				artifactsListCommand,
@@ -16737,6 +16850,7 @@ export const buildGeneratedResourceCommands = <
 			CommandWithDescription("Upload, list, retrieve and delete files"),
 			CommandWithSubcommands([
 				filesCompleteUploadCommand,
+				filesCreateLinkCommand,
 				filesCreateUploadCommand,
 				filesDeleteCommand,
 				filesListCommand,

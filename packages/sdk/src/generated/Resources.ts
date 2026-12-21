@@ -206,6 +206,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"artifacts", "create">,
 		EndpointJsonBody<"artifacts", "create">
 	>
+	readonly "artifacts.createLink": OperationShape<
+		EndpointParams<"artifacts", "createLink">,
+		EndpointQuery<"artifacts", "createLink">,
+		RequestBody<"artifacts", "createLink">,
+		EndpointSuccess<"artifacts", "createLink">,
+		EndpointJsonSuccess<"artifacts", "createLink">,
+		EndpointJsonBody<"artifacts", "createLink">
+	>
 	readonly "artifacts.delete": OperationShape<
 		EndpointParams<"artifacts", "delete">,
 		EndpointQuery<"artifacts", "delete">,
@@ -869,6 +877,14 @@ export interface CheckfuOperations {
 		EndpointSuccess<"files", "completeUpload">,
 		EndpointJsonSuccess<"files", "completeUpload">,
 		EndpointJsonBody<"files", "completeUpload">
+	>
+	readonly "files.createLink": OperationShape<
+		EndpointParams<"files", "createLink">,
+		EndpointQuery<"files", "createLink">,
+		RequestBody<"files", "createLink">,
+		EndpointSuccess<"files", "createLink">,
+		EndpointJsonSuccess<"files", "createLink">,
+		EndpointJsonBody<"files", "createLink">
 	>
 	readonly "files.createUpload": OperationShape<
 		EndpointParams<"files", "createUpload">,
@@ -3271,6 +3287,51 @@ export class EffectArtifactsResource {
 						}),
 					decodeResponse(CheckfuApi, { group: "artifacts", endpoint: "create" }),
 				),
+			),
+			options,
+		)
+	}
+
+	/** Anyone with the URL can download this file without a key until expiry. The link cannot be revoked individually. Treat it as a secret. */
+	createLink(
+		artifactId: PathParam<"artifacts", "createLink", "artifact_id">,
+		params: RequestBody<"artifacts", "createLink">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"artifacts", "createLink">>, CheckfuSdkError>
+	createLink(
+		artifactId: PathParam<"artifacts", "createLink", "artifact_id">,
+		params: RequestBody<"artifacts", "createLink">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"artifacts", "createLink">, CheckfuSdkError>
+	createLink(
+		artifactId: PathParam<"artifacts", "createLink", "artifact_id">,
+		params: RequestBody<"artifacts", "createLink">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"artifacts", "createLink">
+		| WithResponse<EndpointSuccess<"artifacts", "createLink">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("artifacts", "createLink", { artifact_id: artifactId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("artifacts.createLink", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.artifacts.createLink",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.artifacts.createLink({
+									params: pathParams,
+									payload: requestPayload("artifacts", "createLink", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "artifacts", endpoint: "createLink" }),
+						),
+					),
 			),
 			options,
 		)
@@ -7056,6 +7117,50 @@ export class EffectFilesResource {
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "files", endpoint: "completeUpload" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Anyone with the URL can download this file without a key until expiry. The link cannot be revoked individually. Treat it as a secret. */
+	createLink(
+		fileId: PathParam<"files", "createLink", "file_id">,
+		params: RequestBody<"files", "createLink">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"files", "createLink">>, CheckfuSdkError>
+	createLink(
+		fileId: PathParam<"files", "createLink", "file_id">,
+		params: RequestBody<"files", "createLink">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"files", "createLink">, CheckfuSdkError>
+	createLink(
+		fileId: PathParam<"files", "createLink", "file_id">,
+		params: RequestBody<"files", "createLink">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"files", "createLink"> | WithResponse<EndpointSuccess<"files", "createLink">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("files", "createLink", { file_id: fileId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("files.createLink", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.files.createLink",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.files.createLink({
+									params: pathParams,
+									payload: requestPayload("files", "createLink", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "files", endpoint: "createLink" }),
 						),
 					),
 			),

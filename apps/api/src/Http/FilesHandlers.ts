@@ -1,3 +1,4 @@
+import { makeDownloadLinks } from "./DownloadLinks.ts"
 import { FileId } from "@checkfu/domain/File"
 import { DELETED } from "@checkfu/domain/Listing"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
@@ -323,6 +324,35 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 				return upload
 			})
 
+		const links = yield* makeDownloadLinks
+		const download = (
+			request: HttpServerRequest.HttpServerRequest,
+			id: FileId,
+			workspaceId: WorkspaceId,
+			expected?: string,
+		) =>
+			Effect.gen(function* () {
+				const state = yield* requireReady(id, workspaceId)
+				if (expected !== undefined && expected !== state.sha256) {
+					return yield* reject(404, "File changed.")
+				}
+				return yield* serveBytes(request, {
+					etag: `"${state.sha256}"`,
+					size: state.size,
+					contentType: state.content_type,
+					filename: state.filename,
+					read: (range) =>
+						Effect.gen(function* () {
+							const body = yield* stored(store.content(id, range))
+							if (body === null) {
+								yield* requireReady(id, workspaceId)
+								yield* Effect.logError("File bytes are missing", { file_id: id })
+								return yield* reject(500, "Failed to load the file.")
+							}
+							return body
+						}),
+				})
+			})
 		return handlers
 			.handle("createUpload", ({ payload }) =>
 				Effect.gen(function* () {
@@ -535,25 +565,29 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 			)
 			.handleRaw("content", ({ params, request }) =>
 				Effect.gen(function* () {
-					const workspaceId = yield* CurrentWorkspace
+					return yield* download(request, params.file_id, yield* CurrentWorkspace)
+				}).pipe(handled),
+			)
+			.handle("createLink", ({ params, payload }) =>
+				Effect.gen(function* () {
+					const workspace = yield* CurrentWorkspace
 					const id = params.file_id
-					const state = yield* requireReady(id, workspaceId)
-					return yield* serveBytes(request, {
-						etag: `"${state.sha256}"`,
-						size: state.size,
-						contentType: state.content_type,
-						filename: state.filename,
-						read: (range) =>
-							Effect.gen(function* () {
-								const body = yield* stored(store.content(id, range))
-								if (body === null) {
-									yield* requireReady(id, workspaceId)
-									yield* Effect.logError("File bytes are missing", { file_id: id })
-									return yield* reject(500, "Failed to load the file.")
-								}
-								return body
-							}),
-					})
+					const state = yield* requireReady(id, workspace)
+					return yield* links.create(
+						workspace,
+						{ group: "files", id },
+						state.sha256,
+						payload.expires_in_seconds,
+					)
+				}).pipe(handled),
+			)
+			.handleRaw("download", ({ params, request, query }) =>
+				Effect.gen(function* () {
+					const { target, workspace, sha256 } = yield* links.verify(query.token, params.file_id)
+					if (target.group !== "files") {
+						return yield* reject(404, "Invalid download link.")
+					}
+					return yield* download(request, target.id, workspace, sha256)
 				}).pipe(handled),
 			)
 			.handle("delete", ({ params }) =>

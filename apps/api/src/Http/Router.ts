@@ -132,7 +132,12 @@ export const ApiTracerDisabledWhen: Layer.Layer<never> = Layer.succeed(
 	(request) => {
 		const path = requestPath(request)
 		const verification = request.method === "GET" && path.startsWith("/v1/incoming/")
-		return path === "/health" || path.startsWith("/connect/") || verification
+		return (
+			path === "/health" ||
+			path.startsWith("/connect/") ||
+			verification ||
+			/^\/v1\/(?:files|artifacts)\/[^/]+\/download$/u.test(path)
+		)
 	},
 )
 

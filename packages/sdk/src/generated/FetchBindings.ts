@@ -505,6 +505,25 @@ export class ArtifactsResource {
 		)
 	}
 
+	/** Anyone with the URL can download this file without a key until expiry. The link cannot be revoked individually. Treat it as a secret. */
+	createLink(
+		artifactId: PromiseOperationTypes["artifacts.createLink"]["path"]["artifact_id"],
+		params: PromiseOperationTypes["artifacts.createLink"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["artifacts.createLink"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "artifacts.createLink",
+				method: "POST",
+				path: "/v1/artifacts/{artifact_id}/links",
+				safety: "pre-commit-only",
+			},
+			{ path: { artifact_id: artifactId }, body: params },
+			options,
+		)
+	}
+
 	/** Permanently delete an artifact and every version of its files, and send an artifact.deleted event. */
 	delete(
 		artifactId: PromiseOperationTypes["artifacts.delete"]["path"]["artifact_id"],
@@ -2137,6 +2156,25 @@ export class FilesResource {
 				method: "POST",
 				path: "/v1/files/{file_id}/complete",
 				safety: "idempotent",
+			},
+			{ path: { file_id: fileId }, body: params },
+			options,
+		)
+	}
+
+	/** Anyone with the URL can download this file without a key until expiry. The link cannot be revoked individually. Treat it as a secret. */
+	createLink(
+		fileId: PromiseOperationTypes["files.createLink"]["path"]["file_id"],
+		params: PromiseOperationTypes["files.createLink"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["files.createLink"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "files.createLink",
+				method: "POST",
+				path: "/v1/files/{file_id}/links",
+				safety: "pre-commit-only",
 			},
 			{ path: { file_id: fileId }, body: params },
 			options,
@@ -6678,6 +6716,11 @@ export type JsonArtifactFile = {
 	readonly size: number
 	readonly content_type: string
 }
+export type JsonArtifactLinkBodyInput = {
+	readonly version: number
+	readonly file: string
+	readonly expires_in_seconds: number
+}
 export type JsonArtifactDeleted = { readonly id: string; readonly type: "artifact_deleted" }
 export type JsonArtifactKeptFileInputInput = {
 	readonly path: string
@@ -8779,6 +8822,7 @@ export type JsonUpdateEvalSetBodyInput = {
 	readonly graders?: ReadonlyArray<JsonEvalGraderInput> | undefined
 }
 export type JsonCompleteFileUploadBodyInput = { readonly sha256: string }
+export type JsonFileLinkBodyInput = { readonly expires_in_seconds: number }
 export type JsonCreateFileUploadBodyInput = {
 	readonly filename: string
 	readonly content_type?: string | undefined
@@ -10446,6 +10490,12 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 		}
+	}
+	"artifacts.createLink": {
+		readonly path: { readonly artifact_id: string }
+		readonly query: never
+		readonly body: JsonArtifactLinkBodyInput
+		readonly result: { readonly url: string; readonly expires_at: string }
 	}
 	"artifacts.delete": {
 		readonly path: { readonly artifact_id: string }
@@ -12659,6 +12709,12 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly expires_at: string | null
 		}
+	}
+	"files.createLink": {
+		readonly path: { readonly file_id: string }
+		readonly query: never
+		readonly body: JsonFileLinkBodyInput
+		readonly result: { readonly url: string; readonly expires_at: string }
 	}
 	"files.createUpload": {
 		readonly path: never

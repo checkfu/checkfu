@@ -162,6 +162,12 @@ describe("Cloudflare Forge pipeline", () => {
 			{ group: "artifacts", name: "create", httpMethod: "POST", path: "/v1/artifacts" },
 			{
 				group: "artifacts",
+				name: "create-link",
+				httpMethod: "POST",
+				path: "/v1/artifacts/{artifact_id}/links",
+			},
+			{
+				group: "artifacts",
 				name: "delete",
 				httpMethod: "DELETE",
 				path: "/v1/artifacts/{artifact_id}",
@@ -597,6 +603,12 @@ describe("Cloudflare Forge pipeline", () => {
 				name: "complete-upload",
 				httpMethod: "POST",
 				path: "/v1/files/{file_id}/complete",
+			},
+			{
+				group: "files",
+				name: "create-link",
+				httpMethod: "POST",
+				path: "/v1/files/{file_id}/links",
 			},
 			{ group: "files", name: "create-upload", httpMethod: "POST", path: "/v1/files/uploads" },
 			{ group: "files", name: "delete", httpMethod: "DELETE", path: "/v1/files/{file_id}" },
@@ -1726,7 +1738,7 @@ describe("Cloudflare Forge pipeline", () => {
 		expect(cli?.path).toBe("cli-resource-commands.mdx")
 		expect(cli?.content).toContain("| `sessions:usage:requests` | `list` |\n")
 		expect(cli?.content).toContain(
-			"| `files` | `complete-upload`, `create-upload`, `delete`, `list`, `retrieve`, `retrieve-upload`, `upload`, `download` |\n",
+			"| `files` | `complete-upload`, `create-link`, `create-upload`, `delete`, `list`, `retrieve`, `retrieve-upload`, `upload`, `download` |\n",
 		)
 		expect(sdk?.path).toBe("sdk-resources.mdx")
 		expect(sdk?.content).toContain(

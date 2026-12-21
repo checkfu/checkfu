@@ -2289,6 +2289,71 @@
 					}
 				}
 			},
+			"GET /v1/artifacts/{artifact_id}/download": {
+				"operationId": "artifacts.download",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "artifact_id",
+						"required": true,
+						"schemaHash": "9ac136edb99a2063b3091602181c8d2022fdccb5b514991319d58544c2e57e95"
+					},
+					{
+						"in": "query",
+						"name": "token",
+						"required": true,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/octet-stream"],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "a9fa713380b875ac82c3c87748da28faab35c138d8182c54e949f2f6f3833abb"
+					},
+					"206": {
+						"contentTypes": ["application/octet-stream"],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "a9fa713380b875ac82c3c87748da28faab35c138d8182c54e949f2f6f3833abb"
+					},
+					"304": {
+						"contentTypes": [],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"416": {
+						"contentTypes": [],
+						"schemaHash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"GET /v1/artifacts/{artifact_id}/skill": {
 				"operationId": "artifacts.inspectSkill",
 				"parameters": [
@@ -5160,6 +5225,71 @@
 					"403": {
 						"contentTypes": ["application/json"],
 						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"416": {
+						"contentTypes": [],
+						"schemaHash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"GET /v1/files/{file_id}/download": {
+				"operationId": "files.download",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "file_id",
+						"required": true,
+						"schemaHash": "9ac136edb99a2063b3091602181c8d2022fdccb5b514991319d58544c2e57e95"
+					},
+					{
+						"in": "query",
+						"name": "token",
+						"required": true,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/octet-stream"],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "a9fa713380b875ac82c3c87748da28faab35c138d8182c54e949f2f6f3833abb"
+					},
+					"206": {
+						"contentTypes": ["application/octet-stream"],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "a9fa713380b875ac82c3c87748da28faab35c138d8182c54e949f2f6f3833abb"
+					},
+					"304": {
+						"contentTypes": [],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
 					},
 					"404": {
 						"contentTypes": ["application/json"],
@@ -10921,6 +11051,72 @@
 					}
 				}
 			},
+			"POST /v1/artifacts/{artifact_id}/links": {
+				"operationId": "artifacts.createLink",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "artifact_id",
+						"required": true,
+						"schemaHash": "9ac136edb99a2063b3091602181c8d2022fdccb5b514991319d58544c2e57e95"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": ["expires_in_seconds", "file", "version"],
+					"requiredFields": ["expires_in_seconds", "file", "version"],
+					"schemaHash": "0bc2feb9b7a621581c1af8c8e7813331b08e57fa59b39e3543fe8c5b91e98d3a"
+				},
+				"responses": {
+					"201": {
+						"contentTypes": ["application/json"],
+						"fields": ["expires_at", "url"],
+						"requiredFields": ["expires_at", "url"],
+						"schemaHash": "9ee237475cf02da0625e7461f83fd96a2cfbda6c4759da8e9a663a298b1c368e"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"POST /v1/artifacts/{artifact_id}/versions": {
 				"operationId": "artifacts.createVersion",
 				"parameters": [
@@ -14301,6 +14497,72 @@
 							"type"
 						],
 						"schemaHash": "139fea2c9cf3830f81f1478fccbd8b46089933b5de643620cdf96bbc96734055"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"POST /v1/files/{file_id}/links": {
+				"operationId": "files.createLink",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "file_id",
+						"required": true,
+						"schemaHash": "9ac136edb99a2063b3091602181c8d2022fdccb5b514991319d58544c2e57e95"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": ["expires_in_seconds"],
+					"requiredFields": ["expires_in_seconds"],
+					"schemaHash": "7bb8b5d1ad2073edb8684619c63a121d8a065282aecc3b58b1d2560709f1df3c"
+				},
+				"responses": {
+					"201": {
+						"contentTypes": ["application/json"],
+						"fields": ["expires_at", "url"],
+						"requiredFields": ["expires_at", "url"],
+						"schemaHash": "9ee237475cf02da0625e7461f83fd96a2cfbda6c4759da8e9a663a298b1c368e"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -22129,6 +22391,7 @@
 					"ApplicationToolRecord",
 					"ApplicationToolStore",
 					"Artifact",
+					"ArtifactCreateLinkParams",
 					"ArtifactCreateParams",
 					"ArtifactInspectSkillParams",
 					"ArtifactListParams",
@@ -22196,6 +22459,7 @@
 					"EventsPage",
 					"FetchRequestOptions",
 					"FileCompleteUploadParams",
+					"FileCreateLinkParams",
 					"FileCreateUploadParams",
 					"FileListParams",
 					"GoalCreateParams",
@@ -23523,6 +23787,7 @@
 					"ArtifactFromFileInput",
 					"ArtifactId",
 					"ArtifactKeptFileInput",
+					"ArtifactLinkBody",
 					"ArtifactMount",
 					"ArtifactMountParams",
 					"artifactMountPath",
@@ -23661,6 +23926,7 @@
 					"DenyMessage",
 					"DockerfileImportResult",
 					"DockerfileUnmappedLine",
+					"DownloadLink",
 					"EffectAgentsResource",
 					"EffectEnvironmentsResource",
 					"EffectResources",
@@ -23697,6 +23963,7 @@
 					"EvaluatedPermission",
 					"FILE_MOUNT_ROOT",
 					"FileId",
+					"FileLinkBody",
 					"FileMount",
 					"FileMountParams",
 					"fileMountPath",
@@ -24175,6 +24442,7 @@
 					"ApiStatusErrorInstance",
 					"ApiStatusErrorOptions",
 					"Artifact",
+					"ArtifactCreateLinkParams",
 					"ArtifactCreateParams",
 					"ArtifactFile",
 					"ArtifactFileInput",
@@ -24334,6 +24602,7 @@
 					"EvaluatedPermission",
 					"FetchRequestOptions",
 					"FileCompleteUploadParams",
+					"FileCreateLinkParams",
 					"FileCreateUploadParams",
 					"FileId",
 					"FileListParams",
@@ -24661,6 +24930,7 @@
 					"apiKeysList",
 					"apiKeysRetrieve",
 					"artifactsCreate",
+					"artifactsCreateLink",
 					"artifactsDelete",
 					"artifactsInspectSkill",
 					"artifactsList",
@@ -24746,6 +25016,7 @@
 					"evalSetsRunsList",
 					"evalSetsUpdate",
 					"filesCompleteUpload",
+					"filesCreateLink",
 					"filesCreateUpload",
 					"filesDelete",
 					"filesList",
@@ -25141,6 +25412,7 @@
 					"ArtifactFromFileInput",
 					"ArtifactId",
 					"ArtifactKeptFileInput",
+					"ArtifactLinkBody",
 					"ArtifactMount",
 					"ArtifactMountParams",
 					"artifactMountPath",
@@ -25262,6 +25534,7 @@
 					"DenyMessage",
 					"DockerfileImportResult",
 					"DockerfileUnmappedLine",
+					"DownloadLink",
 					"ENVIRONMENT_VARIABLE_NAME",
 					"EnvironmentBrowser",
 					"EnvironmentBuild",
@@ -25291,6 +25564,7 @@
 					"EvaluatedPermission",
 					"FILE_MOUNT_ROOT",
 					"FileId",
+					"FileLinkBody",
 					"FileMount",
 					"FileMountParams",
 					"fileMountPath",
@@ -26057,6 +26331,11 @@
 				"path": "/v1/artifacts",
 				"kind": "unary"
 			},
+			"artifacts.createLink": {
+				"httpMethod": "POST",
+				"path": "/v1/artifacts/{artifact_id}/links",
+				"kind": "unary"
+			},
 			"artifacts.delete": {
 				"httpMethod": "DELETE",
 				"path": "/v1/artifacts/{artifact_id}",
@@ -26470,6 +26749,11 @@
 			"files.completeUpload": {
 				"httpMethod": "POST",
 				"path": "/v1/files/{file_id}/complete",
+				"kind": "unary"
+			},
+			"files.createLink": {
+				"httpMethod": "POST",
+				"path": "/v1/files/{file_id}/links",
 				"kind": "unary"
 			},
 			"files.createUpload": {
@@ -28035,6 +28319,36 @@
 				},
 				{
 					"name": "name",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				}
+			]
+		},
+		"checkfu artifacts create-link": {
+			"command": "checkfu artifacts create-link",
+			"args": [],
+			"flags": [
+				{
+					"name": "artifact-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "current-version",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
+					"name": "expires-in-seconds",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
+					"name": "file",
 					"aliases": [],
 					"required": false,
 					"type": "string"
@@ -30492,6 +30806,24 @@
 					"aliases": [],
 					"required": false,
 					"type": "string"
+				}
+			]
+		},
+		"checkfu files create-link": {
+			"command": "checkfu files create-link",
+			"args": [],
+			"flags": [
+				{
+					"name": "expires-in-seconds",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
+					"name": "file-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
 				}
 			]
 		},

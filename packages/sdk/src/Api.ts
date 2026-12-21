@@ -108,6 +108,9 @@ import {
 	FILE_MOUNT_ROOT,
 	ArtifactName,
 	ArtifactPath,
+	FileLinkBody,
+	ArtifactLinkBody,
+	DownloadLink,
 	ArtifactContentType,
 	FileId,
 	FileName,
@@ -1696,6 +1699,7 @@ export const ApiPrincipal = Schema.Literals([
 	"callback_token",
 	"vendor_signature",
 	"connect_link",
+	"download_link",
 	"invite_token",
 	"anyone",
 ])
@@ -10717,6 +10721,7 @@ const Automations = HttpApiGroup.make("automations")
 	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
+const apiKeys = ["root_key", "named_key"] as const
 const fileParams = { file_id: FileId.annotate({ description: "File ID" }) }
 
 const FileLifetimeFromString = Schema.String.check(
@@ -10741,6 +10746,26 @@ const FileLifetimeFromString = Schema.String.check(
 	)
 
 const Files = HttpApiGroup.make("files")
+	.add(
+		HttpApiEndpoint.post("createLink", "/v1/files/:file_id/links", {
+			params: fileParams,
+			payload: FileLinkBody,
+			success: DownloadLink.pipe(HttpApiSchema.status(201)),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Create an expiring download link for a file")
+			.annotate(
+				OpenApi.Description,
+				"Anyone with the URL can download this file without a key until expiry. The link cannot be revoked individually. Treat it as a secret.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-checkfu-mcp": false,
+				"x-forge-group-name": "files",
+				"x-forge-method-name": "createLink",
+				"x-checkfu-endpoint": { group: "files", endpoint: "createLink" },
+			}),
+	)
+
 	.add(
 		HttpApiEndpoint.post("upload", "/v1/files", {
 			headers: IdempotencyHeaders,
@@ -10975,10 +11000,49 @@ const Files = HttpApiGroup.make("files")
 	.annotate(OpenApi.Description, "Upload files to give to agents, and download files they produce")
 	.middleware(WorkspaceScope)
 	.middleware(Authentication)
+	.annotateEndpoints(ApiAccess, apiKeys)
+	.add(
+		HttpApiEndpoint.get("download", "/v1/files/:file_id/download", {
+			params: fileParams,
+			query: { token: Schema.String },
+			success: RANGED_DOWNLOAD,
+			error: HandlerErrors,
+		})
+			.annotate(ApiAccess, ["download_link"])
+			.annotate(OpenApi.Summary, "Download a file with a signed link")
+			.annotate(OpenApi.Override, {
+				"x-forge-skip": true,
+				"x-checkfu-endpoint": { group: "files", endpoint: "download" },
+			})
+			.annotate(OpenApi.Transform, withRangeNotSatisfiable),
+	)
 
 const ARTIFACT_UPLOAD_LIMIT = `A version holds at most ${MAX_ARTIFACT_FILES} files, ${MAX_ARTIFACT_FILE_BYTES / 1024 / 1024} MiB each and ${MAX_ARTIFACT_TOTAL_BYTES / 1024 / 1024} MiB in total. Content sent inline in JSON is at most ${MAX_INLINE_FILE_BYTES / 1024 / 1024} MiB per file and ${MAX_INLINE_TOTAL_BYTES / 1024 / 1024} MiB per request, in a body of at most ${MAX_ARTIFACT_BODY_BYTES} bytes; upload a larger file with POST /v1/files and name it by its id.`
 
 const Artifacts = HttpApiGroup.make("artifacts")
+	.add(
+		HttpApiEndpoint.post("createLink", "/v1/artifacts/:artifact_id/links", {
+			params: artifactParams,
+			payload: ArtifactLinkBody,
+			success: DownloadLink.pipe(HttpApiSchema.status(201)),
+			error: BodyErrors,
+		})
+			.annotate(
+				OpenApi.Summary,
+				"Create an expiring download link for one file in an artifact version",
+			)
+			.annotate(
+				OpenApi.Description,
+				"Anyone with the URL can download this file without a key until expiry. The link cannot be revoked individually. Treat it as a secret.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-checkfu-mcp": false,
+				"x-forge-group-name": "artifacts",
+				"x-forge-method-name": "createLink",
+				"x-checkfu-endpoint": { group: "artifacts", endpoint: "createLink" },
+			}),
+	)
+
 	.add(
 		HttpApiEndpoint.post("create", "/v1/artifacts", {
 			headers: IdempotencyHeaders,
@@ -11210,6 +11274,22 @@ const Artifacts = HttpApiGroup.make("artifacts")
 	.annotate(OpenApi.Description, "Manage artifacts")
 	.middleware(WorkspaceScope)
 	.middleware(Authentication)
+	.annotateEndpoints(ApiAccess, apiKeys)
+	.add(
+		HttpApiEndpoint.get("download", "/v1/artifacts/:artifact_id/download", {
+			params: artifactParams,
+			query: { token: Schema.String },
+			success: RANGED_DOWNLOAD,
+			error: HandlerErrors,
+		})
+			.annotate(ApiAccess, ["download_link"])
+			.annotate(OpenApi.Summary, "Download an artifact file with a signed link")
+			.annotate(OpenApi.Override, {
+				"x-forge-skip": true,
+				"x-checkfu-endpoint": { group: "artifacts", endpoint: "download" },
+			})
+			.annotate(OpenApi.Transform, withRangeNotSatisfiable),
+	)
 
 const Vaults = HttpApiGroup.make("vaults")
 	.add(
@@ -13589,7 +13669,6 @@ type CheckfuApiGroup =
 	| typeof HistoryStores
 	| typeof Runner
 
-const apiKeys = ["root_key", "named_key"] as const
 const rootKey = ["root_key"] as const
 
 /** Complete Checkfu HTTP API definition aggregating all endpoint groups and middleware; each group says who may call it. */
@@ -13624,8 +13703,8 @@ export const CheckfuApi: HttpApi.HttpApi<
 		Environments.annotateEndpoints(ApiAccess, apiKeys),
 		Sessions.annotateEndpoints(ApiAccess, apiKeys),
 		Automations.annotateEndpoints(ApiAccess, apiKeys),
-		Artifacts.annotateEndpoints(ApiAccess, apiKeys),
-		Files.annotateEndpoints(ApiAccess, apiKeys),
+		Artifacts,
+		Files,
 		Vaults.annotateEndpoints(ApiAccess, apiKeys),
 		ConnectPages.annotateEndpoints(ApiAccess, ["connect_link"]),
 		Webhooks.annotateEndpoints(ApiAccess, apiKeys),

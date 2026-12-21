@@ -508,6 +508,8 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 
 	it("rejects missing and wrong credentials on every operation that uses the API key", async () => {
 		const noApiKeyOperations = [
+			"GET /v1/files/{file_id}/download",
+			"GET /v1/artifacts/{artifact_id}/download",
 			"GET /health",
 			"GET /v1/invites/accept",
 			"POST /v1/invites/accept",
@@ -837,6 +839,8 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/api_keys/{api_key_id}/archive",
 						"/v1/artifacts",
 						"/v1/artifacts/{artifact_id}",
+						"/v1/artifacts/{artifact_id}/download",
+						"/v1/artifacts/{artifact_id}/links",
 						"/v1/artifacts/{artifact_id}/skill",
 						"/v1/artifacts/{artifact_id}/versions",
 						"/v1/artifacts/{artifact_id}/versions/{version}",
@@ -914,6 +918,8 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/files/{file_id}",
 						"/v1/files/{file_id}/complete",
 						"/v1/files/{file_id}/content",
+						"/v1/files/{file_id}/download",
+						"/v1/files/{file_id}/links",
 						"/v1/files/{file_id}/parts/{part_number}",
 						"/v1/files/{file_id}/upload",
 						"/v1/goals",
