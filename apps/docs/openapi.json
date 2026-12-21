@@ -126583,7 +126583,7 @@
 						}
 					}
 				},
-				"description": "Follow a session's event stream over server-sent events (SSE). Pass after to resume from a sequence number.",
+				"description": "Follow a session's event stream over server-sent events (SSE) or upgrade to WebSocket for bidirectional application tool results. Pass after to resume from a sequence number.",
 				"summary": "Stream session events",
 				"x-forge-group-name": "sessions.events",
 				"x-forge-method-name": "stream",

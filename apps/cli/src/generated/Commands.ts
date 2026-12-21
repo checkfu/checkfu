@@ -12294,7 +12294,7 @@ const sessionsEventsStreamCommand = CommandMake(
 	(flags) => invokeGeneratedStream(sessionsEventsStreamCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Follow a session's event stream over server-sent events (SSE). Pass after to resume from a sequence number.",
+		"Follow a session's event stream over server-sent events (SSE) or upgrade to WebSocket for bidirectional application tool results. Pass after to resume from a sequence number.",
 	),
 	CommandWithExamples([
 		{

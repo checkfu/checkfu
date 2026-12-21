@@ -1,3 +1,4 @@
+import type { SessionTransportOptions } from "./SessionSocket.ts"
 import {
 	APIConnectionError,
 	APIUserAbortError,
@@ -39,7 +40,7 @@ import type { HeaderMap, RetrySafety } from "./TransportCore.ts"
 export type { PromiseRequestOptions, PromiseSdkRuntime }
 
 /** Options for a session event stream. */
-export interface PromiseStreamOptions extends SseStreamOptions {
+export interface PromiseStreamOptions extends SseStreamOptions, SessionTransportOptions {
 	readonly allowUnknownEventTypes?: false | undefined
 	readonly signal?: AbortSignal | undefined
 	/** Called once when the stream first opens, before any event is read. */
@@ -1121,6 +1122,8 @@ export const streamSessionEventsPromise = <Event>(
 		streamOptions === undefined
 			? undefined
 			: {
+					transport: streamOptions.transport,
+					onToolChannel: streamOptions.onToolChannel,
 					idempotencyKey: streamOptions.idempotencyKey,
 					...(streamOptions.allowUnknownEventTypes === true
 						? { allowUnknownEventTypes: true }

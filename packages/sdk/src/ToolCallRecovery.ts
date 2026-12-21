@@ -1,3 +1,4 @@
+import type { SessionToolChannel } from "./SessionSocket.ts"
 import type { Checkfu, JsonSessionEvent } from "./Checkfu.ts"
 import { isAPIStatusError } from "./ErrorClasses.ts"
 import { MAX_CUSTOM_TOOL_RESULT_LENGTH } from "./Limits.ts"
@@ -39,6 +40,8 @@ export interface ApplicationToolPause {
 }
 
 export interface ResumeToolCallsOptions {
+	/** Submit stored outcomes over this session socket. */
+	readonly channel?: SessionToolChannel | undefined
 	readonly handlers: Readonly<Record<string, ApplicationToolHandler | undefined>>
 	readonly store: ApplicationToolStore
 	/** Limit an event-triggered resume to the Session and pause that were observed. */
@@ -177,7 +180,7 @@ async function resumeCall(
 	pause: PendingPause,
 	call: CustomCall,
 	stillPending: () => Promise<boolean>,
-	{ handlers, store, signal }: ResumeToolCallsOptions,
+	{ handlers, store, signal, channel }: ResumeToolCallsOptions,
 ): Promise<ResumedToolCall> {
 	const invocationId = await stableInvocationId(client.baseURL, sessionId, call.id)
 	const common = { invocationId, callId: call.id, name: call.name }
@@ -220,21 +223,18 @@ async function resumeCall(
 	const isError = record.outcome.status === "failed"
 	const eventId = "result-" + invocationId
 	try {
-		const receipt = await client.sessions.events.send(
-			sessionId,
-			{
-				events: [
-					{
-						id: eventId,
-						type: "user.custom_tool_result",
-						custom_tool_use_id: call.id,
-						content: [{ type: "text", text }],
-						is_error: isError,
-					},
-				],
-			},
-			{ signal },
-		)
+		const answer = {
+			id: eventId,
+			type: "user.custom_tool_result",
+			custom_tool_use_id: call.id,
+			content: [{ type: "text", text }],
+			is_error: isError,
+		} as const
+		if (channel) {
+			signal?.throwIfAborted()
+			return { ...common, status: "submitted", resultEventId: await channel.submit(answer) }
+		}
+		const receipt = await client.sessions.events.send(sessionId, { events: [answer] }, { signal })
 		const result = receipt.data.find(
 			(event) => event.type === "user.custom_tool_result" && event.custom_tool_use_id === call.id,
 		)
@@ -275,6 +275,9 @@ export async function resumeToolCalls(
 	options: ResumeToolCallsOptions,
 ): Promise<ResumeToolCallsResult> {
 	const { expectedPause, signal } = options
+	if (options.channel && options.channel.sessionId !== sessionId) {
+		throw new Error("Tool channel belongs to a different session.")
+	}
 	if (expectedPause !== undefined && expectedPause.sessionId !== sessionId) {
 		return { pause: null, calls: [] }
 	}

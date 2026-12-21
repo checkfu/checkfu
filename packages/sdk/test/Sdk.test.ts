@@ -5965,6 +5965,37 @@ describe("application tool recovery", () => {
 		}
 	}
 
+	it("resubmits a saved socket outcome with the same event id after a lost acknowledgment", async () => {
+		const { client, submissions } = clientFixture()
+		const { store } = storeFixture()
+		const lookup = vi.fn(() => ({ status: "succeeded" as const, text: "done" }))
+		const ids: Array<string | undefined> = []
+		const channel = {
+			sessionId: "sess_1",
+			submit: async (result: { readonly id?: string }) => {
+				ids.push(result.id)
+				if (ids.length === 1) {
+					throw new Error("Disconnected")
+				}
+				return "sevt_retry"
+			},
+		}
+		try {
+			const recover = () =>
+				resumeToolCalls(client, "sess_1", { store, handlers: { lookup }, channel })
+			expect((await recover()).calls[0]?.status).toBe("submission_pending")
+			expect((await recover()).calls[0]).toMatchObject({
+				status: "submitted",
+				resultEventId: "sevt_retry",
+			})
+			expect(ids[0]).toMatch(/^result-/u)
+			expect(ids[1]).toBe(ids[0])
+			expect(lookup).toHaveBeenCalledTimes(1)
+			expect(submissions).toEqual([])
+		} finally {
+			await client.close()
+		}
+	})
 	it("follows the event cursor, ignores a newer event, and respects a concurrent claim", async () => {
 		const { client, pages, submissions } = clientFixture()
 		const { store } = storeFixture()

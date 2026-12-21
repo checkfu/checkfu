@@ -3800,7 +3800,7 @@ export class SessionsEventsResource {
 		params?: StreamSessionEventsParams,
 		options?: AnyPromiseStreamOptions,
 	): EventStreamPromise<JsonSessionStreamEvent | UnknownSessionEventJson>
-	/** Follow a session's event stream over server-sent events (SSE). Pass after to resume from a sequence number. */
+	/** Follow a session's event stream over server-sent events (SSE) or upgrade to WebSocket for bidirectional application tool results. Pass after to resume from a sequence number. */
 	stream(
 		sessionId: PromiseOperationTypes["sessions.events.stream"]["path"]["session_id"],
 		params?: StreamSessionEventsParams,

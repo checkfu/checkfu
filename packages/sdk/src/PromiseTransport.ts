@@ -506,6 +506,7 @@ export const fetchOnce = async (
 	runtime: PromiseSdkRuntime,
 	request: PreparedRequest,
 	signal: AbortSignal,
+	socket?: (url: string, headers: Headers, signal: AbortSignal) => Promise<Response>,
 ): Promise<Response> => {
 	const { config } = runtime
 	const send = config.fetch ?? ((input, init) => globalThis.fetch(input, init))
@@ -527,14 +528,16 @@ export const fetchOnce = async (
 	let response: Response
 	try {
 		response = await settleOnAbort(
-			send(url, {
-				...config.fetchOptions,
-				method: request.method,
-				headers,
-				...(request.body === undefined ? {} : { body: request.body.slice() }),
-				redirect: "manual",
-				signal,
-			}),
+			socket
+				? socket(url, headers, signal)
+				: send(url, {
+						...config.fetchOptions,
+						method: request.method,
+						headers,
+						...(request.body === undefined ? {} : { body: request.body.slice() }),
+						redirect: "manual",
+						signal,
+					}),
 			signal,
 		)
 	} catch (error) {

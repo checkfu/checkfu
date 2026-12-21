@@ -9309,7 +9309,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Stream session events")
 			.annotate(
 				OpenApi.Description,
-				"Follow a session's event stream over server-sent events (SSE). Pass after to resume from a sequence number.",
+				"Follow a session's event stream over server-sent events (SSE) or upgrade to WebSocket for bidirectional application tool results. Pass after to resume from a sequence number.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions.events",

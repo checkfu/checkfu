@@ -11001,7 +11001,7 @@ export class EffectSessionsEventsResource {
 		params?: StreamSessionEventsParams,
 		options?: AnySessionEventsStreamOptions,
 	): Stream<EndpointSseEvent<"sessions", "streamEvents">, CheckfuSdkError>
-	/** Follow a session's event stream over server-sent events (SSE). Pass after to resume from a sequence number. */
+	/** Follow a session's event stream over server-sent events (SSE) or upgrade to WebSocket for bidirectional application tool results. Pass after to resume from a sequence number. */
 	stream(
 		sessionId: PathParam<"sessions", "streamEvents", "session_id">,
 		params?: StreamSessionEventsParams,
