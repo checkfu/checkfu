@@ -2026,6 +2026,7 @@ export const RepositoryCloneDepth = Schema.Int.check(
 })
 
 export const CodingTaskMount = Schema.Struct({
+	source_task: Schema.optionalKey(SessionId),
 	mode: Schema.Literals(["patch", "pr"]),
 	branch: Schema.String.check(
 		Schema.isPattern(/^checkfu\/[A-Za-z0-9_-]+$/u, { expected: "a task branch" }),

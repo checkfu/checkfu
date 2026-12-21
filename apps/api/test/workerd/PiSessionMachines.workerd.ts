@@ -1001,6 +1001,45 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		300_000,
 	)
 
+	it("starts a second coding task from the saved clone without carrying over edits or cloning again", async () => {
+		const source = {
+			agent: agentId,
+			environment_id: environmentId,
+			task: "Work on an isolated branch",
+			repository: "https://github.com/acme/api",
+			credential: TEST_GITHUB_TOKEN,
+			mode: "patch",
+			budget_micro_usd: 1_000_000,
+		}
+		type Task = { id: string; branch: string }
+		fakeOpenAI.setHandler((req) =>
+			req.toolOutputs.length === 0
+				? {
+						kind: "tool_call",
+						name: "bash",
+						arguments: {
+							cwd: "/workspace/repository",
+							command:
+								"set -e; test ! -e other.txt; echo private > other.txt; git add other.txt; git commit -qm isolated; git branch --show-current",
+						},
+					}
+				: { kind: "reply", text: req.toolOutputs[0] ?? "No result" },
+		)
+		const first = await createResource<Task>("/v1/coding_tasks", source)
+		await waitForSession(first.id, (s) => s.status === "idle" && s.turn === 1, 240_000)
+		expect((await outputsAt(first.id, 1)).files).toHaveLength(2)
+		const before = fakeGitHub.requests.length
+		const second = await createResource<Task>("/v1/coding_tasks", {
+			...source,
+			source_task: first.id,
+		})
+		expect(second.branch).not.toBe(first.branch)
+		await waitForSession(second.id, (s) => s.status === "idle" && s.turn === 1, 240_000)
+		const result = await apiJson<{ summary: string }>("/v1/coding_tasks/" + second.id)
+		expect(result.body.summary).toContain(second.branch)
+		expect((await outputsAt(second.id, 1)).files).toHaveLength(2)
+		expect(fakeGitHub.requests.slice(before).map((request) => request.path)).toEqual([])
+	}, 300_000)
 	it("checks out the branch it was asked for when a tag has the same name", async () => {
 		const tree = fakeGitHub.git("acme/api", "rev-parse", "main^{tree}").trim()
 		const tip = fakeGitHub.git("acme/api", "rev-parse", "main").trim()

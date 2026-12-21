@@ -569,6 +569,7 @@ const running = (run: SessionRunRecord): SessionRunRecord => ({
 /** The lineage a session saves its workspace in, and the commits one of its turns ran between. */
 export interface SessionRunCommits {
 	readonly lineageId: string
+	readonly cloneCommitId: string | null
 	readonly fromCommitId: string | null
 	readonly toCommitId: string | null
 }
@@ -2116,18 +2117,23 @@ export const makeSessionStore = (
 			WORKSPACE_COMMIT_STEP,
 			lastTurn,
 		)
-		return row === undefined ? getState().headCommitId : rowNullableString(row, "commit_id")
+		return row === undefined ? null : rowNullableString(row, "commit_id")
 	}
 
 	/**
 	 * The workspace commits a turn started from and ended with: the same when it saved no change,
 	 * and a fork's starting commit for the turns it copied.
 	 */
-	const getRunCommits = (turn: number): SessionRunCommits => ({
-		lineageId: getMeta().lineageId,
-		fromCommitId: commitSavedBy(turn - 1),
-		toCommitId: commitSavedBy(turn),
-	})
+	const getRunCommits = (turn: number): SessionRunCommits => {
+		const before = commitSavedBy(turn - 1)
+		return {
+			lineageId: getMeta().lineageId,
+			// A fork may fall back to its inherited head for diffs. Only an explicit pre-turn save is a reusable checkout.
+			cloneCommitId: turn === 1 ? before : null,
+			fromCommitId: before ?? getState().headCommitId,
+			toCommitId: commitSavedBy(turn) ?? getState().headCommitId,
+		}
+	}
 
 	/** Every event of one turn in order, archived payloads read back: what a replay of the turn reads. */
 	const readTurnEvents = async (turn: number): Promise<ReadonlyArray<SessionEventRow>> =>

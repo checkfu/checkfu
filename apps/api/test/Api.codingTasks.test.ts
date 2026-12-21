@@ -21,14 +21,14 @@ it("delegates one budgeted task on a stable branch and refuses conflicting retri
 		await Effect.runPromise(
 			Effect.gen(function* () {
 				const { fetch } = yield* makeApiHandler
-				const call = <A>(method: string, path: string, body?: unknown) =>
+				const call = <A>(method: string, path: string, body?: unknown, key = "coding-one") =>
 					Effect.flatMap(
 						sendRequest(fetch, {
 							method,
 							path,
 							headers:
 								path === "/v1/coding_tasks"
-									? { ...AUTH_HEADERS, "idempotency-key": "coding-one" }
+									? { ...AUTH_HEADERS, "idempotency-key": key }
 									: AUTH_HEADERS,
 							...(body === undefined ? {} : { body }),
 						}),
@@ -57,6 +57,18 @@ it("delegates one budgeted task on a stable branch and refuses conflicting retri
 				expect(created.body).toMatchObject({ branch: "checkfu/" + id, mode: "patch" })
 				const retry = yield* call<Task>("POST", path, request)
 				expect(retry.body.id).toBe(id)
+				expect((yield* call("POST", path, { ...request, source_task: id })).status).toBe(409)
+				expect(
+					(yield* call(
+						"POST",
+						path,
+						{ ...request, source_task: id, repository: "https://github.com/acme/other" },
+						"other-repo",
+					)).status,
+				).toBe(400)
+				expect(
+					(yield* call("POST", path, { ...request, source_task: id }, "missing-checkout")).status,
+				).toBe(409)
 				expect((yield* call("POST", path, { ...request, task: "Changed" })).status).toBe(409)
 				expect((yield* call("POST", path, { ...request, mode: "pr" })).status).toBe(400)
 				expect((yield* call("GET", path + "/" + id)).body).toMatchObject({

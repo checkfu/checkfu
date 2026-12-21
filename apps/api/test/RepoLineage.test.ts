@@ -161,6 +161,10 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 				newRefName: "refs/forks/sess_fork",
 			})
 			expect(forked.commitId).toBe(c1.commit.commitId)
+			expect(
+				store.forkRef({ newRefName: "refs/forks/sess_fork", sourceCommitId: "", ifMissing: true })
+					.commitId,
+			).toBe(c1.commit.commitId)
 
 			// Parent writes a parent-only file, then parent ref is deleted and GC runs.
 			clock += 100

@@ -8356,6 +8356,7 @@ export type JsonUpdateBudgetBodyInput = {
 	readonly action?: "alert" | "block" | undefined
 }
 export type JsonCodingTaskInputInput = {
+	readonly source_task?: string | undefined
 	readonly agent: string
 	readonly environment_id?: string | undefined
 	readonly repository: string
@@ -12231,6 +12232,7 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: JsonCodingTaskInputInput
 		readonly result: {
+			readonly source_task?: string
 			readonly type: "coding_task"
 			readonly id: string
 			readonly branch: string
@@ -12269,6 +12271,7 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: never
 		readonly result: {
+			readonly source_task?: string
 			readonly type: "coding_task"
 			readonly id: string
 			readonly branch: string
@@ -14239,7 +14242,11 @@ export interface PromiseOperationTypes {
 			}
 			readonly resources: ReadonlyArray<
 				| {
-						readonly coding_task?: { readonly mode: "patch" | "pr"; readonly branch: string }
+						readonly coding_task?: {
+							readonly source_task?: string
+							readonly mode: "patch" | "pr"
+							readonly branch: string
+						}
 						readonly id: string
 						readonly type: "github_repository"
 						readonly url: string
@@ -14364,7 +14371,11 @@ export interface PromiseOperationTypes {
 			}
 			readonly resources: ReadonlyArray<
 				| {
-						readonly coding_task?: { readonly mode: "patch" | "pr"; readonly branch: string }
+						readonly coding_task?: {
+							readonly source_task?: string
+							readonly mode: "patch" | "pr"
+							readonly branch: string
+						}
 						readonly id: string
 						readonly type: "github_repository"
 						readonly url: string
@@ -14501,7 +14512,11 @@ export interface PromiseOperationTypes {
 			}
 			readonly resources: ReadonlyArray<
 				| {
-						readonly coding_task?: { readonly mode: "patch" | "pr"; readonly branch: string }
+						readonly coding_task?: {
+							readonly source_task?: string
+							readonly mode: "patch" | "pr"
+							readonly branch: string
+						}
 						readonly id: string
 						readonly type: "github_repository"
 						readonly url: string
@@ -14655,7 +14670,11 @@ export interface PromiseOperationTypes {
 				}
 				readonly resources: ReadonlyArray<
 					| {
-							readonly coding_task?: { readonly mode: "patch" | "pr"; readonly branch: string }
+							readonly coding_task?: {
+								readonly source_task?: string
+								readonly mode: "patch" | "pr"
+								readonly branch: string
+							}
 							readonly id: string
 							readonly type: "github_repository"
 							readonly url: string
@@ -14777,7 +14796,11 @@ export interface PromiseOperationTypes {
 			}
 			readonly resources: ReadonlyArray<
 				| {
-						readonly coding_task?: { readonly mode: "patch" | "pr"; readonly branch: string }
+						readonly coding_task?: {
+							readonly source_task?: string
+							readonly mode: "patch" | "pr"
+							readonly branch: string
+						}
 						readonly id: string
 						readonly type: "github_repository"
 						readonly url: string
@@ -14902,7 +14925,11 @@ export interface PromiseOperationTypes {
 			}
 			readonly resources: ReadonlyArray<
 				| {
-						readonly coding_task?: { readonly mode: "patch" | "pr"; readonly branch: string }
+						readonly coding_task?: {
+							readonly source_task?: string
+							readonly mode: "patch" | "pr"
+							readonly branch: string
+						}
 						readonly id: string
 						readonly type: "github_repository"
 						readonly url: string
@@ -15027,7 +15054,11 @@ export interface PromiseOperationTypes {
 			}
 			readonly resources: ReadonlyArray<
 				| {
-						readonly coding_task?: { readonly mode: "patch" | "pr"; readonly branch: string }
+						readonly coding_task?: {
+							readonly source_task?: string
+							readonly mode: "patch" | "pr"
+							readonly branch: string
+						}
 						readonly id: string
 						readonly type: "github_repository"
 						readonly url: string
@@ -15146,7 +15177,11 @@ export interface PromiseOperationTypes {
 			}
 			readonly resources: ReadonlyArray<
 				| {
-						readonly coding_task?: { readonly mode: "patch" | "pr"; readonly branch: string }
+						readonly coding_task?: {
+							readonly source_task?: string
+							readonly mode: "patch" | "pr"
+							readonly branch: string
+						}
 						readonly id: string
 						readonly type: "github_repository"
 						readonly url: string
@@ -15644,7 +15679,11 @@ export interface PromiseOperationTypes {
 		readonly body: JsonFileMountParamsInput
 		readonly result:
 			| {
-					readonly coding_task?: { readonly mode: "patch" | "pr"; readonly branch: string }
+					readonly coding_task?: {
+						readonly source_task?: string
+						readonly mode: "patch" | "pr"
+						readonly branch: string
+					}
 					readonly id: string
 					readonly type: "github_repository"
 					readonly url: string
@@ -15718,7 +15757,11 @@ export interface PromiseOperationTypes {
 		readonly result: {
 			readonly data: ReadonlyArray<
 				| {
-						readonly coding_task?: { readonly mode: "patch" | "pr"; readonly branch: string }
+						readonly coding_task?: {
+							readonly source_task?: string
+							readonly mode: "patch" | "pr"
+							readonly branch: string
+						}
 						readonly id: string
 						readonly type: "github_repository"
 						readonly url: string
@@ -15788,7 +15831,11 @@ export interface PromiseOperationTypes {
 		readonly body: never
 		readonly result:
 			| {
-					readonly coding_task?: { readonly mode: "patch" | "pr"; readonly branch: string }
+					readonly coding_task?: {
+						readonly source_task?: string
+						readonly mode: "patch" | "pr"
+						readonly branch: string
+					}
 					readonly id: string
 					readonly type: "github_repository"
 					readonly url: string
@@ -15855,7 +15902,11 @@ export interface PromiseOperationTypes {
 		readonly body: JsonUpdateSessionResourceBodyInput
 		readonly result:
 			| {
-					readonly coding_task?: { readonly mode: "patch" | "pr"; readonly branch: string }
+					readonly coding_task?: {
+						readonly source_task?: string
+						readonly mode: "patch" | "pr"
+						readonly branch: string
+					}
 					readonly id: string
 					readonly type: "github_repository"
 					readonly url: string
