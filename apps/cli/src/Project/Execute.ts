@@ -63,14 +63,15 @@ const pendingCreate = Effect.fnUntraced(function* (
 	const { agent, environment_id } = definition.body
 	const agentPath = source.references.find(({ field }) => field === "agent")?.target
 	const environmentPath = source.references.find(({ field }) => field === "environment_id")?.target
+	const binding = agentPath === undefined ? {} : { path: agentPath }
 	const pin =
-		typeof agent === "object" && agent.version !== undefined
-			? {
-					id: agent.id,
-					version: agent.version,
-					...(agentPath === undefined ? {} : { path: agentPath }),
-				}
-			: undefined
+		typeof agent !== "object"
+			? undefined
+			: agent.profile !== undefined
+				? { ...binding, id: agent.id, profile: agent.profile }
+				: agent.version !== undefined
+					? { ...binding, id: agent.id, version: agent.version }
+					: undefined
 	if (agent !== undefined && pin === undefined) {
 		return yield* usageError("Pin the Automation's default Agent before applying.")
 	}

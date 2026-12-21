@@ -22,7 +22,13 @@ const descriptionOf = (draft: AutomationDraft): string | null =>
 
 const agentOf = (draft: AutomationDraft) =>
 	draft.agentPin?.id === draft.agentId
-		? { type: "agent" as const, id: draft.agentPin.id, version: draft.agentPin.version }
+		? {
+				type: "agent" as const,
+				id: draft.agentPin.id,
+				...(draft.agentPin.profile === undefined
+					? { version: draft.agentPin.version }
+					: { profile: draft.agentPin.profile }),
+			}
 		: draft.agentId
 
 type TextField = Exclude<keyof AutomationDraft, "context" | "agentPin" | "onceAt" | "workflow">

@@ -86,6 +86,7 @@ export const pendingDefinition = (source: ProjectResource, pending: PendingCreat
 	const resolved =
 		definition.kind === "automation" &&
 		savedAgent !== undefined &&
+		"version" in savedAgent &&
 		definition.body.agent === savedAgent.id
 			? {
 					...definition,

@@ -41,6 +41,64 @@ const plan = (result: CliRunResult) => {
 }
 
 describe("YAML projects", () => {
+	it("preserves an agent profile through apply and export", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const apply = () =>
+						cli.run(["apply", "--lock-file", path.join(root, "checkfu-lock.json"), "--yes", root], {
+							fileSystem: NodeFileSystem.layer,
+						})
+					yield* fs.writeFileString(
+						path.join(root, "agent.yaml"),
+						"name: Reporter\nmodel: fixture-model\n",
+					)
+					const [agent] = plan(yield* apply())
+					const id = agent?.id ?? ""
+					const made = yield* cli.run([
+						"agents",
+						"create-profile",
+						"--agent-id",
+						id,
+						"--name",
+						"stable",
+						"--at-version",
+						"1",
+					])
+					expect(made.exitCode, made.stderr).toBe(0)
+					yield* fs.writeFileString(path.join(root, "environment.yaml"), "name: Cloud\n")
+					yield* fs.writeFileString(
+						path.join(root, "automation.yaml"),
+						[
+							"name: Report",
+							"agent: {path: ./agent.yaml, profile: stable}",
+							"environment_id: ./environment.yaml",
+							"initial_events: [{type: user.message, content: [{type: text, text: Report}]}]",
+						].join("\n"),
+					)
+					const saved = plan(yield* apply()).find((row) => row.file === "./automation.yaml")
+					const read = yield* cli.run([
+						"automations",
+						"retrieve",
+						"--automation-id",
+						saved?.id ?? "",
+					])
+					expect(read.exitCode, read.stderr).toBe(0)
+					const automation = JSON.parse(read.stdout) as JsonAutomation
+					expect(automation.agent).toEqual({ id, version: 1, profile: "stable" })
+					const exported = yield* Effect.promise(() =>
+						automationProjectFiles(automation, "https://api.test"),
+					)
+					expect(exported.files[exported.definitionFile]).toContain("profile: stable")
+					expect(plan(yield* apply()).every((row) => row.action === "unchanged")).toBe(true)
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		))
+
 	it("previews, applies and reconciles the four starter agents", () =>
 		Effect.runPromise(
 			Effect.scoped(

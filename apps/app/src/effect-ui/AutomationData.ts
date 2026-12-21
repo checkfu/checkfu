@@ -9,7 +9,11 @@ const StartEvents = Schema.Array(
 	}),
 )
 const AutomationStatus = Schema.Literals(["active", "paused", "archived"])
-const PinnedAgent = Schema.Struct({ id: Schema.String, version: Schema.Finite })
+const PinnedAgent = Schema.Struct({
+	id: Schema.String,
+	version: Schema.Finite,
+	profile: Schema.optionalKey(Schema.String),
+})
 const Binding = Schema.Struct({
 	mcp_server_name: Schema.String,
 	credential_id: Schema.String,

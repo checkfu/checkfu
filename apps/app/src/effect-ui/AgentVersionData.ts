@@ -1,10 +1,32 @@
-import { agentsVersionsList } from "@checkfu/sdk/fetch"
+import { agentsListProfiles, agentsVersionsList } from "@checkfu/sdk/fetch"
 import { Command, Query } from "effect/ui"
 import { Effect, Option, Schema } from "effect"
 import { apiRequest } from "../api.ts"
 import { CatalogChanged, CollectionError, collectionError } from "./Collection.ts"
 
 export const AgentId = Schema.Struct({ id: Schema.String })
+export class ListProfiles extends Query.Service<ListProfiles>()("dashboard/ListAgentProfiles", {
+	args: AgentId,
+	success: Schema.Array(
+		Schema.Struct({
+			name: Schema.String,
+			version: Schema.Finite,
+			generation: Schema.Finite,
+			follow: Schema.optionalKey(Schema.Literal("latest")),
+		}),
+	),
+	error: CollectionError,
+	tags: [CatalogChanged],
+	staleTime: 0,
+}) {
+	static readonly layer = this.toLayer(({ id }) =>
+		Effect.tryPromise({
+			try: async (signal) =>
+				(await apiRequest(agentsListProfiles, { path: { agent_id: id }, signal })).data,
+			catch: collectionError,
+		}),
+	)
+}
 const Page = Schema.Struct({
 	rows: Schema.Array(Schema.Struct({ version: Schema.Finite, updated_at: Schema.String })),
 	cursor: Schema.NullOr(Schema.String),

@@ -1899,6 +1899,8 @@ it.skipIf(!required && !chrome)(
 						const originalSystem = "Keep titles exactly as supplied."
 						const newerSystem = "Keep the teammate's latest instructions."
 						const agent = await other.agents.create({ name, model, system: originalSystem })
+						await other.agents.createProfile(agent.id, { name: "stable", version: 1 })
+						await other.agents.createProfile(agent.id, { name: "preview", follow: "latest" })
 						let pausedTranscript:
 							| { readonly path: string; readonly release: Promise<void>; requested: boolean }
 							| undefined
@@ -2063,6 +2065,8 @@ it.skipIf(!required && !chrome)(
 								expect(versionPages).toEqual([])
 								await click("button", "Version history")
 								await view(detail, "Version 3 (current)")
+								await view(detail, "Follows latest · generation 3")
+								await view(detail, "Fixed · generation 1")
 								await click("button", "Older versions")
 								await view(detail, "Version history is temporarily unavailable.")
 								await click("button", "Try again")
@@ -2077,7 +2081,7 @@ it.skipIf(!required && !chrome)(
 										evaluate<boolean>(`(() => {
 										const versions = document.querySelector('section[aria-label="Agent version history"]');
 										return versions?.querySelector('[aria-current="page"]')?.textContent === 'Version 1' &&
-											[...versions.querySelectorAll('li a')].map(link => link.textContent).join(',') ===
+											[...versions.querySelectorAll(':scope > ul > li a')].map(link => link.textContent).join(',') ===
 												'Version 3 (current),Version 2,Version 1';
 									})()`),
 									"the selected older revision and all of the loaded history",
@@ -2613,6 +2617,7 @@ it.skipIf(!required && !chrome)(
 								await rollback()
 								await click("button", "Confirm rollback")
 								await view(detail, "Version 4 (current)")
+								await view(detail, "Follows latest · generation 4")
 								expect(await other.agents.retrieve(agent.id)).toMatchObject({
 									version: 4,
 									system: newerSystem,
