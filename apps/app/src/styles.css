@@ -1,10 +1,4 @@
 @import "@checkfu/ui/frame.css";
-@font-face {
-	font-family: "Inter Variable";
-	font-weight: 100 900;
-	font-display: optional;
-	src: url("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2");
-}
 @layer reset {
 	*,
 	*::before,
