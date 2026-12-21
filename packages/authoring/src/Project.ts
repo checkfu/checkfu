@@ -100,7 +100,15 @@ export const savedAutomationDefinition = ({
 		description,
 		...(agent === null
 			? {}
-			: { agent: { type: "agent" as const, id: agent.id, version: agent.version } }),
+			: {
+					agent: {
+						type: "agent" as const,
+						id: agent.id,
+						...(agent.profile === undefined
+							? { version: agent.version }
+							: { profile: agent.profile }),
+					},
+				}),
 		...(environment_id === null ? {} : { environment_id }),
 		...(initial_events === null ? {} : { initial_events }),
 		schedule,
@@ -145,7 +153,12 @@ export const automationProjectDefinition = ({
 		...(agent === undefined
 			? {}
 			: {
-					agent: typeof agent === "string" ? agent : agent.version === undefined ? agent.id : agent,
+					agent:
+						typeof agent === "string"
+							? agent
+							: agent.version === undefined && agent.profile === undefined
+								? agent.id
+								: agent,
 				}),
 		...(environment_id === undefined ? {} : { environment_id }),
 		...(initial_events === undefined

@@ -1943,6 +1943,114 @@
 					}
 				}
 			},
+			"GET /v1/agents/{agent_id}/profiles": {
+				"operationId": "agents.listProfiles",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "agent_id",
+						"required": true,
+						"schemaHash": "9ac136edb99a2063b3091602181c8d2022fdccb5b514991319d58544c2e57e95"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["data"],
+						"requiredFields": ["data"],
+						"schemaHash": "54e67154139b76e4c9cdb8fe1dc908b3db2cfad03db4205378c5cc1439259946"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"GET /v1/agents/{agent_id}/profiles/{name}": {
+				"operationId": "agents.getProfile",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "agent_id",
+						"required": true,
+						"schemaHash": "9ac136edb99a2063b3091602181c8d2022fdccb5b514991319d58544c2e57e95"
+					},
+					{
+						"in": "path",
+						"name": "name",
+						"required": true,
+						"schemaHash": "60d76a3b7b363fa3558e28f6acb68a803410f1fdd7c9543db42eddd039da9d47"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["follow", "generation", "name", "version"],
+						"requiredFields": ["generation", "name", "version"],
+						"schemaHash": "518d6cacbac7e67d38651c8ee23f3d5b1337ae6788a0c29f49558819c4bb2f7f"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"GET /v1/agents/{agent_id}/versions": {
 				"operationId": "agents.listVersions",
 				"parameters": [
@@ -3430,7 +3538,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "151fc2f580d5c1a48fe77ba6fd2d674b47b01015f1f3d721ace7d9b77db63282"
+						"schemaHash": "677f1fbc8704aa8857a2707f67a3f5355fc93a3dff0e3843ae5154ca5d34011b"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -3542,7 +3650,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "660cc59b1b49bcde2a79e735902af08a5941789bed373edb7cdbd4c75efd54aa"
+						"schemaHash": "f9cd1edf0c593bb8a1e44ac1d78d0d57c2eb73c779f39ee1279a94a3653452c8"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -10714,6 +10822,144 @@
 					}
 				}
 			},
+			"POST /v1/agents/{agent_id}/profiles": {
+				"operationId": "agents.createProfile",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "agent_id",
+						"required": true,
+						"schemaHash": "9ac136edb99a2063b3091602181c8d2022fdccb5b514991319d58544c2e57e95"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": ["follow", "name", "version"],
+					"requiredFields": ["name"],
+					"schemaHash": "25e371bcdee36ee996f852bfc1abc86095139f4231210611bf65fb061a347bd2"
+				},
+				"responses": {
+					"201": {
+						"contentTypes": ["application/json"],
+						"fields": ["follow", "generation", "name", "version"],
+						"requiredFields": ["generation", "name", "version"],
+						"schemaHash": "518d6cacbac7e67d38651c8ee23f3d5b1337ae6788a0c29f49558819c4bb2f7f"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"POST /v1/agents/{agent_id}/profiles/{name}": {
+				"operationId": "agents.moveProfile",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "agent_id",
+						"required": true,
+						"schemaHash": "9ac136edb99a2063b3091602181c8d2022fdccb5b514991319d58544c2e57e95"
+					},
+					{
+						"in": "path",
+						"name": "name",
+						"required": true,
+						"schemaHash": "60d76a3b7b363fa3558e28f6acb68a803410f1fdd7c9543db42eddd039da9d47"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": ["follow", "generation", "version"],
+					"requiredFields": ["generation"],
+					"schemaHash": "e59b3cdaf23e1680ad5dc2672d8da11d3a0ca7d69248ef0ccadf218ec0c54ee6"
+				},
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["follow", "generation", "name", "version"],
+						"requiredFields": ["generation", "name", "version"],
+						"schemaHash": "518d6cacbac7e67d38651c8ee23f3d5b1337ae6788a0c29f49558819c4bb2f7f"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"POST /v1/agents/{agent_id}/publish": {
 				"operationId": "agents.publish",
 				"parameters": [
@@ -11753,7 +11999,7 @@
 						"vault_ids"
 					],
 					"requiredFields": ["name"],
-					"schemaHash": "556ffe8a2d04010fdfadee2177e1835f0ecd589c6da5df369375045332c29fcc"
+					"schemaHash": "d31e512d12183d0dbdf22fc1b00f00736501751000ac7fdb1696f8326490609b"
 				},
 				"responses": {
 					"201": {
@@ -11821,7 +12067,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "660cc59b1b49bcde2a79e735902af08a5941789bed373edb7cdbd4c75efd54aa"
+						"schemaHash": "f9cd1edf0c593bb8a1e44ac1d78d0d57c2eb73c779f39ee1279a94a3653452c8"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11900,7 +12146,7 @@
 						"vault_ids"
 					],
 					"requiredFields": [],
-					"schemaHash": "7c57fce243e876bfdfce70dcc7fd3421428192a5792cdff4308d42f708ff94a1"
+					"schemaHash": "77c86e5f77a7c02efb7c418b2e12dbc1801db089094c38a3f62ddd3fedcdc8f1"
 				},
 				"responses": {
 					"200": {
@@ -11968,7 +12214,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "660cc59b1b49bcde2a79e735902af08a5941789bed373edb7cdbd4c75efd54aa"
+						"schemaHash": "f9cd1edf0c593bb8a1e44ac1d78d0d57c2eb73c779f39ee1279a94a3653452c8"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -12094,7 +12340,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "660cc59b1b49bcde2a79e735902af08a5941789bed373edb7cdbd4c75efd54aa"
+						"schemaHash": "f9cd1edf0c593bb8a1e44ac1d78d0d57c2eb73c779f39ee1279a94a3653452c8"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -12404,7 +12650,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "660cc59b1b49bcde2a79e735902af08a5941789bed373edb7cdbd4c75efd54aa"
+						"schemaHash": "f9cd1edf0c593bb8a1e44ac1d78d0d57c2eb73c779f39ee1279a94a3653452c8"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -12661,7 +12907,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "660cc59b1b49bcde2a79e735902af08a5941789bed373edb7cdbd4c75efd54aa"
+						"schemaHash": "f9cd1edf0c593bb8a1e44ac1d78d0d57c2eb73c779f39ee1279a94a3653452c8"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -17059,7 +17305,7 @@
 						"timeout_ms"
 					],
 					"requiredFields": ["agent", "prompt"],
-					"schemaHash": "0a37c0a7cb772dd355a8ac1fd16395cecc162483a26475ee054dba074f05c334"
+					"schemaHash": "56ce829a45160ae6bb1faf9855756209a6d1d525bc1b85373a8b5e0f6da73c06"
 				},
 				"responses": {
 					"200": {
@@ -17138,7 +17384,7 @@
 						"vault_ids"
 					],
 					"requiredFields": ["agent"],
-					"schemaHash": "aa8f5e96c88ea64d0b0af8abc6780fd969f9591517a1d18a949c2c7ee701dbf0"
+					"schemaHash": "67b5365b4b86a6e1f70a1d023bdc31af2ef6a890cbb115c0a588b9e5d3ded8c4"
 				},
 				"responses": {
 					"201": {
@@ -21021,7 +21267,7 @@
 					"vault_ids"
 				],
 				"required": ["name"],
-				"schemaHash": "287d7574ac0fc6bffe3154bca7146600664b1b9c2f8ed152e4e06cd82337c57a"
+				"schemaHash": "7c910d5ed8b5c74b8009efee128a4b7d6e278521a3e74ff46cde0410bbe92c2f"
 			},
 			"AutomationDraftResource": {
 				"fields": ["automation_id", "draft", "revision", "type"],
@@ -21445,7 +21691,7 @@
 					"type",
 					"vault_ids"
 				],
-				"schemaHash": "720c5eaeccf089a255362f1cea196cb72d11cf6995fda0a92cbd18280eaeeaec"
+				"schemaHash": "4427a51558696cf096797f29f0e9af68a098691993188bb03619a9510e5892e0"
 			},
 			"AutomationWorkflowUsage": {
 				"fields": ["metered_runs", "steps", "tool_calls"],
@@ -22474,9 +22720,11 @@
 					"AgentArchiveParams",
 					"AgentChangeExperimentParams",
 					"AgentCreateParams",
+					"AgentCreateProfileParams",
 					"AgentExperimentParams",
 					"AgentListParams",
 					"AgentMessageParams",
+					"AgentMoveProfileParams",
 					"AgentPublishParams",
 					"AgentRetrieveParams",
 					"AgentRollbackParams",
@@ -22772,6 +23020,7 @@
 					"AgentMcpToolUseSessionEvent",
 					"AgentMessageResource",
 					"AgentMessageSessionEvent",
+					"AgentProfileName",
 					"AgentResource",
 					"AgentThinkingSessionEvent",
 					"AgentToolInput",
@@ -23292,6 +23541,7 @@
 					"AgentMcpToolUseSessionEvent",
 					"AgentMessageResource",
 					"AgentMessageSessionEvent",
+					"AgentProfileName",
 					"AgentResource",
 					"AgentThinkingSessionEvent",
 					"AgentToolInput",
@@ -24521,6 +24771,7 @@
 					"AgentArchiveParams",
 					"AgentChangeExperimentParams",
 					"AgentCreateParams",
+					"AgentCreateProfileParams",
 					"AgentExperimentParams",
 					"AgentGitIdentity",
 					"AgentHarness",
@@ -24530,6 +24781,7 @@
 					"AgentMessageParams",
 					"AgentModel",
 					"AgentModelWithCredential",
+					"AgentMoveProfileParams",
 					"AgentPublishParams",
 					"AgentRetrieveParams",
 					"AgentRollbackParams",
@@ -25033,9 +25285,13 @@
 					"agentsArchive",
 					"agentsChangeExperiment",
 					"agentsCreate",
+					"agentsCreateProfile",
 					"agentsExperiment",
+					"agentsGetProfile",
 					"agentsList",
+					"agentsListProfiles",
 					"agentsMessage",
+					"agentsMoveProfile",
 					"agentsPublish",
 					"agentsRetrieve",
 					"agentsRollback",
@@ -26372,9 +26628,19 @@
 				"path": "/v1/agents",
 				"kind": "unary"
 			},
+			"agents.createProfile": {
+				"httpMethod": "POST",
+				"path": "/v1/agents/{agent_id}/profiles",
+				"kind": "unary"
+			},
 			"agents.experiment": {
 				"httpMethod": "GET",
 				"path": "/v1/agents/{agent_id}/experiment",
+				"kind": "unary"
+			},
+			"agents.getProfile": {
+				"httpMethod": "GET",
+				"path": "/v1/agents/{agent_id}/profiles/{name}",
 				"kind": "unary"
 			},
 			"agents.list": {
@@ -26382,9 +26648,19 @@
 				"path": "/v1/agents",
 				"kind": "paginated"
 			},
+			"agents.listProfiles": {
+				"httpMethod": "GET",
+				"path": "/v1/agents/{agent_id}/profiles",
+				"kind": "unary"
+			},
 			"agents.message": {
 				"httpMethod": "POST",
 				"path": "/v1/agents/{agent_id}/message",
+				"kind": "unary"
+			},
+			"agents.moveProfile": {
+				"httpMethod": "POST",
+				"path": "/v1/agents/{agent_id}/profiles/{name}",
 				"kind": "unary"
 			},
 			"agents.publish": {
@@ -27915,6 +28191,36 @@
 				}
 			]
 		},
+		"checkfu agents create-profile": {
+			"command": "checkfu agents create-profile",
+			"args": [],
+			"flags": [
+				{
+					"name": "agent-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "at-version",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
+					"name": "follow",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
+				},
+				{
+					"name": "name",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				}
+			]
+		},
 		"checkfu agents experiment": {
 			"command": "checkfu agents experiment",
 			"args": [],
@@ -27929,6 +28235,24 @@
 					"name": "experiment-id",
 					"aliases": [],
 					"required": false,
+					"type": "ID"
+				}
+			]
+		},
+		"checkfu agents get-profile": {
+			"command": "checkfu agents get-profile",
+			"args": [],
+			"flags": [
+				{
+					"name": "agent-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "name",
+					"aliases": [],
+					"required": true,
 					"type": "ID"
 				}
 			]
@@ -27969,6 +28293,18 @@
 				}
 			]
 		},
+		"checkfu agents list-profiles": {
+			"command": "checkfu agents list-profiles",
+			"args": [],
+			"flags": [
+				{
+					"name": "agent-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
 		"checkfu agents message": {
 			"command": "checkfu agents message",
 			"args": [],
@@ -28002,6 +28338,42 @@
 					"aliases": [],
 					"required": false,
 					"type": "boolean"
+				}
+			]
+		},
+		"checkfu agents move-profile": {
+			"command": "checkfu agents move-profile",
+			"args": [],
+			"flags": [
+				{
+					"name": "agent-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "at-version",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
+					"name": "follow",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
+				},
+				{
+					"name": "generation",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
+					"name": "name",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
 				}
 			]
 		},
@@ -35532,7 +35904,7 @@
 				"AutomationToolTarget",
 				"AutomationTransformNode"
 			],
-			"schemaHash": "0f9d2f3cbee66b48d2d064b81b915bcaac12b591323d55e7c3087c8f3d9961fe"
+			"schemaHash": "b514979b91844e7e0f72135501c9fb6de8ca1d1526238c9ed3e2fef02703af05"
 		},
 		"channel": {
 			"fields": [
@@ -35626,6 +35998,13 @@
 				"idempotent": false,
 				"destructive": false
 			},
+			"agents_createProfile": {
+				"method": "POST",
+				"path": "/v1/agents/{agent_id}/profiles",
+				"readOnly": false,
+				"idempotent": false,
+				"destructive": true
+			},
 			"agents_experiment": {
 				"method": "GET",
 				"path": "/v1/agents/{agent_id}/experiment",
@@ -35640,9 +36019,23 @@
 				"idempotent": true,
 				"destructive": false
 			},
+			"agents_getProfile": {
+				"method": "GET",
+				"path": "/v1/agents/{agent_id}/profiles/{name}",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
 			"agents_listAgents": {
 				"method": "GET",
 				"path": "/v1/agents",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
+			"agents_listProfiles": {
+				"method": "GET",
+				"path": "/v1/agents/{agent_id}/profiles",
 				"readOnly": true,
 				"idempotent": true,
 				"destructive": false
@@ -35660,6 +36053,13 @@
 				"readOnly": false,
 				"idempotent": false,
 				"destructive": false
+			},
+			"agents_moveProfile": {
+				"method": "POST",
+				"path": "/v1/agents/{agent_id}/profiles/{name}",
+				"readOnly": false,
+				"idempotent": false,
+				"destructive": true
 			},
 			"agents_publishAgent": {
 				"method": "POST",

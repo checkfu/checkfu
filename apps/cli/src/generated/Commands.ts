@@ -442,6 +442,69 @@ const agentsCreateCommand = CommandMake(
 	]),
 )
 
+const agentsCreateProfileCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "agents create-profile",
+	apiGroup: "agents",
+	apiEndpoint: "createProfile",
+	hasBody: true,
+	flags: [
+		{
+			propName: "agentId",
+			flagName: "agent-id",
+			wireName: "agent_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "version",
+			flagName: "at-version",
+			wireName: "version",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "follow",
+			flagName: "follow",
+			wireName: "follow",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "name",
+			flagName: "name",
+			wireName: "name",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const agentsCreateProfileCommand = CommandMake(
+	"create-profile",
+	{
+		agentId: FlagString("agent-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Agent ID")),
+		version: FlagInt("at-version").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Published version to pin instead of following latest"),
+			FlagOptional,
+		),
+		follow: FlagLiterals("follow", ["latest"]).pipe(
+			FlagWithDescription("Follow each new published version instead of pinning one"),
+			FlagOptional,
+		),
+		name: FlagString("name").pipe(FlagWithDescription("Agent profile name"), FlagOptional),
+	},
+	(flags) => invokeGeneratedOperation(agentsCreateProfileCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Create a named profile for an agent version. Choose a fixed version or follow latest. Every move and every followed publication advances the generation. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const agentsExperimentCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "agents experiment",
 	apiGroup: "agents",
@@ -481,6 +544,44 @@ const agentsExperimentCommand = CommandMake(
 ).pipe(
 	CommandWithDescription(
 		"Read traffic share, a confirmation token and results over retained runs assigned to this experiment.",
+	),
+)
+
+const agentsGetProfileCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "agents get-profile",
+	apiGroup: "agents",
+	apiEndpoint: "getProfile",
+	hasBody: false,
+	flags: [
+		{
+			propName: "agentId",
+			flagName: "agent-id",
+			wireName: "agent_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "name",
+			flagName: "name",
+			wireName: "name",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const agentsGetProfileCommand = CommandMake(
+	"get-profile",
+	{
+		agentId: FlagString("agent-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Agent ID")),
+		name: FlagString("name").pipe(FlagWithMetavar("ID"), FlagWithDescription("Agent profile name")),
+	},
+	(flags) => invokeGeneratedOperation(agentsGetProfileCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Read the current agent version and profile generation. Choose a fixed version or follow latest. Every move and every followed publication advances the generation.",
 	),
 )
 
@@ -569,6 +670,35 @@ const agentsListCommand = CommandMake(
 	),
 )
 
+const agentsListProfilesCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "agents list-profiles",
+	apiGroup: "agents",
+	apiEndpoint: "listProfiles",
+	hasBody: false,
+	flags: [
+		{
+			propName: "agentId",
+			flagName: "agent-id",
+			wireName: "agent_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const agentsListProfilesCommand = CommandMake(
+	"list-profiles",
+	{
+		agentId: FlagString("agent-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Agent ID")),
+	},
+	(flags) => invokeGeneratedOperation(agentsListProfilesCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List up to 50 named version profiles for an agent. Choose a fixed version or follow latest. Every move and every followed publication advances the generation.",
+	),
+)
+
 const agentsMessageCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "agents message",
 	apiGroup: "sessions",
@@ -648,6 +778,82 @@ const agentsMessageCommand = CommandMake(
 ).pipe(
 	CommandWithDescription(
 		"Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
+const agentsMoveProfileCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "agents move-profile",
+	apiGroup: "agents",
+	apiEndpoint: "moveProfile",
+	hasBody: true,
+	flags: [
+		{
+			propName: "agentId",
+			flagName: "agent-id",
+			wireName: "agent_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "name",
+			flagName: "name",
+			wireName: "name",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "version",
+			flagName: "at-version",
+			wireName: "version",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "follow",
+			flagName: "follow",
+			wireName: "follow",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "generation",
+			flagName: "generation",
+			wireName: "generation",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+	],
+}
+
+const agentsMoveProfileCommand = CommandMake(
+	"move-profile",
+	{
+		agentId: FlagString("agent-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Agent ID")),
+		name: FlagString("name").pipe(FlagWithMetavar("ID"), FlagWithDescription("Agent profile name")),
+		version: FlagInt("at-version").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Published version to pin instead of following latest"),
+			FlagOptional,
+		),
+		follow: FlagLiterals("follow", ["latest"]).pipe(
+			FlagWithDescription("Follow each new published version instead of pinning one"),
+			FlagOptional,
+		),
+		generation: FlagInt("generation").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Expected profile generation"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(agentsMoveProfileCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Move a profile if its generation is still current. Choose a fixed version or follow latest. Every move and every followed publication advances the generation. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -3368,7 +3574,7 @@ const automationsCreateCommand = CommandMake(
 		agent: FlagString("agent").pipe(
 			FlagWithMetavar("VALUE|JSON|@FILE"),
 			FlagWithDescription(
-				'Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version, or pass an object with type "agent", id, and version to pin a specific version. (accepts value, JSON/YAML object, or @file)',
+				'Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version, or pass an object with type "agent", id, and either version for a fixed pin or profile to resolve once per run. (accepts value, JSON/YAML object, or @file)',
 			),
 			FlagOptional,
 		),
@@ -11131,7 +11337,7 @@ const runsCreateCommand = CommandMake(
 		agent: FlagString("agent").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				'Agent to run in the session. Pass an ID for the latest version or the active experiment split, or pass an object with type "agent", id, and version to pin a specific version, and overrides to change the model, reasoning effort, system prompt, MCP servers or tools for this session. (JSON, YAML, or @file)',
+				'Agent to run in the session. Pass an ID for the latest version or the active experiment split, or pass an object with type "agent", id, and either version or profile to select a published version, and overrides to change the model, reasoning effort, system prompt, MCP servers or tools for this session. (JSON, YAML, or @file)',
 			),
 			FlagOptional,
 		),
@@ -11570,7 +11776,7 @@ const sessionsCreateCommand = CommandMake(
 		agent: FlagString("agent").pipe(
 			FlagWithMetavar("VALUE|JSON|@FILE"),
 			FlagWithDescription(
-				'Agent to run in the session. Pass an ID for the latest version or the active experiment split, or pass an object with type "agent", id, and version to pin a specific version, and overrides to change the model, reasoning effort, system prompt, MCP servers or tools for this session. (accepts value, JSON/YAML object, or @file)',
+				'Agent to run in the session. Pass an ID for the latest version or the active experiment split, or pass an object with type "agent", id, and either version or profile to select a published version, and overrides to change the model, reasoning effort, system prompt, MCP servers or tools for this session. (accepts value, JSON/YAML object, or @file)',
 			),
 			FlagOptional,
 		),
@@ -16696,9 +16902,13 @@ export const buildGeneratedResourceCommands = <
 				agentsArchiveCommand,
 				agentsChangeExperimentCommand,
 				agentsCreateCommand,
+				agentsCreateProfileCommand,
 				agentsExperimentCommand,
+				agentsGetProfileCommand,
 				agentsListCommand,
+				agentsListProfilesCommand,
 				agentsMessageCommand,
+				agentsMoveProfileCommand,
 				agentsPublishCommand,
 				agentsRetrieveCommand,
 				agentsRollbackCommand,

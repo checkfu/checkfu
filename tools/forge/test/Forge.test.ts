@@ -102,16 +102,40 @@ describe("Cloudflare Forge pipeline", () => {
 			{ group: "agents", name: "create", httpMethod: "POST", path: "/v1/agents" },
 			{
 				group: "agents",
+				name: "create-profile",
+				httpMethod: "POST",
+				path: "/v1/agents/{agent_id}/profiles",
+			},
+			{
+				group: "agents",
 				name: "experiment",
 				httpMethod: "GET",
 				path: "/v1/agents/{agent_id}/experiment",
 			},
+			{
+				group: "agents",
+				name: "get-profile",
+				httpMethod: "GET",
+				path: "/v1/agents/{agent_id}/profiles/{name}",
+			},
 			{ group: "agents", name: "list", httpMethod: "GET", path: "/v1/agents" },
+			{
+				group: "agents",
+				name: "list-profiles",
+				httpMethod: "GET",
+				path: "/v1/agents/{agent_id}/profiles",
+			},
 			{
 				group: "agents",
 				name: "message",
 				httpMethod: "POST",
 				path: "/v1/agents/{agent_id}/message",
+			},
+			{
+				group: "agents",
+				name: "move-profile",
+				httpMethod: "POST",
+				path: "/v1/agents/{agent_id}/profiles/{name}",
 			},
 			{
 				group: "agents",

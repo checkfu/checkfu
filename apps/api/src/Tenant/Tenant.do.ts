@@ -294,6 +294,12 @@ export type TenantObjectShape = {
 	readonly experimentGoals: (
 		...args: Parameters<TenantStore["experimentGoals"]>
 	) => Effect.Effect<ReturnType<TenantStore["experimentGoals"]>>
+	readonly agentProfiles: (
+		...args: Parameters<TenantStore["agentProfiles"]>
+	) => Effect.Effect<ReturnType<TenantStore["agentProfiles"]>>
+	readonly saveAgentProfile: (
+		...args: Parameters<TenantStore["saveAgentProfile"]>
+	) => Effect.Effect<ReturnType<TenantStore["saveAgentProfile"]>>
 	readonly createGoal: (
 		...args: Parameters<TenantStore["createGoal"]>
 	) => Effect.Effect<ReturnType<TenantStore["createGoal"]>>
@@ -1320,6 +1326,8 @@ export const TenantDOLive = TenantDO.make(
 				recordExperimentSession: (...args) =>
 					Effect.sync(() => store().recordExperimentSession(...args)),
 				experimentGoals: (...args) => Effect.sync(() => store().experimentGoals(...args)),
+				agentProfiles: (...args) => Effect.sync(() => store().agentProfiles(...args)),
+				saveAgentProfile: (...args) => Effect.sync(() => store().saveAgentProfile(...args)),
 				createGoal: (...args) => Effect.sync(() => store().createGoal(...args)),
 				listGoals: (...args) => Effect.sync(() => store().listGoals(...args)),
 				deleteGoal: (...args) => Effect.sync(() => store().deleteGoal(...args)),

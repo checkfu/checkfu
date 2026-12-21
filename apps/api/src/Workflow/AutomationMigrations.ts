@@ -54,6 +54,14 @@ export const AUTOMATION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 		name: "drop_session_reuse_bindings",
 		statements: ["DROP TABLE IF EXISTS session_reuse_bindings"],
 	},
+	{
+		version: 7,
+		name: "agent_profiles",
+		statements: [
+			"ALTER TABLE automation_details ADD COLUMN agent_profile TEXT",
+			"ALTER TABLE automation_versions ADD COLUMN agent_profile TEXT",
+		],
+	},
 ]
 
 export const AUTOMATION_RUN_MIGRATIONS: ReadonlyArray<DoMigration> = [

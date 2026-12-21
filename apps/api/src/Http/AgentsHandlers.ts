@@ -967,7 +967,62 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			})
 		})
 
+		const profiles = Effect.fnUntraced(function* (id: AgentId, name: string | null) {
+			const workspace = yield* CurrentWorkspace
+			const tenant = tenants.forTenant(workspace)
+			const head = yield* tenant.getAgentV2(id)
+			if (!head || head.workspace_id !== workspace) {
+				return yield* reject(404, "Agent not found.")
+			}
+			return yield* tenant.agentProfiles(workspace, id, name)
+		})
+		const saveProfile = Effect.fnUntraced(function* (
+			id: AgentId,
+			name: string,
+			target: { readonly version?: number; readonly follow?: "latest" },
+			generation: number | null,
+		) {
+			const workspace = yield* CurrentWorkspace
+			if ((target.version === undefined) === (target.follow === undefined)) {
+				return yield* reject(400, "Choose either a version or follow latest.")
+			}
+			const result = yield* tenants
+				.forTenant(workspace)
+				.saveAgentProfile(workspace, id, name, target.version ?? null, generation)
+			if (result.status === "missing") {
+				return yield* reject(404, "Active agent or version not found.")
+			}
+			if (result.status === "conflict") {
+				return yield* reject(
+					409,
+					generation === null
+						? "This profile exists or the agent has 50 profiles."
+						: "Check the profile name and current generation.",
+				)
+			}
+			return result.profile
+		})
 		return handlers
+			.handle("createProfile", ({ params, payload }) =>
+				saveProfile(params.agent_id, payload.name, payload, null).pipe(handled),
+			)
+			.handle("moveProfile", ({ params, payload }) =>
+				saveProfile(params.agent_id, params.name, payload, payload.generation).pipe(handled),
+			)
+			.handle("listProfiles", ({ params }) =>
+				Effect.gen(function* () {
+					return { data: yield* profiles(params.agent_id, null) }
+				}).pipe(handled),
+			)
+			.handle("getProfile", ({ params }) =>
+				Effect.gen(function* () {
+					const [profile] = yield* profiles(params.agent_id, params.name)
+					if (!profile) {
+						return yield* reject(404, "Agent profile not found.")
+					}
+					return profile
+				}).pipe(handled),
+			)
 			.handle("experiment", ({ params, query }) =>
 				Effect.gen(function* () {
 					const workspace = yield* CurrentWorkspace

@@ -129,6 +129,25 @@ export class AgentsResource {
 		)
 	}
 
+	/** Create a named profile for an agent version. Choose a fixed version or follow latest. Every move and every followed publication advances the generation. */
+	createProfile(
+		agentId: PromiseOperationTypes["agents.createProfile"]["path"]["agent_id"],
+		params: PromiseOperationTypes["agents.createProfile"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["agents.createProfile"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "agents.createProfile",
+				method: "POST",
+				path: "/v1/agents/{agent_id}/profiles",
+				safety: "pre-commit-only",
+			},
+			{ path: { agent_id: agentId }, body: params },
+			options,
+		)
+	}
+
 	/** Read traffic share, a confirmation token and results over retained runs assigned to this experiment. */
 	experiment(
 		agentId: PromiseOperationTypes["agents.experiment"]["path"]["agent_id"],
@@ -145,6 +164,25 @@ export class AgentsResource {
 				query: ["experiment_id"],
 			},
 			{ path: { agent_id: agentId }, query: params },
+			options,
+		)
+	}
+
+	/** Read the current agent version and profile generation. Choose a fixed version or follow latest. Every move and every followed publication advances the generation. */
+	getProfile(
+		agentId: PromiseOperationTypes["agents.getProfile"]["path"]["agent_id"],
+		name: PromiseOperationTypes["agents.getProfile"]["path"]["name"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["agents.getProfile"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "agents.getProfile",
+				method: "GET",
+				path: "/v1/agents/{agent_id}/profiles/{name}",
+				safety: "idempotent",
+			},
+			{ path: { agent_id: agentId, name } },
 			options,
 		)
 	}
@@ -171,6 +209,24 @@ export class AgentsResource {
 		)
 	}
 
+	/** List up to 50 named version profiles for an agent. Choose a fixed version or follow latest. Every move and every followed publication advances the generation. */
+	listProfiles(
+		agentId: PromiseOperationTypes["agents.listProfiles"]["path"]["agent_id"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["agents.listProfiles"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "agents.listProfiles",
+				method: "GET",
+				path: "/v1/agents/{agent_id}/profiles",
+				safety: "idempotent",
+			},
+			{ path: { agent_id: agentId } },
+			options,
+		)
+	}
+
 	/** Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out. */
 	message(
 		agentId: PromiseOperationTypes["agents.message"]["path"]["agent_id"],
@@ -186,6 +242,26 @@ export class AgentsResource {
 				safety: "pre-commit-only",
 			},
 			{ path: { agent_id: agentId }, body: params },
+			options,
+		)
+	}
+
+	/** Move a profile if its generation is still current. Choose a fixed version or follow latest. Every move and every followed publication advances the generation. */
+	moveProfile(
+		agentId: PromiseOperationTypes["agents.moveProfile"]["path"]["agent_id"],
+		name: PromiseOperationTypes["agents.moveProfile"]["path"]["name"],
+		params: PromiseOperationTypes["agents.moveProfile"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["agents.moveProfile"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "agents.moveProfile",
+				method: "POST",
+				path: "/v1/agents/{agent_id}/profiles/{name}",
+				safety: "pre-commit-only",
+			},
+			{ path: { agent_id: agentId, name }, body: params },
 			options,
 		)
 	}
@@ -8161,7 +8237,12 @@ export type JsonCreateAutomationBodyInput = {
 	readonly description?: string | null | undefined
 	readonly agent?:
 		| string
-		| { readonly type: "agent"; readonly id: string; readonly version?: number | undefined }
+		| {
+				readonly profile?: string | undefined
+				readonly type: "agent"
+				readonly id: string
+				readonly version?: number | undefined
+		  }
 		| undefined
 	readonly environment_id?: string | undefined
 	readonly initial_events?:
@@ -8219,7 +8300,12 @@ export type JsonAutomationDraftDocument = {
 	readonly description?: string | null
 	readonly agent?:
 		| string
-		| { readonly type: "agent"; readonly id: string; readonly version?: number }
+		| {
+				readonly profile?: string
+				readonly type: "agent"
+				readonly id: string
+				readonly version?: number
+		  }
 	readonly environment_id?: string
 	readonly initial_events?: ReadonlyArray<{
 		readonly type: "user.message"
@@ -8262,7 +8348,12 @@ export type JsonAutomationDraftDocumentInput = {
 	readonly description?: string | null | undefined
 	readonly agent?:
 		| string
-		| { readonly type: "agent"; readonly id: string; readonly version?: number | undefined }
+		| {
+				readonly profile?: string | undefined
+				readonly type: "agent"
+				readonly id: string
+				readonly version?: number | undefined
+		  }
 		| undefined
 	readonly environment_id?: string | undefined
 	readonly initial_events?:
@@ -8340,7 +8431,12 @@ export type JsonUpdateAutomationBodyInput = {
 	readonly description?: string | null | undefined
 	readonly agent?:
 		| string
-		| { readonly type: "agent"; readonly id: string; readonly version?: number | undefined }
+		| {
+				readonly profile?: string | undefined
+				readonly type: "agent"
+				readonly id: string
+				readonly version?: number | undefined
+		  }
 		| null
 		| undefined
 	readonly environment_id?: string | null | undefined
@@ -9075,6 +9171,7 @@ export type JsonCreateStatelessRunBodyInput = {
 	readonly agent:
 		| string
 		| {
+				readonly profile?: string | undefined
 				readonly type: "agent"
 				readonly id: string
 				readonly version?: number | undefined
@@ -9177,6 +9274,7 @@ export type JsonCreateSessionBodyInput = {
 	readonly agent:
 		| string
 		| {
+				readonly profile?: string | undefined
 				readonly type: "agent"
 				readonly id: string
 				readonly version?: number | undefined
@@ -10141,6 +10239,21 @@ export interface PromiseOperationTypes {
 			readonly draft: JsonAgentDraft | null
 		}
 	}
+	"agents.createProfile": {
+		readonly path: { readonly agent_id: string }
+		readonly query: never
+		readonly body: {
+			readonly version?: number | undefined
+			readonly follow?: "latest" | undefined
+			readonly name: string
+		}
+		readonly result: {
+			readonly name: string
+			readonly version: number
+			readonly generation: number
+			readonly follow?: "latest"
+		}
+	}
 	"agents.experiment": {
 		readonly path: { readonly agent_id: string }
 		readonly query: { readonly experiment_id?: string | undefined }
@@ -10190,6 +10303,17 @@ export interface PromiseOperationTypes {
 			}
 		}
 	}
+	"agents.getProfile": {
+		readonly path: { readonly agent_id: string; readonly name: string }
+		readonly query: never
+		readonly body: never
+		readonly result: {
+			readonly name: string
+			readonly version: number
+			readonly generation: number
+			readonly follow?: "latest"
+		}
+	}
 	"agents.list": {
 		readonly path: never
 		readonly query: {
@@ -10233,11 +10357,39 @@ export interface PromiseOperationTypes {
 			readonly next_page: string | null
 		}
 	}
+	"agents.listProfiles": {
+		readonly path: { readonly agent_id: string }
+		readonly query: never
+		readonly body: never
+		readonly result: {
+			readonly data: ReadonlyArray<{
+				readonly name: string
+				readonly version: number
+				readonly generation: number
+				readonly follow?: "latest"
+			}>
+		}
+	}
 	"agents.message": {
 		readonly path: { readonly agent_id: string }
 		readonly query: never
 		readonly body: JsonMessageAgentBodyInput
 		readonly result: JsonAgentMessageResource
+	}
+	"agents.moveProfile": {
+		readonly path: { readonly agent_id: string; readonly name: string }
+		readonly query: never
+		readonly body: {
+			readonly version?: number | undefined
+			readonly follow?: "latest" | undefined
+			readonly generation: number
+		}
+		readonly result: {
+			readonly name: string
+			readonly version: number
+			readonly generation: number
+			readonly follow?: "latest"
+		}
 	}
 	"agents.publish": {
 		readonly path: { readonly agent_id: string }
@@ -11073,7 +11225,11 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
-			readonly agent: { readonly id: string; readonly version: number } | null
+			readonly agent: {
+				readonly id: string
+				readonly version: number
+				readonly profile?: string
+			} | null
 			readonly initial_events: ReadonlyArray<{
 				readonly type: "user.message"
 				readonly content: ReadonlyArray<{ readonly type: "text"; readonly text: string }>
@@ -11153,7 +11309,11 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
-			readonly agent: { readonly id: string; readonly version: number } | null
+			readonly agent: {
+				readonly id: string
+				readonly version: number
+				readonly profile?: string
+			} | null
 			readonly initial_events: ReadonlyArray<{
 				readonly type: "user.message"
 				readonly content: ReadonlyArray<{ readonly type: "text"; readonly text: string }>
@@ -11247,7 +11407,11 @@ export interface PromiseOperationTypes {
 				readonly created_at: string
 				readonly updated_at: string
 				readonly archived_at: string | null
-				readonly agent: { readonly id: string; readonly version: number } | null
+				readonly agent: {
+					readonly id: string
+					readonly version: number
+					readonly profile?: string
+				} | null
 				readonly initial_events: ReadonlyArray<{
 					readonly type: "user.message"
 					readonly content: ReadonlyArray<{ readonly type: "text"; readonly text: string }>
@@ -11317,7 +11481,11 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
-			readonly agent: { readonly id: string; readonly version: number } | null
+			readonly agent: {
+				readonly id: string
+				readonly version: number
+				readonly profile?: string
+			} | null
 			readonly initial_events: ReadonlyArray<{
 				readonly type: "user.message"
 				readonly content: ReadonlyArray<{ readonly type: "text"; readonly text: string }>
@@ -11419,7 +11587,11 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
-			readonly agent: { readonly id: string; readonly version: number } | null
+			readonly agent: {
+				readonly id: string
+				readonly version: number
+				readonly profile?: string
+			} | null
 			readonly initial_events: ReadonlyArray<{
 				readonly type: "user.message"
 				readonly content: ReadonlyArray<{ readonly type: "text"; readonly text: string }>
@@ -11518,7 +11690,11 @@ export interface PromiseOperationTypes {
 			readonly environment_id: string | null
 			readonly schedule: JsonAutomationCronSchedule | JsonAutomationOnceSchedule | null
 			readonly created_at: string
-			readonly agent: { readonly id: string; readonly version: number } | null
+			readonly agent: {
+				readonly id: string
+				readonly version: number
+				readonly profile?: string
+			} | null
 			readonly initial_events: ReadonlyArray<{
 				readonly type: "user.message"
 				readonly content: ReadonlyArray<{ readonly type: "text"; readonly text: string }>
@@ -11646,7 +11822,11 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
-			readonly agent: { readonly id: string; readonly version: number } | null
+			readonly agent: {
+				readonly id: string
+				readonly version: number
+				readonly profile?: string
+			} | null
 			readonly initial_events: ReadonlyArray<{
 				readonly type: "user.message"
 				readonly content: ReadonlyArray<{ readonly type: "text"; readonly text: string }>
@@ -11714,7 +11894,11 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
-			readonly agent: { readonly id: string; readonly version: number } | null
+			readonly agent: {
+				readonly id: string
+				readonly version: number
+				readonly profile?: string
+			} | null
 			readonly initial_events: ReadonlyArray<{
 				readonly type: "user.message"
 				readonly content: ReadonlyArray<{ readonly type: "text"; readonly text: string }>

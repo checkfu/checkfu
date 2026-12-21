@@ -32,6 +32,11 @@
 						{
 							"type": "object",
 							"properties": {
+								"profile": {
+									"type": "string",
+									"pattern": "^[a-z][a-z0-9_-]{0,47}$",
+									"description": "Agent profile name"
+								},
 								"type": {
 									"type": "string",
 									"enum": ["agent"]
@@ -51,7 +56,7 @@
 							"additionalProperties": false
 						}
 					],
-					"description": "Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version, or pass an object with type \"agent\", id, and version to pin a specific version."
+					"description": "Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version, or pass an object with type \"agent\", id, and either version for a fixed pin or profile to resolve once per run."
 				},
 				{
 					"type": "string",
@@ -69,6 +74,11 @@
 							"type": "integer",
 							"minimum": 1,
 							"maximum": 9007199254740991
+						},
+						"profile": {
+							"type": "string",
+							"pattern": "^[a-z][a-z0-9_-]{0,47}$",
+							"description": "Agent profile name"
 						}
 					},
 					"required": ["path"],

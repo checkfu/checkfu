@@ -70,6 +70,7 @@ import * as Schema from "effect/Schema"
 import { makeWorkspaceCredentialCheck } from "../Connection/WorkspaceCredentials.ts"
 import { SystemOneJudgmentLive } from "../Judgment/SystemOne.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
+import { profileVersion } from "./AgentProfiles.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { AutomationClient } from "../Workflow/AutomationClient.ts"
 import {
@@ -1320,12 +1321,24 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			}
 			const document = payload.definition
 			const selected = document.agent === undefined ? null : yield* agentOf(document.agent)
+			const agent_profile =
+				typeof document.agent === "object" ? (document.agent.profile ?? null) : null
 			const agentHead =
 				selected === null
 					? null
 					: yield* tenants.forTenant(workspace_id).getAgentV2(selected.agent_id)
 			const agent_version =
-				selected === null ? 0 : (selected.agent_version ?? agentHead?.version ?? 0)
+				selected === null
+					? 0
+					: agent_profile
+						? yield* profileVersion(
+								tenants,
+								workspace_id,
+								selected.agent_id,
+								agent_profile,
+								selected.agent_version,
+							)
+						: (selected.agent_version ?? agentHead?.version ?? 0)
 			const environment_id =
 				document.environment_id === undefined ? "" : yield* environmentOf(document.environment_id)
 			const graph = yield* graphOf(document, DEFAULT_GRAPH)
@@ -1334,6 +1347,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				name: document.name,
 				description: document.description ?? null,
 				agent_id: selected?.agent_id ?? "",
+				agent_profile,
 				agent_version,
 				environment_id,
 				text: document.initial_events === undefined ? null : yield* textOf(document.initial_events),
@@ -1516,6 +1530,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				description: definition.description,
 				agent_id: definition.agent_id,
 				agent_version: definition.agent_version,
+				agent_profile: definition.agent_profile ?? null,
 				environment_id: definition.environment_id,
 				text: definition.text ?? "",
 				schedule_json: scheduleJson,
@@ -1530,6 +1545,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				description: definition.description,
 				agent_id: definition.agent_id,
 				agent_version: definition.agent_version,
+				agent_profile: definition.agent_profile ?? null,
 				environment_id: definition.environment_id,
 				text: definition.text ?? "",
 				schedule_json: scheduleJson,
@@ -1575,6 +1591,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const workspaceId = yield* CurrentWorkspace
 			const agent = payload.agent === undefined ? null : yield* agentOf(payload.agent)
 			const agent_id = agent?.agent_id ?? null
+			const agent_profile =
+				typeof payload.agent === "object" ? (payload.agent.profile ?? null) : null
 			const agent_version = agent?.agent_version ?? null
 			const environment_id =
 				payload.environment_id === undefined ? null : yield* environmentOf(payload.environment_id)
@@ -1602,6 +1620,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				description: payload.description ?? null,
 				agent_id,
 				agent_version,
+				...(agent_profile ? { agent_profile } : {}),
 				environment_id,
 				text,
 				schedule,
@@ -1647,7 +1666,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const { resolvedAgentVersion } = yield* validateAgentAndEnvironment(
 				workspaceId,
 				agent_id,
-				agent_version,
+				agent_profile && agent_id
+					? yield* profileVersion(tenants, workspaceId, agent_id, agent_profile, agent_version)
+					: agent_version,
 				environment_id,
 				false,
 			)
@@ -1701,6 +1722,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const createdDetails = yield* autoStub.patchDetails({
 				description: payload.description ?? null,
 				agent_id: agent_id ?? "",
+				agent_profile,
 				agent_version: resolvedAgentVersion ?? 0,
 				environment_id: environment_id ?? "",
 				text: text ?? "",
@@ -1720,6 +1742,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				name: payload.name,
 				description: payload.description ?? null,
 				agent_id: agent_id ?? "",
+				agent_profile,
 				agent_version: resolvedAgentVersion ?? 0,
 				environment_id: environment_id ?? "",
 				text: text ?? "",
@@ -1827,6 +1850,12 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						? null
 						: AgentId.make(current.details.agent_id)
 					: (agent?.agent_id ?? null)
+			const nextProfile =
+				payload.agent === undefined
+					? (current.details.agent_profile ?? null)
+					: typeof payload.agent === "object"
+						? (payload.agent?.profile ?? null)
+						: null
 			const nextAgentVersionInput =
 				agent === undefined
 					? current.details.agent_version === 0
@@ -1866,7 +1895,15 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const { resolvedAgentVersion } = yield* validateAgentAndEnvironment(
 				workspaceId,
 				nextAgentId,
-				nextAgentVersionInput,
+				nextProfile && nextAgentId && agent !== undefined
+					? yield* profileVersion(
+							tenants,
+							workspaceId,
+							nextAgentId,
+							nextProfile,
+							nextAgentVersionInput,
+						)
+					: nextAgentVersionInput,
 				nextEnvId,
 				agent === undefined && environment_id === undefined,
 			)
@@ -1915,6 +1952,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				(polling ?? null) !== current.details.polling_json ||
 				scheduleJson !== current.details.schedule_json ||
 				(nextAgentId ?? "") !== current.details.agent_id ||
+				nextProfile !== (current.details.agent_profile ?? null) ||
 				(resolvedAgentVersion ?? 0) !== current.details.agent_version ||
 				(nextEnvId ?? "") !== current.details.environment_id
 
@@ -1945,6 +1983,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const updatedDetails = yield* stub.patchDetails({
 				description: nextDescription,
 				agent_id: nextAgentId ?? "",
+				agent_profile: nextProfile,
 				agent_version: resolvedAgentVersion ?? 0,
 				environment_id: nextEnvId ?? "",
 				text: nextText ?? "",
@@ -1960,6 +1999,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				name: nextName,
 				description: nextDescription,
 				agent_id: nextAgentId ?? "",
+				agent_profile: nextProfile,
 				agent_version: resolvedAgentVersion ?? 0,
 				environment_id: nextEnvId ?? "",
 				text: nextText ?? "",

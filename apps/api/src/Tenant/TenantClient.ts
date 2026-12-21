@@ -287,6 +287,9 @@ const makeTenantClientLayer = <E, R>(
 					recordExperimentSession: (...args) =>
 						call("recordExperimentSession", (s) => s.recordExperimentSession(...args)),
 					experimentGoals: (...args) => call("experimentGoals", (s) => s.experimentGoals(...args)),
+					agentProfiles: (...args) => call("agentProfiles", (s) => s.agentProfiles(...args)),
+					saveAgentProfile: (...args) =>
+						call("saveAgentProfile", (s) => s.saveAgentProfile(...args)),
 					createGoal: (...args) => call("createGoal", (s) => s.createGoal(...args)),
 					listGoals: (...args) => call("listGoals", (s) => s.listGoals(...args)),
 					deleteGoal: (...args) => call("deleteGoal", (s) => s.deleteGoal(...args)),
@@ -690,6 +693,8 @@ export const makeTenantClientFromStores = (
 			finishExperiment: (...args) => Effect.sync(() => s().finishExperiment(...args)),
 			recordExperimentSession: (...args) => Effect.sync(() => s().recordExperimentSession(...args)),
 			experimentGoals: (...args) => Effect.sync(() => s().experimentGoals(...args)),
+			agentProfiles: (...args) => Effect.sync(() => s().agentProfiles(...args)),
+			saveAgentProfile: (...args) => Effect.sync(() => s().saveAgentProfile(...args)),
 			createGoal: (...args) => Effect.sync(() => s().createGoal(...args)),
 			listGoals: (...args) => Effect.sync(() => s().listGoals(...args)),
 			deleteGoal: (...args) => Effect.sync(() => s().deleteGoal(...args)),

@@ -52,8 +52,10 @@ export interface AutomationRecordData {
 	readonly stats: AutomationInternalStats
 }
 
-export const agentResource = (id: string | null, version: number | null) =>
-	id === null || id === "" || version === null || version <= 0 ? null : { id, version }
+export const agentResource = (id: string | null, version: number | null, profile?: string | null) =>
+	id === null || id === "" || version === null || version <= 0
+		? null
+		: { id, version, ...(profile ? { profile } : {}) }
 
 const automationResource = (
 	{ config, details, stats }: AutomationRecordData,
@@ -109,7 +111,11 @@ const automationResource = (
 			polling: poll !== undefined,
 			incoming,
 		},
-		agent: agentResource(details.agent_id || null, details.agent_version || null),
+		agent: agentResource(
+			details.agent_id || null,
+			details.agent_version || null,
+			details.agent_profile,
+		),
 		initial_events:
 			text === null ? null : [{ type: "user.message", content: [{ type: "text", text }] }],
 		run_count: details.runs_count,
@@ -148,7 +154,11 @@ export const automationVersionResource = (
 		created_at: DateTime.makeUnsafe(record.created_at),
 		name: record.name,
 		description: record.description,
-		agent: agentResource(record.agent_id || null, record.agent_version || null),
+		agent: agentResource(
+			record.agent_id || null,
+			record.agent_version || null,
+			record.agent_profile,
+		),
 		environment_id: record.environment_id === "" ? null : record.environment_id,
 		initial_events:
 			text === null ? null : [{ type: "user.message", content: [{ type: "text", text }] }],

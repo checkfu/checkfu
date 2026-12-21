@@ -12,6 +12,7 @@ export interface AutomationDetailsRecord {
 	readonly description: string | null
 	readonly agent_id: string
 	readonly agent_version: number
+	readonly agent_profile?: string | null
 	readonly environment_id: string
 	readonly text: string
 	readonly schedule_json: string | null
@@ -34,6 +35,7 @@ export interface AutomationVersionRecord {
 	readonly description: string | null
 	readonly agent_id: string
 	readonly agent_version: number
+	readonly agent_profile?: string | null
 	readonly environment_id: string
 	readonly text: string
 	readonly schedule_json: string | null
@@ -110,6 +112,7 @@ const decodeDetails = (row: SqlRow): AutomationDetailsRecord => ({
 	description: rowNullableString(row, "description"),
 	agent_id: rowString(row, "agent_id"),
 	agent_version: rowNumber(row, "agent_version"),
+	agent_profile: rowNullableString(row, "agent_profile"),
 	environment_id: rowString(row, "environment_id"),
 	text: rowString(row, "text"),
 	schedule_json: rowNullableString(row, "schedule_json"),
@@ -131,6 +134,7 @@ const decodeVersion = (row: SqlRow): AutomationVersionRecord => ({
 	description: rowNullableString(row, "description"),
 	agent_id: rowString(row, "agent_id"),
 	agent_version: rowNumber(row, "agent_version"),
+	agent_profile: rowNullableString(row, "agent_profile"),
 	environment_id: rowString(row, "environment_id"),
 	text: rowString(row, "text"),
 	schedule_json: rowNullableString(row, "schedule_json"),
@@ -182,6 +186,8 @@ export const makeAutomationRuntimeStore = (sql: DoSql, now: () => number) => {
 				description: patch.description === undefined ? current.description : patch.description,
 				agent_id: patch.agent_id ?? current.agent_id,
 				agent_version: patch.agent_version ?? current.agent_version,
+				agent_profile:
+					patch.agent_profile === undefined ? (current.agent_profile ?? null) : patch.agent_profile,
 				environment_id: patch.environment_id ?? current.environment_id,
 				text: patch.text ?? current.text,
 				schedule_json:
@@ -210,10 +216,11 @@ export const makeAutomationRuntimeStore = (sql: DoSql, now: () => number) => {
 							: current.schedule_retry_at,
 			}
 			sql.exec(
-				"UPDATE automation_details SET description = ?, agent_id = ?, agent_version = ?, environment_id = ?, text = ?, schedule_json = ?, polling_json = ?, platform_config_json = ?, session_inputs_json = ?, metadata_json = ?, parent_session_id = ?, runs_count = ?, revision = ?, pause_reason = ?, archived_at = ?, schedule_retry_at = ? WHERE id = 1",
+				"UPDATE automation_details SET description = ?, agent_id = ?, agent_version = ?, agent_profile=?, environment_id = ?, text = ?, schedule_json = ?, polling_json = ?, platform_config_json = ?, session_inputs_json = ?, metadata_json = ?, parent_session_id = ?, runs_count = ?, revision = ?, pause_reason = ?, archived_at = ?, schedule_retry_at = ? WHERE id = 1",
 				next.description,
 				next.agent_id,
 				next.agent_version,
+				next.agent_profile ?? null,
 				next.environment_id,
 				next.text,
 				next.schedule_json,
@@ -236,12 +243,13 @@ export const makeAutomationRuntimeStore = (sql: DoSql, now: () => number) => {
 	): AutomationVersionRecord => {
 		const ts = now()
 		sql.exec(
-			"INSERT OR REPLACE INTO automation_versions (version, name, description, agent_id, agent_version, environment_id, text, schedule_json, graph_json, polling_json, platform_config_json, session_inputs_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			"INSERT OR REPLACE INTO automation_versions (version, name, description, agent_id, agent_version, agent_profile,environment_id, text, schedule_json, graph_json, polling_json, platform_config_json, session_inputs_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 			input.version,
 			input.name,
 			input.description,
 			input.agent_id,
 			input.agent_version,
+			input.agent_profile ?? null,
 			input.environment_id,
 			input.text,
 			input.schedule_json,
