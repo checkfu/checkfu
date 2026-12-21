@@ -18,6 +18,7 @@ import {
 	problemsOf,
 	same,
 	workspaceToolIssue,
+	modelArgs,
 } from "../agent-draft.ts"
 import type { DraftProblems } from "../agent-draft.ts"
 import {
@@ -348,10 +349,6 @@ export const testSessionPath = (
 		...(accounts.length === 0 ? {} : { mcp_accounts: JSON.stringify(accounts) }),
 	})
 
-const modelArgs = ({ draft }: FormModel) => ({
-	search: draft.model.trim(),
-	...(draft.harness === "" ? {} : { harness: draft.harness }),
-})
 const sourceInvalid = (source: FormModel["source"]) =>
 	source !== null && (source.parsing || (source.touched && source.error !== null))
 const needsReview = (model: FormModel, current: Agent | null) =>

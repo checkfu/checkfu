@@ -6,7 +6,7 @@ import { Html } from "effect/ui/html"
 import { Schema } from "effect"
 import { Draft, ListModels } from "../effect-ui/AgentData.ts"
 import { valueOf } from "../effect-ui/query-result.ts"
-import { same, emptyDraft } from "../agent-draft.ts"
+import { same, emptyDraft, modelArgs } from "../agent-draft.ts"
 import { starters, starterDraft } from "../agent-starters.ts"
 import { agentStyles as styles } from "../agent-styles.ts"
 
@@ -21,10 +21,7 @@ export const AgentStarters = Html.component({
 	queries: {
 		models: {
 			query: ListModels,
-			args: ({ props }) => ({
-				search: "",
-				...(props.draft.harness === "" ? {} : { harness: props.draft.harness }),
-			}),
+			args: ({ props }) => modelArgs(props, ""),
 		},
 	},
 })
