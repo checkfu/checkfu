@@ -23,6 +23,7 @@ import { generateDocsTables } from "./DocsTables.ts"
 import { generateMcpFiles } from "./McpTransformer.ts"
 import { exportDeterministicOpenApiJson } from "./OpenApiExport.ts"
 import { generateSdkFiles } from "./SdkTransformer.ts"
+import { terraformResources } from "./Terraform.ts"
 
 const THIS_DIR = import.meta.dirname
 export const REPO_ROOT = resolve(THIS_DIR, "../../..")
@@ -197,6 +198,7 @@ const buildAllArtifacts = (): ReadonlyArray<EmittedArtifact> => {
 			content: openApiJson,
 		},
 		...generateApplySchemas(),
+		terraformResources(openApiJson),
 		{
 			relativePath: `${generatedDirectories.sdk}/InboundSourceNames.ts`,
 			content: inboundSourceNames(),
