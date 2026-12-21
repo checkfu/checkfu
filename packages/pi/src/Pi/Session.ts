@@ -293,12 +293,14 @@ export const makePiSession = (
 
 		// Load workerd-only modules after Alchemy has evaluated the stack.
 		const [
-			{ Lifecycle: LifecycleClass, PiHarness: PiHarnessClass, RemoteCodemodeSandbox },
+			{ Lifecycle: LifecycleClass, RemoteCodemodeSandbox },
+			{ PiHarness: PiHarnessClass },
 			{ ModelReceiptRecovery },
 			withToolSurface,
 		] = yield* Effect.promise(() =>
 			Promise.all([
 				import("./SessionRuntime.ts"),
+				import("agents/harness/pi"),
 				import("../Harness/ModelReceiptRecovery.ts"),
 				loadToolSurface(),
 			]),
