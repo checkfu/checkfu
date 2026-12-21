@@ -53,7 +53,6 @@ interface Wire {
 	readonly path?: unknown
 	readonly type?: unknown
 	readonly automation_id?: unknown
-	readonly automation_status?: unknown
 	readonly signing_secret?: unknown
 	readonly event?: unknown
 	readonly catalog_source?: unknown
@@ -81,11 +80,7 @@ const isBindingIdentity = (value: unknown): value is Omit<InboundBinding, "signi
 	value.path === `/v1/incoming/${value.id}` &&
 	typeof value.type === "string" &&
 	isSource(value.type) &&
-	typeof value.automation_id === "string" &&
-	(value.automation_status === undefined ||
-		value.automation_status === "active" ||
-		value.automation_status === "paused" ||
-		value.automation_status === "archived")
+	typeof value.automation_id === "string"
 const isBinding = (value: unknown): value is InboundBinding =>
 	isRecord(value) &&
 	(value.signing_secret === undefined || typeof value.signing_secret === "string") &&

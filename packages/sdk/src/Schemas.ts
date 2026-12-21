@@ -3847,10 +3847,6 @@ export const InboundBinding = Schema.Struct({
 		description: "The selected scheme for a private webhook configured with a shared token.",
 	}),
 	automation_id: AutomationId,
-	automation_status: Schema.optionalKey(AutomationSnapshot.fields.status).annotate({
-		description:
-			"Current target status on list and retrieve. Archived targets no longer accept deliveries.",
-	}),
 	path: Schema.String,
 	event: Schema.optionalKey(Schema.String),
 	source_account: Schema.optionalKey(Schema.String),

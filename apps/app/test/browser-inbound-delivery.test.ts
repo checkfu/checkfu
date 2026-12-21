@@ -588,16 +588,6 @@ it.skipIf(!required && !chrome)(
 							body: { session_id: manual.body.session_id, trigger: { type: "manual" } },
 						})
 						expect(manualRecord.body).not.toHaveProperty("incoming")
-						const target = `/v1/automations/${created.body.id}`
-						expect((await api.apiJson(target + "/pause", { method: "POST" })).status).toBe(200)
-						await go("/integrations")
-						await contains("Automation paused")
-						expect((await api.apiJson(target + "/archive", { method: "POST" })).status).toBe(200)
-						await go("/integrations")
-						await contains("Inactive · Automation archived")
-						await click("Revoke")
-						await click("Revoke endpoint")
-						await contains("No incoming endpoints.")
 					}),
 				TEST_API_KEY,
 				baseUrl,

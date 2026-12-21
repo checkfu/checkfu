@@ -566,8 +566,8 @@ checkfu sessions retrieve --session-id "$SESSION_ID"
 
 ## Pause and archive
 
-- **Pause** suspends schedules, platform events, and polling and keeps manual runs available. A new, valid signed delivery to a paused Automation returns 409 with `This automation is paused.` Retry it after unpausing.
+- **Pause** suspends schedules, platform events, and polling and keeps manual runs available.
 - **Unpause** resumes scheduling from the current time. Missed scheduled runs are skipped.
-- **Archive** stops the Automation permanently and frees a live slot. New deliveries return 404. Incoming endpoints stay listed with `automation_status: "archived"` so you can review and revoke them in Integrations. [Automation limits](/reference/limits#vaults-automations-channels-and-webhooks)
+- **Archive** stops the Automation permanently and frees a live slot. [Automation limits](/reference/limits#vaults-automations-channels-and-webhooks)
 
 An unrecoverable scheduled run error can pause an Automation. Read `pause_reason`, fix the underlying issue, and unpause.

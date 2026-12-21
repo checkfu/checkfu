@@ -40078,11 +40078,6 @@
 														"minLength": 1,
 														"maxLength": 128
 													},
-													"automation_status": {
-														"type": "string",
-														"enum": ["active", "paused", "archived"],
-														"description": "Current target status on list and retrieve. Archived targets no longer accept deliveries."
-													},
 													"path": {
 														"type": "string"
 													},
@@ -40621,11 +40616,6 @@
 											"type": "string",
 											"minLength": 1,
 											"maxLength": 128
-										},
-										"automation_status": {
-											"type": "string",
-											"enum": ["active", "paused", "archived"],
-											"description": "Current target status on list and retrieve. Archived targets no longer accept deliveries."
 										},
 										"path": {
 											"type": "string"
@@ -41499,11 +41489,6 @@
 											"minLength": 1,
 											"maxLength": 128
 										},
-										"automation_status": {
-											"type": "string",
-											"enum": ["active", "paused", "archived"],
-											"description": "Current target status on list and retrieve. Archived targets no longer accept deliveries."
-										},
 										"path": {
 											"type": "string"
 										},
@@ -42034,11 +42019,6 @@
 											"type": "string",
 											"minLength": 1,
 											"maxLength": 128
-										},
-										"automation_status": {
-											"type": "string",
-											"enum": ["active", "paused", "archived"],
-											"description": "Current target status on list and retrieve. Archived targets no longer accept deliveries."
 										},
 										"path": {
 											"type": "string"
@@ -43616,11 +43596,6 @@
 											"minLength": 1,
 											"maxLength": 128
 										},
-										"automation_status": {
-											"type": "string",
-											"enum": ["active", "paused", "archived"],
-											"description": "Current target status on list and retrieve. Archived targets no longer accept deliveries."
-										},
 										"path": {
 											"type": "string"
 										},
@@ -44267,11 +44242,6 @@
 											"type": "string",
 											"minLength": 1,
 											"maxLength": 128
-										},
-										"automation_status": {
-											"type": "string",
-											"enum": ["active", "paused", "archived"],
-											"description": "Current target status on list and retrieve. Archived targets no longer accept deliveries."
 										},
 										"path": {
 											"type": "string"
@@ -48128,11 +48098,6 @@
 											"type": "string",
 											"minLength": 1,
 											"maxLength": 128
-										},
-										"automation_status": {
-											"type": "string",
-											"enum": ["active", "paused", "archived"],
-											"description": "Current target status on list and retrieve. Archived targets no longer accept deliveries."
 										},
 										"path": {
 											"type": "string"

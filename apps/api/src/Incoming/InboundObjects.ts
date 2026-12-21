@@ -348,7 +348,7 @@ const inboundObject = Effect.gen(function* () {
 			): Effect.fn.Return<
 				| RunRef
 				| { readonly limited: true; readonly retry_at: number }
-				| { readonly paused: "workspace" | "automation" }
+				| { readonly paused: true }
 				| null
 			> {
 				const commandId = yield* idempotentCommandId(digest, "inbound-run", [bindingId, deliveryId])
@@ -364,14 +364,15 @@ const inboundObject = Effect.gen(function* () {
 					...(delivery === undefined ? {} : { delivery }),
 					slot_id: commandId,
 				})
-				if (started.status === "not_found" || started.status === "archived") {
+				if (
+					started.status === "not_found" ||
+					started.status === "archived" ||
+					started.status === "paused"
+				) {
 					return null
 				}
-				if (started.status === "paused") {
-					return { paused: "automation" as const }
-				}
 				if (started.status === "workspace_paused") {
-					return { paused: "workspace" as const }
+					return { paused: true as const }
 				}
 				if (started.status === "at_capacity") {
 					return { limited: true as const, retry_at: started.retry_at_ms }
@@ -408,12 +409,7 @@ const inboundObject = Effect.gen(function* () {
 					}
 				}
 				if (run !== null && "paused" in run) {
-					return response(409, {
-						error:
-							run.paused === "workspace"
-								? ERROR_CODES.workspacePaused
-								: "This automation is paused.",
-					})
+					return response(409, { error: ERROR_CODES.workspacePaused })
 				}
 				return run === null
 					? response(404, { error: "Automation not found." })
