@@ -6,7 +6,8 @@ import * as Effect from "effect/Effect"
 import * as Base64 from "effect/encoding/Base64"
 import * as Fiber from "effect/Fiber"
 import * as Result from "effect/Result"
-import { AUTH_EXIT_CODE, NOT_FOUND_EXIT_CODE } from "../Errors.ts"
+import * as Schedule from "effect/Schedule"
+import { AUTH_EXIT_CODE, NOT_FOUND_EXIT_CODE, RETRY_EXIT_CODE, networkFailure } from "../Errors.ts"
 import type { CliFailure } from "../Errors.ts"
 import type { Machines, Ran } from "./Docker.ts"
 import type { SessionAllowlists } from "./SessionAllowlists.ts"
@@ -118,7 +119,12 @@ export const serve = (options: ServeOptions): Effect.Effect<void, CliFailure> =>
 			}).pipe(Effect.catch((error) => Effect.succeed({ error: error.message })))
 
 		const report = (item: RunnerWorkItem, result: RunnerWorkResult) =>
-			work.report(item.id, result).pipe(
+			Effect.suspend(() => work.report(item.id, result)).pipe(
+				Effect.retry({
+					while: (error) => error.exitCode === RETRY_EXIT_CODE,
+					times: 2,
+					schedule: Schedule.exponential(options.retryAfter),
+				}),
 				Effect.timeout(REPORT_TIMEOUT),
 				Effect.catch((error) => log(`Could not report work ${item.id}: ${error.message}`)),
 			)
@@ -144,21 +150,32 @@ export const serve = (options: ServeOptions): Effect.Effect<void, CliFailure> =>
 			)
 
 		const leaseLoop = Effect.gen(function* () {
+			const initial = Duration.toMillis(options.retryAfter)
+			let delay = initial
 			while (true) {
 				const room = options.capacity - running.size
 				if (room <= 0) {
 					yield* Deferred.await(freed)
 					continue
 				}
-				const leased = yield* Effect.result(work.lease(room, LEASE_WAIT_SECONDS))
+				const leased = yield* Effect.result(
+					work.lease(room, LEASE_WAIT_SECONDS).pipe(
+						Effect.timeoutOrElse({
+							duration: Duration.seconds(LEASE_WAIT_SECONDS + 10),
+							orElse: () => Effect.fail(networkFailure("Lease request timed out.")),
+						}),
+					),
+				)
 				if (Result.isFailure(leased)) {
 					if (fatal(leased.failure)) {
 						return yield* leased.failure
 					}
 					yield* log(`Could not lease work: ${leased.failure.message}`)
-					yield* Effect.sleep(options.retryAfter)
+					yield* Effect.sleep(delay)
+					delay = Math.min(delay * 2, 15_000)
 					continue
 				}
+				delay = initial
 				for (const item of leased.success) {
 					running.set(item.id, null)
 					const fiber = yield* Effect.forkDetach(handle(item))
@@ -182,7 +199,18 @@ export const serve = (options: ServeOptions): Effect.Effect<void, CliFailure> =>
 		const heartbeatLoop = Effect.forever(
 			Effect.gen(function* () {
 				yield* Effect.sleep(options.heartbeatEvery)
-				const beat = yield* Effect.result(work.heartbeat([...running.keys()]))
+				// The pending lease keeps an idle runner registered and wakes on submission.
+				if (running.size === 0) {
+					return
+				}
+				const beat = yield* Effect.result(
+					work.heartbeat([...running.keys()]).pipe(
+						Effect.timeoutOrElse({
+							duration: Duration.seconds(5),
+							orElse: () => Effect.fail(networkFailure("Heartbeat timed out.")),
+						}),
+					),
+				)
 				if (Result.isFailure(beat)) {
 					if (fatal(beat.failure)) {
 						return yield* beat.failure

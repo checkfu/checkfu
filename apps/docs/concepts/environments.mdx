@@ -150,6 +150,8 @@ On `self_hosted`, git in the machine reaches `https://github.com/` through the r
 
 The runner long-polls for work, launches one container per Session from Checkfu's sandbox image (`--image` selects another image with `bash`, GNU coreutils/findutils, `tar`, `zstd`, `python3`, `node`, and `timeout`), and caps concurrent commands with `--capacity` (default `16`). The sandbox image is built for `linux/amd64`, and the runner asks Docker for that platform, so on an arm64 host such as an Apple Silicon Mac Docker runs it under emulation. `--platform` names another platform for an `--image` built for it. If no runner polls, commands time out after 30 seconds and container starts after 60 seconds.
 
+An idle runner holds a lease request open for up to 25 seconds. The queue wakes that request when work arrives. The runner sends heartbeats only while it holds work. After a connection failure it retries lease requests with increasing delays up to 15 seconds. It retries transient result delivery failures twice within a 10-second window, using the same work ID. If a lease expires, Checkfu reports an uncertain outcome because repeating a command could duplicate its effects.
+
 Each container starts with every capability dropped except the ones the machine's root needs to set file ownership, drop to the agent's user and stop its processes (`CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `FSETID`, `KILL`, `SETGID`, `SETUID`), and with `no-new-privileges`. Its bounds are runner flags:
 
 | Flag               | Default | Meaning                                                                                               |
