@@ -85,7 +85,13 @@ const styles = stylex.create({
 		gridTemplateColumns: { default: null, [screen.sm]: "repeat(2, minmax(0, 1fr))" },
 	},
 	choice: { minWidth: 0, display: "flex", flexDirection: "column", gap: space.xs },
-	preview: { maxHeight: "10rem", overflow: "auto", fontFamily: font.mono, whiteSpace: "pre-wrap" },
+	preview: {
+		maxHeight: "10rem",
+		overflow: "auto",
+		fontFamily: font.mono,
+		whiteSpace: "pre-wrap",
+		overflowWrap: "anywhere",
+	},
 	preformatted: { fontFamily: font.mono, fontSize: font.control, whiteSpace: "pre-wrap" },
 })
 
@@ -135,7 +141,19 @@ const EnvironmentConfig = Schema.Struct({
 		}),
 	),
 })
+const Build = Schema.Union([
+	Schema.Struct({ state: Schema.Literal("never_built") }),
+	Schema.Struct({ state: Schema.Literal("pending"), started_at: Schema.String }),
+	Schema.Struct({ state: Schema.Literal("ready"), finished_at: Schema.String }),
+	Schema.Struct({
+		state: Schema.Literal("failed"),
+		finished_at: Schema.String,
+		error_code: Schema.String,
+		log_tail: Schema.String,
+	}),
+])
 const Environment = Schema.Struct({
+	build: Schema.optionalKey(Build),
 	id: Schema.String,
 	type: Schema.Literal("environment"),
 	name: Schema.String,
@@ -216,6 +234,7 @@ class GetEnvironment extends Query.Service<GetEnvironment>()("dashboard/GetEnvir
 
 const Message = UiSchema.TaggedEnum({
 	ClickedLink: { href: Schema.String },
+	Rebuild: {},
 	Refetch: {},
 	QueryChanged: { version: Schema.NullOr(Schema.Finite), status: ReadStatus },
 	Authenticated: {},
@@ -251,6 +270,28 @@ class RefreshEnvironment extends Command.Service<RefreshEnvironment>()(
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 
+class RebuildEnvironment extends Command.Service<RebuildEnvironment>()(
+	"dashboard/RebuildEnvironment",
+	{
+		args: EnvironmentKey,
+		success: Message,
+	},
+) {
+	static readonly layer = this.toLayer(({ id }) =>
+		Effect.promise(async () => {
+			try {
+				await environmentWrites.rebuild(id)
+				return Message.Succeeded()
+			} catch (error) {
+				return Message.Failed({
+					error: archiveFailureOf(error),
+					conflicted: false,
+					signedOut: isSignedOut(error),
+				})
+			}
+		}),
+	)
+}
 class WriteEnvironment extends Command.Service<WriteEnvironment>()("dashboard/WriteEnvironment", {
 	args: { base: Environment, draft: Schema.NullOr(Draft) },
 	success: Message,
@@ -411,6 +452,19 @@ export const EnvironmentPage = Html.component({
 			ReviewNavigation: ($, { attempt }) => $.evolve({ discard: attempt }),
 			KeepEditing: ($) => $.evolve({ discard: null }),
 			RetryBlocked: ($) => $.evolve({ leaving: false }),
+			Rebuild: ($) => {
+				const current = valueOf($.queries.environment)
+				return current?.build === undefined ||
+					current.build.state === "pending" ||
+					current.archived_at !== null ||
+					$.model.writing ||
+					$.model.edit !== null ||
+					$.model.archiveReview !== null
+					? $.model
+					: $.evolve({ error: null, writing: true }).run(
+							RebuildEnvironment.make({ id: current.id }),
+						)
+			},
 			Refetch: ($) =>
 				$.evolve({ recovery: $.model.recovery === "retry" ? "checking" : $.model.recovery }).run(
 					RefreshEnvironment.make({ id: $.props.id }),
@@ -737,6 +791,7 @@ export const EnvironmentPage = Html.component({
 								]),
 								...networkFacts(h, current),
 								...setupFacts(h, current),
+								...buildFacts(h, current, blocked || archiveOpen, h.isRunning(RebuildEnvironment)),
 								...Description(h, "Version", [`v${current.version}`]),
 								...Description(h, "Created", [timeAgo(current.created_at)]),
 							]),
@@ -755,6 +810,7 @@ export const EnvironmentPage = Html.component({
 		Component.provide([
 			GetEnvironment.layer,
 			RefreshEnvironment.layer,
+			RebuildEnvironment.layer,
 			WriteEnvironment.layer,
 			RetryDiscardedNavigation.layer,
 		]),
@@ -777,6 +833,53 @@ function networkFacts(h: Html.H<Message>, current: Environment) {
 				]
 			: []),
 	]
+}
+
+function buildFacts(h: Html.H<Message>, current: Environment, blocked: boolean, running: boolean) {
+	const build = current.build
+	if (build === undefined) {
+		return []
+	}
+	const state = () => {
+		switch (build.state) {
+			case "never_built":
+				return Chip(h, "Never built", "gray")
+			case "pending":
+				return Chip(h, "Building", "gray", true)
+			case "ready":
+				return Chip(h, "Ready", "green")
+			case "failed":
+				return Chip(h, `Failed at ${build.error_code}`, "red")
+		}
+	}
+	return Description(h, "Setup build", [
+		h.div
+			.attrs(sx(styles.actions))
+			.children(
+				h.span
+					.attr("role", "status")
+					.children(running ? Chip(h, "Building", "gray", true) : state()),
+				running || build.state === "never_built"
+					? null
+					: h.span
+							.attrs(sx(ui.hint))
+							.children(timeAgo(build.state === "pending" ? build.started_at : build.finished_at)),
+				current.archived_at !== null || running
+					? null
+					: build.state === "pending"
+						? Button(h, { variant: "outline", size: "sm" })
+								.disabled(blocked)
+								.on("click", Message.Refetch())
+								.children("Refresh")
+						: Button(h, { variant: "outline", size: "sm" })
+								.disabled(blocked)
+								.on("click", Message.Rebuild())
+								.children("Rebuild"),
+			),
+		build.state === "failed" && !running
+			? h.pre.attrs(sx(styles.preformatted)).children(build.log_tail)
+			: null,
+	])
 }
 
 function setupFacts(h: Html.H<Message>, current: Environment) {

@@ -642,3 +642,99 @@ it.skipIf(!required && !chrome)(
 		)
 	},
 )
+
+it.skipIf(!required && !chrome)(
+	"shows the setup failure and refreshes the saved environment after a rebuild",
+	{ timeout: 60_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const owner = new Checkfu({
+						dangerouslyAllowBrowser: true,
+						baseURL: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const environment = await owner.environments.create({
+							name: "Build tools",
+							config: {
+								type: "cloud",
+								networking: { type: "unrestricted" },
+								setup: { script: "make" },
+							},
+						})
+						const path = `/environments/${environment.id}`
+						let rebuilds = 0
+						const status = () => {
+							const times = {
+								started_at: "2026-01-01T00:00:00Z",
+								finished_at: "2026-01-01T00:01:00Z",
+							}
+							return rebuilds === 0
+								? {
+										...times,
+										state: "failed",
+										error_code: "script",
+										log_tail: "make: dependency missing",
+									}
+								: { ...times, state: "ready" }
+						}
+						const browserFetch: typeof fetch = async (input, init) => {
+							const request = new Request(input, init)
+							const pathname = new URL(request.url).pathname
+							if (pathname === `/v1${path}/rebuild` && request.method === "POST") {
+								rebuilds += 1
+								return Response.json(status())
+							}
+							const response = await apiFetch(request)
+							if (pathname !== `/v1${path}` || !response.ok || request.method !== "GET") {
+								return response
+							}
+							return Response.json({ ...environment, build: status() })
+						}
+						await withDashboard(browserFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { send, evaluate } = browser
+								await send("Page.navigate", { url: origin + path })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								const click = (label: string) =>
+									until(
+										() =>
+											evaluate<boolean>(
+												`[...document.querySelectorAll('main button')].some(button=>{if(button.disabled || button.textContent.trim()!==${JSON.stringify(label)})return false;button.click();return true})`,
+											),
+										label,
+									)
+								await click("Sign in")
+								await until(
+									() =>
+										evaluate<boolean>(
+											"document.querySelector('main')?.innerText.includes('make: dependency missing')",
+										),
+									"setup failure",
+									5000,
+								)
+								await click("Rebuild")
+								await until(
+									() =>
+										evaluate<boolean>(
+											"document.querySelector('main')?.innerText.includes('Ready') && !document.querySelector('main').innerText.includes('dependency missing')",
+										),
+									"successful rebuild",
+									5000,
+								)
+								expect(rebuilds).toBe(1)
+							}),
+						)
+					} finally {
+						await owner.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
