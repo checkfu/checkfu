@@ -550,4 +550,12 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE INDEX dashboard_principal ON dashboard_sessions(principal,created_at)",
 		],
 	},
+	{
+		version: 56,
+		name: "workspace_invites",
+		statements: [
+			"CREATE TABLE workspace_invites(id TEXT PRIMARY KEY,workspace_id TEXT NOT NULL,identifier TEXT NOT NULL,display_name TEXT NOT NULL,role TEXT NOT NULL,token_hash TEXT UNIQUE NOT NULL,created_by TEXT NOT NULL,created_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,revoked_at INTEGER,accepted_at INTEGER)",
+			"CREATE INDEX workspace_invites_pending ON workspace_invites(workspace_id,expires_at) WHERE accepted_at IS NULL AND revoked_at IS NULL",
+		],
+	},
 ]

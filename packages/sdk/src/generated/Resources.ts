@@ -2060,6 +2060,30 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"workspaces", "update">,
 		EndpointJsonBody<"workspaces", "update">
 	>
+	readonly "workspaces.invites.create": OperationShape<
+		EndpointParams<"workspace_invites", "create">,
+		EndpointQuery<"workspace_invites", "create">,
+		RequestBody<"workspace_invites", "create">,
+		EndpointSuccess<"workspace_invites", "create">,
+		EndpointJsonSuccess<"workspace_invites", "create">,
+		EndpointJsonBody<"workspace_invites", "create">
+	>
+	readonly "workspaces.invites.delete": OperationShape<
+		EndpointParams<"workspace_invites", "delete">,
+		EndpointQuery<"workspace_invites", "delete">,
+		RequestBody<"workspace_invites", "delete">,
+		EndpointSuccess<"workspace_invites", "delete">,
+		EndpointJsonSuccess<"workspace_invites", "delete">,
+		EndpointJsonBody<"workspace_invites", "delete">
+	>
+	readonly "workspaces.invites.list": OperationShape<
+		EndpointParams<"workspace_invites", "list">,
+		EndpointQuery<"workspace_invites", "list">,
+		RequestBody<"workspace_invites", "list">,
+		EndpointSuccess<"workspace_invites", "list">,
+		EndpointJsonSuccess<"workspace_invites", "list">,
+		EndpointJsonBody<"workspace_invites", "list">
+	>
 	readonly "workspaces.members.create": OperationShape<
 		EndpointParams<"workspace_members", "create">,
 		EndpointQuery<"workspace_members", "create">,
@@ -14392,6 +14416,145 @@ export class EffectWebhooksResource {
 	}
 }
 
+export class EffectWorkspacesInvitesResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Invite a workspace member. The invitation link works once and expires after 24 hours. */
+	create(
+		workspaceId: PathParam<"workspace_invites", "create", "workspace_id">,
+		params: RequestBody<"workspace_invites", "create">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"workspace_invites", "create">>, CheckfuSdkError>
+	create(
+		workspaceId: PathParam<"workspace_invites", "create", "workspace_id">,
+		params: RequestBody<"workspace_invites", "create">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"workspace_invites", "create">, CheckfuSdkError>
+	create(
+		workspaceId: PathParam<"workspace_invites", "create", "workspace_id">,
+		params: RequestBody<"workspace_invites", "create">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"workspace_invites", "create">
+		| WithResponse<EndpointSuccess<"workspace_invites", "create">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("workspace_invites", "create", { workspace_id: workspaceId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("workspaces.invites.create", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.workspaces.invites.create",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.workspace_invites.create({
+									params: pathParams,
+									payload: requestPayload("workspace_invites", "create", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "workspace_invites", endpoint: "create" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Revoke a workspace invitation. The invitation link works once and expires after 24 hours. */
+	delete(
+		workspaceId: PathParam<"workspace_invites", "delete", "workspace_id">,
+		inviteId: PathParam<"workspace_invites", "delete", "invite_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"workspace_invites", "delete">>, CheckfuSdkError>
+	delete(
+		workspaceId: PathParam<"workspace_invites", "delete", "workspace_id">,
+		inviteId: PathParam<"workspace_invites", "delete", "invite_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"workspace_invites", "delete">, CheckfuSdkError>
+	delete(
+		workspaceId: PathParam<"workspace_invites", "delete", "workspace_id">,
+		inviteId: PathParam<"workspace_invites", "delete", "invite_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"workspace_invites", "delete">
+		| WithResponse<EndpointSuccess<"workspace_invites", "delete">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("workspace_invites", "delete", {
+					workspace_id: workspaceId,
+					invite_id: inviteId,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("workspaces.invites.delete", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.workspaces.invites.delete",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.workspace_invites.delete({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** List pending workspace invitations. The invitation link works once and expires after 24 hours. */
+	list(
+		workspaceId: PathParam<"workspace_invites", "list", "workspace_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"workspace_invites", "list">>, CheckfuSdkError>
+	list(
+		workspaceId: PathParam<"workspace_invites", "list", "workspace_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"workspace_invites", "list">, CheckfuSdkError>
+	list(
+		workspaceId: PathParam<"workspace_invites", "list", "workspace_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"workspace_invites", "list">
+		| WithResponse<EndpointSuccess<"workspace_invites", "list">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("workspace_invites", "list", { workspace_id: workspaceId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("workspaces.invites.list", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.workspaces.invites.list",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.workspace_invites.list({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+}
+
 export class EffectWorkspacesMembersResource {
 	readonly #runtime: EffectSdkRuntime
 
@@ -14629,10 +14792,12 @@ export class EffectWorkspacesMembersResource {
 
 export class EffectWorkspacesResource {
 	readonly #runtime: EffectSdkRuntime
+	readonly invites: EffectWorkspacesInvitesResource
 	readonly members: EffectWorkspacesMembersResource
 
 	constructor(runtime: EffectSdkRuntime) {
 		this.#runtime = runtime
+		this.invites = new EffectWorkspacesInvitesResource(runtime)
 		this.members = new EffectWorkspacesMembersResource(runtime)
 	}
 

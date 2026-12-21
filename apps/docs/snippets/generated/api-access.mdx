@@ -157,6 +157,8 @@
 | `POST`   | `/v1/incoming/{binding_id}/{kind}/{nonce}`                                       | `vendor_signature`                       |                              |                                   |
 | `GET`    | `/v1/incoming/{binding_id}`                                                      | `vendor_signature`                       |                              |                                   |
 | `POST`   | `/v1/incoming/{binding_id}`                                                      | `vendor_signature`                       |                              |                                   |
+| `GET`    | `/v1/invites/accept`                                                             | `anyone`                                 |                              |                                   |
+| `POST`   | `/v1/invites/accept`                                                             | `invite_token`                           |                              |                                   |
 | `GET`    | `/v1/issues/{issue_id}`                                                          | `root_key`, `named_key`                  | `sessions:read`              |                                   |
 | `POST`   | `/v1/issues/{issue_id}`                                                          | `root_key`, `named_key`                  | `sessions:write`             |                                   |
 | `GET`    | `/v1/issues`                                                                     | `root_key`, `named_key`                  | `sessions:read`              |                                   |
@@ -265,6 +267,9 @@
 | `GET`    | `/v1/webhooks`                                                                   | `root_key`, `named_key`                  | `webhooks:read`              |                                   |
 | `POST`   | `/v1/webhooks`                                                                   | `root_key`, `named_key`                  | `webhooks:write`             |                                   |
 | `POST`   | `/v1/workspaces/{workspace_id}/archive`                                          | `root_key`, `named_key`                  | `workspaces:write`           |                                   |
+| `DELETE` | `/v1/workspaces/{workspace_id}/invites/{invite_id}`                              | `root_key`                               |                              |                                   |
+| `GET`    | `/v1/workspaces/{workspace_id}/invites`                                          | `root_key`                               |                              |                                   |
+| `POST`   | `/v1/workspaces/{workspace_id}/invites`                                          | `root_key`                               |                              |                                   |
 | `DELETE` | `/v1/workspaces/{workspace_id}/members/{member_id}`                              | `root_key`                               |                              |                                   |
 | `PATCH`  | `/v1/workspaces/{workspace_id}/members/{member_id}`                              | `root_key`                               |                              |                                   |
 | `POST`   | `/v1/workspaces/{workspace_id}/members/sync`                                     | `root_key`                               |                              |                                   |

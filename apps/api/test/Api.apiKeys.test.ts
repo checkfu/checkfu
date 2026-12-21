@@ -110,6 +110,59 @@ const run = async <A, E>(
 }
 
 describe("Named API keys", () => {
+	it("redeems a workspace invitation once and never returns its token on list", async () => {
+		await run((call) =>
+			Effect.gen(function* () {
+				const path = "/v1/workspaces/ws_default/invites"
+				const accept = (token: string) => call("POST", "/v1/invites/accept", { token }, {})
+				const invite = { identifier: "New@example.test", role: "viewer" }
+				const created = yield* call("POST", path, invite)
+				expect(created.status).toBe(201)
+				const { token, accept_url } = created.body as { token: string; accept_url: string }
+				const url = new URL(accept_url)
+				expect(url.hash).toBe("#" + token)
+				expect(url.pathname).toBe("/v1/invites/accept")
+				const listed = yield* call("GET", path)
+				expect(listed.body).toMatchObject({
+					data: [{ identifier: "new@example.test", role: "viewer" }],
+				})
+				expect(JSON.stringify(listed.body)).not.toContain(token)
+				expect((yield* call("POST", path, invite)).status).toBe(409)
+				const answers = yield* Effect.all([accept(token), accept(token)], {
+					concurrency: "unbounded",
+				})
+				expect(answers.map((a) => a.status).sort((a, b) => a - b)).toEqual([201, 404])
+				const result = answers.find((a) => a.status === 201)?.body as {
+					member: { id: string }
+					api_key: unknown
+				}
+				const key = decodeKey(result.api_key)
+				expect(result.member).toMatchObject({ identifier: "new@example.test", role: "viewer" })
+				expect(result.api_key).toMatchObject({
+					workspace_id: "ws_default",
+					member_id: result.member.id,
+				})
+				expect((yield* call("GET", "/v1/workspaces/ws_default/members")).body).toMatchObject({
+					revision: 1,
+					members: [result.member],
+				})
+				const headers = bearer(key.secret ?? "")
+				expect((yield* call("GET", "/v1/agents", undefined, headers)).status).toBe(200)
+				expect(
+					(yield* call("POST", "/v1/agents", { name: "A", model: "gpt-4o-mini" }, headers)).status,
+				).toBe(403)
+				expect((yield* call("GET", path, undefined, headers)).status).toBe(403)
+				const another = (yield* call("POST", path, { ...invite, identifier: "other" })).body as {
+					id: string
+					token: string
+				}
+				expect((yield* call("DELETE", path + "/" + another.id)).status).toBe(200)
+				expect((yield* accept(another.token)).status).toBe(404)
+				expect((yield* call("GET", path)).body).toEqual({ data: [] })
+			}),
+		)
+	})
+
 	it("revokes dashboard credentials and follows role changes without exposing keys", async () => {
 		await run((call, _tenants, dashboard) =>
 			Effect.gen(function* () {
@@ -539,6 +592,9 @@ describe("Named API keys", () => {
 		)
 		const { health, ...projectGroups } = Struct.omit(CheckfuApi.groups, [
 			"workspaces",
+			"invitation",
+			"invite_page",
+			"workspace_invites",
 			"workspace_members",
 			"api_keys",
 			"custody",

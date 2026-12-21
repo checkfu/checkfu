@@ -1373,6 +1373,24 @@ describe("Cloudflare Forge pipeline", () => {
 				path: "/v1/workspaces/{workspace_id}",
 			},
 			{
+				group: "workspaces:invites",
+				name: "create",
+				httpMethod: "POST",
+				path: "/v1/workspaces/{workspace_id}/invites",
+			},
+			{
+				group: "workspaces:invites",
+				name: "delete",
+				httpMethod: "DELETE",
+				path: "/v1/workspaces/{workspace_id}/invites/{invite_id}",
+			},
+			{
+				group: "workspaces:invites",
+				name: "list",
+				httpMethod: "GET",
+				path: "/v1/workspaces/{workspace_id}/invites",
+			},
+			{
 				group: "workspaces:members",
 				name: "create",
 				httpMethod: "POST",

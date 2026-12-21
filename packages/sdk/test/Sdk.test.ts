@@ -2637,6 +2637,8 @@ describe("@checkfu/sdk", () => {
 				"artifacts.uploadBlob",
 				"files.content",
 				"sessions.downloadWorkspaceFile",
+				"invite_page.show",
+				"invitation.accept",
 				"connect_pages.callback",
 				"connect_pages.show",
 				"connect_pages.submit",
@@ -2658,6 +2660,13 @@ describe("@checkfu/sdk", () => {
 			).sort()
 			expect(boundEndpoints).toEqual(expectedEndpoints)
 			const ids = SDK_OPERATION_BINDINGS.map((b) => b.operationId)
+			expect(ids).toEqual(
+				expect.arrayContaining([
+					"workspaces.invites.create",
+					"workspaces.invites.list",
+					"workspaces.invites.delete",
+				]),
+			)
 			expect(ids).toContain("agents.create")
 			expect(ids).toContain("sessions.events.list")
 			expect(ids).toContain("sessions.events.stream")

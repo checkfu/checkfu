@@ -957,6 +957,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			const ts = nowMs ?? now()
 			const nextRevision = existing.revision + 1
 			sql.exec("DELETE FROM dashboard_sessions WHERE workspace_id=?", id)
+			sql.exec("DELETE FROM workspace_invites WHERE workspace_id=?", id)
 			sql.exec("DELETE FROM workspace_members WHERE workspace_id=?", id)
 			sql.exec(
 				"UPDATE workspaces SET status = 'erased', name = '', name_search = '', description = '', metadata_json = '{}', revision = ?, updated_at = ? WHERE id = ?",
@@ -2584,7 +2585,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 
 	return {
 		getWorkspace,
-		...makeMembership(sql, now),
+		...makeMembership(sql, now, createNamedApiKey),
 		...makeDashboardStore(sql, now),
 		ensureDefaultWorkspace,
 		createWorkspace,

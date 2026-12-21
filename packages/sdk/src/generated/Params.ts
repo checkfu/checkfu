@@ -382,6 +382,9 @@ export type WorkspaceCreateParams = PromiseOperationTypes["workspaces.create"]["
 export type WorkspaceListParams = PromiseOperationTypes["workspaces.list"]["query"]
 /** Parameters for `workspaces.update`. */
 export type WorkspaceUpdateParams = PromiseOperationTypes["workspaces.update"]["body"]
+/** Parameters for `workspaces.invites.create`. */
+export type WorkspaceInvitesCreateParams =
+	PromiseOperationTypes["workspaces.invites.create"]["body"]
 /** Parameters for `workspaces.members.create`. */
 export type WorkspaceMembersCreateParams =
 	PromiseOperationTypes["workspaces.members.create"]["body"]
@@ -548,6 +551,7 @@ export interface ParamsByOperation {
 	readonly "workspaces.create": WorkspaceCreateParams
 	readonly "workspaces.list": WorkspaceListParams
 	readonly "workspaces.update": WorkspaceUpdateParams
+	readonly "workspaces.invites.create": WorkspaceInvitesCreateParams
 	readonly "workspaces.members.create": WorkspaceMembersCreateParams
 	readonly "workspaces.members.sync": WorkspaceMembersSyncParams
 	readonly "workspaces.members.update": WorkspaceMembersUpdateParams
