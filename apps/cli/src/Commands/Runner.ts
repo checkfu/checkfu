@@ -19,11 +19,11 @@ import { RootCommand } from "../RootCommand.ts"
 import { readSavedConnection } from "../SavedConnection.ts"
 import {
 	DEFAULT_CONTAINER_LIMITS,
-	MachineFailed,
 	describePlatform,
 	dockerMachines,
 	machinePlatform,
 } from "../SelfHosted/Docker.ts"
+import { MachineFailed } from "../SelfHosted/Machines.ts"
 import type { ContainerNetwork } from "../SelfHosted/Docker.ts"
 import {
 	describeEgress,

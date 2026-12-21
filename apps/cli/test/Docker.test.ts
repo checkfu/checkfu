@@ -15,7 +15,8 @@ import {
 	machinePlatform,
 	SANDBOX_IMAGE_PLATFORM,
 } from "../src/SelfHosted/Docker.ts"
-import type { ContainerLimits, Machines } from "../src/SelfHosted/Docker.ts"
+import type { Machines } from "../src/SelfHosted/Machines.ts"
+import type { ContainerLimits } from "../src/SelfHosted/Docker.ts"
 import { startRunnerEgressProxy } from "../src/SelfHosted/EgressProxy.ts"
 import { machineFailure, serve } from "../src/SelfHosted/Serve.ts"
 import { sessionAllowlists } from "../src/SelfHosted/SessionAllowlists.ts"
@@ -46,6 +47,84 @@ const makeFakeHandle = (options: {
 		unref: Effect.succeed(Effect.void),
 	})
 }
+
+const newSessionHandle = (args: ReadonlyArray<string>) =>
+	makeFakeHandle(
+		args[0] === "inspect"
+			? {
+					exitCode: 1,
+					stderrChunks: [
+						utf8.encode(`Error response from daemon: No such container: ${args.at(-1)}`),
+					],
+				}
+			: { exitCode: 0 },
+	)
+
+describe("machine lifecycle", () => {
+	const lifecycle = (exitCode: number, stdout: string, stderr: string) =>
+		Effect.gen(function* () {
+			const calls: Array<string> = []
+			let revoked = false
+			const fake = ChildProcessSpawner.make((command) => {
+				if (command._tag !== "StandardCommand") {
+					return Effect.die(new Error("expected command"))
+				}
+				const op = String(command.args[0])
+				calls.push(op)
+				return Effect.succeed(
+					makeFakeHandle({
+						exitCode: op === "inspect" ? exitCode : op === "rm" && stderr === "busy" ? 1 : 0,
+						stdoutChunks: [utf8.encode(op === "ps" ? "abc" : stdout)],
+						stderrChunks: [utf8.encode(stderr)],
+					}),
+				)
+			})
+			const machines = yield* dockerMachines({
+				image: "sandbox:test",
+				environmentId: "env_1",
+				runnerId: "r1",
+				proxy: {
+					url: "http://localhost:1234",
+					onRemoveAll: () => {
+						revoked = true
+					},
+				},
+			}).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, fake))
+			return { machines, calls, revoked: () => revoked }
+		})
+	it.effect("leaves unknown states untouched", () =>
+		Effect.gen(function* () {
+			for (const [exitCode, stdout, stderr] of [
+				[1, "", "permission denied"],
+				[1, "", "error: no such container: other"],
+				[0, "invalid", ""],
+				[1, "", ""],
+			] as const) {
+				const { machines, calls } = yield* lifecycle(exitCode, stdout, stderr)
+				const failure = yield* Effect.flip(machines.start("ses"))
+				expect(failure.message).toContain("inspect")
+				expect(calls).toEqual(["inspect"])
+			}
+		}),
+	)
+	it.effect("reuses running machines and replaces stopped machines", () =>
+		Effect.gen(function* () {
+			for (const state of ["true", "false"]) {
+				const { machines, calls } = yield* lifecycle(0, state, "")
+				yield* machines.start("ses")
+				expect(calls).toEqual(state === "true" ? ["inspect"] : ["inspect", "rm", "run"])
+			}
+		}),
+	)
+	it.effect("reports failed bulk removal while revoking credentials", () =>
+		Effect.gen(function* () {
+			const { machines, revoked } = yield* lifecycle(0, "", "busy")
+			const failure = yield* Effect.flip(machines.removeAll)
+			expect(failure.message).toContain("busy")
+			expect(revoked()).toBe(true)
+		}),
+	)
+})
 
 describe("dockerMachines bounded output and per-session proxy tokens", () => {
 	it.effect(
@@ -131,7 +210,7 @@ describe("dockerMachines bounded output and per-session proxy tokens", () => {
 					if (args[0] === "run") {
 						runCalls.push(args)
 					}
-					return Effect.succeed(makeFakeHandle({ exitCode: args[0] === "inspect" ? 1 : 0 }))
+					return Effect.succeed(newSessionHandle(args))
 				})
 
 				const machines = yield* dockerMachines({
@@ -189,7 +268,7 @@ describe("dockerMachines bounded output and per-session proxy tokens", () => {
 					if (args[0] === "run") {
 						runCalls.push(args)
 					}
-					return Effect.succeed(makeFakeHandle({ exitCode: args[0] === "inspect" ? 1 : 0 }))
+					return Effect.succeed(newSessionHandle(args))
 				})
 				const start = (limits?: ContainerLimits) =>
 					dockerMachines({
@@ -256,7 +335,7 @@ describe("dockerMachines bounded output and per-session proxy tokens", () => {
 					if (args[0] === "run") {
 						runCalls.push(args)
 					}
-					return Effect.succeed(makeFakeHandle({ exitCode: args[0] === "inspect" ? 1 : 0 }))
+					return Effect.succeed(newSessionHandle(args))
 				})
 				const start = (platform?: string) =>
 					dockerMachines({
