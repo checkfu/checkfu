@@ -11,6 +11,7 @@ import {
 	provisionFromLayer,
 } from "../../src/Workspace/EnvironmentLayers.ts"
 import type { LayerStore } from "../../src/Workspace/EnvironmentLayers.ts"
+import { runSetup } from "../../src/Workspace/MachineSetup.ts"
 import type { MachineSetupPlan } from "../../src/Workspace/MachineSetup.ts"
 import { IMAGE_BUILD, containerSandbox, docker } from "./ContainerSandbox.ts"
 import { machineStartBudgets } from "./MachineStartBudget.ts"
@@ -34,13 +35,14 @@ const memoryStore = () => {
 const sh = async (sandbox: Sandbox, script: string) =>
 	(await Effect.runPromise(sandbox.exec(["bash", "-c", script]))).stdout.trim()
 
-// A setup that writes into /usr/local/bin, as an install script does.
+// A setup that writes into /home/agent/.local/bin, as an install script does.
 const planFor = (mode: string): MachineSetupPlan => ({
 	script: [
 		"set -e",
-		String.raw`printf '#!/bin/sh\necho tool\n' > /usr/local/bin/checkfu-tool`,
-		"chmod 0755 /usr/local/bin/checkfu-tool",
-		`mkdir -p /srv && printf ${mode} > /srv/mode`,
+		"mkdir -p /home/agent/.local/bin",
+		String.raw`printf '#!/bin/sh\necho tool\n' > /home/agent/.local/bin/checkfu-tool`,
+		"chmod 0755 /home/agent/.local/bin/checkfu-tool",
+		`mkdir -p /home/agent/srv && printf ${mode} > /home/agent/srv/mode`,
 	].join("\n"),
 })
 
@@ -86,6 +88,42 @@ describe("environment layers in containers of the machine's image", () => {
 		}
 	}, 60_000)
 
+	it("clears package privilege bits before handing control to a script", async () => {
+		const sandbox = await machine()
+		await sh(
+			sandbox,
+			`printf '%s\n' '#!/bin/sh' 'if [ "$1" = install ]; then touch /tmp/tool && chmod 6755 /tmp/tool; fi' >/usr/local/bin/apt-get && chmod +x /usr/local/bin/apt-get`,
+		)
+		const outcome = await Effect.runPromise(
+			runSetup(
+				sandbox,
+				{ packages: { apt: ["example"] }, script: 'test "$(stat -c %u:%a /tmp/tool)" = 0:755' },
+				{ now: Date.now },
+			),
+		)
+		expect(outcome).toMatchObject({ ok: true })
+	}, 60_000)
+	it("limits setup variables and scripts to the agent and refuses a loader override", async () => {
+		const sandbox = await machine()
+		const setup = (script: string) =>
+			Effect.runPromise(
+				runSetup(sandbox, { script, env: { BASH_ENV: "/tmp/record-user" } }, { now: Date.now }),
+			)
+		await sh(sandbox, "echo 'id -u >> /tmp/users' > /tmp/record-user")
+		expect(await setup("touch /tmp/installed && chmod 6755 /tmp/installed")).toMatchObject({
+			ok: true,
+		})
+		expect(await sh(sandbox, "stat -c %u:%a /tmp/installed")).toBe("1001:755")
+		expect(await sh(sandbox, "sort -u /tmp/users")).toBe("1001")
+		expect(await setup("useradd --system --no-create-home checkfu-layer-user")).toMatchObject({
+			ok: false,
+			step: "script",
+		})
+		expect(await sh(sandbox, "id -u checkfu-layer-user 2>/dev/null || echo absent")).toBe("absent")
+		await sh(sandbox, "touch /etc/ld.so.preload")
+		const refused = await setup("true")
+		expect(refused && !refused.ok ? refused.tail : "").toContain("ld.so.preload")
+	}, 60_000)
 	it(
 		"builds setup once in its own machine and restores it on later machines without running setup",
 		{ timeout: 120_000 },
@@ -93,13 +131,14 @@ describe("environment layers in containers of the machine's image", () => {
 			const plan: MachineSetupPlan = {
 				script: [
 					"set -e",
-					String.raw`printf '#!/bin/sh\necho layer-ok\n' > /usr/local/bin/checkfu-layer-proof`,
-					"chmod 0755 /usr/local/bin/checkfu-layer-proof",
-					"mkdir -p /opt/archived && printf kept > /opt/archived/old.txt",
-					"touch -d 2001-01-01 /opt/archived/old.txt",
-					"useradd --system --no-create-home checkfu-layer-user",
+					"mkdir -p /home/agent/.local/bin",
+					String.raw`printf '#!/bin/sh\necho layer-ok\n' > /home/agent/.local/bin/checkfu-layer-proof`,
+					"chmod 0755 /home/agent/.local/bin/checkfu-layer-proof",
+					"mkdir -p /home/agent/archived && printf kept > /home/agent/archived/old.txt",
+					"touch -d 2001-01-01 /home/agent/archived/old.txt",
+					"mkdir -p /home/agent/node_modules && id -u > /home/agent/node_modules/uid",
 					"printf scratch > /tmp/setup-scratch.txt",
-					"mkdir /layered-top && printf top > /layered-top/file",
+					"mkdir /home/agent/layered-top && printf top > /home/agent/layered-top/file",
 					String.raw`printf 'export LAYER=1\n' >> /home/agent/.profile`,
 				].join("\n"),
 			}
@@ -124,15 +163,14 @@ describe("environment layers in containers of the machine's image", () => {
 			expect(secondMs).toBeLessThan(machineStartBudgets().restored_setup_budget_ms)
 
 			for (const restored of [first, second]) {
-				expect(await sh(restored, "checkfu-layer-proof")).toBe("layer-ok")
-				expect(await sh(restored, "cat /opt/archived/old.txt")).toBe("kept")
+				expect(await sh(restored, "/home/agent/.local/bin/checkfu-layer-proof")).toBe("layer-ok")
+				expect(await sh(restored, "cat /home/agent/archived/old.txt")).toBe("kept")
 				expect(await sh(restored, "cat /tmp/setup-scratch.txt")).toBe("scratch")
-				expect(await sh(restored, "cat /layered-top/file")).toBe("top")
+				expect(await sh(restored, "cat /home/agent/layered-top/file")).toBe("top")
 				expect(await sh(restored, "tail -n1 /home/agent/.profile")).toBe("export LAYER=1")
 				expect(await sh(restored, "stat -c %U /home/agent/.profile")).toBe("agent")
-				expect(await sh(restored, "id -u checkfu-layer-user >/dev/null && echo present")).toBe(
-					"present",
-				)
+				expect(await sh(restored, "stat -c %u:%g /home/agent/node_modules")).toBe("1001:1001")
+				expect(await sh(restored, "cat /home/agent/node_modules/uid")).toBe("1001")
 				expect(await sh(restored, "test ! -e /var/lib/checkfu-setup && echo never-ran")).toBe(
 					"never-ran",
 				)
@@ -142,7 +180,7 @@ describe("environment layers in containers of the machine's image", () => {
 	)
 
 	it(
-		"sets a running machine up again after its environment changes, though its earlier setup wrote into /usr/local/bin (KIR-1508)",
+		"sets a running machine up again after its environment changes, though its earlier setup wrote into /home/agent/.local/bin (KIR-1508)",
 		{ timeout: 180_000 },
 		async () => {
 			const { store } = memoryStore()
@@ -151,14 +189,14 @@ describe("environment layers in containers of the machine's image", () => {
 			expect(await provisionFromLayer(running, planFor("one"), provisioner)).toMatchObject({
 				ok: true,
 			})
-			expect(await sh(running, "cat /srv/mode")).toBe("one")
+			expect(await sh(running, "cat /home/agent/srv/mode")).toBe("one")
 
 			expect(await provisionFromLayer(running, planFor("two"), provisioner)).toMatchObject({
 				ok: true,
 			})
 			expect(built).toHaveLength(2)
-			expect(await sh(running, "cat /srv/mode")).toBe("two")
-			expect(await sh(running, "checkfu-tool")).toBe("tool")
+			expect(await sh(running, "cat /home/agent/srv/mode")).toBe("two")
+			expect(await sh(running, "/home/agent/.local/bin/checkfu-tool")).toBe("tool")
 		},
 	)
 

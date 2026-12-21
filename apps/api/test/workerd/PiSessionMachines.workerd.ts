@@ -835,12 +835,14 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 			name: "Services",
 			config: {
 				type: "cloud",
-				setup: { script: "mkdir -p /opt/services && echo restored >/opt/services/layer" },
+				setup: {
+					script: "mkdir -p /home/agent/services && echo restored >/home/agent/services/layer",
+				},
 				services: [
 					{
 						name: "port",
 						command: "python3 -m http.server 8032 --bind 127.0.0.1",
-						cwd: "/opt/services",
+						cwd: "/home/agent/services",
 						ready: { tcp_port: 8032, timeout_seconds: 10 },
 						restart: "always",
 					},
@@ -916,13 +918,13 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 				type: "cloud",
 				networking: { type: "unrestricted" },
 				env: { APP_REGION: "eu-west" },
-				files: [{ path: "/opt/region/prefix", content: "zone " }],
+				files: [{ path: "/home/agent/region/prefix", content: "zone " }],
 				setup: {
 					steps: [
-						{ command: "mkdir -p /opt/region" },
+						{ command: "mkdir -p /home/agent/region" },
 						{
 							command: 'printf "%s%s-%s" "$(cat prefix)" "$APP_REGION" "$ZONE" > region',
-							cwd: "/opt/region",
+							cwd: "/home/agent/region",
 							env: { ZONE: "b" },
 						},
 					],
@@ -935,7 +937,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 						kind: "tool_call",
 						name: "bash",
 						arguments: {
-							command: 'printf "%s %s" "$(cat /opt/region/region)" "$APP_REGION"',
+							command: 'printf "%s %s" "$(cat /home/agent/region/region)" "$APP_REGION"',
 						},
 					}
 				: { kind: "reply", text: `Region: ${req.toolOutputs[0] ?? ""}` },
@@ -1364,12 +1366,15 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 			const builtBefore = count("Environment layer built")
 			const restoredBefore = count("Machine set up from environment layer")
 			const snapshotsBefore = count("Machine set up from environment layer snapshot")
-			const savedBefore = count("Environment snapshot ready")
+
 			const environment = await createResource<{ readonly id: string }>("/v1/environments", {
 				name: "Layered environment",
 				config: {
 					type: "cloud",
-					setup: { script: "mkdir -p /opt/layered && printf LAYER-77 > /opt/layered/proof.txt" },
+					setup: {
+						script:
+							"mkdir -p /home/agent/layered && printf LAYER-77 > /home/agent/layered/proof.txt",
+					},
 				},
 			})
 			fakeOpenAI.setHandler((req) => {
@@ -1380,7 +1385,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 							name: "bash",
 							arguments: {
 								command:
-									"cat /opt/layered/proof.txt; test -e /var/lib/checkfu-setup || echo ' NO-SETUP-RUN'",
+									"cat /home/agent/layered/proof.txt; test -e /var/lib/checkfu-setup || echo ' NO-SETUP-RUN'",
 							},
 						}
 					: { kind: "reply", text: `The machine says: ${output}` }
@@ -1389,9 +1394,11 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 			for (const turn of [1, 2]) {
 				if (turn === 2) {
 					const deadline = Date.now() + 60_000
-					while (count("Environment snapshot ready") === savedBefore && Date.now() < deadline) {
+					const ready = "Environment snapshot ready " + environment.id
+					while (count(ready) === 0 && Date.now() < deadline) {
 						await sleep(250)
 					}
+					expect(count(ready)).toBe(1)
 				}
 				const session = await createResource<SessionResource>("/v1/sessions", {
 					agent: agentId,

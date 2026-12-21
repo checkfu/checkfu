@@ -1070,7 +1070,7 @@ export const EnvironmentPackages = Schema.Struct({
 			"an npm registry package name, optionally with an exact @version, such as @scope/cli@1.2.3",
 			214,
 			true,
-		).annotate({ description: "npm packages installed globally" }),
+		).annotate({ description: "npm packages installed under /home/agent/.local" }),
 	),
 	pip: Schema.optionalKey(
 		setupPackages(
@@ -1078,7 +1078,7 @@ export const EnvironmentPackages = Schema.Struct({
 			"a PyPI package name, optionally with an exact ==version, such as httpie==3.2.4",
 			100,
 			true,
-		).annotate({ description: "Python packages installed with pip" }),
+		).annotate({ description: "Python packages installed with pip for the agent" }),
 	),
 	cargo: Schema.optionalKey(
 		setupPackages(
@@ -1087,7 +1087,7 @@ export const EnvironmentPackages = Schema.Struct({
 			100,
 		).annotate({
 			description:
-				"Rust crates installed with cargo install into /usr/local/bin. Debian's cargo is installed first when the machine lacks it.",
+				"Rust crates installed with cargo install into /home/agent/.local/bin. Debian's cargo is installed first when the machine lacks it.",
 		}),
 	),
 	go: Schema.optionalKey(
@@ -1097,12 +1097,12 @@ export const EnvironmentPackages = Schema.Struct({
 			300,
 		).annotate({
 			description:
-				"Go packages installed with go install into /usr/local/bin. Debian's Go is installed first when the machine lacks it.",
+				"Go packages installed with go install into /home/agent/.local/bin. Debian's Go is installed first when the machine lacks it.",
 		}),
 	),
 }).annotate({
 	description:
-		"Packages installed as root each time the session's machine starts, before the agent's first command and before the setup script: apt, then npm, then pip, then cargo, then go.",
+		"Packages installed each time the session's machine starts, before the agent's first command and before the setup script: apt as root, then npm, pip, cargo and go as the agent.",
 })
 export type EnvironmentPackages = typeof EnvironmentPackages.Type
 
@@ -1159,7 +1159,7 @@ export const EnvironmentSetupStep = Schema.Struct({
 			description: "Variables for this step only, over the environment's own env",
 		}),
 	),
-}).annotate({ description: "One setup step, run as root with bash" })
+}).annotate({ description: "One setup step, run as the agent with bash" })
 export type EnvironmentSetupStep = typeof EnvironmentSetupStep.Type
 
 export const EnvironmentSetup = Schema.Struct({
@@ -1190,7 +1190,7 @@ export const EnvironmentSetup = Schema.Struct({
 	)
 	.annotate({
 		description:
-			"Imperative setup for the session's machine. The script or steps run as root after the environment's packages are installed, each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules.",
+			"Imperative setup for the session's machine. The script or steps run as the agent after the environment's packages are installed, each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules.",
 	})
 export type EnvironmentSetup = typeof EnvironmentSetup.Type
 
@@ -1282,7 +1282,7 @@ export const EnvironmentFile = Schema.Struct({
 	executable: Schema.optionalKey(
 		Schema.Boolean.annotate({ description: "Make the file executable. Defaults to false." }),
 	),
-}).annotate({ description: "A text file written as root before the setup runs" })
+}).annotate({ description: "A text file written as the agent before the setup runs" })
 export type EnvironmentFile = typeof EnvironmentFile.Type
 
 export const EnvironmentFiles = Schema.Array(EnvironmentFile)
@@ -1302,7 +1302,7 @@ export const EnvironmentFiles = Schema.Array(EnvironmentFile)
 	)
 	.annotate({
 		description:
-			"Text files written as root, after the packages are installed and before the setup script or steps, each time the setup runs. They are returned when the environment is read, so keep secrets out of them.",
+			"Text files written as the agent, after the packages are installed and before the setup script or steps, each time the setup runs. They are returned when the environment is read, so keep secrets out of them.",
 	})
 export type EnvironmentFiles = typeof EnvironmentFiles.Type
 

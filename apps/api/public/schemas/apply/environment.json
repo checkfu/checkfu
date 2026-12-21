@@ -102,7 +102,7 @@
 								"pattern": "^(?:@[a-z0-9][a-z0-9._~-]*\\/)?[a-z0-9][a-z0-9._~-]*(?:@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?)?$"
 							},
 							"maxItems": 64,
-							"description": "npm packages installed globally"
+							"description": "npm packages installed under /home/agent/.local"
 						},
 						"pip": {
 							"type": "array",
@@ -112,7 +112,7 @@
 								"pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:\\[[A-Za-z0-9._,-]+\\])?(?:==[0-9A-Za-z.+!_-]+)?$"
 							},
 							"maxItems": 64,
-							"description": "Python packages installed with pip"
+							"description": "Python packages installed with pip for the agent"
 						},
 						"cargo": {
 							"type": "array",
@@ -122,7 +122,7 @@
 								"pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*(?:@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?)?$"
 							},
 							"maxItems": 64,
-							"description": "Rust crates installed with cargo install into /usr/local/bin. Debian's cargo is installed first when the machine lacks it."
+							"description": "Rust crates installed with cargo install into /home/agent/.local/bin. Debian's cargo is installed first when the machine lacks it."
 						},
 						"go": {
 							"type": "array",
@@ -132,11 +132,11 @@
 								"pattern": "^[a-z0-9][a-z0-9.-]*\\.[a-z]{2,}(?:\\/[A-Za-z0-9._~-]+)+@v\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$"
 							},
 							"maxItems": 64,
-							"description": "Go packages installed with go install into /usr/local/bin. Debian's Go is installed first when the machine lacks it."
+							"description": "Go packages installed with go install into /home/agent/.local/bin. Debian's Go is installed first when the machine lacks it."
 						}
 					},
 					"additionalProperties": false,
-					"description": "Packages installed as root each time the session's machine starts, before the agent's first command and before the setup script: apt, then npm, then pip, then cargo, then go."
+					"description": "Packages installed each time the session's machine starts, before the agent's first command and before the setup script: apt as root, then npm, pip, cargo and go as the agent."
 				},
 				"env": {
 					"type": "object",
@@ -172,7 +172,7 @@
 						},
 						"required": ["path", "content"],
 						"additionalProperties": false,
-						"description": "A text file written as root before the setup runs"
+						"description": "A text file written as the agent before the setup runs"
 					},
 					"maxItems": 100
 				},
@@ -219,7 +219,7 @@
 								},
 								"required": ["command"],
 								"additionalProperties": false,
-								"description": "One setup step, run as root with bash"
+								"description": "One setup step, run as the agent with bash"
 							},
 							"minItems": 1,
 							"maxItems": 50,

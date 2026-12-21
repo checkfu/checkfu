@@ -64,7 +64,7 @@ export function EnvironmentSetupFields<M>(
 				h.p
 					.attrs(sx(ui.controlHint))
 					.children(
-						"Installed as root each time a session’s machine starts, including after it wakes from sleep, before the agent’s first command. Packages install first, then the script runs.",
+						"Only system packages install as root. Other packages and the script run as the agent before its first command. Use writable paths under /home/agent.",
 					),
 				MANAGERS.map(({ key, label, example }) =>
 					field(key, label, `One per line, such as ${example}.`, "2"),

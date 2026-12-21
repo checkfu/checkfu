@@ -52,13 +52,14 @@ printf '%s\\n' "$fingerprint"`
 const CAPTURE = `marker=$1; staging=$2; bytes=$3
 mkdir -p -- "$staging" || exit 1
 find / -mindepth 1 -xdev \\( ${PRUNED.map((path) => `-path '${path}'`).join(" -o ")} \\) -prune -o -cnewer "$marker" -printf '%P\\0' |
-	tar -c -C / --null --no-recursion -T - | zstd -q -3 | split -b "$bytes" -a 6 -d - "$staging/"
+	tar -c --numeric-owner -C / --null --no-recursion -T - | zstd -q -3 | split -b "$bytes" -a 6 -d - "$staging/"
 codes=("\${PIPESTATUS[@]}")
 for code in "\${codes[@]}"; do [ "$code" -eq 0 ] || exit 1; done
 ls "$staging" | wc -l`
 
 const RESTORE = `cat "$1"/* | zstd -dc | tar -x -C / --numeric-owner -p
 for code in "\${PIPESTATUS[@]}"; do [ "$code" -eq 0 ] || exit 1; done
+[ ! -e /etc/ld.so.preload ] && [ ! -L /etc/ld.so.preload ] || exit 1
 ldconfig 2>/dev/null || true`
 
 /** Stored description of a finished environment layer, written after all of its parts. */
@@ -173,6 +174,7 @@ export const layerFailureKey = (prefix: string): string => `${prefix}failure.jso
 export const planDigest = async (plan: MachineSetupPlan): Promise<string> => {
 	const canonical = JSON.stringify({
 		format: LAYER_FORMAT,
+		setupUser: "agent",
 		apt: plan.packages?.apt ?? [],
 		npm: plan.packages?.npm ?? [],
 		pip: plan.packages?.pip ?? [],

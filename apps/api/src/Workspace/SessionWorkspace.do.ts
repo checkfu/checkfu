@@ -853,7 +853,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						const template = await runObject(cloud.open(key, undefined, { type: "template" }))
 						const saved = await saveLayerSnapshot(template, layers, environmentId, plan, built)
 						if (saved !== undefined) {
-							await runPromise(Effect.logInfo("Environment snapshot ready", environmentId))
+							await runPromise(Effect.logInfo("Environment snapshot ready " + environmentId))
 						}
 					} finally {
 						await runObject(cloud.remove(key))
