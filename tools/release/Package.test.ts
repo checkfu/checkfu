@@ -1,8 +1,7 @@
 import { execFile, execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { once } from "node:events"
+import { withTestApi } from "./TestApi.ts"
 import { copyFile, lstat, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
-import { createServer } from "node:http"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -694,85 +693,6 @@ it(
 		expect(originals.map(({ metadata }) => metadata)).toEqual([cli.metadata, sdk.metadata])
 	},
 )
-
-const withTestApi = (
-	use: (url: string) => Promise<void>,
-	forward?: (
-		request: Request,
-		apiFetch: (request: Request) => Promise<Response>,
-	) => Promise<Response>,
-	server = makeTestServer,
-) =>
-	Effect.runPromise(
-		Effect.gen(function* () {
-			const api = yield* server
-			const listener = createServer((request, response) => {
-				const abort = new AbortController()
-				response.on("close", () => abort.abort())
-				const dispatch = async () => {
-					const chunks: Array<Buffer> = []
-					for await (const chunk of request) {
-						chunks.push(Buffer.from(chunk))
-					}
-					const headers = new Headers()
-					for (const [key, value] of Object.entries(request.headers)) {
-						if (value !== undefined) {
-							headers.set(key, Array.isArray(value) ? value.join(", ") : value)
-						}
-					}
-					const forwarded = new Request(`http://127.0.0.1${request.url}`, {
-						method: request.method ?? "GET",
-						headers,
-						signal: abort.signal,
-						...(chunks.length === 0 ? {} : { body: Buffer.concat(chunks) }),
-					})
-					const result = await (forward === undefined
-						? api.apiFetch(forwarded)
-						: forward(forwarded, api.apiFetch))
-					response.writeHead(result.status, Object.fromEntries(result.headers))
-					response.flushHeaders()
-					const reader = result.body?.getReader()
-					if (reader !== undefined) {
-						for (;;) {
-							const next = await reader.read()
-							if (next.done) {
-								break
-							}
-							response.write(next.value)
-						}
-					}
-					response.end()
-				}
-				void dispatch().catch((error: unknown) =>
-					response.destroy(error instanceof Error ? error : new Error(String(error))),
-				)
-			})
-			yield* Effect.promise(async () => {
-				listener.listen(0, "127.0.0.1")
-				await once(listener, "listening")
-			})
-			yield* Effect.addFinalizer(() =>
-				Effect.promise(async () => {
-					listener.closeAllConnections()
-					await new Promise<void>((resolve, reject) => {
-						listener.close((error) => {
-							if (error) {
-								reject(error)
-							} else {
-								resolve()
-							}
-						})
-					})
-				}),
-			)
-			const address = listener.address()
-			if (address === null || typeof address === "string") {
-				throw new Error("No HTTP listener")
-			}
-			const url = `http://127.0.0.1:${address.port}`
-			yield* Effect.promise(() => use(url))
-		}).pipe(Effect.scoped),
-	)
 
 it(
 	"reads Automations with default and wait approvals through the installed CLI and SDK",
