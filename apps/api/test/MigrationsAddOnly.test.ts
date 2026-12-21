@@ -89,7 +89,8 @@ describe("storage migrations only add", () => {
 	})
 
 	it("refuses a contract step that removes a column the release before still reads", () => {
-		const reads = recordedReads()
+		const releases = recordedReads()
+		const reads = new Map(["v0.0.7", "v0.0.8"].map((tag) => [tag, releases.get(tag)!]))
 		const dropChunks = (afterRelease: string): DoMigration => ({
 			version: 99,
 			name: "drop_tree_chunks",
@@ -98,6 +99,10 @@ describe("storage migrations only add", () => {
 		})
 		expect(contractProblems(dropChunks("v0.0.7"), reads)).toEqual([
 			"v0.0.7 still reads chunks_json.",
+			"v0.0.8 still reads chunks_json.",
+		])
+		expect(contractProblems(dropChunks("v0.0.8"), reads)).toEqual([
+			"v0.0.8 still reads chunks_json.",
 		])
 		expect(contractProblems(dropChunks("v9.0.0"), reads)).toEqual([
 			"v9.0.0 has no recorded reads: it is not released yet.",
