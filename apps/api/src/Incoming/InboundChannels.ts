@@ -2867,6 +2867,7 @@ const channelObject = Effect.gen(function* () {
 					config,
 				} as const
 				const channel: BoundChannel = {
+					credential: input.credential,
 					id,
 					type: input.type,
 					agent_id: input.agent_id,
@@ -2959,6 +2960,7 @@ const channelObject = Effect.gen(function* () {
 					return "invalid_credential"
 				}
 				const channel: BoundChannel = {
+					credential: input.credential,
 					id,
 					type: input.type,
 					agent_id: input.agent_id,
@@ -3040,6 +3042,7 @@ const channelObject = Effect.gen(function* () {
 					return "invalid_public_key"
 				}
 				const channel: BoundChannel = {
+					credential: input.credential,
 					id,
 					type: input.type,
 					agent_id: input.agent_id,
@@ -3286,6 +3289,7 @@ const channelObject = Effect.gen(function* () {
 						? undefined
 						: yield* secrets.seal(replySigningScope(id), replySigningSecret)
 				const channel: BoundChannel = {
+					credential: input.credential,
 					id,
 					type: input.type,
 					agent_id: input.agent_id,
@@ -4086,6 +4090,7 @@ const channelObject = Effect.gen(function* () {
 				}
 				const expiresAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(pendingWindow)
 				const channel: InboundChannel = {
+					credential: null,
 					id,
 					type: input.type,
 					agent_id: input.agent_id,
@@ -4156,6 +4161,7 @@ const channelObject = Effect.gen(function* () {
 					}
 					const channel: InboundChannel = {
 						...pending.channel,
+						credential: null,
 						agent_id: input.agent_id,
 						environment_id: input.environment_id,
 						...(senders === undefined ? {} : { senders }),
@@ -4225,6 +4231,7 @@ const channelObject = Effect.gen(function* () {
 				}
 				const channel: BoundChannel = {
 					...owned.channel,
+					credential: owned.credential,
 					...(patch.agent_id === undefined ? {} : { agent_id: patch.agent_id }),
 					...(patch.environment_id === undefined ? {} : { environment_id: patch.environment_id }),
 					...(senders === undefined ? {} : { senders }),
@@ -4383,11 +4390,14 @@ const channelObject = Effect.gen(function* () {
 								const owned = yield* binding
 								if (owned === undefined) {
 									const pending = yield* storage.get<PendingChannel>(SETUP)
-									return pending?.workspaceId === workspace ? pending.channel : null
+									return pending?.workspaceId === workspace
+										? { ...pending.channel, credential: null }
+										: null
 								}
 								if (owned.workspaceId !== workspace) {
 									return null
 								}
+								const channel = { ...owned.channel, credential: owned.credential }
 								const resource = owned.resource
 								const now = yield* Clock.currentTimeMillis
 								if (
@@ -4396,9 +4406,9 @@ const channelObject = Effect.gen(function* () {
 										(resource.receipt !== undefined &&
 											now >= Date.parse(resource.receipt.expiresAt)))
 								) {
-									return { ...owned.channel, resource_state: "uncertain" as const }
+									return { ...channel, resource_state: "uncertain" as const }
 								}
-								return owned.channel
+								return channel
 							}),
 						),
 					),

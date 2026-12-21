@@ -320,6 +320,11 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 			updated_at: { default: null },
 		},
 	},
+	"inboundChannels.create": { object: { credential: { default: null } } },
+	"inboundChannels.list": {
+		object: { data: { plan: { array: { object: { credential: { default: null } } } } } },
+	},
+	"inboundChannels.retrieve": { object: { credential: { default: null } } },
 	"inboundChannels.test": {
 		object: {
 			actor: { default: null },
@@ -327,6 +332,7 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 			verification: { default: null },
 		},
 	},
+	"inboundChannels.update": { object: { credential: { default: null } } },
 	"runs.create": {
 		object: {
 			actor: { default: null },
