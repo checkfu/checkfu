@@ -54,7 +54,7 @@ Blocked requests fail inside the sandbox with `403` naming the rejected host. In
 
 ## Execution and persistence
 
-File tools (`read`, `write`, `edit`, `ls`, `find`, `grep`) run directly in the `SessionWorkspace` Durable Object without booting a container. The Linux sandbox boots on the first `bash` call or GitHub repo mount, then sleeps automatically after `idle_timeout_seconds`.
+File tools (`read`, `write`, `edit`, `ls`, `find`, `grep`) run directly in the `SessionWorkspace` Durable Object without booting a container. Mounting a repository starts the sandbox during Session preparation. Otherwise, the Agent can start its cloud machine while the model is still writing a command. After use, the machine sleeps automatically after `idle_timeout_seconds`.
 
 | Path or artifact                                                            | Persisted across sleeps?              | Notes                                                                                                                         |
 | :-------------------------------------------------------------------------- | :------------------------------------ | :---------------------------------------------------------------------------------------------------------------------------- |
@@ -65,6 +65,26 @@ File tools (`read`, `write`, `edit`, `ls`, `find`, `grep`) run directly in the `
 | `/tmp`, running processes, named pipes, sockets                             | No                                    | Cleared when the container sleeps.                                                                                            |
 
 Preinstalled binaries: `git`, `gh`, `node`, `npm`, `python3`, `uv`, `ripgrep`, `jq`, `curl`, `unzip`, and `zstd`. For container UID isolation and the egress storage proxy, see [Architecture](/self-hosting/architecture).
+
+### Start a machine early
+
+Set `prewarm` on the Agent's `agent_toolset` entry in `tools`. For example, an Agent that often runs commands on consecutive turns can use this configuration.
+
+```json
+{
+	"tools": [{ "type": "agent_toolset", "prewarm": "at_turn_start" }]
+}
+```
+
+| Setting                  | When startup begins                                                                                          |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| `on_tool_call` (default) | When the model starts streaming an enabled `bash` or `process_start` call that can run without confirmation. |
+| `at_turn_start`          | As the turn starts, if the previous turn ran a command and the Agent can run a command without confirmation. |
+| `never`                  | When the machine is needed. Use this to avoid starting a machine for a command the model might discard.      |
+
+Prewarming starts the machine and restores its workspace. It leaves setup and command execution to the usual tool flow. An unused prewarmed machine gets a 30-second idle timer. Self-hosted runners start on demand.
+
+In a local worker test with a fresh sandbox per Session, a scripted model waited 500 ms between naming `bash` and sending the arguments for `echo 10`. Over eight runs per setting, the median time from sending the user message to the first tool result was 3.90 seconds with `never` and 3.40 seconds with `on_tool_call`. The overlap depends on how long the model takes to stream the arguments and how long the machine takes to start.
 
 ### Packages and setup script
 
