@@ -9,7 +9,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as Option from "effect/Option"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantStore } from "../Tenant/TenantStore.ts"
-import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
+import { TraceTransport } from "../Webhooks/TraceTransport.ts"
 import { CheckfuApi } from "./Api.ts"
 import { handled, randomId, reject } from "./HttpHelpers.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
@@ -30,7 +30,7 @@ export const ExportersLive = HttpApiBuilder.group(CheckfuApi, "otel_exporters", 
 	Effect.gen(function* () {
 		const tenants = yield* TenantClient
 		const random = yield* SecureRandom.SecureRandom
-		const host = Option.getOrUndefined(yield* Effect.serviceOption(SessionWorkspaces))
+		const host = Option.getOrUndefined(yield* Effect.serviceOption(TraceTransport))
 		const find = (id: string) =>
 			Effect.gen(function* () {
 				const workspace = yield* CurrentWorkspace
@@ -69,7 +69,7 @@ export const ExportersLive = HttpApiBuilder.group(CheckfuApi, "otel_exporters", 
 					const id = yield* randomId(random, "otel")
 					const sealed = yield* (
 						host
-							?.sealTraceHeaders?.(workspace, id, endpoint, clean)
+							?.sealTraceHeaders(workspace, id, endpoint, clean)
 							.pipe(Effect.orElseSucceed(() => null)) ?? Effect.succeed(null)
 					)
 					if (sealed === null) {
@@ -130,7 +130,7 @@ export const ExportersLive = HttpApiBuilder.group(CheckfuApi, "otel_exporters", 
 					})
 					const status = yield* (
 						host
-							?.sendTrace?.(workspace, row.id, row.config.endpoint, row.sealed, body)
+							?.sendTrace(workspace, row.id, row.config.endpoint, row.sealed, body)
 							.pipe(Effect.orElseSucceed(() => null)) ?? Effect.succeed(null)
 					)
 					const outcome: ExportResult = {

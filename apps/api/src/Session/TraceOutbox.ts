@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { turnTrace, everyPage, REQUESTS_PAGE } from "../Http/TurnTrace.ts"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
-import type { SessionWorkspacesService } from "../Workspace/SessionWorkspaces.ts"
+import type { TraceTransport } from "../Webhooks/TraceTransport.ts"
 import type {
 	SessionStore,
 	SessionOutboxItem,
@@ -47,7 +47,7 @@ export const deliverTrace = (
 	tenants: TenantClientService,
 	store: SessionStore,
 	item: SessionOutboxItem,
-	send: SessionWorkspacesService["sendTrace"],
+	send: TraceTransport["Service"]["sendTrace"] | undefined,
 ) =>
 	Effect.gen(function* () {
 		const { workspace, id, turn, sessionId } = decode(item.payloadJson)

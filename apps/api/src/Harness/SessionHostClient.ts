@@ -12,6 +12,7 @@ import { SessionPreviewSource } from "../Http/SessionPreviewSource.ts"
 import { CustomToolFaults, JsonReplyGrader, OpenApiImporter } from "../Http/ToolSchemas.ts"
 import { CloudflareDecisionGateway } from "../Judgment/CloudflareDecisionGateway.ts"
 import { SkillReader } from "../Skills/SkillReader.ts"
+import { TraceTransport } from "../Webhooks/TraceTransport.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
 import { RunnerWork } from "../SelfHosted/RunnerWork.ts"
 import { WorkspaceRelay, WorkspaceRelayFailed } from "../SelfHosted/WorkspaceRelay.ts"
@@ -30,15 +31,23 @@ export const CloudflareDecisionGatewayLive = Layer.effect(
 	}),
 )
 
+export const TraceTransportLive = Layer.effect(
+	TraceTransport,
+	Effect.gen(function* () {
+		const harness = yield* Workers.bindWorker(SessionHostWorker)
+		return {
+			sealTraceHeaders: (...args) =>
+				harnessCall(Effect.suspend(() => harness.sealTraceHeaders(...args))),
+			sendTrace: (...args) => harnessCall(Effect.suspend(() => harness.sendTrace(...args))),
+		}
+	}),
+)
 export const SessionWorkspacesLive = Layer.effect(
 	SessionWorkspaces,
 	Effect.gen(function* () {
 		const telemetry = yield* readTurnTelemetryReporter
 		const harness = yield* Workers.bindWorker(SessionHostWorker)
 		return {
-			sealTraceHeaders: (...args) =>
-				harnessCall(Effect.suspend(() => harness.sealTraceHeaders(...args))),
-			sendTrace: (...args) => harnessCall(Effect.suspend(() => harness.sendTrace(...args))),
 			serviceStatus: (id) => harnessCall(Effect.suspend(() => harness.serviceStatus(id))),
 			environmentBuild: (id, config, action) =>
 				harnessCall(Effect.suspend(() => harness.environmentBuild(id, config, action))),

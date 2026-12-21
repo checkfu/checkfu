@@ -7,7 +7,8 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { TRACE_SAMPLING_RATE } from "../Compatibility.ts"
 import { Connection, ConnectionLive, ConnectionNetwork } from "../Connection/Connection.do.ts"
-import { CustodyCipher, canSealCustody } from "../Connection/CustodyCipher.ts"
+import { traceCustody } from "../Webhooks/TraceCustody.ts"
+import { CustodyCipher } from "../Connection/CustodyCipher.ts"
 import { apiWorkerWebhookEgressProps } from "../Webhooks/WebhookEgressConfig.ts"
 import { CustodyCipherLive, vaultEncryptionEnv } from "../Connection/CustodyCipherLive.ts"
 import { allowLoopbackMcp, mcpLocalRuntimeEnv } from "../Connection/McpDestination.ts"
@@ -263,21 +264,12 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 						Effect.succeed({ _tag: "refused" as const, reason, message }),
 					),
 				),
-			sealTraceHeaders: (workspace, id, endpoint, headers) =>
-				Effect.sync(() =>
-					canSealCustody(cipher)
-						? cipher.seal(JSON.stringify(headers), JSON.stringify([workspace, id, endpoint]))
-						: null,
-				),
-			sendTrace: (workspace, id, endpoint, sealed, body) =>
+			...traceCustody(cipher, (endpoint, headers, body) =>
 				Effect.gen(function* () {
-					const opened = cipher.open(sealed, JSON.stringify([workspace, id, endpoint]))
-					if (!opened.ok || !cipher.isSealed(sealed)) {
-						return null
-					}
 					const { sendTrace } = yield* Effect.promise(() => import("../Webhooks/TraceDelivery.ts"))
-					return yield* sendTrace(endpoint, opened.value, body)
+					return yield* sendTrace(endpoint, headers, body)
 				}),
+			),
 			serviceStatus: (id) => workspace(id).serviceStatus(id),
 			environmentBuild: (id, config, action) =>
 				Effect.orDie(workspace(`build-${id}`).environmentBuild(id, config, action)),

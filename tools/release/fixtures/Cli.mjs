@@ -673,7 +673,7 @@ assert.equal(exporter.sample_rate, 0.25)
 assert.ok((await run(["otel-exporters", "list"])).data.some(({ id }) => id === exporter.id))
 const exporterArgs = ["--exporter-id", exporter.id]
 assert.deepEqual(await run(["otel-exporters", "retrieve", ...exporterArgs]), exporter)
-assert.equal((await run(["otel-exporters", "test", ...exporterArgs])).status, "failed")
+assert.equal((await run(["otel-exporters", "test", ...exporterArgs])).status, "delivered")
 assert.equal((await run(["otel-exporters", "delete", ...exporterArgs])).deleted, true)
 const goal = await run(["goals", "create"], {
 	name: "Message",
