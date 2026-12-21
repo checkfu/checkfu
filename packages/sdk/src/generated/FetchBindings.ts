@@ -3330,6 +3330,36 @@ export class OauthClientsResource {
 	}
 }
 
+export class PeopleResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** List distinct actor labels in this workspace in actor order. Counts and first and last completion times cover retained settled runs (90 days). Unnamed runs are omitted. Labels are supplied per turn and do not establish session ownership. */
+	list(
+		params?: PromiseOperationTypes["people.list"]["query"],
+		options?: PromiseRequestOptions<never>,
+	): PagePromise<
+		CursorPage<ItemOf<PromiseOperationTypes["people.list"]["result"]>>,
+		ItemOf<PromiseOperationTypes["people.list"]["result"]>
+	> {
+		return listOperation(
+			this.#runtime,
+			{
+				id: "people.list",
+				method: "GET",
+				path: "/v1/people",
+				safety: "idempotent",
+				query: ["limit", "page"],
+			},
+			{ query: params },
+			options,
+		)
+	}
+}
+
 export class ProviderCredentialsResource {
 	readonly #runtime: PromiseSdkRuntime
 
@@ -5222,6 +5252,7 @@ export class PromiseResources {
 	readonly memoryStores: MemoryStoresResource
 	readonly models: ModelsResource
 	readonly oauthClients: OauthClientsResource
+	readonly people: PeopleResource
 	readonly providerCredentials: ProviderCredentialsResource
 	readonly runs: RunsResource
 	readonly sessions: SessionsResource
@@ -5252,6 +5283,7 @@ export class PromiseResources {
 		this.memoryStores = new MemoryStoresResource(runtime)
 		this.models = new ModelsResource(runtime)
 		this.oauthClients = new OauthClientsResource(runtime)
+		this.people = new PeopleResource(runtime)
 		this.providerCredentials = new ProviderCredentialsResource(runtime)
 		this.runs = new RunsResource(runtime)
 		this.sessions = new SessionsResource(runtime)
@@ -13103,6 +13135,20 @@ export interface PromiseOperationTypes {
 			readonly metadata?: JsonResourceMetadataPatchInput | null | undefined
 		}
 		readonly result: JsonOAuthClient
+	}
+	"people.list": {
+		readonly path: never
+		readonly query: { readonly limit?: number | undefined; readonly page?: string | undefined }
+		readonly body: never
+		readonly result: {
+			readonly data: ReadonlyArray<{
+				readonly actor: string
+				readonly runs: number
+				readonly first_seen_at: string
+				readonly last_seen_at: string
+			}>
+			readonly next_page: string | null
+		}
 	}
 	"providerCredentials.create": {
 		readonly path: never

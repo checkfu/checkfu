@@ -9881,6 +9881,53 @@ const oauthClientsUpdateCommand = CommandMake(
 	),
 )
 
+const peopleListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "people list",
+	apiGroup: "sessions",
+	apiEndpoint: "listPeople",
+	hasBody: false,
+	flags: [
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "int",
+			required: false,
+			min: 1,
+			max: 100,
+		},
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const peopleListCommand = CommandMake(
+	"list",
+	{
+		limit: FlagInt("limit").pipe(
+			FlagWithMetavar("N"),
+			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
+			FlagOptional,
+		),
+		page: FlagString("page").pipe(
+			FlagWithDescription("The next_page value of the previous page, to read the page after it."),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(peopleListCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List distinct actor labels in this workspace in actor order. Counts and first and last completion times cover retained settled runs (90 days). Unnamed runs are omitted. Labels are supplied per turn and do not establish session ownership.",
+	),
+)
+
 const providerCredentialsCreateCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "provider-credentials create",
 	apiGroup: "provider_credentials",
@@ -15261,6 +15308,7 @@ export const buildGeneratedResourceCommands = <
 	const MemoryStoresMemoriesVersionsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const ModelsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const OauthClientsExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const PeopleExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const ProviderCredentialsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const RunsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -15312,6 +15360,7 @@ export const buildGeneratedResourceCommands = <
 	readonly "memory-stores:memories:versions"?: MemoryStoresMemoriesVersionsExtras
 	readonly models?: ModelsExtras
 	readonly "oauth-clients"?: OauthClientsExtras
+	readonly people?: PeopleExtras
 	readonly "provider-credentials"?: ProviderCredentialsExtras
 	readonly runs?: RunsExtras
 	readonly sessions?: SessionsExtras
@@ -15665,6 +15714,10 @@ export const buildGeneratedResourceCommands = <
 				oauthClientsUpdateCommand,
 				...(extras?.["oauth-clients"] ?? ([] as const)),
 			]),
+		),
+		CommandMake("people").pipe(
+			CommandWithDescription("List the people named on settled runs"),
+			CommandWithSubcommands([peopleListCommand, ...(extras?.["people"] ?? ([] as const))]),
 		),
 		CommandMake("provider-credentials").pipe(
 			CommandWithDescription("Store and rotate model provider keys"),

@@ -2076,6 +2076,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		getFailureIssue: failureIssues.getFailureIssue,
 		updateFailureIssue: failureIssues.updateFailureIssue,
 		...makeTenantHistoryStores(sql),
+		listPeople: runIndex.listPeople,
 		listRunIndex: runIndex.listRunIndex,
 		groupRunIndex: runIndex.groupRunIndex,
 		aggregateUsageLedgerSeries,

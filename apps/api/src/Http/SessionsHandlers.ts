@@ -111,6 +111,7 @@ import * as Result from "effect/Result"
 import * as Cache from "effect/Cache"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as Base64Url from "effect/encoding/Base64Url"
 import * as Sse from "effect/encoding/Sse"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
@@ -4453,6 +4454,29 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							: { runSpendLimitMicroUsd: payload.model_spend_limit_micro_usd }),
 						waitMs: payload.timeout_ms ?? 30_000,
 					}).pipe(Effect.ensuring(Effect.ignore(runner.deleteSession(sessionId, workspaceId))))
+				}).pipe(handled),
+			)
+			.handle("listPeople", ({ query }) =>
+				Effect.gen(function* () {
+					const workspace = yield* CurrentWorkspace
+					const after =
+						query.page === undefined
+							? null
+							: Option.getOrUndefined(Schema.decodeOption(Schema.StringFromBase64Url)(query.page))
+					if (after === undefined || after === "") {
+						return yield* reject(400, "Use the next_page of an earlier answer as page.")
+					}
+					const page = yield* tenants
+						.forTenant(workspace)
+						.listPeople(workspace, after, query.limit ?? 50)
+					return {
+						data: page.data.map((person) => ({
+							...person,
+							first_seen_at: DateTime.makeUnsafe(person.first_seen_at),
+							last_seen_at: DateTime.makeUnsafe(person.last_seen_at),
+						})),
+						next_page: page.next_page === null ? null : Base64Url.encode(page.next_page),
+					}
 				}).pipe(handled),
 			)
 			.handle("listRunIndex", ({ query }) => listRunIndex(query).pipe(handled))

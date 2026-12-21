@@ -694,6 +694,7 @@ const statelessRun = await run([
 	"One CLI run that keeps no session",
 ])
 assert.equal(statelessRun.status, "completed")
+assert.ok(Array.isArray((await run(["people", "list", "--limit", "5"])).data))
 const runIndex = await run(["runs", "list", "--group-by", "status", "--limit", "5"])
 assert.ok(Array.isArray(runIndex.data))
 assert.ok(Array.isArray(runIndex.groups))

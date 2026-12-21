@@ -1314,6 +1314,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: false,
 	},
 	{
+		name: "people_list",
+		title: "List people by actor",
+		description:
+			"List distinct actor labels in this workspace in actor order. Counts and first and last completion times cover retained settled runs (90 days). Unnamed runs are omitted. Labels are supplied per turn and do not establish session ownership.",
+		method: "GET",
+		path: "/v1/people",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+	},
+	{
 		name: "providerCredentials_deleteProviderCredential",
 		title: "Delete a provider credential",
 		description:

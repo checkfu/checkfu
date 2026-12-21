@@ -1318,6 +1318,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"oauth_clients", "update">,
 		EndpointJsonBody<"oauth_clients", "update">
 	>
+	readonly "people.list": OperationShape<
+		EndpointParams<"sessions", "listPeople">,
+		RelaxOptionalProps<EndpointQuery<"sessions", "listPeople">>,
+		RequestBody<"sessions", "listPeople">,
+		EndpointSuccess<"sessions", "listPeople">,
+		EndpointJsonSuccess<"sessions", "listPeople">,
+		EndpointJsonBody<"sessions", "listPeople">
+	>
 	readonly "providerCredentials.create": OperationShape<
 		EndpointParams<"provider_credentials", "create">,
 		EndpointQuery<"provider_credentials", "create">,
@@ -9794,6 +9802,78 @@ export class EffectOauthClientsResource {
 	}
 }
 
+export class EffectPeopleResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** List distinct actor labels in this workspace in actor order. Counts and first and last completion times cover retained settled runs (90 days). Unnamed runs are omitted. Labels are supplied per turn and do not establish session ownership. */
+	list(
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "listPeople">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "listPeople">>, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listPeople">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "listPeople">, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listPeople">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "listPeople">
+		| WithResponse<EndpointSuccess<"sessions", "listPeople">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("people.list", options), () =>
+				executeWithRetries(this.#runtime, "checkfu.people.list", "idempotent", options, () =>
+					this.#runtime.raw.sessions.listPeople({
+						query: {
+							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
+						},
+						responseMode: "decoded-and-response",
+					}),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Auto-paginate pages for List distinct actor labels in this workspace in actor order. Counts and first and last completion times cover retained settled runs (90 days). Unnamed runs are omitted. Labels are supplied per turn and do not establish session ownership. */
+	listPages(
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listPeople">>,
+		options?: RequestOptions<never>,
+	): Stream<EndpointSuccess<"sessions", "listPeople">, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedPagesEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
+	}
+
+	/** Auto-paginate items for List distinct actor labels in this workspace in actor order. Counts and first and last completion times cover retained settled runs (90 days). Unnamed runs are omitted. Labels are supplied per turn and do not establish session ownership. */
+	listStream(
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listPeople">>,
+		options?: RequestOptions<never>,
+	): Stream<ItemOf<EndpointSuccess<"sessions", "listPeople">>, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedStreamEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
+	}
+}
+
 export class EffectProviderCredentialsResource {
 	readonly #runtime: EffectSdkRuntime
 
@@ -14126,6 +14206,7 @@ export class EffectResources {
 	readonly memoryStores: EffectMemoryStoresResource
 	readonly models: EffectModelsResource
 	readonly oauthClients: EffectOauthClientsResource
+	readonly people: EffectPeopleResource
 	readonly providerCredentials: EffectProviderCredentialsResource
 	readonly runs: EffectRunsResource
 	readonly sessions: EffectSessionsResource
@@ -14156,6 +14237,7 @@ export class EffectResources {
 		this.memoryStores = new EffectMemoryStoresResource(runtime)
 		this.models = new EffectModelsResource(runtime)
 		this.oauthClients = new EffectOauthClientsResource(runtime)
+		this.people = new EffectPeopleResource(runtime)
 		this.providerCredentials = new EffectProviderCredentialsResource(runtime)
 		this.runs = new EffectRunsResource(runtime)
 		this.sessions = new EffectSessionsResource(runtime)

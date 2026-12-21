@@ -181,6 +181,35 @@ describe("actors", () => {
 							.map(({ key, runs }) => `${key ?? ""}:${runs}`)
 							.toSorted((a, b) => a.localeCompare(b)),
 					).toEqual([":1", "alice:1", "carol:1", "dave:1"])
+					interface People {
+						readonly data: ReadonlyArray<{
+							readonly actor: string
+							readonly runs: number
+							readonly first_seen_at: string
+							readonly last_seen_at: string
+						}>
+						readonly next_page: string | null
+					}
+					const firstPage = yield* call<People>(apiFetch, "GET", "/v1/people?limit=2")
+					expect(firstPage.status).toBe(200)
+					expect(firstPage.body.data.map(({ actor, runs }) => [actor, runs])).toEqual([
+						["alice", 1],
+						["carol", 1],
+					])
+					for (const person of firstPage.body.data) {
+						expect(person.first_seen_at).toEqual(expect.any(String))
+						expect(person.last_seen_at).toBe(person.first_seen_at)
+					}
+					const lastPage = yield* call<People>(
+						apiFetch,
+						"GET",
+						`/v1/people?page=${firstPage.body.next_page}`,
+					)
+					expect(lastPage.body).toMatchObject({
+						data: [{ actor: "dave", runs: 1 }],
+						next_page: null,
+					})
+					expect((yield* call(apiFetch, "GET", "/v1/people?page=!")).status).toBe(400)
 					const alices = yield* call<{ readonly data: ReadonlyArray<{ readonly turn: number }> }>(
 						apiFetch,
 						"GET",

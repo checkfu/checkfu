@@ -289,6 +289,23 @@ export const makeTenantRunIndex = (sql: DoSql) => {
 
 	return {
 		recordRunIndex: recordRun,
+		listPeople: (workspace: string, after: string | null, limit: number) => {
+			const rows = sqlAll(
+				sql,
+				`SELECT actor, COUNT(*) AS runs, MIN(finished_at) AS first_seen_at, MAX(finished_at) AS last_seen_at
+ FROM runs_index WHERE workspace_id=? AND actor > ? GROUP BY actor ORDER BY actor LIMIT ?`,
+				workspace,
+				after ?? "",
+				limit + 1,
+			)
+			const data = rows.slice(0, limit).map((row) => ({
+				actor: rowString(row, "actor"),
+				runs: rowNumber(row, "runs"),
+				first_seen_at: rowNumber(row, "first_seen_at"),
+				last_seen_at: rowNumber(row, "last_seen_at"),
+			}))
+			return { data, next_page: rows.length > limit ? (data.at(-1)?.actor ?? null) : null }
+		},
 		listRunIndex: listRuns,
 		groupRunIndex: groupRuns,
 		pruneRunIndex: pruneRuns,

@@ -313,6 +313,7 @@ export const oauthClientsRetrieve =
 	"oauthClients.retrieve GET /v1/oauth_clients/{oauth_client_id} 0" as SdkFetchRoute<"oauthClients.retrieve">
 export const oauthClientsUpdate =
 	"oauthClients.update POST /v1/oauth_clients/{oauth_client_id} 24" as SdkFetchRoute<"oauthClients.update">
+export const peopleList = "people.list GET /v1/people 0 limit page" as SdkFetchRoute<"people.list">
 export const providerCredentialsCreate =
 	"providerCredentials.create POST /v1/provider_credentials 26" as SdkFetchRoute<"providerCredentials.create">
 export const providerCredentialsDelete =
