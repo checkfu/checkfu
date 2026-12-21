@@ -307,9 +307,22 @@ const collectMethodFlags = (
 		}
 	}
 
+	const bodyLiterals = new Map<string, Set<string> | null>()
 	if (method.body?.json !== undefined) {
 		const extraBodyFields = new Map<string, Field>()
-		collectFieldsFromType(method.body.json.type, extraBodyFields)
+		collectFieldsFromType(method.body.json.type, extraBodyFields, (field) => {
+			const values = extractStringLiterals(field.type)
+			if (values === undefined) {
+				bodyLiterals.set(field.wireName, null)
+			} else if (bodyLiterals.get(field.wireName) !== null) {
+				const all = bodyLiterals.get(field.wireName) ?? new Set<string>()
+				for (const value of values) {
+					all.add(value)
+				}
+				bodyLiterals.set(field.wireName, all)
+			}
+			return field.wireName
+		})
 		for (const [wireName, field] of extraBodyFields) {
 			if (!allRequestFields.has(`body:${wireName}`)) {
 				bodyFields.push(field)
@@ -445,7 +458,13 @@ const collectMethodFlags = (
 		if (!field.description) {
 			undescribed.push(`${method.httpMethod} ${method.path} ${field.wireName}`)
 		}
-		const literals = extractStringLiterals(field.type)
+		const choices = bodyLiterals.get(field.wireName)
+		const literals =
+			choices === undefined
+				? extractStringLiterals(field.type)
+				: choices === null
+					? undefined
+					: Array.from(choices)
 		const flagName = resolveCliFlagName(field, "body", cliExt.versionFlag)
 		if (fileFields.has(field.wireName)) {
 			pushFlag({

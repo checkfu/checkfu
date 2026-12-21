@@ -7,6 +7,8 @@
 | `GET`    | `/health`                                                                        | `anyone`                                 |                              |                                   |
 | `POST`   | `/v1/agents/{agent_id}/archive`                                                  | `root_key`, `named_key`                  | `agents:write`               |                                   |
 | `GET`    | `/v1/agents/{agent_id}/eval_suggestions`                                         | `root_key`, `named_key`                  | `sessions:read`              |                                   |
+| `GET`    | `/v1/agents/{agent_id}/experiment`                                               | `root_key`, `named_key`                  | `agents:read`                |                                   |
+| `POST`   | `/v1/agents/{agent_id}/experiment`                                               | `root_key`, `named_key`                  | `agents:write`               |                                   |
 | `POST`   | `/v1/agents/{agent_id}/instruction_suggestions/test`                             | `root_key`, `named_key`                  | `sessions:write`             |                                   |
 | `GET`    | `/v1/agents/{agent_id}/instruction_suggestions`                                  | `root_key`, `named_key`                  | `sessions:read`              |                                   |
 | `POST`   | `/v1/agents/{agent_id}/message`                                                  | `root_key`, `named_key`                  | `sessions:write`             |                                   |

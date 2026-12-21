@@ -91,6 +91,25 @@ export class AgentsResource {
 		)
 	}
 
+	/** Plan a split for the saved draft. Read the experiment before applying, promoting, discarding or undoing promotion. */
+	changeExperiment(
+		agentId: PromiseOperationTypes["agents.changeExperiment"]["path"]["agent_id"],
+		params: PromiseOperationTypes["agents.changeExperiment"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["agents.changeExperiment"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "agents.changeExperiment",
+				method: "POST",
+				path: "/v1/agents/{agent_id}/experiment",
+				safety: "pre-commit-only",
+			},
+			{ path: { agent_id: agentId }, body: params },
+			options,
+		)
+	}
+
 	/** Create a reusable agent configuration with a model and an optional system prompt. */
 	create(
 		params: PromiseOperationTypes["agents.create"]["body"],
@@ -106,6 +125,26 @@ export class AgentsResource {
 				key: "optional",
 			},
 			{ body: params },
+			options,
+		)
+	}
+
+	/** Read traffic share, a confirmation token and results over retained runs assigned to this experiment. */
+	experiment(
+		agentId: PromiseOperationTypes["agents.experiment"]["path"]["agent_id"],
+		params?: PromiseOperationTypes["agents.experiment"]["query"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["agents.experiment"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "agents.experiment",
+				method: "GET",
+				path: "/v1/agents/{agent_id}/experiment",
+				safety: "idempotent",
+				query: ["experiment_id"],
+			},
+			{ path: { agent_id: agentId }, query: params },
 			options,
 		)
 	}
@@ -9906,6 +9945,14 @@ export interface PromiseOperationTypes {
 			readonly draft: JsonAgentDraft | null
 		}
 	}
+	"agents.changeExperiment": {
+		readonly path: { readonly agent_id: string }
+		readonly query: never
+		readonly body:
+			| { readonly type: "plan"; readonly share: number }
+			| { readonly type: "apply" | "promote" | "discard" | "undo"; readonly confirmation: string }
+		readonly result: { readonly id: string }
+	}
 	"agents.create": {
 		readonly path: never
 		readonly query: never
@@ -9938,6 +9985,55 @@ export interface PromiseOperationTypes {
 			readonly archived_at: string | null
 			readonly warnings?: ReadonlyArray<JsonResourceWarning>
 			readonly draft: JsonAgentDraft | null
+		}
+	}
+	"agents.experiment": {
+		readonly path: { readonly agent_id: string }
+		readonly query: { readonly experiment_id?: string | undefined }
+		readonly body: never
+		readonly result: {
+			readonly id: string
+			readonly state: "draft" | "running" | "promoted" | "discarded"
+			readonly share: number
+			readonly confirmation: string
+			readonly baseline: {
+				readonly version: number
+				readonly runs: number
+				readonly completed: number
+				readonly failed: number
+				readonly completion_95: { readonly low: number; readonly high: number } | null
+				readonly failure_95: { readonly low: number; readonly high: number } | null
+				readonly p50_duration_ms: number | null
+				readonly p90_duration_ms: number | null
+				readonly cost_micro_usd: number
+				readonly unpriced_requests: number
+				readonly goals: ReadonlyArray<{
+					readonly goal_id: string
+					readonly runs: number
+					readonly hits: number
+					readonly rate: number
+					readonly rate_95: { readonly low: number; readonly high: number } | null
+				}>
+			}
+			readonly candidate: {
+				readonly version: number
+				readonly runs: number
+				readonly completed: number
+				readonly failed: number
+				readonly completion_95: { readonly low: number; readonly high: number } | null
+				readonly failure_95: { readonly low: number; readonly high: number } | null
+				readonly p50_duration_ms: number | null
+				readonly p90_duration_ms: number | null
+				readonly cost_micro_usd: number
+				readonly unpriced_requests: number
+				readonly goals: ReadonlyArray<{
+					readonly goal_id: string
+					readonly runs: number
+					readonly hits: number
+					readonly rate: number
+					readonly rate_95: { readonly low: number; readonly high: number } | null
+				}>
+			}
 		}
 	}
 	"agents.list": {

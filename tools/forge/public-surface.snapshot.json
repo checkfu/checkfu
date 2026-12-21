@@ -1822,6 +1822,63 @@
 					}
 				}
 			},
+			"GET /v1/agents/{agent_id}/experiment": {
+				"operationId": "agents.experiment",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "agent_id",
+						"required": true,
+						"schemaHash": "9ac136edb99a2063b3091602181c8d2022fdccb5b514991319d58544c2e57e95"
+					},
+					{
+						"in": "query",
+						"name": "experiment_id",
+						"required": false,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["baseline", "candidate", "confirmation", "id", "share", "state"],
+						"requiredFields": ["baseline", "candidate", "confirmation", "id", "share", "state"],
+						"schemaHash": "f53d1e543e1af600b5a7cdaf63491b667f9dbb02adbe6772df9619109c8ef560"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"GET /v1/agents/{agent_id}/instruction_suggestions": {
 				"operationId": "sessions.suggestInstructions",
 				"parameters": [
@@ -10173,6 +10230,72 @@
 					"409": {
 						"contentTypes": ["application/json"],
 						"schemaHash": "5b62e7ec782ecc4a7051a8d4b2e247bd0a03711964b57f0a8bc3b80fbd86dae0"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"POST /v1/agents/{agent_id}/experiment": {
+				"operationId": "agents.changeExperiment",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "agent_id",
+						"required": true,
+						"schemaHash": "9ac136edb99a2063b3091602181c8d2022fdccb5b514991319d58544c2e57e95"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": ["confirmation", "share", "type"],
+					"requiredFields": ["confirmation", "share", "type"],
+					"schemaHash": "2773b03ec6b54cda16cab090ee5f4f82945f6cb4501fdbb419d2db97cfb22ead"
+				},
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["id"],
+						"requiredFields": ["id"],
+						"schemaHash": "920e2c3cfcdf4079f43b4292724753ce2b1e113cab8c5d8644fd2836ecf9e1b1"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
 					},
 					"429": {
 						"contentTypes": ["application/json"],
@@ -21741,7 +21864,9 @@
 				"types": [
 					"Agent",
 					"AgentArchiveParams",
+					"AgentChangeExperimentParams",
 					"AgentCreateParams",
+					"AgentExperimentParams",
 					"AgentListParams",
 					"AgentMessageParams",
 					"AgentPublishParams",
@@ -23768,7 +23893,9 @@
 				"types": [
 					"Agent",
 					"AgentArchiveParams",
+					"AgentChangeExperimentParams",
 					"AgentCreateParams",
+					"AgentExperimentParams",
 					"AgentGitIdentity",
 					"AgentHarness",
 					"AgentListParams",
@@ -24273,7 +24400,9 @@
 			"./fetch": {
 				"values": [
 					"agentsArchive",
+					"agentsChangeExperiment",
 					"agentsCreate",
+					"agentsExperiment",
 					"agentsList",
 					"agentsMessage",
 					"agentsPublish",
@@ -25595,9 +25724,19 @@
 				"path": "/v1/agents/{agent_id}/archive",
 				"kind": "unary"
 			},
+			"agents.changeExperiment": {
+				"httpMethod": "POST",
+				"path": "/v1/agents/{agent_id}/experiment",
+				"kind": "unary"
+			},
 			"agents.create": {
 				"httpMethod": "POST",
 				"path": "/v1/agents",
+				"kind": "unary"
+			},
+			"agents.experiment": {
+				"httpMethod": "GET",
+				"path": "/v1/agents/{agent_id}/experiment",
 				"kind": "unary"
 			},
 			"agents.list": {
@@ -26952,6 +27091,36 @@
 				}
 			]
 		},
+		"checkfu agents change-experiment": {
+			"command": "checkfu agents change-experiment",
+			"args": [],
+			"flags": [
+				{
+					"name": "agent-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "confirmation",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "share",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
+					"name": "type",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
+				}
+			]
+		},
 		"checkfu agents create": {
 			"command": "checkfu agents create",
 			"args": [],
@@ -27075,6 +27244,24 @@
 					"aliases": [],
 					"required": false,
 					"type": "INT"
+				}
+			]
+		},
+		"checkfu agents experiment": {
+			"command": "checkfu agents experiment",
+			"args": [],
+			"flags": [
+				{
+					"name": "agent-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "experiment-id",
+					"aliases": [],
+					"required": false,
+					"type": "ID"
 				}
 			]
 		},
@@ -34590,11 +34777,25 @@
 				"idempotent": true,
 				"destructive": true
 			},
+			"agents_changeExperiment": {
+				"method": "POST",
+				"path": "/v1/agents/{agent_id}/experiment",
+				"readOnly": false,
+				"idempotent": false,
+				"destructive": true
+			},
 			"agents_createAgent": {
 				"method": "POST",
 				"path": "/v1/agents",
 				"readOnly": false,
 				"idempotent": false,
+				"destructive": false
+			},
+			"agents_experiment": {
+				"method": "GET",
+				"path": "/v1/agents/{agent_id}/experiment",
+				"readOnly": true,
+				"idempotent": true,
 				"destructive": false
 			},
 			"agents_getAgent": {

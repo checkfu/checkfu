@@ -1,0 +1,203 @@
+import * as Digest from "effect/crypto/Digest"
+import { takesCandidate } from "../src/Http/SessionInputs.ts"
+import { SessionClient } from "../src/Session/SessionClient.ts"
+import * as Effect from "effect/Effect"
+import { expect, it } from "vitest"
+import { makeApiHandler } from "../src/Http/Router.ts"
+import {
+	waitForSession,
+	AUTH_HEADERS,
+	makePiDurableTestLayer,
+	makeAssistantReply,
+	sendRequest,
+} from "./helpers/ApiHarness.ts"
+
+interface Reply<A> {
+	readonly status: number
+	readonly body: A
+}
+
+it("assigns only unpinned sessions, compares their runs and guards experiment transitions", async () => {
+	const world = makePiDurableTestLayer(async (model) =>
+		makeAssistantReply(model, null, "Done", 1, 1),
+	)
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const call = <A>(method: string, path: string, body?: unknown) =>
+					Effect.flatMap(
+						sendRequest(fetch, {
+							method,
+							path,
+							headers: AUTH_HEADERS,
+							...(body === undefined ? {} : { body }),
+						}),
+						(response) =>
+							Effect.promise(async (): Promise<Reply<A>> => ({
+								status: response.status,
+								body: (await response.json()) as A,
+							})),
+					)
+				type Agent = {
+					readonly id: string
+					readonly version: number
+					readonly name: string
+					readonly system: string | null
+					readonly updated_at: string
+					readonly draft: {
+						readonly base_version: number
+						readonly changes: { readonly name?: string; readonly system?: string | null }
+					} | null
+				}
+				type Session = { readonly id: string; readonly agent: { readonly version: number } }
+
+				const agent = yield* call<Agent>("POST", "/v1/agents", {
+					name: "Writer",
+					model: "gpt-4o-mini",
+					system: "Be brief.",
+				})
+				expect(agent.status).toBe(201)
+				expect(agent.body.draft).toBeNull()
+				const path = `/v1/agents/${agent.body.id}`
+				const env = yield* call<{ readonly id: string }>("POST", "/v1/environments", {
+					name: "Env",
+				})
+
+				const url = path + "/experiment"
+				type Arm = {
+					version: number
+					runs: number
+					completed: number
+					goals: ReadonlyArray<{ rate: number }>
+				}
+				type Experiment = {
+					id: string
+					state: string
+					confirmation: string
+					baseline: Arm
+					candidate: Arm
+				}
+				const read = () => Effect.map(call<Experiment>("GET", url), (result) => result.body)
+				const change = (type: string, confirmation: string) =>
+					call("POST", url, { type, confirmation })
+				const plan = () => call("POST", url, { type: "plan", share: 10 })
+				const draft = (name: string) => call("POST", path, { target: "draft", name })
+				const open = (actor?: string, version?: number) =>
+					call<Session>("POST", "/v1/sessions", {
+						agent:
+							version === undefined ? agent.body.id : { type: "agent", id: agent.body.id, version },
+						environment_id: env.body.id,
+						...(actor === undefined
+							? {}
+							: {
+									initial_events: [
+										{ type: "user.message", actor, content: [{ type: "text", text: "hello" }] },
+									],
+								}),
+					})
+				expect((yield* plan()).status).toBe(409)
+				yield* draft("First")
+				expect((yield* plan()).status).toBe(200)
+				const stale = yield* read()
+				yield* draft("Second")
+				expect((yield* change("apply", stale.confirmation)).status).toBe(409)
+				expect((yield* change("discard", stale.confirmation)).status).toBe(200)
+				expect((yield* plan()).status).toBe(200)
+				const planned = yield* read()
+				expect(planned.state).toBe("draft")
+				expect((yield* open()).body.agent.version).toBe(1)
+				expect((yield* change("apply", planned.confirmation)).status).toBe(200)
+				expect((yield* change("promote", planned.confirmation)).status).toBe(409)
+				expect((yield* call("POST", path, { name: "Unrelated change" })).status).toBe(409)
+				const running = yield* read()
+				expect(running.state).toBe("running")
+				const goal = yield* call<{ id: string }>("POST", "/v1/goals", {
+					agent_id: agent.body.id,
+					name: "Asked",
+					matcher: { type: "event", event_type: "user.message" },
+				})
+				const digest = yield* Digest.Digest
+				let actor = ""
+				for (let i = 0; i < 1000; i++) {
+					const name = "customer-" + i
+					if (
+						yield* takesCandidate(
+							digest,
+							{ id: running.id, share: 10 },
+							{ actor: name, id: "unused" },
+						)
+					) {
+						actor = name
+						break
+					}
+				}
+				expect(actor).not.toBe("")
+				const first = yield* open(actor)
+				expect(first.body.agent.version).toBe(2)
+				const second = yield* open(actor)
+				expect(second.body.agent.version).toBe(first.body.agent.version)
+				const pinned = yield* open(actor, 1)
+				expect(pinned.body.agent.version).toBe(1)
+				const sessions = yield* SessionClient
+				for (const response of [first, second, pinned]) {
+					const id = response.body.id
+					yield* waitForSession(fetch, id, (s) => s.status === "idle" && s.turn === 1)
+					yield* sessions.forSession(id).flushTenantOutbox()
+				}
+				const results = yield* read()
+				const arm = first.body.agent.version === 1 ? results.baseline : results.candidate
+				expect(arm).toMatchObject({
+					runs: 2,
+					completed: 2,
+					goals: [{ goal_id: goal.body.id, runs: 2, hits: 2, rate: 1 }],
+				})
+				expect(results.baseline.runs + results.candidate.runs).toBe(2)
+				expect((yield* change("promote", running.confirmation)).status).toBe(200)
+				expect((yield* open()).body.agent.version).toBe(2)
+				const promoted = yield* read()
+				expect(promoted.state).toBe("promoted")
+				expect((yield* change("undo", promoted.confirmation)).status).toBe(200)
+				expect((yield* call<Agent>("GET", path)).body).toMatchObject({ version: 3, name: "Writer" })
+				expect((yield* open()).body.agent.version).toBe(3)
+				expect((yield* read()).state).toBe("discarded")
+				yield* draft("Third")
+				expect((yield* plan()).status).toBe(200)
+				expect((yield* change("apply", (yield* read()).confirmation)).status).toBe(200)
+				expect((yield* change("discard", (yield* read()).confirmation)).status).toBe(200)
+				expect((yield* call<Agent>("GET", path)).body).toMatchObject({ version: 5, name: "Writer" })
+				expect(
+					(yield* call<Experiment>("GET", url + "?experiment_id=" + running.id)).body.candidate
+						.runs,
+				).toBe(2)
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		await world.closeAll()
+	}
+})
+
+it("routes a tenth of actors and anonymous sessions independently", async () => {
+	const split = { id: "exp_example", share: 10 }
+	const counts = await Effect.runPromise(
+		Effect.gen(function* () {
+			const digest = yield* Digest.Digest
+			let named = 0
+			let anonymous = 0
+			for (let i = 0; i < 2000; i++) {
+				const id = String(i)
+				if (yield* takesCandidate(digest, split, { id, actor: id })) {
+					named++
+				}
+				if (yield* takesCandidate(digest, split, { id, actor: undefined })) {
+					anonymous++
+				}
+			}
+			return [named, anonymous]
+		}).pipe(Effect.provide(Digest.layerWebCrypto)),
+	)
+	for (const count of counts) {
+		expect(count).toBeGreaterThan(160)
+		expect(count).toBeLessThan(240)
+	}
+})

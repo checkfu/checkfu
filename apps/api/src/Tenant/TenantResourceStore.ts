@@ -1,3 +1,5 @@
+import type { ExperimentChange } from "./TenantExperiments.ts"
+import { admitPublication } from "./TenantExperiments.ts"
 import {
 	rowNullableNumber,
 	rowNullableString,
@@ -138,6 +140,7 @@ export type TenantAgentStatus = "active" | "archived"
 
 /** Persisted current-head definition of a tenant agent. */
 export interface TenantAgentRecord {
+	readonly experiment?: { readonly id: string; readonly share: number; readonly baseline: number }
 	readonly id: string
 	readonly workspace_id: string
 	readonly status: TenantAgentStatus
@@ -1243,8 +1246,25 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 	// ─── Agents ──────────────────────────────────────────────────────────────
 
 	const getAgentV2 = (id: string): TenantAgentRecord | null => {
-		const row = sqlOne(sql, "SELECT * FROM agents_v2 WHERE id = ?", id)
-		return row === undefined ? null : decodeAgentRow(row)
+		const row = sqlOne(
+			sql,
+			"SELECT a.*, e.id AS experiment_id,e.baseline,e.share FROM agents_v2 a LEFT JOIN agent_experiments e ON e.agent_id=a.id AND e.state='running' WHERE a.id = ?",
+			id,
+		)
+		if (row === undefined) {
+			return null
+		}
+		const experimentId = rowNullableString(row, "experiment_id")
+		return experimentId === null
+			? decodeAgentRow(row)
+			: {
+					...decodeAgentRow(row),
+					experiment: {
+						id: experimentId,
+						baseline: rowNumber(row, "baseline"),
+						share: rowNumber(row, "share"),
+					},
+				}
 	}
 
 	const getAgentVersionV2 = (agentId: string, version: number): TenantAgentVersionRecord | null => {
@@ -1414,7 +1434,8 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		readonly stream_idle_timeout_seconds?: number | null
 		readonly max_identical_tool_calls?: number | null
 		readonly handoff_tools?: string
-		/** Drop the agent's draft in the same step: the version being saved is the draft published. */
+		readonly experiment?: ExperimentChange
+		/** Drop the draft in the same transaction that publishes it. */
 		readonly clear_draft?: boolean
 		readonly metadata_json: string
 		readonly now_ms?: number
@@ -1431,6 +1452,11 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				return { status: "version_conflict" as const }
 			}
 			const ts = input.now_ms ?? now()
+			if (
+				!admitPublication(sql, input.id, existing.version, existing.draft_json, input.experiment)
+			) {
+				return { status: "version_conflict" as const }
+			}
 			const nextVersion = existing.version + 1
 			sql.exec(
 				"UPDATE agents_v2 SET version = ?, current_version_id = ?, name = ?, name_search = ?, harness = ?, replies_only = ?, model_id = ?, provider_credential_id = ?, model_effort = ?, has_system = ?, system = ?, has_description = ?, description = ?, mcp_servers = ?, tools = ?, skills = ?, skill_history = ?, subagents = ?, requires_action_timeout_seconds = ?, git_identity = ?, default_model_spend_limit_micro_usd = ?, memory_stores = ?, turn_timeout_seconds = ?, stream_idle_timeout_seconds = ?, max_identical_tool_calls = ?, handoff_tools = ?, metadata_json = ?, updated_at = ? WHERE id = ?",

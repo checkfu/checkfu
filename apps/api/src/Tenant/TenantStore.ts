@@ -1,4 +1,5 @@
 import { makeExporters } from "./TenantExporters.ts"
+import { makeExperiments } from "./TenantExperiments.ts"
 import { makeTenantGoals } from "./TenantGoals.ts"
 import { makeTenantHistoryStores } from "./TenantHistoryStores.ts"
 import type { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
@@ -1845,6 +1846,11 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 			sql.exec(`DELETE FROM ${table} WHERE workspace_id = ?`, workspaceId)
 		}
 		sql.exec("DELETE FROM otel_exporters WHERE workspace_id=?", workspaceId)
+		sql.exec(
+			"DELETE FROM experiment_sessions WHERE experiment_id IN (SELECT id FROM agent_experiments WHERE workspace_id=?)",
+			workspaceId,
+		)
+		sql.exec("DELETE FROM agent_experiments WHERE workspace_id=?", workspaceId)
 		sql.exec("DELETE FROM goals WHERE workspace_id=?", workspaceId)
 		sql.exec("DELETE FROM history_stores WHERE workspace_id=?", workspaceId)
 		runIndex.deleteWorkspaceRunIndex(workspaceId)
@@ -2079,6 +2085,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		listFailureIssues: failureIssues.listFailureIssues,
 		getFailureIssue: failureIssues.getFailureIssue,
 		updateFailureIssue: failureIssues.updateFailureIssue,
+		...makeExperiments(sql),
 		...makeTenantGoals(sql),
 		...makeExporters(sql),
 		...makeTenantHistoryStores(sql),
