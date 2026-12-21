@@ -1,3 +1,4 @@
+import { RpcCallError } from "alchemy/Rpc"
 import { DatabaseSync } from "node:sqlite"
 import * as Schema from "effect/Schema"
 import {
@@ -916,6 +917,7 @@ const seedAgent = (
 const silencingClient = (
 	client: AutomationClientService,
 	silencesAfter: (method: string, args: ReadonlyArray<unknown>) => boolean,
+	interruption: "silent" | "disconnect" = "silent",
 ) => {
 	let generation = 0
 	let silentUpTo = -1
@@ -933,13 +935,21 @@ const silencingClient = (
 				}
 				return (...args: ReadonlyArray<unknown>) =>
 					Effect.suspend(() =>
-						born <= silentUpTo
+						interruption === "silent" && born <= silentUpTo
 							? Effect.never
 							: call(args).pipe(
 									Effect.tap(() =>
 										Effect.sync(() => {
 											if (silentUpTo < 0 && silencesAfter(String(key), args)) {
 												silentUpTo = generation
+												if (interruption === "disconnect") {
+													throw new RpcCallError({
+														method: String(key),
+														cause: Object.assign(new Error("Network connection lost."), {
+															retryable: true,
+														}),
+													})
+												}
 											}
 										}),
 									),
@@ -1613,10 +1623,11 @@ describe("Automation runs driven in pieces by their run object's alarm", () => {
 
 	it.each([
 		{ cut: "after it kept an item of the third wave", keptBefore: 6 },
+		{ cut: "by a retryable connection loss after a write", keptBefore: 6, disconnect: true },
 		{ cut: "after it sent an item's turn and before it kept it", keptBefore: 5 },
 	])(
 		"spreads a batch over sessions in waves, and a piece cut $cut goes on at that wave with one turn per item",
-		async ({ keptBefore }) => {
+		async ({ keptBefore, disconnect }) => {
 			let clockMs = 1_700_010_000_000
 			const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
 			const automationId = AutomationId.make("auto_batch_waves")
@@ -1664,6 +1675,7 @@ describe("Automation runs driven in pieces by their run object's alarm", () => {
 				(method, args) =>
 					method === "putBatchItem" &&
 					JSON.stringify(args[2] ?? null).includes(`"index":${keptBefore},`),
+				disconnect ? "disconnect" : "silent",
 			)
 			cluster.setRunWrapper(cut.hold)
 

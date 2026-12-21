@@ -1038,6 +1038,12 @@ const evaluateCriteriaAttempt = (
 	return { trace, revise }
 }
 
+const isRetryableRpcFailure = Schema.is(
+	Schema.TaggedStruct("RpcCallError", {
+		cause: Schema.Struct({ retryable: Schema.Literal(true) }),
+	}),
+)
+
 const criteriaArtifactContent = Schema.is(
 	Schema.Struct({ content: Schema.String, version: PositiveInt }),
 )
@@ -3939,6 +3945,17 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		}).pipe(
 			Effect.catchDefect((defect) =>
 				Effect.gen(function* () {
+					// The run object's recovery alarm resumes from the last recorded step with bounded retries.
+					if (
+						isRetryableRpcFailure(defect) &&
+						(yield* LocalAutomationRun)?.runId === params.runId
+					) {
+						yield* Effect.logWarning(
+							"Automation run interrupted by a retryable RPC failure",
+							params.runId,
+						)
+						return
+					}
 					const message = defect instanceof Error ? defect.message : String(defect)
 					yield* Effect.logError("AutomationRunExecutor defect", params.runId, defect)
 					yield* settleRunOutcome(
