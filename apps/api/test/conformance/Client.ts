@@ -114,9 +114,7 @@ const run = async (target: string) => {
 	if (tool !== undefined) {
 		const called = await caller.call("conformance", peer, scope(), tool, {})
 		if (!called.ok) {
-			throw new Error(
-				`tools/call failed: ${called.kind === "input_required" ? "the server asked for input" : called.message}`,
-			)
+			throw new Error(`tools/call failed: ${"message" in called ? called.message : called.kind}`)
 		}
 	}
 	await caller.drop(() => true)

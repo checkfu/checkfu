@@ -36,6 +36,42 @@ describe("The MCP clients a host keeps", () => {
 		return started
 	}
 
+	it.each(["failed", "cancelled", "input_required"] as const)(
+		"ends a %s remote task without replaying tools/call",
+		async (taskEnd) => {
+			const upstream = await server({ protocolVersion: "2026-07-28", taskDelayMs: 0, taskEnd })
+			const caller = makeMcpCaller({ capacity: 1 })
+			try {
+				const peer = peerOf(upstream)
+				expect(await caller.call("a", peer, scope(), echo, {}, { task: "start" })).toEqual({
+					ok: false,
+					kind: "working",
+					taskId: "held",
+					pollIntervalMs: 1000,
+				})
+				await caller.drop(() => true)
+				const result = await caller.call(
+					"a",
+					peer,
+					scope(),
+					echo,
+					{},
+					{ task: "get", taskId: "held" },
+				)
+				expect(result).toMatchObject({
+					ok: false,
+					kind: "connection",
+					message: expect.stringContaining(
+						taskEnd === "input_required" ? "additional input" : taskEnd,
+					),
+				})
+				expect(upstream.methods.filter((m) => m === "tools/call")).toHaveLength(1)
+				expect(upstream.methods.includes("tasks/cancel")).toBe(taskEnd === "input_required")
+			} finally {
+				await caller.dispose()
+			}
+		},
+	)
 	it("never closes a client another call was just let in with: with room for one, one of two calls at once is answered and the other told to try again", async () => {
 		const [a, b] = [await server(), await server()]
 		const caller = makeMcpCaller({ capacity: 1, idleMs: 60_000 })

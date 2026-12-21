@@ -1,6 +1,6 @@
 import type { AgentTool, McpServerBinding } from "../Protocol/Connectors.ts"
 import { truncateText } from "../Protocol/TextBounds.ts"
-import type { ToolAuthorization } from "../Protocol/ToolAuthorization.ts"
+import { ToolAuthorization } from "../Protocol/ToolAuthorization.ts"
 import { isJsonValue } from "@earendil-works/chord/json"
 import { renderToolSample } from "@earendil-works/pi-codemode/declarations"
 import type { Extension, ToolRegistration } from "@earendil-works/pi-durable"
@@ -305,6 +305,16 @@ const PausedCall = Schema.Struct({
 type PausedCall = typeof PausedCall.Type
 const decodePausedCall = Schema.decodeUnknownOption(PausedCall)
 
+const readRemoteTask = Schema.decodeUnknownOption(
+	Schema.Struct({
+		taskId: Schema.String,
+		delay: Schema.Int,
+		url: Schema.String,
+		vault: Schema.NullOr(Schema.String),
+		credential: Schema.NullOr(Schema.String),
+		authorization: Schema.optionalKey(ToolAuthorization),
+	}),
+)
 const DECLINED = { action: "decline" } as const
 
 const parseAnswer = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
@@ -317,7 +327,10 @@ const isResult = (value: Schema.Json | undefined): value is Schema.JsonObject =>
  * (`{"action":"accept","content":{...}}`) when the server asked one thing, or those results keyed as the server keyed
  * its requests. Anything else, or no answer at all, declines every request.
  */
-export const continuationOf = (paused: PausedCall, text: string | undefined): McpContinuation => {
+export const continuationOf = (
+	paused: PausedCall,
+	text: string | undefined,
+): Extract<McpContinuation, { readonly inputResponses: unknown }> => {
 	const keys = Object.keys(paused.input_requests)
 	const parsed = text === undefined ? undefined : Option.getOrUndefined(parseAnswer(text))
 	const answerOf = (key: string): Schema.JsonObject => {
@@ -370,6 +383,24 @@ export const mcpExtension = (
 			continue
 		}
 		const { description, parameters, outputSchema } = mcpToolDeclaration(tool)
+		const taskOf = (checkpoint: unknown) => Option.getOrUndefined(readRemoteTask(checkpoint))
+		const matches = (task: NonNullable<ReturnType<typeof taskOf>>) =>
+			task.url === binding.url &&
+			task.vault === binding.vault_id &&
+			task.credential === binding.credential_id
+		const cancel = async (
+			taskId: string,
+			api: { readonly callId: string; readonly taskId: number },
+			authorization?: ToolAuthorization,
+		) => {
+			await dispatch(binding, tool, {}, AbortSignal.timeout(5000), {
+				callId: api.callId,
+				taskId: api.taskId,
+				approval: permission === "ask" ? "approved" : "allowed",
+				...(authorization ? { authorization } : {}),
+				continuation: { task: "cancel", taskId },
+			})
+		}
 		registrations.push({
 			name,
 			description,
@@ -381,7 +412,27 @@ export const mcpExtension = (
 			replay: idempotent ? "safe" : "unsafe",
 			...(scriptDiscoverable && permission === "allow" ? {} : { callers: ["model" as const] }),
 			outputLimits: MODEL_TEXT_LIMITS,
+			cancel: async (_args, api) => {
+				const task = taskOf(api.checkpoint)
+				if (task && matches(task)) {
+					await cancel(task.taskId, api, task.authorization)
+				}
+			},
 			execute: async (args, api, context) => {
+				const remote = taskOf(api.checkpoint)
+				const paused = Option.getOrUndefined(decodePausedCall(api.checkpoint))
+				if (api.checkpoint !== undefined && !paused && !remote) {
+					return {
+						output: [{ type: "text", text: "The MCP call could not be restored." }],
+						isError: true,
+					}
+				}
+				if (remote && !matches(remote)) {
+					return {
+						output: [{ type: "text", text: "The MCP server changed while its task was running." }],
+						isError: true,
+					}
+				}
 				const turn = workspace?.admittedTurn()
 				const signal = context.abortSignal
 				const approved =
@@ -413,7 +464,6 @@ export const mcpExtension = (
 								isError: true,
 							}
 				}
-				const paused = Option.getOrUndefined(decodePausedCall(api.checkpoint))
 				let continuation: McpContinuation | undefined
 				if (paused !== undefined) {
 					const answer = await parkedCallResult(api, context)
@@ -433,7 +483,36 @@ export const mcpExtension = (
 						...(approved === undefined ? {} : { authorization: approved }),
 						...(next === undefined ? {} : { continuation: next }),
 					})
-				let outcome = await send(continuation)
+				let outcome = await send(
+					remote
+						? { task: "get", taskId: remote.taskId }
+						: (continuation ?? (allowsText ? undefined : { task: "start" })),
+				)
+				if (!outcome.ok && outcome.kind === "working") {
+					const delay = Math.max(
+						outcome.pollIntervalMs ?? 0,
+						Math.min(30_000, (remote?.delay ?? 500) * 2),
+					)
+					if (signal?.aborted) {
+						await cancel(outcome.taskId, api, approved ?? undefined)
+						signal.throwIfAborted()
+					}
+					return {
+						kind: "sleep",
+						until: api.now() + delay,
+						checkpoint: {
+							taskId: outcome.taskId,
+							delay,
+							url: binding.url,
+							vault: binding.vault_id,
+							credential: binding.credential_id,
+							...(approved ? { authorization: approved } : {}),
+						},
+					}
+				}
+				if (remote && signal?.aborted) {
+					await cancel(remote.taskId, api, remote.authorization)
+				}
 				if (!outcome.ok && outcome.kind === "input_required") {
 					const asked = pausedFrom(outcome.inputRequests, outcome.requestState)
 					if (paused === undefined && workspace?.nobodyAnswers?.() !== true) {
@@ -442,7 +521,7 @@ export const mcpExtension = (
 					// One question a call: a server that asks again after its answer, or that nobody can answer, is declined.
 					outcome = await send(continuationOf(asked, undefined))
 				}
-				if (!outcome.ok && outcome.kind === "input_required") {
+				if (!outcome.ok && (outcome.kind === "input_required" || outcome.kind === "working")) {
 					return {
 						output: [
 							{

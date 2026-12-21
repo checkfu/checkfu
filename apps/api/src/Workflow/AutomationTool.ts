@@ -281,7 +281,7 @@ export const makeAutomationTool = (
 				: first
 		if (
 			answer === undefined ||
-			(answer.ok === false && answer.kind !== "input_required" && answer.unconfirmed === true)
+			(answer.ok === false && "unconfirmed" in answer && answer.unconfirmed === true)
 		) {
 			return yield* Effect.fail(workflowToolOutcomeUnconfirmed)
 		}
