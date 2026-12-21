@@ -199,7 +199,6 @@ export const DashboardRoute = Route.union({
 	}),
 	ApiKeys: Route.make("/api-keys", { search: { include_archived: optionalTextKey } }),
 	Usage: Route.make("/usage", { search: { days: optionalTextKey } }),
-	SignIns: Route.make("/browser-sessions"),
 	Members: Route.make("/members"),
 	Traces: Route.make("/traces"),
 	Webhooks: Route.make("/webhooks"),

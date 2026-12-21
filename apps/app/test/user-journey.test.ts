@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { dashboardSecret, fixtureSessions } from "./helpers/DashboardSession.ts"
 import { CredentialId } from "../../../packages/domain/src/Vault/Credential.id.ts"
 import { Checkfu, secret } from "@checkfu/sdk"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
@@ -12,11 +11,7 @@ import { EventSource as HttpEventSource } from "eventsource"
 import { Headers as HttpHeaders, Request as HttpRequest, Response as HttpResponse } from "undici"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
-import {
-	makeTestServer,
-	currentDashboardBinding,
-	TEST_API_KEY,
-} from "../../mcp/test/helpers/McpHarness.ts"
+import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
 import { DASHBOARD_SCOPE_HEADER } from "../session-scope.ts"
 import dashboard from "../worker.ts"
 import {
@@ -101,8 +96,7 @@ const open = async (
 	vi.stubGlobal("Response", HttpResponse)
 	vi.stubGlobal("Headers", HttpHeaders)
 	const env = {
-		CHECKFU_DASHBOARD_SECRET: dashboardSecret,
-		OWNER_API: { dashboardSession: currentDashboardBinding() ?? fixtureSessions(TEST_API_KEY) },
+		CHECKFU_API_KEY: TEST_API_KEY,
 		API: { fetch: apiFetch },
 		ASSETS: {
 			fetch: () => Promise.reject(new Error("Unexpected asset request in the DOM journey")),

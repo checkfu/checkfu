@@ -14,7 +14,6 @@ import {
 import { FileBytesLive } from "@checkfu/api/Files/FileBytesLive"
 import { makeFileStoreMemory } from "@checkfu/api/Files/FileStoreMemory"
 import { ModelImageSupport } from "@checkfu/api/Http/ModelImageSupport"
-import { dashboardSession } from "@checkfu/api/Http/ApiKeyAuth"
 import { makeApiHandler } from "@checkfu/api/Http/Router"
 import { SessionInputsLive } from "@checkfu/api/Http/SessionInputs"
 import { CustomToolFaults, OpenApiImporter } from "@checkfu/api/Http/ToolSchemas"
@@ -103,18 +102,6 @@ const sealedCustody = Layer.succeed(CustodyRewrapper, {
 	vault: () => Effect.succeed({ updated: 0, skipped: 1, locked: 0 }),
 	session: () => Effect.succeed({ updated: 0, skipped: 1, locked: 0 }),
 })
-const dashboardBindings = new Set<
-	(
-		command: Parameters<typeof dashboardSession>[0],
-	) => Promise<Effect.Success<ReturnType<typeof dashboardSession>>>
->()
-// Browser fixtures often wrap apiFetch to delay one request. Keep the private binding out of HTTP.
-export const currentDashboardBinding = () => {
-	if (dashboardBindings.size > 1) {
-		throw new Error("More than one dashboard API in this test scope.")
-	}
-	return dashboardBindings.values().next().value
-}
 export const makeTestServer = Effect.gen(function* () {
 	const providerCredentials = yield* ProviderCredentialRegistry
 	const judgmentNetwork = yield* JudgmentNetworkInTest
@@ -280,14 +267,6 @@ export const makeTestServer = Effect.gen(function* () {
 		Effect.provide(apiContext),
 	)
 	const runWithApi = Effect.runPromiseWith(apiContext)
-	const dashboard = (command: Parameters<typeof dashboardSession>[0]) =>
-		runWithApi(dashboardSession(command))
-	dashboardBindings.add(dashboard)
-	yield* Effect.addFinalizer(() =>
-		Effect.sync(() => {
-			dashboardBindings.delete(dashboard)
-		}),
-	)
 
 	const apiRequests: Array<Request> = []
 	const apiFetch: typeof globalThis.fetch = (input, init) => {

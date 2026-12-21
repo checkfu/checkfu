@@ -2,7 +2,7 @@ import {
 	authenticateDashboardSession,
 	cookie,
 	issueSession,
-	sessionCommand,
+	sameKey,
 	SESSION_SECONDS,
 	signOwnerMessage,
 	verifyOwnerMessage,
@@ -35,12 +35,11 @@ interface Env {
 	readonly OWNER_API?: unknown
 	readonly API: { readonly fetch: typeof globalThis.fetch }
 	readonly ASSETS: { readonly fetch: typeof globalThis.fetch }
-	readonly CHECKFU_DASHBOARD_SECRET?: string
+	readonly CHECKFU_API_KEY?: string
 	readonly CHECKFU_PUBLIC_API_URL?: string
 }
 
-const MAX_KEY_BYTES = 4096
-const MAX_SIGN_IN_BYTES = 3 * MAX_KEY_BYTES + 4
+const MIN_SIGN_IN_BYTES = 4096
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"])
 
 const localHost = (url: URL): string | undefined =>
@@ -132,7 +131,7 @@ const dashboardAsset = async (response: Response): Promise<Response> => {
 }
 
 const signedIn = async (request: Request, env: Env, now: number): Promise<boolean> =>
-	(await authenticateDashboardSession(request, env, now)) !== undefined
+	(await authenticateDashboardSession(request, env.CHECKFU_API_KEY, now)) !== undefined
 
 const webhookScope = (url: URL, env: Env, endpoint: string): string =>
 	JSON.stringify(["webhook-rotation", url.origin, env.CHECKFU_PUBLIC_API_URL, endpoint])
@@ -143,6 +142,9 @@ const automationScope = (url: URL, env: Env): string | undefined => {
 		? undefined
 		: JSON.stringify(["automation-write", url.origin, apiUrl])
 }
+
+const signInLimit = (apiKey: string): number =>
+	Math.max(MIN_SIGN_IN_BYTES, "key=".length + 3 * utf8.encode(apiKey).byteLength)
 
 const boundedText = async (request: Request, limit: number): Promise<string | undefined> => {
 	if (request.body === null) {
@@ -172,17 +174,13 @@ const boundedText = async (request: Request, limit: number): Promise<string | un
 }
 
 const signIn = async (request: Request, env: Env, now: number): Promise<Response> => {
-	if (
-		env.CHECKFU_DASHBOARD_SECRET === undefined ||
-		env.CHECKFU_DASHBOARD_SECRET === "" ||
-		!env.OWNER_API
-	) {
+	if (env.CHECKFU_API_KEY === undefined || env.CHECKFU_API_KEY === "") {
 		return new Response(null, { status: 503 })
 	}
 	if (!request.headers.get("content-type")?.startsWith("application/x-www-form-urlencoded")) {
 		return new Response(null, { status: 415 })
 	}
-	const body = await boundedText(request, MAX_SIGN_IN_BYTES)
+	const body = await boundedText(request, signInLimit(env.CHECKFU_API_KEY))
 	if (body === undefined) {
 		return new Response(null, { status: 413 })
 	}
@@ -190,24 +188,14 @@ const signIn = async (request: Request, env: Env, now: number): Promise<Response
 	if (key === undefined || key === "") {
 		return new Response(null, { status: 400 })
 	}
-	if (utf8.encode(key).byteLength > MAX_KEY_BYTES) {
-		return new Response(null, { status: 413 })
-	}
-	const result = await sessionCommand(env, { type: "open", key })
-	if (result?.type !== "opened") {
+	if (!(await sameKey(key, env.CHECKFU_API_KEY))) {
 		return new Response(null, { status: 401 })
 	}
 	return new Response(null, {
 		status: 204,
 		headers: {
 			"set-cookie": cookie(
-				await issueSession(
-					env.CHECKFU_DASHBOARD_SECRET,
-					new URL(request.url).origin,
-					now,
-					result.token,
-					await signOwnerMessage(env.CHECKFU_DASHBOARD_SECRET, "subject:" + key),
-				),
+				await issueSession(env.CHECKFU_API_KEY, new URL(request.url).origin, now),
 				SESSION_SECONDS,
 			),
 		},
@@ -228,9 +216,8 @@ const proxy = async (request: Request, url: URL, env: Env, now: number): Promise
 	const writeRoute = writeScopeRoutes.find(request.method, request.url)?.handler
 	const scopedWrite =
 		writeRoute === "automation-write" || (writeRoute !== undefined && scope !== null)
-	const session = await authenticateDashboardSession(request, env, now)
-	const key = session?.subject
-	const authenticated = key !== undefined && session !== undefined
+	const key = env.CHECKFU_API_KEY
+	const authenticated = key !== undefined && (await signedIn(request, env, now))
 	const cookieWorkspace = headers.has(WORKSPACE_HEADER)
 		? undefined
 		: workspaceFromCookie(request.headers.get("cookie"))
@@ -270,10 +257,7 @@ const proxy = async (request: Request, url: URL, env: Env, now: number): Promise
 		}
 	}
 	if (authenticated) {
-		headers.set("authorization", `Bearer ${session.token}`)
-		if (session.workspace !== null && !request.headers.has(WORKSPACE_HEADER)) {
-			headers.set(WORKSPACE_HEADER, session.workspace)
-		}
+		headers.set("authorization", `Bearer ${key}`)
 	}
 	const response = await env.API.fetch(new Request(request, { headers }))
 	if (scopedRead && authenticated && response.ok) {
@@ -308,11 +292,7 @@ export default {
 			if (request.method !== "POST") {
 				return new Response(null, { status: 405, headers: { ...NO_STORE, allow: "POST" } })
 			}
-			const current = await authenticateDashboardSession(request, env, now)
-			if (current && current.workspace !== null) {
-				return new Response(null, { status: 403, headers: NO_STORE })
-			}
-			if (!current) {
+			if (!(await signedIn(request, env, now))) {
 				return new Response(null, { status: 401, headers: NO_STORE })
 			}
 			if (env.OWNER_API === undefined) {
@@ -358,8 +338,8 @@ export default {
 			)
 		}
 		if (url.pathname === "/auth/session" && request.method === "GET") {
-			const key = (await authenticateDashboardSession(request, env, now))?.subject
-			if (key === undefined) {
+			const key = env.CHECKFU_API_KEY
+			if (key === undefined || !(await signedIn(request, env, now))) {
 				return new Response(null, { status: 401, headers: NO_STORE })
 			}
 			if (request.headers.get(DASHBOARD_SCOPE_HEADER) === DASHBOARD_SCOPE_REQUEST) {
@@ -388,33 +368,7 @@ export default {
 		if (url.pathname === "/auth/sign-in" && request.method === "POST") {
 			return signIn(request, env, now)
 		}
-		if (url.pathname === "/auth/sessions" && request.method === "GET") {
-			const current = await authenticateDashboardSession(request, env, now)
-			if (!current) {
-				return new Response(null, { status: 401, headers: NO_STORE })
-			}
-			const result = await sessionCommand(env, { type: "list", token: current.token })
-			return result?.type === "sessions"
-				? Response.json({ current: current.id, sessions: result.sessions }, { headers: NO_STORE })
-				: new Response(null, { status: 401, headers: NO_STORE })
-		}
-		if (url.pathname.startsWith("/auth/sessions/") && request.method === "DELETE") {
-			const current = await authenticateDashboardSession(request, env, now)
-			if (!current) {
-				return new Response(null, { status: 401, headers: NO_STORE })
-			}
-			const id = url.pathname.slice("/auth/sessions/".length)
-			const result = await sessionCommand(env, { type: "revoke", id, token: current.token })
-			return new Response(null, {
-				status: result?.type === "revoked" ? 204 : 404,
-				headers: NO_STORE,
-			})
-		}
 		if (url.pathname === "/auth/sign-out" && request.method === "POST") {
-			const current = await authenticateDashboardSession(request, env, now)
-			if (current) {
-				await sessionCommand(env, { type: "revoke", token: current.token, id: current.id })
-			}
 			return new Response(null, { status: 204, headers: { "set-cookie": cookie("", 0) } })
 		}
 		if (url.pathname.startsWith("/auth/")) {

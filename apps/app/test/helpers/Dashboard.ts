@@ -1,4 +1,3 @@
-import { dashboardSecret, fixtureSessions } from "./DashboardSession.ts"
 import assert from "node:assert/strict"
 import { access, readFile } from "node:fs/promises"
 import { createServer } from "node:http"
@@ -8,7 +7,7 @@ import dashboard from "../../worker.ts"
 import type { McpPreview, McpPreviewRequest } from "../../../api/src/Connection/McpPreview.ts"
 import type { OpenApiPreview } from "../../../api/src/OpenApi/Preview.ts"
 import type { JsonObject } from "effect/Schema"
-import { currentDashboardBinding, TEST_API_KEY } from "../../../mcp/test/helpers/McpHarness.ts"
+import { TEST_API_KEY } from "../../../mcp/test/helpers/McpHarness.ts"
 
 interface DashboardOwnerApi {
 	readonly previewMcpTools?: (request: McpPreviewRequest) => Promise<McpPreview>
@@ -50,7 +49,6 @@ export const withDashboard = async <A>(
 			cause: error,
 		})
 	})
-	const dashboardSession = currentDashboardBinding() ?? fixtureSessions(apiKey)
 	let origin = ""
 	const fixture = createServer((incoming, outgoing) => {
 		void (async () => {
@@ -75,9 +73,9 @@ export const withDashboard = async <A>(
 				...(chunks.length === 0 ? {} : { body: new Uint8Array(Buffer.concat(chunks)) }),
 			})
 			const response = await dashboard.fetch(request, {
-				CHECKFU_DASHBOARD_SECRET: dashboardSecret,
+				CHECKFU_API_KEY: apiKey,
 				CHECKFU_PUBLIC_API_URL: publicApiUrl,
-				OWNER_API: { ...ownerApi, dashboardSession },
+				OWNER_API: ownerApi,
 				API: { fetch: apiFetch },
 				ASSETS: { fetch: assets(assetDirectory) },
 			})

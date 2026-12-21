@@ -23,7 +23,6 @@ const sections = [
 	["/vaults", "Vaults", "Vaults"],
 	["/integrations?view=catalog", "Integrations", "Integration catalog"],
 	["/api-keys", "API keys", "API keys"],
-	["/browser-sessions", "Sign-ins", "Sign-ins"],
 	["/members", "Members", "Members"],
 	["/traces", "Traces", "Traces"],
 	["/webhooks", "Webhooks", "Webhooks"],
@@ -1043,58 +1042,6 @@ it.skipIf(!required && !chrome)(
 						}),
 					)
 				})
-			}).pipe(Effect.scoped),
-		)
-	},
-)
-
-it.skipIf(!required && !chrome)(
-	"lists sign-ins and ends a second session for the same key",
-	{ timeout: 60_000, tags: ["acceptance"] },
-	async () => {
-		assert.ok(chrome)
-		await Effect.runPromise(
-			Effect.gen(function* () {
-				const { apiFetch } = yield* makeTestServer
-				yield* Effect.promise(() =>
-					withDashboard(apiFetch, async (origin) => {
-						const first = await fetch(origin + "/auth/sign-in", {
-							method: "POST",
-							headers: { origin },
-							body: new URLSearchParams({ key: TEST_API_KEY }),
-						})
-						const cookie = first.headers.get("set-cookie")?.split(";")[0] ?? ""
-						const status = async () =>
-							(await fetch(origin + "/auth/session", { headers: { cookie } })).status
-						expect(await status()).toBe(204)
-						await withChrome(chrome, async (browser) => {
-							const { evaluate, send } = browser
-							await send("Page.navigate", { url: origin + "/browser-sessions" })
-							await enterDashboardKey(browser, TEST_API_KEY)
-							await evaluate("document.querySelector('button[type=submit]').click()")
-							for (const label of ["End sign-in", "Confirm sign-out"]) {
-								await until(
-									() =>
-										evaluate<boolean>(
-											`[...document.querySelectorAll('button')].some(b=>b.textContent.trim()===${JSON.stringify(label)})`,
-										),
-									label,
-								)
-								await evaluate(
-									`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(label)}).click()`,
-								)
-							}
-							await until(async () => (await status()) === 401, "first browser is refused")
-							await until(
-								() =>
-									evaluate<boolean>(
-										"document.body.innerText.includes('This browser')&&!document.body.innerText.includes('End sign-in')",
-									),
-								"only this browser remains",
-							)
-						})
-					}),
-				)
 			}).pipe(Effect.scoped),
 		)
 	},

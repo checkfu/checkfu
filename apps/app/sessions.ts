@@ -1,19 +1,5 @@
-import { makeRpcStub } from "@alchemy.run/cloudflare/Workers/Rpc"
-import * as Effect from "effect/Effect"
-import type { ApiShape } from "../api/src/Api.ts"
-interface SessionEnv {
-	readonly OWNER_API?: unknown
-	readonly CHECKFU_DASHBOARD_SECRET?: string
-}
-export const sessionCommand = (
-	env: SessionEnv,
-	action: Parameters<ApiShape["dashboardSession"]>[0],
-) =>
-	Effect.runPromise(
-		makeRpcStub<Pick<ApiShape, "dashboardSession">>(env.OWNER_API).dashboardSession(action),
-	)
 const COOKIE = "__Host-checkfu_session"
-export const SESSION_SECONDS = 60 * 60
+export const SESSION_SECONDS = 60 * 60 * 24 * 7
 const utf8 = new TextEncoder()
 
 export const cookie = (value: string, maxAge: number): string =>
@@ -43,32 +29,21 @@ const fromBase64url = (text: string): Uint8Array<ArrayBuffer> | undefined => {
 const sessionPayload = (audience: string, expires: number, binding: string) =>
 	utf8.encode(`checkfu-dashboard-session:${audience}:${expires}:${binding}`)
 
-const cookieKey = async (secret: string) =>
-	crypto.subtle.importKey(
-		"raw",
-		await crypto.subtle.digest("SHA-256", utf8.encode("dashboard-cookie:" + secret)),
-		"AES-GCM",
-		false,
-		["encrypt", "decrypt"],
-	)
-
 export const issueSession = async (
-	secret: string,
+	apiKey: string,
 	audience: string,
 	now: number,
-	token: string,
-	subject: string,
-) => {
+): Promise<string> => {
 	const expires = now + SESSION_SECONDS * 1000
-	const iv = crypto.getRandomValues(new Uint8Array(16))
-	const binding = base64url(iv.buffer)
-	const sealed = await crypto.subtle.encrypt(
-		{ name: "AES-GCM", iv, additionalData: sessionPayload(audience, expires, binding) },
-		await cookieKey(secret),
-		utf8.encode(token + "." + subject),
+	const binding = base64url(crypto.getRandomValues(new Uint8Array(16)).buffer)
+	const mac = await crypto.subtle.sign(
+		"HMAC",
+		await sessionKey(apiKey),
+		sessionPayload(audience, expires, binding),
 	)
-	return [expires, binding, base64url(sealed)].join(".")
+	return `${expires}.${binding}.${base64url(mac)}`
 }
+
 const sessionFrom = (request: Request): string | undefined => {
 	for (const part of (request.headers.get("cookie") ?? "").split(";")) {
 		const [name, value] = part.trim().split("=", 2)
@@ -81,54 +56,41 @@ const sessionFrom = (request: Request): string | undefined => {
 
 export const authenticateDashboardSession = async (
 	request: Request,
-	env: SessionEnv,
+	apiKey: string | undefined,
 	now: number,
-) => {
-	const value = sessionFrom(request)
-	const secret = env.CHECKFU_DASHBOARD_SECRET
-	if (!secret || !env.OWNER_API || !value) {
+): Promise<{ readonly browserBinding: string } | undefined> => {
+	const token = sessionFrom(request)
+	if (token === undefined || apiKey === undefined || apiKey === "") {
 		return undefined
 	}
-	const [text, binding, sealed, excess] = value.split(".")
-	const expires = Number(text)
+	const [expiresText, binding, macText, excess] = token.split(".")
+	const expires = Number(expiresText)
+	const mac = macText === undefined ? undefined : fromBase64url(macText)
 	if (
 		!Number.isSafeInteger(expires) ||
 		expires <= now ||
-		!binding ||
-		!sealed ||
-		excess !== undefined ||
-		!/^[A-Za-z0-9_-]{22}$/u.test(binding)
+		binding === undefined ||
+		!/^[A-Za-z0-9_-]{22}$/u.test(binding) ||
+		mac === undefined ||
+		excess !== undefined
 	) {
 		return undefined
 	}
-	const iv = fromBase64url(binding)
-	const ciphertext = fromBase64url(sealed)
-	if (!iv || !ciphertext) {
-		return undefined
-	}
-	const bytes = await crypto.subtle
-		.decrypt(
-			{
-				name: "AES-GCM",
-				iv,
-				additionalData: sessionPayload(new URL(request.url).origin, expires, binding),
-			},
-			await cookieKey(secret),
-			ciphertext,
-		)
-		.catch(() => null)
-	if (!bytes) {
-		return undefined
-	}
-	const [token, subject] = new TextDecoder().decode(bytes).split(".")
-	if (!token || !subject) {
-		return undefined
-	}
-	const result = await sessionCommand(env, { type: "inspect", token })
-	return result?.type === "active"
-		? { browserBinding: binding, token, subject, id: result.id, workspace: result.workspace_id }
-		: undefined
+	const valid = await crypto.subtle.verify(
+		"HMAC",
+		await sessionKey(apiKey),
+		mac,
+		sessionPayload(new URL(request.url).origin, expires, binding),
+	)
+	return valid ? { browserBinding: binding } : undefined
 }
+
+export const sameKey = async (submitted: string, apiKey: string): Promise<boolean> => {
+	const key = await sessionKey(apiKey)
+	const expected = await crypto.subtle.sign("HMAC", key, utf8.encode(`sign-in:${apiKey}`))
+	return crypto.subtle.verify("HMAC", key, expected, utf8.encode(`sign-in:${submitted}`))
+}
+
 export const signOwnerMessage = async (apiKey: string, message: string): Promise<string> =>
 	base64url(
 		await crypto.subtle.sign(
