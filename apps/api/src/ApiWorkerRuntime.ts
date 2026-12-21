@@ -11,6 +11,7 @@ import {
 	PreviewSourceLive,
 	RunnerWorkLive,
 	SessionWorkspacesLive,
+	TraceTransportLive,
 	WorkspaceRelayLive,
 	SkillReaderLive,
 } from "./Harness/SessionHostClient.ts"
@@ -375,6 +376,7 @@ const SessionClientRuntimeLive = SessionClientLive.pipe(
 				SessionWebhookEventsLive,
 				AutomationClientRuntimeLive,
 				SessionWorkspacesLive,
+				TraceTransportLive,
 				ConnectionExecutorLive,
 				TurnExecutorRuntimeLive,
 				ProviderCredentialRegistryLive,
@@ -579,6 +581,7 @@ export const ApiWorkerLive = Layer.mergeAll(
 	Layer.provideMerge(SessionRunnerRuntimeLive),
 	Layer.provideMerge(SessionClientRuntimeLive),
 	Layer.provideMerge(SessionWorkspacesLive),
+	Layer.provideMerge(TraceTransportLive),
 	Layer.provideMerge(TenantClientLive),
 	Layer.provideMerge(MetricsLive),
 	Layer.provideMerge(SkillReaderLive),

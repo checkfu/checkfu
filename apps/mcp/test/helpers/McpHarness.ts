@@ -49,6 +49,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
 import * as Predicate from "effect/Predicate"
+import { traceTestLayer } from "../../../api/test/helpers/TraceTestLayer.ts"
 import { makeWebhooksTestSupport } from "../../../api/test/helpers/WebhookTestLayer.ts"
 import { ApiBinding } from "../../src/GeneratedRuntime.ts"
 import { CREDENTIAL_CHECK_PATH, MCP_PATH, makeMcpWebHandler } from "../../src/Server.ts"
@@ -232,6 +233,7 @@ export const makeTestServer = Effect.gen(function* () {
 		Layer.provideMerge(skillReaderLayer),
 		Layer.provideMerge(Layer.succeed(ProviderCredentialRegistry, providerCredentials)),
 		Layer.provideMerge(sealedCustody),
+		Layer.provideMerge(traceTestLayer),
 		Layer.provide(
 			Layer.effectDiscard(
 				Effect.addFinalizer(() =>

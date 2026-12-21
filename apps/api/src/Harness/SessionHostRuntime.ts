@@ -7,6 +7,9 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { TRACE_SAMPLING_RATE } from "../Compatibility.ts"
 import { Connection, ConnectionLive, ConnectionNetwork } from "../Connection/Connection.do.ts"
+import { traceCustody } from "../Webhooks/TraceCustody.ts"
+import { CustodyCipher } from "../Connection/CustodyCipher.ts"
+import { apiWorkerWebhookEgressProps } from "../Webhooks/WebhookEgressConfig.ts"
 import { CustodyCipherLive, vaultEncryptionEnv } from "../Connection/CustodyCipherLive.ts"
 import { allowLoopbackMcp, mcpLocalRuntimeEnv } from "../Connection/McpDestination.ts"
 import { OAUTH_CLIENT_REGISTRY } from "../Connection/OAuthClientRegistry.ts"
@@ -40,6 +43,7 @@ export const sessionHostWorkerEnvProps = Effect.gen(function* () {
 			...(yield* mcpLocalRuntimeEnv),
 			...(yield* turnTelemetryWorkerEnv),
 			...(yield* vaultEncryptionEnv),
+			...(yield* apiWorkerWebhookEgressProps).env,
 		},
 	}
 })
@@ -52,6 +56,7 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 		const workspace = placedStub(yield* SessionWorkspace, where)
 		const connection = placedStub(yield* Connection, where)
 		const environmentWork = placedStub(yield* EnvironmentWork, where)
+		const cipher = yield* CustodyCipher
 		const network = yield* ConnectionNetwork
 		const allowLoopback = yield* allowLoopbackMcp
 		const decisionGateway = yield* makeCloudflareDecisionGateway(network)
@@ -259,6 +264,12 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 						Effect.succeed({ _tag: "refused" as const, reason, message }),
 					),
 				),
+			...traceCustody(cipher, (endpoint, headers, body) =>
+				Effect.gen(function* () {
+					const { sendTrace } = yield* Effect.promise(() => import("../Webhooks/TraceDelivery.ts"))
+					return yield* sendTrace(endpoint, headers, body)
+				}),
+			),
 			serviceStatus: (id) => workspace(id).serviceStatus(id),
 			environmentBuild: (id, config, action) =>
 				Effect.orDie(workspace(`build-${id}`).environmentBuild(id, config, action)),
@@ -387,6 +398,6 @@ export const sessionHostImplementation = sessionHostRoutes().pipe(
 				Layer.provide(SessionWorkspaceLive, [SandboxesCloudflare, SelfHostedSandboxesLive]),
 			),
 			Cloudflare.Telemetry({ headSamplingRate: TRACE_SAMPLING_RATE }),
-		).pipe(Layer.provideMerge(ConnectionLive), Layer.provide(CustodyCipherLive)),
+		).pipe(Layer.provideMerge(ConnectionLive), Layer.provideMerge(CustodyCipherLive)),
 	),
 )

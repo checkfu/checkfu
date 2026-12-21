@@ -12,6 +12,7 @@ import { SessionPreviewSource } from "../Http/SessionPreviewSource.ts"
 import { CustomToolFaults, JsonReplyGrader, OpenApiImporter } from "../Http/ToolSchemas.ts"
 import { CloudflareDecisionGateway } from "../Judgment/CloudflareDecisionGateway.ts"
 import { SkillReader } from "../Skills/SkillReader.ts"
+import { TraceTransport } from "../Webhooks/TraceTransport.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
 import { RunnerWork } from "../SelfHosted/RunnerWork.ts"
 import { WorkspaceRelay, WorkspaceRelayFailed } from "../SelfHosted/WorkspaceRelay.ts"
@@ -30,6 +31,22 @@ export const CloudflareDecisionGatewayLive = Layer.effect(
 	}),
 )
 
+export const TraceTransportLive = Layer.effect(
+	TraceTransport,
+	Effect.gen(function* () {
+		const harness = yield* Workers.bindWorker(SessionHostWorker)
+		return {
+			sealTraceHeaders: (...args) =>
+				harnessCall(Effect.suspend(() => harness.sealTraceHeaders(...args))).pipe(
+					Effect.orElseSucceed(() => null),
+				),
+			sendTrace: (...args) =>
+				harnessCall(Effect.suspend(() => harness.sendTrace(...args))).pipe(
+					Effect.orElseSucceed(() => null),
+				),
+		}
+	}),
+)
 export const SessionWorkspacesLive = Layer.effect(
 	SessionWorkspaces,
 	Effect.gen(function* () {

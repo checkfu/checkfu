@@ -1,3 +1,4 @@
+import { deliverTrace, queueTraces } from "./TraceOutbox.ts"
 import { scoreRunGoals } from "./RunGoals.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { DELETED } from "@checkfu/domain/Listing"
@@ -61,6 +62,7 @@ import type { TenantListingEntry } from "../Tenant/TenantStore.ts"
 import { publishBudgetAlerts } from "../Webhooks/BudgetAlerts.ts"
 import { AutomationClient } from "../Workflow/AutomationClient.ts"
 import type { AutomationClientService } from "../Workflow/AutomationClient.ts"
+import { TraceTransport } from "../Webhooks/TraceTransport.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
 import { SessionClient } from "./SessionClient.ts"
 import type { SessionClientService } from "./SessionClient.ts"
@@ -244,6 +246,7 @@ export interface SessionObjectControllerOptions {
 	readonly webhookEvents?: WebhookEvents["Service"]
 	readonly automations?: AutomationClientService
 	readonly turnExecutor?: TurnExecutorService
+	readonly traces?: TraceTransport["Service"]
 	readonly workspaces?: SessionWorkspaces["Service"]
 	readonly connections?: ConnectionExecutorService
 	readonly providerCredentialRegistry?: ProviderCredentialAdminCalls | null
@@ -1252,6 +1255,18 @@ export const makeSessionObjectController = (
 				`Outbox item ${item.seq} was written by a newer release; it waits for that release to deliver it.`,
 			)
 		}
+		if (item.kind === "trace_export") {
+			const delivered = await runEffect(
+				deliverTrace(tenantClient, store(), item, options.traces?.sendTrace).pipe(
+					Effect.provide(Digest.layerWebCrypto),
+					Effect.provideService(TurnTelemetryCaller, "SessionDO:outbox"),
+				),
+			)
+			if (!delivered) {
+				throw new Error("Trace collector did not accept the delivery.")
+			}
+			return
+		}
 		if (item.kind === "time_usage") {
 			const payload = decodeSessionTimeUsageOutboxPayload(item.payloadJson)
 			const alerts = await runEffect(
@@ -1328,6 +1343,13 @@ export const makeSessionObjectController = (
 						sessionId: run.sessionId,
 						getRunForEvent: store().getRunForEvent,
 					}),
+				)
+			}
+			if (options.traces?.sendTrace !== undefined) {
+				await runEffect(
+					queueTraces(tenantClient, store(), run).pipe(
+						Effect.provideService(TurnTelemetryCaller, "SessionDO:outbox"),
+					),
 				)
 			}
 			return
@@ -2219,6 +2241,7 @@ export const SessionDOLive = SessionDO.make(
 			const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
 			const automations = Option.getOrUndefined(yield* Effect.serviceOption(AutomationClient))
 			const turnExecutor = Option.getOrUndefined(yield* Effect.serviceOption(TurnExecutor))
+			const traces = Option.getOrUndefined(yield* Effect.serviceOption(TraceTransport))
 			const workspaces = Option.getOrUndefined(yield* Effect.serviceOption(SessionWorkspaces))
 			const connections = Option.getOrUndefined(yield* Effect.serviceOption(ConnectionExecutor))
 			const providerCredentialRegistry = yield* ProviderCredentialRegistry
@@ -2238,6 +2261,7 @@ export const SessionDOLive = SessionDO.make(
 				automations,
 				turnExecutor,
 				workspaces,
+				traces,
 				connections,
 				providerCredentialRegistry,
 				metrics,
@@ -2258,6 +2282,7 @@ export const SessionDOLive = SessionDO.make(
 			automations,
 			turnExecutor,
 			workspaces,
+			traces,
 			connections,
 			providerCredentialRegistry,
 			metrics,
@@ -2343,6 +2368,7 @@ export const SessionDOLive = SessionDO.make(
 					...(automations === undefined ? {} : { automations }),
 					...(turnExecutor === undefined ? {} : { turnExecutor }),
 					...(workspaces === undefined ? {} : { workspaces }),
+					...(traces === undefined ? {} : { traces }),
 					...(connections === undefined ? {} : { connections }),
 					providerCredentialRegistry,
 					metrics,

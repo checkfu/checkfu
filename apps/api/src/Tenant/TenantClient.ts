@@ -264,6 +264,10 @@ const makeTenantClientLayer = <E, R>(
 						call("getFailureIssue", (s) => s.getFailureIssue(workspaceId, id)),
 					updateFailureIssue: (workspaceId, id, change) =>
 						call("updateFailureIssue", (s) => s.updateFailureIssue(workspaceId, id, change)),
+					createExporter: (...args) => call("createExporter", (s) => s.createExporter(...args)),
+					listExporters: (...args) => call("listExporters", (s) => s.listExporters(...args)),
+					deleteExporter: (...args) => call("deleteExporter", (s) => s.deleteExporter(...args)),
+					recordExport: (...args) => call("recordExport", (s) => s.recordExport(...args)),
 					createGoal: (...args) => call("createGoal", (s) => s.createGoal(...args)),
 					listGoals: (...args) => call("listGoals", (s) => s.listGoals(...args)),
 					deleteGoal: (...args) => call("deleteGoal", (s) => s.deleteGoal(...args)),
@@ -647,6 +651,10 @@ export const makeTenantClientFromStores = (
 				Effect.map(Clock.currentTimeMillis, (nowMs) =>
 					s().updateFailureIssue(workspaceId, id, change, nowMs),
 				),
+			createExporter: (...args) => Effect.sync(() => s().createExporter(...args)),
+			listExporters: (...args) => Effect.sync(() => s().listExporters(...args)),
+			deleteExporter: (...args) => Effect.sync(() => s().deleteExporter(...args)),
+			recordExport: (...args) => Effect.sync(() => s().recordExport(...args)),
 			createGoal: (...args) => Effect.sync(() => s().createGoal(...args)),
 			listGoals: (...args) => Effect.sync(() => s().listGoals(...args)),
 			deleteGoal: (...args) => Effect.sync(() => s().deleteGoal(...args)),

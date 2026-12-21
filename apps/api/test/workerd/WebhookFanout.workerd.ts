@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema"
+import { piSessionHelpers, startPiSessionStack } from "./PiSessionStack.ts"
 import { createServer } from "node:http"
 import { expect, it } from "vitest"
 import {
@@ -1155,3 +1156,75 @@ it("enforces migration v16, 30-day audit retention with checkpointed /audit/veri
 		await worker.stop()
 	}
 }, 240_000)
+
+it("exports a turn through custody and retries with the same trace IDs", async () => {
+	const attempts: Array<{ body: string; key: unknown }> = []
+	const receiver = createServer((request, response) => {
+		let body = ""
+		request.setEncoding("utf8")
+		request.on("data", (chunk: string) => {
+			body += chunk
+		})
+		request.on("end", () => {
+			attempts.push({ body, key: request.headers["x-api-key"] })
+			response.writeHead(200, { "content-type": "application/json" })
+			response.end(JSON.stringify({ kind: "response", status: attempts.length === 2 ? 503 : 200 }))
+		})
+	})
+	try {
+		await new Promise<void>((resolve) => {
+			receiver.listen(0, "127.0.0.1", resolve)
+		})
+		const address = receiver.address()
+		if (address === null || typeof address === "string") {
+			throw new Error("Missing port")
+		}
+		const { worker, agentId, environmentId, fakeOpenAI, fakeGitHub } = await startPiSessionStack({
+			webhookEgressUrl: `http://127.0.0.1:${address.port}/egress`,
+		})
+		try {
+			const { apiJson, createSession, replyAfterTurn } = piSessionHelpers({
+				baseUrl: () => worker.baseUrl,
+				agentId: () => agentId,
+				environmentId: () => environmentId,
+			})
+			const config = await apiJson<{ id: string }>("/v1/otel_exporters", {
+				method: "POST",
+				body: {
+					name: "traces",
+					endpoint: "https://receiver.example.test/traces",
+					enabled: true,
+					protocol: "otlp_http_json",
+					headers: { "x-api-key": "private-key" },
+					sample_rate: 1,
+				},
+			})
+			expect(config.status, JSON.stringify(config.body)).toBe(201)
+			expect(JSON.stringify(config.body)).not.toContain("private-key")
+			const target = "/v1/otel_exporters/" + config.body.id
+			const probe = await apiJson(target + "/test", { method: "POST" })
+			expect(probe.body).toMatchObject({ status: "delivered" })
+			expect(attempts[0]?.body).toContain("checkfu.test")
+			const session = await createSession()
+			await replyAfterTurn(session.id, "Private prompt", 1)
+			const deadline = Date.now() + 60_000
+			while (attempts.length < 3 && Date.now() < deadline) {
+				await pauseMs(250)
+			}
+			expect(attempts).toHaveLength(3)
+			expect(attempts.map((a) => a.key)).toEqual(["private-key", "private-key", "private-key"])
+			expect(attempts[1]?.body).toContain("chat gpt-4o-mini")
+			expect(attempts[1]?.body).not.toContain("Private prompt")
+			expect(attempts[1]?.body).toBe(attempts[2]?.body)
+			await expect
+				.poll(async () => (await apiJson(target)).body)
+				.toMatchObject({ last_delivery: { status: "delivered", attempt: 2 } })
+		} finally {
+			await worker.stop()
+			await fakeOpenAI.close()
+			await fakeGitHub.close()
+		}
+	} finally {
+		receiver.close()
+	}
+}, 300_000)

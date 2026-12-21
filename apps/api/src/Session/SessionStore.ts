@@ -221,7 +221,13 @@ const EventMachineTime = Schema.Struct({
 })
 const decodeEventMachineTime = Schema.decodeUnknownOption(EventMachineTime)
 
-const OUTBOX_KINDS = ["status_sync", "usage_settlement", "time_usage", "run_summary"] as const
+const OUTBOX_KINDS = [
+	"status_sync",
+	"usage_settlement",
+	"time_usage",
+	"run_summary",
+	"trace_export",
+] as const
 // machine_usage rows were written before time_usage carried a meter; their payload decodes as machine time.
 const outboxKindOf = (raw: string): SessionOutboxItem["kind"] =>
 	raw === "machine_usage"
@@ -584,7 +590,13 @@ export interface SessionEventPage {
 export interface SessionOutboxItem {
 	readonly seq: number
 	/** newer_release: a kind this release does not know, written by a newer one; it is kept for that release. */
-	readonly kind: "status_sync" | "usage_settlement" | "time_usage" | "run_summary" | "newer_release"
+	readonly kind:
+		| "status_sync"
+		| "usage_settlement"
+		| "time_usage"
+		| "run_summary"
+		| "trace_export"
+		| "newer_release"
 	readonly payloadJson: string
 	readonly queuedAt: number
 	readonly attempts: number
@@ -3274,6 +3286,8 @@ export const makeSessionStore = (
 		importForkEvents,
 		enqueueUsageSettlement,
 		countPendingOutbox,
+		enqueueTrace: (workspace: string, sessionId: string, turn: number, id: string) =>
+			enqueueOutbox("trace_export", { workspace, sessionId, turn, id }),
 		flushTenantOutbox,
 		countDeliverableOutbox,
 		countDeliverableTimeUsage,

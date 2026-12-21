@@ -883,6 +883,57 @@
 					}
 				}
 			},
+			"DELETE /v1/otel_exporters/{exporter_id}": {
+				"operationId": "otel_exporters.delete",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "exporter_id",
+						"required": true,
+						"schemaHash": "38f723d08f8cae4e9bfee5f53368c8fedb1e533280d6b72d4de07422c2a0cfb1"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["deleted", "id"],
+						"requiredFields": ["deleted", "id"],
+						"schemaHash": "bc0050ebbe977c87086273886650ea55fc16306a99fa66283c63162c923c8b3d"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"DELETE /v1/provider_credentials/{credential_id}": {
 				"operationId": "provider_credentials.delete",
 				"parameters": [
@@ -6596,6 +6647,119 @@
 						"fields": [],
 						"requiredFields": [],
 						"schemaHash": "790d7b1f9901d7e321e147dbae1157d7d854491d6219f94df01a1d4e6e68e7c6"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"GET /v1/otel_exporters": {
+				"operationId": "otel_exporters.list",
+				"parameters": [],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["data"],
+						"requiredFields": ["data"],
+						"schemaHash": "22012ba5d6adb06a042dd43970c03399434b283e0dcdeb697c5417424760f9fd"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"GET /v1/otel_exporters/{exporter_id}": {
+				"operationId": "otel_exporters.retrieve",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "exporter_id",
+						"required": true,
+						"schemaHash": "38f723d08f8cae4e9bfee5f53368c8fedb1e533280d6b72d4de07422c2a0cfb1"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": [
+							"created_at",
+							"enabled",
+							"endpoint",
+							"id",
+							"last_delivery",
+							"name",
+							"protocol",
+							"sample_rate"
+						],
+						"requiredFields": [
+							"created_at",
+							"enabled",
+							"endpoint",
+							"id",
+							"last_delivery",
+							"name",
+							"protocol",
+							"sample_rate"
+						],
+						"schemaHash": "a4c152fdc2618951252b1a1707b88030de3775915fd684067e30b1bed1a7a1c0"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -15532,6 +15696,134 @@
 					}
 				}
 			},
+			"POST /v1/otel_exporters": {
+				"operationId": "otel_exporters.create",
+				"parameters": [],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": ["enabled", "endpoint", "headers", "name", "protocol", "sample_rate"],
+					"requiredFields": ["enabled", "endpoint", "name", "protocol", "sample_rate"],
+					"schemaHash": "0a861ddfa9bedb2b855574f4a47a0325b4f46e1e0e83c5f459903dd6ed3a12b8"
+				},
+				"responses": {
+					"201": {
+						"contentTypes": ["application/json"],
+						"fields": [
+							"created_at",
+							"enabled",
+							"endpoint",
+							"id",
+							"last_delivery",
+							"name",
+							"protocol",
+							"sample_rate"
+						],
+						"requiredFields": [
+							"created_at",
+							"enabled",
+							"endpoint",
+							"id",
+							"last_delivery",
+							"name",
+							"protocol",
+							"sample_rate"
+						],
+						"schemaHash": "a4c152fdc2618951252b1a1707b88030de3775915fd684067e30b1bed1a7a1c0"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"POST /v1/otel_exporters/{exporter_id}/test": {
+				"operationId": "otel_exporters.test",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "exporter_id",
+						"required": true,
+						"schemaHash": "38f723d08f8cae4e9bfee5f53368c8fedb1e533280d6b72d4de07422c2a0cfb1"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["at", "attempt", "http_status", "status"],
+						"requiredFields": ["at", "attempt", "http_status", "status"],
+						"schemaHash": "55820c831b07513bcee450cdbc75430a74202ce450de6f6cbae067872b804835"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"POST /v1/provider_credentials": {
 				"operationId": "provider_credentials.create",
 				"parameters": [
@@ -21031,6 +21323,7 @@
 					"OauthClientCreateParams",
 					"OauthClientListParams",
 					"OauthClientUpdateParams",
+					"OtelExporterCreateParams",
 					"PageEnvelope",
 					"ParamsByOperation",
 					"PeopleListParams",
@@ -23178,6 +23471,7 @@
 					"OpenApiSource",
 					"OpenApiToolset",
 					"OperationShape",
+					"OtelExporterCreateParams",
 					"PageEnvelope",
 					"ParamsByOperation",
 					"PathOf",
@@ -23549,6 +23843,11 @@
 					"oauthClientsRetrieve",
 					"oauthClientsUpdate",
 					"operationUrl",
+					"otelExportersCreate",
+					"otelExportersDelete",
+					"otelExportersList",
+					"otelExportersRetrieve",
+					"otelExportersTest",
 					"peopleList",
 					"providerCredentialsCreate",
 					"providerCredentialsDelete",
@@ -25497,6 +25796,31 @@
 			"oauthClients.update": {
 				"httpMethod": "POST",
 				"path": "/v1/oauth_clients/{oauth_client_id}",
+				"kind": "unary"
+			},
+			"otelExporters.create": {
+				"httpMethod": "POST",
+				"path": "/v1/otel_exporters",
+				"kind": "unary"
+			},
+			"otelExporters.delete": {
+				"httpMethod": "DELETE",
+				"path": "/v1/otel_exporters/{exporter_id}",
+				"kind": "unary"
+			},
+			"otelExporters.list": {
+				"httpMethod": "GET",
+				"path": "/v1/otel_exporters",
+				"kind": "unary"
+			},
+			"otelExporters.retrieve": {
+				"httpMethod": "GET",
+				"path": "/v1/otel_exporters/{exporter_id}",
+				"kind": "unary"
+			},
+			"otelExporters.test": {
+				"httpMethod": "POST",
+				"path": "/v1/otel_exporters/{exporter_id}/test",
 				"kind": "unary"
 			},
 			"people.list": {
@@ -30652,6 +30976,88 @@
 					"aliases": [],
 					"required": false,
 					"type": "JSON|YAML|@FILE"
+				}
+			]
+		},
+		"checkfu otel-exporters": {
+			"command": "checkfu otel-exporters",
+			"args": [],
+			"flags": []
+		},
+		"checkfu otel-exporters create": {
+			"command": "checkfu otel-exporters create",
+			"args": [],
+			"flags": [
+				{
+					"name": "enabled",
+					"aliases": [],
+					"required": false,
+					"type": "boolean"
+				},
+				{
+					"name": "endpoint",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "name",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "protocol",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
+				},
+				{
+					"name": "sample-rate",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				}
+			]
+		},
+		"checkfu otel-exporters delete": {
+			"command": "checkfu otel-exporters delete",
+			"args": [],
+			"flags": [
+				{
+					"name": "exporter-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
+		"checkfu otel-exporters list": {
+			"command": "checkfu otel-exporters list",
+			"args": [],
+			"flags": []
+		},
+		"checkfu otel-exporters retrieve": {
+			"command": "checkfu otel-exporters retrieve",
+			"args": [],
+			"flags": [
+				{
+					"name": "exporter-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
+		"checkfu otel-exporters test": {
+			"command": "checkfu otel-exporters test",
+			"args": [],
+			"flags": [
+				{
+					"name": "exporter-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
 				}
 			]
 		},

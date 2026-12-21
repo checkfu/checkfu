@@ -109,6 +109,7 @@ import { measuredTurn } from "../../src/Harness/TurnExecutor.ts"
 import type { TurnExecutor } from "../../src/Harness/TurnExecutor.ts"
 import { Metrics } from "../../src/Metrics.ts"
 import type { EnvironmentBuild, EnvironmentSetup } from "@checkfu/sdk/Schemas"
+import { traceTestLayer } from "./TraceTestLayer.ts"
 import type { SessionWorkspaces } from "../../src/Workspace/SessionWorkspaces.ts"
 import { SessionArtifactAccess } from "../../src/SessionArtifactAccess.ts"
 import { SessionArtifactSaves } from "../../src/SessionArtifactSaves.ts"
@@ -407,6 +408,7 @@ export const checkfuWithHarness = <E, R>(
 		WebhookEventsNoop,
 		harnessLayer,
 		executor,
+		traceTestLayer,
 		recordingCustodyRewrapper().layer,
 	).pipe(Layer.provideMerge(Digest.layerWebCrypto), Layer.provideMerge(SecureRandom.layerWebCrypto))
 }
@@ -1374,6 +1376,7 @@ export const makePiDurableTestLayer = (
 	})
 	const { layer: CustodyRewrapperLive, rewraps: custodyRewraps } = recordingCustodyRewrapper()
 	const base = Layer.mergeAll(
+		traceTestLayer,
 		listingStore,
 		repoClient.layer,
 		SessionEventBusLive,

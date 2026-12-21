@@ -1,3 +1,4 @@
+import { compactionRequest } from "./CompactionRequest.ts"
 import { logWarning } from "../Log.ts"
 import { emptyTokenCounts } from "../Protocol/Usage.ts"
 import { readFailedResponse } from "../Providers/FailedResponse.ts"
@@ -127,7 +128,8 @@ export const recordModelRequests = (
 	) => {
 		const signal = options?.signal
 		const output = createAssistantMessageEventStream()
-		const request_id = crypto.randomUUID()
+		const request_id =
+			compactionRequest in context ? "compact_" + crypto.randomUUID() : crypto.randomUUID()
 		const admittedModel: Model<TApi> = {
 			...model,
 			cost: {
