@@ -8,6 +8,7 @@ import {
 	automationsUpdate,
 	environmentsArchive,
 	environmentsCreate,
+	environmentsRebuild,
 	environmentsUpdate,
 	memoryStoresArchive,
 	memoryStoresCreate,
@@ -56,6 +57,7 @@ export const agentWritesFor = (client: FetchClient) => ({
 export const agentWrites = agentWritesFor(request)
 
 export const environmentWrites = {
+	rebuild: (environment_id: string) => request(environmentsRebuild, { path: { environment_id } }),
 	create: (body: CreateEnvironmentBody, idempotencyKey: string) =>
 		request(environmentsCreate, { body, idempotencyKey }),
 	update: (environment_id: string, body: UpdateEnvironmentBody) =>

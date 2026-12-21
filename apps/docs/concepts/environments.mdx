@@ -68,7 +68,7 @@ Preinstalled binaries: `git`, `gh`, `node`, `npm`, `python3`, `uv`, `ripgrep`, `
 
 ### Packages and setup script
 
-Install extra packages on container start with `config.packages` (`apt`, `npm`, `pip`, `cargo`, `go`) and run a shell setup hook with `config.setup.script` (up to 64 packages, 16,384-character script, 5-minute timeout). Setup runs after repository mounts are ready and obeys the Environment's networking policy.
+Install extra packages on container start with `config.packages` (`apt`, `npm`, `pip`, `cargo`, `go`) and run a shell setup hook with `config.setup.script` (up to 64 packages, 16,384-character script, 5-minute timeout). Cloud setup runs in its own machine under the Environment's networking policy. Keep setup independent of Session repositories. Machines with the same base image and setup can restore the resulting layer.
 
 Packages install in that order. Pin versions as `ripgrep=14.1.1-1` (apt), `@scope/cli@1.2.3` (npm), `httpie==3.2.4` (pip) or `just@1.36.0` (cargo). Go packages always name a version, such as `golang.org/x/tools/gopls@v0.16.2`. Cargo crates and Go packages are installed into `/usr/local/bin`; when the machine has no `cargo` or `go`, Debian's is installed first, which needs `deb.debian.org` as well as the registry.
 
@@ -92,6 +92,19 @@ Instead of one script, `config.setup.steps` runs up to 50 steps in order. Each h
 ### Variables
 
 `config.env` sets up to 100 variables for the setup and for every command the agent runs, such as `{ "NODE_ENV": "test" }`. Names use letters, digits and underscores, do not start with a digit or `CHECKFU_`, and values are up to 4,096 characters. Variables are returned when the Environment is read, so put secrets in a vault's `environment_variable` credential instead. A variable that a credential or a mounted repository sets wins over one with the same name here. Changing the variables rebuilds the setup.
+
+### Check a cloud build
+
+Open the Environment and look under **Setup build**. Choose **Rebuild** to try the saved setup before starting a Session or to retry a failure immediately. You can also run these commands with the Environment ID.
+
+```bash
+checkfu environments rebuild --environment-id "$ENVIRONMENT_ID"
+checkfu environments get --environment-id "$ENVIRONMENT_ID"
+```
+
+For cloud Environments with setup, the retrieved `build.state` is `never_built`, `pending`, `ready`, or `failed`. A failed build includes the failing step in `error_code` and up to 4 KiB of output in `log_tail`. Keep secrets out of setup output. Save any corrections before rebuilding.
+
+Automatic retries wait one minute after the first failure. Each subsequent failure doubles the wait up to one hour. A manual rebuild resets that delay. Machines can keep using the previous successful layer until its replacement is ready.
 
 ### Import a Dockerfile
 
