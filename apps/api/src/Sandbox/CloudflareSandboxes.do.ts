@@ -33,7 +33,7 @@ import {
 	sandboxFailure,
 } from "./Sandboxes.ts"
 import { WRITE_FILE } from "./WriteFile.ts"
-import type { MachineSize, Sandbox, SandboxExecOptions } from "./Sandboxes.ts"
+import type { MachineSize, Sandbox, SandboxExecOptions, MachineBoot } from "./Sandboxes.ts"
 
 export const sandboxMachineProps = Effect.gen(function* () {
 	const managed = yield* Config.Boolean("CHECKFU_MANAGED_DEPLOYMENT").pipe(
@@ -56,6 +56,7 @@ export class SandboxMachine extends Cloudflare.Container<SandboxMachine>()(
 const MACHINE = "machine"
 const STARTS = "starts"
 interface Started {
+	readonly template?: true
 	readonly incarnation: string
 	readonly idleMs: number
 }
@@ -187,6 +188,23 @@ export const makeBoundedDestroy = <E, R>(target: BoundedDestroyTarget<E, R>) => 
 const EVERY_PERMIT = Number.MAX_SAFE_INTEGER
 const SAVE_HEADROOM_MS = 20 * 60 * 1000
 
+/** Never try an old image or retry over a partially started container. */
+export const startFromLayer = <E, R>(
+	boot: MachineBoot | undefined,
+	image: Effect.Effect<string, E, R>,
+	start: (boot?: MachineBoot) => Effect.Effect<string | undefined, E, R>,
+	discard: () => Effect.Effect<void, E, R>,
+) =>
+	Effect.gen(function* () {
+		if (boot?.type !== "restore") {
+			return yield* start(boot)
+		}
+		if ((yield* Effect.orElseSucceed(image, () => undefined)) !== boot.image) {
+			return yield* start()
+		}
+		return yield* start(boot).pipe(Effect.catch(() => Effect.andThen(discard(), () => start())))
+	})
+
 export const machineStartOptions = (size: MachineSize) => ({
 	entrypoint: ["sh", "-c", MACHINE_ENTRYPOINT_SCRIPT],
 	enableInternet: false,
@@ -273,15 +291,25 @@ export class SessionSandbox extends Cloudflare.DurableObject<SessionSandbox>()(
 					)
 				}
 
-				const start = (size: MachineSize) =>
+				const start = (size: MachineSize, boot?: MachineBoot) =>
 					Effect.gen(function* () {
+						if (boot?.type === "template") {
+							yield* machine.start({
+								...machineStartOptions(size),
+								entrypoint: ["sleep", "infinity"],
+							})
+							return undefined
+						}
 						const entrypoint = state.exports.default
 						if (entrypoint === undefined) {
 							return yield* Effect.die(new Error("The Worker hosting a sandbox has no entrypoint."))
 						}
 						// A fresh token each boot: the egress admits storage requests that carry it.
 						const token = Hex.encode(crypto.getRandomValues(new Uint8Array(32)))
-						yield* machine.start(machineStartOptions(size))
+						yield* machine.start({
+							...machineStartOptions(size),
+							...(boot?.type === "restore" ? { containerSnapshot: { id: boot.id } } : {}),
+						})
 						const egress = yield* entrypoint({ props: { sandbox, token } })
 						yield* machine.interceptAllOutboundHttp(egress)
 						yield* machine.interceptOutboundHttps("*", egress)
@@ -298,6 +326,7 @@ export class SessionSandbox extends Cloudflare.DurableObject<SessionSandbox>()(
 								)
 							}
 						}
+						return boot?.type === "restore" ? boot.layer : undefined
 					})
 
 				const destroyer = makeBoundedDestroy({
@@ -328,12 +357,31 @@ export class SessionSandbox extends Cloudflare.DurableObject<SessionSandbox>()(
 
 				return {
 					alarm,
-					open: (requested?: MachineSize) =>
+					snapshot: (incarnation: string) =>
+						Effect.gen(function* () {
+							const current = started()
+							if (
+								current?.template !== true ||
+								current.incarnation !== incarnation ||
+								!(yield* machine.running)
+							) {
+								return yield* Effect.die(new Error("Only a live layer template can be captured."))
+							}
+							const image = yield* machine.image
+							const { id } = yield* machine.snapshotContainer()
+							return { id, image }
+						}).pipe(alone, Effect.orDie),
+					open: (requested?: MachineSize, boot?: MachineBoot) =>
 						Effect.gen(function* () {
 							const size = requested ?? machineSizeOf(undefined, idle)
 							const running = yield* machine.running
 							const now = started()
-							if (running && now !== undefined) {
+							if (
+								running &&
+								now !== undefined &&
+								now.template !== true &&
+								boot?.type !== "template"
+							) {
 								storage.kv.delete(ORPHAN_DESTROY)
 								yield* keepAlive(size.idleMs)
 								if (now.idleMs !== size.idleMs) {
@@ -354,15 +402,33 @@ export class SessionSandbox extends Cloudflare.DurableObject<SessionSandbox>()(
 									)
 								}
 							}
-							yield* Effect.onError(Effect.andThen(start(size), keepAlive(size.idleMs)), () =>
-								Effect.ignore(destroyer.destroy()),
+							const attempt = (candidate?: MachineBoot) =>
+								Effect.tap(start(size, candidate), () => keepAlive(size.idleMs))
+							const restoredLayer = yield* Effect.onError(
+								startFromLayer(boot, machine.image, attempt, () =>
+									Effect.gen(function* () {
+										if (yield* machine.running) {
+											const cleanup = yield* destroyer.destroy()
+											if (cleanup.status !== "destroyed") {
+												return yield* Effect.die(
+													new Error("Failed to discard a partial snapshot restore."),
+												)
+											}
+										}
+									}),
+								),
+								() => Effect.ignore(destroyer.destroy()),
 							)
 							storage.kv.delete(ORPHAN_DESTROY)
 							const starts = (storage.kv.get<number>(STARTS) ?? 0) + 1
 							const incarnation = String(starts)
 							storage.kv.put(STARTS, starts)
-							storage.kv.put(MACHINE, { incarnation, idleMs: size.idleMs } satisfies Started)
-							return incarnation
+							storage.kv.put(MACHINE, {
+								incarnation,
+								idleMs: size.idleMs,
+								...(boot?.type === "template" ? { template: true as const } : {}),
+							} satisfies Started)
+							return restoredLayer === undefined ? incarnation : { incarnation, restoredLayer }
 						}).pipe(alone, Effect.orDie),
 					exec: (incarnation: string, argv: ReadonlyArray<string>, command?: MachineCommand) =>
 						Effect.gen(function* () {
@@ -407,7 +473,12 @@ export const SandboxesCloudflare = Layer.effect(
 			)
 		const text = new TextDecoder()
 
-		const sandboxOf = (key: string, incarnation: string): Sandbox => {
+		const sandboxOf = (
+			key: string,
+			opened: string | { incarnation: string; restoredLayer: string },
+			boot?: MachineBoot,
+		): Sandbox => {
+			const incarnation = typeof opened === "string" ? opened : opened.incarnation
 			const read = (path: string) =>
 				Effect.flatMap(asked(objectOf(key).exec(incarnation, ["cat", "--", path])), (output) =>
 					output.exitCode === 0
@@ -416,6 +487,10 @@ export const SandboxesCloudflare = Layer.effect(
 				)
 			return {
 				incarnation,
+				...(typeof opened === "string" ? {} : { restoredLayer: opened.restoredLayer }),
+				...(boot?.type === "template"
+					? { snapshot: () => asked(objectOf(key).snapshot(incarnation)) }
+					: {}),
 				exec: (command, options: SandboxExecOptions = {}) =>
 					Effect.map(
 						asked(
@@ -459,8 +534,8 @@ export const SandboxesCloudflare = Layer.effect(
 		}
 
 		return {
-			open: (key, size) =>
-				Effect.map(asked(objectOf(key).open(size)), (incarnation) => sandboxOf(key, incarnation)),
+			open: (key, size, boot) =>
+				Effect.map(asked(objectOf(key).open(size, boot)), (opened) => sandboxOf(key, opened, boot)),
 			remove: (key) => asked(objectOf(key).remove()),
 		}
 	}),

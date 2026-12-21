@@ -1363,6 +1363,8 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 			const count = countLogged(workerLogs)
 			const builtBefore = count("Environment layer built")
 			const restoredBefore = count("Machine set up from environment layer")
+			const snapshotsBefore = count("Machine set up from environment layer snapshot")
+			const savedBefore = count("Environment snapshot ready")
 			const environment = await createResource<{ readonly id: string }>("/v1/environments", {
 				name: "Layered environment",
 				config: {
@@ -1384,7 +1386,13 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 					: { kind: "reply", text: `The machine says: ${output}` }
 			})
 			const seen: Array<string> = []
-			for (const _ of [1, 2]) {
+			for (const turn of [1, 2]) {
+				if (turn === 2) {
+					const deadline = Date.now() + 60_000
+					while (count("Environment snapshot ready") === savedBefore && Date.now() < deadline) {
+						await sleep(250)
+					}
+				}
 				const session = await createResource<SessionResource>("/v1/sessions", {
 					agent: agentId,
 					environment_id: environment.id,
@@ -1404,6 +1412,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 			}
 			expect(count("Environment layer built") - builtBefore).toBe(1)
 			expect(count("Machine set up from environment layer") - restoredBefore).toBe(2)
+			expect(count("Machine set up from environment layer snapshot") - snapshotsBefore).toBe(1)
 		},
 	)
 

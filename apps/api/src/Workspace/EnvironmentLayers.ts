@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import { ENVIRONMENT_LAYER_ROOT } from "../Artifacts/ArtifactBucket.ts"
-import type { Sandbox } from "../Sandbox/Sandboxes.ts"
+import type { Sandbox, MachineBoot } from "../Sandbox/Sandboxes.ts"
 import { SETUP_STATE, runSetup } from "./MachineSetup.ts"
 import type { MachineSetupPlan, SetupOutcome, SetupStepName } from "./MachineSetup.ts"
 import { inPieces } from "./RepoWorkspaceDisk.ts"
@@ -82,8 +82,19 @@ export const LayerFailure = Schema.Struct({
 /** Stored record of a layer whose build failed. */
 export type LayerFailure = typeof LayerFailure.Type
 
+const StoredSnapshot = Schema.Struct({
+	id: Schema.NonEmptyString,
+	image: Schema.NonEmptyString,
+	fingerprint: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
+	generation: Schema.NonEmptyString,
+})
+type StoredSnapshot = typeof StoredSnapshot.Type
+const decodeSnapshot = Schema.decodeUnknownSync(Schema.fromJsonString(StoredSnapshot))
+
 /** Object storage holding environment layers. */
 export interface LayerStore {
+	readonly snapshot: (key: string) => Promise<StoredSnapshot | null>
+	readonly writeSnapshot: (key: string, snapshot: StoredSnapshot) => Promise<void>
 	readonly status: (key: string) => Promise<EnvironmentBuild | null>
 	readonly setStatus: (key: string, build: EnvironmentBuild) => Promise<void>
 	readonly manifest: (prefix: string) => Promise<LayerManifest | null>
@@ -123,6 +134,8 @@ export const layerStoreOf = (objects: LayerObjects): LayerStore => {
 	return {
 		status: (key) => decoded(key, decodeBuild),
 		setStatus: (key, build) => objects.write(key, json(build)),
+		snapshot: (key) => decoded(key, decodeSnapshot),
+		writeSnapshot: (key, snapshot) => objects.write(key, json(snapshot)),
 		manifest: (prefix) => decoded(layerManifestKey(prefix), decodeManifest),
 		failure: (prefix) => decoded(layerFailureKey(prefix), decodeFailure),
 		writeFailure: (prefix, failure) => objects.write(layerFailureKey(prefix), json(failure)),
@@ -395,6 +408,55 @@ export async function* layerParts(
 	}
 }
 
+/** Publish only a clean replay of a layer. A builder may have credentials and untracked files. */
+export const saveLayerSnapshot = async (
+	sandbox: Sandbox,
+	store: LayerStore,
+	id: string,
+	plan: MachineSetupPlan,
+	built: Extract<LayerBuildOutcome, { ok: true }>,
+) => {
+	const { generation } = built.manifest
+	if (
+		sandbox.snapshot === undefined ||
+		generation === undefined ||
+		(await baseFingerprint(sandbox)) !== built.fingerprint
+	) {
+		return undefined
+	}
+	const digest = await planDigest(plan)
+	const prefix = layerPrefix(id, digest, built.fingerprint)
+	await restoreLayer(sandbox, layerParts(store, prefix, built.manifest))
+	const snapshot = await run(sandbox.snapshot())
+	if ((await store.manifest(prefix))?.generation === generation) {
+		await store.writeSnapshot(`${ENVIRONMENT_LAYER_ROOT}${id}/${digest}/snapshot.json`, {
+			...snapshot,
+			generation,
+			fingerprint: built.fingerprint,
+		})
+		return snapshot
+	}
+	return undefined
+}
+
+/** Reject obsolete pointers even when a rebuild races an earlier snapshot. */
+export const layerSnapshot = async (
+	store: LayerStore,
+	id: string,
+	plan: MachineSetupPlan,
+): Promise<Extract<MachineBoot, { type: "restore" }> | undefined> => {
+	const digest = await planDigest(plan)
+	const layer = `${id}/${digest}`
+	const ref = await store.snapshot(`${ENVIRONMENT_LAYER_ROOT}${layer}/snapshot.json`)
+	if (
+		ref === null ||
+		(await store.manifest(layerPrefix(id, digest, ref.fingerprint)))?.generation !== ref.generation
+	) {
+		return undefined
+	}
+	return { type: "restore", id: ref.id, image: ref.image, layer }
+}
+
 const RETRY_FIRST_MS = 60_000
 const RETRY_LAST_MS = 60 * 60_000
 
@@ -430,8 +492,12 @@ export const provisionFromLayer = async (
 ): Promise<SetupOutcome | undefined> => {
 	const { store } = provisioner
 	const started = provisioner.now()
+	const digest = await planDigest(plan)
+	if (sandbox.restoredLayer === `${provisioner.environmentId}/${digest}`) {
+		return { ok: true, seconds: 0 }
+	}
 	const fingerprint = await baseFingerprint(sandbox, signal)
-	const prefix = layerPrefix(provisioner.environmentId, await planDigest(plan), fingerprint)
+	const prefix = layerPrefix(provisioner.environmentId, digest, fingerprint)
 	const restore = async (manifest: LayerManifest): Promise<SetupOutcome> => {
 		await restoreLayer(sandbox, layerParts(store, prefix, manifest), signal)
 		return { ok: true, seconds: Math.round((provisioner.now() - started) / 1000) }

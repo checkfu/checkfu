@@ -150,6 +150,19 @@ For cloud Environments with setup, the retrieved `build.state` is `never_built`,
 
 Automatic retries wait one minute after the first failure. Each subsequent failure doubles the wait up to one hour. A manual rebuild resets that delay. Machines can keep using the previous successful layer until its replacement is ready.
 
+### First command after setup
+
+After a successful build, Checkfu prepares a filesystem snapshot in a separate machine. It unpacks the saved layer once, before any Session workspace is attached. A new machine can then boot with the packages already installed. Each boot gets fresh credentials. The snapshot applies only to the same Environment, setup plan, layer generation and base image. If it is still being prepared, has expired or cannot be restored, Checkfu uses the layer. Rebuild an existing Environment to prepare its first snapshot.
+
+In a local Worker benchmark with 40 packages, the first build took 41.67 seconds including the first command. Once the snapshot was ready, each of 20 Sessions ran a package count, slept and ran the count again. Every command found all 40 packages.
+
+| First command |    p50 |    p95 |
+| ------------- | -----: | -----: |
+| New Session   | 5.72 s | 6.22 s |
+| After sleep   | 5.23 s | 5.44 s |
+
+These times run from submitting a message to recording the tool result. They include local machine startup and workspace preparation with a scripted model. Hosted scheduling, network latency and model response time will vary.
+
 ### Import a Dockerfile
 
 `POST /v1/environments/import-dockerfile` turns a Dockerfile into an environment config without saving anything (`checkfu environments import-dockerfile --dockerfile Dockerfile`). The first `FROM` is reported as `base_image` and not pulled: every environment starts from Checkfu's machine image. `apt-get install`, `pip install` and `npm install -g` become `packages` (with their pins), `ENV` becomes `env`, `COPY` of one file becomes one of the `files` when its text is given in `context_files`, `WORKDIR` sets the directory of the setup steps after it, and every other `RUN` becomes one setup step. Packages install before every step, so a package `RUN` after another step stays a step. `CMD`, `ENTRYPOINT`, `EXPOSE`, `USER`, `ARG`, `ADD` and later stages are listed in `unmapped` with the line each starts on; with `strict: true` such a Dockerfile is refused with those lines named. Pass the answer's `config` to create or update an environment.
