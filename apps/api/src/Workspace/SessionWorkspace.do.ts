@@ -90,9 +90,12 @@ import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import { makeRepoWorkspaceDisk } from "./RepoWorkspaceDisk.ts"
 import type { WorkspaceCheckpointStore } from "./RepoWorkspaceDisk.ts"
 import { hasSetup, machineSetupOf, runSetup } from "./MachineSetup.ts"
+import type { LayerBuildOutcome } from "./EnvironmentLayers.ts"
 import type { MachineSetupPlan, SetupOutcome } from "./MachineSetup.ts"
 import {
 	layerStatus,
+	layerSnapshot,
+	saveLayerSnapshot,
 	trackLayerBuild,
 	buildLayer,
 	layerBuildKey,
@@ -672,7 +675,19 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				})
 				const machineSize = () => machineSizeOf(environmentConfig()?.machine, idleAfter)
 				const sandboxes: Sandboxes["Service"] = {
-					open: (key) => Effect.flatMap(machines, (chosen) => chosen.open(key, machineSize())),
+					open: (key) =>
+						Effect.gen(function* () {
+							const chosen = yield* machines
+							const pinned = preparedEnvironment()
+							const plan = machineSetupOf(pinned?.config)
+							const boot =
+								pinned?.config?.type === "cloud" && hasSetup(plan)
+									? yield* Effect.promise(() =>
+											layerSnapshot(layers, pinned.environment_id, plan).catch(() => undefined),
+										)
+									: undefined
+							return yield* chosen.open(key, machineSize(), boot)
+						}),
 					remove: (key) => Effect.flatMap(machines, (chosen) => chosen.remove(key)),
 				}
 				const machineCredentials = (): ReadonlyArray<MachineCredentialBinding> =>
@@ -828,6 +843,22 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					write: (key, bytes) => runObject(Effect.asVoid(artifactBucket.put(key, bytes))),
 					remove: (key) => runObject(artifactBucket.delete(key)),
 				})
+				const prepareSnapshot = async (
+					environmentId: string,
+					plan: MachineSetupPlan,
+					built: Extract<LayerBuildOutcome, { ok: true }>,
+				) => {
+					const key = `layer-template-${crypto.randomUUID()}`
+					try {
+						const template = await runObject(cloud.open(key, undefined, { type: "template" }))
+						const saved = await saveLayerSnapshot(template, layers, environmentId, plan, built)
+						if (saved !== undefined) {
+							await runPromise(Effect.logInfo("Environment snapshot ready", environmentId))
+						}
+					} finally {
+						await runObject(cloud.remove(key))
+					}
+				}
 				let rebuilding: Promise<unknown> | undefined
 				const buildLayerFor =
 					(
@@ -850,6 +881,13 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 									...(signal === undefined ? {} : { signal }),
 								})
 								if (built?.ok === true) {
+									state.raw.waitUntil(
+										prepareSnapshot(environmentId, plan, built).catch(() =>
+											runPromise(
+												Effect.logWarning("Environment snapshot unavailable", environmentId),
+											),
+										),
+									)
 									fork(
 										Effect.logInfo("Environment layer built").pipe(
 											Effect.annotateLogs({
@@ -901,9 +939,11 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						)
 						if (outcome?.ok === true) {
 							fork(
-								Effect.logInfo("Machine set up from environment layer").pipe(
-									Effect.annotateLogs({ session_id: sessionId, seconds: outcome.seconds }),
-								),
+								Effect.logInfo(
+									sandbox.restoredLayer === undefined
+										? "Machine set up from environment layer"
+										: "Machine set up from environment layer snapshot",
+								).pipe(Effect.annotateLogs({ session_id: sessionId, seconds: outcome.seconds })),
 							)
 						}
 						return outcome

@@ -94,7 +94,20 @@ export const machineSizeOf = (
 			: machine.idle_timeout_seconds * 1000,
 })
 
+/** A prepared filesystem is valid only for its original machine image. */
+export interface MachineSnapshot {
+	readonly id: string
+	readonly image: string
+}
+
+/** A clean machine for preparing a layer, or a session booting from one. */
+export type MachineBoot =
+	| { readonly type: "template" }
+	| (MachineSnapshot & { readonly type: "restore"; readonly layer: string })
+
 export interface Sandbox {
+	readonly restoredLayer?: string
+	readonly snapshot?: () => Effect.Effect<MachineSnapshot, SandboxError>
 	readonly incarnation: string
 	readonly exec: (
 		command: string | ReadonlyArray<string>,
@@ -111,7 +124,11 @@ export interface Sandbox {
 export class Sandboxes extends Context.Service<
 	Sandboxes,
 	{
-		readonly open: (key: string, size?: MachineSize) => Effect.Effect<Sandbox, SandboxError>
+		readonly open: (
+			key: string,
+			size?: MachineSize,
+			boot?: MachineBoot,
+		) => Effect.Effect<Sandbox, SandboxError>
 		readonly remove: (key: string) => Effect.Effect<void, SandboxError>
 	}
 >()("@checkfu/api/Sandboxes") {}

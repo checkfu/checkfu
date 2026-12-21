@@ -8,6 +8,11 @@ import type { ExecResult, Sandbox } from "../src/Sandbox/Sandboxes.ts"
 import {
 	baseFingerprint,
 	layerStatus,
+	layerSnapshot,
+	saveLayerSnapshot,
+	layerPrefix,
+	planDigest,
+	provisionFromLayer,
 	layerStoreOf,
 	trackLayerBuild,
 	layerParts,
@@ -68,6 +73,49 @@ describe("environment build reporting", () => {
 			},
 		})
 	}
+	it("uses a prepared filesystem only for the published layer generation", async () => {
+		const store = memoryStore()
+		const plan = { script: "true" }
+		const fingerprint = "a".repeat(64)
+		const prefix = layerPrefix("env", await planDigest(plan), fingerprint)
+		const manifest = { format: 1, generation: "v1", bytes: 10, parts: 1, seconds: 1 } as const
+		await store.writeManifest(prefix, manifest)
+		await store.writePart(prefix + "v1/", 0, new Uint8Array([1]))
+		const calls: Array<string> = []
+		const machine: Sandbox = {
+			...localMachine,
+			exec: () =>
+				Effect.sync(() => {
+					calls.push("exec")
+					return { exitCode: 0, stdout: fingerprint, stderr: "" }
+				}),
+			snapshot: () =>
+				Effect.sync(() => {
+					calls.push("capture")
+					return { image: "base", id: "id1" }
+				}),
+		}
+		await saveLayerSnapshot(machine, store, "env", plan, { ok: true, manifest, fingerprint })
+		expect(calls.at(-1)).toBe("capture")
+		const snapshot = await layerSnapshot(store, "env", plan)
+		expect(snapshot?.id).toBe("id1")
+		expect(await layerSnapshot(store, "env2", plan)).toBeUndefined()
+		expect(await layerSnapshot(store, "env", { script: "false" })).toBeUndefined()
+		if (!snapshot) {
+			throw Error("expected snapshot")
+		}
+		calls.length = 0
+		const outcome = await provisionFromLayer({ ...machine, restoredLayer: snapshot.layer }, plan, {
+			environmentId: "env",
+			store,
+			now: Date.now,
+			build: async () => undefined,
+		})
+		expect(outcome?.ok).toBe(true)
+		expect(calls).toEqual([])
+		await store.writeManifest(prefix, { ...manifest, generation: "v2" })
+		expect(await layerSnapshot(store, "env", plan)).toBeUndefined()
+	})
 	it("tracks pending setup, bounds UTF-8 logs and hides environment values", async () => {
 		const store = memoryStore()
 		const plan = { script: "false" }

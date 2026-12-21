@@ -8,11 +8,46 @@ import * as Duration from "effect/Duration"
 import {
 	machineInactivityMs,
 	machineStartOptions,
+	startFromLayer,
 	makeBoundedDestroy,
 	ORPHAN_DESTROY_RETRY_MS,
 	TRUST_EGRESS_SCRIPT,
 } from "../src/Sandbox/CloudflareSandboxes.do.ts"
-import { machineSizeOf } from "../src/Sandbox/Sandboxes.ts"
+import { machineSizeOf, SandboxError } from "../src/Sandbox/Sandboxes.ts"
+
+it("skips snapshots on image rollout and discards a failed restore before a fresh boot", async () => {
+	const boot = { type: "restore", image: "base", id: "snapshot", layer: "layer" } as const
+	const calls: Array<string> = []
+	const attempt = (image: string, expired: boolean, failedCleanup = false) =>
+		Effect.runPromise(
+			startFromLayer(
+				boot,
+				Effect.succeed(image),
+				(candidate) =>
+					Effect.suspend(() => {
+						calls.push(candidate?.type ?? "fresh")
+						if (candidate?.type === "restore") {
+							return expired
+								? Effect.fail(new SandboxError({ message: "expired" }))
+								: Effect.succeed(candidate.layer)
+						}
+						return Effect.undefined
+					}),
+				() =>
+					Effect.suspend(() => {
+						calls.push("discard")
+						return failedCleanup
+							? Effect.fail(new SandboxError({ message: "still running" }))
+							: Effect.void
+					}),
+			),
+		)
+	expect(await attempt("base", false)).toBe("layer")
+	expect(await attempt("rollout", false)).toBeUndefined()
+	expect(await attempt("base", true)).toBeUndefined()
+	await expect(attempt("base", true, true)).rejects.toThrow("still running")
+	expect(calls).toEqual(["restore", "fresh", "restore", "discard", "fresh", "restore", "discard"])
+})
 
 const createSelfSignedCert = (dir: string) => {
 	const cert = join(dir, "ca.crt")
