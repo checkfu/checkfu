@@ -23,6 +23,7 @@ const sections = [
 	["/vaults", "Vaults", "Vaults"],
 	["/integrations?view=catalog", "Integrations", "Integration catalog"],
 	["/api-keys", "API keys", "API keys"],
+	["/members", "Members", "Members"],
 	["/traces", "Traces", "Traces"],
 	["/webhooks", "Webhooks", "Webhooks"],
 	["/usage", "Usage", "Usage"],
@@ -970,6 +971,77 @@ it.skipIf(!required && !chrome)(
 						}),
 					),
 				)
+			}).pipe(Effect.scoped),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
+	"changes a workspace role and confirms removal of a member",
+	{ timeout: 60_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const owner = new Checkfu({
+						dangerouslyAllowBrowser: true,
+						baseURL: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					const directory = owner.workspaces.members
+					await directory.create("ws_default", {
+						identifier: "casey@example.test",
+						display_name: "Casey",
+						role: "viewer",
+					})
+					await withDashboard(apiFetch, (origin) =>
+						withChrome(chrome, async (browser) => {
+							const { evaluate, send } = browser
+							await send("Page.navigate", { url: origin + "/members" })
+							await enterDashboardKey(browser, TEST_API_KEY)
+							await evaluate("document.querySelector('button[type=submit]').click()")
+							const shows = (text: string) =>
+								until(
+									() =>
+										evaluate<boolean>(`document.body.innerText.includes(${JSON.stringify(text)})`),
+									text,
+								)
+							const click = async (text: string) => {
+								await until(
+									() =>
+										evaluate<boolean>(
+											`[...document.querySelectorAll('button')].some(b=>!b.disabled && b.textContent.trim()===${JSON.stringify(text)})`,
+										),
+									text,
+								)
+								await evaluate(
+									`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(text)}).click()`,
+								)
+							}
+							await shows("Casey")
+							const role =
+								"document.querySelector('select[aria-label=\"Role for casey@example.test\"]')"
+							await evaluate(
+								`(()=>{const s=${role}; s.value='member';s.dispatchEvent(new Event('change',{bubbles:true}))})()`,
+							)
+							await click("Save role")
+							await until(
+								async () => (await directory.list("ws_default")).members[0]?.role === "member",
+								"role persisted",
+							)
+							await click("Remove")
+							await click("Cancel")
+							expect((await directory.list("ws_default")).members).toHaveLength(1)
+							await click("Remove")
+							await click("Confirm removal")
+							await shows("No members in this workspace.")
+							expect((await directory.list("ws_default")).members).toHaveLength(0)
+						}),
+					)
+				})
 			}).pipe(Effect.scoped),
 		)
 	},
