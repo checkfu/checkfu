@@ -1,0 +1,31 @@
+.frame-panel {
+	min-width: 0;
+	min-height: calc(100svh - var(--dashboard-compact-header-height));
+	background: light-dark(#fff, #111113);
+}
+@media (min-width: 48rem) {
+	.frame-panel {
+		min-height: 0;
+		margin-block: 8px;
+		margin-inline-end: 8px;
+		border-radius: 16px;
+		box-shadow:
+			0 0 0 1px light-dark(#ececef, #232327),
+			0 1px 3px rgb(0 0 0 / 8%);
+	}
+}
+.pending-block {
+	display: grid;
+	gap: 8px;
+}
+.pending-block > div {
+	height: 28px;
+	border-radius: 8px;
+	background: light-dark(#efeff1, #27272a);
+	width: min(100%, 22rem);
+}
+
+/* Focus moves here after a route change. Keep keyboard focus rings on controls. */
+.frame-panel h1[tabindex="-1"]:focus {
+	outline: none;
+}

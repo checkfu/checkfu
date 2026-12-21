@@ -480,13 +480,11 @@ export const ApiKeys = Html.component({
 								.children("Retry"),
 						])
 					: null,
-				!forbidden && AsyncResult.isInitial(result)
-					? h.p.attr("role", "status").children("Loading API keys…")
-					: null,
-				keys === undefined
+				keys === undefined && (forbidden || !AsyncResult.isInitial(result))
 					? null
 					: DataTable(h, {
-							rows: keys.items,
+							rows: keys?.items ?? [],
+							...(keys === undefined ? { pending: 5 } : {}),
 							rowKey: ({ id }) => id,
 							stackOnSmall: true,
 							empty: includeArchived ? "No API keys." : "No active API keys.",

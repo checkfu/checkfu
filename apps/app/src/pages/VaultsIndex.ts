@@ -1,3 +1,4 @@
+import { PendingBlock } from "@checkfu/ui/pending-block"
 import { Button, Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -190,7 +191,7 @@ export const ProviderCredentialsPanel = Html.component({
 									.children("Try again"),
 							]),
 					credentials === undefined && error === undefined
-						? h.p.attrs({ role: "status", ...sx(ui.hint) }).children("Loading credentials…")
+						? PendingBlock(h, "Loading credentials", 1)
 						: null,
 					credentials?.length === 0
 						? h.p.attrs(sx(ui.hint)).children("No model credentials yet.")
@@ -252,9 +253,7 @@ export const ProviderCredentialsPanel = Html.component({
 						fallback: (result) =>
 							result._tag === "Failure"
 								? Callout(h, "error", ["Could not load the credential form."])
-								: h.p
-										.attrs({ role: "status", ...sx(ui.hint) })
-										.children("Loading credential form…"),
+								: PendingBlock(h, "Loading credential form", 3),
 					}),
 				)
 		},

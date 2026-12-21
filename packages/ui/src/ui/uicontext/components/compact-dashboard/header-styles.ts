@@ -1,23 +1,28 @@
 import * as stylex from "@stylexjs/stylex"
-import { space } from "./tokens.stylex.ts"
+import { color, font, space } from "./tokens.stylex.ts"
 
 export const headerStyles = stylex.create({
-	header: { display: "flex", flexDirection: "column", gap: space.md, paddingBottom: space.md },
+	header: { display: "flex", flexDirection: "column", gap: space.lg },
 	row: {
+		minHeight: 44,
+		paddingBlock: space.md,
+		borderBottomWidth: 1,
+		borderBottomStyle: "solid",
+		borderBottomColor: color.border,
 		display: "flex",
 		flexWrap: "wrap",
-		alignItems: "flex-start",
+		alignItems: "center",
 		justifyContent: "space-between",
 		gap: space.lg,
 	},
-	body: { display: "flex", flexDirection: "column", gap: space.xs, minWidth: 0, flex: "1 1 20rem" },
+	body: { display: "flex", flexDirection: "column", gap: space.xs, minWidth: 0, flex: "1 1 6rem" },
 	titleRow: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: space.control },
 	title: {
 		minWidth: 0,
 		overflowWrap: "anywhere",
-		fontSize: "1.5rem",
-		lineHeight: "1.9rem",
-		letterSpacing: "-0.028em",
+		fontSize: font.body,
+		lineHeight: "1.25rem",
+		letterSpacing: "-0.01em",
 		fontWeight: 600,
 	},
 	id: { display: "flex", alignItems: "center", gap: space.xs },

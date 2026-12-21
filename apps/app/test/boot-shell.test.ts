@@ -30,6 +30,11 @@ it("draws the shell and the shape of a page while the session is being checked",
 	await settle()
 	// Waiting for the answer: the sidebar, Find and the workspace's place are there, with the page's shape.
 	const links = [...page.container.querySelectorAll("#dashboard-navigation a")]
+	const boot = document.createElement("template")
+	boot.innerHTML = readFileSync(resolve(import.meta.dirname, "../index.html"), "utf8")
+	expect(boot.content.querySelectorAll(".boot-link")).toHaveLength(links.length)
+	expect(boot.content.querySelector(".frame-panel .page-skeleton")).not.toBeNull()
+	expect(page.container.querySelector(".frame-panel #dashboard-main")).not.toBeNull()
 	expect(links.length).toBeGreaterThan(5)
 	expect(page.getByRole("button", { name: "Find a page" })).toBeTruthy()
 	expect(page.container.querySelector(".page-skeleton")).not.toBeNull()

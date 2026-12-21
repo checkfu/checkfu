@@ -70,14 +70,14 @@ export const PageHeader = <
 									).children(options.title),
 									options.accessory,
 								),
-							options.details,
-							options.description === undefined
-								? null
-								: h.p.attrs(sx(ui.hint)).children(options.description),
 						),
 					options.actions === undefined
 						? null
 						: h.div.attrs(sx(headerStyles.actions)).children(options.actions),
 				),
+			options.details,
+			options.description === undefined
+				? null
+				: h.p.attrs(sx(ui.hint)).children(options.description),
 		)
 }
