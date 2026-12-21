@@ -58,3 +58,37 @@ export const SessionTurnTrace = Schema.Struct({
 	),
 })
 export type SessionTurnTrace = typeof SessionTurnTrace.Type
+
+/** Destination and sampling policy returned without delivery credentials. */
+export const ExporterConfig = Schema.Struct({
+	name: Schema.String.annotate({ description: "Display name for this collector." }).check(
+		Schema.isMinLength(1),
+		Schema.isMaxLength(100),
+	),
+	endpoint: Schema.String.check(Schema.isMaxLength(2048)).annotate({
+		description: "Full public HTTPS trace ingestion URL, including its path.",
+	}),
+	protocol: Schema.Literal("otlp_http_json").annotate({
+		description: "Send trace data as JSON over HTTPS.",
+	}),
+	enabled: Schema.Boolean.annotate({ description: "Export sampled turns automatically." }),
+	sample_rate: Schema.Finite.annotate({
+		description: "Fraction of completed turns to export, from 0 to 1.",
+	}).check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)),
+})
+export type ExporterConfig = typeof ExporterConfig.Type
+
+/** Outcome of the most recent attempt, excluding response content. */
+export const ExportResult = Schema.Struct({
+	status: Schema.Literals(["delivered", "retrying", "failed"]),
+	http_status: Schema.NullOr(Schema.Int),
+	attempt: Schema.Int,
+	at: Schema.Int,
+})
+export type ExportResult = typeof ExportResult.Type
+
+/** Credentials accepted only when creating a destination. */
+export const ExportHeaders = Schema.Record(
+	Schema.String,
+	Schema.String.check(Schema.isMaxLength(4096)),
+).check(Schema.isMaxProperties(16))

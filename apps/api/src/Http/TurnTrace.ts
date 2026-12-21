@@ -130,7 +130,9 @@ export const turnTrace = (
 
 		const models = yield* Effect.forEach(input.requests, (request) =>
 			span(`model:${request.request_id}`, {
-				name: `chat ${request.model}`,
+				name: request.request_id.startsWith("compact_")
+					? `compact ${request.model}`
+					: `chat ${request.model}`,
 				kind: CLIENT,
 				startTimeUnixNano: nanos(request.started_at),
 				endTimeUnixNano: nanos(request.settled_at ?? end),

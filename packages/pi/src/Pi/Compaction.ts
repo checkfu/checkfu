@@ -1,4 +1,12 @@
-import type { Api, AssistantMessage, Message, Model, TextContent } from "@earendil-works/pi-ai"
+import { compactionRequest } from "./CompactionRequest.ts"
+import type {
+	Api,
+	Context,
+	AssistantMessage,
+	Message,
+	Model,
+	TextContent,
+} from "@earendil-works/pi-ai"
 import type { Models } from "@earendil-works/pi-ai/models"
 import { estimateTextTokens } from "@earendil-works/pi-ai/utils/estimate"
 import { isContextOverflow } from "@earendil-works/pi-ai/utils/overflow"
@@ -581,28 +589,35 @@ export const boundedCompactionExtension = (shortCircuit?: CompactionShortCircuit
 							summarize: async (input) => {
 								const now = api.now()
 								const userText = buildCompactionUserPrompt(input, compaction.instructions)
-								const response = await api.models.completeSimple(
-									model,
-									{
-										messages: [
-											{ role: "system", content: input.systemPrompt, timestamp: now },
-											{
-												role: "user",
-												content: [{ type: "text", text: userText }],
-												timestamp: now,
-											},
-										],
-									},
-									{
-										cacheRetention: "none",
-										maxTokens,
-										...(context.abortSignal === undefined ? {} : { signal: context.abortSignal }),
-										...(context.telemetry === undefined ? {} : { telemetry: context.telemetry }),
-										...(thinkingLevel !== undefined && thinkingLevel !== "off"
-											? { reasoning: thinkingLevel }
-											: {}),
-									},
-								)
+								const request = {
+									[compactionRequest]: true,
+									messages: [
+										{
+											role: "system",
+											content: input.systemPrompt,
+											timestamp: now,
+										},
+										{
+											role: "user",
+											content: [
+												{
+													type: "text",
+													text: userText,
+												},
+											],
+											timestamp: now,
+										},
+									],
+								} satisfies Context & { [compactionRequest]: true }
+								const response = await api.models.completeSimple(model, request, {
+									cacheRetention: "none",
+									maxTokens,
+									...(context.abortSignal === undefined ? {} : { signal: context.abortSignal }),
+									...(context.telemetry === undefined ? {} : { telemetry: context.telemetry }),
+									...(thinkingLevel !== undefined && thinkingLevel !== "off"
+										? { reasoning: thinkingLevel }
+										: {}),
+								})
 								context.abortSignal?.throwIfAborted()
 								return extractSummaryOrThrow(response)
 							},

@@ -10053,6 +10053,201 @@ const oauthClientsUpdateCommand = CommandMake(
 	),
 )
 
+const otelExportersCreateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "otel-exporters create",
+	apiGroup: "otel_exporters",
+	apiEndpoint: "create",
+	hasBody: true,
+	flags: [
+		{
+			propName: "name",
+			flagName: "name",
+			wireName: "name",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "endpoint",
+			flagName: "endpoint",
+			wireName: "endpoint",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "protocol",
+			flagName: "protocol",
+			wireName: "protocol",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "enabled",
+			flagName: "enabled",
+			wireName: "enabled",
+			location: "body",
+			kind: "boolean",
+			required: false,
+		},
+		{
+			propName: "sampleRate",
+			flagName: "sample-rate",
+			wireName: "sample_rate",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+	],
+}
+
+const otelExportersCreateCommand = CommandMake(
+	"create",
+	{
+		name: FlagString("name").pipe(
+			FlagWithDescription("Display name for this collector."),
+			FlagOptional,
+		),
+		endpoint: FlagString("endpoint").pipe(
+			FlagWithDescription("Full public HTTPS trace ingestion URL, including its path."),
+			FlagOptional,
+		),
+		protocol: FlagLiterals("protocol", ["otlp_http_json"]).pipe(
+			FlagWithDescription("Send trace data as JSON over HTTPS."),
+			FlagOptional,
+		),
+		enabled: FlagBoolean("enabled").pipe(
+			FlagWithDescription("Export sampled turns automatically."),
+			FlagOptional,
+		),
+		sampleRate: FlagString("sample-rate").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Fraction of completed turns to export, from 0 to 1. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(otelExportersCreateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Create a trace exporter for this workspace. Delivery credentials are never returned. (accepts flags and/or JSON/YAML on stdin; headers is read only from stdin because it carries a secret)",
+	),
+)
+
+const otelExportersDeleteCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "otel-exporters delete",
+	apiGroup: "otel_exporters",
+	apiEndpoint: "delete",
+	hasBody: false,
+	flags: [
+		{
+			propName: "exporterId",
+			flagName: "exporter-id",
+			wireName: "exporter_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const otelExportersDeleteCommand = CommandMake(
+	"delete",
+	{
+		exporterId: FlagString("exporter-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("The trace exporter ID."),
+		),
+	},
+	(flags) => invokeGeneratedOperation(otelExportersDeleteCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Delete a trace exporter for this workspace. Delivery credentials are never returned.",
+	),
+)
+
+const otelExportersListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "otel-exporters list",
+	apiGroup: "otel_exporters",
+	apiEndpoint: "list",
+	hasBody: false,
+	flags: [],
+}
+
+const otelExportersListCommand = CommandMake("list", {}, (flags) =>
+	invokeGeneratedOperation(otelExportersListCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List trace exporters for this workspace. Delivery credentials are never returned.",
+	),
+)
+
+const otelExportersRetrieveCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "otel-exporters retrieve",
+	apiGroup: "otel_exporters",
+	apiEndpoint: "retrieve",
+	hasBody: false,
+	flags: [
+		{
+			propName: "exporterId",
+			flagName: "exporter-id",
+			wireName: "exporter_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const otelExportersRetrieveCommand = CommandMake(
+	"retrieve",
+	{
+		exporterId: FlagString("exporter-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("The trace exporter ID."),
+		),
+	},
+	(flags) => invokeGeneratedOperation(otelExportersRetrieveCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Retrieve a trace exporter for this workspace. Delivery credentials are never returned.",
+	),
+)
+
+const otelExportersTestCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "otel-exporters test",
+	apiGroup: "otel_exporters",
+	apiEndpoint: "test",
+	hasBody: false,
+	flags: [
+		{
+			propName: "exporterId",
+			flagName: "exporter-id",
+			wireName: "exporter_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const otelExportersTestCommand = CommandMake(
+	"test",
+	{
+		exporterId: FlagString("exporter-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("The trace exporter ID."),
+		),
+	},
+	(flags) => invokeGeneratedOperation(otelExportersTestCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Send a single test span for this workspace. Delivery credentials are never returned.",
+	),
+)
+
 const peopleListCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "people list",
 	apiGroup: "sessions",
@@ -15481,6 +15676,7 @@ export const buildGeneratedResourceCommands = <
 	const MemoryStoresMemoriesVersionsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const ModelsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const OauthClientsExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const OtelExportersExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const PeopleExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const ProviderCredentialsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const RunsExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -15534,6 +15730,7 @@ export const buildGeneratedResourceCommands = <
 	readonly "memory-stores:memories:versions"?: MemoryStoresMemoriesVersionsExtras
 	readonly models?: ModelsExtras
 	readonly "oauth-clients"?: OauthClientsExtras
+	readonly "otel-exporters"?: OtelExportersExtras
 	readonly people?: PeopleExtras
 	readonly "provider-credentials"?: ProviderCredentialsExtras
 	readonly runs?: RunsExtras
@@ -15898,6 +16095,17 @@ export const buildGeneratedResourceCommands = <
 				oauthClientsRetrieveCommand,
 				oauthClientsUpdateCommand,
 				...(extras?.["oauth-clients"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("otel-exporters").pipe(
+			CommandWithDescription("Export completed turn traces to a collector"),
+			CommandWithSubcommands([
+				otelExportersCreateCommand,
+				otelExportersDeleteCommand,
+				otelExportersListCommand,
+				otelExportersRetrieveCommand,
+				otelExportersTestCommand,
+				...(extras?.["otel-exporters"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("people").pipe(

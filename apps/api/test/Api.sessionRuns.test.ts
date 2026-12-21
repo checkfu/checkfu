@@ -631,6 +631,60 @@ describe("Session runs", () => {
 		}
 	})
 
+	it("seals exporter headers, validates destinations and reports a test delivery without revealing credentials", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: api } = yield* makeApiHandler
+					const path = "/v1/otel_exporters"
+					const create = (endpoint: string, headers: Record<string, string>) =>
+						sendRequest(api, {
+							method: "POST",
+							path,
+							headers: AUTH_HEADERS,
+							body: {
+								name: "collector",
+								protocol: "otlp_http_json",
+								sample_rate: 1,
+								enabled: true,
+								endpoint,
+								headers,
+							},
+						})
+					const url = "https://collector.example.com/v1/traces"
+					expect((yield* create("https://127.0.0.1", {})).status).toBe(400)
+					expect((yield* create(url, { Host: "private" })).status).toBe(400)
+					const response = yield* create(url, { authorization: "Bearer private-key" })
+					expect(response.status).toBe(201)
+					const resource = (yield* Effect.promise(() => response.json())) as { id: string }
+					expect(JSON.stringify(resource)).not.toContain("private-key")
+					expect(resource).not.toHaveProperty("headers")
+					const target = path + "/" + resource.id
+					expect((yield* getJson(api, target)).body).toEqual(resource)
+					expect((yield* getJson(api, path)).body).toEqual({ data: [resource] })
+					const probe = yield* sendRequest(api, {
+						method: "POST",
+						path: target + "/test",
+						headers: AUTH_HEADERS,
+					})
+					expect(probe.status).toBe(200)
+					expect((yield* getJson(api, target)).body).toMatchObject({
+						last_delivery: { status: "delivered", http_status: 200 },
+					})
+					expect(
+						(yield* sendRequest(api, { method: "DELETE", path: target, headers: AUTH_HEADERS }))
+							.status,
+					).toBe(200)
+					expect((yield* getJson(api, target)).status).toBe(404)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
 	it("scores structured output and event goals once per settled run", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer((model) =>
 			Promise.resolve(makeAssistantReply(model, null, '{"items":[{"ok":true}]}', 3, 2)),

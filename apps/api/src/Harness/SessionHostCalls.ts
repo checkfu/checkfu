@@ -134,6 +134,19 @@ export const SessionHostCalls = {
 		]),
 		result: OpenApiImportOutcome,
 	},
+	sealTraceHeaders: {
+		args: Schema.Tuple([
+			Schema.String,
+			Schema.String,
+			Schema.String,
+			Schema.Record(Schema.String, Schema.String),
+		]),
+		result: Schema.NullOr(Schema.String),
+	},
+	sendTrace: {
+		args: Schema.Tuple([Schema.String, Schema.String, Schema.String, Schema.String, Schema.String]),
+		result: Schema.NullOr(Schema.Int),
+	},
 	serviceStatus: {
 		args: Schema.Tuple([Schema.String]),
 		result: Schema.Array(EnvironmentServiceStatus),

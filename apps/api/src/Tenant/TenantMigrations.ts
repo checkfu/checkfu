@@ -522,4 +522,11 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"ALTER TABLE runs_index ADD COLUMN goal_results TEXT NOT NULL DEFAULT '{}'",
 		],
 	},
+	{
+		version: 53,
+		name: "trace_exporters",
+		statements: [
+			"CREATE TABLE otel_exporters (workspace_id TEXT NOT NULL,id TEXT NOT NULL,config TEXT NOT NULL,sealed_headers TEXT NOT NULL,created_at INTEGER NOT NULL,last_delivery TEXT,PRIMARY KEY(workspace_id,id))",
+		],
+	},
 ]

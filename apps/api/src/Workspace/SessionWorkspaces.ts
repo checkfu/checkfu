@@ -17,6 +17,19 @@ import type {
 } from "./WorkspaceShapes.ts"
 
 export interface SessionWorkspacesService {
+	readonly sealTraceHeaders?: (
+		workspace: string,
+		id: string,
+		endpoint: string,
+		headers: Readonly<Record<string, string>>,
+	) => Effect.Effect<string | null, HarnessCallFailed>
+	readonly sendTrace?: (
+		workspace: string,
+		id: string,
+		endpoint: string,
+		sealed: string,
+		body: string,
+	) => Effect.Effect<number | null, HarnessCallFailed>
 	readonly serviceStatus?: (
 		id: string,
 	) => Effect.Effect<ReadonlyArray<EnvironmentServiceStatus>, HarnessCallFailed>

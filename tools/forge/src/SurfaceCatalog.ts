@@ -170,7 +170,7 @@ export const isIntegerScalar = (ty: Type): boolean => {
 	return false
 }
 
-const isNumberScalar = (ty: Type): boolean => {
+export const isNumberScalar = (ty: Type): boolean => {
 	const unwrapped = unwrapNullableType(ty)
 	return unwrapped.kind === "scalar" && unwrapped.scalar === "number"
 }

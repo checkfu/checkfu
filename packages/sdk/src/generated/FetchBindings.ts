@@ -3417,6 +3417,98 @@ export class OauthClientsResource {
 	}
 }
 
+export class OtelExportersResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Create a trace exporter for this workspace. Delivery credentials are never returned. */
+	create(
+		params: PromiseOperationTypes["otelExporters.create"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["otelExporters.create"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "otelExporters.create",
+				method: "POST",
+				path: "/v1/otel_exporters",
+				safety: "pre-commit-only",
+			},
+			{ body: params },
+			options,
+		)
+	}
+
+	/** Delete a trace exporter for this workspace. Delivery credentials are never returned. */
+	delete(
+		exporterId: PromiseOperationTypes["otelExporters.delete"]["path"]["exporter_id"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["otelExporters.delete"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "otelExporters.delete",
+				method: "DELETE",
+				path: "/v1/otel_exporters/{exporter_id}",
+				safety: "idempotent",
+			},
+			{ path: { exporter_id: exporterId } },
+			options,
+		)
+	}
+
+	/** List trace exporters for this workspace. Delivery credentials are never returned. */
+	list(
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["otelExporters.list"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{ id: "otelExporters.list", method: "GET", path: "/v1/otel_exporters", safety: "idempotent" },
+			{},
+			options,
+		)
+	}
+
+	/** Retrieve a trace exporter for this workspace. Delivery credentials are never returned. */
+	retrieve(
+		exporterId: PromiseOperationTypes["otelExporters.retrieve"]["path"]["exporter_id"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["otelExporters.retrieve"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "otelExporters.retrieve",
+				method: "GET",
+				path: "/v1/otel_exporters/{exporter_id}",
+				safety: "idempotent",
+			},
+			{ path: { exporter_id: exporterId } },
+			options,
+		)
+	}
+
+	/** Send a single test span for this workspace. Delivery credentials are never returned. */
+	test(
+		exporterId: PromiseOperationTypes["otelExporters.test"]["path"]["exporter_id"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["otelExporters.test"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "otelExporters.test",
+				method: "POST",
+				path: "/v1/otel_exporters/{exporter_id}/test",
+				safety: "pre-commit-only",
+			},
+			{ path: { exporter_id: exporterId } },
+			options,
+		)
+	}
+}
+
 export class PeopleResource {
 	readonly #runtime: PromiseSdkRuntime
 
@@ -5340,6 +5432,7 @@ export class PromiseResources {
 	readonly memoryStores: MemoryStoresResource
 	readonly models: ModelsResource
 	readonly oauthClients: OauthClientsResource
+	readonly otelExporters: OtelExportersResource
 	readonly people: PeopleResource
 	readonly providerCredentials: ProviderCredentialsResource
 	readonly runs: RunsResource
@@ -5372,6 +5465,7 @@ export class PromiseResources {
 		this.memoryStores = new MemoryStoresResource(runtime)
 		this.models = new ModelsResource(runtime)
 		this.oauthClients = new OauthClientsResource(runtime)
+		this.otelExporters = new OtelExportersResource(runtime)
 		this.people = new PeopleResource(runtime)
 		this.providerCredentials = new ProviderCredentialsResource(runtime)
 		this.runs = new RunsResource(runtime)
@@ -13413,6 +13507,92 @@ export interface PromiseOperationTypes {
 			readonly metadata?: JsonResourceMetadataPatchInput | null | undefined
 		}
 		readonly result: JsonOAuthClient
+	}
+	"otelExporters.create": {
+		readonly path: never
+		readonly query: never
+		readonly body: {
+			readonly name: string
+			readonly endpoint: string
+			readonly protocol: "otlp_http_json"
+			readonly enabled: boolean
+			readonly sample_rate: number
+			readonly headers?: { readonly [key: string]: string } | undefined
+		}
+		readonly result: {
+			readonly name: string
+			readonly endpoint: string
+			readonly protocol: "otlp_http_json"
+			readonly enabled: boolean
+			readonly sample_rate: number
+			readonly id: string
+			readonly created_at: string
+			readonly last_delivery: {
+				readonly status: "delivered" | "retrying" | "failed"
+				readonly http_status: number | null
+				readonly attempt: number
+				readonly at: number
+			} | null
+		}
+	}
+	"otelExporters.delete": {
+		readonly path: { readonly exporter_id: string }
+		readonly query: never
+		readonly body: never
+		readonly result: { readonly id: string; readonly deleted: boolean }
+	}
+	"otelExporters.list": {
+		readonly path: never
+		readonly query: never
+		readonly body: never
+		readonly result: {
+			readonly data: ReadonlyArray<{
+				readonly name: string
+				readonly endpoint: string
+				readonly protocol: "otlp_http_json"
+				readonly enabled: boolean
+				readonly sample_rate: number
+				readonly id: string
+				readonly created_at: string
+				readonly last_delivery: {
+					readonly status: "delivered" | "retrying" | "failed"
+					readonly http_status: number | null
+					readonly attempt: number
+					readonly at: number
+				} | null
+			}>
+		}
+	}
+	"otelExporters.retrieve": {
+		readonly path: { readonly exporter_id: string }
+		readonly query: never
+		readonly body: never
+		readonly result: {
+			readonly name: string
+			readonly endpoint: string
+			readonly protocol: "otlp_http_json"
+			readonly enabled: boolean
+			readonly sample_rate: number
+			readonly id: string
+			readonly created_at: string
+			readonly last_delivery: {
+				readonly status: "delivered" | "retrying" | "failed"
+				readonly http_status: number | null
+				readonly attempt: number
+				readonly at: number
+			} | null
+		}
+	}
+	"otelExporters.test": {
+		readonly path: { readonly exporter_id: string }
+		readonly query: never
+		readonly body: never
+		readonly result: {
+			readonly status: "delivered" | "retrying" | "failed"
+			readonly http_status: number | null
+			readonly attempt: number
+			readonly at: number
+		}
 	}
 	"people.list": {
 		readonly path: never

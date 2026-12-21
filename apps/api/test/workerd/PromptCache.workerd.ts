@@ -316,6 +316,10 @@ describe("prompt cache stability and cached-token share ratchet under workerd", 
 
 		// Initial multi-item chunk overflow-rejected -> halved into >=2 sub-chunks folded forward on the same model.
 		expect(compactionCalls.length).toBeGreaterThanOrEqual(3)
+		const traces = await Promise.all(
+			[3, 4].map((turn) => apiJson(`/v1/sessions/${session.id}/turns/${turn}/trace`)),
+		)
+		expect(JSON.stringify(traces.map((result) => result.body))).toContain("compact gpt-4o-mini")
 		for (const call of compactionCalls) {
 			expect(call.model).toBe("gpt-4o-mini")
 			expect(call.system.toLowerCase()).toContain("untrusted data")

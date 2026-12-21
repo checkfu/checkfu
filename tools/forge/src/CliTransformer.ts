@@ -8,6 +8,7 @@ import {
 	extractStringLiterals,
 	isBooleanScalar,
 	isIntegerScalar,
+	isNumberScalar,
 	isJsonArray,
 	isJsonRecord,
 	isAnyJson,
@@ -497,7 +498,11 @@ const collectMethodFlags = (
 				description: field.description ?? "",
 				literals,
 			})
-		} else if (isObjectOrComplexUnion(field.type) || isAnyJson(field.type)) {
+		} else if (
+			isObjectOrComplexUnion(field.type) ||
+			isAnyJson(field.type) ||
+			isNumberScalar(field.type)
+		) {
 			pushFlag({
 				propName: field.name.camel(),
 				flagName,

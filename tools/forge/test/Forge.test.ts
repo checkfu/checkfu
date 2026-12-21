@@ -899,6 +899,26 @@ describe("Cloudflare Forge pipeline", () => {
 				httpMethod: "POST",
 				path: "/v1/oauth_clients/{oauth_client_id}",
 			},
+			{ group: "otel-exporters", name: "create", httpMethod: "POST", path: "/v1/otel_exporters" },
+			{
+				group: "otel-exporters",
+				name: "delete",
+				httpMethod: "DELETE",
+				path: "/v1/otel_exporters/{exporter_id}",
+			},
+			{ group: "otel-exporters", name: "list", httpMethod: "GET", path: "/v1/otel_exporters" },
+			{
+				group: "otel-exporters",
+				name: "retrieve",
+				httpMethod: "GET",
+				path: "/v1/otel_exporters/{exporter_id}",
+			},
+			{
+				group: "otel-exporters",
+				name: "test",
+				httpMethod: "POST",
+				path: "/v1/otel_exporters/{exporter_id}/test",
+			},
 			{ group: "people", name: "list", httpMethod: "GET", path: "/v1/people" },
 			{
 				group: "provider-credentials",

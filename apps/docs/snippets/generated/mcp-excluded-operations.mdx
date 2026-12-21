@@ -39,6 +39,11 @@
 | `POST`   | `/v1/inbound_channels`                                                       | Bind an agent to an incoming channel                         |
 | `POST`   | `/v1/oauth_clients/{oauth_client_id}`                                        | Update an OAuth client                                       |
 | `POST`   | `/v1/oauth_clients`                                                          | Create an OAuth client                                       |
+| `POST`   | `/v1/otel_exporters/{exporter_id}/test`                                      | Send a single test span                                      |
+| `DELETE` | `/v1/otel_exporters/{exporter_id}`                                           | Delete a trace exporter                                      |
+| `GET`    | `/v1/otel_exporters/{exporter_id}`                                           | Retrieve a trace exporter                                    |
+| `GET`    | `/v1/otel_exporters`                                                         | List trace exporters                                         |
+| `POST`   | `/v1/otel_exporters`                                                         | Create a trace exporter                                      |
 | `POST`   | `/v1/provider_credentials/{credential_id}`                                   | Update a provider credential                                 |
 | `POST`   | `/v1/provider_credentials`                                                   | Create a provider credential                                 |
 | `GET`    | `/v1/sessions/{session_id}/events/stream`                                    | Stream session events                                        |

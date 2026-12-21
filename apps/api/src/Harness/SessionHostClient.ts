@@ -36,6 +36,9 @@ export const SessionWorkspacesLive = Layer.effect(
 		const telemetry = yield* readTurnTelemetryReporter
 		const harness = yield* Workers.bindWorker(SessionHostWorker)
 		return {
+			sealTraceHeaders: (...args) =>
+				harnessCall(Effect.suspend(() => harness.sealTraceHeaders(...args))),
+			sendTrace: (...args) => harnessCall(Effect.suspend(() => harness.sendTrace(...args))),
 			serviceStatus: (id) => harnessCall(Effect.suspend(() => harness.serviceStatus(id))),
 			environmentBuild: (id, config, action) =>
 				harnessCall(Effect.suspend(() => harness.environmentBuild(id, config, action))),

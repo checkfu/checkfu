@@ -233,6 +233,18 @@ export type TenantObjectShape = {
 	) => Effect.Effect<ReadonlyArray<TenantBudgetAlert>>
 	/** Keeps a settled run in the workspace's run index, replacing an older copy of it. */
 	readonly recordRunIndex: (row: TenantRunIndexRecord) => Effect.Effect<void>
+	readonly createExporter: (
+		...args: Parameters<TenantStore["createExporter"]>
+	) => Effect.Effect<ReturnType<TenantStore["createExporter"]>>
+	readonly listExporters: (
+		...args: Parameters<TenantStore["listExporters"]>
+	) => Effect.Effect<ReturnType<TenantStore["listExporters"]>>
+	readonly deleteExporter: (
+		...args: Parameters<TenantStore["deleteExporter"]>
+	) => Effect.Effect<ReturnType<TenantStore["deleteExporter"]>>
+	readonly recordExport: (
+		...args: Parameters<TenantStore["recordExport"]>
+	) => Effect.Effect<ReturnType<TenantStore["recordExport"]>>
 	readonly createGoal: (
 		...args: Parameters<TenantStore["createGoal"]>
 	) => Effect.Effect<ReturnType<TenantStore["createGoal"]>>
@@ -1235,6 +1247,10 @@ export const TenantDOLive = TenantDO.make(
 					Effect.map(Clock.currentTimeMillis, (nowMs) =>
 						store().updateFailureIssue(workspaceId, id, change, nowMs),
 					),
+				createExporter: (...args) => Effect.sync(() => store().createExporter(...args)),
+				listExporters: (...args) => Effect.sync(() => store().listExporters(...args)),
+				deleteExporter: (...args) => Effect.sync(() => store().deleteExporter(...args)),
+				recordExport: (...args) => Effect.sync(() => store().recordExport(...args)),
 				createGoal: (...args) => Effect.sync(() => store().createGoal(...args)),
 				listGoals: (...args) => Effect.sync(() => store().listGoals(...args)),
 				deleteGoal: (...args) => Effect.sync(() => store().deleteGoal(...args)),

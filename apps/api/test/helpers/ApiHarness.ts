@@ -1010,6 +1010,8 @@ export const makePiDurableTestLayer = (
 				),
 		},
 		{
+			sealTraceHeaders: () => Effect.succeed("sealed"),
+			sendTrace: () => Effect.succeed(200),
 			environmentBuild: (id, config, action) =>
 				Effect.sync(() => {
 					const key = JSON.stringify([id, config])

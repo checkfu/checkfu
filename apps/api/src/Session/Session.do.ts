@@ -1,3 +1,4 @@
+import { deliverTrace, queueTraces } from "./TraceOutbox.ts"
 import { scoreRunGoals } from "./RunGoals.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { DELETED } from "@checkfu/domain/Listing"
@@ -1252,6 +1253,18 @@ export const makeSessionObjectController = (
 				`Outbox item ${item.seq} was written by a newer release; it waits for that release to deliver it.`,
 			)
 		}
+		if (item.kind === "trace_export") {
+			const delivered = await runEffect(
+				deliverTrace(tenantClient, store(), item, options.workspaces?.sendTrace).pipe(
+					Effect.provide(Digest.layerWebCrypto),
+					Effect.provideService(TurnTelemetryCaller, "SessionDO:outbox"),
+				),
+			)
+			if (!delivered) {
+				throw new Error("Trace collector did not accept the delivery.")
+			}
+			return
+		}
 		if (item.kind === "time_usage") {
 			const payload = decodeSessionTimeUsageOutboxPayload(item.payloadJson)
 			const alerts = await runEffect(
@@ -1328,6 +1341,13 @@ export const makeSessionObjectController = (
 						sessionId: run.sessionId,
 						getRunForEvent: store().getRunForEvent,
 					}),
+				)
+			}
+			if (options.workspaces?.sendTrace !== undefined) {
+				await runEffect(
+					queueTraces(tenantClient, store(), run).pipe(
+						Effect.provideService(TurnTelemetryCaller, "SessionDO:outbox"),
+					),
 				)
 			}
 			return

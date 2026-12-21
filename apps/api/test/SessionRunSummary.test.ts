@@ -1,3 +1,7 @@
+import * as Effect from "effect/Effect"
+import * as Digest from "effect/crypto/Digest"
+import { makeTenantClientFromStores } from "../src/Tenant/TenantClient.ts"
+import { deliverTrace, queueTraces } from "../src/Session/TraceOutbox.ts"
 import { AgentId } from "@checkfu/sdk/SchemaPrimitives"
 import { describe, expect, it } from "vitest"
 import {
@@ -23,6 +27,89 @@ const settledRuns = async (
 }
 
 describe("run summaries", () => {
+	it("samples only active exporters and cancels a retry after replacing the destination", async () => {
+		const session = makeTestDoSql()
+		const db = makeTestDoSql()
+		try {
+			const store = makeSessionStore(session.sql, { now: () => 1000 })
+			store.initSession({
+				sessionId: "sess_1",
+				tenantId: "ws_1",
+				agentId: "agnt_1",
+				agentVersion: 1,
+				environmentId: "env_1",
+				harness: "pi",
+				model: "model",
+			})
+			await store.appendEvent({
+				turn: 1,
+				eventId: "start",
+				type: "session.status_running",
+				payload: { type: "session.status_running", turn: 1 },
+			})
+			await store.appendEvent({
+				turn: 1,
+				eventId: "end",
+				type: "session.status_idle",
+				payload: { type: "session.status_idle", turn: 1, stop_reason: { type: "end_turn" } },
+			})
+			const [run] = await settledRuns(store, 1010)
+			if (run === undefined) {
+				throw new Error("Run missing")
+			}
+			const tenant = makeTenantStore(db.sql, () => 1000)
+			const tenants = makeTenantClientFromStores(() => tenant)
+			const add = (id: string, enabled = true, sample_rate = 1, at = 1) =>
+				tenant.createExporter(
+					"ws_1",
+					id,
+					{
+						name: "Collector",
+						protocol: "otlp_http_json",
+						endpoint: "https://collector.example.test",
+						enabled,
+						sample_rate,
+					},
+					"ciphertext",
+					at,
+				)
+			add("first")
+			add("disabled", false)
+			add("never", true, 0)
+			add("later", true, 1, 2000)
+			expect(tenant.listExporters("ws_2")).toHaveLength(0)
+			await Effect.runPromise(queueTraces(tenants, store, run))
+			let sent = 0
+			const flush = (now: number) =>
+				store.flushTenantOutbox(async (item) => {
+					expect(item.kind).toBe("trace_export")
+					expect(item.payloadJson).not.toContain("ciphertext")
+					const done = await Effect.runPromise(
+						deliverTrace(tenants, store, item, () => {
+							sent += 1
+							return Effect.succeed(503)
+						}).pipe(Effect.provide(Digest.layerWebCrypto)),
+					)
+					if (!done) {
+						throw new Error("retry")
+					}
+				}, now)
+			expect((await flush(1010)).remaining).toBe(1)
+			expect(tenant.listExporters("ws_1", "first")[0]?.last_delivery).toMatchObject({
+				status: "retrying",
+				http_status: 503,
+				attempt: 1,
+			})
+			tenant.deleteExporter("ws_1", "first")
+			add("replacement")
+			expect((await flush(10_000)).remaining).toBe(0)
+			expect(sent).toBe(1)
+		} finally {
+			session.close()
+			db.close()
+		}
+	})
+
 	it("sends each settled run once with its cost, tokens, outcome and timing, and none for a paused one", async () => {
 		const { sql, close } = makeTestDoSql()
 		let clock = 1000

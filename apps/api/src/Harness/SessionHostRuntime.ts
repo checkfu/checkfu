@@ -7,6 +7,8 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { TRACE_SAMPLING_RATE } from "../Compatibility.ts"
 import { Connection, ConnectionLive, ConnectionNetwork } from "../Connection/Connection.do.ts"
+import { CustodyCipher, canSealCustody } from "../Connection/CustodyCipher.ts"
+import { apiWorkerWebhookEgressProps } from "../Webhooks/WebhookEgressConfig.ts"
 import { CustodyCipherLive, vaultEncryptionEnv } from "../Connection/CustodyCipherLive.ts"
 import { allowLoopbackMcp, mcpLocalRuntimeEnv } from "../Connection/McpDestination.ts"
 import { OAUTH_CLIENT_REGISTRY } from "../Connection/OAuthClientRegistry.ts"
@@ -40,6 +42,7 @@ export const sessionHostWorkerEnvProps = Effect.gen(function* () {
 			...(yield* mcpLocalRuntimeEnv),
 			...(yield* turnTelemetryWorkerEnv),
 			...(yield* vaultEncryptionEnv),
+			...(yield* apiWorkerWebhookEgressProps).env,
 		},
 	}
 })
@@ -52,6 +55,7 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 		const workspace = placedStub(yield* SessionWorkspace, where)
 		const connection = placedStub(yield* Connection, where)
 		const environmentWork = placedStub(yield* EnvironmentWork, where)
+		const cipher = yield* CustodyCipher
 		const network = yield* ConnectionNetwork
 		const allowLoopback = yield* allowLoopbackMcp
 		const decisionGateway = yield* makeCloudflareDecisionGateway(network)
@@ -259,6 +263,21 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 						Effect.succeed({ _tag: "refused" as const, reason, message }),
 					),
 				),
+			sealTraceHeaders: (workspace, id, endpoint, headers) =>
+				Effect.sync(() =>
+					canSealCustody(cipher)
+						? cipher.seal(JSON.stringify(headers), JSON.stringify([workspace, id, endpoint]))
+						: null,
+				),
+			sendTrace: (workspace, id, endpoint, sealed, body) =>
+				Effect.gen(function* () {
+					const opened = cipher.open(sealed, JSON.stringify([workspace, id, endpoint]))
+					if (!opened.ok || !cipher.isSealed(sealed)) {
+						return null
+					}
+					const { sendTrace } = yield* Effect.promise(() => import("../Webhooks/TraceDelivery.ts"))
+					return yield* sendTrace(endpoint, opened.value, body)
+				}),
 			serviceStatus: (id) => workspace(id).serviceStatus(id),
 			environmentBuild: (id, config, action) =>
 				Effect.orDie(workspace(`build-${id}`).environmentBuild(id, config, action)),
@@ -387,6 +406,6 @@ export const sessionHostImplementation = sessionHostRoutes().pipe(
 				Layer.provide(SessionWorkspaceLive, [SandboxesCloudflare, SelfHostedSandboxesLive]),
 			),
 			Cloudflare.Telemetry({ headSamplingRate: TRACE_SAMPLING_RATE }),
-		).pipe(Layer.provideMerge(ConnectionLive), Layer.provide(CustodyCipherLive)),
+		).pipe(Layer.provideMerge(ConnectionLive), Layer.provideMerge(CustodyCipherLive)),
 	),
 )

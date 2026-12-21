@@ -1358,6 +1358,46 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"oauth_clients", "update">,
 		EndpointJsonBody<"oauth_clients", "update">
 	>
+	readonly "otelExporters.create": OperationShape<
+		EndpointParams<"otel_exporters", "create">,
+		EndpointQuery<"otel_exporters", "create">,
+		RequestBody<"otel_exporters", "create">,
+		EndpointSuccess<"otel_exporters", "create">,
+		EndpointJsonSuccess<"otel_exporters", "create">,
+		EndpointJsonBody<"otel_exporters", "create">
+	>
+	readonly "otelExporters.delete": OperationShape<
+		EndpointParams<"otel_exporters", "delete">,
+		EndpointQuery<"otel_exporters", "delete">,
+		RequestBody<"otel_exporters", "delete">,
+		EndpointSuccess<"otel_exporters", "delete">,
+		EndpointJsonSuccess<"otel_exporters", "delete">,
+		EndpointJsonBody<"otel_exporters", "delete">
+	>
+	readonly "otelExporters.list": OperationShape<
+		EndpointParams<"otel_exporters", "list">,
+		EndpointQuery<"otel_exporters", "list">,
+		RequestBody<"otel_exporters", "list">,
+		EndpointSuccess<"otel_exporters", "list">,
+		EndpointJsonSuccess<"otel_exporters", "list">,
+		EndpointJsonBody<"otel_exporters", "list">
+	>
+	readonly "otelExporters.retrieve": OperationShape<
+		EndpointParams<"otel_exporters", "retrieve">,
+		EndpointQuery<"otel_exporters", "retrieve">,
+		RequestBody<"otel_exporters", "retrieve">,
+		EndpointSuccess<"otel_exporters", "retrieve">,
+		EndpointJsonSuccess<"otel_exporters", "retrieve">,
+		EndpointJsonBody<"otel_exporters", "retrieve">
+	>
+	readonly "otelExporters.test": OperationShape<
+		EndpointParams<"otel_exporters", "test">,
+		EndpointQuery<"otel_exporters", "test">,
+		RequestBody<"otel_exporters", "test">,
+		EndpointSuccess<"otel_exporters", "test">,
+		EndpointJsonSuccess<"otel_exporters", "test">,
+		EndpointJsonBody<"otel_exporters", "test">
+	>
 	readonly "people.list": OperationShape<
 		EndpointParams<"sessions", "listPeople">,
 		RelaxOptionalProps<EndpointQuery<"sessions", "listPeople">>,
@@ -10052,6 +10092,198 @@ export class EffectOauthClientsResource {
 	}
 }
 
+export class EffectOtelExportersResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Create a trace exporter for this workspace. Delivery credentials are never returned. */
+	create(
+		params: RequestBody<"otel_exporters", "create">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"otel_exporters", "create">>, CheckfuSdkError>
+	create(
+		params: RequestBody<"otel_exporters", "create">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"otel_exporters", "create">, CheckfuSdkError>
+	create(
+		params: RequestBody<"otel_exporters", "create">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"otel_exporters", "create">
+		| WithResponse<EndpointSuccess<"otel_exporters", "create">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("otelExporters.create", options), () =>
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.otelExporters.create",
+					"pre-commit-only",
+					options,
+					() =>
+						this.#runtime.raw.otel_exporters.create({
+							payload: requestPayload("otel_exporters", "create", params),
+							responseMode: "decoded-and-response",
+						}),
+					decodeResponse(CheckfuApi, { group: "otel_exporters", endpoint: "create" }),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Delete a trace exporter for this workspace. Delivery credentials are never returned. */
+	delete(
+		exporterId: PathParam<"otel_exporters", "delete", "exporter_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"otel_exporters", "delete">>, CheckfuSdkError>
+	delete(
+		exporterId: PathParam<"otel_exporters", "delete", "exporter_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"otel_exporters", "delete">, CheckfuSdkError>
+	delete(
+		exporterId: PathParam<"otel_exporters", "delete", "exporter_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"otel_exporters", "delete">
+		| WithResponse<EndpointSuccess<"otel_exporters", "delete">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("otel_exporters", "delete", { exporter_id: exporterId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("otelExporters.delete", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.otelExporters.delete",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.otel_exporters.delete({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** List trace exporters for this workspace. Delivery credentials are never returned. */
+	list(
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"otel_exporters", "list">>, CheckfuSdkError>
+	list(
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"otel_exporters", "list">, CheckfuSdkError>
+	list(
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"otel_exporters", "list">
+		| WithResponse<EndpointSuccess<"otel_exporters", "list">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("otelExporters.list", options), () =>
+				executeWithRetries(this.#runtime, "checkfu.otelExporters.list", "idempotent", options, () =>
+					this.#runtime.raw.otel_exporters.list({
+						responseMode: "decoded-and-response",
+					}),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Retrieve a trace exporter for this workspace. Delivery credentials are never returned. */
+	retrieve(
+		exporterId: PathParam<"otel_exporters", "retrieve", "exporter_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"otel_exporters", "retrieve">>, CheckfuSdkError>
+	retrieve(
+		exporterId: PathParam<"otel_exporters", "retrieve", "exporter_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"otel_exporters", "retrieve">, CheckfuSdkError>
+	retrieve(
+		exporterId: PathParam<"otel_exporters", "retrieve", "exporter_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"otel_exporters", "retrieve">
+		| WithResponse<EndpointSuccess<"otel_exporters", "retrieve">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("otel_exporters", "retrieve", { exporter_id: exporterId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("otelExporters.retrieve", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.otelExporters.retrieve",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.otel_exporters.retrieve({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Send a single test span for this workspace. Delivery credentials are never returned. */
+	test(
+		exporterId: PathParam<"otel_exporters", "test", "exporter_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"otel_exporters", "test">>, CheckfuSdkError>
+	test(
+		exporterId: PathParam<"otel_exporters", "test", "exporter_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"otel_exporters", "test">, CheckfuSdkError>
+	test(
+		exporterId: PathParam<"otel_exporters", "test", "exporter_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"otel_exporters", "test">
+		| WithResponse<EndpointSuccess<"otel_exporters", "test">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("otel_exporters", "test", { exporter_id: exporterId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("otelExporters.test", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.otelExporters.test",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.otel_exporters.test({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+}
+
 export class EffectPeopleResource {
 	readonly #runtime: EffectSdkRuntime
 
@@ -14457,6 +14689,7 @@ export class EffectResources {
 	readonly memoryStores: EffectMemoryStoresResource
 	readonly models: EffectModelsResource
 	readonly oauthClients: EffectOauthClientsResource
+	readonly otelExporters: EffectOtelExportersResource
 	readonly people: EffectPeopleResource
 	readonly providerCredentials: EffectProviderCredentialsResource
 	readonly runs: EffectRunsResource
@@ -14489,6 +14722,7 @@ export class EffectResources {
 		this.memoryStores = new EffectMemoryStoresResource(runtime)
 		this.models = new EffectModelsResource(runtime)
 		this.oauthClients = new EffectOauthClientsResource(runtime)
+		this.otelExporters = new EffectOtelExportersResource(runtime)
 		this.people = new EffectPeopleResource(runtime)
 		this.providerCredentials = new EffectProviderCredentialsResource(runtime)
 		this.runs = new EffectRunsResource(runtime)
