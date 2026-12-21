@@ -1,4 +1,4 @@
-import { dashboardSecret, fixtureSessions } from "./DashboardSession.ts"
+import { dashboardSecret, fixtureApi } from "./DashboardSession.ts"
 import assert from "node:assert/strict"
 import { access, readFile } from "node:fs/promises"
 import { createServer } from "node:http"
@@ -50,7 +50,11 @@ export const withDashboard = async <A>(
 			cause: error,
 		})
 	})
-	const dashboardSession = currentDashboardBinding() ?? fixtureSessions(apiKey)
+	const binding = currentDashboardBinding()
+	const api =
+		binding === undefined
+			? fixtureApi(apiKey, apiFetch)
+			: { dashboardSession: binding, fetch: apiFetch }
 	let origin = ""
 	const fixture = createServer((incoming, outgoing) => {
 		void (async () => {
@@ -77,8 +81,8 @@ export const withDashboard = async <A>(
 			const response = await dashboard.fetch(request, {
 				CHECKFU_DASHBOARD_SECRET: dashboardSecret,
 				CHECKFU_PUBLIC_API_URL: publicApiUrl,
-				OWNER_API: { ...ownerApi, dashboardSession },
-				API: { fetch: apiFetch },
+				OWNER_API: { ...ownerApi, dashboardSession: api.dashboardSession },
+				API: { fetch: api.fetch },
 				ASSETS: { fetch: assets(assetDirectory) },
 			})
 			outgoing.writeHead(response.status, Object.fromEntries(response.headers))

@@ -1,7 +1,6 @@
 import OAuthPiHarnessWorkerLive from "./OAuthPiHarnessWorker.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Alchemy from "alchemy"
-import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
 import { fileURLToPath } from "node:url"
 import { ApiWorker } from "../../src/Api.ts"
@@ -26,7 +25,7 @@ export default Alchemy.Stack(
 			env: {
 				API: api,
 				CHECKFU_PUBLIC_API_URL: api.url.as<string>(),
-				CHECKFU_API_KEY: yield* Config.Redacted("CHECKFU_API_KEY"),
+				CHECKFU_DASHBOARD_SECRET: yield* Alchemy.makeRandom("DashboardSessionSecret"),
 			},
 			assets: {
 				directory: fileURLToPath(new URL("../../../app/dist", import.meta.url)),
