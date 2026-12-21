@@ -108,7 +108,7 @@ A built-in call that asks for approval emits `agent.mcp_tool_use` with `mcp_serv
 
 ## Browser tools
 
-Add one `browser_toolset` to give the Agent a Cloudflare Browser Run browser (requires `CHECKFU_BROWSER_ENABLED` on the deployment and `config: { type: "cloud", browser: { type: "cloud" } }` on the Environment):
+Add one `browser_toolset` to the Agent and [choose a browser on the Environment](/concepts/environments#browser). This policy asks before each browser call.
 
 ```json
 {
@@ -121,8 +121,15 @@ Add one `browser_toolset` to give the Agent a Cloudflare Browser Run browser (re
 }
 ```
 
-- **`browser`**: Executes JavaScript against the Session's browser over Chrome DevTools Protocol. Tabs and cookies persist across calls until 10 minutes of idle time.
-- **`request_browser_handoff`**: Always pauses (`mcp_server_name: "builtin"`, `evaluated_permission: "ask"`) so a human can sign in or solve a challenge. Refused in unattended Automation runs.
+With a self-hosted CDP browser, each `browser` call opens a public page in a fresh context. Supply the URL and a JavaScript expression that returns a JSON value. For example, to read the page title, use the following arguments.
+
+```json
+{ "url": "https://example.com/", "expression": "document.title" }
+```
+
+Cookies and tabs expire with the call. This provider refuses `request_browser_handoff` immediately and has no live view.
+
+With a cloud browser, tabs and cookies persist across calls until ten minutes of idle time. The `request_browser_handoff` tool pauses the turn so a person can sign in or solve a challenge. Unattended Automations refuse handoff.
 
 Mint a short-lived live view URL for a human to watch or interact with the active tab (returns `409` before the first page opens or after close):
 
