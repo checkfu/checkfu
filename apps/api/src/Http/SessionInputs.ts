@@ -245,7 +245,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 				if (environmentConfig?.browser === undefined) {
 					return yield* reject(
 						400,
-						'The agent has a browser_toolset, but the session\'s environment has no browser. Set config.browser to { "type": "cloud" } on the environment, or remove the browser_toolset.',
+						'The agent has a browser_toolset, but the session\'s environment has no browser. Set config.browser to { "type": "cloud" } or use a self-hosted CDP browser, or remove the browser_toolset.',
 					)
 				}
 				const browserProblem = browserNetworkingProblem(environmentConfig.browser, networking)

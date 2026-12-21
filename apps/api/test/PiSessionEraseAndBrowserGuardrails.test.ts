@@ -735,6 +735,24 @@ describe("Environment browser networking validation and SessionHarness plumbing"
 					yield* sendAndSettle(fetch, session.id, ["Open allowed.example"], 1)
 					expect(requests).toHaveLength(1)
 					expect(requests[0]?.networking).toEqual(limitedNetworking)
+					const remote = yield* post("/v1/environments", {
+						name: "Remote browser",
+						config: {
+							type: "self_hosted",
+							browser: { type: "cdp", url: "wss://browser.example.com/session" },
+						},
+					})
+					const remoteEnv = (yield* Effect.promise(() => remote.json())) as { readonly id: string }
+					const remoteSession = yield* post("/v1/sessions", {
+						agent: agent.id,
+						environment_id: remoteEnv.id,
+					})
+					expect(remoteSession.status).toBe(201)
+					const remoteId = (yield* Effect.promise(() => remoteSession.json())) as {
+						readonly id: string
+					}
+					yield* sendAndSettle(fetch, remoteId.id, ["Open example.com"], 1)
+					expect(requests[1]).toMatchObject({ browserProvider: "cdp" })
 
 					// 6. SessionInputs also rejects pre-existing stored limited environments with empty allowed_hosts.
 					yield* tenants.forTenant(DEFAULT_WORKSPACE_ID).createEnvironmentV2({

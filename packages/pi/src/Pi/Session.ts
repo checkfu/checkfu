@@ -41,6 +41,7 @@ import {
 } from "../Protocol/BrowserNetworking.ts"
 import {
 	NO_BROWSER_LIVE_VIEW,
+	BROWSER_HANDOFF_TOOL,
 	browserToolOf,
 	browserToolsetOf,
 	enabledBrowserTools,
@@ -88,7 +89,7 @@ import { interruptPiRequestsOnOpen } from "./PiRequestRecovery.ts"
 import { turnCallLog } from "./PiTurnCalls.ts"
 import type { PiProviderRuntimeService } from "./Providers.ts"
 import { LIVE_STREAM_LOOP_OPTIONS, withStreamLoopGuard } from "./RunValidation.ts"
-import { BROWSER_NOT_OPENED, browserExtension } from "./PiBrowser.ts"
+import { BROWSER_NOT_OPENED, browserExtension, cdpExtension } from "./PiBrowser.ts"
 import type { PiBrowserBindings } from "./PiBrowser.ts"
 import { loadWebTools, webExtension } from "./PiWeb.ts"
 import { historyExtension } from "./PiHistory.ts"
@@ -486,7 +487,9 @@ export const makePiSession = (
 		}
 		const gatedToolOf = (name: string) =>
 			builtinToolOf(admittedExecution()?.builtins, name) ??
-			browserToolOf(browserToolsetOf(agentTools()), name) ??
+			(name === BROWSER_HANDOFF_TOOL && readBrowserNetworking()?.type === "cdp"
+				? undefined
+				: browserToolOf(browserToolsetOf(agentTools()), name)) ??
 			mcp?.toolOf(name)
 		let cachedAgentTools:
 			| { readonly saved: boolean; readonly tools: ReadonlyArray<AgentTool> }
@@ -537,10 +540,12 @@ export const makePiSession = (
 			new RemoteCodemodeSandbox({ remote: () => options.codeMode(sessionId) }),
 		)
 
+		const runWorkspace: Parameters<typeof piWorkspaceExtension>[2] = (call, signal, taskId) =>
+			workspace.call(admittedTurn(), call, taskId, signal)
 		const workspaceTools = piWorkspaceExtension(
 			workspaceDeclarations,
 			options.workspacePrompt,
-			(call, signal, taskId) => workspace.call(admittedTurn(), call, taskId, signal),
+			runWorkspace,
 		)
 		let catalog: ReturnType<typeof sessionProviders.createModels> | undefined
 		let harnessModels: ReturnType<typeof sessionProviders.createModels> | undefined
@@ -617,17 +622,21 @@ export const makePiSession = (
 			let browserExtensions: ReadonlyArray<Extension> = []
 			if (browserToolset !== undefined) {
 				const policy = readBrowserNetworking() ?? { type: "blocked" as const }
-				// A browser that fails to open must not take the session's other tools with it.
-				const handle = await ensureSessionBrowser(policy).catch(() => null)
-				const unavailableReason =
-					handle === null
-						? BROWSER_NOT_OPENED
-						: browserBindings !== undefined && policy.type === "blocked"
-							? BROWSER_NETWORKING_BLOCKED
-							: undefined
-				browserExtensions = [
-					browserExtension(enabledBrowserTools(browserToolset), handle?.tool, unavailableReason),
-				]
+				if (policy.type === "cdp") {
+					browserExtensions = [cdpExtension(enabledBrowserTools(browserToolset), runWorkspace)]
+				} else {
+					// A browser that fails to open must not take the session's other tools with it.
+					const handle = await ensureSessionBrowser(policy).catch(() => null)
+					const unavailableReason =
+						handle === null
+							? BROWSER_NOT_OPENED
+							: browserBindings !== undefined && policy.type === "blocked"
+								? BROWSER_NETWORKING_BLOCKED
+								: undefined
+					browserExtensions = [
+						browserExtension(enabledBrowserTools(browserToolset), handle?.tool, unavailableReason),
+					]
+				}
 			}
 			for (const extension of withToolSurface(
 				sandbox,
@@ -913,7 +922,9 @@ export const makePiSession = (
 						request.networking !== undefined ? request.networking : request.mcp?.networking
 					const nextPolicy =
 						incomingNetworking !== undefined
-							? browserNetworkingPolicyOf(incomingNetworking)
+							? request.browserProvider === "cdp"
+								? { type: "cdp" as const }
+								: browserNetworkingPolicyOf(incomingNetworking)
 							: (readBrowserNetworking() ?? { type: "blocked" as const })
 					browserPolicyChanged = writeBrowserNetworking(nextPolicy)
 					if (browserPolicyChanged) {
@@ -977,7 +988,7 @@ export const makePiSession = (
 						return NO_BROWSER_LIVE_VIEW
 					}
 					const policy = readBrowserNetworking()
-					if (policy?.type === "blocked") {
+					if (policy?.type === "blocked" || policy?.type === "cdp") {
 						return NO_BROWSER_LIVE_VIEW
 					}
 					if (policy !== undefined) {

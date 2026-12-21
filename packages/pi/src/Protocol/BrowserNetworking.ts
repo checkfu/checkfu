@@ -21,6 +21,7 @@ export const BrowserNetworkingPolicy = Schema.Union([
 		allowed_domains: Schema.Array(NonEmptyString),
 	}),
 	Schema.Struct({ type: Schema.Literal("blocked") }),
+	Schema.Struct({ type: Schema.Literal("cdp") }),
 ])
 export type BrowserNetworkingPolicy = typeof BrowserNetworkingPolicy.Type
 

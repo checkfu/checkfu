@@ -107,6 +107,7 @@ export const HarnessTurnRequest = Schema.Struct({
 	unpublishedOperationIds: Schema.Array(Schema.String),
 	published: Schema.optionalKey(Schema.Array(PublishedTurn)),
 	mcp: Schema.optionalKey(McpTurn),
+	browserProvider: Schema.optionalKey(Schema.Literal("cdp")),
 	networking: Schema.optionalKey(Schema.NullOr(EnvironmentNetworking)),
 	tools: Schema.optionalKey(AgentToolsText),
 	builtins: Schema.optionalKey(BuiltinTools),

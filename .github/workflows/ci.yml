@@ -121,6 +121,22 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           turbo-cache: test-${{ matrix.leg.name }}
+      # New image tags are published only after merge. Exercise the same build context locally.
+      - name: Build unpublished runner image for the installed package test
+        if: matrix.leg.name == 'release'
+        shell: bash
+        run: |
+          image="ghcr.io/checkfu/sandbox:$(bun apps/cli/scripts/Image.ts)"
+          if ! result=$(docker manifest inspect "$image" 2>&1); then
+            case "$result" in
+              *"manifest unknown"*|*"no such manifest"*) ;;
+              *) echo "$result" >&2; exit 1 ;;
+            esac
+            spec=$(bun apps/cli/scripts/Image.ts --context)
+            context=$(jq -er '.context' <<< "$spec")
+            dockerfile=$(jq -er '.dockerfile' <<< "$spec")
+            docker build --platform linux/amd64 --tag "$image" --file "$context/$dockerfile" "$context"
+          fi
       - run: bun x turbo run test $TURBO_AFFECTED --continue --concurrency=1 ${{ matrix.leg.filter }}
       - if: ${{ !cancelled() && github.event_name != 'push' && matrix.leg.name == 'cli' }}
         name: Check executable documentation

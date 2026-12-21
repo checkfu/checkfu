@@ -518,7 +518,10 @@ const buildSession = (
 			workspace: () => ({
 				declarations: async () => [],
 				enter: async () => true,
-				call: async () => ({ content: [], isError: false }),
+				call: async (_, call) => ({
+					content: call.name === "browser" ? [{ type: "text", text: "Example title" }] : [],
+					isError: false,
+				}),
 				saveToolResultFiles: async () => true,
 				writeScriptOutput: async () => undefined,
 			}),
@@ -630,6 +633,60 @@ describe("PiSession lazy browser guardrails and eraseConversation cleanup", () =
 		}
 	})
 
+	it.each(["browser", "request_browser_handoff"])(
+		"uses the runner for CDP and refuses handoff without pausing: %s",
+		async (name) => {
+			const fakeDo = createFakeDoState("sess_cdp")
+			let result = ""
+			const session = await buildSession(fakeDo, {
+				modelReply: async (model, context) => {
+					const last = context.messages.at(-1)
+					if (last?.role === "toolResult") {
+						result = last.content.map((part) => (part.type === "text" ? part.text : "")).join("")
+						return makeAssistantReply(model, null, "done", 2, 1)
+					}
+					return {
+						...makeAssistantReply(model, null, "", 2, 1),
+						content: [
+							{
+								type: "toolCall" as const,
+								id: "call_remote",
+								name,
+								arguments:
+									name === "browser"
+										? { url: "https://example.com", expression: "document.title" }
+										: { instructions: "Sign in" },
+							},
+						],
+						stopReason: "toolUse" as const,
+					}
+				},
+			})
+			try {
+				const turn = await Effect.runPromise(
+					session.runTurn({
+						operationId: "turn:1",
+						unpublishedOperationIds: [],
+						turn: 1,
+						provider: "openai",
+						modelId: "gpt-4o-mini",
+						system: null,
+						text: "Open a page",
+						tools: browserToolsJson,
+						networking: { type: "unrestricted" },
+						browserProvider: "cdp",
+					}),
+				)
+				expect(turn.ok).toBe(true)
+				expect(result).toContain(
+					name === "browser" ? "Example title" : "Human handoff is unavailable",
+				)
+				expect(mockState.browserRunCalls).toHaveLength(0)
+			} finally {
+				fakeDo.close()
+			}
+		},
+	)
 	it("fails closed when limited networking has empty or non-public allowed_hosts and never constructs an unrestricted browser", async () => {
 		const fakeDo = createFakeDoState("sess_browser_fail_closed")
 		const bindings = fakeBrowserBindings()
