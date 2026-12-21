@@ -2060,6 +2060,46 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"workspaces", "update">,
 		EndpointJsonBody<"workspaces", "update">
 	>
+	readonly "workspaces.members.create": OperationShape<
+		EndpointParams<"workspace_members", "create">,
+		EndpointQuery<"workspace_members", "create">,
+		RequestBody<"workspace_members", "create">,
+		EndpointSuccess<"workspace_members", "create">,
+		EndpointJsonSuccess<"workspace_members", "create">,
+		EndpointJsonBody<"workspace_members", "create">
+	>
+	readonly "workspaces.members.delete": OperationShape<
+		EndpointParams<"workspace_members", "delete">,
+		EndpointQuery<"workspace_members", "delete">,
+		RequestBody<"workspace_members", "delete">,
+		EndpointSuccess<"workspace_members", "delete">,
+		EndpointJsonSuccess<"workspace_members", "delete">,
+		EndpointJsonBody<"workspace_members", "delete">
+	>
+	readonly "workspaces.members.list": OperationShape<
+		EndpointParams<"workspace_members", "list">,
+		EndpointQuery<"workspace_members", "list">,
+		RequestBody<"workspace_members", "list">,
+		EndpointSuccess<"workspace_members", "list">,
+		EndpointJsonSuccess<"workspace_members", "list">,
+		EndpointJsonBody<"workspace_members", "list">
+	>
+	readonly "workspaces.members.sync": OperationShape<
+		EndpointParams<"workspace_members", "sync">,
+		EndpointQuery<"workspace_members", "sync">,
+		RequestBody<"workspace_members", "sync">,
+		EndpointSuccess<"workspace_members", "sync">,
+		EndpointJsonSuccess<"workspace_members", "sync">,
+		EndpointJsonBody<"workspace_members", "sync">
+	>
+	readonly "workspaces.members.update": OperationShape<
+		EndpointParams<"workspace_members", "update">,
+		EndpointQuery<"workspace_members", "update">,
+		RequestBody<"workspace_members", "update">,
+		EndpointSuccess<"workspace_members", "update">,
+		EndpointJsonSuccess<"workspace_members", "update">,
+		EndpointJsonBody<"workspace_members", "update">
+	>
 }
 
 export type CheckfuOperationId = keyof CheckfuOperations
@@ -14352,11 +14392,248 @@ export class EffectWebhooksResource {
 	}
 }
 
-export class EffectWorkspacesResource {
+export class EffectWorkspacesMembersResource {
 	readonly #runtime: EffectSdkRuntime
 
 	constructor(runtime: EffectSdkRuntime) {
 		this.#runtime = runtime
+	}
+
+	/** Add a workspace member. Changes take effect on the next request made with a member key. */
+	create(
+		workspaceId: PathParam<"workspace_members", "create", "workspace_id">,
+		params: RequestBody<"workspace_members", "create">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"workspace_members", "create">>, CheckfuSdkError>
+	create(
+		workspaceId: PathParam<"workspace_members", "create", "workspace_id">,
+		params: RequestBody<"workspace_members", "create">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"workspace_members", "create">, CheckfuSdkError>
+	create(
+		workspaceId: PathParam<"workspace_members", "create", "workspace_id">,
+		params: RequestBody<"workspace_members", "create">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"workspace_members", "create">
+		| WithResponse<EndpointSuccess<"workspace_members", "create">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("workspace_members", "create", { workspace_id: workspaceId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("workspaces.members.create", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.workspaces.members.create",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.workspace_members.create({
+									params: pathParams,
+									payload: requestPayload("workspace_members", "create", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "workspace_members", endpoint: "create" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Remove a workspace member. Changes take effect on the next request made with a member key. */
+	delete(
+		workspaceId: PathParam<"workspace_members", "delete", "workspace_id">,
+		memberId: PathParam<"workspace_members", "delete", "member_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"workspace_members", "delete">>, CheckfuSdkError>
+	delete(
+		workspaceId: PathParam<"workspace_members", "delete", "workspace_id">,
+		memberId: PathParam<"workspace_members", "delete", "member_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"workspace_members", "delete">, CheckfuSdkError>
+	delete(
+		workspaceId: PathParam<"workspace_members", "delete", "workspace_id">,
+		memberId: PathParam<"workspace_members", "delete", "member_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"workspace_members", "delete">
+		| WithResponse<EndpointSuccess<"workspace_members", "delete">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("workspace_members", "delete", {
+					workspace_id: workspaceId,
+					member_id: memberId,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("workspaces.members.delete", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.workspaces.members.delete",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.workspace_members.delete({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** List workspace members. Changes take effect on the next request made with a member key. */
+	list(
+		workspaceId: PathParam<"workspace_members", "list", "workspace_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"workspace_members", "list">>, CheckfuSdkError>
+	list(
+		workspaceId: PathParam<"workspace_members", "list", "workspace_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"workspace_members", "list">, CheckfuSdkError>
+	list(
+		workspaceId: PathParam<"workspace_members", "list", "workspace_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"workspace_members", "list">
+		| WithResponse<EndpointSuccess<"workspace_members", "list">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("workspace_members", "list", { workspace_id: workspaceId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("workspaces.members.list", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.workspaces.members.list",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.workspace_members.list({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Synchronize workspace members. Changes take effect on the next request made with a member key. */
+	sync(
+		workspaceId: PathParam<"workspace_members", "sync", "workspace_id">,
+		params: RequestBody<"workspace_members", "sync">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"workspace_members", "sync">>, CheckfuSdkError>
+	sync(
+		workspaceId: PathParam<"workspace_members", "sync", "workspace_id">,
+		params: RequestBody<"workspace_members", "sync">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"workspace_members", "sync">, CheckfuSdkError>
+	sync(
+		workspaceId: PathParam<"workspace_members", "sync", "workspace_id">,
+		params: RequestBody<"workspace_members", "sync">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"workspace_members", "sync">
+		| WithResponse<EndpointSuccess<"workspace_members", "sync">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("workspace_members", "sync", { workspace_id: workspaceId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("workspaces.members.sync", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.workspaces.members.sync",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.workspace_members.sync({
+									params: pathParams,
+									payload: requestPayload("workspace_members", "sync", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "workspace_members", endpoint: "sync" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Change a workspace role. Changes take effect on the next request made with a member key. */
+	update(
+		workspaceId: PathParam<"workspace_members", "update", "workspace_id">,
+		memberId: PathParam<"workspace_members", "update", "member_id">,
+		params: RequestBody<"workspace_members", "update">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"workspace_members", "update">>, CheckfuSdkError>
+	update(
+		workspaceId: PathParam<"workspace_members", "update", "workspace_id">,
+		memberId: PathParam<"workspace_members", "update", "member_id">,
+		params: RequestBody<"workspace_members", "update">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"workspace_members", "update">, CheckfuSdkError>
+	update(
+		workspaceId: PathParam<"workspace_members", "update", "workspace_id">,
+		memberId: PathParam<"workspace_members", "update", "member_id">,
+		params: RequestBody<"workspace_members", "update">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"workspace_members", "update">
+		| WithResponse<EndpointSuccess<"workspace_members", "update">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("workspace_members", "update", {
+					workspace_id: workspaceId,
+					member_id: memberId,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("workspaces.members.update", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.workspaces.members.update",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.workspace_members.update({
+									params: pathParams,
+									payload: requestPayload("workspace_members", "update", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "workspace_members", endpoint: "update" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+}
+
+export class EffectWorkspacesResource {
+	readonly #runtime: EffectSdkRuntime
+	readonly members: EffectWorkspacesMembersResource
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+		this.members = new EffectWorkspacesMembersResource(runtime)
 	}
 
 	/** Archive a non-default workspace. Archived workspaces cannot be mutated until restored. */

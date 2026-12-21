@@ -42,6 +42,7 @@ export interface SessionPreviewStateRecord {
 
 /** Decoded JSON payload stored in `session_details.system_context_json`. */
 export interface SessionExtendedContext {
+	readonly created_by_member?: string
 	readonly mcp_server_credentials: ReadonlyArray<McpServerCredential>
 	readonly machine_credentials: ReadonlyArray<MachineCredential>
 	readonly vault_ids: ReadonlyArray<string>
@@ -160,6 +161,7 @@ const StoredExtendedContextSchema = Schema.Struct({
 	usage: Schema.optionalKey(StoredModelUsageSchema),
 	turn_usage: Schema.optionalKey(StoredModelUsageSchema),
 	preview: Schema.optionalKey(StoredPreviewStateSchema),
+	created_by_member: Schema.optionalKey(Schema.String),
 	resources_added_at: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
 	system_messages: Schema.optionalKey(Schema.Array(Schema.String)),
 	system_context_length: Schema.optionalKey(Schema.Finite),
@@ -209,6 +211,7 @@ export const decodeSessionExtendedContext = (raw: string): SessionExtendedContex
 					node: record.automation_run.node ?? record.automation_run.node_id ?? "",
 				}
 	return {
+		...(record.created_by_member ? { created_by_member: record.created_by_member } : {}),
 		mcp_server_credentials: record.mcp_server_credentials ?? [],
 		machine_credentials: record.machine_credentials ?? [],
 		vault_ids: record.vault_ids ?? [],
@@ -428,6 +431,7 @@ export const buildSessionViewSnapshot = (
 				}
 	return {
 		id: SdkSessionId.make(meta.sessionId),
+		...(ext.created_by_member ? { created_by_member: ext.created_by_member } : {}),
 		type: "session",
 		workspace_id: WorkspaceId.make(meta.tenantId),
 		status,

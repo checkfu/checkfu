@@ -5269,11 +5269,116 @@ export class WebhooksResource {
 	}
 }
 
-export class WorkspacesResource {
+export class WorkspacesMembersResource {
 	readonly #runtime: PromiseSdkRuntime
 
 	constructor(runtime: PromiseSdkRuntime) {
 		this.#runtime = runtime
+	}
+
+	/** Add a workspace member. Changes take effect on the next request made with a member key. */
+	create(
+		workspaceId: PromiseOperationTypes["workspaces.members.create"]["path"]["workspace_id"],
+		params: PromiseOperationTypes["workspaces.members.create"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["workspaces.members.create"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "workspaces.members.create",
+				method: "POST",
+				path: "/v1/workspaces/{workspace_id}/members",
+				safety: "pre-commit-only",
+			},
+			{ path: { workspace_id: workspaceId }, body: params },
+			options,
+		)
+	}
+
+	/** Remove a workspace member. Changes take effect on the next request made with a member key. */
+	delete(
+		workspaceId: PromiseOperationTypes["workspaces.members.delete"]["path"]["workspace_id"],
+		memberId: PromiseOperationTypes["workspaces.members.delete"]["path"]["member_id"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["workspaces.members.delete"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "workspaces.members.delete",
+				method: "DELETE",
+				path: "/v1/workspaces/{workspace_id}/members/{member_id}",
+				safety: "idempotent",
+			},
+			{ path: { workspace_id: workspaceId, member_id: memberId } },
+			options,
+		)
+	}
+
+	/** List workspace members. Changes take effect on the next request made with a member key. */
+	list(
+		workspaceId: PromiseOperationTypes["workspaces.members.list"]["path"]["workspace_id"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["workspaces.members.list"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "workspaces.members.list",
+				method: "GET",
+				path: "/v1/workspaces/{workspace_id}/members",
+				safety: "idempotent",
+			},
+			{ path: { workspace_id: workspaceId } },
+			options,
+		)
+	}
+
+	/** Synchronize workspace members. Changes take effect on the next request made with a member key. */
+	sync(
+		workspaceId: PromiseOperationTypes["workspaces.members.sync"]["path"]["workspace_id"],
+		params: PromiseOperationTypes["workspaces.members.sync"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["workspaces.members.sync"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "workspaces.members.sync",
+				method: "POST",
+				path: "/v1/workspaces/{workspace_id}/members/sync",
+				safety: "pre-commit-only",
+			},
+			{ path: { workspace_id: workspaceId }, body: params },
+			options,
+		)
+	}
+
+	/** Change a workspace role. Changes take effect on the next request made with a member key. */
+	update(
+		workspaceId: PromiseOperationTypes["workspaces.members.update"]["path"]["workspace_id"],
+		memberId: PromiseOperationTypes["workspaces.members.update"]["path"]["member_id"],
+		params: PromiseOperationTypes["workspaces.members.update"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["workspaces.members.update"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "workspaces.members.update",
+				method: "PATCH",
+				path: "/v1/workspaces/{workspace_id}/members/{member_id}",
+				safety: "pre-commit-only",
+			},
+			{ path: { workspace_id: workspaceId, member_id: memberId }, body: params },
+			options,
+		)
+	}
+}
+
+export class WorkspacesResource {
+	readonly #runtime: PromiseSdkRuntime
+	readonly members: WorkspacesMembersResource
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+		this.members = new WorkspacesMembersResource(runtime)
 	}
 
 	/** Archive a non-default workspace. Archived workspaces cannot be mutated until restored. */
@@ -6369,6 +6474,7 @@ export type JsonUpdateAgentBodyInput = {
 }
 export type JsonApiKeyStatus = "active" | "archived"
 export type JsonCreateApiKeyBodyInput = {
+	readonly member_id?: string | undefined
 	readonly name: string
 	readonly workspace_id?: string | undefined
 	readonly expires_at?: string | undefined
@@ -9986,6 +10092,8 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: never
 		readonly result: {
+			readonly created_by_member?: string | null
+			readonly member_id?: string | null
 			readonly id: string
 			readonly type: "api_key"
 			readonly name: string
@@ -10005,6 +10113,8 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: JsonCreateApiKeyBodyInput
 		readonly result: {
+			readonly created_by_member?: string | null
+			readonly member_id?: string | null
 			readonly id: string
 			readonly type: "api_key"
 			readonly name: string
@@ -10031,6 +10141,8 @@ export interface PromiseOperationTypes {
 		readonly body: never
 		readonly result: {
 			readonly data: ReadonlyArray<{
+				readonly created_by_member?: string | null
+				readonly member_id?: string | null
 				readonly id: string
 				readonly type: "api_key"
 				readonly name: string
@@ -10052,6 +10164,8 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: never
 		readonly result: {
+			readonly created_by_member?: string | null
+			readonly member_id?: string | null
 			readonly id: string
 			readonly type: "api_key"
 			readonly name: string
@@ -13769,6 +13883,7 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: never
 		readonly result: {
+			readonly created_by_member?: string | null
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 			readonly id: string
 			readonly type: "session"
@@ -13892,6 +14007,7 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: JsonCreateSessionBodyInput
 		readonly result: {
+			readonly created_by_member?: string | null
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 			readonly id: string
 			readonly type: "session"
@@ -14027,6 +14143,7 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: JsonForkSessionBodyInput
 		readonly result: {
+			readonly created_by_member?: string | null
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 			readonly id: string
 			readonly type: "session"
@@ -14179,6 +14296,7 @@ export interface PromiseOperationTypes {
 		readonly body: never
 		readonly result: {
 			readonly data: ReadonlyArray<{
+				readonly created_by_member?: string | null
 				readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 				readonly id: string
 				readonly type: "session"
@@ -14299,6 +14417,7 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: JsonReplaySessionTurnBodyInput
 		readonly result: {
+			readonly created_by_member?: string | null
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 			readonly id: string
 			readonly type: "session"
@@ -14422,6 +14541,7 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: never
 		readonly result: {
+			readonly created_by_member?: string | null
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 			readonly id: string
 			readonly type: "session"
@@ -14545,6 +14665,7 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: { readonly harness: "pi"; readonly model: string | JsonAgentModelInput }
 		readonly result: {
+			readonly created_by_member?: string | null
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 			readonly id: string
 			readonly type: "session"
@@ -14662,6 +14783,7 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: JsonUpdateSessionBodyInput
 		readonly result: {
+			readonly created_by_member?: string | null
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 			readonly id: string
 			readonly type: "session"
@@ -17242,6 +17364,80 @@ export interface PromiseOperationTypes {
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
+		}
+	}
+	"workspaces.members.create": {
+		readonly path: { readonly workspace_id: string }
+		readonly query: never
+		readonly body: {
+			readonly identifier: string
+			readonly display_name: string
+			readonly role: "owner" | "admin" | "member" | "viewer"
+		}
+		readonly result: {
+			readonly identifier: string
+			readonly display_name: string
+			readonly role: "owner" | "admin" | "member" | "viewer"
+			readonly id: string
+			readonly created_at: string
+		}
+	}
+	"workspaces.members.delete": {
+		readonly path: { readonly workspace_id: string; readonly member_id: string }
+		readonly query: never
+		readonly body: never
+		readonly result: { readonly id: string; readonly deleted: boolean }
+	}
+	"workspaces.members.list": {
+		readonly path: { readonly workspace_id: string }
+		readonly query: never
+		readonly body: never
+		readonly result: {
+			readonly revision: number
+			readonly watermark: number | null
+			readonly members: ReadonlyArray<{
+				readonly identifier: string
+				readonly display_name: string
+				readonly role: "owner" | "admin" | "member" | "viewer"
+				readonly id: string
+				readonly created_at: string
+			}>
+		}
+	}
+	"workspaces.members.sync": {
+		readonly path: { readonly workspace_id: string }
+		readonly query: never
+		readonly body: {
+			readonly revision: number
+			readonly watermark: number
+			readonly members: ReadonlyArray<{
+				readonly identifier: string
+				readonly display_name: string
+				readonly role: "owner" | "admin" | "member" | "viewer"
+			}>
+		}
+		readonly result: {
+			readonly revision: number
+			readonly watermark: number | null
+			readonly members: ReadonlyArray<{
+				readonly identifier: string
+				readonly display_name: string
+				readonly role: "owner" | "admin" | "member" | "viewer"
+				readonly id: string
+				readonly created_at: string
+			}>
+		}
+	}
+	"workspaces.members.update": {
+		readonly path: { readonly workspace_id: string; readonly member_id: string }
+		readonly query: never
+		readonly body: { readonly role: "owner" | "admin" | "member" | "viewer" }
+		readonly result: {
+			readonly identifier: string
+			readonly display_name: string
+			readonly role: "owner" | "admin" | "member" | "viewer"
+			readonly id: string
+			readonly created_at: string
 		}
 	}
 }

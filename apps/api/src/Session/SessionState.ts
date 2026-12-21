@@ -597,6 +597,7 @@ export const sameAgentAs = (meta: {
 
 /** Input payload required to initialize and open a new session. */
 export interface OpenSessionInput {
+	readonly created_by_member?: string | null
 	readonly session_id: SessionId
 	readonly workspace_id: WorkspaceId
 	readonly agent_id: string

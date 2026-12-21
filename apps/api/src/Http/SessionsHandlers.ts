@@ -258,7 +258,7 @@ import {
 	makeSessionTokenSigningSecretResolver,
 	SessionTokenGrant,
 } from "./SessionTokenAuth.ts"
-import { CallerKeyCheck } from "./ApiKeyAuth.ts"
+import { ActingMember, CallerKeyCheck } from "./ApiKeyAuth.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
 import { makeMountSessionFile } from "./SessionFileMount.ts"
 import { SessionEventBus } from "../Session/SessionEventBus.ts"
@@ -2592,6 +2592,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				const firstMessage = messages[0]
 
 				const opened = yield* runner.openSession({
+					created_by_member: yield* ActingMember,
 					session_id: id,
 					workspace_id: workspaceId,
 					agent_id: agentId,

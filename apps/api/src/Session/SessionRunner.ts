@@ -2292,6 +2292,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 			}
 			const ext: SessionExtendedContext = {
 				...DEFAULT_EXTENDED_CONTEXT,
+				...(input.created_by_member ? { created_by_member: input.created_by_member } : {}),
 				mcp_server_credentials: input.mcp_server_credentials,
 				machine_credentials: input.machine_credentials,
 				vault_ids: input.vault_ids,

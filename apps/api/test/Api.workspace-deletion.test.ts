@@ -140,6 +140,15 @@ it(
 			Effect.gen(function* () {
 				const kept = yield* populate(call, "Kept")
 				const gone = yield* populate(call, "Gone")
+				const { directory } = yield* TenantClient
+				const add = (workspace: string) =>
+					call("POST", `/v1/workspaces/${workspace}/members`, {
+						identifier: "owner",
+						display_name: "Owner",
+						role: "owner",
+					})
+				const removed = idOf((yield* add(gone.workspace)).body)
+				const retained = idOf((yield* add(kept.workspace)).body)
 				const before = yield* remaining(gone.workspace)
 				expect(before).toMatchObject({ sessions: 1, vaults: 1, usage: 1 })
 				expect(before.audit).toBeGreaterThan(0)
@@ -151,6 +160,11 @@ it(
 				})
 				expect((yield* call("GET", path)).status).toBe(404)
 				expect(yield* remaining(gone.workspace)).toEqual(PURGED)
+				expect(yield* directory.activeMember(gone.workspace, removed)).toBeNull()
+				expect(yield* directory.activeMember(kept.workspace, retained)).toMatchObject({
+					id: retained,
+				})
+
 				expect(
 					(yield* call("GET", `/v1/automation_runs/${kept.run}`, undefined, kept.headers)).body,
 				).toMatchObject({ status: "waiting" })

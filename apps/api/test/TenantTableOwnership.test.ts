@@ -40,6 +40,7 @@ const LIVE_TENANT_TABLE_OWNERS = {
 	alarm_jobs: "alarms",
 	idempotency_keys: "idempotency",
 	workspaces: "workspace",
+	workspace_members: "workspace_member",
 	api_keys: "tenant_routed_api_key",
 	named_api_keys: "workspace_named_api_key",
 	agents_v2: "agent",

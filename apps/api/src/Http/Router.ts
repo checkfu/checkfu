@@ -85,6 +85,7 @@ import {
 import { VaultsLive } from "./VaultsHandlers.ts"
 import { WebhooksLive } from "./WebhooksHandlers.ts"
 import { WorkspaceScopeLive } from "./WorkspaceContext.ts"
+import { MembersLive } from "./MembersHandlers.ts"
 import { WorkspacesLive } from "./WorkspacesHandlers.ts"
 
 export { AgentVersionWaitTimeout, IsSupportedAgentModel } from "./AgentsHandlers.ts"
@@ -195,6 +196,7 @@ const ApiMiddlewareLive = Layer.mergeAll(
 const ApiLive = HttpApiBuilder.layer(CheckfuApi).pipe(
 	Layer.provide([
 		ProjectHandlersLive,
+		MembersLive,
 		WorkspacesLive,
 		ApiKeysLive,
 		CustodyLive,

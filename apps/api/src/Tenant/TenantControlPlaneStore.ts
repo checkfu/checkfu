@@ -3,6 +3,7 @@ import {
 	DEFAULT_WORKSPACE_REQUESTS_PER_MINUTE,
 	WORKSPACE_REQUESTS_PER_MINUTE,
 } from "@checkfu/sdk/Limits"
+import { makeMembership } from "./TenantMembers.ts"
 import type { WorkspaceRequestsPerMinute } from "@checkfu/sdk/Limits"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
@@ -96,6 +97,8 @@ export type TenantWorkspaceMutationResult =
 
 /** Persisted named API key record scoped to a workspace. */
 export type TenantNamedApiKeyRecord = {
+	readonly member_id?: string | null
+	readonly created_by_member?: string | null
 	readonly id: string
 	readonly status: "active" | "archived"
 	readonly name: string
@@ -425,6 +428,8 @@ const storedScopes = (text: string | null): ReadonlyArray<string> | null =>
 	text === null ? null : Option.getOrElse(decodeScopes(text), () => [])
 
 const decodeNamedApiKey = (row: SqlRow): TenantNamedApiKeyRecord => ({
+	member_id: rowNullableString(row, "member_id"),
+	created_by_member: rowNullableString(row, "created_by_member"),
 	id: rowString(row, "id"),
 	status: rowString(row, "status") === "archived" ? "archived" : "active",
 	name: rowString(row, "name"),
@@ -950,6 +955,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			}
 			const ts = nowMs ?? now()
 			const nextRevision = existing.revision + 1
+			sql.exec("DELETE FROM workspace_members WHERE workspace_id=?", id)
 			sql.exec(
 				"UPDATE workspaces SET status = 'erased', name = '', name_search = '', description = '', metadata_json = '{}', revision = ?, updated_at = ? WHERE id = ?",
 				nextRevision,
@@ -1020,6 +1026,8 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 	// 2. Named API Keys (stored in directory TenantDO(ws_default))
 	// =========================================================================
 	const createNamedApiKey = (input: {
+		readonly member_id?: string | null
+		readonly created_by_member?: string | null
 		readonly id: string
 		readonly name: string
 		readonly hint: string
@@ -1031,8 +1039,8 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 	}): TenantNamedApiKeyRecord => {
 		const ts = input.now_ms ?? now()
 		sql.exec(
-			`INSERT INTO named_api_keys (id, status, name, hint, secret_hash, workspace_id, created_at, archived_at, expires_at, scopes)
-			 VALUES (?, 'active', ?, ?, ?, ?, ?, 0, ?, ?)
+			`INSERT INTO named_api_keys (id, status, name, hint, secret_hash, workspace_id, created_at, archived_at, expires_at, scopes,member_id,created_by_member)
+ VALUES (?, 'active', ?, ?, ?, ?, ?, 0, ?, ?,?,?)
 			 ON CONFLICT(id) DO NOTHING`,
 			input.id,
 			input.name,
@@ -1042,6 +1050,8 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			ts,
 			input.expires_at ?? null,
 			input.scopes === undefined || input.scopes === null ? null : JSON.stringify(input.scopes),
+			input.member_id ?? null,
+			input.created_by_member ?? null,
 		)
 		const created = getNamedApiKey(input.id)
 		if (created === null) {
@@ -1053,7 +1063,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 	const getNamedApiKey = (id: string): TenantNamedApiKeyRecord | null => {
 		const row = sqlOne(
 			sql,
-			"SELECT id, status, name, hint, secret_hash, workspace_id, created_at, archived_at, last_used_at, expires_at, scopes FROM named_api_keys WHERE id = ?",
+			"SELECT id, status, name, hint, secret_hash, workspace_id, created_at, archived_at, last_used_at, expires_at, scopes,member_id,created_by_member FROM named_api_keys WHERE id = ?",
 			id,
 		)
 		return row === undefined ? null : decodeNamedApiKey(row)
@@ -1062,7 +1072,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 	const getNamedApiKeyByHash = (secretHash: string): TenantNamedApiKeyRecord | null => {
 		const row = sqlOne(
 			sql,
-			"SELECT id, status, name, hint, secret_hash, workspace_id, created_at, archived_at, last_used_at, expires_at, scopes FROM named_api_keys WHERE secret_hash = ?",
+			"SELECT id, status, name, hint, secret_hash, workspace_id, created_at, archived_at, last_used_at, expires_at, scopes,member_id,created_by_member FROM named_api_keys WHERE secret_hash = ?",
 			secretHash,
 		)
 		return row === undefined ? null : decodeNamedApiKey(row)
@@ -1119,7 +1129,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		bindings.push(limit + 1)
 		const rows = sqlAll(
 			sql,
-			`SELECT id, status, name, hint, secret_hash, workspace_id, created_at, archived_at, last_used_at, expires_at, scopes
+			`SELECT id, status, name, hint, secret_hash, workspace_id, created_at, archived_at, last_used_at, expires_at, scopes,member_id,created_by_member
 			 FROM named_api_keys ${where}
 			 ORDER BY created_at ${sqlOrder}, id ${sqlOrder} LIMIT ?`,
 			...bindings,
@@ -2572,6 +2582,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 
 	return {
 		getWorkspace,
+		...makeMembership(sql, now),
 		ensureDefaultWorkspace,
 		createWorkspace,
 		updateWorkspace,

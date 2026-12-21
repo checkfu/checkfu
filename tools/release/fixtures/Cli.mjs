@@ -133,6 +133,17 @@ await fails(
 const workspace = await run(["workspaces", "create", "--name", "Review queue"])
 const workspaceId = ["--workspace-id", workspace.id]
 const workspacePath = `workspaces/${workspace.id}`
+const members = (method, ...args) => ["workspaces:members", method, ...workspaceId, ...args]
+const reader = await run(members("create"), {
+	identifier: "reader",
+	display_name: "Reader",
+	role: "viewer",
+})
+const memberId = ["--member-id", reader.id]
+assert.equal((await run(members("list"))).revision, 1)
+assert.equal((await run(members("update", ...memberId), { role: "member" })).role, "member")
+assert.equal((await run(members("delete", ...memberId))).deleted, true)
+assert.equal((await run(members("sync"), { revision: 3, watermark: 1, members: [] })).revision, 4)
 assert.equal(workspace.status, "active")
 assert.deepEqual(await run(["workspaces", "retrieve", ...workspaceId]), await get(workspacePath))
 await run([

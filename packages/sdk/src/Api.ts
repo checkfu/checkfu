@@ -1,3 +1,4 @@
+import { MemberRole } from "./SchemaPrimitives.ts"
 import { RunGoalConfig } from "./RunGoal.ts"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -12362,6 +12363,154 @@ const workspaceParams = {
 	workspace_id: WorkspaceId.annotate({ description: "Workspace ID" }),
 }
 
+const MemberId = Schema.String.check(
+	Schema.isPattern(/^mem_[0-9a-f]{24}$/u, { expected: "a workspace member ID" }),
+).annotate({ description: "The workspace member ID." })
+const MemberInput = Schema.Struct({
+	identifier: Schema.String.check(
+		Schema.isMaxLength(254),
+		Schema.isPattern(/^\S(?:.*\S)?$/u, {
+			expected: "a name or email without surrounding whitespace",
+		}),
+	).annotate({ description: "A distinct name or email in this workspace." }),
+	display_name: Schema.String.check(
+		Schema.isMaxLength(120),
+		Schema.isPattern(/\S/u, { expected: "a display name" }),
+	).annotate({ description: "Name to show in the members list." }),
+	role: MemberRole.annotate({ description: "The permissions this member has." }),
+})
+const MemberResource = Schema.Struct({
+	...MemberInput.fields,
+	id: MemberId,
+	created_at: Schema.DateTimeUtc,
+})
+const MemberList = Schema.Struct({
+	revision: Schema.Int,
+	watermark: Schema.NullOr(Schema.Int),
+	members: Schema.Array(MemberResource),
+})
+const memberParams = { ...workspaceParams, member_id: MemberId }
+const Members = HttpApiGroup.make("workspace_members")
+	.add(
+		HttpApiEndpoint.post("create", "/v1/workspaces/:workspace_id/members", {
+			params: workspaceParams,
+			payload: MemberInput,
+			success: MemberResource.pipe(HttpApiSchema.status(201)),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Add a workspace member")
+			.annotate(
+				OpenApi.Description,
+				"Add a workspace member. Changes take effect on the next request made with a member key.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "workspaces.members",
+				"x-forge-method-name": "create",
+				"x-checkfu-endpoint": { group: "workspace_members", endpoint: "create" },
+				"x-checkfu-mcp": false,
+				"x-checkfu-cli": {
+					groupDescription: "Add members, change roles and synchronize membership",
+				},
+			}),
+	)
+	.add(
+		HttpApiEndpoint.delete("delete", "/v1/workspaces/:workspace_id/members/:member_id", {
+			params: memberParams,
+			success: Schema.Struct({ id: MemberId, deleted: Schema.Boolean }),
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Remove a workspace member")
+			.annotate(
+				OpenApi.Description,
+				"Remove a workspace member. Changes take effect on the next request made with a member key.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "workspaces.members",
+				"x-forge-method-name": "delete",
+				"x-checkfu-endpoint": { group: "workspace_members", endpoint: "delete" },
+				"x-checkfu-mcp": false,
+				"x-checkfu-cli": {
+					groupDescription: "Add members, change roles and synchronize membership",
+				},
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("list", "/v1/workspaces/:workspace_id/members", {
+			params: workspaceParams,
+			success: MemberList,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List workspace members")
+			.annotate(
+				OpenApi.Description,
+				"List workspace members. Changes take effect on the next request made with a member key.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "workspaces.members",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": { group: "workspace_members", endpoint: "list" },
+				"x-checkfu-mcp": false,
+				"x-checkfu-cli": {
+					groupDescription: "Add members, change roles and synchronize membership",
+				},
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("sync", "/v1/workspaces/:workspace_id/members/sync", {
+			params: workspaceParams,
+			payload: Schema.Struct({
+				revision: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+					description: "Current membership revision.",
+				}),
+				watermark: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+					description: "Increasing source sequence number.",
+				}),
+				members: Schema.Array(MemberInput)
+					.check(Schema.isMaxLength(100))
+					.annotate({ description: "Complete active membership, replacing the previous list." }),
+			}),
+			success: MemberList,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Synchronize workspace members")
+			.annotate(
+				OpenApi.Description,
+				"Synchronize workspace members. Changes take effect on the next request made with a member key.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "workspaces.members",
+				"x-forge-method-name": "sync",
+				"x-checkfu-endpoint": { group: "workspace_members", endpoint: "sync" },
+				"x-checkfu-mcp": false,
+				"x-checkfu-cli": {
+					groupDescription: "Add members, change roles and synchronize membership",
+				},
+			}),
+	)
+	.add(
+		HttpApiEndpoint.patch("update", "/v1/workspaces/:workspace_id/members/:member_id", {
+			params: memberParams,
+			payload: Schema.Struct({ role: MemberInput.fields.role }),
+			success: MemberResource,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Change a workspace role")
+			.annotate(
+				OpenApi.Description,
+				"Change a workspace role. Changes take effect on the next request made with a member key.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "workspaces.members",
+				"x-forge-method-name": "update",
+				"x-checkfu-endpoint": { group: "workspace_members", endpoint: "update" },
+				"x-checkfu-mcp": false,
+				"x-checkfu-cli": {
+					groupDescription: "Add members, change roles and synchronize membership",
+				},
+			}),
+	)
+	.middleware(WorkspaceScope)
+	.middleware(Authentication)
 const workspaceListQuery = {
 	...resourceListQuery,
 	name: Schema.optionalKey(
@@ -12506,6 +12655,7 @@ const Workspaces = HttpApiGroup.make("workspaces")
 
 /** Request body schema for creating a named API key with optional workspace scoping. */
 export const CreateApiKeyBody = Schema.Struct({
+	member_id: Schema.optionalKey(MemberId),
 	name: ApiKeyName.check(isNotBlank("API key name")).annotate({
 		description: "A name that says where the key is used.",
 	}),
@@ -13091,6 +13241,7 @@ type CheckfuApiGroup =
 	| typeof CallerKeys
 	| typeof ToolCallbacks
 	| typeof Auth
+	| typeof Members
 	| typeof Workspaces
 	| typeof ApiKeys
 	| typeof Custody
@@ -13133,6 +13284,7 @@ export const CheckfuApi: HttpApi.HttpApi<
 		CallerKeys.annotateEndpoints(ApiAccess, ["anyone"]),
 		ToolCallbacks.annotateEndpoints(ApiAccess, ["callback_token"]),
 		Auth.annotateEndpoints(ApiAccess, apiKeys),
+		Members.annotateEndpoints(ApiAccess, rootKey),
 		Workspaces.annotateEndpoints(ApiAccess, apiKeys),
 		ApiKeys.annotateEndpoints(ApiAccess, rootKey),
 		Custody.annotateEndpoints(ApiAccess, rootKey),

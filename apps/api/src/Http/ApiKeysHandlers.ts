@@ -12,11 +12,13 @@ import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantNamedApiKeyRecord } from "../Tenant/TenantStore.ts"
 import { CheckfuApi, namedKeyScopes } from "./Api.ts"
-import { NAMED_KEY_PREFIX, apiKeyIdOf, hashApiKey } from "./ApiKeyAuth.ts"
+import { ActingMember, NAMED_KEY_PREFIX, apiKeyIdOf, hashApiKey } from "./ApiKeyAuth.ts"
 import { handled, reject } from "./HttpHelpers.ts"
 
 const apiKeyResource = (record: TenantNamedApiKeyRecord): ApiKeyResource => ({
 	id: ApiKeyId.make(record.id),
+	...(record.member_id ? { member_id: record.member_id } : {}),
+	...(record.created_by_member ? { created_by_member: record.created_by_member } : {}),
 	type: "api_key",
 	name: record.name,
 	hint: record.hint,
@@ -83,6 +85,13 @@ export const ApiKeysLive = HttpApiBuilder.group(CheckfuApi, "api_keys", (handler
 								return yield* reject(409, `Workspace ${scopedWorkspace} is being erased.`)
 							}
 						}
+						if (
+							payload.member_id !== undefined &&
+							(scopedWorkspace === undefined ||
+								!(yield* directory.activeMember(scopedWorkspace, payload.member_id)))
+						) {
+							return yield* reject(400, "Provide the active member and its workspace_id.")
+						}
 						const secret = `${NAMED_KEY_PREFIX}${Base64Url.encode(yield* random.randomBytes(32))}`
 						const hash = yield* hashApiKey(digest, secret)
 						const id = apiKeyIdOf(hash)
@@ -91,6 +100,8 @@ export const ApiKeysLive = HttpApiBuilder.group(CheckfuApi, "api_keys", (handler
 							name,
 							hint: secret.slice(0, NAMED_KEY_PREFIX.length + 4),
 							secret_hash: hash,
+							member_id: payload.member_id ?? null,
+							created_by_member: yield* ActingMember,
 							workspace_id: scopedWorkspace ?? "",
 							expires_at: expires ?? null,
 							scopes: payload.scopes === undefined ? null : [...new Set(payload.scopes)],

@@ -494,3 +494,13 @@ export const workspacesRetrieve =
 	"workspaces.retrieve GET /v1/workspaces/{workspace_id} 0" as SdkFetchRoute<"workspaces.retrieve">
 export const workspacesUpdate =
 	"workspaces.update POST /v1/workspaces/{workspace_id} 24" as SdkFetchRoute<"workspaces.update">
+export const workspacesMembersCreate =
+	"workspaces.members.create POST /v1/workspaces/{workspace_id}/members 24" as SdkFetchRoute<"workspaces.members.create">
+export const workspacesMembersDelete =
+	"workspaces.members.delete DELETE /v1/workspaces/{workspace_id}/members/{member_id} 0" as SdkFetchRoute<"workspaces.members.delete">
+export const workspacesMembersList =
+	"workspaces.members.list GET /v1/workspaces/{workspace_id}/members 0" as SdkFetchRoute<"workspaces.members.list">
+export const workspacesMembersSync =
+	"workspaces.members.sync POST /v1/workspaces/{workspace_id}/members/sync 24" as SdkFetchRoute<"workspaces.members.sync">
+export const workspacesMembersUpdate =
+	"workspaces.members.update PATCH /v1/workspaces/{workspace_id}/members/{member_id} 24" as SdkFetchRoute<"workspaces.members.update">

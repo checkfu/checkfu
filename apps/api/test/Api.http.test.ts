@@ -1012,6 +1012,9 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/workspaces",
 						"/v1/workspaces/{workspace_id}",
 						"/v1/workspaces/{workspace_id}/archive",
+						"/v1/workspaces/{workspace_id}/members",
+						"/v1/workspaces/{workspace_id}/members/sync",
+						"/v1/workspaces/{workspace_id}/members/{member_id}",
 						"/v1/workspaces/{workspace_id}/restore",
 					])
 					const streamGet = spec.paths["/v1/sessions/{session_id}/events/stream"]?.["get"]

@@ -1162,6 +1162,14 @@ const apiKeysCreateCommandSpec: GeneratedOperationDescriptor = {
 	hasBody: true,
 	flags: [
 		{
+			propName: "memberId",
+			flagName: "member-id",
+			wireName: "member_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
 			propName: "name",
 			flagName: "name",
 			wireName: "name",
@@ -1199,6 +1207,11 @@ const apiKeysCreateCommandSpec: GeneratedOperationDescriptor = {
 const apiKeysCreateCommand = CommandMake(
 	"create",
 	{
+		memberId: FlagString("member-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("The workspace member ID."),
+			FlagOptional,
+		),
 		name: FlagString("name").pipe(
 			FlagWithDescription("A name that says where the key is used."),
 			FlagOptional,
@@ -15645,6 +15658,279 @@ const workspacesUpdateCommand = CommandMake(
 	),
 )
 
+const workspacesMembersCreateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "workspaces:members create",
+	apiGroup: "workspace_members",
+	apiEndpoint: "create",
+	hasBody: true,
+	flags: [
+		{
+			propName: "workspaceId",
+			flagName: "workspace-id",
+			wireName: "workspace_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "identifier",
+			flagName: "identifier",
+			wireName: "identifier",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "displayName",
+			flagName: "display-name",
+			wireName: "display_name",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "role",
+			flagName: "role",
+			wireName: "role",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+	],
+}
+
+const workspacesMembersCreateCommand = CommandMake(
+	"create",
+	{
+		workspaceId: FlagString("workspace-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Workspace ID"),
+		),
+		identifier: FlagString("identifier").pipe(
+			FlagWithDescription("A distinct name or email in this workspace."),
+			FlagOptional,
+		),
+		displayName: FlagString("display-name").pipe(
+			FlagWithDescription("Name to show in the members list."),
+			FlagOptional,
+		),
+		role: FlagLiterals("role", ["owner", "admin", "member", "viewer"]).pipe(
+			FlagWithDescription("The permissions this member has."),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(workspacesMembersCreateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Add a workspace member. Changes take effect on the next request made with a member key. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
+const workspacesMembersDeleteCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "workspaces:members delete",
+	apiGroup: "workspace_members",
+	apiEndpoint: "delete",
+	hasBody: false,
+	flags: [
+		{
+			propName: "workspaceId",
+			flagName: "workspace-id",
+			wireName: "workspace_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "memberId",
+			flagName: "member-id",
+			wireName: "member_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const workspacesMembersDeleteCommand = CommandMake(
+	"delete",
+	{
+		workspaceId: FlagString("workspace-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Workspace ID"),
+		),
+		memberId: FlagString("member-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("The workspace member ID."),
+		),
+	},
+	(flags) => invokeGeneratedOperation(workspacesMembersDeleteCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Remove a workspace member. Changes take effect on the next request made with a member key.",
+	),
+)
+
+const workspacesMembersListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "workspaces:members list",
+	apiGroup: "workspace_members",
+	apiEndpoint: "list",
+	hasBody: false,
+	flags: [
+		{
+			propName: "workspaceId",
+			flagName: "workspace-id",
+			wireName: "workspace_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const workspacesMembersListCommand = CommandMake(
+	"list",
+	{
+		workspaceId: FlagString("workspace-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Workspace ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(workspacesMembersListCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List workspace members. Changes take effect on the next request made with a member key.",
+	),
+)
+
+const workspacesMembersSyncCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "workspaces:members sync",
+	apiGroup: "workspace_members",
+	apiEndpoint: "sync",
+	hasBody: true,
+	flags: [
+		{
+			propName: "workspaceId",
+			flagName: "workspace-id",
+			wireName: "workspace_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "revision",
+			flagName: "revision",
+			wireName: "revision",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "watermark",
+			flagName: "watermark",
+			wireName: "watermark",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "members",
+			flagName: "members",
+			wireName: "members",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+	],
+}
+
+const workspacesMembersSyncCommand = CommandMake(
+	"sync",
+	{
+		workspaceId: FlagString("workspace-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Workspace ID"),
+		),
+		revision: FlagInt("revision").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Current membership revision."),
+			FlagOptional,
+		),
+		watermark: FlagInt("watermark").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Increasing source sequence number."),
+			FlagOptional,
+		),
+		members: FlagString("members").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Complete active membership, replacing the previous list. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(workspacesMembersSyncCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Synchronize workspace members. Changes take effect on the next request made with a member key. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
+const workspacesMembersUpdateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "workspaces:members update",
+	apiGroup: "workspace_members",
+	apiEndpoint: "update",
+	hasBody: true,
+	flags: [
+		{
+			propName: "workspaceId",
+			flagName: "workspace-id",
+			wireName: "workspace_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "memberId",
+			flagName: "member-id",
+			wireName: "member_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "role",
+			flagName: "role",
+			wireName: "role",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+	],
+}
+
+const workspacesMembersUpdateCommand = CommandMake(
+	"update",
+	{
+		workspaceId: FlagString("workspace-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Workspace ID"),
+		),
+		memberId: FlagString("member-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("The workspace member ID."),
+		),
+		role: FlagLiterals("role", ["owner", "admin", "member", "viewer"]).pipe(
+			FlagWithDescription("The permissions this member has."),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(workspacesMembersUpdateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Change a workspace role. Changes take effect on the next request made with a member key. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 export const buildGeneratedResourceCommands = <
 	const AgentsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const AgentsVersionsExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -15699,6 +15985,7 @@ export const buildGeneratedResourceCommands = <
 	const WebhooksExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const WebhooksDeliveriesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const WorkspacesExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const WorkspacesMembersExtras extends ReadonlyArray<Command.Any> = readonly [],
 >(extras?: {
 	readonly agents?: AgentsExtras
 	readonly "agents:versions"?: AgentsVersionsExtras
@@ -15753,6 +16040,7 @@ export const buildGeneratedResourceCommands = <
 	readonly webhooks?: WebhooksExtras
 	readonly "webhooks:deliveries"?: WebhooksDeliveriesExtras
 	readonly workspaces?: WorkspacesExtras
+	readonly "workspaces:members"?: WorkspacesMembersExtras
 }) =>
 	[
 		CommandMake("agents").pipe(
@@ -16318,6 +16606,17 @@ export const buildGeneratedResourceCommands = <
 				workspacesRetrieveCommand,
 				workspacesUpdateCommand,
 				...(extras?.["workspaces"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("workspaces:members").pipe(
+			CommandWithDescription("Add members, change roles and synchronize membership"),
+			CommandWithSubcommands([
+				workspacesMembersCreateCommand,
+				workspacesMembersDeleteCommand,
+				workspacesMembersListCommand,
+				workspacesMembersSyncCommand,
+				workspacesMembersUpdateCommand,
+				...(extras?.["workspaces:members"] ?? ([] as const)),
 			]),
 		),
 	] as const

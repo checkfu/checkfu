@@ -96,6 +96,77 @@ const run = async <A, E>(
 }
 
 describe("Named API keys", () => {
+	it("enforces the current role of member keys and refuses stale membership snapshots", async () => {
+		await run((call) =>
+			Effect.gen(function* () {
+				const path = "/v1/workspaces/ws_default/members"
+				const member = { identifier: "reader@example.test", display_name: "Reader", role: "viewer" }
+				const added = yield* call("POST", path, member)
+				expect(added.status).toBe(201)
+				const id = (added.body as { id: string }).id
+				expect(
+					(yield* call("POST", path, { ...member, identifier: "Reader@example.test" })).status,
+				).toBe(409)
+				const key = yield* call("POST", "/v1/api_keys", {
+					name: "Reader",
+					workspace_id: "ws_default",
+					member_id: id,
+				})
+				expect(key.body).toMatchObject({ member_id: id })
+				const headers = bearer(decodeKey(key.body).secret ?? "")
+				const agent = yield* call("POST", "/v1/agents", { name: "A", model: "gpt-4o-mini" })
+				const agentId = (agent.body as { id: string }).id
+				expect((yield* call("GET", "/v1/agents", undefined, headers)).status).toBe(200)
+				expect((yield* call("POST", "/v1/agents/" + agentId, { name: "B" }, headers)).status).toBe(
+					403,
+				)
+				expect((yield* call("PATCH", path + "/" + id, { role: "admin" }, headers)).status).toBe(403)
+				expect((yield* call("PATCH", path + "/" + id, { role: "member" })).status).toBe(200)
+				const limited = decodeKey(
+					(yield* call("POST", "/v1/api_keys", {
+						name: "Read agents",
+						workspace_id: "ws_default",
+						member_id: id,
+						scopes: ["agents:read"],
+					})).body,
+				)
+				expect(
+					(yield* call("POST", "/v1/sessions", { agent: agentId }, bearer(limited.secret ?? "")))
+						.status,
+				).toBe(403)
+				expect(
+					(yield* call("POST", "/v1/api_keys", { name: "Missing workspace", member_id: id }))
+						.status,
+				).toBe(400)
+				const other = (yield* call("POST", "/v1/workspaces", { name: "Other" })).body as {
+					id: string
+				}
+				expect(
+					(yield* call("POST", "/v1/api_keys", {
+						name: "Other",
+						member_id: id,
+						workspace_id: other.id,
+					})).status,
+				).toBe(400)
+				const opened = yield* call("POST", "/v1/sessions", { agent: agentId }, headers)
+				expect(opened.status).toBe(201)
+				expect(opened.body).toMatchObject({ created_by_member: id })
+				const sync = { members: [member], revision: 1, watermark: 10 }
+				expect((yield* call("POST", path + "/sync", sync)).status).toBe(409)
+				expect((yield* call("POST", path + "/sync", { ...sync, revision: 2 })).body).toMatchObject({
+					revision: 3,
+					members: [{ ...member, id }],
+				})
+				expect((yield* call("POST", path + "/sync", { ...sync, revision: 3 })).status).toBe(409)
+				expect((yield* call("POST", "/v1/sessions", { agent: agentId }, headers)).status).toBe(403)
+				expect((yield* call("DELETE", path + "/" + id)).status).toBe(200)
+				expect((yield* call("GET", "/v1/agents", undefined, headers)).status).toBe(401)
+				expect((yield* call("POST", path, member)).status).toBe(201)
+				expect((yield* call("GET", "/v1/agents", undefined, headers)).status).toBe(401)
+			}),
+		)
+	})
+
 	it("records the acting key on audit entries for key, vault and credential changes", async () => {
 		await run((call) =>
 			Effect.gen(function* () {
@@ -398,6 +469,7 @@ describe("Named API keys", () => {
 		)
 		const { health, ...projectGroups } = Struct.omit(CheckfuApi.groups, [
 			"workspaces",
+			"workspace_members",
 			"api_keys",
 			"custody",
 			"budgets",
