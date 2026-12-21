@@ -7700,6 +7700,7 @@ const Environments = HttpApiGroup.make("environments")
 				"x-forge-method-name": "retrieve",
 				"x-checkfu-endpoint": { group: "environments", endpoint: "get" },
 				"x-checkfu-mcp": { name: "environments_getEnvironment" },
+				"x-checkfu-cli": { alias: "get" },
 			}),
 	)
 	.add(

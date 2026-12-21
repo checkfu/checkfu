@@ -62044,6 +62044,9 @@
 				"x-checkfu-mcp": {
 					"name": "environments_getEnvironment"
 				},
+				"x-checkfu-cli": {
+					"alias": "get"
+				},
 				"x-checkfu-access": {
 					"principals": ["root_key", "named_key"],
 					"key_scope": "environments:read"

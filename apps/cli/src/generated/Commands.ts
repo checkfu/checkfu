@@ -2,6 +2,7 @@
 
 import {
 	make as CommandMake,
+	withAlias as CommandWithAlias,
 	withDescription as CommandWithDescription,
 	withExamples as CommandWithExamples,
 	withSubcommands as CommandWithSubcommands,
@@ -5737,7 +5738,7 @@ const environmentsRetrieveCommand = CommandMake(
 		),
 	},
 	(flags) => invokeGeneratedOperation(environmentsRetrieveCommandSpec, flags),
-).pipe(CommandWithDescription("Retrieve an environment by ID"))
+).pipe(CommandWithDescription("Retrieve an environment by ID"), CommandWithAlias("get"))
 
 const environmentsUpdateCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "environments update",

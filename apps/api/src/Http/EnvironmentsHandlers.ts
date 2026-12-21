@@ -320,7 +320,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 						return resource
 					}
 					const status = yield* build(resource.id, resource.config, "read").pipe(
-						Effect.catchTag("HarnessCallFailed", () => reject(503, "Build status unavailable.")),
+						Effect.catch(() => reject(503, "Build status unavailable.")),
 					)
 					return { ...resource, build: status }
 				}).pipe(handled),
@@ -335,7 +335,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 						return yield* reject(503, "Build service unavailable.")
 					}
 					return yield* build(resource.id, resource.config, "rebuild").pipe(
-						Effect.catchTag("HarnessCallFailed", () =>
+						Effect.catch(() =>
 							reject(503, "Could not rebuild the environment. Check build status before retrying."),
 						),
 					)

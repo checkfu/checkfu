@@ -36,6 +36,7 @@ interface ExampleSpec {
 }
 
 interface CliExtension {
+	readonly alias?: string
 	readonly groupDescription?: string
 	readonly fileFields?: ReadonlyArray<string>
 	readonly textOrObjectFields?: ReadonlyArray<string>
@@ -142,6 +143,7 @@ const readCliExtension = (method: Method): CliExtension => {
 	const versionFlag = raw["versionFlag"]
 
 	return {
+		...(typeof raw["alias"] === "string" ? { alias: raw["alias"] } : {}),
 		...(typeof raw["groupDescription"] === "string"
 			? { groupDescription: raw["groupDescription"] }
 			: {}),
@@ -548,6 +550,7 @@ export const generateCliFiles = (forge: Forge): ReadonlyArray<GeneratedFile> => 
 	const runtimeMod = module("../GeneratedRuntime.ts")
 
 	const CommandMake = commandMod.ident("make").as("CommandMake")
+	const CommandWithAlias = commandMod.ident("withAlias").as("CommandWithAlias")
 	const CommandWithDescription = commandMod.ident("withDescription").as("CommandWithDescription")
 	const CommandWithExamples = commandMod.ident("withExamples").as("CommandWithExamples")
 	const CommandWithSubcommands = commandMod.ident("withSubcommands").as("CommandWithSubcommands")
@@ -715,6 +718,9 @@ export const generateCliFiles = (forge: Forge): ReadonlyArray<GeneratedFile> => 
 			out(").pipe(")
 			out.indent(() => {
 				out(CommandWithDescription, "(", JSON.stringify(description), "),")
+				if (cliExt.alias !== undefined) {
+					out(CommandWithAlias, "(", JSON.stringify(cliExt.alias), "),")
+				}
 				if (examples.length > 0) {
 					out(CommandWithExamples, "(", JSON.stringify(examples), "),")
 				}

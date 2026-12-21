@@ -1619,6 +1619,7 @@ describe("Cloudflare Forge pipeline", () => {
 				(file) => file.path === "Commands.ts",
 			)?.content ?? ""
 		expect(commands).not.toContain('CommandWithDescription("Manage ')
+		expect(commands).toContain('CommandWithAlias("get")')
 	})
 
 	it("writes the docs reference tables from the surface catalog, with hand-written CLI commands last", () => {
