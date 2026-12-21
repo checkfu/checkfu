@@ -2633,6 +2633,8 @@ describe("@checkfu/sdk", () => {
 		it("exports complete Forge-generated SDK_OPERATION_BINDINGS and Op type helpers", () => {
 			const ungenerated = new Set(["health", "caller_keys", "tool_callbacks", "auth", "runner"])
 			const internalEndpoints = new Set([
+				"files.download",
+				"artifacts.download",
 				"artifacts.getFileContent",
 				"artifacts.uploadBlob",
 				"files.content",

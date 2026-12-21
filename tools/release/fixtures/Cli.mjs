@@ -434,6 +434,22 @@ const artifact = await run(["artifacts", "create"], {
 	],
 })
 const artifactId = ["--artifact-id", artifact.id]
+assert.match(
+	(
+		await run([
+			"artifacts",
+			"create-link",
+			...artifactId,
+			"--current-version",
+			"1",
+			"--file",
+			"notes.txt",
+			"--expires-in-seconds",
+			"900",
+		])
+	).url,
+	/\/download\?token=.+/u,
+)
 assert.equal((await run(["artifacts", "retrieve", ...artifactId])).version, 1)
 assert.deepEqual(await run(["artifacts", "inspect-skill", ...artifactId, "--at-version", "1"]), {
 	version: 1,
@@ -1401,6 +1417,10 @@ const uploadPath = join(project, "upload.bin")
 await writeFile(uploadPath, uploadedBytes)
 const file = await run(["files", "upload", uploadPath, "--filename", "data.bin"])
 const fileId = ["--file-id", file.id]
+assert.match(
+	(await run(["files", "create-link", ...fileId, "--expires-in-seconds", "900"])).url,
+	/\/download\?token=.+/u,
+)
 assert.equal(file.size, uploadedBytes.byteLength)
 assert.equal(file.sha256, createHash("sha256").update(uploadedBytes).digest("hex"))
 assert.equal((await get(`files/${file.id}`)).filename, "data.bin")

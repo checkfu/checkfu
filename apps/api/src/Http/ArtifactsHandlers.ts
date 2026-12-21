@@ -1,3 +1,5 @@
+import { makeDownloadLinks } from "./DownloadLinks.ts"
+import type * as HttpServerRequest from "effect/http/HttpServerRequest"
 import { decodeAgentSkills } from "@checkfu/domain/Agent"
 import { ArtifactId, decodeMadeFrom, encodeMadeFrom } from "@checkfu/domain/Artifact"
 import type { MadeFrom } from "@checkfu/domain/Artifact"
@@ -673,6 +675,43 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 				)
 			})
 
+		const links = yield* makeDownloadLinks
+		const loadFile = (id: ArtifactId, version: number, workspaceId: WorkspaceId, path: string) =>
+			Effect.gen(function* () {
+				const { manifest } = yield* loadVersion(id, version, workspaceId)
+				const file = manifest.files.find((entry) => entry.path === path)
+				if (file === undefined) {
+					return yield* reject(404, `Artifact ${id} version ${version} has no file "${path}".`)
+				}
+				return file
+			})
+		const download = (
+			request: HttpServerRequest.HttpServerRequest,
+			id: ArtifactId,
+			version: number,
+			workspaceId: WorkspaceId,
+			path: string,
+			expected?: string,
+		) =>
+			Effect.gen(function* () {
+				const file = yield* loadFile(id, version, workspaceId, path)
+				if (expected !== undefined && expected !== file.sha256) {
+					return yield* reject(404, "File changed.")
+				}
+				return yield* serveBytes(request, {
+					etag: `"${file.sha256}"`,
+					size: file.size,
+					contentType: file.content_type,
+					filename: file.path.slice(file.path.lastIndexOf("/") + 1),
+					read: (range) =>
+						Effect.gen(function* () {
+							return (
+								(yield* stored(store.blobStream(id, file.sha256, range))) ??
+								(yield* missingBytes(id, { sha256: file.sha256 }))
+							)
+						}),
+				})
+			})
 		return handlers
 			.handle("create", ({ payload, headers }) =>
 				Effect.gen(function* () {
@@ -981,43 +1020,43 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 			)
 			.handleRaw("getFileContent", ({ params, query, request }) =>
 				Effect.gen(function* () {
-					const workspaceId = yield* CurrentWorkspace
+					return yield* download(
+						request,
+						params.artifact_id,
+						params.version,
+						yield* CurrentWorkspace,
+						query.file,
+					)
+				}).pipe(handled),
+			)
+			.handle("createLink", ({ params, payload }) =>
+				Effect.gen(function* () {
+					const workspace = yield* CurrentWorkspace
 					const id = params.artifact_id
-					const { manifest } = yield* loadVersion(id, params.version, workspaceId)
-					const file = manifest.files.find((entry) => entry.path === query.file)
-					if (file === undefined) {
-						return yield* reject(
-							404,
-							`Artifact ${id} version ${params.version} has no file "${query.file}".`,
-						)
+					const { version, file, expires_in_seconds } = payload
+					const entry = yield* loadFile(id, version, workspace, file)
+					return yield* links.create(
+						workspace,
+						{ group: "artifacts", id, version, file },
+						entry.sha256,
+						expires_in_seconds,
+					)
+				}).pipe(handled),
+			)
+			.handleRaw("download", ({ params, request, query }) =>
+				Effect.gen(function* () {
+					const { target, workspace, sha256 } = yield* links.verify(query.token, params.artifact_id)
+					if (target.group !== "artifacts") {
+						return yield* reject(404, "Invalid download link.")
 					}
-					return yield* serveBytes(request, {
-						etag: `"${file.sha256}"`,
-						size: file.size,
-						contentType: file.content_type,
-						filename: file.path.slice(file.path.lastIndexOf("/") + 1),
-						read: (range) =>
-							Effect.gen(function* () {
-								return (
-									(yield* stored(store.blobStream(id, file.sha256, range))) ??
-									(yield* missingBytes(id, { sha256: file.sha256 }))
-								)
-							}),
-					})
+					return yield* download(request, target.id, target.version, workspace, target.file, sha256)
 				}).pipe(handled),
 			)
 			.handle("getFile", ({ params, query }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.artifact_id
-					const { manifest } = yield* loadVersion(id, params.version, workspaceId)
-					const file = manifest.files.find((entry) => entry.path === query.file)
-					if (file === undefined) {
-						return yield* reject(
-							404,
-							`Artifact ${id} version ${params.version} has no file "${query.file}".`,
-						)
-					}
+					const file = yield* loadFile(id, params.version, workspaceId, query.file)
 					if (file.size > MAX_INLINE_FILE_BYTES) {
 						return yield* reject(
 							400,

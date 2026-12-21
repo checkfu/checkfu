@@ -37,6 +37,8 @@ export const apiKeysRetrieve =
 	"apiKeys.retrieve GET /v1/api_keys/{api_key_id} 0" as SdkFetchRoute<"apiKeys.retrieve">
 export const artifactsCreate =
 	"artifacts.create POST /v1/artifacts 26" as SdkFetchRoute<"artifacts.create">
+export const artifactsCreateLink =
+	"artifacts.createLink POST /v1/artifacts/{artifact_id}/links 24" as SdkFetchRoute<"artifacts.createLink">
 export const artifactsDelete =
 	"artifacts.delete DELETE /v1/artifacts/{artifact_id} 0" as SdkFetchRoute<"artifacts.delete">
 export const artifactsInspectSkill =
@@ -201,6 +203,8 @@ export const evalSetsRunsList =
 	"evalSets.runs.list GET /v1/eval_sets/{eval_set_id}/runs 0 page limit" as SdkFetchRoute<"evalSets.runs.list">
 export const filesCompleteUpload =
 	"files.completeUpload POST /v1/files/{file_id}/complete 24" as SdkFetchRoute<"files.completeUpload">
+export const filesCreateLink =
+	"files.createLink POST /v1/files/{file_id}/links 24" as SdkFetchRoute<"files.createLink">
 export const filesCreateUpload =
 	"files.createUpload POST /v1/files/uploads 24" as SdkFetchRoute<"files.createUpload">
 export const filesDelete =

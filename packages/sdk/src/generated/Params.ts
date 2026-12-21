@@ -35,6 +35,8 @@ export type ApiKeyCreateParams = PromiseOperationTypes["apiKeys.create"]["body"]
 export type ApiKeyListParams = PromiseOperationTypes["apiKeys.list"]["query"]
 /** Parameters for `artifacts.create`. */
 export type ArtifactCreateParams = PromiseOperationTypes["artifacts.create"]["body"]
+/** Parameters for `artifacts.createLink`. */
+export type ArtifactCreateLinkParams = PromiseOperationTypes["artifacts.createLink"]["body"]
 /** Parameters for `artifacts.inspectSkill`. */
 export type ArtifactInspectSkillParams = PromiseOperationTypes["artifacts.inspectSkill"]["query"]
 /** Parameters for `artifacts.list`. */
@@ -148,6 +150,8 @@ export type EvalSetUpdateParams = PromiseOperationTypes["evalSets.update"]["body
 export type EvalSetRunsListParams = PromiseOperationTypes["evalSets.runs.list"]["query"]
 /** Parameters for `files.completeUpload`. */
 export type FileCompleteUploadParams = PromiseOperationTypes["files.completeUpload"]["body"]
+/** Parameters for `files.createLink`. */
+export type FileCreateLinkParams = PromiseOperationTypes["files.createLink"]["body"]
 /** Parameters for `files.createUpload`. */
 export type FileCreateUploadParams = PromiseOperationTypes["files.createUpload"]["body"]
 /** Parameters for `files.list`. */
@@ -420,6 +424,7 @@ export interface ParamsByOperation {
 	readonly "apiKeys.create": ApiKeyCreateParams
 	readonly "apiKeys.list": ApiKeyListParams
 	readonly "artifacts.create": ArtifactCreateParams
+	readonly "artifacts.createLink": ArtifactCreateLinkParams
 	readonly "artifacts.inspectSkill": ArtifactInspectSkillParams
 	readonly "artifacts.list": ArtifactListParams
 	readonly "artifacts.versions.create": ArtifactVersionsCreateParams
@@ -472,6 +477,7 @@ export interface ParamsByOperation {
 	readonly "evalSets.update": EvalSetUpdateParams
 	readonly "evalSets.runs.list": EvalSetRunsListParams
 	readonly "files.completeUpload": FileCompleteUploadParams
+	readonly "files.createLink": FileCreateLinkParams
 	readonly "files.createUpload": FileCreateUploadParams
 	readonly "files.list": FileListParams
 	readonly "goals.create": GoalCreateParams

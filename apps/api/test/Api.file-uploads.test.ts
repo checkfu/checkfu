@@ -20,6 +20,7 @@ import * as Stream from "effect/Stream"
 import type { ByteRange } from "../src/Files/ByteRange.ts"
 import { FileStore, FileStoreError } from "../src/Files/FileStore.ts"
 import { makeStoreFile } from "../src/Files/StoreFile.ts"
+import { SessionTokenSigningSecret } from "../src/Http/SessionTokenAuth.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { DEFAULT_STORAGE_SCOPE as SCOPE } from "../src/Placement.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
@@ -62,6 +63,7 @@ const contentKey = (id: string) => `files/${SCOPE}/${id}/content`
 
 const withFiles = <A>(
 	run: (world: {
+		readonly open: (path: string, headers?: Record<string, string>) => Effect.Effect<Response>
 		readonly store: World["fileStore"]
 		readonly call: (
 			method: string,
@@ -109,6 +111,7 @@ const withFiles = <A>(
 				const storage = yield* FileStore
 				const transfers: Array<{ readonly range: ByteRange | undefined; size: number }> = []
 				const { fetch: apiFetch } = yield* makeApiHandler.pipe(
+					Effect.provideService(SessionTokenSigningSecret, "test-file-links"),
 					Effect.provideService(FileStore, {
 						...storage,
 						put: (id, reservation, body, size) =>
@@ -135,6 +138,7 @@ const withFiles = <A>(
 					}),
 				)
 				return yield* run({
+					open: (path, headers = {}) => sendRequest(apiFetch, { method: "GET", path, headers }),
 					store: fileStore,
 					transfers,
 					call: (method, path, headers) =>
@@ -203,6 +207,86 @@ interface UploadBody {
 }
 
 describe("Files API", () => {
+	it("shares only one file until the exact expiry, including range reads without credentials", () => {
+		let now = Date.UTC(2026, 11, 19)
+		return withFiles(
+			({ send, open, upload, call }) =>
+				Effect.gen(function* () {
+					const file = yield* json<FileBody>(yield* upload("filename=one.txt", bytesOf(16)))
+					const other = yield* json<FileBody>(yield* upload("filename=two.txt", bytesOf(16)))
+					const link = (expires_in_seconds: number) =>
+						send({
+							method: "POST",
+							path: `/v1/files/${file.id}/links`,
+							body: { expires_in_seconds },
+						})
+					const result = yield* link(900)
+					expect(result.status).toBe(201)
+					const { url, expires_at } = yield* json<{ url: string; expires_at: string }>(result)
+					expect(expires_at).toBe(DateTime.formatIso(DateTime.makeUnsafe(now + 900_000)))
+					const address = new URL(url)
+					expect(address.origin).toBe("http://localhost")
+					const path = address.pathname + address.search
+					const part = yield* open(path, { range: "bytes=3-6" })
+					expect(part.status).toBe(206)
+					expect(part.headers.get("cache-control")).toContain("no-store")
+					expect(new Uint8Array(yield* Effect.promise(() => part.arrayBuffer()))).toEqual(
+						bytesOf(16).slice(3, 7),
+					)
+					expect((yield* open(path.replace(file.id, other.id))).status).toBe(404)
+					expect((yield* open(path.replace(".", ".x"))).status).toBe(404)
+					for (const ttl of [899, 900.1, 86_401]) {
+						expect((yield* link(ttl)).status).toBe(400)
+					}
+					const longer = yield* json<{ url: string }>(yield* link(86_400))
+					now += 899_999
+					expect((yield* open(path)).status).toBe(200)
+					now++
+					expect((yield* open(path)).status).toBe(404)
+					yield* call("DELETE", `/v1/files/${file.id}`)
+					expect((yield* open(longer.url.slice(address.origin.length))).status).toBe(404)
+				}),
+			undefined,
+			() => now,
+		)
+	})
+	it("pins an artifact link to its version and path", () =>
+		withFiles(({ send, open }) =>
+			Effect.gen(function* () {
+				const { id } = yield* json<{ id: string }>(
+					yield* send({
+						method: "POST",
+						path: "/v1/artifacts",
+						body: {
+							name: "Report",
+							files: [
+								{ path: "dir/a.txt", content: "first" },
+								{ path: "b.txt", content: "other" },
+							],
+						},
+					}),
+				)
+				const path = `/v1/artifacts/${id}`
+				const create = (file: string) =>
+					send({
+						method: "POST",
+						path: path + "/links",
+						body: { version: 1, file, expires_in_seconds: 900 },
+					})
+				expect((yield* create("missing.txt")).status).toBe(404)
+				const link = new URL((yield* json<{ url: string }>(yield* create("dir/a.txt"))).url)
+				expect(
+					(yield* send({
+						method: "POST",
+						path: path + "/versions",
+						body: { version: 1, files: [{ path: "dir/a.txt", content: "second" }] },
+					})).status,
+				).toBe(201)
+				const response = yield* open(link.pathname + link.search + "&file=b.txt&version=2")
+				expect(yield* Effect.promise(() => response.text())).toBe("first")
+			}),
+		))
+
 	it("uploads a file in parts, resumes after a missing part, and completes it once its SHA-256 matches", () => {
 		let clock = Date.UTC(2026, 11, 19)
 		return withFiles(
