@@ -1,3 +1,4 @@
+import { connectorRules } from "@checkfu/pi/session-protocol"
 import type { McpToolset, OpenApiEffect } from "@checkfu/sdk/Schemas"
 
 export const configuredToolPermission = (
@@ -6,12 +7,12 @@ export const configuredToolPermission = (
 	method?: string,
 	effect?: OpenApiEffect,
 ): "allow" | "ask" | "read_only" | null => {
-	const named = toolset?.configs?.find((config) => config.name === name)
+	const { exact: named, rule } = connectorRules(toolset?.configs, name)
 	const defaults = toolset?.default_config
 	if ((named?.enabled ?? defaults?.enabled) === false) {
 		return null
 	}
-	const policy = named?.permission_policy?.type ?? defaults?.permission_policy?.type
+	const policy = rule?.permission_policy?.type ?? defaults?.permission_policy?.type
 	if (policy === "allow_read_only") {
 		return method === undefined
 			? "read_only"

@@ -90,6 +90,7 @@ export {
 	AgentToolsText,
 	MAX_AGENT_TOOLS_TEXT_LENGTH,
 	McpServerBinding,
+	connectorRules,
 	decodeAgentTools,
 	mcpHostAllowed,
 	openApiToolsets,

@@ -277,6 +277,10 @@ const McpToolset = Schema.Struct({
 					Schema.isMinLength(1),
 					Schema.isMaxLength(MAX_MCP_TOOL_NAME_LENGTH),
 				),
+				match: Schema.optionalKey(Schema.Literals(["prefix", "exclude"])).annotate({
+					description:
+						"Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent.",
+				}),
 				...ConnectorPermissionConfig.fields,
 			}),
 		).check(Schema.isMaxLength(MAX_MCP_TOOL_POLICIES)),

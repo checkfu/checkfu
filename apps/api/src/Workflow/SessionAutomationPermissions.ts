@@ -1,3 +1,4 @@
+import { connectorRules } from "@checkfu/pi/session-protocol"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import type {
 	AgentTool,
@@ -18,10 +19,10 @@ const autoAllows = (
 	toolset: Extract<AgentTool, { type: "mcp_toolset" | "openapi_toolset" }>,
 	name: string,
 ): boolean => {
-	const named = toolset.configs?.find((item) => item.name === name)
+	const { exact: named, rule } = connectorRules(toolset.configs, name)
 	return (
 		(named?.enabled ?? toolset.default_config?.enabled) !== false &&
-		(named?.permission_policy?.type ?? toolset.default_config?.permission_policy?.type) ===
+		(rule?.permission_policy?.type ?? toolset.default_config?.permission_policy?.type) ===
 			"always_allow"
 	)
 }

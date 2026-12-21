@@ -39,7 +39,7 @@ import {
 	parkedCallResult,
 } from "./PiActions.ts"
 import type { Permission } from "./PiActions.ts"
-import type { PermissionSource } from "../Protocol/SessionFields.ts"
+import type { PermissionSource, PermissionRule } from "../Protocol/SessionFields.ts"
 import { assignToolNames } from "./PiToolNames.ts"
 import type { ToolNames } from "./PiToolNames.ts"
 import { scriptOutputSchema } from "./PiToolSchema.ts"
@@ -192,6 +192,7 @@ export const withinCatalog = (
 /** Resolved registry entry pairing an MCP server binding, tool descriptor, assigned names, and permission. */
 export interface McpRegistered {
 	readonly permissionSource: PermissionSource
+	readonly permissionRule?: PermissionRule
 	readonly binding: McpServerBinding
 	readonly tool: McpToolDescriptor
 	readonly names: ToolNames
@@ -222,6 +223,9 @@ export const mcpRegistry = (
 							prefix,
 							permission: decision.permission,
 							permissionSource: decision.source,
+							...(decision.permissionRule === undefined
+								? {}
+								: { permissionRule: decision.permissionRule }),
 							idempotent: mcpIdempotent(agentTools, binding, tool.name),
 							authorization,
 						},
@@ -250,6 +254,7 @@ export const mcpRegistry = (
 		if (entry !== undefined) {
 			byName.set(names.model, {
 				permissionSource: entry.permissionSource,
+				...(entry.permissionRule === undefined ? {} : { permissionRule: entry.permissionRule }),
 				binding: entry.binding,
 				tool: entry.tool,
 				names,
@@ -265,6 +270,9 @@ export const mcpRegistry = (
 			? undefined
 			: {
 					permissionSource: registered.permissionSource,
+					...(registered.permissionRule === undefined
+						? {}
+						: { permissionRule: registered.permissionRule }),
 					server: registered.binding.name,
 					tool: registered.names.public,
 					permission: registered.permission,

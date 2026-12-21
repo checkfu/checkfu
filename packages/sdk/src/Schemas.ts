@@ -349,6 +349,10 @@ export const McpToolset = Schema.Struct({
 					Schema.isMinLength(1),
 					Schema.isMaxLength(MAX_MCP_TOOL_NAME_LENGTH),
 				),
+				match: Schema.optionalKey(Schema.Literals(["prefix", "exclude"])).annotate({
+					description:
+						"Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent.",
+				}),
 				...ConnectorPermissionConfig.fields,
 			}),
 		).check(Schema.isMaxLength(MAX_MCP_TOOL_POLICIES)),
@@ -1654,6 +1658,11 @@ export const ToolAnnotations = Schema.Struct({
 })
 export type ToolAnnotations = typeof ToolAnnotations.Type
 
+export const PermissionRule = Schema.Struct({
+	name: Schema.String.check(Schema.isBetweenLength(1, 128)),
+	match: Schema.Literals(["prefix", "exclude"]),
+})
+export type PermissionRule = typeof PermissionRule.Type
 export const PermissionSource = Schema.Literals([
 	"configured",
 	"default",
@@ -1669,6 +1678,7 @@ export const ToolDisplay = Schema.Struct({
 	tool_title: Schema.optionalKey(ToolTitle),
 	tool_annotations: Schema.optionalKey(ToolAnnotations),
 	permission_source: Schema.optionalKey(PermissionSource),
+	permission_rule: Schema.optionalKey(PermissionRule),
 })
 export type ToolDisplay = typeof ToolDisplay.Type
 

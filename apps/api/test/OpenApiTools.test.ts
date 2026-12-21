@@ -162,6 +162,23 @@ const streamedDocument = (chunks: ReadonlyArray<Uint8Array>) =>
 	)
 
 describe("importing an openapi_toolset at version create", () => {
+	it("rejects approval rules that cannot win for any imported operation", async () => {
+		const toolset = { type: "openapi_toolset", name: "billing", document: billing() } as const
+		const prefix = {
+			match: "prefix",
+			name: "get",
+			permission_policy: { type: "always_ask" },
+		} as const
+		expect(Exit.isSuccess(await run([{ ...toolset, configs: [prefix] }]))).toBe(true)
+		expect(
+			await refusal([
+				{
+					...toolset,
+					configs: [prefix, { name: "getInvoice", permission_policy: { type: "always_allow" } }],
+				},
+			]),
+		).toContain("matches no operation")
+	})
 	it("compiles a hosted YAML document with the existing credential-free request", async () => {
 		const address = "https://billing.example.com/openapi.yaml"
 		const send = vi.fn<typeof fetch>(

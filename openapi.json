@@ -25615,6 +25615,11 @@
 																			"minLength": 1,
 																			"maxLength": 128
 																		},
+																		"match": {
+																			"type": "string",
+																			"enum": ["prefix", "exclude"],
+																			"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																		},
 																		"enabled": {
 																			"type": "boolean",
 																			"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -26216,6 +26221,11 @@
 																			"type": "string",
 																			"minLength": 1,
 																			"maxLength": 128
+																		},
+																		"match": {
+																			"type": "string",
+																			"enum": ["prefix", "exclude"],
+																			"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
 																		},
 																		"enabled": {
 																			"type": "boolean",
@@ -27346,6 +27356,11 @@
 																		"minLength": 1,
 																		"maxLength": 128
 																	},
+																	"match": {
+																		"type": "string",
+																		"enum": ["prefix", "exclude"],
+																		"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																	},
 																	"enabled": {
 																		"type": "boolean",
 																		"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -27941,6 +27956,11 @@
 																		"minLength": 1,
 																		"maxLength": 128
 																	},
+																	"match": {
+																		"type": "string",
+																		"enum": ["prefix", "exclude"],
+																		"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																	},
 																	"enabled": {
 																		"type": "boolean",
 																		"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -28085,6 +28105,11 @@
 																		"minLength": 1,
 																		"maxLength": 128
 																	},
+																	"match": {
+																		"type": "string",
+																		"enum": ["prefix", "exclude"],
+																		"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																	},
 																	"enabled": {
 																		"type": "boolean",
 																		"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -28228,6 +28253,11 @@
 																		"type": "string",
 																		"minLength": 1,
 																		"maxLength": 128
+																	},
+																	"match": {
+																		"type": "string",
+																		"enum": ["prefix", "exclude"],
+																		"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
 																	},
 																	"enabled": {
 																		"type": "boolean",
@@ -28887,6 +28917,11 @@
 																						"minLength": 1,
 																						"maxLength": 128
 																					},
+																					"match": {
+																						"type": "string",
+																						"enum": ["prefix", "exclude"],
+																						"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																					},
 																					"enabled": {
 																						"type": "boolean",
 																						"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -29506,6 +29541,11 @@
 																						"type": "string",
 																						"minLength": 1,
 																						"maxLength": 128
+																					},
+																					"match": {
+																						"type": "string",
+																						"enum": ["prefix", "exclude"],
+																						"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
 																					},
 																					"enabled": {
 																						"type": "boolean",
@@ -30605,6 +30645,11 @@
 																			"minLength": 1,
 																			"maxLength": 128
 																		},
+																		"match": {
+																			"type": "string",
+																			"enum": ["prefix", "exclude"],
+																			"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																		},
 																		"enabled": {
 																			"type": "boolean",
 																			"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -31206,6 +31251,11 @@
 																			"type": "string",
 																			"minLength": 1,
 																			"maxLength": 128
+																		},
+																		"match": {
+																			"type": "string",
+																			"enum": ["prefix", "exclude"],
+																			"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
 																		},
 																		"enabled": {
 																			"type": "boolean",
@@ -32272,6 +32322,11 @@
 																			"minLength": 1,
 																			"maxLength": 128
 																		},
+																		"match": {
+																			"type": "string",
+																			"enum": ["prefix", "exclude"],
+																			"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																		},
 																		"enabled": {
 																			"type": "boolean",
 																			"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -32873,6 +32928,11 @@
 																			"type": "string",
 																			"minLength": 1,
 																			"maxLength": 128
+																		},
+																		"match": {
+																			"type": "string",
+																			"enum": ["prefix", "exclude"],
+																			"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
 																		},
 																		"enabled": {
 																			"type": "boolean",
@@ -34028,6 +34088,11 @@
 																		"minLength": 1,
 																		"maxLength": 128
 																	},
+																	"match": {
+																		"type": "string",
+																		"enum": ["prefix", "exclude"],
+																		"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																	},
 																	"enabled": {
 																		"type": "boolean",
 																		"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -34623,6 +34688,11 @@
 																		"minLength": 1,
 																		"maxLength": 128
 																	},
+																	"match": {
+																		"type": "string",
+																		"enum": ["prefix", "exclude"],
+																		"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																	},
 																	"enabled": {
 																		"type": "boolean",
 																		"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -34767,6 +34837,11 @@
 																		"minLength": 1,
 																		"maxLength": 128
 																	},
+																	"match": {
+																		"type": "string",
+																		"enum": ["prefix", "exclude"],
+																		"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																	},
 																	"enabled": {
 																		"type": "boolean",
 																		"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -34910,6 +34985,11 @@
 																		"type": "string",
 																		"minLength": 1,
 																		"maxLength": 128
+																	},
+																	"match": {
+																		"type": "string",
+																		"enum": ["prefix", "exclude"],
+																		"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
 																	},
 																	"enabled": {
 																		"type": "boolean",
@@ -35585,6 +35665,11 @@
 																						"minLength": 1,
 																						"maxLength": 128
 																					},
+																					"match": {
+																						"type": "string",
+																						"enum": ["prefix", "exclude"],
+																						"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																					},
 																					"enabled": {
 																						"type": "boolean",
 																						"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -36204,6 +36289,11 @@
 																						"type": "string",
 																						"minLength": 1,
 																						"maxLength": 128
+																					},
+																					"match": {
+																						"type": "string",
+																						"enum": ["prefix", "exclude"],
+																						"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
 																					},
 																					"enabled": {
 																						"type": "boolean",
@@ -37296,6 +37386,11 @@
 																			"minLength": 1,
 																			"maxLength": 128
 																		},
+																		"match": {
+																			"type": "string",
+																			"enum": ["prefix", "exclude"],
+																			"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																		},
 																		"enabled": {
 																			"type": "boolean",
 																			"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -37897,6 +37992,11 @@
 																			"type": "string",
 																			"minLength": 1,
 																			"maxLength": 128
+																		},
+																		"match": {
+																			"type": "string",
+																			"enum": ["prefix", "exclude"],
+																			"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
 																		},
 																		"enabled": {
 																			"type": "boolean",
@@ -39072,6 +39172,11 @@
 																			"minLength": 1,
 																			"maxLength": 128
 																		},
+																		"match": {
+																			"type": "string",
+																			"enum": ["prefix", "exclude"],
+																			"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																		},
 																		"enabled": {
 																			"type": "boolean",
 																			"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -39673,6 +39778,11 @@
 																			"type": "string",
 																			"minLength": 1,
 																			"maxLength": 128
+																		},
+																		"match": {
+																			"type": "string",
+																			"enum": ["prefix", "exclude"],
+																			"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
 																		},
 																		"enabled": {
 																			"type": "boolean",
@@ -40866,6 +40976,11 @@
 																			"minLength": 1,
 																			"maxLength": 128
 																		},
+																		"match": {
+																			"type": "string",
+																			"enum": ["prefix", "exclude"],
+																			"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																		},
 																		"enabled": {
 																			"type": "boolean",
 																			"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -41467,6 +41582,11 @@
 																			"type": "string",
 																			"minLength": 1,
 																			"maxLength": 128
+																		},
+																		"match": {
+																			"type": "string",
+																			"enum": ["prefix", "exclude"],
+																			"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
 																		},
 																		"enabled": {
 																			"type": "boolean",
@@ -79988,6 +80108,11 @@
 																					"minLength": 1,
 																					"maxLength": 128
 																				},
+																				"match": {
+																					"type": "string",
+																					"enum": ["prefix", "exclude"],
+																					"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																				},
 																				"enabled": {
 																					"type": "boolean",
 																					"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -80603,6 +80728,11 @@
 																					"type": "string",
 																					"minLength": 1,
 																					"maxLength": 128
+																				},
+																				"match": {
+																					"type": "string",
+																					"enum": ["prefix", "exclude"],
+																					"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
 																				},
 																				"enabled": {
 																					"type": "boolean",
@@ -81175,6 +81305,11 @@
 																					"minLength": 1,
 																					"maxLength": 128
 																				},
+																				"match": {
+																					"type": "string",
+																					"enum": ["prefix", "exclude"],
+																					"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																				},
 																				"enabled": {
 																					"type": "boolean",
 																					"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -81790,6 +81925,11 @@
 																					"type": "string",
 																					"minLength": 1,
 																					"maxLength": 128
+																				},
+																				"match": {
+																					"type": "string",
+																					"enum": ["prefix", "exclude"],
+																					"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
 																				},
 																				"enabled": {
 																					"type": "boolean",
@@ -83061,6 +83201,11 @@
 																								"minLength": 1,
 																								"maxLength": 128
 																							},
+																							"match": {
+																								"type": "string",
+																								"enum": ["prefix", "exclude"],
+																								"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																							},
 																							"enabled": {
 																								"type": "boolean",
 																								"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -83680,6 +83825,11 @@
 																								"minLength": 1,
 																								"maxLength": 128
 																							},
+																							"match": {
+																								"type": "string",
+																								"enum": ["prefix", "exclude"],
+																								"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																							},
 																							"enabled": {
 																								"type": "boolean",
 																								"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -83832,6 +83982,11 @@
 																								"minLength": 1,
 																								"maxLength": 128
 																							},
+																							"match": {
+																								"type": "string",
+																								"enum": ["prefix", "exclude"],
+																								"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																							},
 																							"enabled": {
 																								"type": "boolean",
 																								"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -83983,6 +84138,11 @@
 																								"type": "string",
 																								"minLength": 1,
 																								"maxLength": 128
+																							},
+																							"match": {
+																								"type": "string",
+																								"enum": ["prefix", "exclude"],
+																								"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
 																							},
 																							"enabled": {
 																								"type": "boolean",
@@ -85104,6 +85264,11 @@
 																								"minLength": 1,
 																								"maxLength": 128
 																							},
+																							"match": {
+																								"type": "string",
+																								"enum": ["prefix", "exclude"],
+																								"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																							},
 																							"enabled": {
 																								"type": "boolean",
 																								"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -85723,6 +85888,11 @@
 																								"type": "string",
 																								"minLength": 1,
 																								"maxLength": 128
+																							},
+																							"match": {
+																								"type": "string",
+																								"enum": ["prefix", "exclude"],
+																								"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
 																							},
 																							"enabled": {
 																								"type": "boolean",
@@ -86298,6 +86468,11 @@
 																								"minLength": 1,
 																								"maxLength": 128
 																							},
+																							"match": {
+																								"type": "string",
+																								"enum": ["prefix", "exclude"],
+																								"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																							},
 																							"enabled": {
 																								"type": "boolean",
 																								"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -86917,6 +87092,11 @@
 																								"type": "string",
 																								"minLength": 1,
 																								"maxLength": 128
+																							},
+																							"match": {
+																								"type": "string",
+																								"enum": ["prefix", "exclude"],
+																								"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
 																							},
 																							"enabled": {
 																								"type": "boolean",
@@ -88225,6 +88405,11 @@
 																					"minLength": 1,
 																					"maxLength": 128
 																				},
+																				"match": {
+																					"type": "string",
+																					"enum": ["prefix", "exclude"],
+																					"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																				},
 																				"enabled": {
 																					"type": "boolean",
 																					"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -88840,6 +89025,11 @@
 																					"type": "string",
 																					"minLength": 1,
 																					"maxLength": 128
+																				},
+																				"match": {
+																					"type": "string",
+																					"enum": ["prefix", "exclude"],
+																					"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
 																				},
 																				"enabled": {
 																					"type": "boolean",
@@ -89412,6 +89602,11 @@
 																					"minLength": 1,
 																					"maxLength": 128
 																				},
+																				"match": {
+																					"type": "string",
+																					"enum": ["prefix", "exclude"],
+																					"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																				},
 																				"enabled": {
 																					"type": "boolean",
 																					"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -90027,6 +90222,11 @@
 																					"type": "string",
 																					"minLength": 1,
 																					"maxLength": 128
+																				},
+																				"match": {
+																					"type": "string",
+																					"enum": ["prefix", "exclude"],
+																					"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
 																				},
 																				"enabled": {
 																					"type": "boolean",
@@ -91283,6 +91483,11 @@
 																					"minLength": 1,
 																					"maxLength": 128
 																				},
+																				"match": {
+																					"type": "string",
+																					"enum": ["prefix", "exclude"],
+																					"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																				},
 																				"enabled": {
 																					"type": "boolean",
 																					"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -91898,6 +92103,11 @@
 																					"type": "string",
 																					"minLength": 1,
 																					"maxLength": 128
+																				},
+																				"match": {
+																					"type": "string",
+																					"enum": ["prefix", "exclude"],
+																					"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
 																				},
 																				"enabled": {
 																					"type": "boolean",
@@ -92470,6 +92680,11 @@
 																					"minLength": 1,
 																					"maxLength": 128
 																				},
+																				"match": {
+																					"type": "string",
+																					"enum": ["prefix", "exclude"],
+																					"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																				},
 																				"enabled": {
 																					"type": "boolean",
 																					"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -93085,6 +93300,11 @@
 																					"type": "string",
 																					"minLength": 1,
 																					"maxLength": 128
+																				},
+																				"match": {
+																					"type": "string",
+																					"enum": ["prefix", "exclude"],
+																					"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
 																				},
 																				"enabled": {
 																					"type": "boolean",
@@ -94331,6 +94551,11 @@
 																				"minLength": 1,
 																				"maxLength": 128
 																			},
+																			"match": {
+																				"type": "string",
+																				"enum": ["prefix", "exclude"],
+																				"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																			},
 																			"enabled": {
 																				"type": "boolean",
 																				"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -94942,6 +95167,11 @@
 																				"minLength": 1,
 																				"maxLength": 128
 																			},
+																			"match": {
+																				"type": "string",
+																				"enum": ["prefix", "exclude"],
+																				"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																			},
 																			"enabled": {
 																				"type": "boolean",
 																				"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -95090,6 +95320,11 @@
 																				"minLength": 1,
 																				"maxLength": 128
 																			},
+																			"match": {
+																				"type": "string",
+																				"enum": ["prefix", "exclude"],
+																				"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																			},
 																			"enabled": {
 																				"type": "boolean",
 																				"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -95237,6 +95472,11 @@
 																				"type": "string",
 																				"minLength": 1,
 																				"maxLength": 128
+																			},
+																			"match": {
+																				"type": "string",
+																				"enum": ["prefix", "exclude"],
+																				"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
 																			},
 																			"enabled": {
 																				"type": "boolean",
@@ -96190,6 +96430,11 @@
 																					"minLength": 1,
 																					"maxLength": 128
 																				},
+																				"match": {
+																					"type": "string",
+																					"enum": ["prefix", "exclude"],
+																					"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																				},
 																				"enabled": {
 																					"type": "boolean",
 																					"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -96805,6 +97050,11 @@
 																					"type": "string",
 																					"minLength": 1,
 																					"maxLength": 128
+																				},
+																				"match": {
+																					"type": "string",
+																					"enum": ["prefix", "exclude"],
+																					"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
 																				},
 																				"enabled": {
 																					"type": "boolean",
@@ -97377,6 +97627,11 @@
 																					"minLength": 1,
 																					"maxLength": 128
 																				},
+																				"match": {
+																					"type": "string",
+																					"enum": ["prefix", "exclude"],
+																					"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																				},
 																				"enabled": {
 																					"type": "boolean",
 																					"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -97992,6 +98247,11 @@
 																					"type": "string",
 																					"minLength": 1,
 																					"maxLength": 128
+																				},
+																				"match": {
+																					"type": "string",
+																					"enum": ["prefix", "exclude"],
+																					"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
 																				},
 																				"enabled": {
 																					"type": "boolean",
@@ -102536,6 +102796,11 @@
 																								"minLength": 1,
 																								"maxLength": 128
 																							},
+																							"match": {
+																								"type": "string",
+																								"enum": ["prefix", "exclude"],
+																								"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																							},
 																							"enabled": {
 																								"type": "boolean",
 																								"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -103155,6 +103420,11 @@
 																								"minLength": 1,
 																								"maxLength": 128
 																							},
+																							"match": {
+																								"type": "string",
+																								"enum": ["prefix", "exclude"],
+																								"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																							},
 																							"enabled": {
 																								"type": "boolean",
 																								"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -103307,6 +103577,11 @@
 																								"minLength": 1,
 																								"maxLength": 128
 																							},
+																							"match": {
+																								"type": "string",
+																								"enum": ["prefix", "exclude"],
+																								"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																							},
 																							"enabled": {
 																								"type": "boolean",
 																								"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -103458,6 +103733,11 @@
 																								"type": "string",
 																								"minLength": 1,
 																								"maxLength": 128
+																							},
+																							"match": {
+																								"type": "string",
+																								"enum": ["prefix", "exclude"],
+																								"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
 																							},
 																							"enabled": {
 																								"type": "boolean",
@@ -121697,6 +121977,11 @@
 																					"minLength": 1,
 																					"maxLength": 128
 																				},
+																				"match": {
+																					"type": "string",
+																					"enum": ["prefix", "exclude"],
+																					"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																				},
 																				"enabled": {
 																					"type": "boolean",
 																					"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -122312,6 +122597,11 @@
 																					"type": "string",
 																					"minLength": 1,
 																					"maxLength": 128
+																				},
+																				"match": {
+																					"type": "string",
+																					"enum": ["prefix", "exclude"],
+																					"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
 																				},
 																				"enabled": {
 																					"type": "boolean",
@@ -122884,6 +123174,11 @@
 																					"minLength": 1,
 																					"maxLength": 128
 																				},
+																				"match": {
+																					"type": "string",
+																					"enum": ["prefix", "exclude"],
+																					"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																				},
 																				"enabled": {
 																					"type": "boolean",
 																					"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -123499,6 +123794,11 @@
 																					"type": "string",
 																					"minLength": 1,
 																					"maxLength": 128
+																				},
+																				"match": {
+																					"type": "string",
+																					"enum": ["prefix", "exclude"],
+																					"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
 																				},
 																				"enabled": {
 																					"type": "boolean",
@@ -124885,6 +125185,11 @@
 																					"minLength": 1,
 																					"maxLength": 128
 																				},
+																				"match": {
+																					"type": "string",
+																					"enum": ["prefix", "exclude"],
+																					"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																				},
 																				"enabled": {
 																					"type": "boolean",
 																					"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -125500,6 +125805,11 @@
 																					"type": "string",
 																					"minLength": 1,
 																					"maxLength": 128
+																				},
+																				"match": {
+																					"type": "string",
+																					"enum": ["prefix", "exclude"],
+																					"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
 																				},
 																				"enabled": {
 																					"type": "boolean",
@@ -126072,6 +126382,11 @@
 																					"minLength": 1,
 																					"maxLength": 128
 																				},
+																				"match": {
+																					"type": "string",
+																					"enum": ["prefix", "exclude"],
+																					"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																				},
 																				"enabled": {
 																					"type": "boolean",
 																					"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -126687,6 +127002,11 @@
 																					"type": "string",
 																					"minLength": 1,
 																					"maxLength": 128
+																				},
+																				"match": {
+																					"type": "string",
+																					"enum": ["prefix", "exclude"],
+																					"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
 																				},
 																				"enabled": {
 																					"type": "boolean",
@@ -129224,6 +129544,11 @@
 																					"minLength": 1,
 																					"maxLength": 128
 																				},
+																				"match": {
+																					"type": "string",
+																					"enum": ["prefix", "exclude"],
+																					"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																				},
 																				"enabled": {
 																					"type": "boolean",
 																					"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -129839,6 +130164,11 @@
 																					"type": "string",
 																					"minLength": 1,
 																					"maxLength": 128
+																				},
+																				"match": {
+																					"type": "string",
+																					"enum": ["prefix", "exclude"],
+																					"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
 																				},
 																				"enabled": {
 																					"type": "boolean",
@@ -130411,6 +130741,11 @@
 																					"minLength": 1,
 																					"maxLength": 128
 																				},
+																				"match": {
+																					"type": "string",
+																					"enum": ["prefix", "exclude"],
+																					"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+																				},
 																				"enabled": {
 																					"type": "boolean",
 																					"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -131026,6 +131361,11 @@
 																					"type": "string",
 																					"minLength": 1,
 																					"maxLength": 128
+																				},
+																				"match": {
+																					"type": "string",
+																					"enum": ["prefix", "exclude"],
+																					"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
 																				},
 																				"enabled": {
 																					"type": "boolean",
@@ -228427,6 +228767,22 @@
 								"enum": ["configured", "default", "annotation", "method"],
 								"description": "Why the call was allowed or asked. configured: set on this tool. default: the toolset default. annotation: the server's read-only hint. method: the HTTP method of an OpenAPI operation."
 							},
+							"permission_rule": {
+								"type": "object",
+								"properties": {
+									"name": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 128
+									},
+									"match": {
+										"type": "string",
+										"enum": ["prefix", "exclude"]
+									}
+								},
+								"required": ["name", "match"],
+								"additionalProperties": false
+							},
 							"truncated": {
 								"type": "boolean",
 								"enum": [true]
@@ -231231,6 +231587,11 @@
 																"minLength": 1,
 																"maxLength": 128
 															},
+															"match": {
+																"type": "string",
+																"enum": ["prefix", "exclude"],
+																"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+															},
 															"enabled": {
 																"type": "boolean",
 																"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -231818,6 +232179,11 @@
 																"minLength": 1,
 																"maxLength": 128
 															},
+															"match": {
+																"type": "string",
+																"enum": ["prefix", "exclude"],
+																"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+															},
 															"enabled": {
 																"type": "boolean",
 																"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -231962,6 +232328,11 @@
 																"minLength": 1,
 																"maxLength": 128
 															},
+															"match": {
+																"type": "string",
+																"enum": ["prefix", "exclude"],
+																"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
+															},
 															"enabled": {
 																"type": "boolean",
 																"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
@@ -232105,6 +232476,11 @@
 																"type": "string",
 																"minLength": 1,
 																"maxLength": 128
+															},
+															"match": {
+																"type": "string",
+																"enum": ["prefix", "exclude"],
+																"description": "Omit to match one exact name. A prefix applies its permission policy to names starting with name. An exclusion uses the toolset default for one name. Exact policies win, followed by exclusions and then the longest prefix. Only exact names can change enabled or idempotent."
 															},
 															"enabled": {
 																"type": "boolean",

@@ -15,6 +15,7 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { operationProblem } from "../OpenApi/OpenApiEnvelope.ts"
 import type { OpenApiPreview } from "../OpenApi/Preview.ts"
+import { connectorRules } from "@checkfu/pi/session-protocol"
 import { publicDocumentHost } from "@checkfu/pi/openapi"
 import { reject } from "./HttpHelpers.ts"
 import { CustomToolFaults, OpenApiImporter } from "./ToolSchemas.ts"
@@ -347,7 +348,7 @@ export const importedTools = (
 					`openapi_toolset "${tool.name}" has the name of one of the agent's MCP servers; their tools would share mcp__${tool.name}__.`,
 				)
 			}
-			return yield* checkedSchemas(
+			const checked = yield* checkedSchemas(
 				"operations" in tool
 					? yield* supplied(
 							tool,
@@ -358,5 +359,17 @@ export const importedTools = (
 						)
 					: yield* imported(tool),
 			)
+			const selected = new Set(
+				checked.operations.map((operation) => connectorRules(checked.configs, operation.name).rule),
+			)
+			for (const config of checked.configs ?? []) {
+				if (config.match !== undefined && !selected.has(config)) {
+					return yield* reject(
+						400,
+						`The ${config.match} rule "${config.name}" matches no operation of openapi_toolset "${tool.name}".`,
+					)
+				}
+			}
+			return checked
 		}),
 	)

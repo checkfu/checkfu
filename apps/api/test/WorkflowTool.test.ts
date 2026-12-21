@@ -470,4 +470,26 @@ it("keeps managed Automation runs out of Session follow-up MCP tools", () => {
 	expect(
 		sessionAutomationScriptTool(configuration, configuration, credential, "get_status"),
 	).toBeDefined()
+	const limited = {
+		...configuration,
+		tools: [
+			{
+				type: "mcp_toolset",
+				mcp_server_name: credential.mcp_server_name,
+				configs: [
+					{ match: "prefix", name: "get_", permission_policy: { type: "always_allow" } },
+					{ match: "exclude", name: "get_secret" },
+				],
+			},
+		],
+	} as const
+	expect(
+		sessionAutomationScriptTool(configuration, limited, credential, "get_status"),
+	).toBeDefined()
+	expect(
+		sessionAutomationScriptTool(configuration, limited, credential, "get_secret"),
+	).toBeUndefined()
+	expect(
+		sessionAutomationScriptTool(limited, configuration, credential, "get_secret"),
+	).toBeUndefined()
 })
