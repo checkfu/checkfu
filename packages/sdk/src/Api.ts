@@ -108,9 +108,6 @@ import {
 	FILE_MOUNT_ROOT,
 	ArtifactName,
 	ArtifactPath,
-	FileLinkBody,
-	ArtifactLinkBody,
-	DownloadLink,
 	ArtifactContentType,
 	FileId,
 	FileName,
@@ -10722,6 +10719,25 @@ const Automations = HttpApiGroup.make("automations")
 	.middleware(Authentication)
 
 const apiKeys = ["root_key", "named_key"] as const
+const linkLifetime = Schema.Int.check(Schema.isBetween({ minimum: 900, maximum: 86_400 })).annotate(
+	{
+		description: "Seconds until the link expires (900 to 86400)",
+	},
+)
+
+/** Lifetime of a link to an uploaded file. */
+export const FileLinkBody = Schema.Struct({ expires_in_seconds: linkLifetime })
+
+/** The exact version and path to share. */
+export const ArtifactLinkBody = Schema.Struct({
+	version: PositiveInt.annotate({ description: "Artifact version number" }),
+	file: ArtifactPath.annotate({ description: "Path of the file inside the version" }),
+	expires_in_seconds: linkLifetime,
+})
+
+/** Anyone with this URL can download one file until expiry. */
+export const DownloadLink = Schema.Struct({ url: Schema.String, expires_at: Schema.DateTimeUtc })
+
 const fileParams = { file_id: FileId.annotate({ description: "File ID" }) }
 
 const FileLifetimeFromString = Schema.String.check(

@@ -2861,25 +2861,6 @@ export const ArtifactPath = Schema.String.check(
 )
 export type ArtifactPath = typeof ArtifactPath.Type
 
-const linkLifetime = Schema.Int.check(Schema.isBetween({ minimum: 900, maximum: 86_400 })).annotate(
-	{
-		description: "Seconds until the link expires (900 to 86400)",
-	},
-)
-
-/** Lifetime of a link to an uploaded file. */
-export const FileLinkBody = Schema.Struct({ expires_in_seconds: linkLifetime })
-
-/** The exact version and path to share. */
-export const ArtifactLinkBody = Schema.Struct({
-	version: PositiveInt.annotate({ description: "Artifact version number" }),
-	file: ArtifactPath.annotate({ description: "Path of the file inside the version" }),
-	expires_in_seconds: linkLifetime,
-})
-
-/** Anyone with this URL can download one file until expiry. */
-export const DownloadLink = Schema.Struct({ url: Schema.String, expires_at: Schema.DateTimeUtc })
-
 export const ArtifactContentType = Schema.String.check(
 	Schema.isMinCodePoints(3),
 	Schema.isMaxCodePoints(MAX_ARTIFACT_CONTENT_TYPE_LENGTH),
