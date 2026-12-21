@@ -1184,6 +1184,31 @@ describe("tool calls that wait on an answer", () => {
 
 				// The environment says whether sessions have a browser; the agent says it may use one.
 				const plain = yield* call("POST", "/v1/environments", { name: "Plain" })
+				const cdp = { type: "cdp", url: "wss://browser.example.com/session" }
+				const remote = yield* call("POST", "/v1/environments", {
+					name: "Remote browser",
+					config: { type: "self_hosted", browser: cdp },
+				})
+				expect(remote).toMatchObject({ status: 201, body: { config: { browser: cdp } } })
+				expect(remote.body.warnings).toBeUndefined()
+				for (const config of [
+					{ type: "cloud", browser: cdp },
+					{
+						type: "self_hosted",
+						browser: cdp,
+						networking: { type: "limited", allowed_hosts: ["browser.example.com"] },
+					},
+					...[
+						"ws://browser.example.com",
+						"wss://localhost",
+						"wss://user:pass@browser.example.com",
+						"wss://browser.example.com/?token=secret",
+					].map((url) => ({ type: "self_hosted", browser: { type: "cdp", url } })),
+				]) {
+					expect(
+						(yield* call("POST", "/v1/environments", { name: "Invalid browser", config })).status,
+					).toBe(400)
+				}
 				const withBrowser = yield* call("POST", "/v1/environments", {
 					name: "With browser",
 					config: { type: "cloud", browser: { type: "cloud" } },
@@ -1198,7 +1223,7 @@ describe("tool calls that wait on an answer", () => {
 					{
 						type: "browser_disabled",
 						message:
-							"This deployment gives sessions no browser. Set CHECKFU_BROWSER_ENABLED=true and deploy again to turn it on.",
+							"Cloud browsers are disabled. Set CHECKFU_BROWSER_ENABLED=true and deploy again, or use a self-hosted CDP browser.",
 					},
 				]
 				expect(withBrowser.body.warnings).toEqual(browserDisabled)

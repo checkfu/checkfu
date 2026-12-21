@@ -1462,6 +1462,22 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					turn: number,
 					taskId: number,
 				): Promise<WorkspaceToolResult> => {
+					if (call.name === "browser") {
+						const config = environmentConfig()
+						if (
+							config?.type !== "self_hosted" ||
+							config.browser?.type !== "cdp" ||
+							config.networking.type !== "unrestricted"
+						) {
+							return failed("This environment has no self-hosted browser.")
+						}
+						const { browserCommand } = await import("./CdpBrowser.ts")
+						const argv = browserCommand(config.browser.url, call.arguments)
+						if (!argv) {
+							return failed("Supply an HTTP or HTTPS page URL and a JavaScript expression.")
+						}
+						return machine.command(argv, { cwd: WORKING_DIRECTORY, seconds: 30 }, signal)
+					}
 					if (call.name === BASH_TOOL.name) {
 						return runBash(call.arguments, signal)
 					}

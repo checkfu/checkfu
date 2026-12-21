@@ -297,16 +297,35 @@
 					"maxItems": 8
 				},
 				"browser": {
-					"type": "object",
-					"properties": {
-						"type": {
-							"type": "string",
-							"enum": ["cloud"]
+					"anyOf": [
+						{
+							"type": "object",
+							"properties": {
+								"type": {
+									"type": "string",
+									"enum": ["cloud"]
+								}
+							},
+							"required": ["type"],
+							"additionalProperties": false
+						},
+						{
+							"type": "object",
+							"properties": {
+								"type": {
+									"type": "string",
+									"enum": ["cdp"]
+								},
+								"url": {
+									"type": "string",
+									"maxLength": 2048
+								}
+							},
+							"required": ["type", "url"],
+							"additionalProperties": false
 						}
-					},
-					"required": ["type"],
-					"additionalProperties": false,
-					"description": "Gives the environment's sessions a web browser. cloud runs it on Checkfu. A session's agent also needs a browser_toolset to use it."
+					],
+					"description": "Attach a cloud browser or a dedicated CDP endpoint on an unrestricted self_hosted environment. The agent needs a browser_toolset. Only cloud supports handoff."
 				},
 				"machine": {
 					"type": "object",

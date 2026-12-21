@@ -8386,7 +8386,7 @@ export type JsonEnvironmentConfig = {
 		readonly steps?: ReadonlyArray<JsonEnvironmentSetupStep>
 	}
 	readonly services?: ReadonlyArray<JsonEnvironmentService>
-	readonly browser?: { readonly type: "cloud" }
+	readonly browser?: { readonly type: "cloud" } | { readonly type: "cdp"; readonly url: string }
 	readonly machine?: {
 		readonly instance_type?: "standard-1" | "standard-2" | "standard-3" | "standard-4"
 		readonly idle_timeout_seconds?: number
@@ -8450,7 +8450,10 @@ export type JsonCreateEnvironmentBodyInput = {
 					  }
 					| undefined
 				readonly services?: ReadonlyArray<JsonEnvironmentServiceInput> | undefined
-				readonly browser?: { readonly type: "cloud" } | undefined
+				readonly browser?:
+					| { readonly type: "cloud" }
+					| { readonly type: "cdp"; readonly url: string }
+					| undefined
 				readonly machine?:
 					| {
 							readonly instance_type?:
@@ -8502,7 +8505,7 @@ export type JsonDockerfileImportResult = {
 			readonly steps?: ReadonlyArray<JsonEnvironmentSetupStep>
 		}
 		readonly services?: ReadonlyArray<JsonEnvironmentService>
-		readonly browser?: { readonly type: "cloud" }
+		readonly browser?: { readonly type: "cloud" } | { readonly type: "cdp"; readonly url: string }
 		readonly machine?: {
 			readonly instance_type?: "standard-1" | "standard-2" | "standard-3" | "standard-4"
 			readonly idle_timeout_seconds?: number
@@ -8557,7 +8560,10 @@ export type JsonUpdateEnvironmentBodyInput = {
 					  }
 					| undefined
 				readonly services?: ReadonlyArray<JsonEnvironmentServiceInput> | undefined
-				readonly browser?: { readonly type: "cloud" } | undefined
+				readonly browser?:
+					| { readonly type: "cloud" }
+					| { readonly type: "cdp"; readonly url: string }
+					| undefined
 				readonly machine?:
 					| {
 							readonly instance_type?:

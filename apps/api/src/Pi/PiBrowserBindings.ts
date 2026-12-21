@@ -23,7 +23,7 @@ export const browserWarnings = (enabled: boolean, asksForBrowser: boolean) =>
 				warnings: [
 					{
 						type: "browser_disabled" as const,
-						message: `This deployment gives sessions no browser. Set ${BROWSER_ENABLED_ENV}=true and deploy again to turn it on.`,
+						message: `Cloud browsers are disabled. Set ${BROWSER_ENABLED_ENV}=true and deploy again, or use a self-hosted CDP browser.`,
 					},
 				],
 			}

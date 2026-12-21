@@ -2,6 +2,7 @@ import type { WorkerLoader } from "@cloudflare/workers-types"
 import { defineExtension } from "@earendil-works/pi-durable"
 import type { Extension, ToolRegistration } from "@earendil-works/pi-durable"
 import { obj, str } from "@earendil-works/pi-schema"
+import { piWorkspaceExtension } from "../Workspace/PiWorkspace.ts"
 import type { BrowserBinding } from "agents/browser"
 import { BROWSER_HANDOFF_TOOL, BROWSER_TOOL } from "../Protocol/BrowserTools.ts"
 import type { BrowserToolName } from "../Protocol/BrowserTools.ts"
@@ -23,6 +24,41 @@ export const BROWSER_NOT_OPENED =
 	"The browser could not be started for this session. Tell the user the browser tools are not available right now."
 
 const BROWSER_PROMPT = `You have a real web browser. Its tabs, cookies and sign-ins carry over between calls for as long as the browser lives. When a page needs something only a person can do (signing in, a second factor, a CAPTCHA), open that page first and then call ${BROWSER_HANDOFF_TOOL}. Never ask the user to type a password into the chat.`
+
+const CDP_HANDOFF =
+	"Human handoff is unavailable on a self-hosted CDP browser. Never ask for credentials in chat."
+
+/** Run the browser call inside the runner's network boundary. */
+export const cdpExtension = (
+	enabled: ReadonlyArray<BrowserToolName>,
+	run: Parameters<typeof piWorkspaceExtension>[2],
+): Extension => {
+	const workspace = piWorkspaceExtension(
+		[
+			{
+				name: BROWSER_TOOL,
+				description:
+					"Open an HTTP or HTTPS URL in a fresh isolated browser context and evaluate a JavaScript expression on the loaded page. Return a JSON value. Use document.title to read the title. State does not persist between calls.",
+				parameters: {
+					type: "object",
+					properties: { url: { type: "string" }, expression: { type: "string" } },
+					required: ["url", "expression"],
+					additionalProperties: false,
+				},
+			},
+		],
+		undefined,
+		run,
+	)
+	return defineExtension({
+		name: BROWSER_EXTENSION,
+		sections: [{ key: "browser", render: () => CDP_HANDOFF }],
+		tools: [
+			...(enabled.includes(BROWSER_TOOL) ? (workspace.tools ?? []) : []),
+			...(enabled.includes(BROWSER_HANDOFF_TOOL) ? [handoffTool(false, CDP_HANDOFF)] : []),
+		],
+	})
+}
 
 const unavailable = (name: string, description: string, message: string): ToolRegistration => ({
 	name,

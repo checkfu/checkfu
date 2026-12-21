@@ -12,7 +12,7 @@ FROM node:24-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1
 ARG TARGETARCH
 RUN printf 'Acquire::EnableSrvRecords "false";\n' > /etc/apt/apt.conf.d/99checkfu-no-srv && \
 	apt-get update && \
-	apt-get install -y --no-install-recommends ca-certificates curl git jq python3 python3-pip python3-venv ripgrep unzip zstd && \
+	apt-get install -y --no-install-recommends ca-certificates curl git jq python3 python3-pip python3-venv python3-websocket ripgrep unzip zstd && \
 	python3 -m compileall -q /usr/lib/python3* && \
 	rm -rf /var/lib/apt/lists/*
 RUN case "$TARGETARCH" in \

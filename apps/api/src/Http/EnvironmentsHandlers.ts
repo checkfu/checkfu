@@ -45,6 +45,15 @@ const SELF_HOSTED_MACHINE =
 	"A self_hosted environment's runner chooses its machines: machine applies only to a cloud environment."
 
 const refuseUnsupportedConfig = (config: EnvironmentConfig) => {
+	if (
+		config.browser?.type === "cdp" &&
+		(config.type !== "self_hosted" || config.networking.type !== "unrestricted")
+	) {
+		return reject(
+			400,
+			"A CDP browser requires a self_hosted environment with unrestricted networking. The remote browser controls its own network.",
+		)
+	}
 	const problem =
 		config.type === "self_hosted" && config.machine !== undefined
 			? SELF_HOSTED_MACHINE
@@ -102,7 +111,7 @@ const environmentResource = (browser: boolean) => (record: TenantEnvironmentReco
 		name: record.name,
 		description: record.description,
 		config,
-		...browserWarnings(browser, config.browser !== undefined),
+		...browserWarnings(browser, config.browser?.type === "cloud"),
 		runner_key:
 			record.runner_key_digest === "" || record.runner_key_created_at === null
 				? null
@@ -249,7 +258,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 								name: payload.name,
 								description,
 								config,
-								...browserWarnings(browser, config.browser !== undefined),
+								...browserWarnings(browser, config.browser?.type === "cloud"),
 								runner_key: null,
 								...metadataFields,
 								created_at: createdAt,
@@ -270,7 +279,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 						name: payload.name,
 						description,
 						config,
-						...browserWarnings(browser, config.browser !== undefined),
+						...browserWarnings(browser, config.browser?.type === "cloud"),
 						runner_key: null,
 						...metadataFields,
 						created_at: createdAt,

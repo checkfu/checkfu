@@ -1195,11 +1195,29 @@ export const EnvironmentType = Schema.Literals(["cloud", "self_hosted"]).annotat
 })
 export type EnvironmentType = typeof EnvironmentType.Type
 
-export const EnvironmentBrowser = Schema.Struct({
-	type: Schema.Literal("cloud"),
-}).annotate({
+export const EnvironmentBrowser = Schema.Union([
+	Schema.Struct({ type: Schema.Literal("cloud") }),
+	Schema.Struct({
+		type: Schema.Literal("cdp"),
+		url: Schema.String.check(
+			Schema.isMaxLength(2048),
+			Schema.makeFilter((url) => {
+				const target = URL.canParse(url) ? new URL(url) : undefined
+				return (
+					(target !== undefined &&
+						target.protocol === "wss:" &&
+						!target.username &&
+						!target.password &&
+						!/[?#]/u.test(url) &&
+						!isLocalOrPrivateHost(target.hostname)) ||
+					"Use a public wss browser endpoint without credentials, query or fragment."
+				)
+			}),
+		),
+	}),
+]).annotate({
 	description:
-		"Gives the environment's sessions a web browser. cloud runs it on Checkfu. A session's agent also needs a browser_toolset to use it.",
+		"Attach a cloud browser or a dedicated CDP endpoint on an unrestricted self_hosted environment. The agent needs a browser_toolset. Only cloud supports handoff.",
 })
 export type EnvironmentBrowser = typeof EnvironmentBrowser.Type
 

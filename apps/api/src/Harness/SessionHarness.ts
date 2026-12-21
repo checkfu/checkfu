@@ -1439,11 +1439,11 @@ export const SessionHarnessLive = boundedHarness(
 										),
 									)).flatMap((held) => (held === null ? [] : [held])),
 								})
-					const environmentNetworking =
-						(prepared.environment_config === undefined
+					const activeEnvironment =
+						prepared.environment_config === undefined
 							? environmentConfig
 							: prepared.environment_config
-						)?.networking ?? null
+					const environmentNetworking = activeEnvironment?.networking ?? null
 					const allowWebSearch =
 						!repliesOnly &&
 						(environmentNetworking === null || environmentNetworking.type === "unrestricted")
@@ -1512,6 +1512,9 @@ export const SessionHarnessLive = boundedHarness(
 						...(tools === undefined ? {} : { tools }),
 						...(builtins === undefined ? {} : { builtins }),
 						...(subagents === undefined ? {} : { subagents }),
+						...(!repliesOnly && activeEnvironment?.browser?.type === "cdp"
+							? { browserProvider: "cdp" as const }
+							: {}),
 						...(!repliesOnly ? { allowWebSearch, networking: environmentNetworking } : {}),
 						...(connectionRequests ? { connectionRequests: true as const } : {}),
 						...(args.output === undefined ? {} : { output: args.output }),
