@@ -110,6 +110,7 @@ import {
 	TenantListingStore,
 	TenantUsageStore,
 } from "./Tenant/TenantDataStores.ts"
+import { ResizeMessageImage } from "./Http/MessageImages.ts"
 import { ApiTracerDisabledWhen, makeApiHandler } from "./Http/Router.ts"
 import { dashboardSession } from "./Http/ApiKeyAuth.ts"
 import { previewOpenApiToolset } from "./Http/OpenApiTools.ts"
@@ -619,7 +620,28 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 	mcpEventRecoveryRunner = yield* McpEventRunner.pipe(Effect.provide(services))
 	const runtime = yield* Cloudflare.Worker
 	yield* schedulePriceRefresh(runtime)
+	const images = yield* Cloudflare.Images.Images("MESSAGE_IMAGES").pipe(
+		Effect.provide(Cloudflare.Images.ImagesBinding),
+	)
 	const handler = yield* makeApiHandler.pipe(
+		Effect.provideService(ResizeMessageImage, (input, edge, quality) =>
+			Effect.gen(function* () {
+				const pipeline = yield* images.input(input)
+				const result = yield* pipeline
+					.transform({ width: edge, height: edge, fit: "scale-down" })
+					.output({ format: "image/jpeg", quality, background: "#ffffff", anim: false })
+				const response = yield* result.response
+				return new Uint8Array(
+					yield* Effect.tryPromise({
+						try: () => response.arrayBuffer(),
+						catch: () => "Image read failed" as const,
+					}),
+				)
+			}).pipe(
+				Effect.provideService(RuntimeContext, runtime),
+				Effect.orElseSucceed(() => null),
+			),
+		),
 		Scope.provide(scope),
 		Effect.provide(services),
 		Effect.provideService(RuntimeContext, runtime),

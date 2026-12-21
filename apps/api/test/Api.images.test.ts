@@ -20,7 +20,11 @@ import * as Schedule from "effect/Schedule"
 import { BEARER_KEY_ROUTE } from "@checkfu/pi/catalog-providers"
 import { ProviderCredentialRegistry } from "../src/Connection/ProviderCredentialRegistry.ts"
 import { statusOf } from "../src/Http/Api.ts"
-import { checkImageInputSupport, requireImageInput } from "../src/Http/MessageImages.ts"
+import {
+	ResizeMessageImage,
+	checkImageInputSupport,
+	requireImageInput,
+} from "../src/Http/MessageImages.ts"
 import { ModelImageSupport } from "../src/Http/ModelImageSupport.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { makeProviderCredentialTestStore } from "./helpers/ProviderCredentialTestStore.ts"
@@ -99,6 +103,7 @@ const world = async (
 		contexts: ReadonlyArray<TranscriptContext>,
 		upload: (content_type: string, bytes: Uint8Array<ArrayBuffer>) => Effect.Effect<{ id: string }>,
 	) => Effect.Effect<void>,
+	resize?: typeof ResizeMessageImage.Service,
 ) => {
 	const contexts: Array<TranscriptContext> = []
 	const script = async (
@@ -136,7 +141,9 @@ const world = async (
 	try {
 		await Effect.runPromise(
 			Effect.gen(function* () {
-				const { fetch: apiFetch } = yield* makeApiHandler
+				const { fetch: apiFetch } = yield* makeApiHandler.pipe(
+					Effect.provideService(ResizeMessageImage, resize),
+				)
 				const call: Call = (method, path, payload) =>
 					Effect.gen(function* () {
 						const res = yield* sendRequest(apiFetch, {
@@ -280,6 +287,72 @@ describe("image input", () => {
 				expect(jpeg.status, JSON.stringify(jpeg.body)).toBe(200)
 				expect(jpeg.body.data[0].content[0]).toMatchObject({ media_type: "image/jpeg" })
 			}),
+		)
+	}, 30_000)
+
+	it("resizes the large image in a combined first turn in order, reducing dimensions before quality", async () => {
+		const attempts: Array<[number, number]> = []
+		await world(
+			(call, contexts, upload) =>
+				Effect.gen(function* () {
+					const large = new Uint8Array(6_000_000)
+					large.set([255, 216, 255])
+					const original = yield* upload("image/jpeg", large)
+					const agent = yield* call("POST", "/v1/agents", { name: "Viewer", model: "gpt-4o-mini" })
+					const env = yield* call("POST", "/v1/environments", { name: "Env" })
+					const created = yield* call("POST", "/v1/sessions", {
+						agent: agent.body.id,
+						environment_id: env.body.id,
+						initial_events: [
+							message([{ type: "image", source: { type: "file", file_id: original.id } }]),
+							message([base64(PNG)]),
+						],
+					})
+					expect(created.status, JSON.stringify(created.body)).toBe(201)
+					yield* until(call, created.body.id, stopped("end_turn"))
+					expect(imagesOf(contexts[0]!, "user")).toEqual([
+						{ type: "image", data: JPEG, mimeType: "image/jpeg" },
+						{ type: "image", data: PNG, mimeType: "image/png" },
+					])
+					expect((yield* call("GET", "/v1/files/" + original.id)).body.size).toBe(large.length)
+					expect(attempts).toHaveLength(3)
+					expect(attempts[0]![0]).toBeGreaterThan(attempts[1]![0])
+					expect(attempts[1]![0]).toBe(attempts[2]![0])
+					expect(attempts[0]![1]).toBe(attempts[1]![1])
+					expect(attempts[1]![1]).toBeGreaterThan(attempts[2]![1])
+				}),
+			(_, side, quality) =>
+				Effect.sync(() => {
+					attempts.push([side, quality])
+					if (attempts.length === 3) {
+						return Uint8Array.from(atob(JPEG), (c) => c.charCodeAt(0))
+					}
+					const result = new Uint8Array(1_200_000)
+					result.set([255, 216, 255])
+					return result
+				}),
+		)
+	}, 30_000)
+
+	it("keeps fitting images byte-for-byte and refuses an oversized animation without flattening it", async () => {
+		await world(
+			(call, contexts, upload) =>
+				Effect.gen(function* () {
+					const id = yield* session(call)
+					const gif = new Uint8Array(2_000_000)
+					gif.set([71, 73, 70, 56, 57, 97])
+					const file = yield* upload("image/gif", gif)
+					const path = `/v1/sessions/${id}/events`
+					const refused = yield* call("POST", path, {
+						events: [message([{ type: "image", source: { type: "file", file_id: file.id } }])],
+					})
+					expect(refused.status).toBe(400)
+					expect(refused.body.error.message).toContain("Send fewer or smaller images.")
+					expect((yield* call("POST", path, { events: [message([base64(PNG)])] })).status).toBe(200)
+					yield* until(call, id, stopped("end_turn"))
+					expect(imagesOf(contexts[0]!, "user")[0]?.data).toBe(PNG)
+				}),
+			() => Effect.die(new Error("Unexpected resize")),
 		)
 	}, 30_000)
 
