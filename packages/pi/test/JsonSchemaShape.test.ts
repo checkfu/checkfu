@@ -1,3 +1,4 @@
+import type { Json } from "effect/Schema"
 import { describe, expect, it } from "vitest"
 import { schemaShapeFault } from "../src/Pi/JsonSchemaShape.ts"
 import { schemaFault } from "../src/Pi/PiSchemaFault.ts"
@@ -23,14 +24,15 @@ describe("schemaShapeFault", () => {
 	})
 
 	it("takes the schemas real tools and older drafts write", () => {
-		for (const schema of [
+		const schemas: ReadonlyArray<Json> = [
 			{},
 			{ type: ["string", "null"], maxLength: 10 },
 			{ type: "object", properties: { a: true }, required: ["a"], additionalProperties: false },
 			{ type: "array", items: [{ type: "string" }, { type: "integer" }] },
 			{ type: "number", minimum: 0, exclusiveMinimum: true },
 			{ $defs: { n: { type: "integer" } }, $ref: "#/$defs/n", "x-vendor": { anything: 1 } },
-		]) {
+		]
+		for (const schema of schemas) {
 			expect(schemaShapeFault(schema)).toBeNull()
 		}
 	})

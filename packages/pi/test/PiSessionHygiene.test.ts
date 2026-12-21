@@ -368,7 +368,7 @@ describe("PiSession turn setup", () => {
 		const declared = ["subagent_start", "subagent_wait"].map((name) => ({
 			name,
 			description: `The ${name} tool.`,
-			parameters: { type: "object", properties: {} },
+			parameters: { type: "object" as const, properties: {} },
 		}))
 
 		const session = await Effect.runPromise(
