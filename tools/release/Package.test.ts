@@ -11,7 +11,7 @@ import { gzipSync } from "node:zlib"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { packTar } from "modern-tar"
-import { afterAll, beforeAll, beforeEach, expect, it } from "vitest"
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { OAuthClientRegistry } from "../../apps/api/src/Connection/OAuthClientRegistry.ts"
 import { ProviderCredentialRegistry } from "../../apps/api/src/Connection/ProviderCredentialRegistry.ts"
 import {
@@ -1155,58 +1155,84 @@ const startRuntimeSelectionJourney = async (owner: Checkfu) => {
 	return { id: session.id, switched, persisted }
 }
 
-it(
-	"starts the installed runner with the packaged default image from an empty project",
-	{ timeout: 25_000, tags: ["acceptance"] },
-	async () => {
-		const environmentId = `env_${"a".repeat(24)}`
-		const key = "ckr_package_fixture"
-		const leased = Promise.withResolvers<Request>()
-		await withTestApi(
-			async (url) => {
-				const runner = execute(
-					consumerNode,
-					[
-						cli,
-						"--base-url",
-						url,
-						"runner",
-						"--environment",
-						environmentId,
-						"--runner-id",
-						"package-fixture",
-					],
-					{ cwd: consumer, env: env({ CHECKFU_RUNNER_KEY: key }), timeout: 12_000 },
-				)
-				try {
-					const request = await Promise.race([
-						leased.promise,
-						runner.then(() => {
-							throw new Error("The installed runner exited before leasing work")
-						}),
-					])
-					expect(request.method).toBe("POST")
-					expect(new URL(request.url).pathname).toBe(`/v1/environments/${environmentId}/work/lease`)
-					expect(request.headers.get("authorization")).toBe(`Bearer ${key}`)
-					expect(await request.json()).toMatchObject({ runner_id: "package-fixture", capacity: 16 })
-					runner.child.kill("SIGINT")
-					const { stderr } = await runner
-					expect(stderr).toContain(`ghcr.io/checkfu/sandbox:${await unifiedSandboxImageTag()}`)
-					expect(stderr).not.toContain(key)
-				} finally {
-					if (runner.child.exitCode === null && runner.child.signalCode === null) {
-						runner.child.kill("SIGKILL")
-						await runner.catch(() => undefined)
+describe("installed runner", () => {
+	const runnerEnv = env({
+		PATH:
+			process.platform === "darwin" ? env().PATH + ":/usr/local/bin:/opt/homebrew/bin" : env().PATH,
+	})
+	let image: string
+	beforeAll(async () => {
+		image = `ghcr.io/checkfu/sandbox:${await unifiedSandboxImageTag()}`
+		const { stdout } = await execute("docker", ["image", "ls", "--quiet", image], {
+			env: runnerEnv,
+			timeout: 5000,
+		})
+		if (!stdout.trim()) {
+			await execute("docker", ["pull", "--platform", "linux/amd64", image], {
+				env: runnerEnv,
+				timeout: 60_000,
+			})
+		}
+	}, 75_000)
+
+	it(
+		"starts the installed runner with the packaged default image from an empty project",
+		{ timeout: 25_000, tags: ["acceptance"] },
+		async () => {
+			const environmentId = `env_${"a".repeat(24)}`
+			const key = "ckr_package_fixture"
+			const leased = Promise.withResolvers<Request>()
+			await withTestApi(
+				async (url) => {
+					const runner = execute(
+						consumerNode,
+						[
+							cli,
+							"--base-url",
+							url,
+							"runner",
+							"--environment",
+							environmentId,
+							"--runner-id",
+							"package-fixture",
+						],
+						{ cwd: consumer, env: { ...runnerEnv, CHECKFU_RUNNER_KEY: key }, timeout: 12_000 },
+					)
+					try {
+						const request = await Promise.race([
+							leased.promise,
+							runner.then(() => {
+								throw new Error("The installed runner exited before leasing work")
+							}),
+						])
+						expect(request.method).toBe("POST")
+						expect(new URL(request.url).pathname).toBe(
+							`/v1/environments/${environmentId}/work/lease`,
+						)
+						expect(request.headers.get("authorization")).toBe(`Bearer ${key}`)
+						expect(await request.json()).toMatchObject({
+							runner_id: "package-fixture",
+							capacity: 16,
+						})
+						runner.child.kill("SIGINT")
+						const { stderr } = await runner
+						expect(stderr).toContain(image)
+						expect(stderr).not.toContain(key)
+					} finally {
+						if (runner.child.exitCode === null && runner.child.signalCode === null) {
+							runner.child.kill("SIGKILL")
+							await runner.catch(() => undefined)
+						}
 					}
-				}
-			},
-			(request) => {
-				leased.resolve(request)
-				return Promise.resolve(Response.json({ type: "work_lease", items: [] }))
-			},
-		)
-	},
-)
+				},
+				(request) => {
+					leased.resolve(request)
+					return Promise.resolve(Response.json({ type: "work_lease", items: [] }))
+				},
+			)
+		},
+	)
+})
 
 for (const surface of ["cli", "yaml"] as const) {
 	it(
