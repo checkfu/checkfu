@@ -30,6 +30,22 @@ export const ApiCalls = {
 	dashboardSession: {
 		args: Schema.Tuple([
 			Schema.Union([
+				Schema.Struct({
+					type: Schema.Literal("authorize"),
+					token: Schema.String,
+					code: Schema.String,
+					binding: Schema.String,
+					proof: Schema.String,
+				}),
+				Schema.Struct({
+					type: Schema.Literal("exchange"),
+					token: Schema.String,
+					binding: Schema.String,
+					proof: Schema.NullOr(Schema.String),
+					access: Schema.String,
+					refresh: Schema.String,
+				}),
+				Schema.Struct({ type: Schema.Literal("invalidate"), token: Schema.String }),
 				Schema.Struct({ type: Schema.Literal("open"), key: Schema.String }),
 				Schema.Struct({ type: Schema.Literals(["inspect", "list"]), token: Schema.String }),
 				Schema.Struct({ type: Schema.Literal("revoke"), token: Schema.String, id: Schema.String }),
@@ -37,6 +53,7 @@ export const ApiCalls = {
 		]),
 		result: Schema.NullOr(
 			Schema.Union([
+				Schema.Struct({ type: Schema.Literal("granted") }),
 				Schema.Struct({ type: Schema.Literal("opened"), id: Schema.String, token: Schema.String }),
 				Schema.Struct({
 					type: Schema.Literal("active"),

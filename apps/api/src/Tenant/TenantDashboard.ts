@@ -1,6 +1,24 @@
 import { rowNumber, rowString, rowNullableString, sqlAll, sqlOne } from "../Sqlite/SqlStorage.ts"
 import type { DoSql } from "../Sqlite/SqlStorage.ts"
 
+type GrantCommand =
+	| {
+			readonly type: "issue"
+			readonly session: string
+			readonly hash: string
+			readonly binding: string
+			readonly proof: string
+	  }
+	| {
+			readonly type: "exchange"
+			readonly hash: string
+			readonly binding: string
+			readonly proof: string | null
+			readonly access: string
+			readonly refresh: string
+	  }
+	| { readonly type: "resolve" | "revoke"; readonly hash: string }
+
 /** Sessions belong to the signing-in credential. Only the digest of each bearer is retained. */
 export const makeDashboardStore = (sql: DoSql, now: () => number) => {
 	const openDashboard = (
@@ -67,5 +85,79 @@ export const makeDashboardStore = (sql: DoSql, now: () => number) => {
 			principal,
 			id,
 		) !== undefined
-	return { openDashboard, getDashboard, listDashboards, revokeDashboard }
+	const oauthGrant = (command: GrantCommand) =>
+		sql.transaction(() => {
+			const ts = now()
+			const { hash } = command
+			if (command.type === "issue") {
+				return sqlOne(
+					sql,
+					"INSERT INTO oauth_grants SELECT ?,token_hash,?,?,?,'code',? FROM dashboard_sessions WHERE token_hash=? AND member_id IS NOT NULL AND revoked_at IS NULL AND expires_at>? RETURNING session",
+					hash,
+					hash,
+					command.binding,
+					command.proof,
+					ts + 60_000,
+					command.session,
+					ts,
+				)
+					? command.session
+					: null
+			}
+			const row = sqlOne(
+				sql,
+				"SELECT * FROM oauth_grants JOIN dashboard_sessions ON token_hash=session WHERE hash=? AND revoked_at IS NULL AND expires_at>?",
+				hash,
+				ts,
+			)
+			if (!row) {
+				return null
+			}
+			const family = rowString(row, "family")
+			const kind = rowString(row, "kind")
+			const session = rowString(row, "session")
+			const revoke = () => {
+				sql.exec("DELETE FROM oauth_grants WHERE family=?", family)
+				return null
+			}
+			switch (command.type) {
+				case "revoke":
+					return revoke()
+				case "resolve":
+					return kind === "access" && rowNumber(row, "expires") > ts ? session : null
+				case "exchange": {
+					if (
+						command.binding !== rowString(row, "binding") ||
+						command.proof !== rowNullableString(row, "proof")
+					) {
+						return null
+					}
+					if (kind === "used") {
+						return revoke()
+					}
+					if (
+						kind !== (command.proof === null ? "refresh" : "code") ||
+						rowNumber(row, "expires") <= ts
+					) {
+						return null
+					}
+					sql.exec("UPDATE oauth_grants SET kind='used' WHERE hash=?", hash)
+					sql.exec(
+						"INSERT INTO oauth_grants VALUES (?,?,?,?,NULL,'access',?),(?,?,?,?,NULL,'refresh',?)",
+						command.access,
+						session,
+						family,
+						command.binding,
+						ts + 300_000,
+						command.refresh,
+						session,
+						family,
+						command.binding,
+						rowNumber(row, "expires_at"),
+					)
+					return session
+				}
+			}
+		})
+	return { oauthGrant, openDashboard, getDashboard, listDashboards, revokeDashboard }
 }

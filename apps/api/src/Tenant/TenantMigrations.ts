@@ -576,4 +576,13 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE TABLE agent_profiles(workspace_id TEXT NOT NULL,agent_id TEXT NOT NULL,name TEXT NOT NULL,version INTEGER NOT NULL,generation INTEGER NOT NULL,follow_latest INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(workspace_id,agent_id,name))",
 		],
 	},
+	{
+		version: 59,
+		name: "oauth_grants",
+		statements: [
+			"CREATE TABLE oauth_grants(hash TEXT PRIMARY KEY,session TEXT NOT NULL REFERENCES dashboard_sessions(token_hash) ON DELETE CASCADE,family TEXT NOT NULL,binding TEXT NOT NULL,proof TEXT,kind TEXT NOT NULL,expires INTEGER NOT NULL)",
+			"CREATE INDEX oauth_family ON oauth_grants(family)",
+			"CREATE INDEX oauth_session ON oauth_grants(session)",
+		],
+	},
 ]
