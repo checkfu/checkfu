@@ -259,6 +259,8 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 						Effect.succeed({ _tag: "refused" as const, reason, message }),
 					),
 				),
+			environmentBuild: (id, config, action) =>
+				Effect.orDie(workspace(`build-${id}`).environmentBuild(id, config, action)),
 			prepareWorkspace: (sessionId, token, repositories, config, environmentId, gitIdentity) =>
 				traceRpcEffect(
 					telemetry,

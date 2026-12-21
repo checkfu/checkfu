@@ -498,6 +498,12 @@ describe("Cloudflare Forge pipeline", () => {
 			{ group: "environments", name: "list", httpMethod: "GET", path: "/v1/environments" },
 			{
 				group: "environments",
+				name: "rebuild",
+				httpMethod: "POST",
+				path: "/v1/environments/{environment_id}/rebuild",
+			},
+			{
+				group: "environments",
 				name: "retrieve",
 				httpMethod: "GET",
 				path: "/v1/environments/{environment_id}",
@@ -1613,6 +1619,7 @@ describe("Cloudflare Forge pipeline", () => {
 				(file) => file.path === "Commands.ts",
 			)?.content ?? ""
 		expect(commands).not.toContain('CommandWithDescription("Manage ')
+		expect(commands).toContain('CommandWithAlias("get")')
 	})
 
 	it("writes the docs reference tables from the surface catalog, with hand-written CLI commands last", () => {

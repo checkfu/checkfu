@@ -85,6 +85,7 @@
 | `POST`   | `/v1/custody/rewrap`                                                             | `root_key`                               |                              |                                   |
 | `POST`   | `/v1/decisions`                                                                  | `root_key`, `named_key`                  | `decisions:write`            |                                   |
 | `POST`   | `/v1/environments/{environment_id}/archive`                                      | `root_key`, `named_key`                  | `environments:write`         |                                   |
+| `POST`   | `/v1/environments/{environment_id}/rebuild`                                      | `root_key`, `named_key`                  | `environments:write`         |                                   |
 | `DELETE` | `/v1/environments/{environment_id}/runner_key`                                   | `root_key`, `named_key`                  | `environments:write`         |                                   |
 | `POST`   | `/v1/environments/{environment_id}/runner_key`                                   | `root_key`, `named_key`                  | `environments:write`         |                                   |
 | `POST`   | `/v1/environments/{environment_id}/sessions/{session_id}/egress`                 | `runner_key`                             |                              |                                   |

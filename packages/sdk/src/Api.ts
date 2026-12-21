@@ -159,6 +159,7 @@ import {
 	DockerfileImportResult,
 	ImportDockerfileBody,
 	EnvironmentDescription,
+	EnvironmentBuild,
 	EnvironmentId,
 	EnvironmentName,
 	EnvironmentSnapshot,
@@ -7699,6 +7700,25 @@ const Environments = HttpApiGroup.make("environments")
 				"x-forge-method-name": "retrieve",
 				"x-checkfu-endpoint": { group: "environments", endpoint: "get" },
 				"x-checkfu-mcp": { name: "environments_getEnvironment" },
+				"x-checkfu-cli": { alias: "get" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("rebuild", "/v1/environments/:environment_id/rebuild", {
+			params: environmentParams,
+			success: EnvironmentBuild,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Rebuild an environment")
+			.annotate(
+				OpenApi.Description,
+				"Build the saved cloud setup in a fresh machine now, even during retry backoff. Returns the build status including the last 4 KiB of output on failure.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "environments",
+				"x-forge-method-name": "rebuild",
+				"x-checkfu-endpoint": { group: "environments", endpoint: "rebuild" },
+				"x-checkfu-mcp": false,
 			}),
 	)
 	.add(

@@ -1,4 +1,5 @@
 import { SETUP_PACKAGE_MANAGERS } from "@checkfu/authoring/environment-setup"
+import { EnvironmentBuild } from "@checkfu/sdk/Schemas"
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Predicate from "effect/Predicate"
@@ -10,6 +11,7 @@ import type { MachineSetupPlan, SetupOutcome, SetupStepName } from "./MachineSet
 import { inPieces } from "./RepoWorkspaceDisk.ts"
 
 const LAYER_FORMAT = 1
+const TAIL_LENGTH = 4096
 const PART_BYTES = 2 * 1024 * 1024
 const LAYER_MS = 15 * 60 * 1000
 const BUILD_SUFFIX = "/layer-build"
@@ -62,6 +64,7 @@ ldconfig 2>/dev/null || true`
 /** Stored description of a finished environment layer, written after all of its parts. */
 export const LayerManifest = Schema.Struct({
 	format: Schema.Literal(LAYER_FORMAT),
+	generation: Schema.optionalKey(Schema.String),
 	parts: Schema.Int,
 	bytes: Schema.Int,
 	seconds: Schema.Finite,
@@ -81,6 +84,8 @@ export type LayerFailure = typeof LayerFailure.Type
 
 /** Object storage holding environment layers. */
 export interface LayerStore {
+	readonly status: (key: string) => Promise<EnvironmentBuild | null>
+	readonly setStatus: (key: string, build: EnvironmentBuild) => Promise<void>
 	readonly manifest: (prefix: string) => Promise<LayerManifest | null>
 	readonly failure: (prefix: string) => Promise<LayerFailure | null>
 	readonly writeFailure: (prefix: string, failure: LayerFailure) => Promise<void>
@@ -104,6 +109,7 @@ export interface LayerObjects {
 	readonly remove: (key: string) => Promise<void>
 }
 
+const decodeBuild = Schema.decodeUnknownSync(Schema.fromJsonString(EnvironmentBuild))
 const decodeManifest = Schema.decodeUnknownSync(Schema.fromJsonString(LayerManifest))
 const decodeFailure = Schema.decodeUnknownSync(Schema.fromJsonString(LayerFailure))
 const json = (value: unknown) => new TextEncoder().encode(JSON.stringify(value))
@@ -115,6 +121,8 @@ export const layerStoreOf = (objects: LayerObjects): LayerStore => {
 		return bytes === null ? null : decode(new TextDecoder().decode(bytes))
 	}
 	return {
+		status: (key) => decoded(key, decodeBuild),
+		setStatus: (key, build) => objects.write(key, json(build)),
 		manifest: (prefix) => decoded(layerManifestKey(prefix), decodeManifest),
 		failure: (prefix) => decoded(layerFailureKey(prefix), decodeFailure),
 		writeFailure: (prefix, failure) => objects.write(layerFailureKey(prefix), json(failure)),
@@ -166,6 +174,70 @@ export const planDigest = async (plan: MachineSetupPlan): Promise<string> => {
 	return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")
 }
 
+const buildKey = async (id: string, plan: MachineSetupPlan) =>
+	`${ENVIRONMENT_LAYER_ROOT}${id}/${await planDigest(plan)}/build.json`
+
+/** The last build of exactly this setup, independent of any session. */
+export const layerStatus = async (
+	store: LayerStore,
+	id: string,
+	plan: MachineSetupPlan,
+): Promise<EnvironmentBuild> =>
+	(await store.status(await buildKey(id, plan))) ?? {
+		state: "never_built",
+		started_at: null,
+		finished_at: null,
+	}
+
+const logTail = (text: string, env: Readonly<Record<string, string>>) => {
+	let clean = text
+	for (const value of Object.values(env)) {
+		if (value.length > 0) {
+			clean = clean.replaceAll(value, "[redacted]")
+		}
+	}
+	const bytes = new TextEncoder().encode(clean)
+	let start = Math.max(0, bytes.length - TAIL_LENGTH)
+	while (((bytes[start] ?? 0) & 0xc0) === 0x80) {
+		start += 1
+	}
+	return new TextDecoder().decode(bytes.subarray(start))
+}
+
+/** Record startup failures as well as failures inside setup, without exposing host errors. */
+export const trackLayerBuild = async (
+	store: LayerStore,
+	id: string,
+	plan: MachineSetupPlan,
+	env: Readonly<Record<string, string>>,
+	build: () => Promise<LayerBuildOutcome | undefined>,
+) => {
+	const key = await buildKey(id, plan)
+	const started_at = new Date().toISOString()
+	await store.setStatus(key, { state: "pending", started_at, finished_at: null })
+	let result: LayerBuildOutcome | undefined
+	try {
+		result = await build()
+		return result
+	} finally {
+		const times = { started_at, finished_at: new Date().toISOString() }
+		await store.setStatus(
+			key,
+			result?.ok === true
+				? { state: "ready", ...times }
+				: {
+						state: "failed",
+						...times,
+						error_code: result?.step ?? "start",
+						log_tail:
+							result === undefined
+								? "The build was interrupted or the machine was unavailable."
+								: logTail(result.tail, env),
+					},
+		)
+	}
+}
+
 /** Digest of a machine's base image as it is before setup; a layer only restores onto the same base. */
 export const baseFingerprint = async (
 	sandbox: Sandbox,
@@ -197,6 +269,7 @@ export const buildLayer = async (
 	plan: MachineSetupPlan,
 	options: {
 		readonly environmentId: string
+		readonly rebuild?: boolean
 		readonly store: LayerStore
 		readonly now: () => number
 		readonly env?: Readonly<Record<string, string>>
@@ -205,6 +278,10 @@ export const buildLayer = async (
 ): Promise<LayerBuildOutcome | undefined> => {
 	const started = options.now()
 	const fingerprint = await baseFingerprint(sandbox, options.signal)
+	const prefix = layerPrefix(options.environmentId, await planDigest(plan), fingerprint)
+	if (options.rebuild === true) {
+		await options.store.clearFailure(prefix)
+	}
 	const marked = await run(
 		sandbox.exec(["bash", "-c", `: > ${MARKER} && sleep 0.01`]),
 		options.signal,
@@ -214,29 +291,42 @@ export const buildLayer = async (
 	}
 	const outcome = await run(
 		runSetup(sandbox, plan, {
+			tailCharacters: TAIL_LENGTH,
 			now: options.now,
 			...(options.env === undefined ? {} : { env: options.env }),
 			...(options.signal === undefined ? {} : { signal: options.signal }),
 		}),
 	)
-	if (outcome === undefined || !outcome.ok) {
+	if (outcome === undefined) {
+		return undefined
+	}
+	if (!outcome.ok) {
+		const failures = ((await options.store.failure(prefix))?.failures ?? 0) + 1
+		await options.store.writeFailure(prefix, {
+			step: outcome.step,
+			tail: outcome.tail,
+			failures,
+			retry_at: layerRetryAt(failures, options.now()),
+		})
 		return outcome
 	}
-	const prefix = layerPrefix(options.environmentId, await planDigest(plan), fingerprint)
+	const generation = crypto.randomUUID()
 	let parts = 0
 	let bytes = 0
 	for await (const part of captureLayer(sandbox, options.signal)) {
-		await options.store.writePart(prefix, parts, part)
+		await options.store.writePart(`${prefix}${generation}/`, parts, part)
 		parts += 1
 		bytes += part.byteLength
 	}
 	const manifest: LayerManifest = {
 		format: LAYER_FORMAT,
+		generation,
 		parts,
 		bytes,
 		seconds: Math.round((options.now() - started) / 1000),
 	}
 	await options.store.writeManifest(prefix, manifest)
+	await options.store.clearFailure(prefix)
 	return { ok: true, fingerprint, manifest }
 }
 
@@ -298,7 +388,10 @@ export async function* layerParts(
 	manifest: LayerManifest,
 ): AsyncGenerator<Uint8Array> {
 	for (let part = 0; part < manifest.parts; part += 1) {
-		yield await store.readPart(prefix, part)
+		yield await store.readPart(
+			manifest.generation === undefined ? prefix : `${prefix}${manifest.generation}/`,
+			part,
+		)
 	}
 }
 
@@ -367,13 +460,6 @@ export const provisionFromLayer = async (
 		return undefined
 	}
 	if (!built.ok) {
-		const failures = (failure?.failures ?? 0) + 1
-		await store.writeFailure(prefix, {
-			step: built.step,
-			tail: built.tail,
-			failures,
-			retry_at: layerRetryAt(failures, provisioner.now()),
-		})
 		return built
 	}
 	if (built.fingerprint !== fingerprint) {
@@ -382,9 +468,6 @@ export const provisionFromLayer = async (
 			step: "start",
 			tail: "The machine's image changed while its setup was built. The next start of the machine builds it again.",
 		}
-	}
-	if (failure !== null) {
-		await store.clearFailure(prefix)
 	}
 	return restore(built.manifest)
 }

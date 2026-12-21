@@ -55,6 +55,7 @@ const PlannedWorkspace = SessionWorkspace.make(
 			readOutputs: planOnly,
 			writeScriptOutput: planOnly,
 			saveToolResultFiles: planOnly,
+			environmentBuild: planOnly,
 			prepare: planOnly,
 			storeRepositoryToken: planOnly,
 			configureStorage: planOnly,
@@ -243,6 +244,7 @@ describe("PiProviderRuntime", () => {
 								forkConversation: () => Effect.succeed(false),
 								changeContext: () => Effect.succeed("no_context" as const),
 								browserLiveView: () => Effect.succeed({ tabs: [], expires_in_ms: 0 }),
+								environmentBuild: planOnly,
 								prepareWorkspace: (_sessionId, _token, _repositories, config) =>
 									Effect.succeed({
 										ok: true,

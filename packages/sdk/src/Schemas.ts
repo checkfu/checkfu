@@ -1414,7 +1414,40 @@ export const RunnerWorkResult = Schema.Union([
 ])
 export type RunnerWorkResult = typeof RunnerWorkResult.Type
 
+/** Status of the latest layer build for the saved setup. */
+export const EnvironmentBuild = Schema.Union([
+	Schema.Struct({
+		state: Schema.Literal("never_built"),
+		started_at: Schema.Null,
+		finished_at: Schema.Null,
+	}),
+	Schema.Struct({
+		state: Schema.Literal("pending"),
+		started_at: Schema.String,
+		finished_at: Schema.Null,
+	}),
+	Schema.Struct({
+		state: Schema.Literal("ready"),
+		started_at: Schema.String,
+		finished_at: Schema.String,
+	}),
+	Schema.Struct({
+		state: Schema.Literal("failed"),
+		started_at: Schema.String,
+		finished_at: Schema.String,
+		error_code: Schema.String,
+		log_tail: Schema.String,
+	}),
+])
+/** Latest build for one environment configuration. */
+export type EnvironmentBuild = typeof EnvironmentBuild.Type
+
 export const EnvironmentSnapshot = Schema.Struct({
+	build: Schema.optionalKey(EnvironmentBuild).pipe(
+		Schema.annotateKey({
+			description: "Latest setup build, included when retrieving a cloud environment with setup.",
+		}),
+	),
 	id: EnvironmentId,
 	type: Schema.Literal("environment"),
 	version: PositiveInt,

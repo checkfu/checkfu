@@ -1,4 +1,4 @@
-import type { AgentGitIdentity, EnvironmentConfig } from "@checkfu/sdk/Schemas"
+import type { AgentGitIdentity, EnvironmentBuild, EnvironmentConfig } from "@checkfu/sdk/Schemas"
 import type { RunVerification, RunVerifyStep } from "@checkfu/pi/session-protocol"
 import * as Context from "effect/Context"
 import type * as Effect from "effect/Effect"
@@ -12,6 +12,11 @@ import type {
 } from "./WorkspaceShapes.ts"
 
 export interface SessionWorkspacesService {
+	readonly environmentBuild?: (
+		id: string,
+		config: EnvironmentConfig,
+		action: "read" | "rebuild",
+	) => Effect.Effect<EnvironmentBuild, HarnessCallFailed>
 	readonly prepareWorkspace: (
 		sessionId: string,
 		token: TurnToken,

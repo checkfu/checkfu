@@ -248,15 +248,15 @@ const lastStep = (output: string): SetupStepName =>
 			.at(-1),
 	) ?? "start"
 
-const tailOf = (output: string): string => {
+const tailOf = (output: string, characters: number): string => {
 	const text = linesOf(output)
 		.filter((line) => !line.startsWith(STEP) && !line.startsWith(FAILED))
 		.join("\n")
 		.trim()
-	if (text.length <= TAIL_CHARACTERS) {
+	if (text.length <= characters) {
 		return text
 	}
-	const start = text.length - TAIL_CHARACTERS
+	const start = text.length - characters
 	const splitsPair = (text.codePointAt(start - 1) ?? 0) > 0xff_ff
 	return text.slice(splitsPair ? start + 1 : start)
 }
@@ -265,6 +265,7 @@ export const readSetupResult = (
 	result: { readonly exitCode: number; readonly stdout: string; readonly stderr: string },
 	seconds: number,
 	limit: number = SETUP_TIMEOUT_SECONDS,
+	characters = TAIL_CHARACTERS,
 ): SetupOutcome => {
 	if (result.exitCode === 0) {
 		return { ok: true, seconds }
@@ -276,7 +277,7 @@ export const readSetupResult = (
 			?.slice(FAILED.length)
 			.split(" ")[0],
 	)
-	const tail = tailOf(output)
+	const tail = tailOf(output, characters)
 	if (failed === undefined && (result.exitCode === TIMED_OUT || result.exitCode === KILLED)) {
 		return {
 			ok: false,
@@ -296,6 +297,7 @@ export const runSetup = (
 	setup: MachineSetupPlan,
 	options: {
 		readonly now: () => number
+		readonly tailCharacters?: number
 		readonly seconds?: number
 		readonly signal?: AbortSignal
 		readonly env?: Readonly<Record<string, string>>
@@ -358,9 +360,9 @@ export const runSetup = (
 				if (!reachedAStep(output)) {
 					return undefined
 				}
-				return readSetupResult({ ...done, stdout: output }, seconds, limit)
+				return readSetupResult({ ...done, stdout: output }, seconds, limit, options.tailCharacters)
 			}
-			return readSetupResult(done, seconds, limit)
+			return readSetupResult(done, seconds, limit, options.tailCharacters)
 		})
 		return yield* Effect.ensuring(
 			attempt,

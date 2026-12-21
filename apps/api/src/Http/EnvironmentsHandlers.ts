@@ -26,7 +26,8 @@ import { newRunnerKey, runnerKeyDigest } from "../RunnerKey.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantEnvironmentRecord, TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
 import { importDockerfile } from "../Workspace/DockerfileImport.ts"
-import { setupNetworkingProblem } from "../Workspace/MachineSetup.ts"
+import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
+import { hasSetup, machineSetupOf, setupNetworkingProblem } from "../Workspace/MachineSetup.ts"
 import { browserEnabled, browserWarnings } from "../Pi/PiBrowserBindings.ts"
 import { CheckfuApi } from "./Api.ts"
 import { checkAutomationArchiveConflict } from "./ArchiveInventory.ts"
@@ -113,6 +114,9 @@ const environmentResource = (browser: boolean) => (record: TenantEnvironmentReco
 	})
 }
 
+const buildable = (config: EnvironmentConfig) =>
+	config.type === "cloud" && hasSetup(machineSetupOf(config))
+
 export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments", (handlers) =>
 	Effect.gen(function* () {
 		const tenants = yield* TenantClient
@@ -120,6 +124,21 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 		const random = yield* SecureRandom.SecureRandom
 		const browser = yield* browserEnabled
 		const render = environmentResource(browser)
+		const build = Option.getOrUndefined(
+			yield* Effect.serviceOption(SessionWorkspaces),
+		)?.environmentBuild
+		const environment = (id: EnvironmentId, action: "read" | "rebuild") =>
+			Effect.gen(function* () {
+				const workspaceId = yield* CurrentWorkspace
+				const record = yield* tenants.forTenant(workspaceId).getEnvironmentV2(id)
+				if (record === null || record.status === "deleted" || record.workspace_id !== workspaceId) {
+					return yield* reject(404, `Environment ${id} not found.`, { resource_id: id })
+				}
+				if (action === "rebuild" && record.status !== "active") {
+					return yield* rejectArchived("Environment is archived and cannot be rebuilt.", id)
+				}
+				return yield* render(record)
+			})
 		const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
 
 		const publishEvent = (input: {
@@ -296,17 +315,30 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 			)
 			.handle("get", ({ params }) =>
 				Effect.gen(function* () {
-					const workspaceId = yield* CurrentWorkspace
-					const id = params.environment_id
-					const record = yield* tenants.forTenant(workspaceId).getEnvironmentV2(id)
-					if (
-						record === null ||
-						record.status === "deleted" ||
-						record.workspace_id !== workspaceId
-					) {
-						return yield* reject(404, `Environment ${id} not found.`, { resource_id: id })
+					const resource = yield* environment(params.environment_id, "read")
+					if (build === undefined || !buildable(resource.config)) {
+						return resource
 					}
-					return yield* render(record)
+					const status = yield* build(resource.id, resource.config, "read").pipe(
+						Effect.catch(() => reject(503, "Build status unavailable.")),
+					)
+					return { ...resource, build: status }
+				}).pipe(handled),
+			)
+			.handle("rebuild", ({ params }) =>
+				Effect.gen(function* () {
+					const resource = yield* environment(params.environment_id, "rebuild")
+					if (!buildable(resource.config)) {
+						return yield* reject(400, "Only cloud environments with setup can be rebuilt.")
+					}
+					if (build === undefined) {
+						return yield* reject(503, "Build service unavailable.")
+					}
+					return yield* build(resource.id, resource.config, "rebuild").pipe(
+						Effect.catch(() =>
+							reject(503, "Could not rebuild the environment. Check build status before retrying."),
+						),
+					)
 				}).pipe(handled),
 			)
 			.handle("update", ({ params, payload }) =>

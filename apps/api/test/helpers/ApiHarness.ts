@@ -108,6 +108,7 @@ import { publishBudgetAlerts } from "../../src/Webhooks/BudgetAlerts.ts"
 import { measuredTurn } from "../../src/Harness/TurnExecutor.ts"
 import type { TurnExecutor } from "../../src/Harness/TurnExecutor.ts"
 import { Metrics } from "../../src/Metrics.ts"
+import type { EnvironmentBuild, EnvironmentSetup } from "@checkfu/sdk/Schemas"
 import type { SessionWorkspaces } from "../../src/Workspace/SessionWorkspaces.ts"
 import { SessionArtifactAccess } from "../../src/SessionArtifactAccess.ts"
 import { SessionArtifactSaves } from "../../src/SessionArtifactSaves.ts"
@@ -134,7 +135,6 @@ import type {
 	WorkspacePreparation,
 } from "../../src/Workspace/WorkspaceShapes.ts"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
-import type { EnvironmentSetup } from "@checkfu/sdk/Schemas"
 import { allowedHostsOf } from "../../src/Workspace/MachineEgress.ts"
 import { readSkill } from "../../src/Skills/ReadSkill.ts"
 import { SkillReader } from "../../src/Skills/SkillReader.ts"
@@ -772,6 +772,7 @@ export const makePiDurableTestLayer = (
 		readonly setup: EnvironmentSetup | null
 	}> = []
 	const workspaceCalls: Array<string> = []
+	const builds = new Map<string, EnvironmentBuild>()
 	const workspaceEnvironments = new Map<string, WorkspaceEnvironment>()
 	const refusedWorkspaces = new Set<string>()
 	const busyWorkspaces = new Set<string>()
@@ -1009,6 +1010,32 @@ export const makePiDurableTestLayer = (
 				),
 		},
 		{
+			environmentBuild: (id, config, action) =>
+				Effect.sync(() => {
+					const key = JSON.stringify([id, config])
+					if (action === "rebuild") {
+						const now = "2026-01-01T00:00:00.000Z"
+						builds.set(
+							key,
+							config.setup?.script === "exit 1"
+								? {
+										state: "failed",
+										started_at: now,
+										finished_at: now,
+										error_code: "script",
+										log_tail: "Exit code 1.",
+									}
+								: { state: "ready", started_at: now, finished_at: now },
+						)
+					}
+					return (
+						builds.get(key) ?? {
+							state: "never_built" as const,
+							started_at: null,
+							finished_at: null,
+						}
+					)
+				}),
 			prepareWorkspace: (sessionId, token, repositories, config, environmentId) =>
 				Effect.gen(function* (): Effect.fn.Return<WorkspacePreparation> {
 					workspaceCalls.push(`prepare ${sessionId} ${token.turn}`)

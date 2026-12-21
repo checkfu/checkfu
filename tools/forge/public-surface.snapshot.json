@@ -278,6 +278,7 @@
 						"contentTypes": ["application/json"],
 						"fields": [
 							"archived_at",
+							"build",
 							"config",
 							"created_at",
 							"description",
@@ -302,7 +303,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "79a82ff6c675dc6c498fee008e30c59efd6cadce5a7e2a4ebcfdb5b3d5a315d9"
+						"schemaHash": "d1ea9c7048faf5f845efb3c3af81ecf197d52d71db99d61683ba9643e4f74373"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -4118,7 +4119,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "8bcb6ff91f5f96c57656f63c0159241096152c28b6418aa975602f033dac963e"
+						"schemaHash": "664f309ee7faf729a1d50147894409b8be2c0e0be81a6c64a9db7252427fe7b9"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -4169,6 +4170,7 @@
 						"contentTypes": ["application/json"],
 						"fields": [
 							"archived_at",
+							"build",
 							"config",
 							"created_at",
 							"description",
@@ -4193,7 +4195,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "79a82ff6c675dc6c498fee008e30c59efd6cadce5a7e2a4ebcfdb5b3d5a315d9"
+						"schemaHash": "d1ea9c7048faf5f845efb3c3af81ecf197d52d71db99d61683ba9643e4f74373"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -12403,6 +12405,7 @@
 						"contentTypes": ["application/json"],
 						"fields": [
 							"archived_at",
+							"build",
 							"config",
 							"created_at",
 							"description",
@@ -12427,7 +12430,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "79a82ff6c675dc6c498fee008e30c59efd6cadce5a7e2a4ebcfdb5b3d5a315d9"
+						"schemaHash": "d1ea9c7048faf5f845efb3c3af81ecf197d52d71db99d61683ba9643e4f74373"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -12493,6 +12496,7 @@
 						"contentTypes": ["application/json"],
 						"fields": [
 							"archived_at",
+							"build",
 							"config",
 							"created_at",
 							"description",
@@ -12517,7 +12521,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "79a82ff6c675dc6c498fee008e30c59efd6cadce5a7e2a4ebcfdb5b3d5a315d9"
+						"schemaHash": "d1ea9c7048faf5f845efb3c3af81ecf197d52d71db99d61683ba9643e4f74373"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -12582,6 +12586,7 @@
 						"contentTypes": ["application/json"],
 						"fields": [
 							"archived_at",
+							"build",
 							"config",
 							"created_at",
 							"description",
@@ -12606,7 +12611,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "79a82ff6c675dc6c498fee008e30c59efd6cadce5a7e2a4ebcfdb5b3d5a315d9"
+						"schemaHash": "d1ea9c7048faf5f845efb3c3af81ecf197d52d71db99d61683ba9643e4f74373"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -12627,6 +12632,57 @@
 					"409": {
 						"contentTypes": ["application/json"],
 						"schemaHash": "5b62e7ec782ecc4a7051a8d4b2e247bd0a03711964b57f0a8bc3b80fbd86dae0"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"POST /v1/environments/{environment_id}/rebuild": {
+				"operationId": "environments.rebuild",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "environment_id",
+						"required": true,
+						"schemaHash": "9ac136edb99a2063b3091602181c8d2022fdccb5b514991319d58544c2e57e95"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["error_code", "finished_at", "log_tail", "started_at", "state"],
+						"requiredFields": ["error_code", "finished_at", "log_tail", "started_at", "state"],
+						"schemaHash": "0343be9748693ff7fda553d84a8e418311ae35ec79c6574f7e430bf8c5eb8c6b"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
 					},
 					"429": {
 						"contentTypes": ["application/json"],
@@ -22356,6 +22412,7 @@
 					"EffectWebhooks",
 					"ENVIRONMENT_VARIABLE_NAME",
 					"EnvironmentBrowser",
+					"EnvironmentBuild",
 					"EnvironmentConfig",
 					"EnvironmentConfigInput",
 					"EnvironmentConfigUpdateInput",
@@ -22982,6 +23039,7 @@
 					"Environment",
 					"EnvironmentArchiveParams",
 					"EnvironmentBrowser",
+					"EnvironmentBuild",
 					"EnvironmentConfig",
 					"EnvironmentConfigInput",
 					"EnvironmentCreateParams",
@@ -23401,6 +23459,7 @@
 					"environmentsDeleteRunnerKey",
 					"environmentsImportDockerfile",
 					"environmentsList",
+					"environmentsRebuild",
 					"environmentsRetrieve",
 					"environmentsUpdate",
 					"evalRunsCompare",
@@ -23916,6 +23975,7 @@
 					"DockerfileUnmappedLine",
 					"ENVIRONMENT_VARIABLE_NAME",
 					"EnvironmentBrowser",
+					"EnvironmentBuild",
 					"EnvironmentConfig",
 					"EnvironmentConfigInput",
 					"EnvironmentConfigUpdateInput",
@@ -24404,6 +24464,7 @@
 					"DockerfileImportResult",
 					"DockerfileUnmappedLine",
 					"EnvironmentBrowser",
+					"EnvironmentBuild",
 					"EnvironmentConfig",
 					"EnvironmentConfigInput",
 					"EnvironmentFile",
@@ -25032,6 +25093,11 @@
 				"httpMethod": "GET",
 				"path": "/v1/environments",
 				"kind": "paginated"
+			},
+			"environments.rebuild": {
+				"httpMethod": "POST",
+				"path": "/v1/environments/{environment_id}/rebuild",
+				"kind": "unary"
 			},
 			"environments.retrieve": {
 				"httpMethod": "GET",
@@ -28586,6 +28652,18 @@
 					"aliases": [],
 					"required": false,
 					"type": "string"
+				}
+			]
+		},
+		"checkfu environments rebuild": {
+			"command": "checkfu environments rebuild",
+			"args": [],
+			"flags": [
+				{
+					"name": "environment-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
 				}
 			]
 		},

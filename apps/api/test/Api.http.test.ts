@@ -889,6 +889,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/environments/import-dockerfile",
 						"/v1/environments/{environment_id}",
 						"/v1/environments/{environment_id}/archive",
+						"/v1/environments/{environment_id}/rebuild",
 						"/v1/environments/{environment_id}/runner_key",
 						"/v1/environments/{environment_id}/sessions/{session_id}/egress",
 						"/v1/environments/{environment_id}/work/heartbeat",

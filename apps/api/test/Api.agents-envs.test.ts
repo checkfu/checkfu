@@ -16,6 +16,7 @@ import {
 	MAX_MCP_SERVERS_TEXT_LENGTH,
 } from "@checkfu/domain/Mcp"
 import {
+	EnvironmentBuild,
 	DEFAULT_WORKSPACE_ID,
 	MAX_CUSTOM_TOOLS,
 	MAX_CUSTOM_TOOL_DESCRIPTION_LENGTH,
@@ -805,6 +806,62 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 			)
 		} finally {
 			await Effect.runPromise(Deferred.succeed(release, undefined))
+			await closeAll()
+		}
+	})
+
+	it("reports cloud builds before a first session and refuses rebuilds without setup", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const post = (path: string, body: Schema.JsonObject) =>
+						sendRequest(fetch, { method: "POST", path, body, headers: AUTH_HEADERS })
+					const create = (config: Schema.JsonObject) =>
+						Effect.gen(function* () {
+							const response = yield* post("/v1/environments", { name: "Build", config })
+							expect(response.status).toBe(201)
+							const { id } = (yield* Effect.promise(() => response.json())) as {
+								readonly id: string
+							}
+							return `/v1/environments/${id}`
+						})
+					const config = { type: "cloud", networking: { type: "unrestricted" } }
+					const empty = yield* create(config)
+					expect((yield* post(empty + "/rebuild", {})).status).toBe(400)
+					const path = yield* create({ ...config, setup: { script: "exit 1" } })
+					const read = Effect.gen(function* () {
+						const response = yield* sendRequest(fetch, {
+							method: "GET",
+							path,
+							headers: AUTH_HEADERS,
+						})
+						return yield* Schema.decodeUnknownEffect(Schema.Struct({ build: EnvironmentBuild }))(
+							yield* Effect.promise(() => response.json()),
+						)
+					})
+					expect(yield* read).toMatchObject({ build: { state: "never_built" } })
+					const failed = yield* post(path + "/rebuild", {})
+					expect(failed.status).toBe(200)
+					expect(yield* read).toMatchObject({
+						build: { state: "failed", error_code: "script", log_tail: "Exit code 1." },
+					})
+					expect(
+						(yield* post(path, { version: 1, config: { ...config, setup: { script: "true" } } }))
+							.status,
+					).toBe(200)
+					expect(yield* read).toMatchObject({ build: { state: "never_built" } })
+					const rebuilt = yield* post(path + "/rebuild", {})
+					expect(yield* Effect.promise(() => rebuilt.json())).toMatchObject({ state: "ready" })
+					expect(yield* read).toMatchObject({ build: { state: "ready" } })
+					expect((yield* post(path + "/archive", {})).status).toBe(200)
+					expect((yield* post(path + "/rebuild", {})).status).toBe(409)
+				}).pipe(Effect.provide(layer), Effect.scoped),
+			)
+		} finally {
 			await closeAll()
 		}
 	})

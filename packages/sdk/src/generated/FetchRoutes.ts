@@ -167,6 +167,8 @@ export const environmentsImportDockerfile =
 	"environments.importDockerfile POST /v1/environments/import-dockerfile 24" as SdkFetchRoute<"environments.importDockerfile">
 export const environmentsList =
 	"environments.list GET /v1/environments 0 page limit order include_archived name" as SdkFetchRoute<"environments.list">
+export const environmentsRebuild =
+	"environments.rebuild POST /v1/environments/{environment_id}/rebuild 0" as SdkFetchRoute<"environments.rebuild">
 export const environmentsRetrieve =
 	"environments.retrieve GET /v1/environments/{environment_id} 0" as SdkFetchRoute<"environments.retrieve">
 export const environmentsUpdate =
