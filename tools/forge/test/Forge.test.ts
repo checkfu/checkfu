@@ -572,6 +572,10 @@ describe("Cloudflare Forge pipeline", () => {
 				httpMethod: "GET",
 				path: "/v1/files/{file_id}/upload",
 			},
+			{ group: "goals", name: "create", httpMethod: "POST", path: "/v1/goals" },
+			{ group: "goals", name: "delete", httpMethod: "DELETE", path: "/v1/goals/{goal_id}" },
+			{ group: "goals", name: "list", httpMethod: "GET", path: "/v1/goals" },
+			{ group: "goals", name: "rate", httpMethod: "GET", path: "/v1/goals/{goal_id}/rate" },
 			{
 				group: "history-stores",
 				name: "delete",

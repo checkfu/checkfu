@@ -264,6 +264,10 @@ const makeTenantClientLayer = <E, R>(
 						call("getFailureIssue", (s) => s.getFailureIssue(workspaceId, id)),
 					updateFailureIssue: (workspaceId, id, change) =>
 						call("updateFailureIssue", (s) => s.updateFailureIssue(workspaceId, id, change)),
+					createGoal: (...args) => call("createGoal", (s) => s.createGoal(...args)),
+					listGoals: (...args) => call("listGoals", (s) => s.listGoals(...args)),
+					deleteGoal: (...args) => call("deleteGoal", (s) => s.deleteGoal(...args)),
+					goalRate: (...args) => call("goalRate", (s) => s.goalRate(...args)),
 					writeHistoryStore: (...args) =>
 						call("writeHistoryStore", (s) => s.writeHistoryStore(...args)),
 					getHistoryStore: (...args) => call("getHistoryStore", (s) => s.getHistoryStore(...args)),
@@ -643,6 +647,10 @@ export const makeTenantClientFromStores = (
 				Effect.map(Clock.currentTimeMillis, (nowMs) =>
 					s().updateFailureIssue(workspaceId, id, change, nowMs),
 				),
+			createGoal: (...args) => Effect.sync(() => s().createGoal(...args)),
+			listGoals: (...args) => Effect.sync(() => s().listGoals(...args)),
+			deleteGoal: (...args) => Effect.sync(() => s().deleteGoal(...args)),
+			goalRate: (...args) => Effect.sync(() => s().goalRate(...args)),
 			writeHistoryStore: (...args) => Effect.sync(() => s().writeHistoryStore(...args)),
 			getHistoryStore: (...args) => Effect.sync(() => s().getHistoryStore(...args)),
 			listPeople: (...args) => Effect.sync(() => s().listPeople(...args)),

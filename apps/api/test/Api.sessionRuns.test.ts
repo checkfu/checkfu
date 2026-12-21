@@ -631,6 +631,64 @@ describe("Session runs", () => {
 		}
 	})
 
+	it("scores structured output and event goals once per settled run", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer((model) =>
+			Promise.resolve(makeAssistantReply(model, null, '{"items":[{"ok":true}]}', 3, 2)),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: api } = yield* makeApiHandler
+					const session = yield* createIdleSession(api)
+					const stub = (yield* SessionClient).forSession(session.id)
+					const agent_id = (yield* stub.getSnapshot())?.meta.agentId
+					const add = (name: string, matcher: unknown) =>
+						Effect.gen(function* () {
+							const response = yield* sendRequest(api, {
+								method: "POST",
+								path: "/v1/goals",
+								headers: AUTH_HEADERS,
+								body: { agent_id, name, matcher },
+							})
+							expect(response.status).toBe(201)
+							return (yield* Effect.promise(() => response.json())) as { id: string }
+						})
+					const output = yield* add("Accepted", {
+						type: "output",
+						path: ["items", "0", "ok"],
+						value: true,
+					})
+					const event = yield* add("Asked", { type: "event", event_type: "user.message" })
+					const list = yield* getJson<{ data: ReadonlyArray<unknown> }>(api, "/v1/goals")
+					expect(list.body.data).toHaveLength(2)
+					yield* createRun(api, session.id, {
+						prompt: "Check",
+						wait: true,
+						output_schema: { type: "object" },
+					})
+					yield* createRun(api, session.id, { prompt: "Repeat without schema", wait: true })
+					yield* stub.flushTenantOutbox()
+					const rate = (id: string) => getJson(api, `/v1/goals/${id}/rate`)
+					expect((yield* rate(output.id)).body).toMatchObject({
+						data: [{ agent_version: 1, runs: 2, hits: 1, rate: 0.5 }],
+					})
+					expect((yield* rate(event.id)).body).toMatchObject({
+						data: [{ agent_version: 1, runs: 2, hits: 2, rate: 1 }],
+					})
+					expect(
+						(yield* sendRequest(api, {
+							method: "DELETE",
+							path: `/v1/goals/${event.id}`,
+							headers: AUTH_HEADERS,
+						})).status,
+					).toBe(200)
+					expect((yield* rate(event.id)).status).toBe(404)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
 	it("checks a run's reply against its output schema, corrects it once, and returns the parsed value", async () => {
 		const schema = {
 			type: "object",

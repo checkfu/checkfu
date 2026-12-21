@@ -2106,6 +2106,75 @@ export class FilesResource {
 	}
 }
 
+export class GoalsResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Measure one agent across versions from now on. Each workspace can have 50 goals. Create a new goal to change the matcher. */
+	create(
+		params: PromiseOperationTypes["goals.create"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["goals.create"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{ id: "goals.create", method: "POST", path: "/v1/goals", safety: "pre-commit-only" },
+			{ body: params },
+			options,
+		)
+	}
+
+	/** Stop evaluating this goal and remove its configuration. No sessions or runs are deleted. */
+	delete(
+		goalId: PromiseOperationTypes["goals.delete"]["path"]["goal_id"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["goals.delete"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{ id: "goals.delete", method: "DELETE", path: "/v1/goals/{goal_id}", safety: "idempotent" },
+			{ path: { goal_id: goalId } },
+			options,
+		)
+	}
+
+	/** Read all goals in this workspace. */
+	list(
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["goals.list"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{ id: "goals.list", method: "GET", path: "/v1/goals", safety: "idempotent" },
+			{},
+			options,
+		)
+	}
+
+	/** Read hits divided by measured runs by UTC completion day and agent version, newest day first. Includes only days with measured runs in the retained 90 day index. Compare weeks by dividing total hits by total runs in each week. */
+	rate(
+		goalId: PromiseOperationTypes["goals.rate"]["path"]["goal_id"],
+		params?: PromiseOperationTypes["goals.rate"]["query"],
+		options?: PromiseRequestOptions<never>,
+	): PagePromise<
+		CursorPage<ItemOf<PromiseOperationTypes["goals.rate"]["result"]>>,
+		ItemOf<PromiseOperationTypes["goals.rate"]["result"]>
+	> {
+		return listOperation(
+			this.#runtime,
+			{
+				id: "goals.rate",
+				method: "GET",
+				path: "/v1/goals/{goal_id}/rate",
+				safety: "idempotent",
+				query: ["page"],
+			},
+			{ path: { goal_id: goalId }, query: params },
+			options,
+		)
+	}
+}
+
 export class HistoryStoresResource {
 	readonly #runtime: PromiseSdkRuntime
 
@@ -5245,6 +5314,7 @@ export class PromiseResources {
 	readonly evalRuns: EvalRunsResource
 	readonly evalSets: EvalSetsResource
 	readonly files: FilesResource
+	readonly goals: GoalsResource
 	readonly historyStores: HistoryStoresResource
 	readonly inboundBindings: InboundBindingsResource
 	readonly inboundChannels: InboundChannelsResource
@@ -5276,6 +5346,7 @@ export class PromiseResources {
 		this.evalRuns = new EvalRunsResource(runtime)
 		this.evalSets = new EvalSetsResource(runtime)
 		this.files = new FilesResource(runtime)
+		this.goals = new GoalsResource(runtime)
 		this.historyStores = new HistoryStoresResource(runtime)
 		this.inboundBindings = new InboundBindingsResource(runtime)
 		this.inboundChannels = new InboundChannelsResource(runtime)
@@ -12016,6 +12087,75 @@ export interface PromiseOperationTypes {
 			readonly parts: number
 			readonly uploaded_parts: ReadonlyArray<number>
 			readonly expires_at: string
+		}
+	}
+	"goals.create": {
+		readonly path: never
+		readonly query: never
+		readonly body: {
+			readonly agent_id: string
+			readonly name: string
+			readonly matcher:
+				| { readonly type: "event"; readonly event_type: string }
+				| {
+						readonly type: "output"
+						readonly path: ReadonlyArray<string>
+						readonly value: string | number | boolean | null
+				  }
+		}
+		readonly result: {
+			readonly id: string
+			readonly agent_id: string
+			readonly name: string
+			readonly matcher:
+				| { readonly type: "event"; readonly event_type: string }
+				| {
+						readonly type: "output"
+						readonly path: ReadonlyArray<string>
+						readonly value: string | number | boolean | null
+				  }
+			readonly created_at: string
+		}
+	}
+	"goals.delete": {
+		readonly path: { readonly goal_id: string }
+		readonly query: never
+		readonly body: never
+		readonly result: { readonly id: string; readonly deleted: boolean }
+	}
+	"goals.list": {
+		readonly path: never
+		readonly query: never
+		readonly body: never
+		readonly result: {
+			readonly data: ReadonlyArray<{
+				readonly id: string
+				readonly agent_id: string
+				readonly name: string
+				readonly matcher:
+					| { readonly type: "event"; readonly event_type: string }
+					| {
+							readonly type: "output"
+							readonly path: ReadonlyArray<string>
+							readonly value: string | number | boolean | null
+					  }
+				readonly created_at: string
+			}>
+		}
+	}
+	"goals.rate": {
+		readonly path: { readonly goal_id: string }
+		readonly query: { readonly page?: string | undefined }
+		readonly body: never
+		readonly result: {
+			readonly data: ReadonlyArray<{
+				readonly day: string
+				readonly agent_version: number
+				readonly runs: number
+				readonly hits: number
+				readonly rate: number
+			}>
+			readonly next_page: string | null
 		}
 	}
 	"historyStores.delete": {

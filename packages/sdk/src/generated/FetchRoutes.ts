@@ -199,6 +199,12 @@ export const filesRetrieve =
 	"files.retrieve GET /v1/files/{file_id} 0" as SdkFetchRoute<"files.retrieve">
 export const filesRetrieveUpload =
 	"files.retrieveUpload GET /v1/files/{file_id}/upload 0" as SdkFetchRoute<"files.retrieveUpload">
+export const goalsCreate = "goals.create POST /v1/goals 24" as SdkFetchRoute<"goals.create">
+export const goalsDelete =
+	"goals.delete DELETE /v1/goals/{goal_id} 0" as SdkFetchRoute<"goals.delete">
+export const goalsList = "goals.list GET /v1/goals 0" as SdkFetchRoute<"goals.list">
+export const goalsRate =
+	"goals.rate GET /v1/goals/{goal_id}/rate 0 page" as SdkFetchRoute<"goals.rate">
 export const historyStoresDelete =
 	"historyStores.delete DELETE /v1/history_stores/{history_store_id} 0" as SdkFetchRoute<"historyStores.delete">
 export const historyStoresRead =

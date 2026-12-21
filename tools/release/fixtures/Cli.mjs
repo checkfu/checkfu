@@ -662,6 +662,17 @@ const singleRun = await run([
 	"Quick CLI run",
 ])
 assert.equal(singleRun.type, "session_run")
+const goal = await run(["goals", "create"], {
+	name: "Message",
+	agent_id: agent.id,
+	matcher: { type: "event", event_type: "user.message" },
+})
+assert.ok((await run(["goals", "list"])).data.some(({ id }) => id === goal.id))
+assert.deepEqual((await run(["goals", "rate", "--goal-id", goal.id])).data, [])
+assert.deepEqual(await run(["goals", "delete", "--goal-id", goal.id]), {
+	id: goal.id,
+	deleted: true,
+})
 const historyId = ["--history-store-id", session.id]
 const historyConfig = {
 	name: "Earlier messages",

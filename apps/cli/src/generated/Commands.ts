@@ -6532,6 +6532,145 @@ const filesRetrieveUploadCommand = CommandMake(
 	),
 )
 
+const goalsCreateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "goals create",
+	apiGroup: "goals",
+	apiEndpoint: "create",
+	hasBody: true,
+	flags: [
+		{
+			propName: "agentId",
+			flagName: "agent-id",
+			wireName: "agent_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "name",
+			flagName: "name",
+			wireName: "name",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "matcher",
+			flagName: "matcher",
+			wireName: "matcher",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+	],
+}
+
+const goalsCreateCommand = CommandMake(
+	"create",
+	{
+		agentId: FlagString("agent-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("The agent whose runs to measure."),
+			FlagOptional,
+		),
+		name: FlagString("name").pipe(FlagWithDescription("A name for the outcome."), FlagOptional),
+		matcher: FlagString("matcher").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Match an event by event_type or a valid structured output by path and exact scalar value. Path is an array of keys or decimal array indices. An empty path selects the root. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(goalsCreateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Measure one agent across versions from now on. Each workspace can have 50 goals. Create a new goal to change the matcher. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
+const goalsDeleteCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "goals delete",
+	apiGroup: "goals",
+	apiEndpoint: "delete",
+	hasBody: false,
+	flags: [
+		{
+			propName: "goalId",
+			flagName: "goal-id",
+			wireName: "goal_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const goalsDeleteCommand = CommandMake(
+	"delete",
+	{
+		goalId: FlagString("goal-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("The goal ID.")),
+	},
+	(flags) => invokeGeneratedOperation(goalsDeleteCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Stop evaluating this goal and remove its configuration. No sessions or runs are deleted.",
+	),
+)
+
+const goalsListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "goals list",
+	apiGroup: "goals",
+	apiEndpoint: "list",
+	hasBody: false,
+	flags: [],
+}
+
+const goalsListCommand = CommandMake("list", {}, (flags) =>
+	invokeGeneratedOperation(goalsListCommandSpec, flags),
+).pipe(CommandWithDescription("Read all goals in this workspace."))
+
+const goalsRateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "goals rate",
+	apiGroup: "goals",
+	apiEndpoint: "rate",
+	hasBody: false,
+	flags: [
+		{
+			propName: "goalId",
+			flagName: "goal-id",
+			wireName: "goal_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const goalsRateCommand = CommandMake(
+	"rate",
+	{
+		goalId: FlagString("goal-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("The goal ID.")),
+		page: FlagString("page").pipe(
+			FlagWithDescription("The next_page value of the previous page, to read the page after it."),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(goalsRateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Read hits divided by measured runs by UTC completion day and agent version, newest day first. Includes only days with measured runs in the retained 90 day index. Compare weeks by dividing total hits by total runs in each week.",
+	),
+)
+
 const historyStoresDeleteCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "history-stores delete",
 	apiGroup: "history_stores",
@@ -15298,6 +15437,7 @@ export const buildGeneratedResourceCommands = <
 	const EvalSetsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const EvalSetsRunsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const FilesExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const GoalsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const HistoryStoresExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const InboundBindingsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const InboundChannelsExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -15350,6 +15490,7 @@ export const buildGeneratedResourceCommands = <
 	readonly "eval-sets"?: EvalSetsExtras
 	readonly "eval-sets:runs"?: EvalSetsRunsExtras
 	readonly files?: FilesExtras
+	readonly goals?: GoalsExtras
 	readonly "history-stores"?: HistoryStoresExtras
 	readonly "inbound-bindings"?: InboundBindingsExtras
 	readonly "inbound-channels"?: InboundChannelsExtras
@@ -15592,6 +15733,16 @@ export const buildGeneratedResourceCommands = <
 				filesRetrieveCommand,
 				filesRetrieveUploadCommand,
 				...(extras?.["files"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("goals").pipe(
+			CommandWithDescription("Measure agent outcomes by day and version"),
+			CommandWithSubcommands([
+				goalsCreateCommand,
+				goalsDeleteCommand,
+				goalsListCommand,
+				goalsRateCommand,
+				...(extras?.["goals"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("history-stores").pipe(

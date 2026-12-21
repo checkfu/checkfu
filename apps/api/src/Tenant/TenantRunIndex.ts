@@ -36,6 +36,7 @@ export interface TenantRunIndexRow {
 
 /** A settled run as a session reports it: the tool that may have handed it off, not yet weighed. */
 export type TenantRunIndexRecord = Omit<TenantRunIndexRow, "handed_off" | "unpriced_requests"> & {
+	readonly goal_results?: Readonly<Record<string, boolean>>
 	readonly handoff_candidate: string | null
 	/** Left out by a session on an older build, which counted none. */
 	readonly unpriced_requests?: number
@@ -163,11 +164,16 @@ export const makeTenantRunIndex = (sql: DoSql) => {
 				row.agent_version,
 				row.handoff_candidate,
 			) !== undefined
-		const { handoff_candidate: _candidate, unpriced_requests: unpriced = 0, ...recorded } = row
+		const {
+			goal_results,
+			handoff_candidate: _candidate,
+			unpriced_requests: unpriced = 0,
+			...recorded
+		} = row
 		sql.exec(
-			`INSERT INTO runs_index (id, workspace_id, session_id, agent_id, agent_version, turn, status, stop_reason, error_type, actor, cost_micro_usd, input_tokens, output_tokens, tool_calls, started_at, finished_at, duration_ms, first_token_ms, first_tool_ms, handed_off, unpriced_requests)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT (id) DO UPDATE SET status = excluded.status, stop_reason = excluded.stop_reason, error_type = excluded.error_type, cost_micro_usd = excluded.cost_micro_usd, unpriced_requests = excluded.unpriced_requests, input_tokens = excluded.input_tokens, output_tokens = excluded.output_tokens, tool_calls = excluded.tool_calls, finished_at = excluded.finished_at, duration_ms = excluded.duration_ms, first_token_ms = COALESCE(excluded.first_token_ms, runs_index.first_token_ms), first_tool_ms = COALESCE(excluded.first_tool_ms, runs_index.first_tool_ms), handed_off = excluded.handed_off
+			`INSERT INTO runs_index (id, workspace_id, session_id, agent_id, agent_version, turn, status, stop_reason, error_type, actor, cost_micro_usd, input_tokens, output_tokens, tool_calls, started_at, finished_at, duration_ms, first_token_ms, first_tool_ms, handed_off, unpriced_requests, goal_results)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT (id) DO UPDATE SET goal_results = CASE WHEN excluded.finished_at > runs_index.finished_at THEN excluded.goal_results ELSE runs_index.goal_results END, status = excluded.status, stop_reason = excluded.stop_reason, error_type = excluded.error_type, cost_micro_usd = excluded.cost_micro_usd, unpriced_requests = excluded.unpriced_requests, input_tokens = excluded.input_tokens, output_tokens = excluded.output_tokens, tool_calls = excluded.tool_calls, finished_at = excluded.finished_at, duration_ms = excluded.duration_ms, first_token_ms = COALESCE(excluded.first_token_ms, runs_index.first_token_ms), first_tool_ms = COALESCE(excluded.first_tool_ms, runs_index.first_tool_ms), handed_off = excluded.handed_off
 			WHERE excluded.finished_at >= runs_index.finished_at`,
 			row.id,
 			row.workspace_id,
@@ -190,6 +196,7 @@ export const makeTenantRunIndex = (sql: DoSql) => {
 			row.first_tool_ms,
 			listed ? 1 : 0,
 			unpriced,
+			JSON.stringify(goal_results ?? {}),
 		)
 		return { ...recorded, handed_off: listed, unpriced_requests: unpriced }
 	}
