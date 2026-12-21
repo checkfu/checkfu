@@ -357,6 +357,21 @@ const prepareSource = async (
 			: { tag: previous.tag }
 	}
 	const rollbackTo = await automaticRollback()
+	if (
+		release !== undefined &&
+		retained === null &&
+		applied !== null &&
+		applied.revision !== release.revision
+	) {
+		if (request.rollback) {
+			options.announce("Rolling back server code only. Stored data stays at its current state.")
+		} else if (rollbackTo !== undefined && "unavailable" in rollbackTo) {
+			const current = from?.tag ?? applied.revision.slice(0, 12)
+			options.announce(
+				`No verified rollback from ${release.tag} to ${current}. This upgrade does not create a data restore point.`,
+			)
+		}
+	}
 	let revision: string
 	if (retained === null && release !== undefined) {
 		revision = release.revision
