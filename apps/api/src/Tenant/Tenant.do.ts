@@ -245,6 +245,15 @@ export type TenantObjectShape = {
 	readonly recordExport: (
 		...args: Parameters<TenantStore["recordExport"]>
 	) => Effect.Effect<ReturnType<TenantStore["recordExport"]>>
+	readonly membership: (
+		...args: Parameters<TenantStore["membership"]>
+	) => Effect.Effect<ReturnType<TenantStore["membership"]>>
+	readonly changeMembership: (
+		...args: Parameters<TenantStore["changeMembership"]>
+	) => Effect.Effect<ReturnType<TenantStore["changeMembership"]>>
+	readonly activeMember: (
+		...args: Parameters<TenantStore["activeMember"]>
+	) => Effect.Effect<ReturnType<TenantStore["activeMember"]>>
 	readonly createGoal: (
 		...args: Parameters<TenantStore["createGoal"]>
 	) => Effect.Effect<ReturnType<TenantStore["createGoal"]>>
@@ -346,6 +355,8 @@ export type TenantObjectShape = {
 	}) => Effect.Effect<TenantWorkspacePage>
 
 	readonly createNamedApiKey: (input: {
+		readonly member_id?: string | null
+		readonly created_by_member?: string | null
 		readonly id: string
 		readonly name: string
 		readonly hint: string
@@ -1251,6 +1262,9 @@ export const TenantDOLive = TenantDO.make(
 				listExporters: (...args) => Effect.sync(() => store().listExporters(...args)),
 				deleteExporter: (...args) => Effect.sync(() => store().deleteExporter(...args)),
 				recordExport: (...args) => Effect.sync(() => store().recordExport(...args)),
+				membership: (...args) => Effect.sync(() => store().membership(...args)),
+				changeMembership: (...args) => Effect.sync(() => store().changeMembership(...args)),
+				activeMember: (...args) => Effect.sync(() => store().activeMember(...args)),
 				createGoal: (...args) => Effect.sync(() => store().createGoal(...args)),
 				listGoals: (...args) => Effect.sync(() => store().listGoals(...args)),
 				deleteGoal: (...args) => Effect.sync(() => store().deleteGoal(...args)),

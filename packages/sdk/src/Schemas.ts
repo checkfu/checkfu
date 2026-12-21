@@ -2271,6 +2271,7 @@ export const RunModelSpendLimit = MicroUsd.annotate({
 })
 
 export const SessionSnapshot = Schema.Struct({
+	created_by_member: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	services: Schema.optionalKey(Schema.Array(EnvironmentServiceStatus).check(Schema.isMaxLength(8))),
 	id: SessionId,
 	type: Schema.Literal("session"),
@@ -4108,6 +4109,8 @@ export const ApiKeyScope = Schema.String.check(
 export type ApiKeyScope = typeof ApiKeyScope.Type
 
 export const ApiKey = Schema.Struct({
+	created_by_member: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	member_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	id: ApiKeyId,
 	type: Schema.Literal("api_key"),
 	name: ApiKeyName,

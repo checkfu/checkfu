@@ -265,6 +265,11 @@
 | `GET`    | `/v1/webhooks`                                                                   | `root_key`, `named_key`                  | `webhooks:read`              |                                   |
 | `POST`   | `/v1/webhooks`                                                                   | `root_key`, `named_key`                  | `webhooks:write`             |                                   |
 | `POST`   | `/v1/workspaces/{workspace_id}/archive`                                          | `root_key`, `named_key`                  | `workspaces:write`           |                                   |
+| `DELETE` | `/v1/workspaces/{workspace_id}/members/{member_id}`                              | `root_key`                               |                              |                                   |
+| `PATCH`  | `/v1/workspaces/{workspace_id}/members/{member_id}`                              | `root_key`                               |                              |                                   |
+| `POST`   | `/v1/workspaces/{workspace_id}/members/sync`                                     | `root_key`                               |                              |                                   |
+| `GET`    | `/v1/workspaces/{workspace_id}/members`                                          | `root_key`                               |                              |                                   |
+| `POST`   | `/v1/workspaces/{workspace_id}/members`                                          | `root_key`                               |                              |                                   |
 | `POST`   | `/v1/workspaces/{workspace_id}/restore`                                          | `root_key`, `named_key`                  | `workspaces:write`           |                                   |
 | `DELETE` | `/v1/workspaces/{workspace_id}`                                                  | `root_key`, `named_key`                  | `workspaces:write`           |                                   |
 | `GET`    | `/v1/workspaces/{workspace_id}`                                                  | `root_key`, `named_key`                  | `workspaces:read`            |                                   |

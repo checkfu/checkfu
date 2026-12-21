@@ -52,3 +52,8 @@
 | `POST`   | `/v1/vaults/{vault_id}/credentials/{credential_id}`                          | Update a credential                                          |
 | `POST`   | `/v1/vaults/{vault_id}/credentials`                                          | Create a credential                                          |
 | `POST`   | `/v1/webhooks/{webhook_id}/rotate_secret`                                    | Rotate a webhook signing secret                              |
+| `DELETE` | `/v1/workspaces/{workspace_id}/members/{member_id}`                          | Remove a workspace member                                    |
+| `PATCH`  | `/v1/workspaces/{workspace_id}/members/{member_id}`                          | Change a workspace role                                      |
+| `POST`   | `/v1/workspaces/{workspace_id}/members/sync`                                 | Synchronize workspace members                                |
+| `GET`    | `/v1/workspaces/{workspace_id}/members`                                      | List workspace members                                       |
+| `POST`   | `/v1/workspaces/{workspace_id}/members`                                      | Add a workspace member                                       |

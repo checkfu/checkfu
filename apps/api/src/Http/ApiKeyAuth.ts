@@ -19,7 +19,8 @@ import { optionalSecret } from "../Secrets.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { parseTenantApiKey } from "../Tenant/TenantStore.ts"
 import { SESSION_TOKEN_PREFIX } from "../Session/SessionToken.ts"
-import { ApiCaller, Authentication, endpointAccess, operationScope } from "./Api.ts"
+import type { MemberRole } from "@checkfu/sdk/SchemaPrimitives"
+import { namedKeyScopes, ApiCaller, Authentication, endpointAccess, operationScope } from "./Api.ts"
 import type { ERRORS } from "./Api.ts"
 import { reject } from "./HttpHelpers.ts"
 import { makeSessionTokenVerifier, SessionTokenGrant } from "./SessionTokenAuth.ts"
@@ -53,9 +54,28 @@ export const CallerKeyCheck = Context.Reference<Effect.Effect<boolean> | null>(
 	{ defaultValue: () => null },
 )
 
+export const ActingMember = Context.Reference<string | null>("@checkfu/api/ActingMember", {
+	defaultValue: () => null,
+})
+export const memberScopes = (role: MemberRole, scopes: ReadonlyArray<string> | null) => {
+	switch (role) {
+		case "owner":
+		case "admin":
+			return scopes
+		case "viewer":
+			return (scopes ?? namedKeyScopes()).filter((scope) => scope.endsWith(":read"))
+		case "member":
+			return (scopes ?? namedKeyScopes()).filter(
+				(scope) =>
+					scope.endsWith(":read") ||
+					["sessions:write", "agents:write", "automations:write"].includes(scope),
+			)
+	}
+}
 type NamedAuthResult =
 	| {
 			readonly caller: "named"
+			readonly memberId?: string | null
 			readonly workspaceId: WorkspaceId | null
 			readonly keyId: string
 			/** null for a key that may use every scope */
@@ -120,6 +140,14 @@ const loadNamedCaller = Effect.gen(function* () {
 			if (state.expires_at !== null && state.expires_at <= now) {
 				return { caller: "expired", keyId: state.id, expiresAt: state.expires_at }
 			}
+			let scopes = state.scopes
+			if (state.member_id !== undefined && state.member_id !== null) {
+				const member = yield* client.directory.activeMember(state.workspace_id, state.member_id)
+				if (!member) {
+					return NO_CALLER
+				}
+				scopes = memberScopes(member.role, scopes)
+			}
 			if (state.last_used_at === null || now - state.last_used_at >= NAMED_KEY_USE_INTERVAL_MS) {
 				yield* client.directory.recordNamedApiKeyUse(state.id)
 			}
@@ -129,7 +157,8 @@ const loadNamedCaller = Effect.gen(function* () {
 				workspaceId: isWorkspaceId(state.workspace_id)
 					? WorkspaceId.make(state.workspace_id)
 					: null,
-				scopes: state.scopes,
+				scopes,
+				memberId: state.member_id ?? null,
 			}
 		})
 })
@@ -247,13 +276,17 @@ const authenticationLayer = <R>(
 					return yield* handler.pipe(
 						Effect.provideService(ApiCaller, named.caller),
 						Effect.provideService(AuthenticatedApiKeyWorkspace, named.workspaceId),
-						Effect.provideService(AuditActor, named.keyId),
+						Effect.provideService(ActingMember, named.memberId ?? null),
+						Effect.provideService(AuditActor, named.memberId ?? named.keyId),
 						Effect.provideService(
 							CallerKeyCheck,
 							// A check that cannot reach the key's record keeps the stream: only a refusal ends it.
-							Effect.map(fallback(presented), (again) => again.caller === "named").pipe(
-								Effect.catchDefect(() => Effect.succeed(true)),
-							),
+							Effect.map(
+								fallback(presented),
+								(again) =>
+									again.caller === "named" &&
+									(again.scopes === null || again.scopes.includes(operationScope(group, endpoint))),
+							).pipe(Effect.catchDefect(() => Effect.succeed(true))),
 						),
 					)
 				})

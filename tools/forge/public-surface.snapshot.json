@@ -1360,6 +1360,63 @@
 					}
 				}
 			},
+			"DELETE /v1/workspaces/{workspace_id}/members/{member_id}": {
+				"operationId": "workspace_members.delete",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "member_id",
+						"required": true,
+						"schemaHash": "4600e3a8622906c83a807cf425ecebe19ce4169d4f6a26eacbb31bfa3bac98e9"
+					},
+					{
+						"in": "path",
+						"name": "workspace_id",
+						"required": true,
+						"schemaHash": "29ec966ad6b37d138ce2bb9a66d3242c99e3e644bdc66b199a9e593f801851d5"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["deleted", "id"],
+						"requiredFields": ["deleted", "id"],
+						"schemaHash": "a81fabe5f721b3ca072a134924d604dd4cef8c18e40cf6f696f650cbace1b043"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"GET /.well-known/jwks.json": {
 				"operationId": "caller_keys.jwks",
 				"parameters": [],
@@ -1874,7 +1931,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "bd2d9fd3fe6fa5f40c529f4b2d816e0172a59526906bf0efb4526e118e6b6c91"
+						"schemaHash": "a3b6e1ad6548fcab0562cd13591f2a45f128d30367770c3f137654818c91ceeb"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -1926,10 +1983,12 @@
 						"fields": [
 							"archived_at",
 							"created_at",
+							"created_by_member",
 							"expires_at",
 							"hint",
 							"id",
 							"last_used_at",
+							"member_id",
 							"name",
 							"scopes",
 							"secret",
@@ -1938,7 +1997,7 @@
 							"workspace_id"
 						],
 						"requiredFields": ["archived_at", "created_at", "hint", "id", "name", "status", "type"],
-						"schemaHash": "ff3699f3384005ef42cbc576e02945dba1e5c1df3c28b0241ca0be8147433467"
+						"schemaHash": "5b508773cca5d5edfb9a9e056d2689d2d66a975a9d4cc92b0ae3814ad9b25099"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -7200,7 +7259,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page", "prev_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "8804ddc7584b467487d49ab36231e0c517af781d8f9c5cb86ff5643f6f2775e3"
+						"schemaHash": "707ad129db9c6923029888db357fbf3287047ab156fde71fc59c86005f02f403"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -7254,6 +7313,7 @@
 							"archived_at",
 							"automation_run",
 							"created_at",
+							"created_by_member",
 							"environment_id",
 							"id",
 							"key",
@@ -7290,7 +7350,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "f6b39ab9ca7baa2343edae9d8b17ff6a57536cf59c70a657cf0b5a37ddae29fe"
+						"schemaHash": "de3d7c511035ae7fdb779870eb5707a44ff61e340dce5f9841f7461ad9a48d20"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -9465,6 +9525,129 @@
 					}
 				}
 			},
+			"GET /v1/workspaces/{workspace_id}/members": {
+				"operationId": "workspace_members.list",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "workspace_id",
+						"required": true,
+						"schemaHash": "29ec966ad6b37d138ce2bb9a66d3242c99e3e644bdc66b199a9e593f801851d5"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["members", "revision", "watermark"],
+						"requiredFields": ["members", "revision", "watermark"],
+						"schemaHash": "907362ab70e23622cd8ea0883b0b48717a2adc5243035d23c31681fbe437b01c"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"PATCH /v1/workspaces/{workspace_id}/members/{member_id}": {
+				"operationId": "workspace_members.update",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "member_id",
+						"required": true,
+						"schemaHash": "4600e3a8622906c83a807cf425ecebe19ce4169d4f6a26eacbb31bfa3bac98e9"
+					},
+					{
+						"in": "path",
+						"name": "workspace_id",
+						"required": true,
+						"schemaHash": "29ec966ad6b37d138ce2bb9a66d3242c99e3e644bdc66b199a9e593f801851d5"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": ["role"],
+					"requiredFields": ["role"],
+					"schemaHash": "c4dcf75e8b1d2a39fffa0862d4b9db43968a671620445fa3c980a7badf36de9a"
+				},
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["created_at", "display_name", "id", "identifier", "role"],
+						"requiredFields": ["created_at", "display_name", "id", "identifier", "role"],
+						"schemaHash": "efe83ca31d93d00132788da7c0a4d2d6d945fac2be9449fe08c709bee66af6eb"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"POST /connect/{token}": {
 				"operationId": "connect_pages.submit",
 				"parameters": [
@@ -10139,9 +10322,9 @@
 				"requestBody": {
 					"required": true,
 					"contentTypes": ["application/json"],
-					"fields": ["expires_at", "name", "scopes", "workspace_id"],
+					"fields": ["expires_at", "member_id", "name", "scopes", "workspace_id"],
 					"requiredFields": ["name"],
-					"schemaHash": "a52387590d6e69e5c06259ee907729bce79297ec97d647d530c1a6855804bcd7"
+					"schemaHash": "8d089d455dc6eb166be700b0ab276c9c18d021c2cdc35a0927094c01b6ac22b1"
 				},
 				"responses": {
 					"201": {
@@ -10149,10 +10332,12 @@
 						"fields": [
 							"archived_at",
 							"created_at",
+							"created_by_member",
 							"expires_at",
 							"hint",
 							"id",
 							"last_used_at",
+							"member_id",
 							"name",
 							"scopes",
 							"secret",
@@ -10161,7 +10346,7 @@
 							"workspace_id"
 						],
 						"requiredFields": ["archived_at", "created_at", "hint", "id", "name", "status", "type"],
-						"schemaHash": "ff3699f3384005ef42cbc576e02945dba1e5c1df3c28b0241ca0be8147433467"
+						"schemaHash": "5b508773cca5d5edfb9a9e056d2689d2d66a975a9d4cc92b0ae3814ad9b25099"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -10221,10 +10406,12 @@
 						"fields": [
 							"archived_at",
 							"created_at",
+							"created_by_member",
 							"expires_at",
 							"hint",
 							"id",
 							"last_used_at",
+							"member_id",
 							"name",
 							"scopes",
 							"secret",
@@ -10233,7 +10420,7 @@
 							"workspace_id"
 						],
 						"requiredFields": ["archived_at", "created_at", "hint", "id", "name", "status", "type"],
-						"schemaHash": "ff3699f3384005ef42cbc576e02945dba1e5c1df3c28b0241ca0be8147433467"
+						"schemaHash": "5b508773cca5d5edfb9a9e056d2689d2d66a975a9d4cc92b0ae3814ad9b25099"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -16061,6 +16248,7 @@
 							"archived_at",
 							"automation_run",
 							"created_at",
+							"created_by_member",
 							"environment_id",
 							"id",
 							"key",
@@ -16097,7 +16285,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "f6b39ab9ca7baa2343edae9d8b17ff6a57536cf59c70a657cf0b5a37ddae29fe"
+						"schemaHash": "de3d7c511035ae7fdb779870eb5707a44ff61e340dce5f9841f7461ad9a48d20"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -16173,6 +16361,7 @@
 							"archived_at",
 							"automation_run",
 							"created_at",
+							"created_by_member",
 							"environment_id",
 							"id",
 							"key",
@@ -16209,7 +16398,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "f6b39ab9ca7baa2343edae9d8b17ff6a57536cf59c70a657cf0b5a37ddae29fe"
+						"schemaHash": "de3d7c511035ae7fdb779870eb5707a44ff61e340dce5f9841f7461ad9a48d20"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -16271,6 +16460,7 @@
 							"archived_at",
 							"automation_run",
 							"created_at",
+							"created_by_member",
 							"environment_id",
 							"id",
 							"key",
@@ -16307,7 +16497,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "f6b39ab9ca7baa2343edae9d8b17ff6a57536cf59c70a657cf0b5a37ddae29fe"
+						"schemaHash": "de3d7c511035ae7fdb779870eb5707a44ff61e340dce5f9841f7461ad9a48d20"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -16563,6 +16753,7 @@
 							"archived_at",
 							"automation_run",
 							"created_at",
+							"created_by_member",
 							"environment_id",
 							"id",
 							"key",
@@ -16599,7 +16790,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "f6b39ab9ca7baa2343edae9d8b17ff6a57536cf59c70a657cf0b5a37ddae29fe"
+						"schemaHash": "de3d7c511035ae7fdb779870eb5707a44ff61e340dce5f9841f7461ad9a48d20"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -16734,6 +16925,7 @@
 							"archived_at",
 							"automation_run",
 							"created_at",
+							"created_by_member",
 							"environment_id",
 							"id",
 							"key",
@@ -16770,7 +16962,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "f6b39ab9ca7baa2343edae9d8b17ff6a57536cf59c70a657cf0b5a37ddae29fe"
+						"schemaHash": "de3d7c511035ae7fdb779870eb5707a44ff61e340dce5f9841f7461ad9a48d20"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -17207,6 +17399,7 @@
 							"archived_at",
 							"automation_run",
 							"created_at",
+							"created_by_member",
 							"environment_id",
 							"id",
 							"key",
@@ -17243,7 +17436,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "f6b39ab9ca7baa2343edae9d8b17ff6a57536cf59c70a657cf0b5a37ddae29fe"
+						"schemaHash": "de3d7c511035ae7fdb779870eb5707a44ff61e340dce5f9841f7461ad9a48d20"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -19010,6 +19203,138 @@
 					"409": {
 						"contentTypes": ["application/json"],
 						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"POST /v1/workspaces/{workspace_id}/members": {
+				"operationId": "workspace_members.create",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "workspace_id",
+						"required": true,
+						"schemaHash": "29ec966ad6b37d138ce2bb9a66d3242c99e3e644bdc66b199a9e593f801851d5"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": ["display_name", "identifier", "role"],
+					"requiredFields": ["display_name", "identifier", "role"],
+					"schemaHash": "a123ea4f596fd1a7f89e00e7a2422aa091e75c0eb6fdde4270c4b2f7d5345796"
+				},
+				"responses": {
+					"201": {
+						"contentTypes": ["application/json"],
+						"fields": ["created_at", "display_name", "id", "identifier", "role"],
+						"requiredFields": ["created_at", "display_name", "id", "identifier", "role"],
+						"schemaHash": "efe83ca31d93d00132788da7c0a4d2d6d945fac2be9449fe08c709bee66af6eb"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"POST /v1/workspaces/{workspace_id}/members/sync": {
+				"operationId": "workspace_members.sync",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "workspace_id",
+						"required": true,
+						"schemaHash": "29ec966ad6b37d138ce2bb9a66d3242c99e3e644bdc66b199a9e593f801851d5"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": ["members", "revision", "watermark"],
+					"requiredFields": ["members", "revision", "watermark"],
+					"schemaHash": "ad858f816fa75d9ffb882ae564a868421bcf88e57a9bc9e21d88f45efc3088a1"
+				},
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["members", "revision", "watermark"],
+						"requiredFields": ["members", "revision", "watermark"],
+						"schemaHash": "907362ab70e23622cd8ea0883b0b48717a2adc5243035d23c31681fbe437b01c"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
 					},
 					"429": {
 						"contentTypes": ["application/json"],
@@ -21430,6 +21755,9 @@
 					"WithRequestId",
 					"WorkspaceCreateParams",
 					"WorkspaceListParams",
+					"WorkspaceMembersCreateParams",
+					"WorkspaceMembersSyncParams",
+					"WorkspaceMembersUpdateParams",
 					"WorkspaceUpdateParams"
 				]
 			},
@@ -23619,6 +23947,9 @@
 					"WorkspaceId",
 					"WorkspaceLimits",
 					"WorkspaceListParams",
+					"WorkspaceMembersCreateParams",
+					"WorkspaceMembersSyncParams",
+					"WorkspaceMembersUpdateParams",
 					"WorkspaceRequestsPerMinute",
 					"WorkspaceStatus",
 					"WorkspaceUpdateParams",
@@ -23928,6 +24259,11 @@
 					"workspacesCreate",
 					"workspacesDelete",
 					"workspacesList",
+					"workspacesMembersCreate",
+					"workspacesMembersDelete",
+					"workspacesMembersList",
+					"workspacesMembersSync",
+					"workspacesMembersUpdate",
 					"workspacesRestore",
 					"workspacesRetrieve",
 					"workspacesUpdate"
@@ -26223,6 +26559,31 @@
 				"path": "/v1/workspaces",
 				"kind": "paginated"
 			},
+			"workspaces.members.create": {
+				"httpMethod": "POST",
+				"path": "/v1/workspaces/{workspace_id}/members",
+				"kind": "unary"
+			},
+			"workspaces.members.delete": {
+				"httpMethod": "DELETE",
+				"path": "/v1/workspaces/{workspace_id}/members/{member_id}",
+				"kind": "unary"
+			},
+			"workspaces.members.list": {
+				"httpMethod": "GET",
+				"path": "/v1/workspaces/{workspace_id}/members",
+				"kind": "unary"
+			},
+			"workspaces.members.sync": {
+				"httpMethod": "POST",
+				"path": "/v1/workspaces/{workspace_id}/members/sync",
+				"kind": "unary"
+			},
+			"workspaces.members.update": {
+				"httpMethod": "PATCH",
+				"path": "/v1/workspaces/{workspace_id}/members/{member_id}",
+				"kind": "unary"
+			},
 			"workspaces.restore": {
 				"httpMethod": "POST",
 				"path": "/v1/workspaces/{workspace_id}/restore",
@@ -26791,6 +27152,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "string"
+				},
+				{
+					"name": "member-id",
+					"aliases": [],
+					"required": false,
+					"type": "ID"
 				},
 				{
 					"name": "name",
@@ -33598,6 +33965,125 @@
 					"aliases": [],
 					"required": false,
 					"type": "string"
+				},
+				{
+					"name": "workspace-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
+		"checkfu workspaces:members": {
+			"command": "checkfu workspaces:members",
+			"args": [],
+			"flags": []
+		},
+		"checkfu workspaces:members create": {
+			"command": "checkfu workspaces:members create",
+			"args": [],
+			"flags": [
+				{
+					"name": "display-name",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "identifier",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "role",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
+				},
+				{
+					"name": "workspace-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
+		"checkfu workspaces:members delete": {
+			"command": "checkfu workspaces:members delete",
+			"args": [],
+			"flags": [
+				{
+					"name": "member-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "workspace-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
+		"checkfu workspaces:members list": {
+			"command": "checkfu workspaces:members list",
+			"args": [],
+			"flags": [
+				{
+					"name": "workspace-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
+		"checkfu workspaces:members sync": {
+			"command": "checkfu workspaces:members sync",
+			"args": [],
+			"flags": [
+				{
+					"name": "members",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "revision",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
+					"name": "watermark",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
+					"name": "workspace-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
+		"checkfu workspaces:members update": {
+			"command": "checkfu workspaces:members update",
+			"args": [],
+			"flags": [
+				{
+					"name": "member-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "role",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
 				},
 				{
 					"name": "workspace-id",

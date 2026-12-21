@@ -43,3 +43,7 @@ export const Actor = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLeng
 		"The person this is for, in your own words: a user ID, an email or a name, up to 200 characters.",
 })
 export type Actor = typeof Actor.Type
+
+/** Workspace role evaluated whenever a member-bound credential is used. */
+export const MemberRole = Schema.Literals(["owner", "admin", "member", "viewer"])
+export type MemberRole = typeof MemberRole.Type

@@ -529,4 +529,16 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE TABLE otel_exporters (workspace_id TEXT NOT NULL,id TEXT NOT NULL,config TEXT NOT NULL,sealed_headers TEXT NOT NULL,created_at INTEGER NOT NULL,last_delivery TEXT,PRIMARY KEY(workspace_id,id))",
 		],
 	},
+	{
+		version: 54,
+		name: "workspace_members",
+		statements: [
+			"CREATE TABLE workspace_members (workspace_id TEXT NOT NULL,id TEXT NOT NULL,identifier TEXT NOT NULL,display_name TEXT NOT NULL,role TEXT NOT NULL,created_at INTEGER NOT NULL,revoked_at INTEGER,PRIMARY KEY(workspace_id,id))",
+			"CREATE UNIQUE INDEX active_workspace_member ON workspace_members(workspace_id,identifier) WHERE revoked_at IS NULL",
+			"ALTER TABLE workspaces ADD COLUMN membership_revision INTEGER NOT NULL DEFAULT 0",
+			"ALTER TABLE workspaces ADD COLUMN membership_watermark INTEGER",
+			"ALTER TABLE named_api_keys ADD COLUMN member_id TEXT",
+			"ALTER TABLE named_api_keys ADD COLUMN created_by_member TEXT",
+		],
+	},
 ]
