@@ -121,6 +121,9 @@ it.skipIf(!required && !chrome)(
 										await choose("workspace-tool-choice", "write")
 										await choose("workspace-tool-write-availability", "enabled")
 										await choose("workspace-tool-write-approval", "always_ask")
+										await choose("workspace-tool-choice", "web_screenshot")
+										await choose("workspace-tool-web_screenshot-availability", "enabled")
+										await choose("workspace-tool-web_screenshot-approval", "always_ask")
 										const toggleReplies = () =>
 											evaluate("document.getElementById('agent-replies-only').click()")
 										await toggleReplies()
@@ -146,6 +149,11 @@ it.skipIf(!required && !chrome)(
 														{ name: "bash", enabled: false },
 														{
 															name: "write",
+															enabled: true,
+															permission_policy: { type: "always_ask" },
+														},
+														{
+															name: "web_screenshot",
 															enabled: true,
 															permission_policy: { type: "always_ask" },
 														},
@@ -216,6 +224,7 @@ it.skipIf(!required && !chrome)(
 											tools: {
 												bash: { enabled: false },
 												write: { enabled: true, policy: "always_ask" },
+												web_screenshot: { enabled: true, policy: "always_ask" },
 											},
 										})
 										expect(runs).toEqual([])

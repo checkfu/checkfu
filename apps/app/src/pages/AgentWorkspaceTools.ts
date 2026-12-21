@@ -34,11 +34,13 @@ const WorkspaceToolName = Schema.Literals([
 	"web_search",
 	"web_fetch",
 	"web_extract",
+	"web_screenshot",
 ])
 const labels: Record<typeof WorkspaceToolName.Type, string> = {
 	web_search: "Search the web",
 	web_fetch: "Fetch web pages",
 	web_extract: "Extract page content",
+	web_screenshot: "Capture a static web page",
 	read: "Read files",
 	ls: "List directories",
 	find: "Find files",

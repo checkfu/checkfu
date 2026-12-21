@@ -29,7 +29,7 @@ flowchart LR
 | :------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------- |
 | Built-in file, git, `bash`, `codemode`, workspace history, session history, `save_artifact`, `copy_file` | `always_allow`                                                          |
 | `send_channel_message`                                                                                   | `always_ask`                                                            |
-| `web_fetch`, `web_extract`, `web_search`, `ask_user`                                                     | Disabled until enabled by name                                          |
+| `web_fetch`, `web_extract`, `web_screenshot`, `web_search`, `ask_user`                                   | Disabled until enabled by name                                          |
 | `browser` / `request_browser_handoff`                                                                    | `always_allow` / always waits                                           |
 | MCP server (curated catalog URL)                                                                         | `readOnlyHint: true` auto-allowed; all other tools ask                  |
 | MCP server (all other URLs)                                                                              | `always_ask`                                                            |
@@ -86,7 +86,12 @@ A built-in call that asks for approval emits `agent.mcp_tool_use` with `mcp_serv
 
 ## Web tools
 
-`web_fetch` (reads a URL as Markdown, JSON, or text in 20,000-character pages via `offset`), `web_extract` (reads only a page's main content: its `<main>` or `<article>`, without navigation, header, footer, sidebars, forms or scripts) and `web_search` (returns up to 10 results) are off until explicitly enabled by name in `agent_toolset`:
+Enable each web tool by name in `agent_toolset`. The default policy leaves them off.
+
+- `web_fetch` reads a URL as Markdown, JSON, or text in 20,000-character pages. Set `offset` to continue.
+- `web_extract` reads the article or main section as Markdown, skipping navigation, sidebars, forms and scripts.
+- `web_screenshot` takes a `url` and returns a 960 × 640 PNG up to 1 MiB. It renders the fetched HTML without scripts, external stylesheets, or other network requests. A page that depends on scripts may appear blank.
+- `web_search` accepts a `query` and an optional `limit` of up to 10 results.
 
 ```json
 {
@@ -95,6 +100,8 @@ A built-in call that asks for approval emits `agent.mcp_tool_use` with `mcp_serv
 			"type": "agent_toolset",
 			"configs": [
 				{ "name": "web_fetch", "enabled": true },
+				{ "name": "web_extract", "enabled": true },
+				{ "name": "web_screenshot", "enabled": true },
 				{ "name": "web_search", "enabled": true, "permission_policy": { "type": "always_ask" } }
 			]
 		}
@@ -102,9 +109,36 @@ A built-in call that asks for approval emits `agent.mcp_tool_use` with `mcp_serv
 }
 ```
 
-- Under `limited` networking, `web_fetch` and `web_extract` only follow `allowed_hosts` (rechecking redirects) and blocks `web_search`.
-- `web_fetch` always rejects private/local addresses and `https` → `http` downgrades, and wraps fetched pages as untrusted content.
-- Both tools require the deployment's Workers AI binding (`CLOUDFLARE_GATEWAY_ID` without `CLOUDFLARE_AI_API_KEY`).
+Under `limited` networking the three page tools check `allowed_hosts` at each redirect and search is disabled. Page tools refuse private or local addresses and HTTPS downgrades. Treat fetched content as untrusted.
+
+Page tools and platform search require the deployment's AI binding (`CLOUDFLARE_GATEWAY_ID` without `CLOUDFLARE_AI_API_KEY`). Screenshots also require `CHECKFU_BROWSER_ENABLED=true`.
+
+### Use a workspace search provider
+
+Save a [credential](/concepts/vaults) with one HTTPS target and prefix scope. Use the full search endpoint as the target. Add its vault and bind the credential when creating a session.
+
+```json
+{
+	"vault_ids": ["<vault-id>"],
+	"machine_credentials": [{ "credential_id": "<credential-id>", "env": "WEB_SEARCH_KEY" }]
+}
+```
+
+The vault adds the credential to a POST to the configured target. The request body is `{"query":"release notes","limit":5}`. Return up to 256 KiB of JSON with an `items` array. Each item needs a title and URL. The description is optional.
+
+```json
+{
+	"items": [
+		{
+			"title": "Release notes",
+			"url": "https://example.com/releases",
+			"description": "Recent changes"
+		}
+	]
+}
+```
+
+The saved provider works without platform search. If it is unavailable or returns a non-2xx status, the query can also go to platform search when configured. A 2xx response ends the search even if the body is empty, malformed, or reports an error.
 
 ## Browser tools
 
