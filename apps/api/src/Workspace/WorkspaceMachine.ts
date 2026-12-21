@@ -13,7 +13,8 @@ import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
-import type { AgentGitIdentity } from "@checkfu/sdk/Schemas"
+import { startServices, readServices } from "./MachineServices.ts"
+import type { EnvironmentConfig, AgentGitIdentity } from "@checkfu/sdk/Schemas"
 import { AGENT_UNIX_USER, TIMED_OUT } from "../Sandbox/Sandboxes.ts"
 import type { Sandbox, Sandboxes } from "../Sandbox/Sandboxes.ts"
 import { asMachineSetup, currentTurnSignal, noteMachineSetup } from "./CallSignal.ts"
@@ -428,6 +429,7 @@ export const makeWorkspaceMachine = (options: {
 	readonly stored: StoredFiles
 	readonly settled: () => Promise<void>
 	readonly touched: () => void
+	readonly serviceConfig?: () => EnvironmentConfig | null
 	readonly setup?: () => MachineSetupPlan | null
 	/** Sets a started machine up from its plan; without it, the machine runs the plan itself. */
 	readonly provision?: (
@@ -1026,12 +1028,14 @@ export const makeWorkspaceMachine = (options: {
 						Effect.gen(function* () {
 							const setup = read()
 							const plan = yield* Effect.promise(() => setupPlanDigest(setup))
+							const services = () =>
+								startServices(sandbox, options.store, options.serviceConfig?.() ?? null, plan)
 							const stored = storedSetup()
 							if (
 								stored?.incarnation === sandbox.incarnation &&
 								(stored.plan === undefined || stored.plan === plan)
 							) {
-								return
+								return yield* services()
 							}
 							const env = options.environment?.() ?? {}
 							const provision = options.provision
@@ -1058,6 +1062,7 @@ export const makeWorkspaceMachine = (options: {
 								shown: outcome === null,
 								plan,
 							} satisfies StoredSetup)
+							yield* services()
 						}),
 					lifetime,
 					{ internal: true, retainOutcome: true },
@@ -1107,6 +1112,7 @@ export const makeWorkspaceMachine = (options: {
 	}
 
 	return {
+		serviceStatus: () => readServices(attached, options.store),
 		prewarm: (signal: AbortSignal): Promise<boolean> =>
 			inTurn(async () => {
 				const phase = record().phase

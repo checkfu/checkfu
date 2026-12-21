@@ -810,6 +810,53 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 		}
 	})
 
+	it("saves named services, validates their probes and lets an update clear them", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const post = (path: string, body: Schema.JsonObject) =>
+						sendRequest(fetch, { method: "POST", path, body, headers: AUTH_HEADERS })
+					const service = {
+						name: "cache",
+						command: "serve",
+						restart: "always",
+						ready: { tcp_port: 3000, timeout_seconds: 4 },
+					}
+					const create = (services: Array<Schema.JsonObject>) =>
+						post("/v1/environments", { name: "Services", config: { type: "cloud", services } })
+					const created = yield* create([service])
+					expect(created.status).toBe(201)
+					const response = (yield* Effect.promise(() => created.json())) as { id: string }
+					expect(response).toMatchObject({ config: { services: [service] } })
+					for (const invalid of [
+						[service, service],
+						[{ ...service, name: "../oops" }],
+						[{ ...service, ready: { ...service.ready, command: "true" } }],
+						[{ ...service, ready: { timeout_seconds: 1 } }],
+						[{ ...service, ready: { tcp_port: 65_536, timeout_seconds: 1 } }],
+						Array.from({ length: 9 }, (_, i) => ({ ...service, name: "s" + i })),
+					]) {
+						expect((yield* create(invalid)).status).toBe(400)
+					}
+					const path = `/v1/environments/${response.id}`
+					const kept = yield* post(path, { config: { env: { X: "1" } } })
+					expect(yield* Effect.promise(() => kept.json())).toMatchObject({
+						config: { services: [service] },
+					})
+					const cleared = yield* post(path, { config: { services: [] } })
+					expect(yield* Effect.promise(() => cleared.json())).toMatchObject({
+						config: { services: [] },
+					})
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
 	it("reports cloud builds before a first session and refuses rebuilds without setup", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 1, 1),

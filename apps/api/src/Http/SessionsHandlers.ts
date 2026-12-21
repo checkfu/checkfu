@@ -3246,7 +3246,17 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					}
 				}).pipe(handled),
 			)
-			.handle("get", ({ params }) => retrieve(params.session_id).pipe(handled))
+			.handle("get", ({ params }) =>
+				Effect.gen(function* () {
+					const view = yield* retrieve(params.session_id)
+					const read = Option.getOrUndefined(workspaces)?.serviceStatus
+					if (view.turn === 0 || read === undefined) {
+						return view
+					}
+					const services = yield* read(params.session_id).pipe(Effect.orElseSucceed(() => []))
+					return services.length === 0 ? view : { ...view, services }
+				}).pipe(handled),
+			)
 			.handle("update", ({ params, payload }) =>
 				Effect.gen(function* () {
 					const sessionId = params.session_id

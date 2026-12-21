@@ -1283,6 +1283,48 @@ export const EnvironmentFiles = Schema.Array(EnvironmentFile)
 	})
 export type EnvironmentFiles = typeof EnvironmentFiles.Type
 
+const ServiceName = Schema.String.check(
+	Schema.isPattern(/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/u, {
+		expected:
+			"a service name starting with a letter, up to 64 letters, digits, underscores or hyphens",
+	}),
+)
+export const EnvironmentService = Schema.Struct({
+	...EnvironmentSetupStep.fields,
+	name: ServiceName,
+	ready: Schema.Struct({
+		command: Schema.optionalKey(EnvironmentSetupStep.fields.command),
+		tcp_port: Schema.optionalKey(PositiveInt.check(Schema.isLessThanOrEqualTo(65_535))),
+		timeout_seconds: PositiveInt.check(Schema.isLessThanOrEqualTo(60)),
+	}).check(
+		Schema.makeFilter(
+			(probe) =>
+				(probe.command === undefined) !== (probe.tcp_port === undefined) ||
+				"Choose one readiness command or TCP port",
+		),
+	),
+	restart: Schema.Literals(["never", "on_failure", "always"]),
+})
+export type EnvironmentService = typeof EnvironmentService.Type
+const EnvironmentServices = Schema.Array(EnvironmentService).check(
+	Schema.isMaxLength(8),
+	Schema.makeFilter(
+		(services) =>
+			new Set(services.map((s) => s.name)).size === services.length ||
+			"Each service needs a distinct name",
+	),
+	Schema.makeFilter(
+		(services) => utf8Bytes(JSON.stringify(services)) <= 65_536 || "Services must fit in 64 KiB",
+	),
+)
+export const EnvironmentServiceStatus = Schema.Struct({
+	name: ServiceName,
+	state: Schema.Literals(["starting", "ready", "failed", "exited"]),
+	restarts: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+	log_tail: Schema.String.check(Schema.isMaxLength(2048)),
+})
+export type EnvironmentServiceStatus = typeof EnvironmentServiceStatus.Type
+
 export const EnvironmentConfigInput = Schema.Struct({
 	type: EnvironmentType,
 	networking: Schema.optionalKey(EnvironmentNetworkingInput),
@@ -1290,6 +1332,7 @@ export const EnvironmentConfigInput = Schema.Struct({
 	env: Schema.optionalKey(EnvironmentVariables),
 	files: Schema.optionalKey(EnvironmentFiles),
 	setup: Schema.optionalKey(EnvironmentSetup),
+	services: Schema.optionalKey(EnvironmentServices),
 	browser: Schema.optionalKey(EnvironmentBrowser),
 	machine: Schema.optionalKey(EnvironmentMachine),
 })
@@ -1308,6 +1351,7 @@ export const EnvironmentConfig = Schema.Struct({
 	env: Schema.optionalKey(EnvironmentVariables),
 	files: Schema.optionalKey(EnvironmentFiles),
 	setup: Schema.optionalKey(EnvironmentSetup),
+	services: Schema.optionalKey(EnvironmentServices),
 	browser: Schema.optionalKey(EnvironmentBrowser),
 	machine: Schema.optionalKey(EnvironmentMachine),
 })
@@ -2227,6 +2271,7 @@ export const RunModelSpendLimit = MicroUsd.annotate({
 })
 
 export const SessionSnapshot = Schema.Struct({
+	services: Schema.optionalKey(Schema.Array(EnvironmentServiceStatus).check(Schema.isMaxLength(8))),
 	id: SessionId,
 	type: Schema.Literal("session"),
 	status: SessionStatus,

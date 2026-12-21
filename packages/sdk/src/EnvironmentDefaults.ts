@@ -14,6 +14,7 @@ export const materializeEnvironmentConfig = (
 	...(config?.env === undefined ? {} : { env: config.env }),
 	...(config?.files === undefined ? {} : { files: config.files }),
 	...(config?.setup === undefined ? {} : { setup: config.setup }),
+	...(config?.services === undefined ? {} : { services: config.services }),
 	...(config?.browser === undefined ? {} : { browser: config.browser }),
 	...(config?.machine === undefined ? {} : { machine: config.machine }),
 })

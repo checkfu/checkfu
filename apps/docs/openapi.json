@@ -58515,6 +58515,74 @@
 													},
 													"additionalProperties": false
 												},
+												"services": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"command": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 16384,
+																"description": "A bash command or script for this step"
+															},
+															"cwd": {
+																"type": "string",
+																"maxLength": 1024,
+																"pattern": "^\\/[^\\0\\n\\r]*$",
+																"description": "The directory the step runs in, which must exist by then. Defaults to /."
+															},
+															"env": {
+																"type": "object",
+																"propertyNames": {
+																	"type": "string",
+																	"maxLength": 128,
+																	"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																},
+																"additionalProperties": {
+																	"type": "string",
+																	"maxLength": 4096
+																},
+																"maxProperties": 100,
+																"description": "Variables for this step only, over the environment's own env"
+															},
+															"name": {
+																"type": "string",
+																"pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,63}$"
+															},
+															"ready": {
+																"type": "object",
+																"properties": {
+																	"command": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 16384,
+																		"description": "A bash command or script for this step"
+																	},
+																	"tcp_port": {
+																		"type": "integer",
+																		"minimum": 1,
+																		"maximum": 65535
+																	},
+																	"timeout_seconds": {
+																		"type": "integer",
+																		"minimum": 1,
+																		"maximum": 60
+																	}
+																},
+																"required": ["timeout_seconds"],
+																"additionalProperties": false
+															},
+															"restart": {
+																"type": "string",
+																"enum": ["never", "on_failure", "always"]
+															}
+														},
+														"required": ["command", "name", "ready", "restart"],
+														"additionalProperties": false
+													},
+													"maxItems": 8
+												},
 												"browser": {
 													"type": "object",
 													"properties": {
@@ -59355,6 +59423,74 @@
 												},
 												"additionalProperties": false
 											},
+											"services": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"properties": {
+														"command": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 16384,
+															"description": "A bash command or script for this step"
+														},
+														"cwd": {
+															"type": "string",
+															"maxLength": 1024,
+															"pattern": "^\\/[^\\0\\n\\r]*$",
+															"description": "The directory the step runs in, which must exist by then. Defaults to /."
+														},
+														"env": {
+															"type": "object",
+															"propertyNames": {
+																"type": "string",
+																"maxLength": 128,
+																"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+															},
+															"additionalProperties": {
+																"type": "string",
+																"maxLength": 4096
+															},
+															"maxProperties": 100,
+															"description": "Variables for this step only, over the environment's own env"
+														},
+														"name": {
+															"type": "string",
+															"pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,63}$"
+														},
+														"ready": {
+															"type": "object",
+															"properties": {
+																"command": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 16384,
+																	"description": "A bash command or script for this step"
+																},
+																"tcp_port": {
+																	"type": "integer",
+																	"minimum": 1,
+																	"maximum": 65535
+																},
+																"timeout_seconds": {
+																	"type": "integer",
+																	"minimum": 1,
+																	"maximum": 60
+																}
+															},
+															"required": ["timeout_seconds"],
+															"additionalProperties": false
+														},
+														"restart": {
+															"type": "string",
+															"enum": ["never", "on_failure", "always"]
+														}
+													},
+													"required": ["command", "name", "ready", "restart"],
+													"additionalProperties": false
+												},
+												"maxItems": 8
+											},
 											"browser": {
 												"type": "object",
 												"properties": {
@@ -59817,6 +59953,74 @@
 																	}
 																},
 																"additionalProperties": false
+															},
+															"services": {
+																"type": "array",
+																"items": {
+																	"type": "object",
+																	"properties": {
+																		"command": {
+																			"type": "string",
+																			"minLength": 1,
+																			"maxLength": 16384,
+																			"description": "A bash command or script for this step"
+																		},
+																		"cwd": {
+																			"type": "string",
+																			"maxLength": 1024,
+																			"pattern": "^\\/[^\\0\\n\\r]*$",
+																			"description": "The directory the step runs in, which must exist by then. Defaults to /."
+																		},
+																		"env": {
+																			"type": "object",
+																			"propertyNames": {
+																				"type": "string",
+																				"maxLength": 128,
+																				"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																			},
+																			"additionalProperties": {
+																				"type": "string",
+																				"maxLength": 4096
+																			},
+																			"maxProperties": 100,
+																			"description": "Variables for this step only, over the environment's own env"
+																		},
+																		"name": {
+																			"type": "string",
+																			"pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,63}$"
+																		},
+																		"ready": {
+																			"type": "object",
+																			"properties": {
+																				"command": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 16384,
+																					"description": "A bash command or script for this step"
+																				},
+																				"tcp_port": {
+																					"type": "integer",
+																					"minimum": 1,
+																					"maximum": 65535
+																				},
+																				"timeout_seconds": {
+																					"type": "integer",
+																					"minimum": 1,
+																					"maximum": 60
+																				}
+																			},
+																			"required": ["timeout_seconds"],
+																			"additionalProperties": false
+																		},
+																		"restart": {
+																			"type": "string",
+																			"enum": ["never", "on_failure", "always"]
+																		}
+																	},
+																	"required": ["command", "name", "ready", "restart"],
+																	"additionalProperties": false
+																},
+																"maxItems": 8
 															},
 															"browser": {
 																"type": "object",
@@ -60594,6 +60798,74 @@
 														}
 													},
 													"additionalProperties": false
+												},
+												"services": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"command": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 16384,
+																"description": "A bash command or script for this step"
+															},
+															"cwd": {
+																"type": "string",
+																"maxLength": 1024,
+																"pattern": "^\\/[^\\0\\n\\r]*$",
+																"description": "The directory the step runs in, which must exist by then. Defaults to /."
+															},
+															"env": {
+																"type": "object",
+																"propertyNames": {
+																	"type": "string",
+																	"maxLength": 128,
+																	"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																},
+																"additionalProperties": {
+																	"type": "string",
+																	"maxLength": 4096
+																},
+																"maxProperties": 100,
+																"description": "Variables for this step only, over the environment's own env"
+															},
+															"name": {
+																"type": "string",
+																"pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,63}$"
+															},
+															"ready": {
+																"type": "object",
+																"properties": {
+																	"command": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 16384,
+																		"description": "A bash command or script for this step"
+																	},
+																	"tcp_port": {
+																		"type": "integer",
+																		"minimum": 1,
+																		"maximum": 65535
+																	},
+																	"timeout_seconds": {
+																		"type": "integer",
+																		"minimum": 1,
+																		"maximum": 60
+																	}
+																},
+																"required": ["timeout_seconds"],
+																"additionalProperties": false
+															},
+															"restart": {
+																"type": "string",
+																"enum": ["never", "on_failure", "always"]
+															}
+														},
+														"required": ["command", "name", "ready", "restart"],
+														"additionalProperties": false
+													},
+													"maxItems": 8
 												},
 												"browser": {
 													"type": "object",
@@ -61568,6 +61840,74 @@
 													},
 													"additionalProperties": false
 												},
+												"services": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"command": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 16384,
+																"description": "A bash command or script for this step"
+															},
+															"cwd": {
+																"type": "string",
+																"maxLength": 1024,
+																"pattern": "^\\/[^\\0\\n\\r]*$",
+																"description": "The directory the step runs in, which must exist by then. Defaults to /."
+															},
+															"env": {
+																"type": "object",
+																"propertyNames": {
+																	"type": "string",
+																	"maxLength": 128,
+																	"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																},
+																"additionalProperties": {
+																	"type": "string",
+																	"maxLength": 4096
+																},
+																"maxProperties": 100,
+																"description": "Variables for this step only, over the environment's own env"
+															},
+															"name": {
+																"type": "string",
+																"pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,63}$"
+															},
+															"ready": {
+																"type": "object",
+																"properties": {
+																	"command": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 16384,
+																		"description": "A bash command or script for this step"
+																	},
+																	"tcp_port": {
+																		"type": "integer",
+																		"minimum": 1,
+																		"maximum": 65535
+																	},
+																	"timeout_seconds": {
+																		"type": "integer",
+																		"minimum": 1,
+																		"maximum": 60
+																	}
+																},
+																"required": ["timeout_seconds"],
+																"additionalProperties": false
+															},
+															"restart": {
+																"type": "string",
+																"enum": ["never", "on_failure", "always"]
+															}
+														},
+														"required": ["command", "name", "ready", "restart"],
+														"additionalProperties": false
+													},
+													"maxItems": 8
+												},
 												"browser": {
 													"type": "object",
 													"properties": {
@@ -62446,6 +62786,74 @@
 													},
 													"additionalProperties": false
 												},
+												"services": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"command": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 16384,
+																"description": "A bash command or script for this step"
+															},
+															"cwd": {
+																"type": "string",
+																"maxLength": 1024,
+																"pattern": "^\\/[^\\0\\n\\r]*$",
+																"description": "The directory the step runs in, which must exist by then. Defaults to /."
+															},
+															"env": {
+																"type": "object",
+																"propertyNames": {
+																	"type": "string",
+																	"maxLength": 128,
+																	"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																},
+																"additionalProperties": {
+																	"type": "string",
+																	"maxLength": 4096
+																},
+																"maxProperties": 100,
+																"description": "Variables for this step only, over the environment's own env"
+															},
+															"name": {
+																"type": "string",
+																"pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,63}$"
+															},
+															"ready": {
+																"type": "object",
+																"properties": {
+																	"command": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 16384,
+																		"description": "A bash command or script for this step"
+																	},
+																	"tcp_port": {
+																		"type": "integer",
+																		"minimum": 1,
+																		"maximum": 65535
+																	},
+																	"timeout_seconds": {
+																		"type": "integer",
+																		"minimum": 1,
+																		"maximum": 60
+																	}
+																},
+																"required": ["timeout_seconds"],
+																"additionalProperties": false
+															},
+															"restart": {
+																"type": "string",
+																"enum": ["never", "on_failure", "always"]
+															}
+														},
+														"required": ["command", "name", "ready", "restart"],
+														"additionalProperties": false
+													},
+													"maxItems": 8
+												},
 												"browser": {
 													"type": "object",
 													"properties": {
@@ -63298,6 +63706,74 @@
 													}
 												},
 												"additionalProperties": false
+											},
+											"services": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"properties": {
+														"command": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 16384,
+															"description": "A bash command or script for this step"
+														},
+														"cwd": {
+															"type": "string",
+															"maxLength": 1024,
+															"pattern": "^\\/[^\\0\\n\\r]*$",
+															"description": "The directory the step runs in, which must exist by then. Defaults to /."
+														},
+														"env": {
+															"type": "object",
+															"propertyNames": {
+																"type": "string",
+																"maxLength": 128,
+																"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+															},
+															"additionalProperties": {
+																"type": "string",
+																"maxLength": 4096
+															},
+															"maxProperties": 100,
+															"description": "Variables for this step only, over the environment's own env"
+														},
+														"name": {
+															"type": "string",
+															"pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,63}$"
+														},
+														"ready": {
+															"type": "object",
+															"properties": {
+																"command": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 16384,
+																	"description": "A bash command or script for this step"
+																},
+																"tcp_port": {
+																	"type": "integer",
+																	"minimum": 1,
+																	"maximum": 65535
+																},
+																"timeout_seconds": {
+																	"type": "integer",
+																	"minimum": 1,
+																	"maximum": 60
+																}
+															},
+															"required": ["timeout_seconds"],
+															"additionalProperties": false
+														},
+														"restart": {
+															"type": "string",
+															"enum": ["never", "on_failure", "always"]
+														}
+													},
+													"required": ["command", "name", "ready", "restart"],
+													"additionalProperties": false
+												},
+												"maxItems": 8
 											},
 											"browser": {
 												"type": "object",
@@ -64689,6 +65165,74 @@
 														}
 													},
 													"additionalProperties": false
+												},
+												"services": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"command": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 16384,
+																"description": "A bash command or script for this step"
+															},
+															"cwd": {
+																"type": "string",
+																"maxLength": 1024,
+																"pattern": "^\\/[^\\0\\n\\r]*$",
+																"description": "The directory the step runs in, which must exist by then. Defaults to /."
+															},
+															"env": {
+																"type": "object",
+																"propertyNames": {
+																	"type": "string",
+																	"maxLength": 128,
+																	"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																},
+																"additionalProperties": {
+																	"type": "string",
+																	"maxLength": 4096
+																},
+																"maxProperties": 100,
+																"description": "Variables for this step only, over the environment's own env"
+															},
+															"name": {
+																"type": "string",
+																"pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,63}$"
+															},
+															"ready": {
+																"type": "object",
+																"properties": {
+																	"command": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 16384,
+																		"description": "A bash command or script for this step"
+																	},
+																	"tcp_port": {
+																		"type": "integer",
+																		"minimum": 1,
+																		"maximum": 65535
+																	},
+																	"timeout_seconds": {
+																		"type": "integer",
+																		"minimum": 1,
+																		"maximum": 60
+																	}
+																},
+																"required": ["timeout_seconds"],
+																"additionalProperties": false
+															},
+															"restart": {
+																"type": "string",
+																"enum": ["never", "on_failure", "always"]
+															}
+														},
+														"required": ["command", "name", "ready", "restart"],
+														"additionalProperties": false
+													},
+													"maxItems": 8
 												},
 												"browser": {
 													"type": "object",
@@ -66099,6 +66643,74 @@
 													},
 													"additionalProperties": false
 												},
+												"services": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"command": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 16384,
+																"description": "A bash command or script for this step"
+															},
+															"cwd": {
+																"type": "string",
+																"maxLength": 1024,
+																"pattern": "^\\/[^\\0\\n\\r]*$",
+																"description": "The directory the step runs in, which must exist by then. Defaults to /."
+															},
+															"env": {
+																"type": "object",
+																"propertyNames": {
+																	"type": "string",
+																	"maxLength": 128,
+																	"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																},
+																"additionalProperties": {
+																	"type": "string",
+																	"maxLength": 4096
+																},
+																"maxProperties": 100,
+																"description": "Variables for this step only, over the environment's own env"
+															},
+															"name": {
+																"type": "string",
+																"pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,63}$"
+															},
+															"ready": {
+																"type": "object",
+																"properties": {
+																	"command": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 16384,
+																		"description": "A bash command or script for this step"
+																	},
+																	"tcp_port": {
+																		"type": "integer",
+																		"minimum": 1,
+																		"maximum": 65535
+																	},
+																	"timeout_seconds": {
+																		"type": "integer",
+																		"minimum": 1,
+																		"maximum": 60
+																	}
+																},
+																"required": ["timeout_seconds"],
+																"additionalProperties": false
+															},
+															"restart": {
+																"type": "string",
+																"enum": ["never", "on_failure", "always"]
+															}
+														},
+														"required": ["command", "name", "ready", "restart"],
+														"additionalProperties": false
+													},
+													"maxItems": 8
+												},
 												"browser": {
 													"type": "object",
 													"properties": {
@@ -66660,6 +67272,34 @@
 								"schema": {
 									"type": "object",
 									"properties": {
+										"services": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"name": {
+														"type": "string",
+														"pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,63}$"
+													},
+													"state": {
+														"type": "string",
+														"enum": ["starting", "ready", "failed", "exited"]
+													},
+													"restarts": {
+														"type": "integer",
+														"minimum": 0,
+														"maximum": 9007199254740991
+													},
+													"log_tail": {
+														"type": "string",
+														"maxLength": 2048
+													}
+												},
+												"required": ["name", "state", "restarts", "log_tail"],
+												"additionalProperties": false
+											},
+											"maxItems": 8
+										},
 										"id": {
 											"type": "string",
 											"minLength": 1,
@@ -71710,6 +72350,34 @@
 											"items": {
 												"type": "object",
 												"properties": {
+													"services": {
+														"type": "array",
+														"items": {
+															"type": "object",
+															"properties": {
+																"name": {
+																	"type": "string",
+																	"pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,63}$"
+																},
+																"state": {
+																	"type": "string",
+																	"enum": ["starting", "ready", "failed", "exited"]
+																},
+																"restarts": {
+																	"type": "integer",
+																	"minimum": 0,
+																	"maximum": 9007199254740991
+																},
+																"log_tail": {
+																	"type": "string",
+																	"maxLength": 2048
+																}
+															},
+															"required": ["name", "state", "restarts", "log_tail"],
+															"additionalProperties": false
+														},
+														"maxItems": 8
+													},
 													"id": {
 														"type": "string",
 														"minLength": 1,
@@ -74771,6 +75439,34 @@
 								"schema": {
 									"type": "object",
 									"properties": {
+										"services": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"name": {
+														"type": "string",
+														"pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,63}$"
+													},
+													"state": {
+														"type": "string",
+														"enum": ["starting", "ready", "failed", "exited"]
+													},
+													"restarts": {
+														"type": "integer",
+														"minimum": 0,
+														"maximum": 9007199254740991
+													},
+													"log_tail": {
+														"type": "string",
+														"maxLength": 2048
+													}
+												},
+												"required": ["name", "state", "restarts", "log_tail"],
+												"additionalProperties": false
+											},
+											"maxItems": 8
+										},
 										"id": {
 											"type": "string",
 											"minLength": 1,
@@ -77769,6 +78465,34 @@
 								"schema": {
 									"type": "object",
 									"properties": {
+										"services": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"name": {
+														"type": "string",
+														"pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,63}$"
+													},
+													"state": {
+														"type": "string",
+														"enum": ["starting", "ready", "failed", "exited"]
+													},
+													"restarts": {
+														"type": "integer",
+														"minimum": 0,
+														"maximum": 9007199254740991
+													},
+													"log_tail": {
+														"type": "string",
+														"maxLength": 2048
+													}
+												},
+												"required": ["name", "state", "restarts", "log_tail"],
+												"additionalProperties": false
+											},
+											"maxItems": 8
+										},
 										"id": {
 											"type": "string",
 											"minLength": 1,
@@ -82615,6 +83339,34 @@
 								"schema": {
 									"type": "object",
 									"properties": {
+										"services": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"name": {
+														"type": "string",
+														"pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,63}$"
+													},
+													"state": {
+														"type": "string",
+														"enum": ["starting", "ready", "failed", "exited"]
+													},
+													"restarts": {
+														"type": "integer",
+														"minimum": 0,
+														"maximum": 9007199254740991
+													},
+													"log_tail": {
+														"type": "string",
+														"maxLength": 2048
+													}
+												},
+												"required": ["name", "state", "restarts", "log_tail"],
+												"additionalProperties": false
+											},
+											"maxItems": 8
+										},
 										"id": {
 											"type": "string",
 											"minLength": 1,
@@ -108056,6 +108808,34 @@
 								"schema": {
 									"type": "object",
 									"properties": {
+										"services": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"name": {
+														"type": "string",
+														"pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,63}$"
+													},
+													"state": {
+														"type": "string",
+														"enum": ["starting", "ready", "failed", "exited"]
+													},
+													"restarts": {
+														"type": "integer",
+														"minimum": 0,
+														"maximum": 9007199254740991
+													},
+													"log_tail": {
+														"type": "string",
+														"maxLength": 2048
+													}
+												},
+												"required": ["name", "state", "restarts", "log_tail"],
+												"additionalProperties": false
+											},
+											"maxItems": 8
+										},
 										"id": {
 											"type": "string",
 											"minLength": 1,
@@ -111184,6 +111964,34 @@
 								"schema": {
 									"type": "object",
 									"properties": {
+										"services": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"name": {
+														"type": "string",
+														"pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,63}$"
+													},
+													"state": {
+														"type": "string",
+														"enum": ["starting", "ready", "failed", "exited"]
+													},
+													"restarts": {
+														"type": "integer",
+														"minimum": 0,
+														"maximum": 9007199254740991
+													},
+													"log_tail": {
+														"type": "string",
+														"maxLength": 2048
+													}
+												},
+												"required": ["name", "state", "restarts", "log_tail"],
+												"additionalProperties": false
+											},
+											"maxItems": 8
+										},
 										"id": {
 											"type": "string",
 											"minLength": 1,
@@ -115463,6 +116271,34 @@
 								"schema": {
 									"type": "object",
 									"properties": {
+										"services": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"name": {
+														"type": "string",
+														"pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,63}$"
+													},
+													"state": {
+														"type": "string",
+														"enum": ["starting", "ready", "failed", "exited"]
+													},
+													"restarts": {
+														"type": "integer",
+														"minimum": 0,
+														"maximum": 9007199254740991
+													},
+													"log_tail": {
+														"type": "string",
+														"maxLength": 2048
+													}
+												},
+												"required": ["name", "state", "restarts", "log_tail"],
+												"additionalProperties": false
+											},
+											"maxItems": 8
+										},
 										"id": {
 											"type": "string",
 											"minLength": 1,
