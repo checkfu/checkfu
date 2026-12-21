@@ -1513,7 +1513,11 @@ describe("workspace machine", () => {
 		const { machine, state } = makeMachine()
 		const stopping = new AbortController()
 		const running = deferred()
+		const started = deferred()
+		const stopped = deferred()
+		state.onStop = stopped.release
 		state.answer = async () => {
+			started.release()
 			await running.held
 			return { exitCode: 143, stdout: "half\n", stderr: "5" }
 		}
@@ -1522,10 +1526,10 @@ describe("workspace machine", () => {
 			{ cwd: "/workspace", seconds: 600 },
 			stopping.signal,
 		)
-		await pause(10)
+		await started.held
 		expect(state.stopped).toEqual([])
 		stopping.abort()
-		await pause(10)
+		await stopped.held
 		expect(state.stopped).toEqual([state.commands.at(-1)?.[9]])
 		running.release()
 		expect(await call).toEqual({
@@ -1544,27 +1548,26 @@ describe("workspace machine", () => {
 
 	it("drops untrusted commands and their stop helper to agent while keeping internal and setup commands root", async () => {
 		const { machine, state } = makeMachine(undefined, { setup: () => ({ script: "true" }) })
-		const running = deferred()
-		let holdSleep = false
-		state.answer = async () => {
-			if (holdSleep) {
-				await running.held
-				return { exitCode: 143, stdout: "", stderr: "0 0" }
-			}
-			return { exitCode: 0, stdout: "", stderr: "0 0" }
-		}
 		await machine.command(["true"], { cwd: "/", seconds: 5, internal: true }, undefined)
 		await machine.command(["id", "-u"], { cwd: "/workspace", seconds: 5 }, undefined)
-		holdSleep = true
+		const running = deferred()
+		const started = deferred()
+		const stopped = deferred()
+		state.onStop = stopped.release
+		state.answer = async () => {
+			started.release()
+			await running.held
+			return { exitCode: 143, stdout: "", stderr: "0 0" }
+		}
 		const abort = new AbortController()
 		const pending = machine.command(
 			["sleep", "30"],
 			{ cwd: "/workspace", seconds: 30 },
 			abort.signal,
 		)
-		await pause(10)
+		await started.held
 		abort.abort()
-		await pause(10)
+		await stopped.held
 		running.release()
 		await pending
 		expect(state.users).toEqual([undefined, undefined, "agent", "agent"])
