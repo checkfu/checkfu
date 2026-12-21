@@ -447,6 +447,10 @@ export const withReferenceIds = (
 						: mount,
 				) ?? []
 		} else {
+			if (typeof body.agent === "object" && body.agent.profile !== undefined) {
+				body.agent = { ...body.agent, id: matched.id }
+				continue
+			}
 			const explicitVersion = typeof body.agent === "string" ? undefined : body.agent?.version
 			const version = explicitVersion ?? matched.version
 			body.agent = version === undefined ? matched.id : { type: "agent", id: matched.id, version }

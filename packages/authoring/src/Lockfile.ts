@@ -1,4 +1,4 @@
-import { InboundChannelId } from "@checkfu/sdk/Api"
+import { AgentProfileName, InboundChannelId } from "@checkfu/sdk/Api"
 import { CredentialId, PositiveInt, ResourceId, VaultId } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { ChannelDefinition } from "./Channel.ts"
@@ -106,10 +106,17 @@ const PendingCreate = Schema.Union([
 		...pendingIdentity,
 		dependencies: Schema.Struct({
 			agent: Schema.optionalKey(
-				Schema.Struct({
-					...PinnedAgentDependency.fields,
-					path: Schema.optionalKey(resourceKey),
-				}),
+				Schema.Union([
+					Schema.Struct({
+						...PinnedAgentDependency.fields,
+						path: Schema.optionalKey(resourceKey),
+					}),
+					Schema.Struct({
+						id: ResourceId,
+						profile: AgentProfileName,
+						path: Schema.optionalKey(resourceKey),
+					}),
+				]),
 			),
 			environment_id: Schema.optionalKey(
 				Schema.Struct({ id: ResourceId, path: Schema.optionalKey(resourceKey) }),

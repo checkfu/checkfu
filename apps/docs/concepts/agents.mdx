@@ -147,6 +147,35 @@ await client.sessions.create({
 })
 ```
 
+## Version profiles
+
+A profile gives callers a stable name for an Agent version. Open **Version history** to see each profile's current version, whether it follows the latest publication, and its generation. Each Agent can have up to 50 profiles.
+
+```sh
+checkfu agents create-profile --agent-id "$AGENT_ID" --name stable --at-version 2
+checkfu agents create-profile --agent-id "$AGENT_ID" --name preview --follow latest
+checkfu agents list-profiles --agent-id "$AGENT_ID"
+checkfu agents get-profile --agent-id "$AGENT_ID" --name stable
+checkfu agents move-profile --agent-id "$AGENT_ID" --name stable --generation 1 --at-version 3
+```
+
+Pass the generation you just read. Each move advances it. A profile following the latest version also advances whenever a version is published. A stale move returns `409`. Read the profile again before deciding whether to move it.
+
+```ts
+await client.sessions.create({
+	agent: { type: "agent", id: agent.id, profile: "stable" },
+	environment_id: environment.id,
+})
+```
+
+Choose either `profile` or `version`. A Session keeps the version it received. An Automation resolves its default Agent profile once per run. Its saved version shows the selection at save time. The run records the actual version used. A profile selects a specific version even during an experiment.
+
+In an Automation project file, reference an existing profile by Agent ID or by the path to an Agent already applied to the workspace.
+
+```yaml
+agent: { path: ../agents/support.md, profile: stable }
+```
+
 ## Drafts
 
 An edit that is not finished can wait as a draft. Send it with `target: "draft"`: the Agent keeps it without a new version, so new Sessions go on using the published one. A draft is checked when it is saved, as an update is, and a later draft save adds to it field by field. The Agent's `draft` holds `base_version`, `updated_at` and `changes`, or is `null`:

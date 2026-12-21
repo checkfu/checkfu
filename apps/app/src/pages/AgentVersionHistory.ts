@@ -8,7 +8,12 @@ import { Command, Component, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
-import { AgentId, ListVersions, RefreshVersions } from "../effect-ui/AgentVersionData.ts"
+import {
+	AgentId,
+	ListProfiles,
+	ListVersions,
+	RefreshVersions,
+} from "../effect-ui/AgentVersionData.ts"
 import { agentsRollback } from "@checkfu/sdk/fetch"
 import { apiRequest, errorMessage } from "../api.ts"
 import { GetAgent } from "../effect-ui/AgentReads.ts"
@@ -118,7 +123,10 @@ export const AgentVersionHistory = Html.component({
 	model: State,
 	message: Message,
 	restore: false,
-	queries: { versions: { query: ListVersions, args: ({ props: { id } }) => ({ id }) } },
+	queries: {
+		profiles: { query: ListProfiles, args: ({ props: { id } }) => ({ id }) },
+		versions: { query: ListVersions, args: ({ props: { id } }) => ({ id }) },
+	},
 })
 	.make({
 		init: ($) =>
@@ -168,6 +176,7 @@ export const AgentVersionHistory = Html.component({
 		},
 		view: (h, state) => {
 			const { id, version: selected, compare, from } = h.props
+			const profiles = valueOf(h.queries.profiles) ?? []
 			const page = valueOf(h.queries.versions)
 			const more = page?.more
 			const error =
@@ -185,6 +194,32 @@ export const AgentVersionHistory = Html.component({
 					...sx(styles.panel),
 				})
 				.children(
+					errorOf(h.queries.profiles) !== undefined
+						? Callout(h, "error", ["Could not load agent profiles."])
+						: profiles.length === 0
+							? null
+							: h.section.attr("aria-label", "Agent profiles").children(
+									h.h3.attrs(sx(ui.caption)).children("Profiles"),
+									h.ul.attrs(sx(styles.list)).children(
+										profiles.map(({ name, version, generation, follow }) => {
+											const href = revisionHref(id, version, undefined, from, head)
+											return h.li
+												.key(name)
+												.attrs(sx(styles.row))
+												.children(
+													h.strong.children(name),
+													h.span
+														.attrs(sx(ui.caption))
+														.children(
+															`${follow === "latest" ? "Follows latest" : "Fixed"} · generation ${generation}`,
+														),
+													routeLink<Message>(h, href, Message.Open({ href }))
+														.attrs(sx(ui.underlined))
+														.children(`v${version}`),
+												)
+										}),
+									),
+								),
 					choices.length === 0
 						? null
 						: h.div.attrs(sx(styles.compareControls)).children(
@@ -329,4 +364,11 @@ export const AgentVersionHistory = Html.component({
 				)
 		},
 	})
-	.pipe(Component.provide([ListVersions.layer, RefreshVersions.layer, Rollback.layer]))
+	.pipe(
+		Component.provide([
+			ListProfiles.layer,
+			ListVersions.layer,
+			RefreshVersions.layer,
+			Rollback.layer,
+		]),
+	)

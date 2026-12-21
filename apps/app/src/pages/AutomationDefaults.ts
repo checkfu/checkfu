@@ -64,8 +64,17 @@ export const AutomationDefaults = Html.component({
 								agentName ?? shortId(agent.id),
 							),
 							" ",
-							h.span.attrs(sx(ui.muted)).children(`pinned to v${agent.version}`),
-							head !== undefined && head.archived_at === null && head.version > agent.version
+							h.span
+								.attrs(sx(ui.muted))
+								.children(
+									agent.profile === undefined
+										? `pinned to v${agent.version}`
+										: `profile ${agent.profile} · v${agent.version} when saved`,
+								),
+							agent.profile === undefined &&
+							head !== undefined &&
+							head.archived_at === null &&
+							head.version > agent.version
 								? Button(h, { size: "sm", variant: "outline" })
 										.disabled(busy)
 										.on("click", Event.Repin({ version: head.version }))
