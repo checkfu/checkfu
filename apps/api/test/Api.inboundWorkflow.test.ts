@@ -432,6 +432,37 @@ it(
 							agent: { id: successor.id },
 						})
 					}
+					const sessionInput = {
+						agent: agent.id,
+						environment_id: environment.id,
+						resources: target.resources,
+					}
+					const direct = yield* create("/v1/sessions", sessionInput)
+					const resources = yield* api("GET", `/v1/sessions/${direct.id}/resources`)
+					expect(yield* Effect.promise(() => resources.json())).toMatchObject({
+						data: target.resources,
+					})
+
+					expect((yield* api("POST", `/v1/memory_stores/${memory.id}/archive`)).status).toBe(200)
+					const refused = yield* api("POST", "/v1/sessions", sessionInput)
+					expect(refused.status).toBe(409)
+					expect(yield* Effect.promise(() => refused.json())).toMatchObject({
+						error: { code: "resource_archived", resource_id: memory.id },
+					})
+					expect((yield* post({ id: 6, chat: 654_324 })).status).toBe(200)
+					const failure = yield* advance.pipe(
+						Effect.andThen(eventsOf()),
+						Effect.repeat({
+							times: 45,
+							schedule: Schedule.spaced("150 millis"),
+							until: (events) => events.data[0]?.outcome === "failed",
+						}),
+					)
+					expect(failure.data[0]).toMatchObject({
+						outcome: "failed",
+						reason: "session_unavailable",
+					})
+
 					active = false
 					expect((yield* post({ id: 5 })).status).toBe(200)
 					yield* advance

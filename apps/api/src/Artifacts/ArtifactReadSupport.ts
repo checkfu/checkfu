@@ -1,8 +1,8 @@
+import { refuseInput } from "../ResourceInputError.ts"
 import * as Context from "effect/Context"
 import type * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
-import type { ArtifactStoreError } from "../Artifacts/ArtifactStore.ts"
-import { reject } from "./HttpHelpers.ts"
+import type { ArtifactStoreError } from "./ArtifactStore.ts"
 
 export const ArtifactReadWaitTimeout = Context.Reference<Duration.Input>(
 	"@checkfu/api/ArtifactReadWaitTimeout",
@@ -16,7 +16,7 @@ export const stored = <A, E extends { readonly _tag: string }, R>(
 		Effect.catchTag("ArtifactStoreError", (error) =>
 			Effect.andThen(
 				Effect.logError("Artifact storage failed", error),
-				reject(503, "Artifact storage is unavailable. Retry the request."),
+				refuseInput("unavailable", "Artifact storage is unavailable. Retry the request."),
 			),
 		),
 	)

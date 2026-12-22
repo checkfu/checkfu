@@ -1,3 +1,4 @@
+import { refuseInput } from "../ResourceInputError.ts"
 import { FileMount, SessionResources } from "@checkfu/domain/Session"
 import type { SessionViewSnapshot } from "@checkfu/domain/Session"
 import type { FileMountParams } from "@checkfu/sdk/Schemas"
@@ -5,9 +6,9 @@ import * as Clock from "effect/Clock"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
-import { SessionClient } from "../Session/SessionClient.ts"
-import { decodeSessionExtendedContext } from "../Session/SessionSnapshotCodec.ts"
-import { randomId, reject } from "./HttpHelpers.ts"
+import { SessionClient } from "./SessionClient.ts"
+import { decodeSessionExtendedContext } from "./SessionSnapshotCodec.ts"
+import { randomId } from "../ResourceIds.ts"
 import { makeSessionInputs } from "./SessionInputs.ts"
 
 const decodeFileMount = Schema.decodeUnknownEffect(FileMount)
@@ -30,7 +31,7 @@ export const makeMountSessionFile = Effect.gen(function* () {
 			...(yield* requestedResource(file, session.workspace_id)),
 		}).pipe(Effect.orDie)
 		const nextResources = yield* decodeResources([...session.resources, resource]).pipe(
-			Effect.catchTag("SchemaError", (error) => reject(400, error.message)),
+			Effect.catchTag("SchemaError", (error) => refuseInput("invalid", error.message)),
 		)
 		const stub = sessions.forSession(session.id)
 		const details = yield* stub.getDetails()

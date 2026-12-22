@@ -49,7 +49,6 @@ import {
 	CreateChannelIdentity,
 	InboundChannel as InboundChannelSchema,
 	MAX_CHANNEL_SENDER_VAULTS,
-	statusOf,
 } from "@checkfu/sdk/Api"
 import type { CreateInboundChannel, InboundChannel, UpdateInboundChannel } from "@checkfu/sdk/Api"
 import {
@@ -78,10 +77,10 @@ import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as Semaphore from "effect/Semaphore"
-import { idempotentCommandId, idempotentId, randomId, sha256Json } from "../Http/HttpHelpers.ts"
-import { queuedImagesTooLarge } from "../Http/MessageImages.ts"
-import { makeSessionInputs } from "../Http/SessionInputs.ts"
-import { publishVaultEvent } from "../Http/VaultEvents.ts"
+import { idempotentCommandId, idempotentId, randomId, sha256Json } from "../ResourceIds.ts"
+import { queuedImagesTooLarge } from "../Session/ImageInputs.ts"
+import { makeSessionInputs } from "../Session/SessionInputs.ts"
+import { publishVaultEvent } from "../Connection/VaultEvents.ts"
 import type { ChannelDocumentRequest, ChannelImageRequest } from "../Connection/VaultChannelFile.ts"
 import { callPlacedObject } from "../Placement.ts"
 import { approvalSummary } from "../Session/ApprovalSummary.ts"
@@ -1422,9 +1421,7 @@ const channelObject = Effect.gen(function* () {
 					.pipe(Effect.result)
 				if (Result.isFailure(prepared)) {
 					const error = prepared.failure
-					return "type" in error && error.type === "error" && statusOf(error) >= 500
-						? ("retry" as const)
-						: null
+					return error.retryable ? ("retry" as const) : null
 				}
 				const tenant = tenants.forTenant(owned.workspaceId)
 				const agentHead = yield* tenant.getAgentV2(owned.channel.agent_id)

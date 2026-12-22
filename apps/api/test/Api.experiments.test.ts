@@ -1,5 +1,5 @@
 import * as Digest from "effect/crypto/Digest"
-import { takesCandidate } from "../src/Http/SessionInputs.ts"
+import { takesCandidate } from "../src/Session/SessionInputs.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
 import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"

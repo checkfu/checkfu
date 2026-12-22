@@ -1,14 +1,14 @@
+import { refuseInput } from "../ResourceInputError.ts"
 import type { ArtifactId } from "@checkfu/domain/Artifact"
 import { MAX_SKILL_FILE_BYTES } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
-import { cacheArtifactManifests } from "../Artifacts/ArtifactManifestCache.ts"
-import { ArtifactStore } from "../Artifacts/ArtifactStore.ts"
-import { ArtifactManifestAt } from "../Artifacts/ResolveArtifactVersion.ts"
+import { cacheArtifactManifests } from "./ArtifactManifestCache.ts"
+import { ArtifactStore } from "./ArtifactStore.ts"
+import { ArtifactManifestAt } from "./ResolveArtifactVersion.ts"
 import { SkillReader } from "../Skills/SkillReader.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { stored } from "./ArtifactReadSupport.ts"
-import { reject } from "./HttpHelpers.ts"
 
 const SKILL_FILE = "SKILL.md"
 const strictUtf8 = new TextDecoder("utf-8", { fatal: true })
@@ -46,21 +46,24 @@ export const makeArtifactInputs = Effect.gen(function* () {
 			artifact.status !== "active" ||
 			(workspaceId !== undefined && artifact.workspace_id !== workspaceId)
 		) {
-			return yield* reject(404, `Artifact ${wanted.artifact_id} not found.`, {
+			return yield* refuseInput("missing", `Artifact ${wanted.artifact_id} not found.`, {
 				resource_id: wanted.artifact_id,
 			})
 		}
 		const version = wanted.version ?? artifact.version
 		if (version > artifact.version) {
-			return yield* reject(404, `Artifact ${wanted.artifact_id} has no version ${version}.`)
+			return yield* refuseInput(
+				"missing",
+				`Artifact ${wanted.artifact_id} has no version ${version}.`,
+			)
 		}
 		const manifest = yield* manifestAt(wanted.artifact_id, artifact, version).pipe(
 			Effect.catchTag("ArtifactVersionNotReady", () =>
-				reject(503, "Timed out waiting for view consistency."),
+				refuseInput("unavailable", "Timed out waiting for view consistency."),
 			),
 		)
 		if (manifest === null) {
-			return yield* reject(404, `Artifact ${wanted.artifact_id} not found.`, {
+			return yield* refuseInput("missing", `Artifact ${wanted.artifact_id} not found.`, {
 				resource_id: wanted.artifact_id,
 			})
 		}
@@ -76,7 +79,7 @@ export const makeArtifactInputs = Effect.gen(function* () {
 		readonly artifact_id: ArtifactId
 		readonly manifest: string
 	}) {
-		const gone = reject(404, `Artifact ${pinned.artifact_id} not found.`, {
+		const gone = refuseInput("missing", `Artifact ${pinned.artifact_id} not found.`, {
 			resource_id: pinned.artifact_id,
 		})
 		const manifest = yield* stored(store.getManifest(pinned.artifact_id, pinned.manifest))
@@ -88,7 +91,7 @@ export const makeArtifactInputs = Effect.gen(function* () {
 				artifact_id: pinned.artifact_id,
 				missing: `manifest ${pinned.manifest}`,
 			})
-			return yield* reject(500, "Failed to load artifact files.")
+			return yield* refuseInput("corrupt", "Failed to load artifact files.")
 		}
 		const file = manifest.files.find(({ path }) => path === SKILL_FILE)
 		if (file === undefined) {
@@ -108,7 +111,7 @@ export const makeArtifactInputs = Effect.gen(function* () {
 				artifact_id: pinned.artifact_id,
 				missing: `blob ${file.sha256}`,
 			})
-			return yield* reject(500, "Failed to load artifact files.")
+			return yield* refuseInput("corrupt", "Failed to load artifact files.")
 		}
 		const markdown = skillMarkdown(bytes)
 		if (markdown === undefined) {

@@ -4,7 +4,12 @@ import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import type * as Digest from "effect/crypto/Digest"
 import type * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
-import { idempotentCommandId, idempotentId, randomId } from "./HttpHelpers.ts"
+import {
+	idempotentCommandId,
+	idempotentId,
+	randomId,
+	workspaceCreationScope,
+} from "../ResourceIds.ts"
 
 const prefixes = {
 	agent: "agent",
@@ -25,8 +30,7 @@ export const randomCreationId = (
 	resource: CreatedResource,
 ) => randomId(random, prefixes[resource])
 
-export const workspaceCreationScope = (workspaceId: WorkspaceId): ReadonlyArray<WorkspaceId> =>
-	workspaceId === DEFAULT_WORKSPACE_ID ? [] : [workspaceId]
+export { workspaceCreationScope }
 
 const keyedCreationId = (
 	digest: Digest.Digest["Service"],
