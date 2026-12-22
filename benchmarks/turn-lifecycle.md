@@ -46,4 +46,3 @@ The consistent difference was the wait for tool output. In the initial run all 1
 Every initial-run trace had two snapshot reads and two or three detail reads from the API to the session. The window includes opening a stream and posting a message across distinct requests. Sharing a snapshot across those requests risks stale session state. Each turn also had two model requests and two matching usage starts and settlements. Repeated tool event reads increased during long waits, reaching 15 in the longest sleep control. Those counts alone cannot establish a cost per call or distinguish polling caused by a slow tool from a slow tool caused by polling.
 
 Keep the existing Worker boundaries, budgets and production metrics. Before combining reads or delaying imports, measure individual same-request spans under an isolated load. The first-observation marker also depends on local stack ordering and arrives too early in setup for a reliable production turn label.
-
