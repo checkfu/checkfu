@@ -149,6 +149,9 @@ export const SESSION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 	{
 		version: 21,
 		name: "session_message_automation",
-		statements: ["ALTER TABLE events ADD COLUMN automation_id TEXT"],
+		statements: [
+			"ALTER TABLE events ADD COLUMN automation_id TEXT",
+			"CREATE INDEX events_message_owner_idx ON events (turn, automation_id) WHERE type = 'user.message'",
+		],
 	},
 ]
