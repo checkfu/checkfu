@@ -1,3 +1,7 @@
+import { SessionRunner } from "../src/Session/SessionRunner.ts"
+import { AutomationRunExecutor } from "../src/Workflow/AutomationRunExecutorService.ts"
+import { VaultCustodySettler } from "../src/Connection/VaultCustodySettler.ts"
+import * as Exit from "effect/Exit"
 import { WORKSPACE_HEADER, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
@@ -103,7 +107,7 @@ const populate = (call: Call, name: string) =>
 			cost_micro_usd: 10,
 			occurred_at_ms: 1_700_000_000_000,
 		})
-		return { workspace, headers, session, vault, run }
+		return { workspace, headers, session, vault, run, agent, environment_id }
 	})
 
 const remaining = (workspace: WorkspaceId) =>
@@ -225,6 +229,94 @@ it(
 				expect(
 					yield* runWorkspaceDeletionStep(firstWorkspaceDeletionStep(gone.workspace)),
 				).toBeNull()
+			}),
+		)
+	},
+)
+
+it(
+	"recovers a multi-page erasure from cuts on both sides of each phase's external writes",
+	{ timeout: 120_000 },
+	async () => {
+		await inWorld((call) =>
+			Effect.gen(function* () {
+				const gone = yield* populate(call, "Cut")
+				const { workspace, agent, environment_id } = gone
+				for (let i = 0; i < 30; i++) {
+					const added = yield* call("POST", "/v1/sessions", { agent, environment_id }, gone.headers)
+					expect(added.status).toBe(201)
+				}
+				const tenants = yield* TenantClient
+				const tenant = tenants.forTenant(workspace)
+				const runner = yield* SessionRunner
+				const runs = yield* AutomationRunExecutor
+				const seals = yield* VaultCustodySettler
+				expect((yield* tenants.directory.beginWorkspaceErasure(workspace, false)).ok).toBe(true)
+				let page: WorkspaceDeletionStep | null = firstWorkspaceDeletionStep(workspace)
+				const tested = new Set<string>()
+				let resumedCursor = false
+				let blockedSeal = false
+				while (page !== null) {
+					const saved: WorkspaceDeletionStep = page
+					resumedCursor ||= saved.after !== null
+					const run = () => runWorkspaceDeletionStep(saved)
+					if (!tested.has(saved.phase)) {
+						tested.add(saved.phase)
+						for (const when of ["before", "after"]) {
+							const cut = <A>(effect: Effect.Effect<A>) =>
+								Effect.gen(function* () {
+									if (when === "after") {
+										yield* effect
+									}
+									return yield* Effect.die(new Error("lost reply"))
+								})
+							const fault = run().pipe(
+								Effect.provideService(SessionRunner, {
+									...runner,
+									deleteSession: (...args) => cut(runner.deleteSession(...args)),
+								}),
+								Effect.provideService(AutomationRunExecutor, {
+									...runs,
+									requestCancel: (id) => cut(runs.requestCancel(id)),
+								}),
+								Effect.provideService(TenantClient, {
+									...tenants,
+									forTenant: () => ({
+										...tenant,
+										deleteVault: (input) => cut(tenant.deleteVault(input)),
+										deleteUsageLedgerRowsByWorkspace: (id) =>
+											cut(tenant.deleteUsageLedgerRowsByWorkspace(id)),
+									}),
+								}),
+							)
+							expect(Exit.isFailure(yield* Effect.exit(fault))).toBe(true)
+							expect((yield* tenants.directory.getWorkspace(workspace))?.status).toBe("erasing")
+						}
+					}
+					if (saved.phase === "vaults" && (yield* tenant.listPendingVaultSeals()).length > 0) {
+						blockedSeal = true
+						const blocked = run().pipe(
+							Effect.provideService(VaultCustodySettler, {
+								...seals,
+								settleSeal: () => Effect.succeed(false),
+							}),
+						)
+						expect(Exit.isFailure(yield* Effect.exit(blocked))).toBe(true)
+						expect((yield* tenants.directory.getWorkspace(workspace))?.status).toBe("erasing")
+					}
+					if (saved.phase === "records") {
+						expect(yield* remaining(workspace)).toMatchObject({
+							sessions: 0,
+							vaults: 0,
+							unsealed: 0,
+						})
+					}
+					page = yield* run()
+				}
+				expect(resumedCursor).toBe(true)
+				expect(blockedSeal).toBe(true)
+				expect(tested.size).toBe(4)
+				expect(yield* remaining(workspace)).toEqual(PURGED)
 			}),
 		)
 	},
