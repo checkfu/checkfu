@@ -553,7 +553,32 @@ const toPreloadedWebhookPage = (
 				},
 			}
 
-/** Constructs the `SessionRunnerService` coordinating `SessionDO`, `TenantDO`, and execution harnesses. */
+const sessionReads = (sessions: SessionClientService) => {
+	const getSession: SessionRunnerService["getSession"] = (sessionId, workspaceId) =>
+		sessions
+			.forSession(sessionId)
+			.getSnapshot()
+			.pipe(
+				Effect.map((snapshot) => {
+					if (snapshot === null || snapshot.details.deleted) {
+						return null
+					}
+					if (workspaceId !== undefined && snapshot.meta.tenantId !== workspaceId) {
+						return null
+					}
+					return buildSessionViewSnapshot(snapshot.meta, snapshot.state, snapshot.details)
+				}),
+			)
+
+	const getQueuedMessages = (sessionId: string) =>
+		sessions
+			.forSession(sessionId)
+			.listPendingInputs()
+			.pipe(Effect.map((rows) => rows.map((row) => row.payload)))
+	return { getSession, getQueuedMessages }
+}
+
+/** Coordinates Session and Tenant state with the execution harnesses. */
 export const makeSessionRunner = Effect.gen(function* () {
 	const sessions = yield* SessionClient
 	const tenants = yield* TenantClient
@@ -651,9 +676,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 
 	const getMetaOrNull = (stub: ReturnType<typeof sessions.forSession>) =>
 		stub.getMeta().pipe(Effect.catchDefect(() => Effect.succeed(null)))
-
-	const getSnapshotOrNull = (stub: ReturnType<typeof sessions.forSession>) =>
-		stub.getSnapshot().pipe(Effect.catchDefect(() => Effect.succeed(null)))
 
 	const publishSessionWebhook = (
 		workspaceId: string,
@@ -833,25 +855,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 			return row
 		})
 
-	const readSnapshot = (
-		sessionId: string,
-		workspaceId?: WorkspaceId,
-	): Effect.Effect<SessionViewSnapshot | null> =>
-		Effect.gen(function* () {
-			const stub = sessions.forSession(sessionId)
-			const snapshot = yield* getSnapshotOrNull(stub)
-			if (snapshot === null) {
-				return null
-			}
-			const { meta, state, details } = snapshot
-			if (workspaceId !== undefined && meta.tenantId !== workspaceId) {
-				return null
-			}
-			if (details.deleted) {
-				return null
-			}
-			return buildSessionViewSnapshot(meta, state, details)
-		}).pipe(Effect.catchDefect(() => Effect.succeed(null)))
+	const { getSession: readSnapshot, getQueuedMessages } = sessionReads(sessions)
 
 	const updateExtendedContext = (
 		sessionId: string,
@@ -891,7 +895,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 			const holder: TurnFiberHolder = { fiber: undefined }
 			const attempt = Effect.gen(function* () {
 				const stub = sessions.forSession(sessionId)
-				const snapshot = yield* getSnapshotOrNull(stub)
+				const snapshot = yield* stub.getSnapshot()
 				if (snapshot === null || snapshot.details.deleted) {
 					return
 				}
@@ -936,7 +940,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				sessionId,
 				Effect.gen(function* () {
 					const stub = sessions.forSession(sessionId)
-					const snapshot = yield* getSnapshotOrNull(stub)
+					const snapshot = yield* stub.getSnapshot()
 					if (snapshot === null) {
 						return null
 					}
@@ -1053,7 +1057,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				sessionId,
 				Effect.gen(function* () {
 					const stub = sessions.forSession(sessionId)
-					const snapshot = yield* getSnapshotOrNull(stub)
+					const snapshot = yield* stub.getSnapshot()
 					if (snapshot === null) {
 						return null
 					}
@@ -1290,7 +1294,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					sessionId,
 					Effect.gen(function* () {
 						const stub = sessions.forSession(sessionId)
-						const snapshot = yield* getSnapshotOrNull(stub)
+						const snapshot = yield* stub.getSnapshot()
 						if (snapshot === null) {
 							return { kind: "aborted" as const }
 						}
@@ -1483,7 +1487,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				sessionId,
 				Effect.gen(function* () {
 					const stub = sessions.forSession(sessionId)
-					const snapshot = yield* getSnapshotOrNull(stub)
+					const snapshot = yield* stub.getSnapshot()
 					if (snapshot === null) {
 						return null
 					}
@@ -1660,7 +1664,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				sessionId,
 				Effect.gen(function* () {
 					const stub = sessions.forSession(sessionId)
-					const snapshot = yield* getSnapshotOrNull(stub)
+					const snapshot = yield* stub.getSnapshot()
 					if (snapshot === null) {
 						return null
 					}
@@ -1765,7 +1769,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				sessionId,
 				Effect.gen(function* () {
 					const stub = sessions.forSession(sessionId)
-					const snapshot = yield* getSnapshotOrNull(stub)
+					const snapshot = yield* stub.getSnapshot()
 					if (snapshot === null) {
 						return null
 					}
@@ -2011,7 +2015,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 						return null
 					}
 					const stub = sessions.forSession(sessionId)
-					const snapshot = yield* getSnapshotOrNull(stub)
+					const snapshot = yield* stub.getSnapshot()
 					if (snapshot === null || snapshot.meta.tenantId !== workspaceId) {
 						return null
 					}
@@ -2151,7 +2155,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 			Effect.gen(function* () {
 				const stub = sessions.forSession(sessionId)
 				const left = yield* tenants.forTenant(workspaceId).leaveAdmissionQueue(sessionId)
-				const snapshot = yield* getSnapshotOrNull(stub)
+				const snapshot = yield* stub.getSnapshot()
 				if (!left || snapshot === null || snapshot.state.status !== "idle") {
 					return
 				}
@@ -2192,7 +2196,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					if ((yield* stub.countPendingInputs()) === 0) {
 						return null
 					}
-					const snapshot = yield* getSnapshotOrNull(stub)
+					const snapshot = yield* stub.getSnapshot()
 					if (snapshot === null) {
 						return null
 					}
@@ -2364,7 +2368,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				input.session_id,
 				Effect.gen(function* () {
 					const stub = sessions.forSession(input.session_id)
-					const snapshot = yield* getSnapshotOrNull(stub)
+					const snapshot = yield* stub.getSnapshot()
 					if (snapshot === null || snapshot.meta.tenantId !== input.workspace_id) {
 						return null
 					}
@@ -2480,7 +2484,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				input.session_id,
 				Effect.gen(function* () {
 					const stub = sessions.forSession(input.session_id)
-					const snapshot = yield* getSnapshotOrNull(stub)
+					const snapshot = yield* stub.getSnapshot()
 					if (
 						snapshot === null ||
 						snapshot.meta.tenantId !== input.workspace_id ||
@@ -2791,7 +2795,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 			input.session_id,
 			Effect.gen(function* () {
 				const stub = sessions.forSession(input.session_id)
-				const snapshot = yield* getSnapshotOrNull(stub)
+				const snapshot = yield* stub.getSnapshot()
 				if (snapshot === null || snapshot.meta.tenantId !== input.workspace_id) {
 					return { status: "not_found" as const }
 				}
@@ -2882,7 +2886,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				input.session_id,
 				Effect.gen(function* () {
 					const stub = sessions.forSession(input.session_id)
-					const snapshot = yield* getSnapshotOrNull(stub)
+					const snapshot = yield* stub.getSnapshot()
 					if (snapshot === null || snapshot.meta.tenantId !== input.workspace_id) {
 						return { result: { status: "not_found" as const }, after: null }
 					}
@@ -3121,7 +3125,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				sessionId,
 				Effect.gen(function* () {
 					const stub = sessions.forSession(sessionId)
-					const snapshot = yield* getSnapshotOrNull(stub)
+					const snapshot = yield* stub.getSnapshot()
 					if (snapshot === null || snapshot.meta.tenantId !== workspaceId) {
 						return null
 					}
@@ -3170,7 +3174,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				input.session_id,
 				Effect.gen(function* () {
 					const stub = sessions.forSession(input.session_id)
-					const snapshot = yield* getSnapshotOrNull(stub)
+					const snapshot = yield* stub.getSnapshot()
 					if (snapshot === null || snapshot.meta.tenantId !== input.workspace_id) {
 						return { result: { status: "not_found" as const }, fork: null }
 					}
@@ -3275,7 +3279,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				input.session_id,
 				Effect.gen(function* () {
 					const stub = sessions.forSession(input.session_id)
-					const snapshot = yield* getSnapshotOrNull(stub)
+					const snapshot = yield* stub.getSnapshot()
 					if (snapshot === null || snapshot.meta.tenantId !== input.workspace_id) {
 						return { result: { status: "not_found" as const }, fork: null }
 					}
@@ -3383,7 +3387,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				sessionId,
 				Effect.gen(function* () {
 					const stub = sessions.forSession(sessionId)
-					const snapshot = yield* getSnapshotOrNull(stub)
+					const snapshot = yield* stub.getSnapshot()
 					if (snapshot === null || snapshot.meta.tenantId !== workspaceId) {
 						return { found: false as const }
 					}
@@ -3763,14 +3767,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 		deleteSession,
 		forkSession,
 		waitForTurnSettlement,
-		getQueuedMessages: (sessionId) =>
-			sessions
-				.forSession(sessionId)
-				.listPendingInputs()
-				.pipe(
-					Effect.map((rows) => rows.map((row) => row.payload)),
-					Effect.catchDefect(() => Effect.succeed([])),
-				),
+		getQueuedMessages,
 		ensureTurnActive: noopEnsureTurnActive,
 		recoverSessionFromAlarm,
 		expireUnansweredActions,
@@ -3793,10 +3790,7 @@ const executeChangeContext = (
 	input: Parameters<SessionRunnerService["changeContext"]>[0],
 ): ReturnType<SessionRunnerService["changeContext"]> =>
 	Effect.gen(function* () {
-		const snapshot = yield* deps.sessions
-			.forSession(input.session_id)
-			.getSnapshot()
-			.pipe(Effect.catchDefect(() => Effect.succeed(null)))
+		const snapshot = yield* deps.sessions.forSession(input.session_id).getSnapshot()
 		if (
 			snapshot === null ||
 			snapshot.meta.tenantId !== input.workspace_id ||
@@ -3837,12 +3831,10 @@ const executeForkSession = (
 ): Effect.Effect<ForkSessionResult> =>
 	Effect.gen(function* () {
 		const targetStub = deps.sessions.forSession(input.new_session_id)
-		const readTargetSnapshotOrNull = () =>
-			targetStub.getSnapshot().pipe(Effect.catchDefect(() => Effect.succeed(null)))
 
 		let targetAlreadyInitialized = false
 		if (input.idempotency !== undefined) {
-			const existingTarget = yield* readTargetSnapshotOrNull()
+			const existingTarget = yield* targetStub.getSnapshot()
 			if (existingTarget !== null && !existingTarget.details.deleted) {
 				if (existingTarget.meta.tenantId !== input.workspace_id) {
 					return { status: "conflict" as const }
@@ -3875,9 +3867,7 @@ const executeForkSession = (
 		}
 
 		const sourceStub = deps.sessions.forSession(input.source_session_id)
-		const readSourceSnapshotOrNull = () =>
-			sourceStub.getSnapshot().pipe(Effect.catchDefect(() => Effect.succeed(null)))
-		const sourceSnapshot = yield* readSourceSnapshotOrNull()
+		const sourceSnapshot = yield* sourceStub.getSnapshot()
 		if (
 			sourceSnapshot === null ||
 			sourceSnapshot.meta.tenantId !== input.workspace_id ||
@@ -3899,7 +3889,7 @@ const executeForkSession = (
 			return { status: "past_last_event" as const, latest_seq: firstPage.latestSeq }
 		}
 		// Details are written before the events they go with, so read after the events they must cover.
-		const sourceDetails = (yield* readSourceSnapshotOrNull())?.details
+		const sourceDetails = (yield* sourceStub.getSnapshot())?.details
 		if (sourceDetails === undefined || sourceDetails.deleted) {
 			return { status: "not_found" as const }
 		}
@@ -3950,7 +3940,7 @@ const executeForkSession = (
 					}
 					if (claim.status === "reused" && claim.result_json !== "{}") {
 						initializedByThisCall = false
-						const existingSnap = yield* readTargetSnapshotOrNull()
+						const existingSnap = yield* targetStub.getSnapshot()
 						if (existingSnap !== null && !existingSnap.details.deleted) {
 							return {
 								status: "ok" as const,
@@ -4087,26 +4077,8 @@ export const makeSessionRunnerRemote = (
 			buildSessionViewSnapshot(snap.meta, snap.state, snap.details),
 		)
 
-	const getSession: SessionRunnerService["getSession"] = (sessionId, workspaceId) =>
-		sessions
-			.forSession(sessionId)
-			.getSnapshot()
-			.pipe(
-				Effect.map((snapshot) => {
-					if (snapshot === null || snapshot.details.deleted) {
-						return null
-					}
-					if (workspaceId !== undefined && snapshot.meta.tenantId !== workspaceId) {
-						return null
-					}
-					return buildSessionViewSnapshot(snapshot.meta, snapshot.state, snapshot.details)
-				}),
-				Effect.catchDefect(() => Effect.succeed(null)),
-			)
-
 	return {
 		openSession,
-		getSession,
 		appendAndPublish: (sessionId, input) => sessions.forSession(sessionId).appendEvent(input),
 		sendInitialMessages: (input) =>
 			sessions.forSession(input.session_id).runnerSendInitialMessages(input),
@@ -4138,14 +4110,7 @@ export const makeSessionRunnerRemote = (
 				}),
 			)
 		},
-		getQueuedMessages: (sessionId) =>
-			sessions
-				.forSession(sessionId)
-				.listPendingInputs()
-				.pipe(
-					Effect.map((rows) => rows.map((row) => row.payload)),
-					Effect.catchDefect(() => Effect.succeed([])),
-				),
+		...sessionReads(sessions),
 		ensureTurnActive: () => Effect.void,
 		recoverSessionFromAlarm: () => Effect.void,
 		expireUnansweredActions: () => Effect.void,

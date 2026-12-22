@@ -1852,10 +1852,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		const existingWithDetails = (id: SessionId) =>
 			Effect.gen(function* () {
 				const workspaceId = yield* CurrentWorkspace
-				const raw = yield* sessions
-					.forSession(id)
-					.getSnapshot()
-					.pipe(Effect.catchDefect(() => Effect.succeed(null)))
+				const raw = yield* sessions.forSession(id).getSnapshot()
 				if (raw === null || raw.details.deleted || raw.meta.tenantId !== workspaceId) {
 					return yield* reject(404, `Session ${id} not found.`, { resource_id: id })
 				}
