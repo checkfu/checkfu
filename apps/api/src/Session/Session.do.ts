@@ -1913,7 +1913,8 @@ export const makeSessionObjectController = (
 		getRun: (turn) => Effect.sync(() => store().getRun(turn)),
 		getRunForEvent: (eventId) => Effect.sync(() => store().getRunForEvent(eventId)),
 		getTurnActor: (turn) => Effect.sync(() => store().getTurnActor(turn)),
-		readTurnEvents: (turn) => Effect.promise(() => store().readTurnEvents(turn)),
+		readTurnEvents: (turn, payloadTypes) =>
+			Effect.promise(() => store().readTurnEvents(turn, payloadTypes)),
 		getRunCommits: (turn) => Effect.sync(() => store().getRunCommits(turn)),
 		listRuns: (opts) => Effect.sync(() => store().listRuns(opts)),
 		subscribeEvents: (sessionId) =>
