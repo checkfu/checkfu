@@ -131,7 +131,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 			turnTelemetryUrl: profile ? collector.url + "?profile=1" : collector.url,
 			waitForApply: true,
 			...(profile
-				? { useProductionMachineIdle: true }
+				? {}
 				: {
 						fixture: {
 							config: "apps/api/test/workerd/TurnBudgetFixture.stack.ts",
@@ -416,13 +416,34 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 					process.stdout.write("TURN_PROFILE=" + JSON.stringify(trace) + "\n")
 					return turn.lastEventId
 				}
-				const sessions = []
+				const sessions: Array<{ id: string; cursor: string | undefined }> = []
+				let windowStart = worker?.logs.length ?? 0
 				for (let i = 0; i < 3; i++) {
 					const { id } = await createSession()
 					const first = await sample("fresh", id)
 					sessions.push({ id, cursor: await sample("warm", id, first) })
 				}
-				for (let trial = 0; trial < 2; trial++) {
+				for (const restart of [false, true, true]) {
+					// A process restart while a machine is awake produces a replacement notice instead of running the command.
+					await expect
+						.poll(
+							() => {
+								const lines = worker?.logs.slice(windowStart).join("").split("\n") ?? []
+								return sessions.every(({ id }) =>
+									lines.some((line) => line.includes("Machine asleep") && line.includes(id)),
+								)
+							},
+							{ timeout: 180_000, interval: 250 },
+						)
+						.toBe(true)
+					if (!restart) {
+						windowStart = worker?.logs.length ?? 0
+						for (const session of sessions) {
+							session.cursor = await sample("asleep", session.id, session.cursor)
+						}
+						continue
+					}
+					windowStart = 0
 					const stage = worker?.stage
 					await worker?.halt()
 					const started = performance.now()
@@ -436,7 +457,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 						)
 					}
 				}
-				expect(completed).toBe(12)
+				expect(completed).toBe(15)
 			},
 		)
 	}
