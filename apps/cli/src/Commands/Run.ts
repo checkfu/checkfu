@@ -6,7 +6,6 @@ import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
-import * as Clock from "effect/Clock"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -274,7 +273,6 @@ const executeRun = (
 	timeoutSeconds: number,
 ): Effect.Effect<SessionRunResource, CliFailure> =>
 	Effect.gen(function* () {
-		const deadlineMs = (yield* Clock.currentTimeMillis) + timeoutSeconds * 1000
 		const idempotencyKey = yield* client.generateIdempotencyKey
 		let run = yield* client.api.sessions
 			.createRun({
@@ -288,13 +286,7 @@ const executeRun = (
 			})
 			.pipe(Effect.mapError(formatClientError))
 		while (!isSettled(run)) {
-			const remainingMs = deadlineMs - (yield* Clock.currentTimeMillis)
-			if (remainingMs <= 0) {
-				return yield* networkFailure(
-					`Session ${sessionId} did not settle within ${timeoutSeconds} seconds.`,
-				)
-			}
-			yield* Effect.sleep(Duration.millis(Math.min(POLL_INTERVAL_MS, remainingMs)))
+			yield* Effect.sleep(Duration.millis(POLL_INTERVAL_MS))
 			const polled = yield* client.api.sessions
 				.getRun({ params: { session_id: sessionId, run_id: run.id } })
 				.pipe(
@@ -306,7 +298,15 @@ const executeRun = (
 			}
 		}
 		return run
-	})
+	}).pipe(
+		Effect.timeoutOrElse({
+			duration: Duration.seconds(timeoutSeconds),
+			orElse: () =>
+				networkFailure(
+					`Session ${sessionId} did not settle within ${timeoutSeconds} seconds. The prompt may still be running. Check \`checkfu sessions:runs list --session-id ${sessionId}\` before retrying.`,
+				),
+		}),
+	)
 
 export const runCommand = Command.make("run", runFlags, (input) =>
 	Effect.gen(function* () {

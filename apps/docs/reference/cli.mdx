@@ -60,6 +60,8 @@ checkfu agents update --agent-id "$AGENT_ID" --system @prompt.md
 
 If the Agent search repeats a page token or still has more results after 20 pages, `checkfu run` exits with code `2` before choosing or creating an Agent. This also applies to the default Agent. Pass `--agent ID` to skip the name search.
 
+The timeout includes submitting the prompt and waiting for a reply. Exit code `7` on timeout means the CLI stopped waiting. The turn may still be running. Check `checkfu sessions:runs list --session-id ID` before sending the prompt again.
+
 `checkfu sessions connect [SESSION_ID]` (or `--session-id ID`, `--after SEQ`) streams a Session and sends each line as a `user.message`. Messages print to `stdout`; tool calls, thinking, and status print to `stderr`. In a terminal it replays the Session from the start; with piped input it starts at the Session's end and echoes the user and system messages on `stderr`, so `stdout` holds only the agent's replies to the piped lines. `--after 0` replays everything.
 
 | Interactive input                         | Action                 |
