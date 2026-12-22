@@ -19,6 +19,15 @@ import httpx
 _ROUTES = json.loads(files(__package__).joinpath("routes.json").read_text("utf-8"))
 
 
+# Only schema diagnostics with no submitted values are safe in tracebacks.
+_VALIDATION = re.compile(
+    r'(?:Missing key|Model ID must not be blank\.|Expected (?:string|no excess property|'
+    r'a value with a length of at least [0-9]+))\n  at (?:\[(?:"[a-zA-Z_]\w*"|[0-9]+)\])+'
+    r'|Unknown field "[a-zA-Z_]\w*"\.(?: Did you mean "[a-zA-Z_]\w*"\?)?',
+    re.ASCII,
+)
+
+
 class APIError(Exception):
     """An unsuccessful HTTP response, including its correlation ID."""
 
@@ -29,7 +38,16 @@ class APIError(Exception):
             self.body = response.json()
         except ValueError:
             self.body = None
-        super().__init__(f"Checkfu returned HTTP {self.status} (request {self.request_id})")
+        summary = f"Checkfu returned HTTP {self.status} (request {self.request_id})"
+        match self.body:
+            case {
+                "type": "error",
+                "request_id": str(request_id),
+                "error": {"type": "invalid_request_error", "message": str(message)},
+            } if self.status == 400 and request_id == self.request_id:
+                if len(message) <= 256 and _VALIDATION.fullmatch(message):
+                    summary += ": " + " ".join(message.split())
+        super().__init__(summary)
 
 
 class AuthenticationError(APIError):
