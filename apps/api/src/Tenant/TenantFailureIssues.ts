@@ -198,19 +198,16 @@ export const makeTenantFailureIssues = (sql: DoSql) => {
 	const updateIssue = (
 		workspaceId: string,
 		id: string,
-		change: { readonly status: FailureIssueStatus; readonly note: string | null },
+		change: { readonly status: FailureIssueStatus; readonly note?: string | null },
 		nowMs: number,
 	): FailureIssueUpdate => {
-		const current = getIssue(workspaceId, id)
-		if (current === null) {
-			return { type: "not_found" }
-		}
 		sql.exec(
-			"UPDATE failure_issues SET status = ?, resolution_note = ?, status_changed_at = CASE WHEN status = ? THEN status_changed_at ELSE ? END WHERE id = ?",
+			`UPDATE failure_issues SET status = ?, ${change.note === undefined ? "" : "resolution_note = ?,"} status_changed_at = CASE WHEN status = ? THEN status_changed_at ELSE ? END WHERE workspace_id = ? AND id = ?`,
 			change.status,
-			change.note,
+			...(change.note === undefined ? [] : [change.note]),
 			change.status,
 			nowMs,
+			workspaceId,
 			id,
 		)
 		const issue = getIssue(workspaceId, id)

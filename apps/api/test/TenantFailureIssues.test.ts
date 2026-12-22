@@ -72,6 +72,21 @@ describe("Failure issues", () => {
 			const [issue] = tenant.listFailureIssues({ workspace_id: "ws_1" }, null, 10).data
 			const id = issue?.id ?? ""
 			tenant.updateFailureIssue("ws_1", id, { status: "resolved", note: "Fixed." }, 10 * hour)
+			expect(
+				tenant.updateFailureIssue("ws_2", id, { status: "open", note: null }, 11 * hour),
+			).toEqual({ type: "not_found" })
+			for (const [change, expected] of [
+				[{}, "Fixed."],
+				[{ note: null }, null],
+				[{ note: "Fixed." }, "Fixed."],
+			] as const) {
+				expect(
+					tenant.updateFailureIssue("ws_1", id, { status: "resolved", ...change }, 11 * hour),
+				).toMatchObject({
+					type: "updated",
+					issue: { resolution_note: expected, status_changed_at: 10 * hour },
+				})
+			}
 			tenant.recordRunIndex(failed("late_delivery", 5 * hour), 11 * hour)
 			expect(tenant.getFailureIssue("ws_1", id)).toMatchObject({ status: "resolved" })
 			tenant.recordRunIndex(failed("after", 12 * hour), 12 * hour)
