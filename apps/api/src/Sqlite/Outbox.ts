@@ -19,9 +19,26 @@ export const outboxBackoffMs = (attempts: number): number =>
 		OUTBOX_MIN_BACKOFF_MS * 2 ** Math.min(16, Math.max(0, attempts - 1)),
 	)
 
+type DeliveryFailure = "none" | "recipient" | "configuration" | "persistence" | "acknowledgement"
+
+/** Snapshot of a queued row or the outcome of one attempt. */
+export interface DeliverySample {
+	readonly state: "due" | "delayed" | "in_flight" | "terminal" | "delivered" | "empty" | "unknown"
+	readonly failure: DeliveryFailure
+	readonly overdueMs: number
+	readonly ageMs: number
+}
+
+/** Age since enqueue and delay beyond the unmodified scheduled attempt. */
+export const deliveryTiming = (queuedAt: number, dueAt: number, nowMs: number) => ({
+	ageMs: Math.max(0, nowMs - queuedAt),
+	overdueMs: Math.max(0, nowMs - dueAt),
+})
+
 /** Minimum metadata required for a row drained by `drainSqlOutbox`. */
 export interface SqlOutboxItem {
 	readonly queuedAt: number
+	readonly dueAt: number
 	readonly attempts: number
 }
 
@@ -46,6 +63,7 @@ export interface SqlOutboxDrainOptions<TItem extends SqlOutboxItem> {
 	readonly deleteRow: (item: TItem, claimId: string) => boolean
 	readonly recordFailure: (item: TItem, failure: SqlOutboxFailureUpdate, claimId: string) => boolean
 	readonly countRemaining: () => number
+	readonly observe?: (item: TItem, sample: DeliverySample) => void
 	readonly onStuck?: (item: TItem, error: unknown, attempts: number) => void
 }
 
@@ -99,33 +117,54 @@ export const drainSqlOutbox = async <TItem extends SqlOutboxItem>(
 				if (item === undefined) {
 					continue
 				}
+				const timing = deliveryTiming(item.queuedAt, item.dueAt, nowMs)
+				let delivered = false
 				try {
 					await options.deliver(item)
-					if (options.deleteRow(item, claimId)) {
-						flushed += 1
+					delivered = true
+					if (!options.deleteRow(item, claimId)) {
+						continue
 					}
 				} catch (error) {
 					const nextAttempts = item.attempts + 1
 					const nextAttemptAt = Math.floor(nowMs + outboxBackoffMs(nextAttempts))
 					const message = error instanceof Error ? error.message : String(error)
-					const updated = options.recordFailure(
-						item,
-						{
-							attempts: nextAttempts,
-							nextAttemptAt,
-							lastError: message.slice(0, MAX_OUTBOX_ERROR_LENGTH),
-						},
-						claimId,
-					)
+					let updated: boolean
+					try {
+						updated = options.recordFailure(
+							item,
+							{
+								attempts: nextAttempts,
+								nextAttemptAt,
+								lastError: message.slice(0, MAX_OUTBOX_ERROR_LENGTH),
+							},
+							claimId,
+						)
+					} catch (error) {
+						options.observe?.(item, {
+							...timing,
+							state: "unknown",
+							failure: delivered ? "acknowledgement" : "persistence",
+						})
+						throw error
+					}
 					if (!updated) {
 						continue
 					}
+					options.observe?.(item, {
+						...timing,
+						state: "delayed",
+						failure: delivered ? "acknowledgement" : "recipient",
+					})
 					failed += 1
 					if (nextAttempts >= stuckAttempts) {
 						stuck += 1
 						options.onStuck?.(item, error, nextAttempts)
 					}
+					continue
 				}
+				flushed += 1
+				options.observe?.(item, { ...timing, state: "delivered", failure: "none" })
 			}
 		})
 		await Promise.all(workers)

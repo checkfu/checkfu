@@ -1,3 +1,4 @@
+import type { DeliverySample } from "../src/Sqlite/Outbox.ts"
 import type { WebhookEndpointState } from "@checkfu/domain/Webhook"
 import { SUSTAINED_FAILURE_DISABLE_WINDOW_MS } from "@checkfu/domain/Webhook"
 import { WebhookDeliveryId, WebhookEventId, WebhookId } from "@checkfu/sdk/Schemas"
@@ -923,8 +924,13 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 					T0,
 				)
 
+				const samples: Array<DeliverySample> = []
 				const runDrain = () =>
 					engine.drainDue({
+						observe: (sample) =>
+							Effect.sync(() => {
+								samples.push(sample)
+							}),
 						readEndpoint: Effect.sync(() => endpoint),
 						recordOutcome: (input) =>
 							Effect.sync(() => {
@@ -968,6 +974,13 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 					}
 				}
 
+				expect(samples.at(-1)).toMatchObject({
+					state: "terminal",
+					failure: "recipient",
+					overdueMs: 0,
+					ageMs: now - T0,
+				})
+				expect(samples.some((s) => s.state === "delayed")).toBe(true)
 				const exhausted = engine.getDelivery(WebhookDeliveryId.make("wdel_fail"), now)
 				expect(exhausted?.status).toBe("failed")
 				expect(exhausted?.attempt_count).toBe(WEBHOOK_MAX_ATTEMPTS)

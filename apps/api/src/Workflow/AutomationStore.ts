@@ -51,6 +51,7 @@ interface RunUsageOutboxItem {
 	readonly requestId: string
 	readonly payloadJson: string
 	readonly queuedAt: number
+	readonly dueAt: number
 	readonly attempts: number
 }
 
@@ -815,13 +816,14 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 			selectDue: (ts, limit) =>
 				sqlAll(
 					sql,
-					"SELECT request_id, payload_json, queued_at, attempts FROM run_model_requests WHERE next_attempt_at <= ? ORDER BY queued_at ASC LIMIT ?",
+					"SELECT request_id, payload_json, queued_at, attempts, next_attempt_at FROM run_model_requests WHERE next_attempt_at <= ? ORDER BY queued_at ASC LIMIT ?",
 					ts,
 					limit,
 				).map((row) => ({
 					requestId: rowString(row, "request_id"),
 					payloadJson: rowString(row, "payload_json"),
 					queuedAt: rowNumber(row, "queued_at"),
+					dueAt: rowNumber(row, "next_attempt_at"),
 					attempts: rowNumber(row, "attempts"),
 				})),
 			claimRow: (item, claimUntilMs, claimId) => {
