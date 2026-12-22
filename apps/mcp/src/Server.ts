@@ -1,3 +1,4 @@
+import { requestSchemaMessage } from "@checkfu/sdk/RequestFields"
 import { MessageAgentBody } from "@checkfu/sdk/Api"
 import { idempotencyHeaderError } from "@checkfu/sdk/IdempotencyKey"
 import { MAX_ARTIFACT_BODY_BYTES } from "@checkfu/sdk/Schemas"
@@ -61,6 +62,8 @@ const toCodeModeTool = (descriptor: CodeModeToolDefinition) =>
 		.annotate(Tool.Idempotent, descriptor.idempotent)
 
 const isJsonObject = Schema.is(Schema.JsonObject)
+const invalidArguments = (error: Schema.SchemaError) =>
+	toolError("invalid_request_error", requestSchemaMessage(error))
 const decodeSearchInput = Schema.decodeUnknownEffect(inputs.search)
 const decodeExecuteReadInput = Schema.decodeUnknownEffect(inputs.execute_read)
 const decodeExecuteWriteInput = Schema.decodeUnknownEffect(inputs.execute_write)
@@ -331,7 +334,7 @@ const makeCodeMode = (
 			search: (input: unknown): Effect.Effect<Schema.JsonObject, Schema.Json> =>
 				Effect.gen(function* () {
 					const args = yield* decodeSearchInput(input, { onExcessProperty: "error" }).pipe(
-						Effect.mapError((error) => toolError("invalid_request_error", error.message)),
+						Effect.mapError(invalidArguments),
 					)
 					const terms = queryTerms(args.query ?? "")
 					const methodFilter = args.method?.toUpperCase()
@@ -384,7 +387,7 @@ const makeCodeMode = (
 				Effect.gen(function* () {
 					const args = yield* decodeExecuteReadInput(input, {
 						onExcessProperty: "error",
-					}).pipe(Effect.mapError((error) => toolError("invalid_request_error", error.message)))
+					}).pipe(Effect.mapError(invalidArguments))
 					const validated: Array<{
 						readonly method: HttpMethod.HttpMethod
 						readonly operation: GeneratedToolDescriptor
@@ -409,7 +412,7 @@ const makeCodeMode = (
 				Effect.gen(function* () {
 					yield* requireWrite
 					const args = yield* decodeMessageInput(input, { onExcessProperty: "error" }).pipe(
-						Effect.mapError((error) => toolError("invalid_request_error", error.message)),
+						Effect.mapError(invalidArguments),
 					)
 					const path = `/v1/agents/${args.agent_id}/message`
 					const operation = yield* resolveOperation("POST", path)
@@ -436,7 +439,7 @@ const makeCodeMode = (
 					yield* requireWrite
 					const args = yield* decodeExecuteWriteInput(input, {
 						onExcessProperty: "error",
-					}).pipe(Effect.mapError((error) => toolError("invalid_request_error", error.message)))
+					}).pipe(Effect.mapError(invalidArguments))
 					const declared = new Set<string>()
 					for (const entry of args.endpoints) {
 						const method = entry.method

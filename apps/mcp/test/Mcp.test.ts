@@ -453,6 +453,15 @@ describe("Checkfu Code Mode MCP server", () => {
 							expect(JSON.stringify(result.content)).toContain("invalid_request_error")
 						}
 						expect(urls).toEqual([])
+						const typo = await client.callTool({
+							name: "message",
+							arguments: { ...message, timout_ms: "private-value" },
+						})
+						expect(typo.isError).toBe(true)
+						expect(JSON.stringify(typo.content)).toContain("Did you mean")
+						expect(JSON.stringify(typo.content)).toContain("timeout_ms")
+						expect(JSON.stringify(typo.content)).not.toContain("private-value")
+						expect(urls).toEqual([])
 						for (const timeout_ms of [100, 120_000]) {
 							const args = { ...message, timeout_ms }
 							expect(inputs.get("message")?.(args)).toBe(true)
