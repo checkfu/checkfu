@@ -274,7 +274,7 @@ const makeOpenSessionInput = (sessionId: SessionId) => ({
 const buildRemoteRunner = (
 	rpcLayer: Layer.Layer<SessionClient>,
 	repoLayer: ReturnType<typeof makeRepoClientMemory>["layer"],
-	scope: Scope.Closeable,
+	scope: Scope.Scope,
 ) =>
 	Layer.buildWithScope(
 		SessionRunnerRemoteLive.pipe(Layer.provide([rpcLayer, repoLayer])),
