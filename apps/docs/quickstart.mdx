@@ -3,35 +3,27 @@ title: "Quickstart"
 description: "Deploy Checkfu to your Cloudflare account, create an Agent, and run your first Session."
 ---
 
-In five minutes you will deploy Checkfu, create an Agent and Environment, and stream a turn from both the CLI and TypeScript.
+You need Node.js 22.18+ (or Node 24 / 26+), a Cloudflare Workers Paid account with R2 enabled, and a model provider API key. Set `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `OPENROUTER_API_KEY` in your shell before deploying.
 
-You need Node.js 22.18+ (or Node 24 / 26+), a Cloudflare Workers Paid account with R2 enabled, and an API key from Anthropic, OpenAI, OpenRouter, or another supported provider. To run locally without Cloudflare, [start the dev stack](https://github.com/checkfu/checkfu#development), run `checkfu --base-url http://127.0.0.1:1337 login`, and skip to step 2.
+```sh
+npm install -g checkfu
+checkfu deploy
+checkfu run "Reply with just the word hello."
+```
 
-For a starting point, choose a [Dashboard preset](/dashboard#agent-presets) or apply a [starter example](https://github.com/checkfu/checkfu/tree/main/examples). Both include coding, shell, research and plain assistant agents.
+`checkfu deploy` signs you in to Cloudflare, prints the API, MCP, and Dashboard URLs, and saves the API URL and generated key in your local `config.json`.
+
+Look for `hello` in your terminal. When you pipe the output, the CLI writes JSON with the reply in `text`. On a fresh workspace, `run` selects a model and creates an Agent named `default`. Run the command again to reuse that Agent in a new Session. To continue a conversation, pass `--session` with its Session ID.
+
+If the provider reports missing credentials, set its API key in your shell and rerun `checkfu deploy`. If the selected model uses a different provider, choose one you have access to, for example `checkfu run --model openai/gpt-5.4 "Reply with just the word hello."` with an OpenAI key.
+
+See [Deploy](/self-hosting/deploy) for upgrades. You can also [start the dev stack](https://github.com/checkfu/checkfu#development) without Cloudflare, run `checkfu --base-url http://127.0.0.1:1337 login`, and try the same prompt.
+
+## Choose your own Agent and Session
+
+You can use a [Dashboard preset](/dashboard#agent-presets), apply a [starter example](https://github.com/checkfu/checkfu/tree/main/examples), or follow these steps with any connected workspace.
 
 <Steps>
-  <Step title="Deploy Checkfu">
-    ```sh
-    npm install -g checkfu
-    export ANTHROPIC_API_KEY=sk-ant-...   # or OPENAI_API_KEY / OPENROUTER_API_KEY
-    checkfu deploy
-    ```
-
-    `checkfu deploy` signs you in to Cloudflare, deploys Checkfu, and saves your API URL and generated key to `config.json` for CLI commands. If you deploy without a provider key in your shell, open the Dashboard afterward and add one under **Vaults**.
-
-    ```text
-    Checkfu is live at https://<api-worker>.workers.dev
-
-      API key    saved to /path/to/checkfu/config.json
-      API docs   https://<api-worker>.workers.dev/openapi.json
-      Dashboard  https://<app-worker>.workers.dev
-      MCP        https://<mcp-worker>.workers.dev/mcp
-    ```
-
-    Run `checkfu deploy` again to upgrade in place. See [Deploy](/self-hosting/deploy).
-
-  </Step>
-
   <Step title="Create an Agent">
     An [Agent](/concepts/agents) holds the model and instructions. Export `CHECKFU_MODEL_ID` (for example `anthropic/claude-sonnet-5-5` or `openai/gpt-5.4`) so both the CLI and TypeScript examples use it.
 
@@ -39,7 +31,7 @@ For a starting point, choose a [Dashboard preset](/dashboard#agent-presets) or a
     AGENT_ID=$(checkfu agents create --name Assistant --model "$CHECKFU_MODEL_ID" --transform id -r)
     ```
 
-    `--transform id -r` prints only the created ID. Every workspace already has a default [Environment](/concepts/environments), named `default`, which defines the sandbox and egress policy; a Session that names no `environment_id` uses it.
+    `--transform id -r` prints only the created ID. Every workspace already has a default [Environment](/concepts/environments), named `default`, which defines the sandbox and egress policy. A Session that names no `environment_id` uses it.
 
   </Step>
 
@@ -56,7 +48,7 @@ For a starting point, choose a [Dashboard preset](/dashboard#agent-presets) or a
   </Step>
 
   <Step title="Run a turn from TypeScript">
-    Install `@checkfu/sdk` and export the API URL and key from the `config.json` path printed in step 1 (or create a named key with `checkfu api-keys create --name quickstart`):
+    Install `@checkfu/sdk` and export the API URL and key from the `config.json` path printed by `checkfu deploy` (or create a named key with `checkfu api-keys create --name quickstart`):
 
     ```sh
     npm install @checkfu/sdk

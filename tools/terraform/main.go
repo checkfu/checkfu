@@ -136,8 +136,11 @@ func (d definition) record(data *schema.ResourceData, value map[string]any) diag
 	}
 	for _, f := range d.Fields {
 		v := value[f.Key]
-		if v == nil && f.Kind == "json" && data.Get(f.attribute()) == "null" {
-			v = json.RawMessage("null")
+		if f.Kind == "json" && data.Get(f.attribute()) == "null" {
+			metadata, object := v.(map[string]any)
+			if v == nil || (f.Key == "metadata" && object && len(metadata) == 0) {
+				v = json.RawMessage("null")
+			}
 		}
 		if v != nil {
 			switch f.Kind {
@@ -160,6 +163,27 @@ func (d definition) record(data *schema.ResourceData, value map[string]any) diag
 	return nil
 }
 
+func metadataPatch(previous, desired string) (map[string]*string, error) {
+	var old map[string]string
+	if previous != "" {
+		if err := json.Unmarshal([]byte(previous), &old); err != nil {
+			return nil, err
+		}
+	}
+	var patch map[string]*string
+	if err := json.Unmarshal([]byte(desired), &patch); err != nil {
+		return nil, err
+	}
+	if patch != nil {
+		for key := range old {
+			if _, keep := patch[key]; !keep {
+				patch[key] = nil
+			}
+		}
+	}
+	return patch, nil
+}
+
 func (d definition) write(ctx context.Context, data *schema.ResourceData, meta any) diag.Diagnostics {
 	body := map[string]any{}
 	path := d.Path
@@ -178,7 +202,17 @@ func (d definition) write(ctx context.Context, data *schema.ResourceData, meta a
 		if !ok && data.Id() == "" && !f.Required {
 			continue
 		}
-		if f.Kind == "json" {
+		if f.Key == "metadata" && data.Id() != "" {
+			if !ok {
+				continue
+			}
+			old, desired := data.GetChange(key)
+			patch, err := metadataPatch(old.(string), desired.(string))
+			if err != nil {
+				return diag.FromErr(err)
+			}
+			v = patch
+		} else if f.Kind == "json" {
 			v = json.RawMessage(v.(string))
 		}
 		body[f.Key] = v

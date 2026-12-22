@@ -94,12 +94,16 @@ export class ListVaultCredentials extends Query.InfiniteService<ListVaultCredent
 		args: VaultKey,
 		page: Schema.Struct({
 			data: Schema.Array(Credential),
+			cursor: Schema.NullOr(Schema.String),
 			next_page: Schema.NullOr(Schema.String),
 		}),
 		items: (page) => page.data,
 		key: (credential) => credential.id,
 		cursor: Schema.String,
-		next: (page) => Option.fromNullishOr(page.next_page),
+		next: ({ next_page: next }, pages) =>
+			next === null || next.trim() === "" || pages.some(({ cursor }) => cursor === next)
+				? Option.none()
+				: Option.some(next),
 		error: CollectionError,
 		staleTime: 0,
 	},
@@ -107,13 +111,13 @@ export class ListVaultCredentials extends Query.InfiniteService<ListVaultCredent
 	static readonly layer = this.toLayer(({ vaultId }, cursor) =>
 		Effect.tryPromise({
 			try: async (signal) => {
-				const list = await checkfu.vaults.credentials.list(
-					vaultId,
-					true,
-					Option.getOrUndefined(cursor),
-					signal,
-				)
-				return { data: list.data.map(credentialView), next_page: list.next_page }
+				const page = Option.getOrUndefined(cursor)
+				const list = await checkfu.vaults.credentials.list(vaultId, true, page, signal)
+				return {
+					data: list.data.map(credentialView),
+					cursor: page ?? null,
+					next_page: list.next_page,
+				}
 			},
 			catch: collectionError,
 		}),

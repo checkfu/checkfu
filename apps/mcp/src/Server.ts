@@ -1,3 +1,4 @@
+import { MessageAgentBody } from "@checkfu/sdk/Api"
 import { MAX_ARTIFACT_BODY_BYTES } from "@checkfu/sdk/Schemas"
 import * as McpProtocol from "effect/ai/McpProtocol"
 import * as McpServer from "effect/ai/McpServer"
@@ -19,7 +20,12 @@ import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { legacyRequest } from "./LegacyTransport.ts"
-import { CODE_MODE_TOOLS, findMatchingOperation, normalizeApiPath } from "./CodeMode.ts"
+import {
+	CODE_MODE_TOOLS,
+	MCP_METHODS,
+	findMatchingOperation,
+	normalizeApiPath,
+} from "./CodeMode.ts"
 import type { CodeModeToolDefinition } from "./CodeMode.ts"
 import { GENERATED_API_VERSION, GENERATED_TOOLS } from "./generated/Tools.ts"
 import {
@@ -43,7 +49,7 @@ import type { GeneratedToolDescriptor } from "./GeneratedRuntime.ts"
 export const MCP_PATH = "/mcp"
 
 const INSTRUCTIONS = [
-	"Discover Checkfu API endpoints with search, execute strictly read-only GET/HEAD calls with execute_read, and execute mutating calls with execute_write by declaring every { method, path } in the endpoints manifest.",
+	"Discover Checkfu API endpoints with search, execute strictly read-only GET calls with execute_read, and execute mutating calls with execute_write by declaring every { method, path } in the endpoints manifest.",
 	"Create an agent (environment_id is optional on sessions), send user.message events or use POST /v1/sessions/{session_id}/runs, and use Automations for scheduled or event-driven workflows.",
 ].join(" ")
 
@@ -66,7 +72,7 @@ const QueryMapSchema = Schema.Record(
 
 const SearchInputSchema = Schema.Struct({
 	query: Schema.optionalKey(Schema.String),
-	method: Schema.optionalKey(Schema.Literals(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"])),
+	method: Schema.optionalKey(Schema.Literals(MCP_METHODS)),
 	path_prefix: Schema.optionalKey(Schema.String),
 	limit: Schema.optionalKey(Schema.Int),
 	offset: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
@@ -113,24 +119,9 @@ const decodeSearchInput = Schema.decodeUnknownEffect(SearchInputSchema)
 const decodeExecuteReadInput = Schema.decodeUnknownEffect(ExecuteReadInputSchema)
 const decodeExecuteWriteInput = Schema.decodeUnknownEffect(ExecuteWriteInputSchema)
 
-const READ_METHODS = new Set(["GET", "HEAD"])
-const parseHttpMethod = (raw: string): HttpMethod.HttpMethod | undefined => {
-	switch (raw.toUpperCase()) {
-		case "GET":
-			return "GET"
-		case "HEAD":
-			return "HEAD"
-		case "POST":
-			return "POST"
-		case "PUT":
-			return "PUT"
-		case "PATCH":
-			return "PATCH"
-		case "DELETE":
-			return "DELETE"
-		default:
-			return undefined
-	}
+const parseHttpMethod = (raw: string) => {
+	const method = raw.toUpperCase()
+	return MCP_METHODS.find((candidate) => candidate === method)
 }
 
 const parseCanonicalApiPath = (raw: string) =>
@@ -140,10 +131,24 @@ const parseCanonicalApiPath = (raw: string) =>
 			toolError("invalid_request_error", error instanceof Error ? error.message : String(error)),
 	})
 
+const decodeMessageBody = Schema.decodeUnknownOption(MessageAgentBody)
+
+const responseBudget = (operation: GeneratedToolDescriptor, body: Schema.Json | undefined) => {
+	if (operation.name !== "agents_message") {
+		return TOOL_RESPONSE_TIMEOUT
+	}
+	const message = decodeMessageBody(body, { onExcessProperty: "error" })
+	if (Option.isNone(message) || message.value.wait === false) {
+		return TOOL_RESPONSE_TIMEOUT
+	}
+	return TOOL_RESPONSE_TIMEOUT + (message.value.timeout_ms ?? 60_000)
+}
+
 const executeOneCall = (
 	client: HttpClient.HttpClient,
 	call: {
 		readonly method: HttpMethod.HttpMethod
+		readonly operation: GeneratedToolDescriptor
 		readonly path: string
 		readonly query?:
 			| Readonly<
@@ -216,7 +221,7 @@ const executeOneCall = (
 		}).pipe(
 			Effect.scoped,
 			Effect.timeoutOrElse({
-				duration: TOOL_RESPONSE_TIMEOUT,
+				duration: responseBudget(call.operation, call.body),
 				orElse: () =>
 					Effect.fail(
 						successful && !readOnly
@@ -359,15 +364,24 @@ const makeCodeMode = (
 	const searchableCatalog =
 		includesOperation === undefined ? catalog : catalog.filter(includesOperation)
 
-	/** Why a call is refused, or undefined when this endpoint forwards it. The catalog is the whole of what MCP may call: an operation left out of it is excluded from MCP. */
-	const refusal = (method: HttpMethod.HttpMethod, path: string): string | undefined => {
+	const resolveOperation = (method: HttpMethod.HttpMethod, path: string) => {
 		const matched = findMatchingOperation(catalog, method, path)
 		if (matched === undefined) {
-			return `${method} ${path} is not available over MCP; use the dashboard, CLI or HTTP API.${path.endsWith("/events/stream") ? " Page GET /v1/sessions/{session_id}/events instead." : ""}`
+			return Effect.fail(
+				toolError(
+					"permission_error",
+					`${method} ${path} is not available over MCP; use the dashboard, CLI or HTTP API.${path.endsWith("/events/stream") ? " Page GET /v1/sessions/{session_id}/events instead." : ""}`,
+				),
+			)
 		}
 		return includesOperation === undefined || includesOperation(matched)
-			? undefined
-			: `Operation ${method} ${path} is not enabled on this MCP endpoint.`
+			? Effect.succeed(matched)
+			: Effect.fail(
+					toolError(
+						"permission_error",
+						`Operation ${method} ${path} is not enabled on this MCP endpoint.`,
+					),
+				)
 	}
 
 	const handlers = (client: HttpClient.HttpClient) => {
@@ -436,12 +450,13 @@ const makeCodeMode = (
 					}
 					const validated: Array<{
 						readonly method: HttpMethod.HttpMethod
+						readonly operation: GeneratedToolDescriptor
 						readonly path: string
 						readonly query?: (typeof args.calls)[number]["query"]
 					}> = []
 					for (const call of args.calls) {
 						const method = parseHttpMethod(call.method)
-						if (method === undefined || !READ_METHODS.has(method)) {
+						if (method !== "GET") {
 							return yield* Effect.fail(
 								toolError(
 									"invalid_request_error",
@@ -450,11 +465,9 @@ const makeCodeMode = (
 							)
 						}
 						const normalizedPath = yield* parseCanonicalApiPath(call.path)
-						const refused = refusal(method, normalizedPath)
-						if (refused !== undefined) {
-							return yield* Effect.fail(toolError("permission_error", refused))
-						}
+						const operation = yield* resolveOperation(method, normalizedPath)
 						validated.push({
+							operation,
 							method,
 							path: normalizedPath,
 							...(call.query === undefined ? {} : { query: call.query }),
@@ -470,13 +483,11 @@ const makeCodeMode = (
 						Effect.mapError((error) => toolError("invalid_request_error", error.message)),
 					)
 					const path = `/v1/agents/${args.agent_id}/message`
-					const refused = refusal("POST", path)
-					if (refused !== undefined) {
-						return yield* Effect.fail(toolError("permission_error", refused))
-					}
+					const operation = yield* resolveOperation("POST", path)
 					const result = yield* executeOneCall(
 						client,
 						{
+							operation,
 							method: "POST",
 							path,
 							body: {
@@ -526,6 +537,7 @@ const makeCodeMode = (
 					}
 					const validated: Array<{
 						readonly method: HttpMethod.HttpMethod
+						readonly operation: GeneratedToolDescriptor
 						readonly path: string
 						readonly query?: (typeof args.calls)[number]["query"]
 						readonly body?: Schema.Json
@@ -548,11 +560,9 @@ const makeCodeMode = (
 								),
 							)
 						}
-						const refused = refusal(method, normalizedPath)
-						if (refused !== undefined) {
-							return yield* Effect.fail(toolError("permission_error", refused))
-						}
+						const operation = yield* resolveOperation(method, normalizedPath)
 						validated.push({
+							operation,
 							method,
 							path: normalizedPath,
 							...(call.query === undefined ? {} : { query: call.query }),

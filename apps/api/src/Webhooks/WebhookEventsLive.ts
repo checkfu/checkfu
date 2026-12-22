@@ -1,7 +1,7 @@
 import {
 	WebhookEvents,
 	decodeWebhookEventTypes,
-	decodeWebhookFilters,
+	decodeDeliveryFilters,
 	matchesWebhookFilters,
 	matchesWebhookSubscription,
 	webhookEventSubjects,
@@ -23,6 +23,7 @@ import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Layer from "effect/Layer"
+import * as Result from "effect/Result"
 import * as Stream from "effect/Stream"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
@@ -122,9 +123,6 @@ export const readTenantWebhookPage = (
 		}),
 	)
 
-const filtersByAgent = (encoded: string): boolean =>
-	(decodeWebhookFilters(encoded).agent_ids?.length ?? 0) > 0
-
 export const enqueueWebhookSubscriber = (
 	event: AnyWebhookEventPublication,
 	webhookId: WebhookId,
@@ -155,22 +153,37 @@ export const enqueueWebhookSubscriber = (
 		) {
 			return
 		}
+		const current = decodeDeliveryFilters(endpoint.filters)
+		const historical = decodeDeliveryFilters(subscription.filters)
+		if (Result.isFailure(current) || Result.isFailure(historical)) {
+			if (
+				![current, historical].some(
+					(result) => Result.isFailure(result) && result.failure === "malformed",
+				)
+			) {
+				return yield* new WebhookDeliveryStoreError({
+					cause: "Unsupported webhook subscription restriction",
+				})
+			}
+			return yield* Effect.logWarning(
+				"Skipped webhook delivery because subscription filters could not be read",
+				{ webhookId },
+			)
+		}
+		const filters = [current.success, historical.success]
 		const named = webhookEventSubjects(event)
 		// A session's events name the session; the agent is read from the listing only for an endpoint that filters by agent.
 		const subjects =
 			named.agent_id === undefined &&
 			named.session_id !== undefined &&
-			[endpoint.filters, subscription.filters].some(filtersByAgent)
+			filters.some((filter) => (filter.agent_ids?.length ?? 0) > 0)
 				? {
 						...named,
 						agent_id:
 							(yield* tenant.getListingAgentId(named.session_id, eventWorkspace)) ?? undefined,
 					}
 				: named
-		if (
-			!matchesWebhookFilters(endpoint.filters, subjects) ||
-			!matchesWebhookFilters(subscription.filters, subjects)
-		) {
+		if (!filters.every((filter) => matchesWebhookFilters(filter, subjects))) {
 			return
 		}
 		const deliveryId = yield* deterministicDeliveryId(deps.digest, webhookId, event.event_id)

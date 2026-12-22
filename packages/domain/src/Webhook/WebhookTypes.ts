@@ -1,5 +1,6 @@
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
+import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import {
 	DEFAULT_WORKSPACE_ID,
@@ -124,11 +125,35 @@ export const decodeWebhookFilters = (encoded: string): WebhookFilters =>
 const matchesIds = (ids: ReadonlyArray<string> | undefined, subject: string | undefined) =>
 	ids === undefined || ids.length === 0 || (subject !== undefined && ids.includes(subject))
 
-export const matchesWebhookFilters = (encoded: string, subjects: WebhookEventSubjects): boolean => {
-	if (encoded.length === 0) {
-		return true
+const decodeFilterObject = Schema.decodeUnknownOption(
+	Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+)
+const knownFilters = Schema.decodeUnknownOption(WebhookFilters)
+
+export const decodeDeliveryFilters = (
+	encoded: string,
+): Result.Result<WebhookFilters, "malformed" | "unsupported"> => {
+	if (encoded === "") {
+		return Result.succeed({})
 	}
-	const filters = decodeWebhookFilters(encoded)
+	const parsed = decodeFilterObject(encoded)
+	if (Option.isNone(parsed)) {
+		return Result.fail("malformed")
+	}
+	const known = knownFilters(parsed.value)
+	if (Option.isNone(known)) {
+		return Result.fail("malformed")
+	}
+	if (Object.keys(parsed.value).some((key) => !Object.hasOwn(WebhookFilters.fields, key))) {
+		return Result.fail("unsupported")
+	}
+	return Result.succeed(known.value)
+}
+
+export const matchesWebhookFilters = (
+	filters: WebhookFilters,
+	subjects: WebhookEventSubjects,
+): boolean => {
 	return (
 		matchesIds(filters.agent_ids, subjects.agent_id) &&
 		matchesIds(filters.session_ids, subjects.session_id) &&

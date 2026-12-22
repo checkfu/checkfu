@@ -22,6 +22,7 @@ export {
 	WebhookEndpointState,
 	WebhookOutcomeKind,
 	decodeWebhookEventTypes,
+	decodeDeliveryFilters,
 	decodeWebhookFilters,
 	encodeWebhookEventTypes,
 	encodeWebhookFilters,

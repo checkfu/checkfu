@@ -29,9 +29,10 @@ it.runIf(process.env["CHECKFU_TEST_PROVIDER"] === "1")(
  direct {}
 }`,
 			)
-			await writeFile(
-				join(cwd, "main.tf"),
-				`terraform {
+			const configure = (metadata?: Record<string, string> | null) =>
+				writeFile(
+					join(cwd, "main.tf"),
+					`terraform {
  required_providers {
   checkfu = { source = "checkfu/checkfu" }
  }
@@ -40,6 +41,7 @@ resource "checkfu_agent" "reviewer" {
  name = "Reviewer"
  model = "gpt-4o-mini"
  description_json = jsonencode(null)
+ ${metadata === undefined ? "" : `metadata_json = jsonencode(${JSON.stringify(metadata)})`}
 }
 resource "checkfu_environment" "workspace" {
  name = "Workspace"
@@ -66,7 +68,8 @@ output "api_secret" {
 }
 output "agent_id" {value = checkfu_agent.reviewer.id}
 `,
-			)
+				)
+			await configure({ a: "keep", b: "remove" })
 			await withTestApi(async (url) => {
 				const cli = async (...args: Array<string>) =>
 					(
@@ -89,7 +92,11 @@ output "agent_id" {value = checkfu_agent.reviewer.id}
 				const id = (await cli("output", "-raw", "agent_id")).trim()
 				expect(await plan()).toContain("No changes.")
 				const owner = new Checkfu({ baseURL: url, apiKey: TEST_API_KEY })
-				await owner.agents.update(id, { name: "Dashboard edit", version: 1 })
+				await owner.agents.update(id, {
+					name: "Dashboard edit",
+					version: 1,
+					metadata: { external: "remove" },
+				})
 				expect(await cli("plan", "-no-color", "-target=checkfu_memory_store.notes")).toContain(
 					"No changes.",
 				)
@@ -100,6 +107,16 @@ output "agent_id" {value = checkfu_agent.reviewer.id}
 				await cli("apply", "-auto-approve", "-no-color")
 				expect(await plan()).toContain("No changes.")
 				expect((await cli("output", "-raw", "api_secret")) === secret).toBe(true)
+				const metadata = async () => (await owner.agents.retrieve(id)).metadata
+				expect(await metadata()).toEqual({ a: "keep", b: "remove" })
+				for (const desired of [{ a: "keep" }, {}, { managed: "yes" }, undefined, null]) {
+					await configure(desired)
+					await cli("apply", "-auto-approve", "-no-color")
+					expect(await metadata()).toEqual(
+						desired === undefined ? { managed: "yes" } : (desired ?? {}),
+					)
+					expect(await plan()).toContain("No changes.")
+				}
 				await cli("destroy", "-auto-approve", "-no-color")
 			})
 		} finally {

@@ -10,6 +10,8 @@ import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Fiber from "effect/Fiber"
+import { RuntimeContext } from "alchemy/RuntimeContext"
+import * as HttpEffect from "effect/http/HttpEffect"
 import * as Latch from "effect/Latch"
 import * as Layer from "effect/Layer"
 import * as Scope from "effect/Scope"
@@ -55,6 +57,7 @@ import {
 	makePiDurableTestLayer,
 	readSseUntil,
 	sendRequest,
+	TEST_RUNTIME,
 } from "./helpers/ApiHarness.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
@@ -1326,6 +1329,25 @@ describe("PR 7 turn-path TenantDO & SessionDO read folding", () => {
 							path: `/v1/sessions/${session.id}/events/stream`,
 							headers: AUTH_HEADERS,
 						})
+					const web = HttpEffect.toWebHandler(
+						apiFetch.pipe(Effect.provideService(RuntimeContext, TEST_RUNTIME)),
+					)
+					const head = (query = "", id = session.id) =>
+						Effect.promise(() =>
+							web(
+								new Request(`http://localhost/v1/sessions/${id}/events/stream${query}`, {
+									method: "HEAD",
+									headers: AUTH_HEADERS,
+								}),
+							),
+						)
+					expect((yield* head("?after=invalid")).status).toBe(400)
+					expect((yield* head("", session.id + "missing")).status).toBe(404)
+					const response = yield* head()
+					expect(response.status).toBe(200)
+					expect(response.body).toBeNull()
+					expect(response.headers.get("content-type")).toBe("text/event-stream; charset=utf-8")
+					expect([opens, closes]).toEqual([0, 0])
 					failLatestSeq = true
 					expect((yield* getSse()).status).toBe(500)
 					expect([opens, closes]).toEqual([1, 1])
@@ -1338,6 +1360,16 @@ describe("PR 7 turn-path TenantDO & SessionDO read folding", () => {
 					const reopened = yield* getSse()
 					expect(reopened.status).toBe(200)
 					yield* Effect.promise(() => reopened.body?.cancel() ?? Promise.resolve())
+					expect([opens, closes]).toEqual([3, 3])
+					expect(
+						(yield* sendRequest(apiFetch, {
+							method: "POST",
+							path: `/v1/sessions/${session.id}/archive`,
+							headers: AUTH_HEADERS,
+						})).status,
+					).toBe(200)
+					expect((yield* head("?after=9999")).status).toBe(204)
+					expect([opens, closes]).toEqual([3, 3])
 				}).pipe(Effect.scoped, Effect.provide(base.layer)),
 			)
 		} finally {

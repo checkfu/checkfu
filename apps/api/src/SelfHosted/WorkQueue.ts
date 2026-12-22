@@ -228,6 +228,7 @@ export const makeWorkQueue = (
 		const heartbeat = (runner: string, leased: ReadonlyArray<string>) =>
 			Effect.map(now, (at): Heartbeat => {
 				runners.set(runner, at)
+				sweep(at)
 				const cancel: Array<string> = []
 				const expired: Array<string> = []
 				for (const id of leased) {
@@ -240,7 +241,6 @@ export const makeWorkQueue = (
 						expired.push(id)
 					}
 				}
-				sweep(at)
 				return { cancel, expired }
 			})
 

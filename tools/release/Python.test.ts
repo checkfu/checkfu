@@ -54,6 +54,37 @@ asyncio.run(replay())
 			expect(result.stdout).toContain("user.message")
 			expect(result.stdout).toContain("session.status_idle")
 			expect((await run(asyncExample)).stdout).toContain("Reviewer")
+			await run(`
+import asyncio
+import os
+from contextlib import aclosing
+from checkfu import Checkfu, AsyncCheckfu, NotFoundError
+
+with Checkfu() as default:
+    workspace = default.workspaces.create(body={"name": "Python"})["id"]
+
+os.environ["CHECKFU_WORKSPACE"] = workspace
+${sync}
+
+async def verify_workspace():
+    async with AsyncCheckfu() as selected:
+        assert (await selected.agents.retrieve(agent["id"]))["id"] == agent["id"]
+        async with aclosing(selected.sessions.events.stream(session["id"])) as history:
+            assert (await anext(history))["type"]
+    async with AsyncCheckfu(workspace="ws_default") as other:
+        try:
+            await other.agents.retrieve(agent["id"])
+        except NotFoundError:
+            pass
+        else:
+            raise AssertionError("Agent leaked into default workspace")
+
+del os.environ["CHECKFU_WORKSPACE"]
+with Checkfu(workspace=workspace) as explicit:
+    assert explicit.agents.retrieve(agent["id"])["id"] == agent["id"]
+os.environ["CHECKFU_WORKSPACE"] = workspace
+asyncio.run(verify_workspace())
+`)
 		})
 	},
 )

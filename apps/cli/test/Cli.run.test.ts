@@ -47,6 +47,69 @@ const waitUntilAgentListed = <E, R>(run: Effect.Effect<CliRunResult, E, R>, name
 	)
 
 describe("checkfu run", () => {
+	it.live("compares requested models with the effective Session runtime", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const turns: Array<unknown> = []
+				const cli = yield* makeTestServer({
+					generate: (args) =>
+						Effect.sync(() => {
+							turns.push(args)
+							return {
+								thinking: null,
+								text: "ok",
+								input_tokens: 1,
+								output_tokens: 1,
+								stop_reason: { type: "end_turn" as const },
+							}
+						}),
+				})
+				const env = { CHECKFU_API_KEY: TEST_API_KEY }
+				const pinned = "gpt-6.2-sol"
+				const override = "gpt-5.5"
+				const created = yield* cli.run(
+					["agents", "create", "--name", "Pinned", "--model", pinned],
+					{ env },
+				)
+				const { id } = JSON.parse(created.stdout) as { id: string }
+				const first = yield* cli.run(["run", "--agent", id, "--model", override, "hello"], { env })
+				expect(first.exitCode, first.stderr).toBe(0)
+				const { session_id } = JSON.parse(first.stdout) as RunOutput
+				const paths: Array<string> = []
+				const run = (...flags: Array<string>) =>
+					cli.run(["run", "--session", session_id, ...flags, "again"], {
+						env,
+						interceptFetch: (next, request) => {
+							if (request.method === "POST") {
+								paths.push(new URL(request.url).pathname)
+							}
+							return next(request)
+						},
+					})
+				const select = `/v1/sessions/${session_id}/runtime`
+				const prompt = `/v1/sessions/${session_id}/runs`
+				for (const [model, change] of [
+					[override, false],
+					[pinned, true],
+					["gpt-6.2-sol-healthcare", true],
+					["gpt-6.2-sol-healthcare", false],
+					[override, true],
+				] as const) {
+					const result = yield* run("--model", model)
+					expect(result.exitCode, result.stderr).toBe(0)
+					expect(paths.splice(0)).toEqual(change ? [select, prompt] : [prompt])
+					if (change) {
+						expect(turns.at(-1)).toMatchObject({ runtime: { model: { id: model } } })
+					}
+				}
+				expect((yield* run()).exitCode).toBe(0)
+				expect(paths.splice(0)).toEqual([prompt])
+				expect((yield* run("--model", "unknown-model-for-test")).exitCode).not.toBe(0)
+				expect(paths).toEqual([select])
+			}),
+		),
+	)
+
 	it.live("creates a default agent and session, runs the prompt, and prints the reply", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
@@ -361,6 +424,67 @@ describe("checkfu run", () => {
 				yield* cli.run(["sessions", "archive", "--session-id", session], { env })
 				const replay = yield* Fiber.join(connected)
 				expect(replay.stdout).not.toContain("take me back")
+			}),
+		),
+	)
+
+	it.live("requires a complete Agent search before choosing or creating an Agent", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const env = { CHECKFU_API_KEY: TEST_API_KEY }
+				const created = yield* cli.run(
+					["agents", "create", "--name", "default", "--model", "gpt-6.2-sol"],
+					{ env },
+				)
+				expect(created.exitCode, created.stderr).toBe(0)
+				const { id } = JSON.parse(created.stdout) as { id: string }
+				const agents = yield* waitUntilAgentListed(cli.run(["agents", "list"], { env }), "default")
+				const search = (name: string | undefined, end: number | null, explicitId = false) =>
+					Effect.gen(function* () {
+						let pages = 0
+						const writes: Array<string> = []
+						const result = yield* cli.run(
+							["run", ...(explicitId ? ["--agent", id] : []), "hello"],
+							{
+								env,
+								interceptFetch: (next, request) => {
+									const path = new URL(request.url).pathname
+									if (request.method === "GET" && path === "/v1/agents") {
+										pages++
+										return Promise.resolve(
+											Response.json({
+												type: "list",
+												data: pages === 1 && name !== undefined ? [{ ...agents[0], name }] : [],
+												next_page:
+													pages === end ? null : name === "DEFAULT" ? "1:same" : `${pages}:agent`,
+											}),
+										)
+									}
+									if (request.method === "POST") {
+										writes.push(path)
+									}
+									return next(request)
+								},
+							},
+						)
+						return { result, pages, writes }
+					})
+				for (const name of [undefined, "default", "DEFAULT"]) {
+					const { result, pages, writes } = yield* search(name, null)
+					expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
+					expect(result.stderr).toContain("--agent")
+					expect(writes).toEqual([])
+					expect(pages).toBeLessThanOrEqual(20)
+				}
+				for (const end of [2, 20]) {
+					const { result, pages } = yield* search("default", end)
+					expect(result.exitCode, result.stderr).toBe(0)
+					expect(pages).toBe(end)
+				}
+				const direct = yield* search(undefined, null, true)
+				expect(direct.pages).toBe(0)
+				expect(direct.result.exitCode).toBe(0)
 			}),
 		),
 	)

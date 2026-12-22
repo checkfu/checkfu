@@ -14,6 +14,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientResponse from "effect/http/HttpClientResponse"
 import * as Layer from "effect/Layer"
+import * as Logger from "effect/Logger"
 import * as Redacted from "effect/Redacted"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
@@ -438,6 +439,103 @@ describe("WebhookEventsLive isolation, event-time bounds, and resumable batched 
 				})
 			}
 		}).pipe(
+			Effect.ensuring(Effect.sync(() => tenantClient?.close())),
+			Effect.provide([layer, Digest.layerWebCrypto, SecureRandom.layerWebCrypto]),
+		)
+	})
+
+	it.live("withholds delivery for unreadable current or historical restrictions", () => {
+		const { layer, tenantClient } = makeWebhooksTestSupport(undefined, { autoDrain: false })
+		const logs: Array<unknown> = []
+		return Effect.gen(function* () {
+			const tenants = yield* TenantClient
+			const deliveries = yield* WebhookDeliveryStore
+			const digest = yield* Digest.Digest
+			const tenant = tenants.forTenant(DEFAULT_WORKSPACE_ID)
+			const event = sampleEvent
+			const workspace_id = DEFAULT_WORKSPACE_ID
+			let index = 0
+			for (const [restriction, allowed] of [
+				["{invalid", false],
+				['{"agent_ids":["agt_1"],"future_ids":["private-value"]}', false],
+				['{"agent_ids":["other"]}', false],
+				['{"agent_ids":[]}', true],
+				["", true],
+			] as const) {
+				for (const historical of [false, true]) {
+					const id = WebhookId.make("whe_filters_" + index++)
+					const endpoint = {
+						id,
+						workspace_id,
+						url: "https://receiver.example.test/callback",
+						description: "",
+						event_types: "*",
+					}
+					yield* tenant.createWebhookEndpoint({
+						...endpoint,
+						filters: historical ? restriction : "",
+						secret_salt: "0123456789abcdef0123456789abcdef",
+						now_ms: event.occurred_at - 1,
+					})
+					yield* tenants.directory.registerWebhookDirectory(id, workspace_id)
+					yield* tenant.updateWebhookEndpoint({
+						...endpoint,
+						filters: historical ? "" : restriction,
+						reactivate: false,
+						now_ms: event.occurred_at + 1,
+					})
+					const deps = { tenants, deliveries, digest }
+					const healthy = WebhookId.make("whe_ok_" + index)
+					yield* tenant.createWebhookEndpoint({
+						...endpoint,
+						id: healthy,
+						filters: "",
+						secret_salt: "0123456789abcdef0123456789abcdef",
+						now_ms: event.occurred_at - 1,
+					})
+					yield* tenants.directory.registerWebhookDirectory(healthy, workspace_id)
+					const result = yield* fanoutWebhookPage(
+						event,
+						[id, healthy].map((id) => ({ id, created_at: event.occurred_at - 1 })),
+						deps,
+					)
+					expect((yield* deliveries.listDeliveries(healthy, { limit: 10 })).data).toHaveLength(1)
+					const future = restriction.includes("future_ids")
+					expect(result.failedWebhookIds).toEqual(future ? [id] : [])
+					expect((yield* deliveries.listDeliveries(id, { limit: 10 })).data).toHaveLength(
+						allowed ? 1 : 0,
+					)
+					if (future && !historical) {
+						yield* tenant.updateWebhookEndpoint({
+							...endpoint,
+							filters: "",
+							reactivate: false,
+							now_ms: event.occurred_at + 2,
+						})
+						yield* enqueueWebhookSubscriber(event, id, buildWebhookEventEnvelopeJson(event), deps)
+						expect((yield* deliveries.listDeliveries(id, { limit: 10 })).data).toHaveLength(1)
+					}
+				}
+			}
+			const diagnostic = JSON.stringify(logs)
+			expect(diagnostic).toContain("Skipped webhook delivery")
+			expect(diagnostic).toContain("scheduling isolated retry")
+			for (const sensitive of [
+				"private-value",
+				"{invalid",
+				"0123456789abcdef",
+				buildWebhookEventEnvelopeJson(event),
+			]) {
+				expect(diagnostic).not.toContain(sensitive)
+			}
+		}).pipe(
+			Effect.provide(
+				Logger.layer([
+					Logger.make(({ message, cause }) => {
+						logs.push(message, String(cause))
+					}),
+				]),
+			),
 			Effect.ensuring(Effect.sync(() => tenantClient?.close())),
 			Effect.provide([layer, Digest.layerWebCrypto, SecureRandom.layerWebCrypto]),
 		)

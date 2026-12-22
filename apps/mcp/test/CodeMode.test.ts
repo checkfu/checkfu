@@ -101,12 +101,19 @@ describe("Code Mode MCP (search, execute_read, execute_write, message)", () => {
 	})
 
 	it("keeps an endpoint that matches only some of a plain request's words, best first", async () => {
-		const names = async (query: string) => {
-			const { result } = await callServedTool("search", { query, limit: 10 })
+		const names = async (query: string, path_prefix = "") => {
+			const { result } = await callServedTool("search", { query, path_prefix, limit: 10 })
 			return (
 				result.structuredContent as { readonly endpoints: ReadonlyArray<{ readonly name: string }> }
 			).endpoints.map(({ name }) => name)
 		}
+		const agents = await names("agents")
+		expect(await names("agents zzznoentry")).toEqual(agents)
+		expect(agents).not.toContain("webhooks_listWebhooks")
+		const broader = await names("agents list webhooks")
+		expect(broader).toContain("webhooks_listWebhooks")
+		expect(broader).toContain("agents_listAgents")
+		expect(await names("agents list webhooks", "/v1/agents")).not.toContain("webhooks_listWebhooks")
 		const stop = await names("stop the running turn")
 		expect(stop).toContain("sessions_sendSessionEvents")
 		expect(stop.indexOf("sessions_sendSessionEvents")).toBeLessThan(
@@ -117,7 +124,7 @@ describe("Code Mode MCP (search, execute_read, execute_write, message)", () => {
 		expect(await names("schedule a message for later")).toContain("sessions_sendSessionEvents")
 	})
 
-	it("permits GET/HEAD on execute_read and strictly rejects writes", async () => {
+	it("permits GET on execute_read and strictly rejects writes", async () => {
 		const ok = await callServedTool(
 			"execute_read",
 			{ calls: [{ method: "GET", path: "/v1/sessions", query: { limit: 10 } }] },
@@ -126,7 +133,7 @@ describe("Code Mode MCP (search, execute_read, execute_write, message)", () => {
 		expect(ok.result.structuredContent).toEqual({
 			results: [{ method: "GET", path: "/v1/sessions", status: 200, body: { ok: true } }],
 		})
-		for (const writeMethod of ["POST", "PUT", "PATCH", "DELETE"]) {
+		for (const writeMethod of ["POST", "PUT", "PATCH", "DELETE", "HEAD"]) {
 			const refused = await callServedTool("execute_read", {
 				calls: [{ method: writeMethod, path: "/v1/sessions" }],
 			})

@@ -490,7 +490,12 @@ export const VaultDetail = Html.component({
 						)
 					: undefined
 			const connector = mcpConnector(h.props.connector)
+			const incomplete =
+				!focusedView &&
+				listed?.more._tag === "End" &&
+				typeof listed.pages.at(-1)?.next_page === "string"
 			const firstCredential =
+				!incomplete &&
 				writable &&
 				!focusedView &&
 				h.props.connector === undefined &&
@@ -561,7 +566,15 @@ export const VaultDetail = Html.component({
 								.attr("role", "status")
 								.children(focusedView ? "Loading credential…" : "Loading credentials…")
 						: null,
-					rows !== undefined && !firstCredential
+					incomplete
+						? Callout(h, "error", [
+								"Credential list may be incomplete. The server returned a blank or repeated page token.",
+								Button(h, { variant: "outline", size: "sm" })
+									.on("click", refresh)
+									.children("Try again"),
+							])
+						: null,
+					rows !== undefined && !firstCredential && (rows.length > 0 || !incomplete)
 						? DataTable(h, {
 								rows,
 								stackOnSmall: true,

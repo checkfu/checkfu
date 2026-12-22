@@ -320,24 +320,27 @@ class ResolveWait extends Command.Service<ResolveWait>()("dashboard/ResolveAutom
 	success: Message,
 	invalidates: ({ id }) => [GetAutomation.entry({ id }), SessionsChanged, AutomationRunsChanged],
 }) {
-	static readonly layer = this.toLayer(({ decision }) =>
-		Effect.promise(async () => {
-			const { run, runId, node, resolution, visit } = decision
-			try {
-				const { workflowApi } = await import("../workflow-api.ts")
-				await workflowApi.answerWait(runId, node, resolution, visit)
-				return Message.WaitAccepted({
-					follow: {
-						run,
-						resolution,
-						previousWait: { node, ...(visit === undefined ? {} : { visit }) },
-					},
-				})
-			} catch (error) {
-				return Message.Failed({ message: errorMessage(error), signedOut: isSignedOut(error) })
-			}
-		}),
-	)
+	static readonly layer = this.toLayer(({ decision }) => {
+		const { run, runId, node, resolution, visit } = decision
+		return Effect.tryPromise({
+			try: () => import("../workflow-api.ts"),
+			catch: (cause) => ({ cause }),
+		}).pipe(
+			Effect.flatMap(({ workflowApi }) => workflowApi.answerWait(runId, node, resolution, visit)),
+			Effect.match({
+				onSuccess: () =>
+					Message.WaitAccepted({
+						follow: {
+							run,
+							resolution,
+							previousWait: { node, ...(visit === undefined ? {} : { visit }) },
+						},
+					}),
+				onFailure: ({ cause: error }) =>
+					Message.Failed({ message: errorMessage(error), signedOut: isSignedOut(error) }),
+			}),
+		)
+	})
 }
 
 class Export extends Command.Service<Export>()("dashboard/ExportAutomation", {

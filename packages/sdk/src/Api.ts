@@ -1089,10 +1089,12 @@ export class SessionBodyLimit extends HttpApiMiddleware.Service<SessionBodyLimit
 	"@checkfu/api/SessionBodyLimit",
 ) {}
 
+const ModelIdInput = NonEmptyString.check(isNotBlank("Model ID"))
 const ModelInput = Schema.Union([
-	NonEmptyString,
+	ModelIdInput,
 	Schema.Struct({
 		...AgentModelWithCredential.fields,
+		id: ModelIdInput,
 		provider_credential_id: Schema.optionalKey(Schema.NullOr(ProviderCredentialId)),
 	}),
 ])

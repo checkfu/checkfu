@@ -51,6 +51,57 @@ class Client(unittest.TestCase):
             Checkfu(base_url="http://example.test", api_key="test")
 
 
+class Configuration(unittest.TestCase):
+    def test_rejects_missing_or_blank_settings_before_transport(self):
+        settings = {"base_url": "https://server.test", "api_key": "fixture-secret"}
+        for client in (Checkfu, AsyncCheckfu):
+            for name in settings:
+                variable = "CHECKFU_" + name.upper()
+                env = {"CHECKFU_" + k.upper(): v for k, v in settings.items()}
+                missing = env.copy()
+                del missing[variable]
+                cases = [
+                    (missing, {}),
+                    (missing, {name: None}),
+                    (env, {name: ""}),
+                    (env, {name: " \t "}),
+                    ({**env, variable: ""}, {}),
+                    ({**env, variable: " \t "}, {}),
+                ]
+                for index, (source, args) in enumerate(cases):
+                    with self.subTest(client=client, name=name, case=index), patch.dict(
+                        "os.environ", source, clear=True
+                    ), patch.object(client, "_transport") as transport:
+                        with self.assertRaisesRegex(ValueError, f"{name}.*{variable}") as exc:
+                            client(**args)
+                        self.assertNotIn("fixture-secret", str(exc.exception))
+                        transport.assert_not_called()
+
+    def test_explicit_settings_override_environment_unless_none(self):
+        env = {"CHECKFU_BASE_URL": "https://server.test", "CHECKFU_API_KEY": "ambient"}
+        for client in (Checkfu, AsyncCheckfu):
+            with patch.dict("os.environ", env, clear=True), patch.object(client, "_transport") as transport:
+                client(base_url=None, api_key=None)
+                transport.assert_called_once_with(
+                    base_url="https://server.test", headers={"Authorization": "Bearer ambient"}, timeout=60
+                )
+                client(base_url="http://localhost", api_key="explicit", timeout=10)
+                transport.assert_called_with(
+                    base_url="http://localhost", headers={"Authorization": "Bearer explicit"}, timeout=10
+                )
+
+    def test_invalid_workspace_never_falls_back_to_default(self):
+        for client in (Checkfu, AsyncCheckfu):
+            for workspace in (
+                " ", ".", "..", "a/b", "a\\b", "a\rb", "x" * 129,
+                "ws_é", "a\tb", "a\x00b", "z\x7f", "ab\n",
+            ):
+                with self.subTest(client=client, workspace=workspace), self.assertRaisesRegex(
+                    ValueError, "workspace"
+                ):
+                    client(base_url="https://server.test", api_key="test", workspace=workspace)
+
+
 class Streams(unittest.IsolatedAsyncioTestCase):
     async def test_stream_responses(self):
         def respond(request):
@@ -58,10 +109,10 @@ class Streams(unittest.IsolatedAsyncioTestCase):
 
         config = dict(base_url="https://example.test", api_key="test")
         transport = httpx.MockTransport(respond)
-        with patch.object(Checkfu, "_transport", partial(httpx.Client, transport=transport)):
+        with patch.object(Checkfu, "_transport", staticmethod(partial(httpx.Client, transport=transport))):
             sync = Checkfu(**config)
             self.addCleanup(sync.close)
-        with patch.object(AsyncCheckfu, "_transport", partial(httpx.AsyncClient, transport=transport)):
+        with patch.object(AsyncCheckfu, "_transport", staticmethod(partial(httpx.AsyncClient, transport=transport))):
             client = AsyncCheckfu(**config)
             self.addAsyncCleanup(client.aclose)
 
@@ -88,3 +139,34 @@ class Streams(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(AuthenticationError) as exc:
                     await read()
                 self.assertEqual(exc.exception.body, {"error": "expired"})
+
+
+class Idempotency(unittest.IsolatedAsyncioTestCase):
+    async def test_key_support(self):
+        sent = []
+
+        def respond(request):
+            sent.append(request.headers.get_list("Idempotency-Key"))
+            return httpx.Response(204)
+
+        config = dict(base_url="https://example.test", api_key="test")
+        transport = httpx.MockTransport(respond)
+        with patch.object(Checkfu, "_transport", staticmethod(partial(httpx.Client, transport=transport))):
+            with Checkfu(**config) as client:
+                with self.subTest(client="sync"), self.assertRaisesRegex(TypeError, "idempotency_key"):
+                    client.api_keys.create(body={}, idempotency_key="unsafe")
+                self.assertEqual(sent, [])
+                client.agents.create(body={}, idempotency_key="create")
+                client.automations.run("auto", idempotency_key="run")
+                client.agents.list()
+                self.assertEqual(sent, [["create"], ["run"], []])
+        sent.clear()
+        with patch.object(AsyncCheckfu, "_transport", staticmethod(partial(httpx.AsyncClient, transport=transport))):
+            async with AsyncCheckfu(**config) as api:
+                with self.subTest(client="async"), self.assertRaisesRegex(TypeError, "idempotency_key"):
+                    await api.api_keys.create(body={}, idempotency_key="unsafe")
+                self.assertEqual(sent, [])
+                await api.agents.create(body={}, idempotency_key="create")
+                await api.automations.run("auto", idempotency_key="run")
+                await api.agents.list()
+                self.assertEqual(sent, [["create"], ["run"], []])
