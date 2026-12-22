@@ -127,15 +127,8 @@ import type { FileId } from "@checkfu/domain/File"
 import { MAX_OUTPUT_FILES, decodeSavedOutputs, decodeSkippedOutputs } from "@checkfu/domain/Outputs"
 import { modelUsageResource, sessionUsageResource } from "./ModelUsageResources.ts"
 import { REQUESTS_PAGE, everyPage, turnTrace } from "./TurnTrace.ts"
-import {
-	LISTED,
-	LIST_PAGE_MAX,
-	containsListingTime,
-	listingCursor,
-	parseListingCursor,
-	listingSearchKey,
-} from "@checkfu/domain/Listing"
-import type { ListingOrder } from "@checkfu/domain/Listing"
+import { LISTED, LIST_PAGE_MAX, listingSearchKey } from "@checkfu/domain/Listing"
+import { parseSessionPage, readSessionPage } from "./SessionPagination.ts"
 import {
 	NO_MCP_SERVER_CREDENTIALS,
 	decodeMcpServerCredentials,
@@ -513,57 +506,8 @@ const serializeResources = (
 		}
 	})
 
-const sessionPageMarker = /^(\d{1,15}):~(asc|desc)-(next|prev)~([^/\\]+)$/u
-
-const sessionPageToken = (
-	cursor: string | null,
-	order: ListingOrder,
-	direction: "next" | "prev",
-) => {
-	if (cursor === null) {
-		return null
-	}
-	const separator = cursor.indexOf(":")
-	return `${cursor.slice(0, separator)}:~${order}-${direction}~${cursor.slice(separator + 1)}`
-}
-
-/** The page a session list holds when the caller names no limit. */
-const DEFAULT_SESSION_PAGE = 50
-/** How many sessions a metadata-filtered page reads past before it answers with what it found. */
-const METADATA_SCAN_BUDGET = LIST_PAGE_MAX * 4
 const earlierThanBefore = (index: number) =>
 	`messages[${index}].at is earlier than the message before it.`
-
-const sessionPagePosition = (
-	session: { readonly id: string; readonly created_at: DateTime.Utc } | undefined,
-) =>
-	session === undefined
-		? null
-		: listingCursor({ id: session.id, created_at: DateTime.toEpochMillis(session.created_at) })
-
-const sessionCreationRange = (query: {
-	readonly "created_at[gt]"?: DateTime.Utc
-	readonly "created_at[gte]"?: DateTime.Utc
-	readonly "created_at[lt]"?: DateTime.Utc
-	readonly "created_at[lte]"?: DateTime.Utc
-}) => {
-	const gt = query["created_at[gt]"]
-	const gte = query["created_at[gte]"]
-	const lt = query["created_at[lt]"]
-	const lte = query["created_at[lte]"]
-	const from = Math.max(
-		gt === undefined ? -Infinity : DateTime.toEpochMillis(gt) + 1,
-		gte === undefined ? -Infinity : DateTime.toEpochMillis(gte),
-	)
-	const through = Math.min(
-		lt === undefined ? Infinity : DateTime.toEpochMillis(lt) - 1,
-		lte === undefined ? Infinity : DateTime.toEpochMillis(lte),
-	)
-	return {
-		...(from === -Infinity ? {} : { created_from: from }),
-		...(through === Infinity ? {} : { created_through: through }),
-	}
-}
 
 const isAgentEffort = Schema.is(AgentEffort)
 
@@ -3325,25 +3269,14 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							prev_page: null,
 						}
 					}
-					const marker = query.page === undefined ? null : sessionPageMarker.exec(query.page)
-					if (query.page !== undefined && marker === null) {
-						return yield* reject(400, "Invalid Session page cursor.")
+					const pagination = parseSessionPage(query)
+					if (Result.isFailure(pagination)) {
+						return yield* reject(400, pagination.failure)
 					}
-					const cursorOrder = marker === null ? undefined : marker[2] === "asc" ? "asc" : "desc"
-					if (
-						cursorOrder !== undefined &&
-						query.order !== undefined &&
-						cursorOrder !== query.order
-					) {
-						return yield* reject(400, "The page cursor was issued for a different order.")
-					}
-					const order = cursorOrder ?? query.order ?? "desc"
-					const cursor = marker === null ? undefined : `${marker[1]}:${marker[4]}`
-					const dates = sessionCreationRange(query)
 					const title = listingSearchKey(query.title ?? "")
 					const filters = {
 						workspace_id: workspaceId,
-						...dates,
+						...pagination.success.dates,
 						...(query.agent_id === undefined ? {} : { agent_id: query.agent_id }),
 						...(query.agent_version === undefined ? {} : { agent_version: query.agent_version }),
 						...(title === "" ? {} : { title_contains: title }),
@@ -3358,21 +3291,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							: { requires_action: query.requires_action }),
 						...(query.include_archived === true ? { include_archived: true } : {}),
 					}
-					if (
-						cursor !== undefined &&
-						!containsListingTime(parseListingCursor(cursor).created_at, dates)
-					) {
-						return yield* reject(
-							400,
-							"The page cursor is outside the requested creation time range.",
-						)
-					}
 					const wanted = (query.metadata ?? []).map((pair) => {
 						const at = pair.indexOf("=")
 						return [pair.slice(0, at), pair.slice(at + 1)] as const
 					})
-					const previous = marker?.[3] === "prev"
-					const reverseOrder = order === "asc" ? "desc" : "asc"
 					const pinned = yield* Cache.make({
 						capacity: LIST_PAGE_MAX,
 						lookup: (key: string) =>
@@ -3382,15 +3304,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								workspaceId,
 							),
 					})
-					const readBatch = (pageOrder: ListingOrder, page?: string, limit?: number) =>
+					return yield* readSessionPage(pagination.success, (window) =>
 						list.scan(
 							"session",
-							{
-								...filters,
-								order: pageOrder,
-								...(page === undefined ? {} : { page }),
-								...(limit === undefined ? {} : { limit }),
-							},
+							{ ...filters, ...window },
 							(id) =>
 								retrieve(SessionId.make(id), (agentId, version) =>
 									Cache.get(pinned, `${version}:${agentId}`),
@@ -3400,68 +3317,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								(query.requires_action === undefined ||
 									query.requires_action === resource.requires_action) &&
 								wanted.every(([key, value]) => resource.metadata[key] === value),
-						)
-					// Listing rows do not hold metadata, so a metadata filter reads past rows that do not match, up to a
-					// budget, to fill the page.
-					const readPage = (pageOrder: ListingOrder, page?: string, limit?: number) =>
-						wanted.length === 0
-							? readBatch(pageOrder, page, limit)
-							: Effect.gen(function* () {
-									const want = limit ?? DEFAULT_SESSION_PAGE
-									const data: Array<ReturnType<typeof serializeSession>> = []
-									let after = page
-									let scanned = 0
-									let lastScanned: string | undefined
-									while (true) {
-										const take = Math.max(want - data.length, LIST_PAGE_MAX)
-										const { page: batch, lastScanned: last } = yield* readBatch(
-											pageOrder,
-											after,
-											take,
-										)
-										scanned += take
-										lastScanned = last ?? lastScanned
-										const room = want - data.length
-										if (batch.data.length > room) {
-											data.push(...batch.data.slice(0, room))
-											const position = sessionPagePosition(data.at(-1)) ?? undefined
-											return { page: listPage(data, position ?? null), lastScanned: position }
-										}
-										data.push(...batch.data)
-										if (
-											batch.next_page === null ||
-											data.length === want ||
-											scanned >= METADATA_SCAN_BUDGET
-										) {
-											return { page: listPage(data, batch.next_page), lastScanned }
-										}
-										after = batch.next_page
-									}
-								})
-					const { page, lastScanned } = yield* readPage(
-						previous ? reverseOrder : order,
-						cursor,
-						query.limit,
+						),
 					)
-					const data = previous ? page.data.toReversed() : page.data
-					const oppositeEdge =
-						sessionPagePosition(previous ? data.at(-1) : data[0]) ?? lastScanned ?? cursor ?? null
-					let opposite: string | null = null
-					if (cursor !== undefined && oppositeEdge !== null) {
-						const { page: probe } = yield* readPage(
-							previous ? order : reverseOrder,
-							oppositeEdge,
-							1,
-						)
-						if (probe.data.length > 0 || probe.next_page !== null) {
-							opposite = oppositeEdge
-						}
-					}
-					return {
-						data,
-						next_page: sessionPageToken(previous ? opposite : page.next_page, order, "next"),
-						prev_page: sessionPageToken(previous ? page.next_page : opposite, order, "prev"),
-					}
 				}).pipe(handled),
 			)
 			.handle("get", ({ params }) =>
