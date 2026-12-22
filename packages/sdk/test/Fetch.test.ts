@@ -1,3 +1,4 @@
+import { Checkfu } from "../src/Checkfu.ts"
 import { describe, expect, expectTypeOf, it } from "@effect/vitest"
 import * as Schema from "effect/Schema"
 import { vi } from "vitest"
@@ -663,17 +664,27 @@ describe("the fetch client", () => {
 		expect(body.locked).toBe(false)
 	})
 
-	it.each([400, 500] as const)(
-		"retains a full-size partial batch and its request ID for status %s",
-		async (status) => {
-			const accepted = Array.from({ length: MAX_SESSION_EVENTS_PER_BATCH - 1 }, (_, index) => ({
-				id: `evt_${index}`,
-				type: "user.message" as const,
-				turn: index + 1,
-				queued: index > 0,
-				processed_at: index === 0 ? "2026-01-02T03:04:05.000Z" : null,
-				content: [{ type: "text" as const, text: "\u0000".repeat(MAX_MESSAGE_TEXT_LENGTH) }],
-			}))
+	it.each([
+		[400, true],
+		[500, true],
+		[400, false],
+		[500, false],
+	] as const)(
+		"retains a partial batch and its request ID for status %s in both clients (full size %s)",
+		async (status, full) => {
+			const accepted = Array.from(
+				{ length: full ? MAX_SESSION_EVENTS_PER_BATCH - 1 : 1 },
+				(_, index) => ({
+					id: `evt_${index}`,
+					type: "user.message" as const,
+					turn: index + 1,
+					queued: index > 0,
+					processed_at: index === 0 ? "2026-01-02T03:04:05.000Z" : null,
+					content: [
+						{ type: "text" as const, text: full ? "\u0000".repeat(MAX_MESSAGE_TEXT_LENGTH) : "hi" },
+					],
+				}),
+			)
 			const partial =
 				status === 400 ? { failed_index: accepted.length } : { unconfirmed_index: accepted.length }
 			const envelope = {
@@ -697,33 +708,100 @@ describe("the fetch client", () => {
 				)(JSON.stringify(accepted)),
 			).not.toThrow()
 			const bytes = new TextEncoder().encode(text).byteLength
-			expect(bytes).toBeGreaterThan(16 * 1024)
-			// The eight-entry request cap allows seven accepted messages plus one failing message.
-			// Each JSON-escaped control code takes six bytes before adding generated metadata.
-			expect(bytes - accepted.length * MAX_MESSAGE_TEXT_LENGTH * 6).toBeLessThan(64 * 1024)
-			expect(bytes).toBeLessThanOrEqual(MAX_EVENTS_BODY_BYTES + 64 * 1024)
+			if (full) {
+				expect(bytes).toBeGreaterThan(16 * 1024)
+				// The eight-entry request cap allows seven accepted messages plus one failing message.
+				// Each JSON-escaped control code takes six bytes before adding generated metadata.
+				expect(bytes - accepted.length * MAX_MESSAGE_TEXT_LENGTH * 6).toBeLessThan(64 * 1024)
+				expect(bytes).toBeLessThanOrEqual(MAX_EVENTS_BODY_BYTES + 64 * 1024)
+			}
 			const fixture = recording(status, text, { "request-id": "req_header" })
-			await expect(
-				createFetchClient({ fetch: fixture.fetch })(sessionsEventsSend, {
-					path: { session_id: "sess_1" },
-					body: {
-						events: [
-							...accepted.map(({ type, content }) => ({ type, content })),
-							{ type: "user.message", content: [{ type: "text", text: "Final input" }] },
-						],
+			const body = {
+				events: [
+					...accepted.map(({ type, content }) => ({ type, content })),
+					{
+						type: "user.message" as const,
+						content: [{ type: "text" as const, text: "Final input" }],
 					},
-				}),
-			).rejects.toMatchObject({
+				],
+			}
+			const expected = {
 				status,
 				code: "idempotency_key_reused",
 				requestId: "req_body",
 				accepted,
 				failedIndex: status === 400 ? accepted.length : undefined,
 				unconfirmedIndex: status === 500 ? accepted.length : undefined,
-			})
+			}
+			await expect(
+				createFetchClient({ fetch: fixture.fetch })(sessionsEventsSend, {
+					path: { session_id: "sess_1" },
+					body,
+				}),
+			).rejects.toMatchObject(expected)
 			expect(fixture.sent).toHaveLength(1)
+			const client = new Checkfu({ apiKey: "ck_test_key", fetch: fixture.fetch, maxRetries: 0 })
+			try {
+				const error = await client.sessions.events
+					.send("sess_1", body)
+					.catch((error_: unknown) => error_)
+				expect(error).toMatchObject({
+					status,
+					requestId: expected.requestId,
+					accepted,
+					...(status === 400
+						? { failedIndex: accepted.length }
+						: { unconfirmedIndex: accepted.length }),
+				})
+				expect(error).not.toHaveProperty(status === 400 ? "unconfirmedIndex" : "failedIndex")
+				expect(fixture.sent).toHaveLength(2)
+			} finally {
+				await client.close()
+			}
 		},
 	)
+
+	it.each(["batch", "ordinary"])("bounds %s errors even on an endless response", async (kind) => {
+		let pulls = 0
+		let requests = 0
+		let cancelled = 0
+		const limit = kind === "batch" ? MAX_EVENTS_BODY_BYTES + 64 * 1024 : 16 * 1024
+		const stream = new ReadableStream<Uint8Array>(
+			{
+				pull(controller) {
+					pulls++
+					controller.enqueue(new Uint8Array(limit + 1))
+				},
+				cancel() {
+					cancelled++
+				},
+			},
+			{ highWaterMark: 0 },
+		)
+		const client = new Checkfu({
+			apiKey: "ck_test_key",
+			maxRetries: 0,
+			fetch: async () => {
+				requests++
+				return new Response(stream, { status: 400, headers: { "request-id": "req_header" } })
+			},
+		})
+		try {
+			const request =
+				kind === "batch"
+					? client.sessions.events.send("sess_1", {
+							events: [{ type: "user.message", content: [{ type: "text", text: "hi" }] }],
+						})
+					: client.agents.retrieve("agent_1")
+			await expect(request).rejects.toMatchObject({ status: 400, requestId: "req_header" })
+			expect(requests).toBe(1)
+			expect(pulls).toBe(1)
+			expect(cancelled).toBe(1)
+			expect(stream.locked).toBe(false)
+		} finally {
+			await client.close()
+		}
+	})
 
 	it("measures diagnostic bytes across split Unicode and leaves successful JSON reads alone", async () => {
 		const encoder = new TextEncoder()

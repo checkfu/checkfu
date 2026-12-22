@@ -1,3 +1,4 @@
+import { errorBodyLimit } from "./ErrorBodyLimit.ts"
 import {
 	APIConnectionError,
 	APIConnectionTimeoutError,
@@ -37,7 +38,6 @@ import type {
 } from "./TransportCore.ts"
 
 const ERROR_BODY_TIMEOUT_MS = 2000
-const MAX_ERROR_BODY_BYTES = 16 * 1024
 
 /** Options every Promise request method takes. */
 export interface PromiseRequestOptions<Key extends string = string> {
@@ -88,6 +88,7 @@ export const makePromiseSdkRuntime = (
 
 /** A request ready to send: everything but the auth header and per-attempt signal. */
 export interface PreparedRequest {
+	readonly errorBodyBytes?: number
 	readonly method: string
 	/** Path from the base URL, starting with `/`, without the query. */
 	readonly path: string
@@ -347,9 +348,10 @@ export const errorFromResponse = async (
 	fallbackMessage: string,
 	timeoutMs = ERROR_BODY_TIMEOUT_MS,
 	signal?: AbortSignal,
+	maxBytes = errorBodyLimit(),
 ): Promise<CheckfuSdkError> => {
 	const headers = headerRecord(response.headers)
-	const bodyText = await readBoundedText(response, MAX_ERROR_BODY_BYTES, timeoutMs, signal)
+	const bodyText = await readBoundedText(response, maxBytes, timeoutMs, signal)
 	const envelope = parseApiErrorEnvelope(parseJsonOrUndefined(bodyText))
 	if (envelope !== undefined) {
 		return fromApiErrorEnvelope(envelope, { status: response.status, headers })
@@ -615,6 +617,7 @@ export const sendRequest = async <A>(
 					`HTTP ${response.status}: StatusCode: non 2xx status code (${response.status} ${describe})`,
 					ERROR_BODY_TIMEOUT_MS,
 					controller.signal,
+					request.errorBodyBytes,
 				)
 			}
 			const data = await read(response, { signal: controller.signal })
