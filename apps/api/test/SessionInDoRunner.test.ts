@@ -22,6 +22,7 @@ import type { SessionClientService, SessionStub } from "../src/Session/SessionCl
 import { SessionEventBus, SessionEventBusRemoteLive } from "../src/Session/SessionEventBus.ts"
 import { SessionRunner, SessionRunnerRemoteLive } from "../src/Session/SessionRunner.ts"
 import { RECOVERY_TICK_INTERVAL_MS } from "../src/Session/SessionState.ts"
+import { MAX_OUTBOX_FLUSH_BATCH } from "../src/Session/SessionStore.ts"
 import type { SessionEventRow } from "../src/Session/SessionStore.ts"
 import type { DoSql, SqlBinding, SqlRow } from "../src/Sqlite/SqlStorage.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
@@ -1918,3 +1919,167 @@ for (const kind of ["confirmation", "custom_tool"] as const) {
 		},
 	)
 }
+
+describe("Tenant outbox wakes", () => {
+	it("sleeps through backoff and brings the wake forward for fresh work after restart", async () => {
+		const db = new DatabaseSync(":memory:")
+		let now = 1_700_000_000_000
+		let wake: number | null = null
+		let deliveries = 0
+		const tenants = makeTenantClientMemory(() => now)
+		const open = () =>
+			makeSessionObjectController({
+				sql: wrapNodeSqlite(db),
+				now: () => now,
+				alarmPlatform: {
+					getAlarm: () => wake,
+					setAlarm: (at) => {
+						wake = at
+					},
+					deleteAlarm: () => {
+						wake = null
+					},
+				},
+				tenants: {
+					...tenants.service,
+					forTenant: (id) => {
+						const tenant = tenants.service.forTenant(id)
+						return {
+							...tenant,
+							recordListingRows: (rows, mounts) =>
+								Effect.suspend(() => {
+									deliveries++
+									return deliveries <= 13
+										? Effect.die(new Error("listing unavailable"))
+										: tenant.recordListingRows(rows, mounts)
+								}),
+						}
+					},
+				},
+			})
+		const fire = async (controller: ReturnType<typeof open>) => {
+			if (wake === null) {
+				throw new Error("missing wake")
+			}
+			now = wake
+			wake = null
+			await controller.fireAlarm(now)
+		}
+		try {
+			const initial = open()
+			await Effect.runPromise(
+				initial.init({
+					sessionId: "sesn_wake",
+					tenantId: WORKSPACE_ID,
+					agentId: "agnt_wake",
+					agentVersion: 1,
+					environmentId: "env_wake",
+					harness: "pi",
+					model: "openai/gpt-5.4-mini",
+				}),
+			)
+			await Effect.runPromise(initial.applyAction({ type: "start_turn", runId: "run_wake" }))
+			await Effect.runPromise(
+				initial.admitModelRequest({
+					request_id: "req_wake",
+					turn: 1,
+					provider: "openai",
+					model: "openai/gpt-5.4-mini",
+				}),
+			)
+			await Effect.runPromise(
+				initial.applyAction({ type: "complete_turn", stopReason: "end_turn" }),
+			)
+			for (let attempt = 1; attempt <= 13; attempt++) {
+				await fire(initial)
+				expect(deliveries).toBe(attempt)
+			}
+			const retry = now + 3_600_000
+			expect(wake).toBe(retry)
+			const restarted = open()
+			wake = null
+			await restarted.resume(now)
+			expect(wake).toBe(retry)
+			await Effect.runPromise(
+				restarted.settleModelRequest({
+					request_id: "req_wake",
+					status: "settled",
+					input_tokens: 120,
+					output_tokens: 45,
+					total_tokens: 165,
+					cost_micro_usd: 320,
+					priced: true,
+				}),
+			)
+			expect(wake).toBe(now + 3000)
+			await fire(restarted)
+			expect(deliveries).toBe(13)
+			expect(restarted.store.countPendingOutbox()).toBe(1)
+			expect(wake).toBe(retry)
+			await fire(restarted)
+			expect(deliveries).toBe(14)
+			expect(restarted.store.countPendingOutbox()).toBe(0)
+			expect(wake).toBeNull()
+		} finally {
+			db.close()
+			tenants.close()
+		}
+	})
+	it("continues a bounded batch and clears only the outbox wake after an inline flush", async () => {
+		const db = new DatabaseSync(":memory:")
+		let now = 1_700_000_000_000
+		let wake: number | null = null
+		const tenants = makeTenantClientMemory(() => now)
+		const controller = makeSessionObjectController({
+			sql: wrapNodeSqlite(db),
+			now: () => now,
+			tenants: tenants.service,
+			alarmPlatform: {
+				setAlarm: (at) => {
+					wake = at
+				},
+				deleteAlarm: () => {
+					wake = null
+				},
+			},
+		})
+		try {
+			await Effect.runPromise(
+				controller.init({
+					sessionId: "sesn_batch",
+					tenantId: WORKSPACE_ID,
+					agentId: "agnt_batch",
+					agentVersion: 1,
+					environmentId: "env_batch",
+					harness: "pi",
+					model: "openai/gpt-5.4-mini",
+				}),
+			)
+			await Effect.runPromise(controller.applyAction({ type: "start_turn", runId: "run_batch" }))
+			const recovery = now + RECOVERY_TICK_INTERVAL_MS
+			for (let i = 0; i < MAX_OUTBOX_FLUSH_BATCH; i++) {
+				controller.store.enqueueUsageSettlement({
+					requestId: "req_batch_" + i,
+					model: "openai/gpt-5.4-mini",
+					inputTokens: 1,
+					outputTokens: 1,
+					costMicroUsd: 1,
+					settledAt: now,
+				})
+			}
+			expect(wake).toBe(now + 3000)
+			now += 3000
+			await controller.fireAlarm(now)
+			expect(controller.store.countPendingOutbox()).toBe(1)
+			expect(wake).toBe(now + 5000)
+			expect(await Effect.runPromise(controller.flushTenantOutbox())).toMatchObject({
+				flushed: 1,
+				remaining: 0,
+			})
+			expect(wake).toBe(recovery)
+		} finally {
+			db.close()
+			tenants.close()
+		}
+	})
+})
