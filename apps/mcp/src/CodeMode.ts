@@ -139,14 +139,18 @@ const hasControlCharacter = (value: string): boolean => {
 }
 
 export const normalizeApiPath = (raw: string): string => {
-	const stripped = raw.split("?")[0]?.split("#")[0] ?? ""
-	if (!stripped.startsWith("/v1/")) {
+	if (raw.includes("?") || raw.includes("#")) {
+		throw new Error(
+			"Invalid or non-canonical API path. Omit fragments and use the query field for parameters.",
+		)
+	}
+	if (!raw.startsWith("/v1/")) {
 		throw new Error(`Path must start with /v1/: ${JSON.stringify(raw)}`)
 	}
-	if (!stripped.isWellFormed() || hasControlCharacter(stripped) || UNSAFE_API_PATH.test(stripped)) {
+	if (!raw.isWellFormed() || hasControlCharacter(raw) || UNSAFE_API_PATH.test(raw)) {
 		throw new Error(`Invalid or non-canonical API path: ${JSON.stringify(raw)}`)
 	}
-	const segments = stripped.split("/").slice(1)
+	const segments = raw.split("/").slice(1)
 	if (segments.some((segment) => segment === "" || segment === "." || segment === "..")) {
 		throw new Error(`Invalid or non-canonical API path: ${JSON.stringify(raw)}`)
 	}
