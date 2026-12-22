@@ -17,7 +17,7 @@ sequenceDiagram
     Client->>MCP: search({ query: "sessions" })
     MCP-->>Client: Matching methods, paths, descriptions
     Client->>MCP: execute_read({ calls: [...] })
-    MCP->>API: Forward GET/HEAD with caller auth
+    MCP->>API: Forward GET with caller auth
     API-->>MCP: JSON response
     MCP-->>Client: structuredContent: { results }
     Client->>MCP: execute_write({ endpoints, calls })
@@ -119,7 +119,7 @@ Missing or invalid credentials return `401`; if `ApiWorker` cannot verify the ke
 | Tool            | Arguments                                                                                                                         | Behavior                                                                                                                                                                                                                                                         |
 | :-------------- | :-------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `search`        | `query?`, `method?`, `path_prefix?`, `limit?` (`1`–`25`, default `10`)                                                            | Searches the enabled endpoint catalog by keyword (all words in `query` must match), HTTP method, or path prefix. Returns `{ total, endpoints }`, the endpoint whose name the words name first, then name, title and path matches, then description-only matches. |
-| `execute_read`  | `calls`: `1`–`20` items of `{ method, path, query? }`                                                                             | Accepts `GET` and `HEAD` only so clients can auto-approve reads safely. Any write method fails before any call runs.                                                                                                                                             |
+| `execute_read`  | `calls`: `1`–`20` items of `{ method, path, query? }`                                                                             | Accepts `GET` only so clients can auto-approve reads safely. Any write method fails before any call runs.                                                                                                                                                        |
 | `execute_write` | `endpoints`: `1`–`20` items of `{ method, path }`; `calls`: `1`–`20` items of `{ method, path, query?, body?, idempotency_key? }` | Validates every call against `endpoints` **before executing anything**. Marked `destructiveHint: true`, since it can delete. Clients display `endpoints` for approval; undeclared calls fail immediately.                                                        |
 
 - To talk to an agent, `search` for `agents_message`, then call `POST /v1/agents/{agent_id}/message` with `execute_write`. It answers with the agent's reply (see [Message an agent](/concepts/agents#message-an-agent)).

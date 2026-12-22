@@ -1,6 +1,8 @@
 import type * as Schema from "effect/Schema"
 import type { GeneratedToolDescriptor } from "./GeneratedRuntime.ts"
 
+export const MCP_METHODS = ["GET", "POST", "PUT", "DELETE"] as const
+
 export interface CodeModeToolDefinition {
 	readonly name: "search" | "execute_read" | "execute_write" | "message"
 	readonly title: string
@@ -28,7 +30,7 @@ export const CODE_MODE_TOOLS: ReadonlyArray<CodeModeToolDefinition> = [
 					type: "string",
 					description: "Keyword(s) matching tool name, path, or description.",
 				},
-				method: { type: "string", enum: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"] },
+				method: { type: "string", enum: [...MCP_METHODS] },
 				path_prefix: { type: "string", description: "Optional path prefix such as /v1/sessions." },
 				limit: { type: "integer", minimum: 1, maximum: 25, default: 10 },
 			},
@@ -38,7 +40,7 @@ export const CODE_MODE_TOOLS: ReadonlyArray<CodeModeToolDefinition> = [
 		name: "execute_read",
 		title: "Execute read-only Checkfu API calls",
 		description:
-			"Execute one or more strictly read-only (GET/HEAD) Checkfu API requests. Write methods are rejected at runtime so clients can auto-approve reads.",
+			"Execute one or more strictly read-only (GET) Checkfu API requests. Write methods are rejected at runtime so clients can auto-approve reads.",
 		readOnly: true,
 		idempotent: true,
 		destructive: false,
@@ -56,7 +58,7 @@ export const CODE_MODE_TOOLS: ReadonlyArray<CodeModeToolDefinition> = [
 						additionalProperties: false,
 						required: ["method", "path"],
 						properties: {
-							method: { type: "string", enum: ["GET", "HEAD"] },
+							method: { type: "string", enum: ["GET"] },
 							path: { type: "string", pattern: "^/v1/" },
 							query: {
 								type: "object",
@@ -92,7 +94,7 @@ export const CODE_MODE_TOOLS: ReadonlyArray<CodeModeToolDefinition> = [
 						additionalProperties: false,
 						required: ["method", "path"],
 						properties: {
-							method: { type: "string", enum: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"] },
+							method: { type: "string", enum: [...MCP_METHODS] },
 							path: { type: "string", pattern: "^/v1/" },
 						},
 					},
@@ -106,7 +108,7 @@ export const CODE_MODE_TOOLS: ReadonlyArray<CodeModeToolDefinition> = [
 						additionalProperties: false,
 						required: ["method", "path"],
 						properties: {
-							method: { type: "string", enum: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"] },
+							method: { type: "string", enum: [...MCP_METHODS] },
 							path: { type: "string", pattern: "^/v1/" },
 							query: {
 								type: "object",
