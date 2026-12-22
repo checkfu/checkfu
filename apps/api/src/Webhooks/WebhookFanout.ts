@@ -8,7 +8,6 @@ import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import * as Option from "effect/Option"
 import { callPlacedObject } from "../Placement.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import {
@@ -65,8 +64,8 @@ export const webhookFanoutObject = Effect.gen(function* () {
 	const tenants = yield* TenantClient
 	const deliveries = yield* WebhookDeliveryStore
 	const digest = yield* Digest.Digest
-	const stops = yield* Effect.serviceOption(WorkspaceStopDriver)
-	const deletions = yield* Effect.serviceOption(WorkspaceDeletionDriver)
+	const stops = yield* WorkspaceStopDriver
+	const deletions = yield* WorkspaceDeletionDriver
 	return { tenants, deliveries, digest, stops, deletions }
 }).pipe(
 	Effect.map(({ tenants, deliveries, digest, stops, deletions }) =>
@@ -154,10 +153,7 @@ export const webhookFanoutObject = Effect.gen(function* () {
 			const onWorkspaceStop: Alchemy.Callback<WorkspaceStopStep> = yield* Alchemy.makeCallback(
 				WORKSPACE_STOP_CALLBACK,
 				Effect.fn(function* (step: WorkspaceStopStep) {
-					if (Option.isNone(stops)) {
-						return yield* Effect.die(new Error("No driver runs workspace stops here."))
-					}
-					const next = yield* stops.value.step(step)
+					const next = yield* stops.step(step)
 					if (next !== null) {
 						yield* state.storage.transaction(scheduleStop(next, undefined)).pipe(Effect.orDie)
 					}
@@ -175,10 +171,7 @@ export const webhookFanoutObject = Effect.gen(function* () {
 				yield* Alchemy.makeCallback(
 					WORKSPACE_DELETION_CALLBACK,
 					Effect.fn(function* (step: WorkspaceDeletionStep) {
-						if (Option.isNone(deletions)) {
-							return yield* Effect.die(new Error("No driver runs workspace deletions here."))
-						}
-						const next = yield* deletions.value.step(step)
+						const next = yield* deletions.step(step)
 						if (next !== null) {
 							yield* state.storage.transaction(scheduleDeletion(next)).pipe(Effect.orDie)
 						}

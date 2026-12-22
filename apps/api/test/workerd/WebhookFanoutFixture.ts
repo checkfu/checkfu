@@ -38,6 +38,8 @@ import type {
 	TenantWebhookMutationResult,
 } from "../../src/Tenant/TenantStore.ts"
 import { UsageStore } from "../../src/Usage/UsageStore.ts"
+import { WorkspaceDeletionDriver } from "../../src/Workspaces/WorkspaceDeletion.ts"
+import { WorkspaceStopDriver } from "../../src/Workspaces/WorkspaceStop.ts"
 import { webhookFanoutObject } from "../../src/Webhooks/WebhookFanout.ts"
 import {
 	WebhookDeliveryStore,
@@ -307,6 +309,10 @@ const FixtureLive = FanoutFixture.make(
 				purge: () => Effect.die(new Error("Unexpected delivery purge in fan-out fixture")),
 			}
 			const object = yield* webhookFanoutObject.pipe(
+				Effect.provide([
+					Layer.mock(WorkspaceDeletionDriver, {}),
+					Layer.mock(WorkspaceStopDriver, {}),
+				]),
 				Effect.provideService(TenantClient, tenants),
 				Effect.provideService(WebhookDeliveryStore, store),
 			)
