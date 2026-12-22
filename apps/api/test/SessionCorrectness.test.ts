@@ -586,7 +586,7 @@ describe("Session correctness (cross-isolate lock, SQLite queue, autonomous reco
 	})
 })
 
-for (const cause of ["recovery_strike", "harness_unavailable"] as const) {
+for (const cause of ["recovery_strike", "abandon_interrupted_turn"] as const) {
 	it.each([null, "request"])(
 		"commits " + cause + " exactly once for request %s",
 		async (openRequestId) => {
@@ -631,7 +631,7 @@ for (const cause of ["recovery_strike", "harness_unavailable"] as const) {
 			store.patchDetails({
 				model_requests_started: 2,
 				open_model_request_id: openRequestId,
-				interrupted: cause === "harness_unavailable",
+				interrupted: cause === "abandon_interrupted_turn",
 				system_context_json: JSON.stringify({ ...DEFAULT_EXTENDED_CONTEXT, turn_usage: usage }),
 			})
 			if (openRequestId !== null) {
@@ -672,6 +672,9 @@ for (const cause of ["recovery_strike", "harness_unavailable"] as const) {
 				"session.error",
 				"session.status_idle",
 			])
+			expect(JSON.parse(rows.at(-2)!.payloadJson)).toMatchObject({
+				error: { type: cause === "recovery_strike" ? "recovery_exhausted" : "harness_unavailable" },
+			})
 			expect(JSON.parse(rows.at(-1)!.payloadJson)).toMatchObject({
 				usage,
 				...(openRequestId === null ? {} : { event_ids: ["call"] }),

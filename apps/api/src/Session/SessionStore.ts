@@ -2760,7 +2760,7 @@ export const makeSessionStore = (
 
 	const failRunningTurn = (
 		fence: TurnFailureFence,
-		cause: "recovery_strike" | "harness_unavailable",
+		cause: "recovery_strike" | "abandon_interrupted_turn",
 		atMs: number = now(),
 	) =>
 		sql.transaction(() => {

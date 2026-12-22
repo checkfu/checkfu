@@ -1650,7 +1650,7 @@ export const makeSessionObjectController = (
 		failInterruptedTurn: (fence) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
-					const failure = store().failRunningTurn(fence, "harness_unavailable", nowMs)
+					const failure = store().failRunningTurn(fence, "abandon_interrupted_turn", nowMs)
 					if (failure === null) {
 						return false
 					}

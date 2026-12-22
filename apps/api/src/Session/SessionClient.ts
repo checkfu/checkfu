@@ -204,7 +204,7 @@ export const makeSessionClientFromStores = (
 			getSnapshot: () => Effect.sync(() => s().getSnapshot()),
 			slot: () => Effect.sync(() => s().slot()),
 			failInterruptedTurn: (fence) =>
-				Effect.sync(() => s().failRunningTurn(fence, "harness_unavailable") !== null),
+				Effect.sync(() => s().failRunningTurn(fence, "abandon_interrupted_turn") !== null),
 			applyAction: (action) => Effect.sync(() => s().applyAction(action)),
 			submitUserInput: (input) => Effect.promise(() => s().submitUserInput(input)),
 			listPendingInputs: () => Effect.sync(() => s().listPendingInputs()),
