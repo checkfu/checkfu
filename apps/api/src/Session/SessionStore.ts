@@ -2745,6 +2745,14 @@ FROM session_meta WHERE id=1`,
 		} satisfies SessionUsageSettlementOutboxPayload)
 	}
 
+	const nextOutboxAttemptAt = () => {
+		const row = sqlOne(
+			sql,
+			"SELECT next_attempt_at FROM tenant_outbox ORDER BY next_attempt_at LIMIT 1",
+		)
+		return row === undefined ? null : rowNumber(row, "next_attempt_at")
+	}
+
 	const countPendingOutbox = (): number => {
 		const remRow = sqlOne(sql, "SELECT COUNT(*) AS count FROM tenant_outbox")
 		return remRow === undefined ? 0 : rowNumber(remRow, "count")
@@ -3691,6 +3699,7 @@ FROM session_meta WHERE id=1`,
 		exportForkSnapshot,
 		importForkEvents,
 		enqueueUsageSettlement,
+		nextOutboxAttemptAt,
 		countPendingOutbox,
 		enqueueTrace: (workspace: string, sessionId: string, turn: number, id: string) =>
 			enqueueOutbox("trace_export", { workspace, sessionId, turn, id }),

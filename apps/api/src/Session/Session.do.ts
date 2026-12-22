@@ -45,7 +45,7 @@ import { lifecycleBoundary } from "../LifecycleBoundary.ts"
 import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
 import { OUTBOX_STUCK_ATTEMPTS } from "../Sqlite/Outbox.ts"
 import type { AlarmPlatformPort } from "../Sqlite/AlarmJobs.ts"
-import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
+import { rowNumber, sqlOne, wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import type { DoSql } from "../Sqlite/SqlStorage.ts"
 import {
 	TurnTelemetryCaller,
@@ -155,6 +155,14 @@ const OUTBOX_FLUSH_JOB_ID = "session:tenant-outbox-flush"
 const OUTBOX_JOB_KIND = "session_tenant_outbox"
 const OUTBOX_INITIAL_DELAY_MS = 3000
 const OUTBOX_RETRY_DELAY_MS = 5000
+
+const outboxJob = (dueAt: number) => ({
+	jobId: OUTBOX_FLUSH_JOB_ID,
+	kind: OUTBOX_JOB_KIND,
+	dueAt,
+	policy: "retry" as const,
+})
+
 const PENDING_DRAIN_RECOVERY_DELAY_MS = 5000
 const AUTOMATION_PAGE_LIMIT = 32
 const R2_DELETE_BATCH_LIMIT = 1000
@@ -279,7 +287,7 @@ export const makeSessionObjectController = (
 	let alarmsInstance: ReturnType<typeof makeAlarmJobs> | undefined
 	let inDoRunnerInstance: SessionRunnerService | undefined
 	let localSessionId: string | undefined
-	let outboxAlarmArmed = false
+	let outboxDueAt: number | null = null
 	// Set when a turn took its workspace's last running slot: its end is synced at once, so the slot frees.
 	let expediteTurnEnd = false
 	let recoveryAlarmArmed = false
@@ -435,7 +443,7 @@ export const makeSessionObjectController = (
 		if (result.status === "not_found") {
 			return result
 		}
-		outboxAlarmArmed = false
+		outboxDueAt = null
 		recoveryAlarmArmed = false
 		inlineHolds.delete(DELETION_CLEANUP_JOB_ID)
 		// Schedule durable deletion cleanup BEFORE cancelling older jobs so the platform alarm never drops.
@@ -634,7 +642,7 @@ export const makeSessionObjectController = (
 			}
 			return resume()
 		}
-		outboxAlarmArmed = false
+		outboxDueAt = null
 		recoveryAlarmArmed = false
 		currentStore.eraseAll()
 		if (options.alarmPlatform.deleteAlarm !== undefined) {
@@ -712,17 +720,29 @@ export const makeSessionObjectController = (
 		})
 	}
 
-	const scheduleOutboxFlush = async (nowMs: number, delayMs = OUTBOX_INITIAL_DELAY_MS) => {
-		if (outboxAlarmArmed && delayMs === OUTBOX_INITIAL_DELAY_MS) {
+	const scheduleOutboxFlush = async (
+		nowMs: number,
+		mode: "enqueue" | "immediate" | "retry" = "enqueue",
+	) => {
+		const delay =
+			mode === "enqueue" ? OUTBOX_INITIAL_DELAY_MS : mode === "retry" ? OUTBOX_RETRY_DELAY_MS : 0
+		const earliest = nowMs + delay
+		if (mode !== "retry" && outboxDueAt !== null && outboxDueAt <= earliest) {
 			return
 		}
-		await alarms().schedule({
-			jobId: OUTBOX_FLUSH_JOB_ID,
-			kind: OUTBOX_JOB_KIND,
-			dueAt: nowMs + delayMs,
-			policy: "retry",
-		})
-		outboxAlarmArmed = true
+		const next = store().nextOutboxAttemptAt()
+		if (next === null) {
+			if (outboxDueAt !== null) {
+				outboxDueAt = null
+				await alarms().cancel(OUTBOX_FLUSH_JOB_ID)
+			}
+			return
+		}
+		const dueAt = Math.max(earliest, next)
+		if (outboxDueAt === null || dueAt < outboxDueAt || (mode === "retry" && next > outboxDueAt)) {
+			await alarms().schedule(outboxJob(dueAt))
+			outboxDueAt = dueAt
+		}
 	}
 
 	const scheduleRecoveryAlarm = async (dueAt: number) => {
@@ -1185,7 +1205,7 @@ export const makeSessionObjectController = (
 		failure: NonNullable<ReturnType<SessionStore["failRunningTurn"]>>,
 		nowMs: number,
 	) => {
-		await scheduleOutboxFlush(nowMs, 0)
+		await scheduleOutboxFlush(nowMs, "immediate")
 		const state = store().getState()
 		if (state.status === "idle") {
 			await syncRecoveryAlarm(nowMs, state)
@@ -1421,6 +1441,14 @@ export const makeSessionObjectController = (
 		}
 	}
 
+	const flushAndSchedule = async (nowMs: number) => {
+		const report = await drainTenantOutbox(nowMs)
+		if (report.remaining > 0 || outboxDueAt !== null) {
+			await scheduleOutboxFlush(nowMs, "retry")
+		}
+		return report
+	}
+
 	const handleRecoveryTick = async (nowMs: number): Promise<void> => {
 		recoveryAlarmArmed = false
 		const currentStore = store()
@@ -1442,9 +1470,7 @@ export const makeSessionObjectController = (
 		// Case 1: idle with undrained pending inputs (completing isolate crashed before draining).
 		if (state.status === "idle") {
 			// A failure can commit just before the outbox alarm is armed.
-			if (!outboxAlarmArmed && currentStore.countPendingOutbox() > 0) {
-				await scheduleOutboxFlush(nowMs)
-			}
+			await scheduleOutboxFlush(nowMs)
 			if (!isAutoDrainableStopReason(state.lastStopReason)) {
 				return
 			}
@@ -1490,9 +1516,7 @@ export const makeSessionObjectController = (
 		// Strike 1 or 2: bump heartbeat, reschedule next tick, and drive recovery.
 		currentStore.touchActiveRunHeartbeat(nowMs)
 		await scheduleRecoveryAlarm(nowMs + recoveryTickMs)
-		if (!outboxAlarmArmed && currentStore.countPendingOutbox() > 0) {
-			await scheduleOutboxFlush(nowMs)
-		}
+		await scheduleOutboxFlush(nowMs)
 		await invokeRecoveryDriver(meta.sessionId, meta.tenantId)
 	}
 
@@ -1587,11 +1611,8 @@ export const makeSessionObjectController = (
 				}
 			},
 			[OUTBOX_JOB_KIND]: async () => {
-				outboxAlarmArmed = false
-				const report = await drainTenantOutbox(nowMs)
-				if (report.remaining > 0) {
-					await scheduleOutboxFlush(nowMs, OUTBOX_RETRY_DELAY_MS)
-				}
+				outboxDueAt = null
+				await flushAndSchedule(nowMs)
 			},
 		})
 	}
@@ -1615,7 +1636,7 @@ export const makeSessionObjectController = (
 				// Time not yet delivered would reach a blocking machine_ms or agent_ms budget only after this request.
 				if (store().countDeliverableTimeUsage(OUTBOX_STUCK_ATTEMPTS) > 0) {
 					const nowMs = yield* Clock.currentTimeMillis
-					yield* Effect.promise(() => drainTenantOutbox(nowMs))
+					yield* Effect.promise(() => flushAndSchedule(nowMs))
 				}
 				const workspaceId = input.workspace_id ?? WorkspaceId.make(snapshot.meta.tenantId)
 				return yield* runner.beginModelUsage({
@@ -1749,8 +1770,8 @@ export const makeSessionObjectController = (
 					}
 					if (expediteTurnEnd && wasRunning && result.state.status !== "running") {
 						expediteTurnEnd = false
-						await scheduleOutboxFlush(nowMs, 0)
-					} else if (!outboxAlarmArmed && currentStore.countPendingOutbox() > 0) {
+						await scheduleOutboxFlush(nowMs, "immediate")
+					} else {
 						await scheduleOutboxFlush(nowMs)
 					}
 					return result
@@ -1764,9 +1785,7 @@ export const makeSessionObjectController = (
 					const submitted = await currentStore.submitUserInput(input, nowMs)
 					if (submitted.status === "started") {
 						await scheduleRecoveryAlarm(nowMs + recoveryTickMs)
-						if (!outboxAlarmArmed && currentStore.countPendingOutbox() > 0) {
-							await scheduleOutboxFlush(nowMs)
-						}
+						await scheduleOutboxFlush(nowMs)
 					}
 					return submitted
 				})
@@ -1853,9 +1872,7 @@ export const makeSessionObjectController = (
 					const result = currentStore.drainPendingInputs(input, nowMs)
 					if (result.claimed) {
 						await scheduleRecoveryAlarm(nowMs + recoveryTickMs)
-						if (!outboxAlarmArmed && currentStore.countPendingOutbox() > 0) {
-							await scheduleOutboxFlush(nowMs)
-						}
+						await scheduleOutboxFlush(nowMs)
 					}
 					return result
 				}),
@@ -1960,9 +1977,7 @@ export const makeSessionObjectController = (
 					if (result.abortedForRunawaySpend || recoveryAlarmArmed) {
 						await syncRecoveryAlarm(nowMs, result.state)
 					}
-					if (!outboxAlarmArmed && currentStore.countPendingOutbox() > 0) {
-						await scheduleOutboxFlush(nowMs)
-					}
+					await scheduleOutboxFlush(nowMs)
 					return result
 				}),
 			),
@@ -2017,9 +2032,7 @@ export const makeSessionObjectController = (
 				Effect.promise(async () => {
 					const currentStore = store()
 					const result = currentStore.settleModelRequest(input)
-					if (!outboxAlarmArmed && currentStore.countPendingOutbox() > 0) {
-						await scheduleOutboxFlush(nowMs)
-					}
+					await scheduleOutboxFlush(nowMs)
 					return result
 				}),
 			),
@@ -2034,7 +2047,7 @@ export const makeSessionObjectController = (
 		claimIdempotency: (input) => Effect.sync(() => store().claimIdempotency(input)),
 		flushTenantOutbox: () =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
-				Effect.promise(() => drainTenantOutbox(nowMs)),
+				Effect.promise(() => flushAndSchedule(nowMs)),
 			),
 		expediteTurnEndSync: () =>
 			Effect.sync(() => {
@@ -2125,7 +2138,7 @@ export const makeSessionObjectController = (
 			),
 		erase: () =>
 			Effect.promise(async () => {
-				outboxAlarmArmed = false
+				outboxDueAt = null
 				recoveryAlarmArmed = false
 				store().eraseAll()
 				if (options.alarmPlatform.deleteAlarm !== undefined) {
@@ -2249,19 +2262,22 @@ export const makeSessionObjectController = (
 	return {
 		...shape,
 		resume: async (nowMs) => {
-			const pending = store().countPendingOutbox() > 0
-			await alarms().resume(
-				nowMs,
-				pending
-					? {
-							jobId: OUTBOX_FLUSH_JOB_ID,
-							kind: OUTBOX_JOB_KIND,
-							dueAt: nowMs + OUTBOX_INITIAL_DELAY_MS,
-							policy: "retry",
-						}
-					: undefined,
-			)
-			outboxAlarmArmed = pending
+			const next = store().nextOutboxAttemptAt()
+			if (next !== null) {
+				const job = sqlOne(
+					options.sql,
+					"SELECT due_at FROM alarm_jobs WHERE job_id = ?",
+					OUTBOX_FLUSH_JOB_ID,
+				)
+				const dueAt = Math.max(next, nowMs + OUTBOX_INITIAL_DELAY_MS)
+				if (job === undefined || rowNumber(job, "due_at") > dueAt) {
+					await alarms().schedule(outboxJob(dueAt))
+					outboxDueAt = dueAt
+					return
+				}
+				outboxDueAt = rowNumber(job, "due_at")
+			}
+			await alarms().resume(nowMs)
 		},
 		fireAlarm,
 		get store() {

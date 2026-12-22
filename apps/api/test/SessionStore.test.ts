@@ -1311,6 +1311,7 @@ it.each(["success", "failure"] as const)(
 				}
 			}, 1000)
 			const fresh = makeSessionStore(sql)
+			expect(fresh.nextOutboxAttemptAt()).toBe(61_000)
 			const b = fresh.flushTenantOutbox(
 				() =>
 					new Promise<void>((resolve) => {
@@ -1324,7 +1325,9 @@ it.each(["success", "failure"] as const)(
 			releaseSecond()
 			expect(stale).toMatchObject({ attempted: 1, failed: 0, flushed: 0, remaining: 1, stuck: 0 })
 			expect(c.attempted).toBe(0)
+			expect(fresh.nextOutboxAttemptAt()).toBe(121_001)
 			expect(await b).toMatchObject({ flushed: 1, failed: 0, remaining: 0 })
+			expect(fresh.nextOutboxAttemptAt()).toBeNull()
 		} finally {
 			close()
 		}
