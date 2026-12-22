@@ -9,6 +9,7 @@ import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
+import { newIdempotencyKey } from "../api.ts"
 import { mergeBySeq, transcriptEvents } from "../event-tail.ts"
 import { signInSearch } from "../return-to.ts"
 import { sessionOrigin } from "../session-origin.ts"
@@ -281,8 +282,8 @@ const Message = UiSchema.TaggedEnum({
 	SetDraft: { text: Schema.String },
 	ShowImages: {},
 	ImagesChanged: { images: Schema.Array(SessionImageDraft), reading: Schema.Boolean },
-	Send: {},
-	Interrupt: {},
+	Send: { candidate: Schema.String },
+	Interrupt: { candidate: Schema.String },
 	OpenRename: {},
 	EditTitle: { title: Schema.String },
 	CancelRename: {},
@@ -294,7 +295,12 @@ const Message = UiSchema.TaggedEnum({
 	EditAnswer: { id: Schema.String, text: Schema.String },
 	MarkFailed: { id: Schema.String, checked: Schema.Boolean },
 	PickOption: { id: Schema.String, value: Schema.String, picked: Schema.Boolean },
-	Answer: { id: Schema.String, kind: AnswerKind, reply: Schema.optionalKey(Schema.String) },
+	Answer: {
+		id: Schema.String,
+		kind: AnswerKind,
+		candidate: Schema.String,
+		reply: Schema.optionalKey(Schema.String),
+	},
 	Written: { receipt: WriteReceipt },
 })
 type Message = typeof Message.Type
@@ -744,6 +750,7 @@ export const SessionDetail = Html.component({
 					const sendKey = submission(
 						model.sendKey,
 						JSON.stringify(sessionMessageBody(text, images)),
+						message.candidate,
 					)
 					return $.evolve({ sendKey, sending: true, sendError: null }).run(
 						write(SessionWrite.Send({ text, images, key: sendKey.key })),
@@ -757,7 +764,11 @@ export const SessionDetail = Html.component({
 					) {
 						return model
 					}
-					const interruptKey = submission(model.interruptKey, String(session?.turn))
+					const interruptKey = submission(
+						model.interruptKey,
+						String(session?.turn),
+						message.candidate,
+					)
 					return $.evolve({ interruptKey, interrupting: true, interruptError: null }).run(
 						write(SessionWrite.Interrupt({ key: interruptKey.key })),
 					)
@@ -869,6 +880,7 @@ export const SessionDetail = Html.component({
 					const intent = submission(
 						answer.submission,
 						JSON.stringify(answerEvent(id, kind, value, answer.failed, answer.selection)),
+						message.candidate,
 					)
 					return $.evolve({
 						toolReview: model.toolReview?.id === id ? null : model.toolReview,
@@ -1127,6 +1139,7 @@ export const SessionDetail = Html.component({
 					: Button(h, { type: "button", variant: "ghost", size: "sm" })
 							.on("click", Message.JumpToLatest())
 							.children("Jump to latest")
+			const send = () => Message.Send({ candidate: newIdempotencyKey() })
 			const canSend =
 				history !== undefined &&
 				!model.sending &&
@@ -1163,7 +1176,12 @@ export const SessionDetail = Html.component({
 					markedFailed: (checked: boolean) => Message.MarkFailed({ id, checked }),
 					picked: (value: string, picked: boolean) => Message.PickOption({ id, value, picked }),
 					send: (kind: AnswerKind, reply?: string) =>
-						Message.Answer({ id, kind, ...(reply === undefined ? {} : { reply }) }),
+						Message.Answer({
+							id,
+							kind,
+							candidate: newIdempotencyKey(),
+							...(reply === undefined ? {} : { reply }),
+						}),
 				}
 			}
 			return h.div.attrs(sx(styles.stack)).children(
@@ -1415,7 +1433,7 @@ export const SessionDetail = Html.component({
 						open
 							? h.form
 									.attrs(sx(styles.composer))
-									.on("submit", Message.Send())
+									.on("submit", send)
 									.children(
 										Textarea(h, { invalid: draftError !== undefined, style: styles.composerInput })
 											.ref(Composer)
@@ -1431,7 +1449,7 @@ export const SessionDetail = Html.component({
 												"keydown",
 												(event) =>
 													event.key === "Enter" && (event.meta || event.ctrl) && !event.composing
-														? Message.Send()
+														? send()
 														: undefined,
 												{ preventDefault: true },
 											),
@@ -1474,7 +1492,9 @@ export const SessionDetail = Html.component({
 											session.status === "running" || waiting.size > 0
 												? Button(h, { variant: "outline" })
 														.disabled(model.interrupting)
-														.on("click", Message.Interrupt())
+														.on("click", () =>
+															Message.Interrupt({ candidate: newIdempotencyKey() }),
+														)
 														.children("Interrupt")
 												: null,
 											Button(h, { type: "submit" }).disabled(!canSend).children("Send"),
