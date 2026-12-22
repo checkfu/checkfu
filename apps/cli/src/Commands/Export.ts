@@ -109,10 +109,14 @@ const agentReference = (
 		return pin
 	}
 	const file = files.get(pin["id"])
-	const version = pin["version"]
 	if (file === undefined) {
 		return pin
 	}
+	const profile = pin["profile"]
+	if (typeof profile === "string") {
+		return { path: file.reference, profile }
+	}
+	const version = pin["version"]
 	return version === undefined || version === file.version
 		? file.reference
 		: { path: file.reference, version }

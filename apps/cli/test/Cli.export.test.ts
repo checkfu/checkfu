@@ -6,7 +6,7 @@ import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
 import * as Path from "effect/Path"
 import type * as Schema from "effect/Schema"
-import { stringify } from "yaml"
+import { parse, stringify } from "yaml"
 import { USAGE_EXIT_CODE } from "../src/Errors.ts"
 import { makeTestServer } from "./helpers/CliHarness.ts"
 import type { CliRunResult } from "./helpers/CliHarness.ts"
@@ -244,6 +244,106 @@ describe("checkfu export (KIR-876)", () => {
 				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
 			),
 		))
+
+	it.each(["fixed", "following"])(
+		"keeps a %s Agent profile through workspace export and apply",
+		(mode) =>
+			Effect.runPromise(
+				Effect.scoped(
+					Effect.gen(function* () {
+						const cli = yield* makeProjectTestServer
+						const fs = yield* FileSystem.FileSystem
+						const path = yield* Path.Path
+						const options = { fileSystem: NodeFileSystem.layer }
+						const source = yield* fs.makeTempDirectoryScoped()
+						const apply = (dir: string, flag = "--yes") =>
+							cli.run(
+								["apply", "--lock-file", path.join(dir, "checkfu-lock.json"), flag, dir],
+								options,
+							)
+						yield* fs.writeFileString(
+							path.join(source, "agent.yaml"),
+							"name: Reporter\nmodel: fixture-model\n",
+						)
+						const id = rows(yield* apply(source))[0]?.id ?? ""
+						const profile = yield* cli.run([
+							"agents",
+							"create-profile",
+							"--agent-id",
+							id,
+							"--name",
+							"stable",
+							...(mode === "fixed" ? ["--at-version", "1"] : ["--follow", "latest"]),
+						])
+						expect(profile.exitCode, profile.stderr).toBe(0)
+						yield* fs.writeFileString(path.join(source, "environment.yaml"), "name: Cloud\n")
+						yield* fs.writeFileString(
+							path.join(source, "automation.yaml"),
+							stringify({
+								name: "Report",
+								agent: { path: "./agent.yaml", profile: "stable" },
+								environment_id: "./environment.yaml",
+								initial_events: [
+									{ type: "user.message", content: [{ type: "text", text: "Report" }] },
+								],
+							}),
+						)
+						const automation =
+							rows(yield* apply(source)).find((row) => row.file === "./automation.yaml")?.id ?? ""
+						if (mode === "fixed") {
+							const result = yield* cli.run(
+								["agents", "update", "--agent-id", id, "--current-version", "1"],
+								{ stdin: JSON.stringify({ system: "Changed." }) },
+							)
+							expect(result.exitCode, result.stderr).toBe(0)
+						}
+						const retrieve = () =>
+							Effect.gen(function* () {
+								const result = yield* cli.run([
+									"automations",
+									"retrieve",
+									"--automation-id",
+									automation,
+								])
+								expect(result.exitCode, result.stderr).toBe(0)
+								return JSON.parse(result.stdout) as {
+									readonly revision: number
+									readonly agent: unknown
+								}
+							})
+						const before = yield* retrieve()
+						const target = yield* fs.makeTempDirectoryScoped()
+						const readAgent = (dir: string) =>
+							Effect.gen(function* () {
+								const yaml = yield* fs.readFileString(path.join(dir, "automations/report.yaml"))
+								return (parse(yaml) as { readonly agent: unknown }).agent
+							})
+						const exported = rows(yield* cli.run(["export", "--path", target], options))
+						expect(yield* readAgent(target)).toEqual({
+							path: "../agents/reporter.yaml",
+							profile: "stable",
+						})
+						for (const flag of ["--dry-run", "--yes"]) {
+							const plan = rows(yield* apply(target, flag))
+							expect(plan).toHaveLength(exported.length)
+							expect(plan.every((row) => row.action === "unchanged")).toBe(true)
+						}
+						const after = yield* retrieve()
+						expect(after.revision).toBe(before.revision)
+						expect(after.agent).toEqual(before.agent)
+						expect(after.agent).toEqual({
+							id,
+							profile: "stable",
+							version: 1,
+						})
+						expect(after.revision).toBeDefined()
+						const partial = yield* fs.makeTempDirectoryScoped()
+						rows(yield* cli.run(["export", "--path", partial, "--include", "automations"], options))
+						expect(yield* readAgent(partial)).toEqual({ type: "agent", id, profile: "stable" })
+					}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+				),
+			),
+	)
 
 	it("refuses unknown directories in --include", () =>
 		Effect.runPromise(
