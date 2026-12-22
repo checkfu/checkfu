@@ -182,7 +182,7 @@ const sidebar = coreSidebarGroups.flatMap(({ entries }) => entries)
 export const coreSectionFor = (path: string): SidebarEntry | undefined =>
 	sidebar.find(({ href }) => path === href || path.startsWith(`${href}/`))
 
-const newPageTitles: Partial<Record<CoreRoute["_tag"], string>> = {
+const pageTitles: Partial<Record<CoreRoute["_tag"], string>> = {
 	NewSession: "New session",
 	NewAgent: "New agent",
 	NewEnvironment: "New environment",
@@ -191,10 +191,12 @@ const newPageTitles: Partial<Record<CoreRoute["_tag"], string>> = {
 	NewSkill: "New skill",
 	NewMemoryStore: "New memory store",
 	NewVault: "New vault",
+	WorkflowApprovals: "Workflow approvals",
+	WorkspaceWorkflowRuns: "Workflow runs",
 }
 
 export const corePageTitle = (route: CoreRoute): string | undefined =>
-	newPageTitles[route._tag] ?? coreSectionFor(DashboardRoute.printPath(route))?.title
+	pageTitles[route._tag] ?? coreSectionFor(DashboardRoute.printPath(route))?.title
 
 export const navigationIcon = <M>(h: Html.H<M>, name: string) =>
 	h.svg

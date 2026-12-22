@@ -55,7 +55,7 @@ const styles = stylex.create({
 })
 
 const pages = coreSidebarGroups.flatMap(({ entries }) => entries)
-const creationPages: ReadonlyArray<SidebarEntry> = (
+const additionalPages: ReadonlyArray<SidebarEntry> = (
 	[
 		"NewSession",
 		"NewAgent",
@@ -65,6 +65,8 @@ const creationPages: ReadonlyArray<SidebarEntry> = (
 		"NewSkill",
 		"NewMemoryStore",
 		"NewVault",
+		"WorkflowApprovals",
+		"WorkspaceWorkflowRuns",
 	] as const
 ).map((_tag) => {
 	const route = { _tag, params: {}, search: {} }
@@ -75,7 +77,7 @@ const creationPages: ReadonlyArray<SidebarEntry> = (
 		icon: coreSectionFor(href)?.href.slice(1) ?? "",
 	}
 })
-const searchable = [...pages, ...creationPages]
+const searchable = [...pages, ...additionalPages]
 const Filter = Html.ref("DashboardPageFinder.filter", "input")
 const PageLink = Html.ref("DashboardPageFinder.page", "a")
 const pageHref = (page: SidebarEntry) => page.destination ?? page.href
