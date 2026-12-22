@@ -4,8 +4,7 @@ import { MAX_MEMORY_STORE_NAME_LENGTH, MemoryStoreId } from "@checkfu/sdk/Schema
 import type { AgentId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
-import { idempotentId } from "../Http/HttpHelpers.ts"
-import { workspaceCreationScope } from "../Http/ResourceCreation.ts"
+import { idempotentId, workspaceCreationScope } from "../ResourceIds.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { makeMemoryStoreEvents, memoryStoreListingRow } from "./MemoryStoreRecords.ts"
 

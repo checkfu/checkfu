@@ -100,7 +100,7 @@ import {
 } from "./AgentToolInputs.ts"
 import { CheckfuApi } from "./Api.ts"
 import { checkAutomationArchiveConflict } from "./ArchiveInventory.ts"
-import { makeArtifactInputs } from "./ArtifactInputs.ts"
+import { makeArtifactInputs } from "../Artifacts/ArtifactInputs.ts"
 import {
 	handled,
 	sha256Json,

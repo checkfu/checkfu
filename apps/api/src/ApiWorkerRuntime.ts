@@ -68,7 +68,7 @@ import type { ApiWorker } from "./Api.ts"
 import { makeApiWorkerCalls } from "./ApiWorkerCalls.ts"
 import { makeWorkBodies } from "./SelfHosted/WorkBodies.ts"
 import { OwnerOAuthApi } from "./Connection/OwnerOAuthApi.ts"
-import { SessionInputsLive } from "./Http/SessionInputs.ts"
+import { SessionInputsLive } from "./Session/SessionInputs.ts"
 import { SYSTEM_ONE_KEY_ENV, SystemOneJudgmentLive } from "./Judgment/SystemOne.ts"
 import { apiWorkerBrowserEnv } from "./Pi/PiBrowserBindings.ts"
 import {

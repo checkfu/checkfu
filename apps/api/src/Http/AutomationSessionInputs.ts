@@ -1,3 +1,4 @@
+import { isDefaultSessionInputs } from "../Session/SessionInputs.ts"
 import { AgentId } from "@checkfu/domain/Agent"
 import { EnvironmentId } from "@checkfu/domain/Environment"
 import { MAX_MESSAGE_TEXT_LENGTH, MessageText } from "@checkfu/domain/Session"
@@ -90,13 +91,7 @@ export const sessionInputsOf = (payload: SessionInputsPayload, current: Automati
 		approvals: payload.approvals ?? current.approvals,
 	}).pipe(Effect.catchTag("SchemaError", (error) => reject(400, error.message)))
 
-export const isDefaultSessionInputs = (inputs: AutomationSessionInputs) =>
-	inputs.resources.length === 0 &&
-	inputs.vault_ids.length === 0 &&
-	inputs.mcp_server_credentials.length === 0 &&
-	inputs.machine_credentials.length === 0 &&
-	inputs.custom_tools === "refuse" &&
-	inputs.approvals === "refuse"
+export { isDefaultSessionInputs }
 
 export const sessionInputsOfSnapshot = (text: string | undefined): AutomationSessionInputs =>
 	text === undefined

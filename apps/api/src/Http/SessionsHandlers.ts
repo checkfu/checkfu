@@ -96,12 +96,12 @@ import { makeStoreFile } from "../Files/StoreFile.ts"
 import {
 	fitImages,
 	ResizeMessageImage,
-	queuedImagesTooLarge,
 	requireImageInput as requireHarnessImageInput,
 	splitImages,
 	storeImages,
 } from "./MessageImages.ts"
-import type { ImageInputSource } from "./MessageImages.ts"
+import { queuedImagesTooLarge } from "../Session/ImageInputs.ts"
+import type { ImageInputSource } from "../Session/ImageInputs.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
@@ -198,7 +198,7 @@ import {
 	validateBuiltinToolset,
 } from "./AgentToolInputs.ts"
 import { fileResource } from "./FileResources.ts"
-import { makeSessionInputs, repositoryName, withAgentMounts } from "./SessionInputs.ts"
+import { makeSessionInputs, repositoryName, withAgentMounts } from "../Session/SessionInputs.ts"
 import {
 	CheckfuApi,
 	CursorFromString,
@@ -254,7 +254,7 @@ import {
 } from "./SessionTokenAuth.ts"
 import { ActingMember, CallerKeyCheck } from "./ApiKeyAuth.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
-import { makeMountSessionFile } from "./SessionFileMount.ts"
+import { makeMountSessionFile } from "../Session/SessionFileMount.ts"
 import { SessionEventBus } from "../Session/SessionEventBus.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
 import { SUBAGENT_PARENT_KEY } from "../Session/SessionSubagents.ts"
@@ -2770,7 +2770,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					),
 				)
 				if (Result.isFailure(made)) {
-					return refused(null, made.failure.error.message)
+					return refused(
+						null,
+						"error" in made.failure ? made.failure.error.message : made.failure.message,
+					)
 				}
 				const created = made.success
 				if (HttpServerResponse.isHttpServerResponse(created)) {

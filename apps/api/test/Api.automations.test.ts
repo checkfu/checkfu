@@ -6255,6 +6255,17 @@ describe("Automations API", () => {
 						`/v1/sessions/${first.body.data[0]?.session_id}`,
 					)
 					expect(earlier.body.resources).toHaveLength(2)
+					expect(
+						(yield* call(apiFetch, "POST", `/v1/memory_stores/${store.body.id}/archive`)).status,
+					).toBe(200)
+					const archived = yield* call<ErrorBody>(apiFetch, "POST", "/v1/automations", {
+						...fields,
+						resources: [memory],
+					})
+					expect(archived.status).toBe(409)
+					expect(archived.body).toMatchObject({
+						error: { code: "automation_memory_store_archived", resource_id: store.body.id },
+					})
 				}),
 			),
 	)

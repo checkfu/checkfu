@@ -1,10 +1,10 @@
+import { ResourceInputError } from "../ResourceInputError.ts"
 import {
 	MAX_AGENT_DESCRIPTION_LENGTH,
 	MAX_AGENT_NAME_LENGTH,
 	MAX_AGENT_SYSTEM_LENGTH,
 } from "@checkfu/domain/Agent"
 import { MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory"
-import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import {
 	MAX_EVENTS_BODY_BYTES,
 	MAX_FILE_BYTES,
@@ -20,11 +20,8 @@ import {
 import * as ByteSize from "effect/ByteSize"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
-import * as Digest from "effect/crypto/Digest"
-import type * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
-import * as Hex from "effect/encoding/Hex"
 import * as HttpApiError from "effect/http-api/HttpApiError"
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage"
 import * as HttpServerError from "effect/http/HttpServerError"
@@ -108,6 +105,16 @@ export const currentRequestId: Effect.Effect<RequestId> = Effect.flatMap(
 )
 
 export const toApiError = (err: unknown, request_id: RequestId): HandlerError => {
+	if (err instanceof ResourceInputError) {
+		const statuses = {
+			invalid: 400,
+			missing: 404,
+			archived: 409,
+			corrupt: 500,
+			unavailable: 503,
+		} as const
+		return apiError(statuses[err.kind], err.message, request_id, err.details)
+	}
 	const handlerError = parseHandlerError(err, request_id)
 	if (handlerError !== undefined) {
 		return handlerError
@@ -321,31 +328,13 @@ export const commitForStream = (
 	stream: string,
 ) => commits.find((commit) => commit.stream === stream)
 
-const utf8Encoder = new TextEncoder()
-
-export const randomId = (random: SecureRandom.SecureRandom["Service"], prefix: string) =>
-	Effect.map(random.randomBytes(12), (bytes) => `${prefix}_${Hex.encode(bytes)}`)
-
-export const canonicalJsonDigest = (digest: Digest.Digest["Service"], value: unknown) =>
-	digest.digestHex(Digest.sha256, utf8Encoder.encode(canonicalJson(value)))
-
-export const sha256Json = (
-	digest: Digest.Digest["Service"],
-	value: unknown,
-): Effect.Effect<string> =>
-	digest.digestHex(Digest.sha256, utf8Encoder.encode(JSON.stringify(value)))
-
-export const idempotentId = (
-	digest: Digest.Digest["Service"],
-	prefix: string,
-	scope: ReadonlyArray<unknown>,
-): Effect.Effect<string> => Effect.map(sha256Json(digest, scope), (hash) => `${prefix}_${hash}`)
-
-export const idempotentCommandId = (
-	digest: Digest.Digest["Service"],
-	prefix: string,
-	scope: ReadonlyArray<unknown>,
-): Effect.Effect<string> => Effect.map(sha256Json(digest, scope), (hash) => `${prefix}:${hash}`)
+export {
+	randomId,
+	canonicalJsonDigest,
+	sha256Json,
+	idempotentId,
+	idempotentCommandId,
+} from "../ResourceIds.ts"
 
 export const reusedKey = reject(409, "Idempotency-Key was already used for a different request.", {
 	code: ERROR_CODES.idempotencyKeyReused,

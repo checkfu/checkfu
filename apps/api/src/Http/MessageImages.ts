@@ -1,9 +1,12 @@
+import { MAX_IMAGE_INPUT_BYTES } from "@checkfu/pi/session-protocol"
+import {
+	base64Length,
+	imageInputBytes,
+	tooLargeMessage,
+	validateImageInput,
+} from "../Session/ImageInputs.ts"
 import { FileId } from "@checkfu/domain/File"
 import type { MessageImage, SessionId } from "@checkfu/domain/Session"
-import { resolveModelSpecifier } from "@checkfu/pi/providers"
-import type { ProviderSpec } from "@checkfu/pi/providers"
-import { MAX_IMAGE_INPUT_BYTES, harnessAcceptsImages } from "@checkfu/pi/session-protocol"
-import { isAgentHarness } from "@checkfu/sdk/AgentInput"
 import { DEFAULT_WORKSPACE_ID, IMAGE_MEDIA_TYPES, MAX_MESSAGE_IMAGES } from "@checkfu/sdk/Schemas"
 import type { ImageMediaType, InputBlock, TextBlock, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
@@ -14,18 +17,11 @@ import * as Effect from "effect/Effect"
 import * as Base64 from "effect/encoding/Base64"
 import * as Result from "effect/Result"
 import * as Stream from "effect/Stream"
-import { providersForModel, savedAddressOf } from "../Connection/WorkspaceProviders.ts"
 import type { makeStoreFile } from "../Files/StoreFile.ts"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
 import { idempotentId, reject, reusedKey } from "./HttpHelpers.ts"
 import { IMAGE_FORMAT_NAMES, imageMediaTypeOf } from "./ImageSignature.ts"
 import { MessageImageAccess } from "./MessageImageAccess.ts"
-import { ModelImageSupport } from "./ModelImageSupport.ts"
-
-const utf8 = new TextEncoder()
-const IMAGE_OVERHEAD_BYTES = 64
-
-const base64Length = (bytes: number) => 4 * Math.ceil(bytes / 3)
 
 const isImageMediaType = (value: string): value is ImageMediaType =>
 	(IMAGE_MEDIA_TYPES as ReadonlyArray<string>).includes(value)
@@ -35,29 +31,6 @@ const EXTENSIONS: Record<ImageMediaType, string> = {
 	"image/jpeg": "jpg",
 	"image/gif": "gif",
 	"image/webp": "webp",
-}
-
-/** At least the JSON size the harness measures for this text with these images. */
-export const imageInputBytes = (text: string, imageBytes: ReadonlyArray<number>): number =>
-	utf8.encode(JSON.stringify(text)).byteLength +
-	IMAGE_OVERHEAD_BYTES +
-	imageBytes.reduce((sum, size) => sum + base64Length(size) + IMAGE_OVERHEAD_BYTES, 0)
-
-export const tooLargeMessage = (where: string, bytes: number) =>
-	`${where} takes ${bytes} bytes as JSON with its images in base64; at most ${MAX_IMAGE_INPUT_BYTES} fit. Send fewer or smaller images.`
-
-/** The text one turn reads from the messages it takes, as the harness call joins it. */
-export const turnText = (messages: ReadonlyArray<string>): string =>
-	messages.filter((text) => text !== "").join("\n")
-
-export const queuedImagesTooLarge = (
-	messages: ReadonlyArray<string>,
-	imageBytes: ReadonlyArray<number>,
-): string | undefined => {
-	const bytes = imageInputBytes(turnText(messages), imageBytes)
-	return bytes <= MAX_IMAGE_INPUT_BYTES
-		? undefined
-		: `The next turn reads the queued messages together with this one: ${bytes} bytes as JSON with their images in base64, and at most ${MAX_IMAGE_INPUT_BYTES} fit. Wait for the running turn to finish, or send fewer or smaller images.`
 }
 
 /** The worker encodes a scaled copy without replacing the original upload. */
@@ -294,73 +267,7 @@ export const storeImages = Effect.fn("MessageImages.store")(function* (
 	return images
 })
 
-export type ImageInputSource = Parameters<typeof harnessAcceptsImages>[1]
-
-export type ImageInputSupport =
-	| { readonly supported: true }
-	| { readonly supported: false; readonly reason: "harness" | "model" }
-	| { readonly supported: null }
-
-export const checkImageInputSupport = Effect.fn("MessageImages.checkSupport")(function* (
-	harness: string,
-	modelId: string,
-	source: ImageInputSource,
-	customProviders: ReadonlyArray<ProviderSpec>,
-	workspaceId: WorkspaceId,
-	canReadImages?: typeof ModelImageSupport.Service,
-): Effect.fn.Return<ImageInputSupport> {
-	if (!harnessAcceptsImages(harness, source) || !isAgentHarness(harness)) {
-		return { supported: false, reason: "harness" }
-	}
-	const providers = yield* providersForModel(modelId, customProviders, workspaceId)
-	const resolved = resolveModelSpecifier(modelId, { customProviders: providers })
-	if (resolved === null) {
-		return { supported: false, reason: "model" }
-	}
-	const checkModel = canReadImages ?? (yield* ModelImageSupport)
-	const supported = yield* checkModel(
-		resolved.provider,
-		resolved.modelId,
-		savedAddressOf(resolved.provider, providers, customProviders),
+export const requireImageInput = (...args: Parameters<typeof validateImageInput>) =>
+	validateImageInput(...args).pipe(
+		Effect.catch((error) => reject(error.retryable ? 503 : 400, error.message)),
 	)
-	if (supported === null) {
-		return { supported: null }
-	}
-	return supported ? { supported: true } : { supported: false, reason: "model" }
-})
-
-export const requireImageInput = (
-	harness: string,
-	modelId: string,
-	source: ImageInputSource,
-	customProviders: ReadonlyArray<ProviderSpec>,
-	workspaceId: WorkspaceId,
-	canReadImages?: typeof ModelImageSupport.Service,
-) =>
-	Effect.gen(function* () {
-		const outcome = yield* checkImageInputSupport(
-			harness,
-			modelId,
-			source,
-			customProviders,
-			workspaceId,
-			canReadImages,
-		)
-		if (outcome.supported === true) {
-			return
-		}
-		if (outcome.supported === null) {
-			return yield* reject(503, "Image capability could not be checked. Retry the request.")
-		}
-		if (outcome.reason === "harness") {
-			const input = source === "user_message" ? "user messages" : "custom tool results"
-			return yield* reject(
-				400,
-				`The ${harness} harness does not accept images in ${input}. Send text or choose a harness that supports image input there.`,
-			)
-		}
-		return yield* reject(
-			400,
-			`The model "${modelId}" does not accept images. Choose a model with image input or send text only.`,
-		)
-	})
