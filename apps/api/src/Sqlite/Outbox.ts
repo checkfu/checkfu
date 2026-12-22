@@ -1,3 +1,4 @@
+import { isObjectUpdating } from "../Placement.ts"
 import type { DoSql } from "./SqlStorage.ts"
 
 /** Lease duration (ms) applied when claiming due outbox rows before delivery. */
@@ -105,7 +106,8 @@ export const drainSqlOutbox = async <TItem extends SqlOutboxItem>(
 						flushed += 1
 					}
 				} catch (error) {
-					const nextAttempts = item.attempts + 1
+					const updating = isObjectUpdating(error)
+					const nextAttempts = updating ? item.attempts : item.attempts + 1
 					const nextAttemptAt = Math.floor(nowMs + outboxBackoffMs(nextAttempts))
 					const message = error instanceof Error ? error.message : String(error)
 					const updated = options.recordFailure(
@@ -121,7 +123,7 @@ export const drainSqlOutbox = async <TItem extends SqlOutboxItem>(
 						continue
 					}
 					failed += 1
-					if (nextAttempts >= stuckAttempts) {
+					if (!updating && nextAttempts >= stuckAttempts) {
 						stuck += 1
 						options.onStuck?.(item, error, nextAttempts)
 					}

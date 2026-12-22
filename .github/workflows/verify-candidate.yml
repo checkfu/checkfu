@@ -167,10 +167,12 @@ jobs:
         include: ${{ fromJSON(needs.packages.outputs.groups) }}
     env:
       VERIFY_GROUP: ${{ matrix.group }}
+      CHECKFU_UPGRADE_FROM_TAG: ${{ inputs.upgrade_from_tag }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ env.VERIFY_COMMIT }}
+          fetch-depth: ${{ matrix.group == 'crash-recovery' && '0' || '1' }}
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
