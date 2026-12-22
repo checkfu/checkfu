@@ -140,10 +140,19 @@ export const SessionUsage = Html.component({
 })
 	.make({
 		init: () => ({ expanded: false, draft: null, saving: false, error: null }),
-		subscriptions: ({ props }) => [
+		onPropsChange: (props, previous) =>
+			previous.sessionId === props.sessionId && previous.running && !props.running
+				? Message.Poll()
+				: undefined,
+		subscriptions: ({ props, queries }) => [
 			props.running &&
+				!queries.usage.waiting &&
 				Subscription.make("usage-while-running", props.sessionId, () =>
-					Stream.tick("5 seconds").pipe(Stream.drop(1), Stream.as(Message.Poll())),
+					Stream.tick("5 seconds").pipe(
+						Stream.drop(1),
+						Stream.filter(() => document.visibilityState !== "hidden" && navigator.onLine),
+						Stream.as(Message.Poll()),
+					),
 				),
 		],
 		update: {
