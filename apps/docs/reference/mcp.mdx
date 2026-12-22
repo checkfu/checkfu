@@ -156,6 +156,20 @@ Replace both placeholders, including braces, with the returned IDs. See [Message
 
 Start with `{"path_prefix":"/v1/sessions","limit":25}`. If `search` returns `next_offset`, repeat the search with the same filters and that value as `offset`. Stop when `next_offset` is absent. The `total` counts all matches across pages.
 
+### Filter Sessions by multiple statuses
+
+Pass repeated query values as an array. For example, these `execute_read` arguments send `statuses=idle&statuses=running`.
+
+```json
+{
+	"calls": [
+		{ "method": "GET", "path": "/v1/sessions", "query": { "statuses": ["idle", "running"] } }
+	]
+}
+```
+
+Both execution tools accept strings, numbers, booleans and one-dimensional arrays of those values. Use arrays for repeated event `types` and Session `metadata` filters too. Keep each metadata pair together, as in `["team=one", "note=a=b"]`.
+
 ### Example: Create an Agent with `execute_write`
 
 To create an Agent, call `execute_write` with the route declared in `endpoints`:

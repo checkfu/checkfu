@@ -1,7 +1,17 @@
-import type * as Schema from "effect/Schema"
+import * as Tool from "effect/ai/Tool"
+import * as Schema from "effect/Schema"
 import type { GeneratedToolDescriptor } from "./GeneratedRuntime.ts"
 
 export const MCP_METHODS = ["GET", "POST", "PUT", "DELETE"] as const
+const QueryPrimitiveSchema = Schema.Union([Schema.String, Schema.Finite, Schema.Boolean])
+export const QueryMapSchema = Schema.Record(
+	Schema.String,
+	Schema.Union([QueryPrimitiveSchema, Schema.Array(QueryPrimitiveSchema)]),
+)
+
+const querySchema = Schema.decodeUnknownSync(Schema.JsonObject)(
+	Tool.getJsonSchemaFromSchema(QueryMapSchema),
+)
 
 export interface CodeModeToolDefinition {
 	readonly name: "search" | "execute_read" | "execute_write" | "message"
@@ -65,10 +75,7 @@ export const CODE_MODE_TOOLS: ReadonlyArray<CodeModeToolDefinition> = [
 						properties: {
 							method: { type: "string", enum: ["GET"] },
 							path: { type: "string", pattern: "^/v1/" },
-							query: {
-								type: "object",
-								additionalProperties: { type: ["string", "number", "boolean"] },
-							},
+							query: querySchema,
 						},
 					},
 				},
@@ -115,10 +122,7 @@ export const CODE_MODE_TOOLS: ReadonlyArray<CodeModeToolDefinition> = [
 						properties: {
 							method: { type: "string", enum: [...MCP_METHODS] },
 							path: { type: "string", pattern: "^/v1/" },
-							query: {
-								type: "object",
-								additionalProperties: { type: ["string", "number", "boolean"] },
-							},
+							query: querySchema,
 							body: {},
 							idempotency_key: { type: "string" },
 						},
