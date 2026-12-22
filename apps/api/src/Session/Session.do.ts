@@ -1942,6 +1942,29 @@ export const makeSessionObjectController = (
 				return stored
 			}),
 		getToolConfirmation: (id) => Effect.sync(() => store().getToolConfirmation(id)),
+		commitToolAnswer: (input) =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.promise(async () => {
+					const current = store()
+					if (current.getState().status === "paused") {
+						// If the isolate exits after committing, the alarm still drives the resumed segment.
+						await scheduleRecoveryAlarm(nowMs + recoveryTickMs)
+					}
+					const answer = await current.commitToolAnswer(input)
+					if (answer !== null) {
+						const { sessionId } = current.getMeta()
+						for (const row of [answer.event, answer.status]) {
+							if (row !== undefined) {
+								await publishEventIfBus(sessionId, row)
+							}
+						}
+						if (answer.fork !== null) {
+							await scheduleOutboxFlush(nowMs)
+						}
+					}
+					return answer
+				}),
+			),
 		resolveToolConfirmation: (input) => Effect.sync(() => store().resolveToolConfirmation(input)),
 		callToolUrl,
 		answerToolCallback,
@@ -2408,6 +2431,7 @@ export const SessionDOLive = SessionDO.make(
 					callToolUrl: controller.callToolUrl,
 					answerToolCallback: controller.answerToolCallback,
 					resolveToolConfirmation: controller.resolveToolConfirmation,
+					commitToolAnswer: controller.commitToolAnswer,
 					listPendingToolConfirmations: controller.listPendingToolConfirmations,
 					putSessionOutputs: controller.putSessionOutputs,
 					getSessionOutputs: controller.getSessionOutputs,
