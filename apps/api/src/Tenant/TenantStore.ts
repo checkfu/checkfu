@@ -27,7 +27,11 @@ import type {
 } from "./TenantControlPlaneStore.ts"
 import { TENANT_MIGRATIONS } from "./TenantMigrations.ts"
 import { makeTenantResourceStore } from "./TenantResourceStore.ts"
-import type { TenantAgentVersionRecord, TenantEnvironmentRecord } from "./TenantResourceStore.ts"
+import type {
+	ByteKind,
+	TenantAgentVersionRecord,
+	TenantEnvironmentRecord,
+} from "./TenantResourceStore.ts"
 import { makeTenantFailureIssues } from "./TenantFailureIssues.ts"
 import { makeTenantRunIndex } from "./TenantRunIndex.ts"
 import type { TenantRunIndexRecord } from "./TenantRunIndex.ts"
@@ -2169,12 +2173,38 @@ export const runTenantAlarmJobs = async (
 	alarms: ReturnType<typeof makeAlarmJobs>,
 	nowMs: number,
 	options?: {
+		readonly purge?: (kind: ByteKind, id: string) => Promise<void>
+		readonly observePurge?: (
+			kind: ByteKind,
+			overdueMs: number,
+			ageMs: number,
+			success: boolean,
+		) => void
 		readonly retentionBatchLimit?: number
 		readonly storageBatchLimit?: number
 		readonly onRetentionArmedChange?: (armed: boolean) => void
 	},
 ) =>
 	alarms.runDue(nowMs, {
+		byte_purge: async (job) => {
+			const kind = job.jobId.startsWith("byte_purge:file:") ? "file" : "artifact"
+			const id = job.jobId.slice(`byte_purge:${kind}:`.length)
+			const row = kind === "file" ? store.getFile(id) : store.getArtifactV2(id)
+			if (
+				row?.status !== "deleted" ||
+				JSON.stringify(row.workspace_id) !== job.payloadJson ||
+				!options?.purge
+			) {
+				throw new Error("Byte purge owner unavailable")
+			}
+			let success = false
+			try {
+				await options.purge(kind, id)
+				success = true
+			} finally {
+				options.observePurge?.(kind, nowMs - job.dueAt, nowMs - row.updated_at, success)
+			}
+		},
 		[TENANT_STORAGE_COUNT_JOB_KIND]: async () => {
 			const report = store.countStorage(nowMs, options?.storageBatchLimit)
 			if (report.has_more) {

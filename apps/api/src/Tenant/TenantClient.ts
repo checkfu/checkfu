@@ -537,6 +537,12 @@ const makeTenantClientLayer = <E, R>(
 					expireFileReservation: (id, reservation) =>
 						call("expireFileReservation", (s) => s.expireFileReservation(id, reservation)),
 					createFile: (input) => call("createFile", (s) => s.createFile(input)),
+					confirmBytePurge: (kind, id) =>
+						call("confirmBytePurge", (s) => s.confirmBytePurge(kind, id)).pipe(
+							Effect.catchDefect((cause) =>
+								Effect.logWarning("Byte purge confirmation pending", { kind, id, cause }),
+							),
+						),
 					deleteFile: (id) => call("deleteFile", (s) => s.deleteFile(id)),
 					listFiles: (options) => call("listFiles", (s) => s.listFiles(options)),
 					listExpiredFiles: (limit) => call("listExpiredFiles", (s) => s.listExpiredFiles(limit)),
@@ -1015,6 +1021,7 @@ export const makeTenantClientFromStores = (
 				),
 			createFile: (input) =>
 				Effect.map(Clock.currentTimeMillis, (nowMs) => s().createFile({ ...input, now_ms: nowMs })),
+			confirmBytePurge: (kind, id) => Effect.sync(() => s().confirmBytePurge(kind, id)),
 			deleteFile: (id) => Effect.map(Clock.currentTimeMillis, (nowMs) => s().deleteFile(id, nowMs)),
 			listFiles: (options) => Effect.sync(() => s().listFiles(options)),
 			listExpiredFiles: (limit) =>

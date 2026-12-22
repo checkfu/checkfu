@@ -2,6 +2,8 @@ import type { WorkerProps } from "@alchemy.run/cloudflare/Workers"
 
 export const COMPATIBILITY_DATE = "2026-11-17"
 
+export const API_WORKER_ID = "ApiWorker"
+
 export const TRACE_SAMPLING_RATE = 1
 
 /**

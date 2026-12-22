@@ -11,6 +11,31 @@ const startOutboxWorker = (stage?: string) =>
 
 describe("Durable Object SQLite outbox crash recovery under workerd", () => {
 	it(
+		"purges File and Artifact bytes after SIGKILL with no second delete",
+		{ timeout: CRASH_TEST_TIMEOUT },
+		async () => {
+			let worker = await startOutboxWorker()
+			try {
+				const read = async (operation: string) => {
+					const method = operation === "commit" ? "POST" : "GET"
+					const response = await fetch(`${worker.baseUrl}/bytes/${operation}`, { method })
+					const raw = await response.text()
+					expect(response.status, raw).toBe(200)
+					return parseResponseJson<unknown>(method, `/bytes/${operation}`, response.status, raw)
+				}
+				expect(await read("commit")).toEqual([true, true, true])
+				const { stage } = worker
+				await worker.crash()
+				worker = await startOutboxWorker(stage)
+				expect(await read("wake")).toEqual(["deleted", "deleted"])
+				await expect.poll(() => read("objects"), { timeout: 20_000 }).toEqual([false, false, false])
+			} finally {
+				await worker.stop()
+			}
+		},
+	)
+
+	it(
 		"recovers SessionDO from a missing early alarm and delivers once after SIGKILL before dispatch",
 		{ timeout: CRASH_TEST_TIMEOUT },
 		async () => {

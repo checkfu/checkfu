@@ -1,3 +1,4 @@
+import * as Clock from "effect/Clock"
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { describe, expect, it } from "vitest"
@@ -100,6 +101,7 @@ const withApi = <A>(
 			headers?: Record<string, string>,
 		) => Effect.Effect<Response>
 		readonly store: ReturnType<typeof makePiDurableTestLayer>["artifactStore"]
+		readonly retryDeletes: Effect.Effect<void>
 		readonly statusForKey: (idempotencyKey: string) => Effect.Effect<string>
 		readonly postRaw: (path: string, body: string) => Effect.Effect<Response>
 		readonly uploadFile: (filename: string, bytes: Uint8Array) => Effect.Effect<Response>
@@ -139,7 +141,7 @@ const withApi = <A>(
 		readonly build: (files: ReadonlyArray<ArtifactFileInput>) => Effect.Effect<BuiltArtifactVersion>
 	}) => Effect.Effect<A>,
 ) => {
-	const { layer, closeAll, artifactStore } = makePiDurableTestLayer(async (model) =>
+	const { layer, closeAll, artifactStore, tenantClient } = makePiDurableTestLayer(async (model) =>
 		makeAssistantReply(model, null, "unused", 1, 1),
 	)
 	return Effect.runPromise(
@@ -417,6 +419,15 @@ const withApi = <A>(
 						...(body === undefined ? {} : { body }),
 					}),
 				store: artifactStore,
+				retryDeletes: Effect.gen(function* () {
+					const runPurge = Effect.runPromiseWith(yield* Effect.context<never>())
+					const at = (yield* Clock.currentTimeMillis) + 60_000
+					yield* Effect.promise(() =>
+						tenantClient.runAlarms(DEFAULT_WORKSPACE_ID, at, {
+							purge: (_, id) => runPurge(service.purge(id)),
+						}),
+					)
+				}),
 			})
 		}).pipe(Effect.scoped, Effect.provide(layer), Effect.ensuring(Effect.promise(closeAll))),
 	)
@@ -2001,7 +2012,7 @@ describe("Artifacts API", () => {
 			))
 
 		it("purges a deleted artifact's files although the delete request died after it committed", () =>
-			withApi(({ call, deleteSteeredSend, steerSends, store }) =>
+			withApi(({ call, deleteSteeredSend, steerSends, store, retryDeletes }) =>
 				Effect.gen(function* () {
 					const { id } = yield* json<ArtifactBody>(
 						yield* call("POST", "/v1/artifacts", { name: "A", files }),
@@ -2009,10 +2020,8 @@ describe("Artifacts API", () => {
 					expect(store.objects.size).toBe(3)
 					steerSends((command) => (command === "DeleteArtifact" ? "landed" : "real"))
 					expect((yield* deleteSteeredSend(`/v1/artifacts/${id}`)).status).toBe(500)
-					yield* eventually(
-						Effect.sync(() => store.objects.size === 0),
-						"the files are purged",
-					)
+					yield* retryDeletes
+					expect(store.objects.size).toBe(0)
 					expect((yield* call("GET", `/v1/artifacts/${id}`)).status).toBe(404)
 				}),
 			))

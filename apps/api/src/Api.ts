@@ -1,3 +1,5 @@
+import { API_WORKER_ID } from "./Compatibility.ts"
+import type { FileObjects, ArtifactObjects } from "./Files/ByteObjects.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
 import * as Struct from "effect/Struct"
@@ -19,7 +21,11 @@ export type ApiShape = {
 }
 
 /** The public API Worker; it also hosts each session's `SessionDO`, which harnesses call directly. */
-export class ApiWorker extends Cloudflare.Worker<ApiWorker, ApiShape, SessionDO>()("ApiWorker") {}
+export class ApiWorker extends Cloudflare.Worker<
+	ApiWorker,
+	ApiShape,
+	SessionDO | FileObjects | ArtifactObjects
+>()(API_WORKER_ID) {}
 
 export type ApiCaller = "harness" | "app"
 

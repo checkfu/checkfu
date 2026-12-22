@@ -703,6 +703,106 @@ describe("TenantDO SQLite store", () => {
 		}
 	})
 
+	it("keeps byte cleanup through restart, owner failure and a lost confirmation", async () => {
+		const { sql, close } = makeTestDoSql()
+		let at = Date.UTC(2026, 11, 21)
+		try {
+			const current = () => makeTenantStore(sql, () => at)
+			const alarms = () => makeAlarmJobs(sql, { setAlarm: () => undefined })
+			const store = current()
+			const workspace_id = "ws_cleanup"
+			const file = store.reserveFile({ id: "file_1", workspace_id })
+			assert(file.status === "reserved")
+			store.createFile({
+				id: "file_1",
+				workspace_id,
+				reservation: file.reservation,
+				filename: "a",
+				content_type: "text/plain",
+				size: 1,
+				sha256: "0".repeat(64),
+				origin_session_id: "",
+				origin_turn: 0,
+				origin_path: "",
+				expires_in_seconds: 0,
+				internal: false,
+				now_ms: at,
+			})
+			const artifact = store.reserveArtifactV2({ id: "art_1", workspace_id })
+			assert(artifact.status === "reserved")
+			store.createArtifactV2({
+				id: "art_1",
+				workspace_id,
+				reservation: artifact.reservation,
+				name: "Saved",
+				manifest: "{}",
+				capabilities: "{}",
+				made_from: "{}",
+				creation_request: "",
+				file_count: 1,
+				total_bytes: 1,
+				now_ms: at,
+			})
+			store.deleteFile("file_1")
+			store.deleteArtifactV2("art_1")
+			const pending = () =>
+				alarms()
+					.list()
+					.filter((job) => job.kind === "byte_purge")
+			expect(pending()).toHaveLength(2)
+			const bytes = new Set(["file_1", "art_1", "file_2"])
+			const delivered: Array<string> = []
+			expect(store.reserveFile({ id: "file_1", workspace_id }).status).toBe("already_exists")
+			expect(store.reserveArtifactV2({ id: "art_1", workspace_id }).status).toBe("already_exists")
+			sql.exec(
+				"UPDATE alarm_jobs SET payload_json = ? WHERE kind = 'byte_purge'",
+				JSON.stringify("ws_other"),
+			)
+			at += 60_000
+			await runTenantAlarmJobs(current(), alarms(), at, {
+				purge: async (kind) => {
+					delivered.push(kind)
+				},
+			})
+			expect(delivered).toEqual([])
+			expect(pending()).toHaveLength(2)
+			sql.exec(
+				"UPDATE alarm_jobs SET payload_json = ? WHERE kind = 'byte_purge'",
+				JSON.stringify(workspace_id),
+			)
+			for (const failure of ["unavailable", "lost", "none"]) {
+				at += 60_000
+				await runTenantAlarmJobs(current(), alarms(), at, {
+					purge: async (kind, id) => {
+						delivered.push(kind)
+						if (failure !== "unavailable") {
+							bytes.delete(id)
+						}
+						if (failure !== "none") {
+							throw new Error(failure)
+						}
+					},
+				})
+				expect(bytes.size).toBe(failure === "unavailable" ? 3 : 1)
+				expect(pending()).toHaveLength(failure === "none" ? 0 : 2)
+			}
+			expect([...bytes]).toEqual(["file_2"])
+			expect(delivered.toSorted()).toEqual([
+				"artifact",
+				"artifact",
+				"artifact",
+				"file",
+				"file",
+				"file",
+			])
+			current().deleteFile("file_1")
+			current().deleteArtifactV2("art_1")
+			expect(pending()).toHaveLength(0)
+		} finally {
+			close()
+		}
+	})
+
 	it("counts each workspace's stored bytes once a day from the alarm, resumes a pass cut short, and answers the latest count and each day's", async () => {
 		const { sql, close } = makeTestDoSql()
 		const day = 86_400_000
@@ -736,6 +836,7 @@ describe("TenantDO SQLite store", () => {
 			file("file_1", "ws_1", 1_048_576)
 			file("file_2", "ws_1", 10)
 			store.deleteFile("file_2", at)
+			store.confirmBytePurge("file", "file_2")
 			file("file_3", "ws_2", 5)
 			const reserved = store.reserveArtifactV2({ id: "art_1", workspace_id: "ws_1", now_ms: at })
 			assert(reserved.status === "reserved")

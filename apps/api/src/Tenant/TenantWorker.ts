@@ -1,12 +1,13 @@
+import { FileObjects, ArtifactObjects, bindBytePurge } from "../Files/ByteObjects.ts"
 import { MetricWriterLive } from "../MetricWriter.ts"
-import type * as Cloudflare from "@alchemy.run/cloudflare"
+import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
-import { COMPATIBILITY_DATE, LEAN_CODE_UPDATE_STRATEGY } from "../Compatibility.ts"
+import { API_WORKER_ID, COMPATIBILITY_DATE, LEAN_CODE_UPDATE_STRATEGY } from "../Compatibility.ts"
 import { PlacedObjectHost } from "../PlacedDurableObjects.ts"
 import { turnTelemetryWorkerEnv } from "../Sqlite/TurnTelemetry.ts"
-import { TenantDO, TenantDOLive } from "./Tenant.do.ts"
+import { TenantDO, TenantDOLive, TenantBytePurge } from "./Tenant.do.ts"
 import { TenantWorker } from "./TenantWorkerDef.ts"
 
 export { TenantWorker }
@@ -25,13 +26,28 @@ export const TENANT_WORKER_PROPS = {
 	dev: { port: 1341 },
 } satisfies Cloudflare.WorkerProps
 
+const BytePurgeLive = Layer.effect(
+	TenantBytePurge,
+	Effect.gen(function* () {
+		const api = yield* Cloudflare.Worker.ref(API_WORKER_ID)
+		return yield* bindBytePurge(
+			yield* FileObjects.from(api.workerName),
+			yield* ArtifactObjects.from(api.workerName),
+		)
+	}),
+)
+
 /** Worker runtime implementation binding `TenantDO` and exposing a health check response. */
 export const tenantWorkerImplementation = Effect.gen(function* () {
 	yield* TenantDO
 	return {
 		fetch: Effect.succeed(HttpServerResponse.text("ok")),
 	}
-}).pipe(Effect.provide(TenantDOLive.pipe(Layer.provide([PlacedObjectHost, MetricWriterLive]))))
+}).pipe(
+	Effect.provide(
+		TenantDOLive.pipe(Layer.provide([PlacedObjectHost, MetricWriterLive, BytePurgeLive])),
+	),
+)
 
 /** Default Cloudflare Worker entrypoint exporting `TenantWorker` and `TenantDO`. */
 export default TenantWorker.make(
