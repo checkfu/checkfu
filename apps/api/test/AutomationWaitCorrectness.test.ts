@@ -224,9 +224,12 @@ const makeSharedAutomationCluster = (
 		forAutomation: (automationId) => {
 			const s = () => getAutomationStore(automationId)
 			return {
+				changeDraft: (input) => Effect.sync(() => s().changeDraft(input)),
+				publishRevision: (input) => Effect.sync(() => s().publishRevision(input)),
 				archive: (input) => Effect.sync(() => s().archive(input)),
 				upsertConfig: (input) => Effect.sync(() => s().upsertConfig(input)),
 				getConfig: () => Effect.sync(() => s().getConfig()),
+				getDefinition: () => Effect.sync(() => s().getDefinition()),
 				armNextSchedule: () => Effect.void,
 				armMcpEventRecovery: () => Effect.void,
 				armPolling: () => Effect.void,
@@ -242,9 +245,6 @@ const makeSharedAutomationCluster = (
 				getVersion: (version) => Effect.sync(() => s().getVersion(version)),
 				listVersions: (limit) => Effect.sync(() => s().listVersions(limit)),
 				getDraft: () => Effect.sync(() => s().getDraft()),
-				saveDraft: (baseVersion, definitionJson) =>
-					Effect.sync(() => s().saveDraft(baseVersion, definitionJson)),
-				discardDraft: () => Effect.sync(() => s().discardDraft()),
 				getStateValues: () => Effect.sync(() => s().getStateValues()),
 				setStateValue: (key, valueJson) => Effect.sync(() => s().setStateValue(key, valueJson)),
 				resetStateValues: () => Effect.sync(() => s().resetStateValues()),

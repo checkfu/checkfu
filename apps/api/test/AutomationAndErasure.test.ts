@@ -1,3 +1,8 @@
+import {
+	publishRevision,
+	reconcileRevision,
+	REVISION_JOB,
+} from "../src/Workflow/PlatformDispatch.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
 import { makeAlarmJobs } from "../src/Sqlite/AlarmJobs.ts"
 import { reconcileArchive } from "../src/Workflow/AutomationArchive.ts"
@@ -509,3 +514,120 @@ it.each(["active", "archived"] as const)(
 		}
 	},
 )
+
+it("rolls back a partial publication and repairs Agent references from the committed revision after restart", async () => {
+	const { sql, close } = makeTestDoSql()
+	const tenants = makeTenantClientMemory()
+	try {
+		const workspace = "ws_revisions"
+		const owner = tenants.storeFor(workspace)
+		const id = "auto_edit"
+		const target = () => makeAutomationStore(sql)
+		const jobs = () => makeAlarmJobs(sql, { setAlarm: () => {} })
+		const store = target()
+		store.upsertConfig({
+			automationId: id,
+			tenantId: workspace,
+			name: "Old",
+			status: "paused",
+			graphJson: "",
+		})
+		for (const agent of ["agnt_old", "agnt_new"]) {
+			owner.createAgentV2({
+				id: agent,
+				harness: "pi",
+				replies_only: false,
+				model_id: "anthropic/claude-sonnet-4-5",
+				provider_credential_id: "",
+				model_effort: "",
+				has_system: true,
+				has_description: false,
+				description: "",
+				mcp_servers: "[]",
+				tools: "[]",
+				skills: "[]",
+				skill_history: "[]",
+				subagents: "[]",
+				metadata_json: "{}",
+				workspace_id: workspace,
+				version_id: agent + "1",
+				name: agent,
+				system: "v1",
+			})
+		}
+		store.patchDetails({ agent_id: "agnt_old", runs_count: 7 })
+		await Effect.runPromise(reconcileRevision(store, tenants.service))
+		const expected = store.saveDraft(1, "original")
+		const change = {
+			workspace,
+			revision: 1,
+			scheduleCron: null,
+			allowArchived: false,
+			draft: { expected, next: "consumed" },
+			definition: {
+				name: "New",
+				agent_id: "agnt_new",
+				agent_version: 1,
+				environment_id: "",
+				text: "",
+				description: null,
+				schedule_json: null,
+				polling_json: null,
+				platform_config_json: null,
+				session_inputs_json: "{}",
+				graph_json: "",
+			},
+		}
+		sql.exec(
+			"CREATE TRIGGER reject_history BEFORE INSERT ON automation_versions BEGIN SELECT RAISE(ABORT,'history failure'); END",
+		)
+		expect(() => store.publishRevision(change)).toThrow("history failure")
+		sql.exec("DROP TRIGGER reject_history")
+		const reopened = target()
+		expect(reopened.getVersion(2)).toBeNull()
+		expect(reopened.getConfig()?.name).toBe("Old")
+		expect(reopened.getDetails()).toMatchObject({
+			agent_id: "agnt_old",
+			revision: 1,
+			runs_count: 7,
+		})
+		expect(reopened.getDraft()).toEqual(expected)
+		const broken = {
+			...tenants.service,
+			forTenant: (workspaceId: string) => {
+				const stub = tenants.service.forTenant(workspaceId)
+				return { ...stub, recordListingRows: () => Effect.die(new Error("Tenant offline")) }
+			},
+		}
+		const result = await Effect.runPromiseExit(publishRevision(reopened, broken, change, jobs()))
+		expect(Exit.isFailure(result)).toBe(true)
+		const committed = target()
+		expect(committed.getDetails()).toMatchObject({
+			revision: 2,
+			runs_count: 7,
+			agent_id: "agnt_new",
+		})
+		expect(committed.getConfig()).toMatchObject({ name: "New", status: "paused" })
+		expect(committed.getDraft()?.definition_json).toBe("consumed")
+		expect(committed.publishRevision(change)).toEqual({ kind: "conflict", revision: 2 })
+		expect(committed.getVersion(2)?.name).toBe("New")
+		const archive = (agent: string) =>
+			owner.archiveAgentV2({ id: agent, expected_version: 1 }).status
+		expect(archive("agnt_new")).toBe("in_use")
+		expect(archive("agnt_old")).toBe("in_use")
+		const pending = jobs().list()[0]
+		if (!pending) {
+			throw new Error("missing recovery job")
+		}
+		expect(
+			await jobs().runDue(pending.dueAt, {
+				[REVISION_JOB]: () => Effect.runPromise(reconcileRevision(committed, tenants.service)),
+			}),
+		).toMatchObject({ succeeded: 1 })
+		expect(archive("agnt_new")).toBe("in_use")
+		expect(archive("agnt_old")).toBe("ok")
+	} finally {
+		tenants.close()
+		close()
+	}
+})

@@ -1179,6 +1179,8 @@ export type TenantObjectShape = {
 		readonly workspace_id: string
 		readonly agent_ids: ReadonlyArray<string>
 		readonly environment_ids: ReadonlyArray<string>
+		readonly epoch?: number
+		readonly reserve?: boolean
 		readonly allow_archived?: boolean
 	}) => Effect.Effect<TenantAutomationResourceClaimResult>
 	readonly clearAutomationResourceRefs: (automationId: string) => Effect.Effect<void>

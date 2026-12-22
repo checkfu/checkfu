@@ -1,3 +1,5 @@
+import type { TenantAutomationResourceClaimResult } from "../Tenant/TenantResourceStore.ts"
+import { collectAutomationResourceRefs } from "../Workflow/PlatformDispatch.ts"
 import { makeAutomationListingRow } from "../Workflow/AutomationArchive.ts"
 import {
 	AutomationId,
@@ -302,43 +304,6 @@ const decodeIdleTurnPayload = Schema.decodeUnknownOption(IdleTurnPayload)
 
 const decisionFeedbackKey = (id: AutomationId, node: string): string => `${id}:${node}`
 
-const collectAutomationResourceRefs = (
-	agentId: string | null,
-	environmentId: string | null,
-	graph: AutomationGraph,
-) => {
-	const agentIds = new Set<string>()
-	const environmentIds = new Set<string>()
-	if (agentId !== null && agentId !== "") {
-		agentIds.add(agentId)
-	}
-	if (environmentId !== null && environmentId !== "") {
-		environmentIds.add(environmentId)
-	}
-	for (const step of Object.values(graph.nodes)) {
-		const node = step.type === "each" ? step.do : step
-		if (node.type === "agent") {
-			if (node.agent?.id !== undefined && node.agent.id !== "") {
-				agentIds.add(node.agent.id)
-			}
-			if (node.environment_id !== undefined && node.environment_id !== "") {
-				environmentIds.add(node.environment_id)
-			}
-		} else if (
-			node.type === "sessions" &&
-			node.agent_id !== "" &&
-			!hasWorkflowTemplateReference(node.agent_id)
-		) {
-			// A templated Agent is resolved, and checked against the workspace, when the step runs.
-			agentIds.add(node.agent_id)
-		}
-	}
-	return {
-		agent_ids: Array.from(agentIds),
-		environment_ids: Array.from(environmentIds),
-	}
-}
-
 export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (handlers) =>
 	Effect.gen(function* () {
 		const automations = yield* AutomationClient
@@ -428,7 +393,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			Effect.gen(function* () {
 				const ws = workspaceId ?? (yield* CurrentWorkspace)
 				const stub = automations.forAutomation(id)
-				const config = yield* stub.getConfig()
+				const { config, details } = yield* stub.getDefinition()
 				if (config === null || config.tenantId !== ws) {
 					return yield* reject(404, `Automation ${id} not found.`, { resource_id: id })
 				}
@@ -436,9 +401,26 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				if (awaitingReceipt === "1") {
 					return yield* reject(404, `Automation ${id} not found.`, { resource_id: id })
 				}
-				const [details, stats] = yield* Effect.all([stub.getDetails(), readAutomationStats(stub)])
+				const stats = yield* readAutomationStats(stub)
 				return { config, details, stats }
 			})
+
+		const checkClaim = Effect.fnUntraced(function* (
+			claimed: Exclude<TenantAutomationResourceClaimResult, { status: "ok" }>,
+		) {
+			switch (claimed.status) {
+				case "stale":
+					return yield* reject(409, "The automation changed.")
+				case "agent_not_found":
+					return yield* rejectUnavailableReference(404, `Agent ${claimed.id} not found.`)
+				case "agent_archived":
+					return yield* rejectUnavailableReference(409, `Agent ${claimed.id} is archived.`)
+				case "environment_not_found":
+					return yield* rejectUnavailableReference(404, "Environment does not exist.")
+				case "environment_archived":
+					return yield* rejectUnavailableReference(409, `Environment ${claimed.id} is archived.`)
+			}
+		})
 
 		const claimAutomationResources = Effect.fnUntraced(function* (
 			workspaceId: WorkspaceId,
@@ -456,17 +438,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				environment_ids: refs.environment_ids,
 				allow_archived: allowArchived,
 			})
-			switch (claimed.status) {
-				case "ok":
-					return
-				case "agent_not_found":
-					return yield* rejectUnavailableReference(404, `Agent ${claimed.id} not found.`)
-				case "agent_archived":
-					return yield* rejectUnavailableReference(409, `Agent ${claimed.id} is archived.`)
-				case "environment_not_found":
-					return yield* rejectUnavailableReference(404, "Environment does not exist.")
-				case "environment_archived":
-					return yield* rejectUnavailableReference(409, `Environment ${claimed.id} is archived.`)
+			if (claimed.status !== "ok") {
+				return yield* checkClaim(claimed)
 			}
 		})
 
@@ -1376,7 +1349,17 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				...(sourceRevision === undefined ? {} : { source_revision: sourceRevision }),
 				definition,
 			}
-			yield* stub.saveDraft(payload.base_revision, JSON.stringify(envelope))
+			if (
+				!(yield* stub.changeDraft({
+					workspace: workspace_id,
+					revision: details.revision,
+					expected: existingRecord,
+					base: payload.base_revision,
+					next: JSON.stringify(envelope),
+				}))
+			) {
+				return yield* reject(409, "The draft changed. Reload it before trying again.")
+			}
 			return savedDraft(id, nextRevision, payload.base_revision, definition, sourceRevision)
 		})
 
@@ -1431,12 +1414,22 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				source_revision: version.version,
 				definition,
 			}
-			yield* stub.saveDraft(payload.base_revision, JSON.stringify(envelope))
+			if (
+				!(yield* stub.changeDraft({
+					workspace: workspace_id,
+					revision: details.revision,
+					expected: existingRecord,
+					base: payload.base_revision,
+					next: JSON.stringify(envelope),
+				}))
+			) {
+				return yield* reject(409, "The draft changed. Reload it before trying again.")
+			}
 			return savedDraft(id, nextRevision, payload.base_revision, definition, version.version)
 		})
 
 		const discardDraft = Effect.fnUntraced(function* (id: AutomationId, revision: number) {
-			const { config } = yield* loadAutomation(id)
+			const { config, details } = yield* loadAutomation(id)
 			if (config.status === "archived") {
 				return yield* reject(409, "This Automation draft is unavailable.")
 			}
@@ -1451,7 +1444,17 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			}
 			const nextRevision = existing.status === "saved" ? revision + 1 : revision
 			const envelope: StoredDraftEnvelope = { status: "empty", revision: nextRevision }
-			yield* stub.saveDraft(0, JSON.stringify(envelope))
+			if (
+				!(yield* stub.changeDraft({
+					workspace: config.tenantId,
+					revision: details.revision,
+					expected: existingRecord,
+					base: 0,
+					next: JSON.stringify(envelope),
+				}))
+			) {
+				return yield* reject(409, "The draft changed. Reload it before trying again.")
+			}
 			return emptyDraft(id, nextRevision)
 		})
 
@@ -1506,15 +1509,6 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				),
 			)
 
-			yield* claimAutomationResources(
-				workspace_id,
-				id,
-				definition.agent_id || null,
-				definition.environment_id || null,
-				graph,
-				false,
-			)
-
 			const nextRevision = details.revision + 1
 			const nextDraftRevision = draft.revision + 1
 			const scheduleJson = encodeAutomationScheduleJson(definition.schedule)
@@ -1522,71 +1516,40 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const pollingJson = definition.polling === "" ? null : definition.polling
 			const platformJson = definition.platform_triggers === "" ? null : definition.platform_triggers
 			const sessionInputsJson = definition.session_inputs === "" ? "{}" : definition.session_inputs
-			yield* stub.upsertConfig({
-				automationId: id,
-				tenantId: workspace_id,
-				name: definition.name,
-				status: config.status,
-				graphJson,
-				maxConcurrency: config.maxConcurrency,
-				reuseKey: config.reuseKey,
+			const result = yield* stub.publishRevision({
+				workspace: workspace_id,
+				revision: details.revision,
+				allowArchived: false,
 				scheduleCron: definition.schedule?.type === "cron" ? definition.schedule.expression : null,
+				draft: {
+					expected: existingRecord,
+					next: JSON.stringify({
+						status: "empty",
+						revision: nextDraftRevision,
+					} satisfies StoredDraftEnvelope),
+				},
+				definition: {
+					name: definition.name,
+					description: definition.description,
+					agent_id: definition.agent_id,
+					agent_version: definition.agent_version,
+					agent_profile: definition.agent_profile ?? null,
+					environment_id: definition.environment_id,
+					text: definition.text ?? "",
+					schedule_json: scheduleJson,
+					graph_json: graphJson,
+					polling_json: pollingJson,
+					platform_config_json: platformJson,
+					session_inputs_json: sessionInputsJson,
+				},
 			})
-			yield* stub.patchDetails({
-				description: definition.description,
-				agent_id: definition.agent_id,
-				agent_version: definition.agent_version,
-				agent_profile: definition.agent_profile ?? null,
-				environment_id: definition.environment_id,
-				text: definition.text ?? "",
-				schedule_json: scheduleJson,
-				polling_json: pollingJson,
-				platform_config_json: platformJson,
-				session_inputs_json: sessionInputsJson,
-				revision: nextRevision,
-			})
-
-			yield* stub.recordVersion({
-				version: nextRevision,
-				name: definition.name,
-				description: definition.description,
-				agent_id: definition.agent_id,
-				agent_version: definition.agent_version,
-				agent_profile: definition.agent_profile ?? null,
-				environment_id: definition.environment_id,
-				text: definition.text ?? "",
-				schedule_json: scheduleJson,
-				graph_json: graphJson,
-				polling_json: pollingJson,
-				platform_config_json: platformJson,
-				session_inputs_json: sessionInputsJson,
-			})
-			yield* stub.saveDraft(
-				0,
-				JSON.stringify({
-					status: "empty",
-					revision: nextDraftRevision,
-				} satisfies StoredDraftEnvelope),
-			)
-			yield* tenants
-				.forTenant(workspace_id)
-				.recordListingRows(
-					[
-						makeAutomationListingRow({
-							id,
-							workspace_id,
-							created_at: config.createdAt,
-							name: definition.name,
-							revision: nextRevision,
-							agent_id: definition.agent_id === "" ? null : definition.agent_id,
-							status: LISTED,
-							parent_session_id: details.parent_session_id,
-						}),
-					],
-					[],
-				)
-				.pipe(Effect.ignore)
-			yield* armAlarmsIfActive(id, config.status, scheduleJson)
+			if (result.kind === "unavailable") {
+				return yield* checkClaim(result.claimed)
+			}
+			if (result.kind === "conflict") {
+				return yield* reject(409, "The draft changed. Reload it before trying again.")
+			}
+			yield* armAlarmsIfActive(id, result.config.status, scheduleJson)
 			yield* publishAutomationEvent("automation.updated", id, workspace_id, `r${nextRevision}`)
 			return { automation_id: id, revision: nextRevision, draft_revision: nextDraftRevision }
 		})
@@ -1797,7 +1760,10 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			return yield* present({ config: createdConfig, details: createdDetails, stats })
 		})
 
-		const update = Effect.fnUntraced(function* (id: AutomationId, payload: UpdateAutomationBody) {
+		const tryUpdate = Effect.fnUntraced(function* (
+			id: AutomationId,
+			payload: UpdateAutomationBody,
+		) {
 			const workspaceId = yield* CurrentWorkspace
 			const current = yield* loadAutomation(id, workspaceId)
 			const agent =
@@ -1978,74 +1944,40 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				return yield* present(current)
 			}
 
-			yield* claimAutomationResources(
-				workspaceId,
-				id,
-				nextAgentId,
-				nextEnvId,
-				graph,
-				agent === undefined && environment_id === undefined && !graphChanged,
-			)
-
-			const stub = automations.forAutomation(id)
-			const updatedConfig = yield* stub.upsertConfig({
-				automationId: id,
-				tenantId: workspaceId,
-				name: nextName,
-				status: current.config.status,
-				graphJson,
-				maxConcurrency: current.config.maxConcurrency,
-				reuseKey: current.config.reuseKey,
+			const result = yield* automations.forAutomation(id).publishRevision({
+				workspace: workspaceId,
+				revision: current.details.revision,
+				allowArchived: agent === undefined && environment_id === undefined && !graphChanged,
 				scheduleCron: schedule?.type === "cron" ? schedule.expression : null,
+				metadata,
+				definition: {
+					name: nextName,
+					description: nextDescription,
+					agent_id: nextAgentId ?? "",
+					agent_profile: nextProfile,
+					agent_version: resolvedAgentVersion ?? 0,
+					environment_id: nextEnvId ?? "",
+					text: nextText ?? "",
+					schedule_json: scheduleJson,
+					graph_json: graphJson,
+					polling_json: polling ?? null,
+					platform_config_json: platform_triggers ?? null,
+					session_inputs_json: sessionInputsJson,
+				},
 			})
-			const updatedDetails = yield* stub.patchDetails({
-				description: nextDescription,
-				agent_id: nextAgentId ?? "",
-				agent_profile: nextProfile,
-				agent_version: resolvedAgentVersion ?? 0,
-				environment_id: nextEnvId ?? "",
-				text: nextText ?? "",
-				schedule_json: scheduleJson,
-				polling_json: polling ?? null,
-				platform_config_json: platform_triggers ?? null,
-				session_inputs_json: sessionInputsJson,
-				metadata_json: metadata,
-				revision: nextRevision,
-			})
-
-			yield* stub.recordVersion({
-				version: nextRevision,
-				name: nextName,
-				description: nextDescription,
-				agent_id: nextAgentId ?? "",
-				agent_profile: nextProfile,
-				agent_version: resolvedAgentVersion ?? 0,
-				environment_id: nextEnvId ?? "",
-				text: nextText ?? "",
-				schedule_json: scheduleJson,
-				graph_json: graphJson,
-				polling_json: polling ?? null,
-				platform_config_json: platform_triggers ?? null,
-				session_inputs_json: sessionInputsJson,
-			})
-			yield* tenants
-				.forTenant(workspaceId)
-				.recordListingRows(
-					[
-						makeAutomationListingRow({
-							id,
-							workspace_id: workspaceId,
-							created_at: updatedConfig.createdAt,
-							name: nextName,
-							revision: nextRevision,
-							agent_id: nextAgentId,
-							status: LISTED,
-							parent_session_id: updatedDetails.parent_session_id,
-						}),
-					],
-					[],
+			if (result.kind === "unavailable") {
+				return yield* checkClaim(result.claimed)
+			}
+			if (result.kind === "conflict") {
+				if (payload.revision === undefined) {
+					return null
+				}
+				return yield* reject(
+					409,
+					`The automation changed (revision conflict: expected ${payload.revision}, current is ${result.revision}).`,
 				)
-				.pipe(Effect.ignore)
+			}
+			const { config: updatedConfig, details: updatedDetails } = result
 			yield* armAlarmsIfActive(id, updatedConfig.status, scheduleJson)
 			yield* publishAutomationEvent("automation.updated", id, workspaceId, `r${nextRevision}`)
 			return yield* present({
@@ -2053,6 +1985,16 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				details: updatedDetails,
 				stats: current.stats,
 			})
+		})
+
+		const update = Effect.fnUntraced(function* (id: AutomationId, payload: UpdateAutomationBody) {
+			for (let attempt = 0; attempt < 4; attempt++) {
+				const updated = yield* tryUpdate(id, payload)
+				if (updated !== null) {
+					return updated
+				}
+			}
+			return yield* reject(409, "The automation changed. Reload it before trying again.")
 		})
 
 		const pause = Effect.fnUntraced(function* (id: AutomationId) {

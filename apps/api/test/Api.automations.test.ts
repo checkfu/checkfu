@@ -1,3 +1,5 @@
+import * as Deferred from "effect/Deferred"
+import * as Fiber from "effect/Fiber"
 import { McpEventRunner } from "../src/Incoming/McpEventRunner.ts"
 import {
 	withRuntimeDrivers,
@@ -8634,3 +8636,158 @@ describe("Automations API", () => {
 		30_000,
 	)
 })
+
+it.each(["save", "publish", "discard", "restore", "edit", "archive", "unguarded", "mid-read"])(
+	"keeps the winning Automation revision when a stale %s resumes",
+	{ timeout: 30_000 },
+	(mode) =>
+		run((apiFetch) =>
+			Effect.gen(function* () {
+				const original = {
+					name: "Initial",
+					start: "done",
+					nodes: { done: { type: "end", result: "ok" } },
+				}
+				const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", original)
+				const id = created.body.id
+				const path = "/v1/automations/" + id
+				const draft = path + "/draft"
+				const save = (revision: number, name: string) => ({
+					revision,
+					base_revision: mode === "restore" ? 2 : 1,
+					definition: { ...original, name },
+				})
+				const publishing = mode === "publish" || mode === "discard"
+				const merge = mode === "unguarded" || mode === "mid-read"
+				const direct = mode === "edit" || mode === "archive" || merge
+				if (publishing) {
+					expect((yield* call(apiFetch, "PUT", draft, save(0, "Older"))).status).toBe(200)
+				}
+				if (mode === "restore") {
+					expect((yield* call(apiFetch, "POST", path, { name: "Second" })).status).toBe(200)
+				}
+				const slowAgent = yield* prerequisites(apiFetch)
+				const fastAgent = yield* prerequisites(apiFetch)
+				const ready = yield* Deferred.make<void>()
+				const release = yield* Deferred.make<void>()
+				const clients = yield* AutomationClient
+				let pause = true
+				const barrier = Effect.gen(function* () {
+					if (pause) {
+						pause = false
+						yield* Deferred.succeed(ready, undefined)
+						yield* Deferred.await(release)
+					}
+				})
+				const slow = yield* makeApiHandler.pipe(
+					Effect.provideService(AutomationClient, {
+						...clients,
+						forAutomation: (key) => {
+							const stub = clients.forAutomation(key)
+							if (key !== id) {
+								return stub
+							}
+							return {
+								...stub,
+								getPollingCursor: (key) =>
+									mode === "mid-read"
+										? Effect.andThen(barrier, stub.getPollingCursor(key))
+										: stub.getPollingCursor(key),
+								getDraft: () =>
+									direct ? stub.getDraft() : Effect.tap(stub.getDraft(), () => barrier),
+								publishRevision: (input) =>
+									direct
+										? Effect.andThen(barrier, stub.publishRevision(input))
+										: stub.publishRevision(input),
+							}
+						},
+					}),
+				)
+				const pending = direct
+					? call(
+							slow.fetch,
+							"POST",
+							path,
+							merge
+								? { description: "Merged" }
+								: {
+										revision: 1,
+										name: "Older",
+										agent: slowAgent.agentId,
+										environment_id: slowAgent.environmentId,
+									},
+						)
+					: publishing
+						? call(slow.fetch, "POST", draft + "/publish", { revision: 1 })
+						: mode === "restore"
+							? call(slow.fetch, "POST", draft + "/restore", {
+									revision: 0,
+									base_revision: 2,
+									source_revision: 1,
+								})
+							: call(slow.fetch, "PUT", draft, save(0, "Older"))
+				const fiber = yield* Effect.forkScoped(pending)
+				try {
+					yield* Deferred.await(ready).pipe(Effect.timeout("5 seconds"), Effect.orDie)
+					const won =
+						mode === "archive"
+							? yield* call(apiFetch, "POST", path + "/archive?revision=1")
+							: direct
+								? yield* call(apiFetch, "POST", path, {
+										revision: 1,
+										name: "Newer",
+										agent: fastAgent.agentId,
+										environment_id: fastAgent.environmentId,
+									})
+								: mode === "discard"
+									? yield* call(apiFetch, "POST", draft + "/discard", { revision: 1 })
+									: yield* call(apiFetch, "PUT", draft, save(publishing ? 1 : 0, "Newer"))
+					expect(won.status, JSON.stringify(won.body)).toBe(200)
+				} finally {
+					yield* Deferred.succeed(release, undefined)
+				}
+				const stale = yield* Fiber.join(fiber).pipe(Effect.timeout("5 seconds"), Effect.orDie)
+				expect(stale.status, JSON.stringify(stale.body)).toBe(merge ? 200 : 409)
+				const current = yield* call(apiFetch, "GET", path)
+				if (mode === "archive") {
+					expect(current.body).toMatchObject({ status: "archived" })
+					return
+				}
+				if (direct) {
+					expect(current.body).toMatchObject({
+						name: "Newer",
+						agent: { id: fastAgent.agentId },
+						...(merge ? { description: "Merged", revision: 3 } : { revision: 2 }),
+					})
+					expect((yield* call(apiFetch, "GET", path + "/versions/2")).body).toMatchObject({
+						name: "Newer",
+					})
+					expect(
+						(yield* call(
+							apiFetch,
+							"POST",
+							"/v1/agents/" + fastAgent.agentId + "/archive?version=1",
+						)).status,
+					).toBe(409)
+					expect(
+						(yield* call(
+							apiFetch,
+							"POST",
+							"/v1/agents/" + slowAgent.agentId + "/archive?version=1",
+						)).status,
+					).toBe(200)
+				} else {
+					expect(current.body).toMatchObject(
+						mode === "restore" ? { revision: 2, name: "Second" } : { revision: 1, name: "Initial" },
+					)
+					expect((yield* call(apiFetch, "GET", draft)).body).toMatchObject({
+						revision: publishing ? 2 : 1,
+						draft:
+							mode === "discard"
+								? { status: "empty" }
+								: { status: "saved", definition: { name: "Newer" } },
+					})
+				}
+			}),
+		),
+)

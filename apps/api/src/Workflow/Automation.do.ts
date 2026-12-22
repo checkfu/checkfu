@@ -1,4 +1,11 @@
-import { PlatformDriver, PlatformPage, patchAutomationDetails } from "./PlatformDispatch.ts"
+import {
+	REVISION_JOB,
+	publishRevision,
+	reconcileRevision,
+	PlatformDriver,
+	PlatformPage,
+	patchAutomationDetails,
+} from "./PlatformDispatch.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { SCHEDULE_EXHAUSTED } from "@checkfu/domain/Automation"
 import * as Clock from "effect/Clock"
@@ -107,10 +114,17 @@ export type AutomationObjectShape = {
 		readonly reuseKey?: string | null
 		readonly scheduleCron?: string | null
 	}) => Effect.Effect<AutomationConfigRecord>
+	readonly changeDraft: (
+		input: Parameters<AutomationStore["changeDraft"]>[0],
+	) => Effect.Effect<boolean>
+	readonly publishRevision: (
+		input: Parameters<AutomationStore["publishRevision"]>[0],
+	) => ReturnType<typeof publishRevision>
 	readonly archive: (
 		input: Parameters<AutomationStore["archive"]>[0],
 	) => Effect.Effect<ReturnType<AutomationStore["archive"]>>
 	readonly getConfig: () => Effect.Effect<AutomationConfigRecord | null>
+	readonly getDefinition: () => Effect.Effect<ReturnType<AutomationStore["getDefinition"]>>
 	readonly armNextSchedule: (nextDueAtMs: number) => Effect.Effect<void>
 	readonly armMcpEventRecovery: (input: {
 		readonly workspaceId: string
@@ -149,11 +163,6 @@ export type AutomationObjectShape = {
 	readonly getVersion: (version: number) => Effect.Effect<AutomationVersionRecord | null>
 	readonly listVersions: (limit?: number) => Effect.Effect<ReadonlyArray<AutomationVersionRecord>>
 	readonly getDraft: () => Effect.Effect<AutomationDraftRecord | null>
-	readonly saveDraft: (
-		baseVersion: number,
-		definitionJson: string,
-	) => Effect.Effect<AutomationDraftRecord>
-	readonly discardDraft: () => Effect.Effect<void>
 	readonly getStateValues: () => Effect.Effect<Readonly<Record<string, string>>>
 	readonly setStateValue: (key: string, valueJson: string) => Effect.Effect<void>
 	readonly resetStateValues: () => Effect.Effect<void>
@@ -382,6 +391,10 @@ export const AutomationDOLive = AutomationDO.make(
 							{
 								platform: (job) =>
 									Effect.runPromiseWith(context)(deliverPage(decodePlatformPage(job.payloadJson))),
+								[REVISION_JOB]: () =>
+									Effect.runPromiseWith(context)(
+										store().serializeRevision(reconcileRevision(store(), tenants)),
+									),
 								[ARCHIVE_JOB]: () => Effect.runPromiseWith(context)(reconcile()),
 								[SCHEDULE_TICK_JOB_KIND]: (job) =>
 									fireSchedule(job, Effect.runPromiseWith(context)),
@@ -404,20 +417,28 @@ export const AutomationDOLive = AutomationDO.make(
 					yield* deliverPage(page)
 					yield* Effect.promise(() => alarms().cancel(pending.jobId))
 				}),
+			changeDraft: (input) => Effect.sync(() => store().changeDraft(input)),
+			publishRevision: (input) =>
+				Effect.suspend(() => publishRevision(store(), tenants, input, alarms())),
 			archive: (input) =>
-				Effect.gen(function* () {
-					const result = store().archive(input)
-					if (result.kind === "archived") {
-						yield* Effect.promise(() => alarms().syncPlatformAlarm())
-						yield* reconcile().pipe(
-							Effect.andThen(() => Effect.promise(() => alarms().cancel(ARCHIVE_JOB))),
-							Effect.catchCause((cause) => Effect.logWarning("Archive projection pending", cause)),
-						)
-					}
-					return result
-				}),
+				store().serializeRevision(
+					Effect.gen(function* () {
+						const result = store().archive(input)
+						if (result.kind === "archived") {
+							yield* Effect.promise(() => alarms().syncPlatformAlarm())
+							yield* reconcile().pipe(
+								Effect.andThen(() => Effect.promise(() => alarms().cancel(ARCHIVE_JOB))),
+								Effect.catchCause((cause) =>
+									Effect.logWarning("Archive projection pending", cause),
+								),
+							)
+						}
+						return result
+					}),
+				),
 			upsertConfig: (input) => Effect.sync(() => store().upsertConfig(input)),
 			getConfig: () => Effect.sync(() => store().getConfig()),
+			getDefinition: () => Effect.sync(() => store().getDefinition()),
 			armNextSchedule: (nextDueAtMs) =>
 				Effect.promise(async () => {
 					store()
@@ -458,9 +479,6 @@ export const AutomationDOLive = AutomationDO.make(
 			getVersion: (version) => Effect.sync(() => store().getVersion(version)),
 			listVersions: (limit) => Effect.sync(() => store().listVersions(limit)),
 			getDraft: () => Effect.sync(() => store().getDraft()),
-			saveDraft: (baseVersion, definitionJson) =>
-				Effect.sync(() => store().saveDraft(baseVersion, definitionJson)),
-			discardDraft: () => Effect.sync(() => store().discardDraft()),
 			getStateValues: () => Effect.sync(() => store().getStateValues()),
 			setStateValue: (key, valueJson) => Effect.sync(() => store().setStateValue(key, valueJson)),
 			resetStateValues: () => Effect.sync(() => store().resetStateValues()),

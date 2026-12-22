@@ -20,7 +20,12 @@ import {
 } from "../Sqlite/RecoveryStrikes.ts"
 import { CURRENT_STEP_SCHEMA_VERSION } from "../Session/SessionState.ts"
 import { AUTOMATION_MIGRATIONS, AUTOMATION_RUN_MIGRATIONS } from "./AutomationMigrations.ts"
-import type { RunStepInput } from "./AutomationRuntimeStore.ts"
+import * as Semaphore from "effect/Semaphore"
+import type {
+	RunStepInput,
+	AutomationDraftRecord,
+	AutomationVersionRecord,
+} from "./AutomationRuntimeStore.ts"
 import {
 	makeAutomationRunRuntimeStore,
 	makeAutomationRuntimeStore,
@@ -116,6 +121,16 @@ export interface AutomationConfigRecord {
 	readonly updatedAt: number
 }
 
+type RevisionGuard = { readonly workspace: string; readonly revision: number }
+type DraftGuard = { readonly expected: AutomationDraftRecord | null; readonly next: string }
+type Publication = RevisionGuard & {
+	readonly definition: Omit<AutomationVersionRecord, "version" | "created_at">
+	readonly scheduleCron: string | null
+	readonly metadata?: string
+	readonly allowArchived: boolean
+	readonly draft?: DraftGuard
+}
+
 export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) => {
 	// Only live calls can finish writing. After a restart the next read can safely repair the index.
 	let platformWriters = 0
@@ -189,6 +204,59 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 			updatedAt: rowNumber(row, "updated_at"),
 		}
 	}
+
+	const currentDraft = (draft: DraftGuard) => {
+		const current = runtimeStore.getDraft()
+		return (
+			current?.base_version === draft.expected?.base_version &&
+			current?.definition_json === draft.expected?.definition_json
+		)
+	}
+	const guarded = (input: RevisionGuard) => {
+		const config = getConfig()
+		return config &&
+			config.tenantId === input.workspace &&
+			config.status !== "archived" &&
+			runtimeStore.getDetails().revision === input.revision
+			? config
+			: null
+	}
+	const changeDraft = (input: RevisionGuard & DraftGuard & { readonly base: number }) =>
+		sql.transaction(() => {
+			if (!guarded(input) || !currentDraft(input)) {
+				return false
+			}
+			runtimeStore.saveDraft(input.base, input.next)
+			return true
+		})
+	const publishRevision = (input: Publication) =>
+		sql.transaction(() => {
+			const config = guarded(input)
+			if (!config || (input.draft && !currentDraft(input.draft))) {
+				return { kind: "conflict", revision: runtimeStore.getDetails().revision } as const
+			}
+			const revision = input.revision + 1
+			if (runtimeStore.getVersion(revision)) {
+				throw new Error("Automation version already exists")
+			}
+			const { name, graph_json, ...fields } = input.definition
+			const next = upsertConfig({
+				...config,
+				name,
+				graphJson: graph_json,
+				scheduleCron: input.scheduleCron,
+			})
+			const details = runtimeStore.patchDetailsInTransaction({
+				...fields,
+				revision,
+				...(input.metadata === undefined ? {} : { metadata_json: input.metadata }),
+			})
+			runtimeStore.recordVersion({ ...input.definition, version: revision })
+			if (input.draft) {
+				runtimeStore.saveDraft(0, input.draft.next)
+			}
+			return { kind: "committed", config: next, details } as const
+		})
 
 	const archive = (input: {
 		readonly workspaceId: string
@@ -388,6 +456,9 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 
 	return {
 		...runtimeStore,
+		changeDraft,
+		publishRevision,
+		serializeRevision: Semaphore.makeUnsafe(1).withPermits(1),
 		beginPlatformEdit: () => {
 			platformWriters++
 			return () => {
@@ -402,6 +473,7 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 		migrationReport,
 		upsertConfig,
 		getConfig,
+		getDefinition: () => ({ config: getConfig(), details: runtimeStore.getDetails() }),
 		claimScheduledSlot,
 		getPollingCursor,
 		setPollingCursor,

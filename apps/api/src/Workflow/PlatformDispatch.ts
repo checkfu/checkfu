@@ -1,4 +1,14 @@
-import { decodePlatformAutomationConfig } from "@checkfu/domain/Automation"
+import {
+	decodePlatformAutomationConfig,
+	decodeGraph,
+	hasWorkflowTemplateReference,
+} from "@checkfu/domain/Automation"
+import type { AutomationGraph } from "@checkfu/domain/Automation"
+import * as Option from "effect/Option"
+import type { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
+import { makeAutomationListingRow } from "./AutomationArchive.ts"
+import { LISTED } from "@checkfu/domain/Listing"
+import * as Clock from "effect/Clock"
 import type { AutomationStore } from "./AutomationStore.ts"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -71,3 +81,168 @@ export const patchAutomationDetails = (
 		}
 		return details
 	})
+
+/** Agents and Environments whose archive must wait for this Automation. */
+export const collectAutomationResourceRefs = (
+	agentId: string | null,
+	environmentId: string | null,
+	graph: AutomationGraph,
+) => {
+	const agentIds = new Set<string>()
+	const environmentIds = new Set<string>()
+	if (agentId !== null && agentId !== "") {
+		agentIds.add(agentId)
+	}
+	if (environmentId !== null && environmentId !== "") {
+		environmentIds.add(environmentId)
+	}
+	for (const step of Object.values(graph.nodes)) {
+		const node = step.type === "each" ? step.do : step
+		if (node.type === "agent") {
+			if (node.agent?.id !== undefined && node.agent.id !== "") {
+				agentIds.add(node.agent.id)
+			}
+			if (node.environment_id !== undefined && node.environment_id !== "") {
+				environmentIds.add(node.environment_id)
+			}
+		} else if (
+			node.type === "sessions" &&
+			node.agent_id !== "" &&
+			!hasWorkflowTemplateReference(node.agent_id)
+		) {
+			// A templated Agent is resolved, and checked against the workspace, when the step runs.
+			agentIds.add(node.agent_id)
+		}
+	}
+	return {
+		agent_ids: Array.from(agentIds),
+		environment_ids: Array.from(environmentIds),
+	}
+}
+
+/** The durable projection repair is armed before claiming any additional resources. */
+export const REVISION_JOB = "automation_revision"
+type Revision = Parameters<AutomationStore["publishRevision"]>[0]
+const graphFrom = (text: string) => Option.getOrThrow(decodeGraph(text || undefined))
+
+/** Reconcile either outcome of a crash at the revision transaction using committed state only. */
+export const reconcileRevision = (
+	store: AutomationStore,
+	tenants: TenantClientService | undefined,
+) =>
+	Effect.gen(function* () {
+		const config = store.getConfig()
+		if (!config || config.status === "archived") {
+			return
+		}
+		if (!tenants) {
+			return yield* Effect.die(new Error("Missing TenantClient"))
+		}
+		const { automationId: id, tenantId: workspace } = config
+		const tenant = tenants.forTenant(workspace)
+		const details = store.getDetails()
+		const refs = collectAutomationResourceRefs(
+			details.agent_id,
+			details.environment_id,
+			graphFrom(config.graphJson),
+		)
+		yield* tenant.recordListingRows(
+			[
+				makeAutomationListingRow({
+					id,
+					workspace_id: workspace,
+					created_at: config.createdAt,
+					name: config.name,
+					revision: details.revision,
+					agent_id: details.agent_id || null,
+					status: LISTED,
+					parent_session_id: details.parent_session_id,
+				}),
+			],
+			[],
+		)
+		const epoch = yield* tenant.editingPlatform(id, workspace)
+		const synced = yield* tenant.claimAutomationResourceRefs({
+			automation_id: id,
+			workspace_id: workspace,
+			...refs,
+			allow_archived: true,
+			epoch,
+		})
+		if (synced.status !== "ok") {
+			return yield* Effect.die(new Error("Automation references pending"))
+		}
+		yield* tenant.indexPlatform({
+			id,
+			workspace,
+			epoch,
+			events: decodePlatformAutomationConfig(details.platform_config_json ?? undefined).map(
+				(t) => t.event,
+			),
+		})
+	})
+
+/** Keep the prior references protected until the owner has committed or rejected the new revision. */
+export const publishRevision = (
+	store: AutomationStore,
+	tenants: TenantClientService | undefined,
+	input: Revision,
+	alarms?: ReturnType<typeof makeAlarmJobs>,
+) =>
+	store.serializeRevision(
+		Effect.gen(function* () {
+			const config = store.getConfig()
+			const revision = store.getDetails().revision
+			if (
+				!config ||
+				config.status === "archived" ||
+				config.tenantId !== input.workspace ||
+				revision !== input.revision
+			) {
+				return { kind: "conflict", revision } as const
+			}
+			if (!tenants) {
+				return yield* Effect.die(new Error("Missing TenantClient"))
+			}
+			const { automationId: id, tenantId: workspace } = config
+			const tenant = tenants.forTenant(workspace)
+			if (alarms) {
+				const dueAt = (yield* Clock.currentTimeMillis) + 60_000
+				yield* Effect.promise(() =>
+					alarms.schedule({ jobId: REVISION_JOB, kind: REVISION_JOB, dueAt, policy: "retry" }),
+				)
+			}
+			const { agent_id, environment_id, graph_json } = input.definition
+			const refs = collectAutomationResourceRefs(agent_id, environment_id, graphFrom(graph_json))
+			return yield* Effect.acquireUseRelease(
+				Effect.sync(store.beginPlatformEdit),
+				() =>
+					Effect.gen(function* () {
+						const epoch = yield* tenant.editingPlatform(id, workspace)
+						const claimed = yield* tenant.claimAutomationResourceRefs({
+							automation_id: id,
+							workspace_id: workspace,
+							...refs,
+							allow_archived: input.allowArchived,
+							reserve: true,
+							epoch,
+						})
+						if (claimed.status === "stale") {
+							return { kind: "conflict", revision: store.getDetails().revision } as const
+						}
+						if (claimed.status !== "ok") {
+							return { kind: "unavailable", claimed } as const
+						}
+						return store.publishRevision(input)
+					}),
+				(finish) =>
+					Effect.gen(function* () {
+						finish()
+						yield* reconcileRevision(store, tenants)
+						if (alarms) {
+							yield* Effect.promise(() => alarms.cancel(REVISION_JOB))
+						}
+					}),
+			)
+		}),
+	)

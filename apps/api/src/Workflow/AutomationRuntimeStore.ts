@@ -178,66 +178,66 @@ export const makeAutomationRuntimeStore = (sql: DoSql, now: () => number) => {
 		return row === undefined ? DEFAULT_AUTOMATION_DETAILS : decodeDetails(row)
 	}
 
-	const patchDetails = (patch: Partial<AutomationDetailsRecord>): AutomationDetailsRecord =>
-		sql.transaction(() => {
-			ensureDetailsRow()
-			const current = getDetails()
-			const next: AutomationDetailsRecord = {
-				description: patch.description === undefined ? current.description : patch.description,
-				agent_id: patch.agent_id ?? current.agent_id,
-				agent_version: patch.agent_version ?? current.agent_version,
-				agent_profile:
-					patch.agent_profile === undefined ? (current.agent_profile ?? null) : patch.agent_profile,
-				environment_id: patch.environment_id ?? current.environment_id,
-				text: patch.text ?? current.text,
-				schedule_json:
-					patch.schedule_json === undefined ? current.schedule_json : patch.schedule_json,
-				polling_json: patch.polling_json === undefined ? current.polling_json : patch.polling_json,
-				platform_config_json:
-					patch.platform_config_json === undefined
-						? current.platform_config_json
-						: patch.platform_config_json,
-				session_inputs_json: patch.session_inputs_json ?? current.session_inputs_json,
-				metadata_json: patch.metadata_json ?? current.metadata_json,
-				parent_session_id:
-					patch.parent_session_id === undefined
-						? current.parent_session_id
-						: patch.parent_session_id,
-				runs_count: patch.runs_count ?? current.runs_count,
-				revision: patch.revision ?? current.revision,
-				pause_reason: patch.pause_reason === undefined ? current.pause_reason : patch.pause_reason,
-				archived_at: patch.archived_at === undefined ? current.archived_at : patch.archived_at,
-				// A retry belongs to the schedule it was armed for.
-				schedule_retry_at:
-					patch.schedule_retry_at !== undefined
-						? patch.schedule_retry_at
-						: patch.schedule_json !== undefined && patch.schedule_json !== current.schedule_json
-							? null
-							: current.schedule_retry_at,
-			}
-			sql.exec(
-				"UPDATE automation_details SET description = ?, agent_id = ?, agent_version = ?, agent_profile=?, environment_id = ?, text = ?, schedule_json = ?, polling_json = ?, platform_config_json = ?, session_inputs_json = ?, metadata_json = ?, parent_session_id = ?, runs_count = ?, revision = ?, pause_reason = ?, archived_at = ?, schedule_retry_at = ? WHERE id = 1",
-				next.description,
-				next.agent_id,
-				next.agent_version,
-				next.agent_profile ?? null,
-				next.environment_id,
-				next.text,
-				next.schedule_json,
-				next.polling_json,
-				next.platform_config_json,
-				next.session_inputs_json,
-				next.metadata_json,
-				next.parent_session_id,
-				next.runs_count,
-				next.revision,
-				next.pause_reason,
-				next.archived_at,
-				next.schedule_retry_at,
-			)
-			return next
-		})
-
+	const patchDetailsInTransaction = (
+		patch: Partial<AutomationDetailsRecord>,
+	): AutomationDetailsRecord => {
+		ensureDetailsRow()
+		const current = getDetails()
+		const next: AutomationDetailsRecord = {
+			description: patch.description === undefined ? current.description : patch.description,
+			agent_id: patch.agent_id ?? current.agent_id,
+			agent_version: patch.agent_version ?? current.agent_version,
+			agent_profile:
+				patch.agent_profile === undefined ? (current.agent_profile ?? null) : patch.agent_profile,
+			environment_id: patch.environment_id ?? current.environment_id,
+			text: patch.text ?? current.text,
+			schedule_json:
+				patch.schedule_json === undefined ? current.schedule_json : patch.schedule_json,
+			polling_json: patch.polling_json === undefined ? current.polling_json : patch.polling_json,
+			platform_config_json:
+				patch.platform_config_json === undefined
+					? current.platform_config_json
+					: patch.platform_config_json,
+			session_inputs_json: patch.session_inputs_json ?? current.session_inputs_json,
+			metadata_json: patch.metadata_json ?? current.metadata_json,
+			parent_session_id:
+				patch.parent_session_id === undefined ? current.parent_session_id : patch.parent_session_id,
+			runs_count: patch.runs_count ?? current.runs_count,
+			revision: patch.revision ?? current.revision,
+			pause_reason: patch.pause_reason === undefined ? current.pause_reason : patch.pause_reason,
+			archived_at: patch.archived_at === undefined ? current.archived_at : patch.archived_at,
+			// A retry belongs to the schedule it was armed for.
+			schedule_retry_at:
+				patch.schedule_retry_at !== undefined
+					? patch.schedule_retry_at
+					: patch.schedule_json !== undefined && patch.schedule_json !== current.schedule_json
+						? null
+						: current.schedule_retry_at,
+		}
+		sql.exec(
+			"UPDATE automation_details SET description = ?, agent_id = ?, agent_version = ?, agent_profile=?, environment_id = ?, text = ?, schedule_json = ?, polling_json = ?, platform_config_json = ?, session_inputs_json = ?, metadata_json = ?, parent_session_id = ?, runs_count = ?, revision = ?, pause_reason = ?, archived_at = ?, schedule_retry_at = ? WHERE id = 1",
+			next.description,
+			next.agent_id,
+			next.agent_version,
+			next.agent_profile ?? null,
+			next.environment_id,
+			next.text,
+			next.schedule_json,
+			next.polling_json,
+			next.platform_config_json,
+			next.session_inputs_json,
+			next.metadata_json,
+			next.parent_session_id,
+			next.runs_count,
+			next.revision,
+			next.pause_reason,
+			next.archived_at,
+			next.schedule_retry_at,
+		)
+		return next
+	}
+	const patchDetails = (patch: Partial<AutomationDetailsRecord>) =>
+		sql.transaction(() => patchDetailsInTransaction(patch))
 	const recordVersion = (
 		input: Omit<AutomationVersionRecord, "created_at">,
 	): AutomationVersionRecord => {
@@ -455,6 +455,7 @@ export const makeAutomationRuntimeStore = (sql: DoSql, now: () => number) => {
 	return {
 		getDetails,
 		patchDetails,
+		patchDetailsInTransaction,
 		recordVersion,
 		getVersion,
 		listVersions,

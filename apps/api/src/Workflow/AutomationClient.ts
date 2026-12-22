@@ -1,4 +1,4 @@
-import { patchAutomationDetails } from "./PlatformDispatch.ts"
+import { publishRevision, patchAutomationDetails } from "./PlatformDispatch.ts"
 import { reconcileArchive } from "./AutomationArchive.ts"
 import * as Option from "effect/Option"
 import { TenantClient } from "../Tenant/TenantClient.ts"
@@ -55,9 +55,12 @@ export const AutomationClientLive = Layer.effect(
 					Effect.suspend(() => run(fn(automationStubs(automationId)))),
 				)
 			return {
+				changeDraft: (input) => call("changeDraft", (s) => s.changeDraft(input)),
+				publishRevision: (input) => call("publishRevision", (s) => s.publishRevision(input)),
 				archive: (input) => call("archive", (s) => s.archive(input)),
 				upsertConfig: (input) => call("upsertConfig", (s) => s.upsertConfig(input)),
 				getConfig: () => call("getConfig", (s) => s.getConfig()),
+				getDefinition: () => call("getDefinition", (s) => s.getDefinition()),
 				armNextSchedule: (nextDueAtMs) =>
 					call("armNextSchedule", (s) => s.armNextSchedule(nextDueAtMs)),
 				armMcpEventRecovery: (input) =>
@@ -77,9 +80,6 @@ export const AutomationClientLive = Layer.effect(
 				getVersion: (version) => call("getVersion", (s) => s.getVersion(version)),
 				listVersions: (limit) => call("listVersions", (s) => s.listVersions(limit)),
 				getDraft: () => call("getDraft", (s) => s.getDraft()),
-				saveDraft: (baseVersion, definitionJson) =>
-					call("saveDraft", (s) => s.saveDraft(baseVersion, definitionJson)),
-				discardDraft: () => call("discardDraft", (s) => s.discardDraft()),
 				getStateValues: () => call("getStateValues", (s) => s.getStateValues()),
 				setStateValue: (key, valueJson) =>
 					call("setStateValue", (s) => s.setStateValue(key, valueJson)),
@@ -176,21 +176,31 @@ export const makeAutomationClientFromStores = (
 ): AutomationClientService => ({
 	forAutomation: (automationId) => {
 		const s = () => getAutomationStore(automationId)
+		const tenantClient = tenants
+			? Effect.succeed(tenants)
+			: Effect.map(Effect.serviceOption(TenantClient), Option.getOrUndefined)
 		return {
+			changeDraft: (input) => runSync(() => s().changeDraft(input)),
+			publishRevision: (input) =>
+				Effect.flatMap(tenantClient, (client) =>
+					Effect.flatMap(runSync(s), (store) => publishRevision(store, client, input)),
+				),
 			archive: (input) =>
-				Effect.gen(function* () {
-					const result = yield* runSync(() => s().archive(input))
-					if (result.kind === "archived") {
-						const client =
-							tenants ?? Option.getOrUndefined(yield* Effect.serviceOption(TenantClient))
-						if (client !== undefined) {
-							yield* reconcileArchive(s(), client)
+				s().serializeRevision(
+					Effect.gen(function* () {
+						const result = yield* runSync(() => s().archive(input))
+						if (result.kind === "archived") {
+							const client = yield* tenantClient
+							if (client !== undefined) {
+								yield* reconcileArchive(s(), client)
+							}
 						}
-					}
-					return result
-				}),
+						return result
+					}),
+				),
 			upsertConfig: (input) => runSync(() => s().upsertConfig(input)),
 			getConfig: () => runSync(() => s().getConfig()),
+			getDefinition: () => runSync(() => s().getDefinition()),
 			armNextSchedule: () => Effect.void,
 			armMcpEventRecovery: () => Effect.void,
 			armPolling: () => Effect.void,
@@ -202,14 +212,13 @@ export const makeAutomationClientFromStores = (
 			releaseRun: (runId, status) => runSync(() => s().releaseRun(runId, status)),
 			getDetails: () => runSync(() => s().getDetails()),
 			patchDetails: (patch) =>
-				Effect.flatMap(runSync(s), (store) => patchAutomationDetails(store, tenants, patch)),
+				Effect.flatMap(tenantClient, (client) =>
+					Effect.flatMap(runSync(s), (store) => patchAutomationDetails(store, client, patch)),
+				),
 			recordVersion: (input) => runSync(() => s().recordVersion(input)),
 			getVersion: (version) => runSync(() => s().getVersion(version)),
 			listVersions: (limit) => runSync(() => s().listVersions(limit)),
 			getDraft: () => runSync(() => s().getDraft()),
-			saveDraft: (baseVersion, definitionJson) =>
-				runSync(() => s().saveDraft(baseVersion, definitionJson)),
-			discardDraft: () => runSync(() => s().discardDraft()),
 			getStateValues: () => runSync(() => s().getStateValues()),
 			setStateValue: (key, valueJson) => runSync(() => s().setStateValue(key, valueJson)),
 			resetStateValues: () => runSync(() => s().resetStateValues()),
