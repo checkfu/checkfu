@@ -1,3 +1,6 @@
+import { ArtifactStore, artifactPrefix } from "../src/Artifacts/ArtifactStore.ts"
+import { fileContentKey } from "../src/Files/FileStore.ts"
+import { DEFAULT_STORAGE_SCOPE } from "../src/Placement.ts"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
 import { AutomationRunExecutor } from "../src/Workflow/AutomationRunExecutorService.ts"
 import { VaultCustodySettler } from "../src/Connection/VaultCustodySettler.ts"
@@ -35,23 +38,32 @@ type Call = (
 ) => Effect.Effect<{ readonly status: number; readonly body: unknown }>
 
 const inWorld = async (
-	body: (call: Call) => Effect.Effect<void, never, WorkspaceDeletionServices>,
+	body: (
+		call: Call,
+		world: ReturnType<typeof makePiDurableTestLayer>,
+	) => Effect.Effect<void, never, WorkspaceDeletionServices>,
 ): Promise<void> => {
 	const base = makePiDurableTestLayer(async (model) => makeAssistantReply(model, null, "ok", 1, 1))
 	try {
 		await Effect.runPromise(
 			Effect.gen(function* () {
 				const { fetch: apiFetch } = yield* makeApiHandler
-				yield* body((method, path, payload, headers = AUTH_HEADERS) =>
-					Effect.gen(function* () {
-						const res = yield* sendRequest(apiFetch, {
-							method,
-							path,
-							...(payload === undefined ? {} : { body: payload }),
-							headers: { ...headers },
-						})
-						return { status: res.status, body: yield* Effect.promise(() => res.json()) }
-					}),
+				yield* body(
+					(method, path, payload, headers = AUTH_HEADERS) =>
+						Effect.gen(function* () {
+							const res = yield* sendRequest(apiFetch, {
+								method,
+								path,
+								...(Schema.is(Schema.Uint8Array)(payload)
+									? { rawBody: new Blob([new Uint8Array(payload)]).stream() }
+									: payload === undefined
+										? {}
+										: { body: payload }),
+								headers: { ...headers },
+							})
+							return { status: res.status, body: yield* Effect.promise(() => res.json()) }
+						}),
+					base,
 				)
 			}).pipe(Effect.scoped, Effect.provide(base.layer)),
 		)
@@ -134,16 +146,44 @@ const remaining = (workspace: WorkspaceId) =>
 		}
 	})
 
+const upload = (call: Call, headers: Readonly<Record<string, string>>) =>
+	Effect.gen(function* () {
+		const uploaded = yield* call("POST", "/v1/files?filename=test.txt", new Uint8Array([1, 2, 3]), {
+			...headers,
+			"content-type": "application/octet-stream",
+			"content-length": "3",
+		})
+		expect(uploaded.status).toBe(201)
+		const artifact = yield* call(
+			"POST",
+			"/v1/artifacts",
+			{ name: "Test", files: [{ path: "a.txt", content: "hi" }] },
+			headers,
+		)
+		expect(artifact.status).toBe(201)
+		return { file: idOf(uploaded.body), artifact: idOf(artifact.body) }
+	})
+
 const PURGED = { sessions: 0, vaults: 0, unsealed: 0, usage: 0, audit: 0 }
 
 it(
 	"purges a deleted workspace's sessions, vaults, usage and audit, and cancels its runs",
 	{ timeout: 60_000 },
 	async () => {
-		await inWorld((call) =>
+		await inWorld((call, world) =>
 			Effect.gen(function* () {
 				const kept = yield* populate(call, "Kept")
 				const gone = yield* populate(call, "Gone")
+				const keep = yield* upload(call, kept.headers)
+				const drop = yield* upload(call, gone.headers)
+				const bytes = (pair: typeof keep) => [
+					world.fileStore.objects.has(fileContentKey(DEFAULT_STORAGE_SCOPE, pair.file)),
+					[...world.artifactStore.objects.keys()].filter((key) =>
+						key.startsWith(artifactPrefix(DEFAULT_STORAGE_SCOPE, pair.artifact)),
+					).length,
+				]
+				expect(bytes(keep)).toEqual([true, 2])
+				expect(bytes(drop)).toEqual([true, 2])
 				const { directory } = yield* TenantClient
 				const add = (workspace: string) =>
 					call("POST", `/v1/workspaces/${workspace}/members`, {
@@ -177,6 +217,17 @@ it(
 					body: { id: gone.workspace, type: "workspace_deleted" },
 				})
 				expect((yield* call("GET", path)).status).toBe(404)
+				expect(bytes(drop)).toEqual([false, 0])
+				expect(bytes(keep)).toEqual([true, 2])
+				const owner = (yield* TenantClient).forTenant(gone.workspace)
+				expect((yield* owner.getFile(drop.file))?.status).toBe("deleted")
+				expect((yield* owner.getArtifactV2(drop.artifact))?.status).toBe("deleted")
+				expect((yield* call("GET", `/v1/files/${keep.file}`, undefined, kept.headers)).status).toBe(
+					200,
+				)
+				expect(
+					(yield* call("GET", `/v1/artifacts/${keep.artifact}`, undefined, kept.headers)).status,
+				).toBe(200)
 				expect(yield* remaining(gone.workspace)).toEqual(PURGED)
 				expect(yield* directory.getDashboard("remove")).toBeNull()
 				expect(yield* directory.getDashboard("keep")).toMatchObject({ member: retained })
@@ -317,6 +368,98 @@ it(
 				expect(blockedSeal).toBe(true)
 				expect(tested.size).toBe(4)
 				expect(yield* remaining(workspace)).toEqual(PURGED)
+			}),
+		)
+	},
+)
+
+it(
+	"resumes a saved records page and waits for each byte owner before erasing",
+	{ timeout: 60_000 },
+	async () => {
+		await inWorld((call, world) =>
+			Effect.gen(function* () {
+				const workspace_id = WorkspaceId.make(
+					idOf((yield* call("POST", "/v1/workspaces", { name: "Cleanup" })).body),
+				)
+				const headers = { ...AUTH_HEADERS, [WORKSPACE_HEADER]: workspace_id }
+				const tenants = yield* TenantClient
+				const owner = tenants.forTenant(workspace_id)
+				const path = `/v1/workspaces/${workspace_id}`
+				const pairs = yield* Effect.forEach(Array.from({ length: 27 }), () => upload(call, headers))
+				const pending = pairs[0]
+				if (!pending) {
+					throw new Error("missing upload")
+				}
+				yield* owner.deleteArtifactV2(pending.artifact)
+				const internal = yield* owner.reserveFile({ id: "internal", workspace_id })
+				if (internal.status !== "reserved") {
+					throw new Error("missing file reservation")
+				}
+				yield* owner.createFile({
+					id: "internal",
+					workspace_id,
+					reservation: internal.reservation,
+					filename: "log",
+					content_type: "text/plain",
+					size: 1,
+					sha256: "0".repeat(64),
+					origin_session_id: "",
+					origin_turn: 0,
+					origin_path: "",
+					expires_in_seconds: 0,
+					internal: true,
+				})
+				yield* owner.reserveFile({ id: "staging", workspace_id })
+				yield* owner.reserveArtifactV2({ id: "staging", workspace_id })
+				world.artifactStore.setFailing(true)
+				yield* Effect.exit(call("DELETE", path))
+				world.artifactStore.setFailing(false)
+				expect((yield* tenants.directory.getWorkspace(workspace_id))?.status).toBe("erasing")
+				const page: WorkspaceDeletionStep = { workspace_id, phase: "records", after: null, step: 4 }
+				const artifacts = yield* ArtifactStore
+				for (const after of [false, true]) {
+					const fault = runWorkspaceDeletionStep(page).pipe(
+						Effect.provideService(ArtifactStore, {
+							...artifacts,
+							purge: (id) =>
+								Effect.gen(function* () {
+									if (after) {
+										yield* artifacts.purge(id)
+									}
+									return yield* Effect.die(new Error("owner unavailable"))
+								}),
+						}),
+					)
+					expect(Exit.isFailure(yield* Effect.exit(fault))).toBe(true)
+					expect((yield* tenants.directory.getWorkspace(workspace_id))?.status).toBe("erasing")
+				}
+				expect((yield* owner.reserveFile({ id: "late", workspace_id })).status).toBe("erasing")
+				expect((yield* owner.reserveArtifactV2({ id: "late", workspace_id })).status).toBe(
+					"erasing",
+				)
+				expect(yield* runWorkspaceDeletionStep(page)).toMatchObject({ phase: "records" })
+				expect((yield* call("DELETE", path)).status).toBe(200)
+				expect((yield* call("DELETE", path)).status).toBe(200)
+				expect((yield* call("GET", path)).status).toBe(404)
+				expect(world.fileStore.objects.size).toBe(0)
+				expect(world.artifactStore.objects.size).toBe(0)
+				for (const { file, artifact } of pairs) {
+					expect((yield* owner.getFile(file))?.status).toBe("deleted")
+					expect((yield* owner.getArtifactV2(artifact))?.status).toBe("deleted")
+				}
+				expect((yield* owner.getFile("internal"))?.status).toBe("deleted")
+				expect(yield* owner.getFile("staging")).toMatchObject({
+					status: "deleted",
+					open_reservation: 0,
+				})
+				expect(yield* owner.getArtifactV2("staging")).toMatchObject({
+					status: "deleted",
+					open_reservation: 0,
+				})
+				expect((yield* call("GET", "/v1/audit?action=workspace.deleted")).body).toMatchObject({
+					data: [{ actor_id: "root", resource_id: workspace_id }],
+				})
 			}),
 		)
 	},

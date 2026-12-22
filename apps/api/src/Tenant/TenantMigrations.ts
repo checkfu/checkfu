@@ -592,4 +592,13 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE INDEX pending_workspace_byte_purges ON alarm_jobs(payload_json,job_id) WHERE kind = 'byte_purge'",
 		],
 	},
+	{
+		version: 61,
+		name: "workspace_byte_erasure",
+		statements: [
+			"CREATE TABLE workspace_byte_erasure (workspace_id TEXT PRIMARY KEY)",
+			"CREATE INDEX workspace_files_to_erase ON files_v2(workspace_id, id) WHERE status != 'deleted'",
+			"CREATE INDEX workspace_artifacts_to_erase ON artifacts_v2(workspace_id, id) WHERE status != 'deleted'",
+		],
+	},
 ]

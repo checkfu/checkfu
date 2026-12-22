@@ -1,3 +1,5 @@
+import { FileStore } from "../Files/FileStore.ts"
+import { ArtifactStore } from "../Artifacts/ArtifactStore.ts"
 import { SessionId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -28,6 +30,8 @@ export const firstWorkspaceDeletionStep = (workspaceId: WorkspaceId): WorkspaceD
 })
 
 export type WorkspaceDeletionServices =
+	| FileStore
+	| ArtifactStore
 	| TenantClient
 	| SessionRunner
 	| AutomationRunExecutor
@@ -36,9 +40,8 @@ export type WorkspaceDeletionServices =
 /**
  * One workspace callback owns progress. A page handles up to 25 sessions, runs or vaults.
  * Session and run work has four concurrent calls. Seals must settle before record erasure.
- * Returns the next page, or null once its
- * sessions, automation runs, vaults, usage and audit records are gone and the directory marks it
- * erased. Every page is safe to repeat, and each deletes only what the listing still holds, so a
+ * The records phase waits for all File and Artifact owners, including pending purges, before
+ * deleting usage and audit records. A null result means no more work is needed. Every page is safe to repeat, and each deletes only what the listing still holds, so a
  * walk that restarts from any page reaches the same end.
  */
 export const runWorkspaceDeletionStep = Effect.fnUntraced(function* (step: WorkspaceDeletionStep) {
@@ -108,6 +111,26 @@ export const runWorkspaceDeletionStep = Effect.fnUntraced(function* (step: Works
 				return yield* Effect.die(new Error(`Vault ${vault.id} secrets are not erased yet.`))
 			}
 		}
+		return next("records")
+	}
+	// Persisted callbacks can already be at records when a Worker upgrades.
+	const bytes = yield* tenant.eraseWorkspaceBytePage(workspaceId)
+	if (bytes.length > 0) {
+		const files = yield* FileStore
+		const artifacts = yield* ArtifactStore
+		yield* Effect.forEach(
+			bytes,
+			({ kind, id }) =>
+				Effect.gen(function* () {
+					if (kind === "file") {
+						yield* Effect.orDie(files.purge(id))
+					} else {
+						yield* Effect.orDie(artifacts.purge(id))
+					}
+					yield* tenant.confirmBytePurge(kind, id)
+				}),
+			{ concurrency: 4, discard: true },
+		)
 		return next("records")
 	}
 	yield* tenant.deleteUsageLedgerRowsByWorkspace(workspaceId)
