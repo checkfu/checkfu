@@ -349,6 +349,7 @@ const makeCodeMode = (
 									{
 										tool,
 										index,
+										exact: terms.length === 1 && terms[0] === tool.name.toLowerCase(),
 										score:
 											terms.length === 0 ? { matched: 1, weight: 0 } : searchScore(tool, terms),
 									},
@@ -359,6 +360,7 @@ const makeCodeMode = (
 					const ranked = matches
 						.toSorted(
 							(a, b) =>
+								Number(b.exact) - Number(a.exact) ||
 								b.score.matched - a.score.matched ||
 								b.score.weight - a.score.weight ||
 								Number(a.tool.method === "DELETE") - Number(b.tool.method === "DELETE") ||
