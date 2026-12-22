@@ -90,6 +90,12 @@ class Configuration(unittest.TestCase):
                     base_url="http://localhost", headers={"Authorization": "Bearer explicit"}, timeout=10
                 )
 
+    def test_invalid_workspace_never_falls_back_to_default(self):
+        for client in (Checkfu, AsyncCheckfu):
+            for workspace in (" ", ".", "..", "a/b", "a\\b", "a\rb", "x" * 129):
+                with self.subTest(client=client, workspace=workspace), self.assertRaisesRegex(ValueError, "workspace"):
+                    client(base_url="https://server.test", api_key="test", workspace=workspace)
+
 
 class Streams(unittest.IsolatedAsyncioTestCase):
     async def test_stream_responses(self):

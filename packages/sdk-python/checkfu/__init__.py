@@ -137,7 +137,7 @@ def _setting(name, value):
 
 
 class _Client:
-    def __init__(self, *, base_url=None, api_key=None, timeout=60):
+    def __init__(self, *, base_url=None, api_key=None, workspace=None, timeout=60):
         base = _setting("base_url", base_url)
         key = _setting("api_key", api_key)
         url = httpx.URL(base)
@@ -145,7 +145,15 @@ class _Client:
             url.scheme == "https" or url.scheme == "http" and url.host in ("localhost", "127.0.0.1", "::1")
         ):
             raise ValueError("Use an HTTPS server or loopback HTTP")
-        self._http = self._transport(base_url=base, headers={"Authorization": f"Bearer {key}"}, timeout=timeout)
+        headers = {"Authorization": f"Bearer {key}"}
+        if workspace is None:
+            workspace = os.getenv("CHECKFU_WORKSPACE")
+        if workspace is not None:
+            workspace = workspace.strip()
+            if workspace in (".", "..") or not re.fullmatch(r"[^/\\\r\n]{1,128}", workspace):
+                raise ValueError("Invalid workspace or CHECKFU_WORKSPACE")
+            headers["X-Checkfu-Workspace"] = workspace
+        self._http = self._transport(base_url=base, headers=headers, timeout=timeout)
         for name, route in _ROUTES.items():
             *groups, operation = name.split(".")
             resource = self
