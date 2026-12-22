@@ -708,6 +708,21 @@ it.skipIf(!required && !chrome)(
 									const rows = await preview()
 									return rows.length === 1 && rows[0]?.at === onceAt
 								}, "the reopened one-time schedule")
+								await evaluate(`(() => {
+                                    Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" })
+                                    document.dispatchEvent(new Event("visibilitychange"))
+                                })()`)
+								await evaluate(`(() => {
+                                    Date.now = () => ${Date.parse(onceAt)}
+                                    delete document.visibilityState
+                                    document.dispatchEvent(new Event("visibilitychange"))
+                                })()`)
+								await noUpcomingOnce()
+								expect(
+									await evaluate<boolean>(
+										`[...document.querySelectorAll("button")].some(button => button.textContent.trim() === "Save" && !button.disabled)`,
+									),
+								).toBe(true)
 								await fill("Run once at", elapsed)
 								await noUpcomingOnce()
 								expect(

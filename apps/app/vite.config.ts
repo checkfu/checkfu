@@ -50,7 +50,9 @@ const browserRuntime = (id: string) => {
 		path === "\0vite/preload-helper.js" ||
 		/\/src\/(?:checkfu-logo|dashboard-navigation)\.svg\?no-inline$/u.test(path) ||
 		(/node_modules\/(?:effect|@stylexjs\/stylex)\//u.test(path) &&
-			!/node_modules\/effect\/dist\/(?:http-api\/|ui\/html\/HtmlSubscription\.js$)/u.test(path)) ||
+			!/node_modules\/effect\/dist\/(?:http-api\/|ui\/html\/Html(?:Files|Subscription)\.js$)/u.test(
+				path,
+			)) ||
 		/\/src\/(?:api|return-to|effect-ui\/(?:Collection|Navigation|Dashboard|CoreDashboard|entry|query-result|routes|Logo))\.[tj]s$/u.test(
 			path,
 		) ||

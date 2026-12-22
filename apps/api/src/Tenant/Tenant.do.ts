@@ -353,7 +353,7 @@ export type TenantObjectShape = {
 	readonly updateFailureIssue: (
 		workspaceId: string,
 		id: string,
-		change: { readonly status: FailureIssueStatus; readonly note: string | null },
+		change: { readonly status: FailureIssueStatus; readonly note?: string | null },
 	) => Effect.Effect<FailureIssueUpdate>
 	readonly listUsageLedgerRows: (
 		filter: TenantUsageLedgerFilter,

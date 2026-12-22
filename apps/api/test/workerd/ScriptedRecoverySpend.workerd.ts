@@ -253,6 +253,11 @@ describe("scripted recovery and spend invariants under workerd", () => {
 				// 3rd crash strike within 15 minutes seals the run with recovery_exhausted error.
 				expect(idleEvent).toMatchObject({ turn, stop_reason: { type: "retries_exhausted" } })
 				expect(errorEvents).toHaveLength(1)
+				await worker.crash()
+				await restartWorker()
+				const replayed = (await listAllEvents(session.id)).filter((event) => event.turn === turn)
+				expect(replayed).toEqual(events.filter((event) => event.turn === turn))
+				expect(replayed.filter((event) => event.type === "session.status_idle")).toHaveLength(1)
 				expect(errorEvents[0]).toMatchObject({
 					type: "session.error",
 					error: { type: "recovery_exhausted" },

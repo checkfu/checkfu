@@ -58,6 +58,8 @@ const makeSessionClientLayer = <E, R>(
 					getState: () => call("getState", (s) => s.getState()),
 					getSnapshot: () => call("getSnapshot", (s) => s.getSnapshot()),
 					slot: () => call("slot", (s) => s.slot()),
+					failInterruptedTurn: (fence) =>
+						call("failInterruptedTurn", (s) => s.failInterruptedTurn(fence)),
 					applyAction: (action) => call("applyAction", (s) => s.applyAction(action)),
 					submitUserInput: (input) => call("submitUserInput", (s) => s.submitUserInput(input)),
 					listPendingInputs: () => call("listPendingInputs", (s) => s.listPendingInputs()),
@@ -138,12 +140,13 @@ const makeSessionClientLayer = <E, R>(
 					listModelRequests: (options) =>
 						call("listModelRequests", (s) => s.listModelRequests(options)),
 					getUsageSummary: () => call("getUsageSummary", (s) => s.getUsageSummary()),
+					forkAttempt: (identity) => call("forkAttempt", (s) => s.forkAttempt(identity)),
 					claimIdempotency: (input) => call("claimIdempotency", (s) => s.claimIdempotency(input)),
 					flushTenantOutbox: () => call("flushTenantOutbox", (s) => s.flushTenantOutbox()),
 					expediteTurnEndSync: () => call("expediteTurnEndSync", (s) => s.expediteTurnEndSync()),
 					pendingOutboxCount: () => call("pendingOutboxCount", (s) => s.pendingOutboxCount()),
 					requestDeletion: (input) => call("requestDeletion", (s) => s.requestDeletion(input)),
-					beginPublish: () => call("beginPublish", (s) => s.beginPublish()),
+					beginPublish: (fork) => call("beginPublish", (s) => s.beginPublish(fork)),
 					finishPublish: () => call("finishPublish", (s) => s.finishPublish()),
 					abandonFork: () => call("abandonFork", (s) => s.abandonFork()),
 					beginDeletion: (input) => call("beginDeletion", (s) => s.beginDeletion(input)),
@@ -201,6 +204,8 @@ export const makeSessionClientFromStores = (
 			getState: () => Effect.sync(() => s().getState()),
 			getSnapshot: () => Effect.sync(() => s().getSnapshot()),
 			slot: () => Effect.sync(() => s().slot()),
+			failInterruptedTurn: (fence) =>
+				Effect.sync(() => s().failRunningTurn(fence, "abandon_interrupted_turn") !== null),
 			applyAction: (action) => Effect.sync(() => s().applyAction(action)),
 			submitUserInput: (input) => Effect.promise(() => s().submitUserInput(input)),
 			listPendingInputs: () => Effect.sync(() => s().listPendingInputs()),
@@ -286,6 +291,7 @@ export const makeSessionClientFromStores = (
 			getModelRequest: (requestId) => Effect.sync(() => s().getModelRequest(requestId)),
 			listModelRequests: (options) => Effect.sync(() => s().listModelRequests(options)),
 			getUsageSummary: () => Effect.sync(() => s().getUsageSummary()),
+			forkAttempt: (identity) => Effect.sync(() => s().forkAttempt(identity)),
 			claimIdempotency: (input) => Effect.sync(() => s().claimIdempotency(input)),
 			flushTenantOutbox: () =>
 				Effect.sync(() => ({
@@ -303,7 +309,10 @@ export const makeSessionClientFromStores = (
 			beginDeletion: (input) => Effect.sync(() => s().beginDeletion(input)),
 			settleArchiveWebhook: () => Effect.void,
 			driveArchiveTeardown: () => Effect.succeed(false),
-			beginPublish: () => Effect.sync(() => s().getSnapshot() !== null),
+			beginPublish: (fork) =>
+				Effect.sync(
+					() => s().getSnapshot() !== null && (fork === undefined || s().completeFork(fork)),
+				),
 			finishPublish: () => Effect.void,
 			abandonFork: () => Effect.succeed(false),
 			driveDeletionCleanup: () =>

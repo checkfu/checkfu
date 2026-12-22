@@ -21,6 +21,9 @@ export const Recovery = Schema.NullOr(
 export const Message = UiSchema.TaggedEnum({
 	ChangeText: { field: Text, value: Schema.String },
 	SetTrigger: { trigger: TriggerMode },
+	ScheduleVisibility: { visible: Schema.Boolean },
+	ScheduleChecked: { at: Schema.Int, upcoming: Schema.Boolean },
+	ScheduleExpired: {},
 	SetWorkflow: { workflow: Schema.Boolean },
 	ChangeChoice: { kind: WorkspaceChoiceKind, id: Schema.String },
 	OpenSetup: { kind: WorkspaceChoiceKind },

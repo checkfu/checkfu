@@ -24,6 +24,7 @@ import { legacyRequest } from "./LegacyTransport.ts"
 import {
 	CODE_MODE_TOOLS,
 	MCP_METHODS,
+	QueryMapSchema,
 	findMatchingOperation,
 	normalizeApiPath,
 } from "./CodeMode.ts"
@@ -64,12 +65,6 @@ const toCodeModeTool = (descriptor: CodeModeToolDefinition) =>
 		.annotate(Tool.Readonly, descriptor.readOnly)
 		.annotate(Tool.Destructive, descriptor.destructive)
 		.annotate(Tool.Idempotent, descriptor.idempotent)
-
-const QueryPrimitiveSchema = Schema.Union([Schema.String, Schema.Finite, Schema.Boolean])
-const QueryMapSchema = Schema.Record(
-	Schema.String,
-	Schema.Union([QueryPrimitiveSchema, Schema.Array(QueryPrimitiveSchema)]),
-)
 
 const SearchInputSchema = Schema.Struct({
 	query: Schema.optionalKey(Schema.String),

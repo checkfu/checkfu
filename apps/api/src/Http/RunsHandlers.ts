@@ -200,13 +200,9 @@ export const makeIssueHandlers = Effect.map(TenantClient, (tenants) => ({
 		Effect.gen(function* () {
 			const workspaceId = yield* CurrentWorkspace
 			const tenant = tenants.forTenant(workspaceId)
-			const current = yield* tenant.getFailureIssue(workspaceId, id)
-			if (current === null) {
-				return yield* reject(404, `Issue ${id} not found.`, { resource_id: id })
-			}
 			const updated = yield* tenant.updateFailureIssue(workspaceId, id, {
 				status: body.status,
-				note: body.resolution_note === undefined ? current.resolution_note : body.resolution_note,
+				...(body.resolution_note === undefined ? {} : { note: body.resolution_note }),
 			})
 			switch (updated.type) {
 				case "updated":

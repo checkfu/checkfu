@@ -5,7 +5,13 @@ import * as Schema from "effect/Schema"
 import { RunVerification, TurnOutput } from "@checkfu/pi/session-protocol"
 import type { HarnessTurnTiming } from "@checkfu/domain/Session"
 import { interruptedByUser, sessionRunStatus } from "./SessionRunStatus.ts"
-import { sessionEventId, sessionRunId } from "@checkfu/domain/Session"
+import {
+	sessionEventId,
+	sessionRunId,
+	submittedSessionEventId,
+	HARNESS_UNAVAILABLE,
+	HARNESS_UNAVAILABLE_MESSAGE,
+} from "@checkfu/domain/Session"
 import { applyMigrations } from "../Sqlite/Migrations.ts"
 import { drainSqlOutbox } from "../Sqlite/Outbox.ts"
 import type { SqlOutboxDrainResult } from "../Sqlite/Outbox.ts"
@@ -21,7 +27,12 @@ import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
 import { SESSION_MIGRATIONS } from "./SessionMigrations.ts"
 import { historyPassages, clearHistoryIndex, readHistory, searchHistory } from "./SessionHistory.ts"
 import { makeSessionRuntimeStore } from "./SessionRuntimeStore.ts"
-import { decodeSessionExtendedContext, importedPublished } from "./SessionSnapshotCodec.ts"
+import {
+	decodeSessionExtendedContext,
+	importedPublished,
+	EMPTY_MODEL_USAGE,
+	EMPTY_PREVIEW_STATE,
+} from "./SessionSnapshotCodec.ts"
 import type { SessionDetailsRecord } from "./SessionRuntimeStore.ts"
 import {
 	CURRENT_STEP_SCHEMA_VERSION,
@@ -221,8 +232,28 @@ const EventMachineTime = Schema.Struct({
 })
 const decodeEventMachineTime = Schema.decodeUnknownOption(EventMachineTime)
 
+/** Coordinates of a committed idle event awaiting workspace webhook delivery. */
+export const decodeIdleWebhook = Schema.decodeUnknownSync(
+	Schema.fromJsonString(
+		Schema.Struct({
+			workspaceId: Schema.String,
+			sessionId: Schema.String,
+			seq: Schema.Int,
+			occurred_at: Schema.Int,
+		}),
+	),
+)
+
+/** A delayed failure may only close the segment and request it observed. */
+export interface TurnFailureFence {
+	readonly turn: number
+	readonly segment: number
+	readonly openRequestId: string | null
+}
+
 const TRACE_EXPORT_ATTEMPTS_BEFORE_ERASURE = 12
 const OUTBOX_KINDS = [
+	"idle_webhook",
 	"status_sync",
 	"usage_settlement",
 	"time_usage",
@@ -593,6 +624,7 @@ export interface SessionOutboxItem {
 	readonly seq: number
 	/** newer_release: a kind this release does not know, written by a newer one; it is kept for that release. */
 	readonly kind:
+		| "idle_webhook"
 		| "status_sync"
 		| "usage_settlement"
 		| "time_usage"
@@ -641,6 +673,12 @@ export type OutboxFlushResult = SqlOutboxDrainResult
  * never used again).
  */
 export type SessionSlot = "free" | "live" | "archived" | "deleted"
+
+/** Identity supplied by the caller that created a fork. */
+export interface ForkIdentity {
+	readonly key_hash: string
+	readonly fingerprint: string
+}
 
 /** Initial metadata and core state returned by `initSession`. */
 export interface InitSessionResult {
@@ -935,7 +973,57 @@ export const makeSessionStore = (
 		return ids
 	}
 
-	const initSession = (input: {
+	const forkAttempt = (identity: ForkIdentity) => {
+		const row = sqlOne(
+			sql,
+			"SELECT result_json FROM session_idempotency WHERE key_hash=? AND fingerprint=?",
+			identity.key_hash,
+			identity.fingerprint,
+		)
+		if (row === undefined) {
+			return "conflict"
+		}
+		switch (rowString(row, "result_json")) {
+			case "{}":
+				return "pending"
+			case '{"forked":true}':
+				return "completed"
+			default:
+				return "conflict"
+		}
+	}
+
+	const completeFork = (identity: ForkIdentity) =>
+		sqlOne(
+			sql,
+			`UPDATE session_idempotency SET result_json='{"forked":true}' WHERE key_hash=? AND fingerprint=? AND result_json='{}' RETURNING key_hash`,
+			identity.key_hash,
+			identity.fingerprint,
+		) !== undefined
+
+	const initSession = (
+		input: Parameters<typeof initialize>[0] & { readonly forkIdentity?: ForkIdentity },
+	): InitSessionResult => {
+		const identity = input.forkIdentity
+		if (identity === undefined) {
+			return initialize(input)
+		}
+		return sql.transaction(() => {
+			if (readMetaAndState() !== null) {
+				return initialize(input)
+			}
+			const result = initialize(input)
+			sql.exec(
+				"INSERT INTO session_idempotency (key_hash,fingerprint,result_json,created_at) VALUES (?,?,'{}',?)",
+				identity.key_hash,
+				identity.fingerprint,
+				result.meta.createdAt,
+			)
+			return result
+		})
+	}
+
+	const initialize = (input: {
 		readonly sessionId: string
 		readonly tenantId: string
 		readonly agentId: string
@@ -1577,7 +1665,7 @@ export const makeSessionStore = (
 		return durationMs > 0 ? { meter: "agent", durationMs } : undefined
 	}
 
-	const appendEvent = async (input: {
+	type EventInput = {
 		readonly eventId: string
 		readonly turn: number
 		readonly type: string
@@ -1586,7 +1674,9 @@ export const makeSessionStore = (
 		readonly runOutput?: TurnOutput
 		readonly runVerification?: RunVerification
 		readonly runTiming?: HarnessTurnTiming
-	}): Promise<SessionEventRow> => {
+	}
+
+	const appendEvent = async (input: EventInput): Promise<SessionEventRow> => {
 		const rawJson = JSON.stringify(input.payload)
 		const rawBytes = textEncoder.encode(rawJson)
 		let payloadJson = rawJson
@@ -1613,6 +1703,15 @@ export const makeSessionStore = (
 				preview: rawJson.slice(0, 2048),
 			})
 		}
+		return insertEvent(input, payloadJson, rawBytes.byteLength, spilloverR2Key)
+	}
+
+	const insertEvent = (
+		input: EventInput,
+		payloadJson: string,
+		bytes: number,
+		spilloverR2Key: string | null,
+	): SessionEventRow => {
 		const ts = now()
 		const commitId = input.commitId ?? null
 		const inserted = sqlOne(
@@ -1623,7 +1722,7 @@ export const makeSessionStore = (
 			input.type,
 			payloadJson,
 			spilloverR2Key,
-			rawBytes.byteLength,
+			bytes,
 			commitId,
 			ts,
 		)
@@ -1664,7 +1763,7 @@ export const makeSessionStore = (
 				type: input.type,
 				payloadJson,
 				spilloverR2Key,
-				bytes: rawBytes.byteLength,
+				bytes,
 				commitId,
 				createdAt: ts,
 			}
@@ -2722,6 +2821,120 @@ export const makeSessionStore = (
 		}
 	}
 
+	const failRunningTurn = (
+		fence: TurnFailureFence,
+		cause: "recovery_strike" | "abandon_interrupted_turn",
+		atMs: number = now(),
+	) =>
+		sql.transaction(() => {
+			const snapshot = getSnapshot()
+			if (snapshot === null) {
+				return null
+			}
+			const { state, details, meta } = snapshot
+			const { turn, openRequestId } = fence
+			const segment = Math.max(1, fence.segment)
+			if (
+				details.archived ||
+				details.deleted ||
+				details.paused ||
+				state.status !== "running" ||
+				state.turn !== turn ||
+				details.model_requests_started !== fence.segment ||
+				details.open_model_request_id !== openRequestId
+			) {
+				return null
+			}
+			if (cause === "recovery_strike") {
+				const strike = applyActionInTx({ type: "recovery_strike", atMs }, atMs)
+				if (!strike.failedByRecoveryExhaustion) {
+					return null
+				}
+			} else {
+				if (!details.interrupted) {
+					return null
+				}
+				applyActionInTx({ type: "complete_turn", stopReason: "error" }, atMs)
+			}
+			const cancelledIds = runtimeStore.listPendingToolConfirmations(turn).map((call) => {
+				runtimeStore.resolveToolConfirmation({ id: call.id, status: "cancelled" })
+				return call.tool_use_id
+			})
+			const events: Array<SessionEventRow> = []
+			const append = <Payload extends { readonly type: string }>(
+				prefix: string,
+				payload: Payload,
+			) => {
+				const eventId = submittedSessionEventId(meta.sessionId, `${prefix}:${turn}:${segment}`)
+				const json = JSON.stringify(payload)
+				const row = insertEvent(
+					{ eventId, turn, type: payload.type, payload },
+					json,
+					textEncoder.encode(json).byteLength,
+					null,
+				)
+				events.push(row)
+				return row
+			}
+			if (openRequestId !== null) {
+				append("req-end", {
+					type: "span.model_request_end",
+					turn,
+					request_seq: segment,
+					model_request_start_id: openRequestId,
+					model_usage: EMPTY_MODEL_USAGE,
+					is_error: true,
+				})
+			}
+			const failure =
+				cause === "recovery_strike"
+					? {
+							type: "recovery_exhausted",
+							message: "The run was sealed after 3 crash recovery strikes within 15 minutes.",
+						}
+					: { type: HARNESS_UNAVAILABLE, message: HARNESS_UNAVAILABLE_MESSAGE }
+			append("err", {
+				type: "session.error",
+				turn,
+				error: { ...failure, retry_status: { type: "exhausted" } },
+			})
+			const context = decodeSessionExtendedContext(details.system_context_json)
+			const idle = append("idle", {
+				type: "session.status_idle",
+				turn,
+				stop_reason: { type: "retries_exhausted" },
+				...(cancelledIds.length === 0 ? {} : { event_ids: cancelledIds }),
+				usage: context.turn_usage,
+			})
+			runtimeStore.patchDetails({
+				open_model_request_id: null,
+				interrupted: false,
+				paused: false,
+				system_context_json: JSON.stringify({
+					...context,
+					preview: {
+						...EMPTY_PREVIEW_STATE,
+						stopped_request_id: openRequestId ?? context.preview.stopped_request_id,
+					},
+					turn_completed_at: {
+						...context.turn_completed_at,
+						[String(turn)]: context.turn_completed_at?.[String(turn)] ?? idle.createdAt,
+					},
+				}),
+			})
+			enqueueOutbox(
+				"idle_webhook",
+				{
+					sessionId: meta.sessionId,
+					workspaceId: meta.tenantId,
+					seq: idle.seq,
+					occurred_at: idle.createdAt,
+				},
+				atMs,
+			)
+			return { sessionId: meta.sessionId, events }
+		})
+
 	const submitUserInput = async (
 		input: SubmitUserInputRequest,
 		atMs?: number,
@@ -3239,8 +3452,11 @@ export const makeSessionStore = (
 
 	return {
 		...runtimeStore,
+		failRunningTurn,
 		migrationReport,
 		initSession,
+		forkAttempt,
+		completeFork,
 		slot,
 		getMeta,
 		getState,
