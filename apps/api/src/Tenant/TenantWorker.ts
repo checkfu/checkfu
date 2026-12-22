@@ -1,3 +1,4 @@
+import { MetricWriterLive } from "../MetricWriter.ts"
 import type * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
@@ -13,6 +14,7 @@ export { TenantWorker }
 /** Deployment properties for the lean `TenantWorker` hosting `TenantDO`. */
 export const TENANT_WORKER_PROPS = {
 	main: import.meta.url,
+	build: { output: { comments: { legal: true, annotation: false } } },
 	workersDev: false,
 	compatibility: {
 		date: COMPATIBILITY_DATE,
@@ -29,7 +31,7 @@ export const tenantWorkerImplementation = Effect.gen(function* () {
 	return {
 		fetch: Effect.succeed(HttpServerResponse.text("ok")),
 	}
-}).pipe(Effect.provide(TenantDOLive.pipe(Layer.provide(PlacedObjectHost))))
+}).pipe(Effect.provide(TenantDOLive.pipe(Layer.provide([PlacedObjectHost, MetricWriterLive]))))
 
 /** Default Cloudflare Worker entrypoint exporting `TenantWorker` and `TenantDO`. */
 export default TenantWorker.make(

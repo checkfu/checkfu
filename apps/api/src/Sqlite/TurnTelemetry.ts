@@ -228,6 +228,9 @@ export const instrumentDurableObjectSql = (
 	}
 	return {
 		sql: {
+			get databaseSize() {
+				return storage.sql.databaseSize
+			},
 			exec: (query, ...bindings) =>
 				wrapRowIterable(storage.sql.exec(query, ...bindings), objectName, reporter, waitUntil),
 		},
