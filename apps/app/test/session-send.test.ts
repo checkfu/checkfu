@@ -685,6 +685,43 @@ it("identifies the saved turn when its reply is off-page and moves the shortcut 
 })
 
 describe("sending a message from a session's page", () => {
+	it("chooses keys at submit and keeps them across keyboard retries until the body changes", async () => {
+		const page = await open(settled, undefined, {
+			reply: ({ method }) =>
+				method === "POST"
+					? { status: 503, body: { error: { type: "api_error", message: "Try again." } } }
+					: undefined,
+		})
+		const random = vi.spyOn(crypto, "randomUUID")
+		try {
+			const field = message(page.container)
+			const draft = async (value: string) => {
+				fireEvent.input(field, { target: { value } })
+				await waitFor(() => expect(button(page.container, "Send").disabled).toBe(false))
+			}
+			await draft("first")
+			expect(random).not.toHaveBeenCalled()
+			button(page.container, "Send").click()
+			await waitFor(() => expect(page.messages()).toHaveLength(1))
+			await waitFor(() => expect(button(page.container, "Send").disabled).toBe(false))
+			pressSubmitShortcut(field, "ctrlKey")
+			await waitFor(() => expect(page.messages()).toHaveLength(2))
+			await draft("different")
+			pressSubmitShortcut(field, "metaKey")
+			await waitFor(() => expect(page.messages()).toHaveLength(3))
+			const [first, retry, changed] = page
+				.messages()
+				.map(({ headers }) => headers.get("idempotency-key"))
+			expect(first).toBeTruthy()
+			expect(retry).toBe(first)
+			expect(changed).toBeTruthy()
+			expect(changed).not.toBe(first)
+		} finally {
+			random.mockRestore()
+			await page.unmount()
+		}
+	})
+
 	it("blocks an oversized follow-up from the button, form, and shortcut until corrected", async () => {
 		const page = await open(settled)
 		try {

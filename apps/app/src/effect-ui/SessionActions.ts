@@ -1,6 +1,5 @@
 import { Command, UiSchema } from "effect/ui"
 import { Effect, Schema } from "effect"
-import { newIdempotencyKey } from "../api.ts"
 import { allowEvent, answerQuestionEvent, customResultEvent, denyEvent } from "../tool-calls.ts"
 import { ReadSession, SessionKey } from "./SessionData.ts"
 import { SessionImageDraft } from "./SessionImages.ts"
@@ -9,8 +8,8 @@ import { SessionsChanged } from "./SessionCache.ts"
 export const Submission = Schema.Struct({ body: Schema.String, key: Schema.String })
 export type Submission = typeof Submission.Type
 
-export function submission(previous: Submission | null, body: string): Submission {
-	return previous?.body === body ? previous : { body, key: newIdempotencyKey() }
+export function submission(previous: Submission | null, body: string, key: string): Submission {
+	return previous?.body === body ? previous : { body, key }
 }
 
 export const AnswerKind = Schema.Literals(["allow", "deny", "result", "answer"])
