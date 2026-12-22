@@ -14,11 +14,10 @@ import { stringify } from "yaml"
 import { listAll } from "../ChannelSetup.ts"
 import type { CheckfuClient } from "../Client.ts"
 import { formatClientError, isApiErrorEnvelope, usageError } from "../Errors.ts"
-import type { CliFailure } from "../Errors.ts"
 import { channelHash, channelRequirements } from "../Project/Channels.ts"
 import { writeLockfile } from "../Project/Lockfile.ts"
 import { hashOf } from "../Project/Plan.ts"
-import { readRemote, remoteBody } from "../Project/Resources.ts"
+import { remoteBody } from "../Project/Resources.ts"
 import type { Resource } from "../Project/Resources.ts"
 import { directories, fileType } from "../Project/Source.ts"
 import { getClient, renderOutput } from "../RootCommand.ts"
@@ -41,35 +40,26 @@ const pageQuery = (page: string | undefined) => ({
 	query: { limit: 100, ...(page === undefined ? {} : { page }) },
 })
 
-type Page<T> = {
-	readonly data: ReadonlyArray<T>
-	readonly next_page: string | null
-}
-
-const idsOf = <T extends { readonly id: string }>(
-	list: (page: string | undefined) => Effect.Effect<Page<T>, CliFailure>,
-) => Effect.map(listAll(list), (all) => all.map(({ id }) => id))
-
-const listIds = (api: CheckfuClient["api"], kind: ResourceKind) => {
+const listResources = (api: CheckfuClient["api"], kind: ResourceKind) => {
 	switch (kind) {
 		case "agent":
-			return idsOf((page) =>
+			return listAll<Resource>((page) =>
 				api.agents.list(pageQuery(page)).pipe(Effect.mapError(formatClientError)),
 			)
 		case "environment":
-			return idsOf((page) =>
+			return listAll<Resource>((page) =>
 				api.environments.list(pageQuery(page)).pipe(Effect.mapError(formatClientError)),
 			)
 		case "automation":
-			return idsOf((page) =>
+			return listAll<Resource>((page) =>
 				api.automations.list(pageQuery(page)).pipe(Effect.mapError(formatClientError)),
 			)
 		case "memory_store":
-			return idsOf((page) =>
+			return listAll<Resource>((page) =>
 				api.memory_stores.list(pageQuery(page)).pipe(Effect.mapError(formatClientError)),
 			)
 		case "vault":
-			return idsOf((page) =>
+			return listAll<Resource>((page) =>
 				api.vaults.list(pageQuery(page)).pipe(Effect.mapError(formatClientError)),
 			)
 	}
@@ -235,16 +225,15 @@ const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
 			readonly resource: Resource
 		}> = []
 		for (const kind of kinds) {
-			for (const id of yield* listIds(api, kind)) {
-				const resource = yield* readRemote(api, kind, id)
-				if (resource === null || resource.archived_at !== null) {
+			for (const resource of yield* listResources(api, kind)) {
+				if (resource.archived_at !== null) {
 					continue
 				}
 				const base = slug(nameOf(resource))
 				const name =
 					base !== "" && !taken.has(`${kind}/${base}`)
 						? base
-						: `${base === "" ? "" : `${base}-`}${id}`
+						: `${base === "" ? "" : `${base}-`}${resource.id}`
 				taken.add(`${kind}/${name}`)
 				const file = `${directories[kind]}/${name}.yaml`
 				files.set(resource.id, {
