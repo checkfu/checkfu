@@ -1,3 +1,4 @@
+import { Effect, Result } from "effect"
 import {
 	automationRunsCancel,
 	automationRunsDelivery,
@@ -11,13 +12,17 @@ import {
 import type { FetchInput } from "@checkfu/sdk/fetch"
 import { ApiError, apiRequest, withSignal } from "./api.ts"
 
-const resolveApproval = async (
+const requestError = (cause: unknown) => ({ cause })
+const isClientError = ({ cause }: ReturnType<typeof requestError>) =>
+	cause instanceof ApiError && cause.status < 500
+
+const resolveApproval = (
 	automation_run_id: string,
 	node: string,
 	resolution: "approved" | "declined",
 	visit?: number,
 	branchId?: string,
-): Promise<void> => {
+) => {
 	const path = { automation_run_id }
 	const body = {
 		node,
@@ -25,77 +30,89 @@ const resolveApproval = async (
 		...(visit === undefined ? {} : { visit }),
 		...(branchId === undefined ? {} : { branch_id: branchId }),
 	}
-	const submit = (signal?: AbortSignal) =>
-		apiRequest(automationRunsResolveApproval, { path, body, ...withSignal(signal) })
-	try {
-		await submit()
-	} catch (error) {
-		if (error instanceof ApiError && error.status < 500) {
-			throw error
-		}
-		// The decision may have committed before the response was lost. Read the exact visit.
-		const signal = AbortSignal.timeout(3000)
-		let retried = false
-		for (let attempt = 0; attempt < 3; attempt += 1) {
-			if (attempt > 0) {
-				await new Promise<void>((resolve) => {
-					setTimeout(resolve, 250)
-				})
-			}
-			try {
-				const run = await apiRequest(automationRunsRetrieve, {
-					path,
-					...(branchId === undefined ? {} : { query: { branch_id: branchId } }),
-					signal,
-				})
-				const steps = branchId === undefined ? run.steps : (run.branch_steps?.steps ?? [])
-				const step = steps.find((step) => step.node === node && (step.visit ?? 1) === (visit ?? 1))
-				const outcome = (step?.type === "approve" ? step.exit : step?.guard?.approval) ?? null
-				if (outcome === resolution) {
-					return
-				}
-				if (outcome !== null || !["queued", "running", "waiting"].includes(run.status)) {
-					break
-				}
-				if (!retried) {
-					retried = true
-					// A guarded action records its step when it finishes. Until then the same
-					// node and visit can acknowledge the existing decision without applying it twice.
-					const acknowledged = await submit(signal).then(
-						() => true,
-						() => false,
-					)
-					if (acknowledged) {
-						return
+	const submit = Effect.tryPromise({
+		try: (signal) => apiRequest(automationRunsResolveApproval, { path, body, signal }),
+		catch: requestError,
+	}).pipe(Effect.asVoid)
+	return submit.pipe(
+		Effect.catchIf(
+			(failure) => !isClientError(failure),
+			(error) => {
+				// A lost response may hide a committed decision. Reconcile only the submitted visit.
+				return Effect.gen(function* () {
+					let retried = false
+					for (let attempt = 0; attempt < 3; attempt++) {
+						if (attempt > 0) {
+							yield* Effect.sleep(250)
+						}
+						const read = yield* Effect.result(
+							Effect.tryPromise({
+								try: (signal) =>
+									apiRequest(automationRunsRetrieve, {
+										path,
+										...(branchId === undefined ? {} : { query: { branch_id: branchId } }),
+										signal,
+									}),
+								catch: requestError,
+							}),
+						)
+						if (Result.isFailure(read)) {
+							if (isClientError(read.failure)) {
+								break
+							}
+							continue
+						}
+						const run = read.success
+						const steps = branchId === undefined ? run.steps : (run.branch_steps?.steps ?? [])
+						const step = steps.find(
+							(step) => step.node === node && (step.visit ?? 1) === (visit ?? 1),
+						)
+						const outcome = (step?.type === "approve" ? step.exit : step?.guard?.approval) ?? null
+						if (outcome === resolution) {
+							return
+						}
+						if (outcome !== null || !["queued", "running", "waiting"].includes(run.status)) {
+							break
+						}
+						if (!retried) {
+							retried = true
+							// A guarded action records its step when it finishes. Until then the same
+							// node and visit can acknowledge the existing decision without applying it twice.
+							if (yield* Effect.isSuccess(submit)) {
+								return
+							}
+						}
 					}
-				}
-			} catch (readError) {
-				if (signal.aborted || (readError instanceof ApiError && readError.status < 500)) {
-					break
-				}
-			}
-		}
-		throw error
-	}
+					return yield* Effect.fail(error)
+				}).pipe(Effect.timeoutOrElse({ duration: 3000, orElse: () => Effect.fail(error) }))
+			},
+		),
+	)
 }
 
-const cancelRun = (automation_run_id: string, node?: string, visit?: number) =>
-	apiRequest(automationRunsCancel, { path: { automation_run_id }, query: { node, visit } })
-
-const answerWait = async (
+const answerWait = (
 	runId: string,
 	node: string | null,
 	resolution: "approved" | "declined" | "cancelled",
 	visit?: number,
-): Promise<void> => {
+) => {
 	if (resolution === "cancelled") {
-		await cancelRun(runId, node ?? undefined, visit)
-		return
+		return Effect.tryPromise({
+			try: (signal) =>
+				apiRequest(automationRunsCancel, {
+					path: { automation_run_id: runId },
+					query: { node: node ?? undefined, visit },
+					signal,
+				}),
+			catch: requestError,
+		}).pipe(Effect.asVoid)
 	}
 	if (node === null) {
-		throw new Error("Choose a waiting step before answering an approval.")
+		return Effect.fail(
+			requestError(new Error("Choose a waiting step before answering an approval.")),
+		)
 	}
-	await resolveApproval(runId, node, resolution, visit)
+	return resolveApproval(runId, node, resolution, visit)
 }
 
 export const workflowApi = {
@@ -110,6 +127,5 @@ export const workflowApi = {
 	delivery: (automation_run_id: string, signal?: AbortSignal) =>
 		apiRequest(automationRunsDelivery, { path: { automation_run_id }, ...withSignal(signal) }),
 	resolveApproval,
-	cancelRun,
 	answerWait,
 }
