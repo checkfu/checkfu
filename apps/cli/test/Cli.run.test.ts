@@ -47,6 +47,30 @@ const waitUntilAgentListed = <E, R>(run: Effect.Effect<CliRunResult, E, R>, name
 	)
 
 describe("checkfu run", () => {
+	it.live("keeps agent_ values on the ID path even when a name matches", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const env = { CHECKFU_API_KEY: TEST_API_KEY }
+				const name = "agent_Product Support"
+				const created = yield* cli.run(["agents", "create", "--name", name, "--model", "o3"], {
+					env,
+				})
+				expect(created.exitCode, created.stderr).toBe(0)
+				const { id } = JSON.parse(created.stdout) as { id: string }
+				yield* waitUntilAgentListed(cli.run(["agents", "list", "--name", name], { env }), name)
+				for (const value of [name, "agent_missing"]) {
+					const result = yield* cli.run(["run", "--agent", value, "hello"], { env })
+					expect(result.exitCode).toBe(NOT_FOUND_EXIT_CODE)
+					expect(result.stderr).toContain("agents list --name")
+					expect(result.stderr).toContain("request_id")
+				}
+				const run = yield* cli.run(["run", "--agent", id, "hello"], { env })
+				expect(run.exitCode, run.stderr).toBe(0)
+			}),
+		),
+	)
+
 	it.live("compares requested models with the effective Session runtime", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
@@ -569,6 +593,42 @@ describe("checkfu run", () => {
 				expect(attempts[0]?.signal.aborted).toBe(true)
 				expect(result.exitCode).toBe(7)
 				expect(result.stderr).toMatch(/sess_.*before retrying/u)
+			}),
+		),
+	)
+
+	it.live("validates the pi model before creating a Session by agent name or ID", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const env = { CHECKFU_API_KEY: TEST_API_KEY }
+				const name = "Review"
+				const created = yield* cli.run(["agents", "create", "--name", name, "--model", "o3"], {
+					env,
+				})
+				expect(created.exitCode, created.stderr).toBe(0)
+				const { id } = JSON.parse(created.stdout) as { id: string }
+				yield* waitUntilAgentListed(cli.run(["agents", "list", "--name", name], { env }), name)
+				const run = (agent: string, model: string) =>
+					cli.run(["run", "--agent", agent, "--harness", "pi", "--model", model, "hello"], { env })
+				for (const agent of [name, id]) {
+					const rejected = yield* run(agent, "no-such-model")
+					expect(rejected.stderr).toContain("400")
+				}
+				const listed = yield* cli.run(["sessions", "list"], { env })
+				expect(JSON.parse(listed.stdout)).toMatchObject({ data: [] })
+				for (const agent of [name, id]) {
+					const accepted = yield* run(agent, "gpt-5.5")
+					expect(accepted.exitCode, accepted.stderr).toBe(0)
+					const { session_id } = JSON.parse(accepted.stdout) as RunOutput
+					const session = yield* cli.run(["sessions", "retrieve", "--session-id", session_id], {
+						env,
+					})
+					expect(JSON.parse(session.stdout)).toMatchObject({
+						agent: { model: { id: "o3" } },
+						overrides: { model: { id: "gpt-5.5" } },
+					})
+				}
 			}),
 		),
 	)

@@ -32,11 +32,9 @@ import type {
 	EntryId,
 	EntryRecord,
 	Harness,
-	Observation,
 	SignalResult,
 	SignalToken,
 	SubmissionRecord,
-	TaskGraph,
 	TaskId,
 	UserInput,
 } from "@earendil-works/pi-durable"
@@ -45,6 +43,7 @@ import * as Deferred from "effect/Deferred"
 import type * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
+import * as Latch from "effect/Latch"
 import * as Predicate from "effect/Predicate"
 import * as Result from "effect/Result"
 import { checkCatalogProviderCredentials } from "./PiCatalog.ts"
@@ -1089,10 +1088,6 @@ export const abortOperation = async (pi: Harness, operationId: string): Promise<
 	return true
 }
 
-type Settled =
-	| { readonly status: "done" }
-	| { readonly status: "unanswered"; readonly reason?: string }
-
 const PAUSE_POLL_MS = 100
 
 const checkPaused = async (
@@ -1111,153 +1106,56 @@ const checkPaused = async (
 	return undefined
 }
 
-const settleOrPause = async (
-	backend: PiDurableBackend,
-	operationId: string,
-	turn: number,
-	signal: AbortSignal,
-): Promise<
-	Settled | { readonly status: "paused"; readonly calls: ReadonlyArray<ParkedAction> }
-> => {
-	const stop = new AbortController()
-	const settled = backend.wait(operationId, AbortSignal.any([signal, stop.signal]))
-	settled.catch(() => undefined)
-	try {
-		const pi = await backend.pi()
-		if (typeof pi.observeTaskGraph !== "function") {
-			while (true) {
-				let clearTick: (() => void) | undefined
-				const tick = new Promise<undefined>((resolve) => {
-					const handle = setTimeout(resolve, PAUSE_POLL_MS)
-					clearTick = () => {
-						clearTimeout(handle)
-					}
-				})
-				let winner: Settled | undefined
-				try {
-					winner = await Promise.race([settled, tick])
-				} finally {
-					clearTick?.()
-				}
-				if (winner !== undefined) {
-					return winner
-				}
-				if (signal.aborted) {
-					return await settled
-				}
-				const calls = await checkPaused(await backend.pi(), operationId, turn)
-				if (calls !== undefined) {
-					stop.abort()
-					return { status: "paused", calls }
-				}
-			}
+const observePause = (backend: PiDurableBackend, operationId: string, turn: number) =>
+	Effect.gen(function* () {
+		const pi = yield* Effect.promise(() => backend.pi())
+		const signal = yield* Effect.abortSignal
+		const wake = Latch.makeUnsafe(false)
+		let ended = typeof pi.observeTaskGraph !== "function"
+		const end = () => {
+			ended = true
+			wake.openUnsafe()
 		}
-
-		const observeStop = new AbortController()
-		let observation: Observation<TaskGraph> | undefined
-		let finished = false
-		let ended = false
-		let checkPending = false
-		let wake: (() => void) | undefined
-		const notify = () => {
-			const pendingWake = wake
-			wake = undefined
-			pendingWake?.()
-		}
-		const detachObservation = () => {
-			const current = observation
-			observation = undefined
-			current?.detach()
-		}
-		try {
-			const attach = pi
-				.observeTaskGraph(
-					{
-						advance: (call) => {
-							if (call.kind === "value" && mayHaveParkedActions(call.value)) {
-								checkPending = true
-								notify()
-							}
-						},
-						end: () => {
-							ended = true
-							notify()
-						},
-					},
-					withAbortSignal(AbortSignal.any([signal, observeStop.signal]), BACKGROUND_CONTEXT),
-				)
-				.then(
-					(obs) => {
-						if (finished) {
-							obs.detach()
-							return undefined
+		const attach = async () => {
+			const observation = await pi.observeTaskGraph(
+				{
+					advance(call) {
+						if (call.kind === "value" && mayHaveParkedActions(call.value)) {
+							wake.openUnsafe()
 						}
-						observation = obs
-						return obs
 					},
-					() => {
-						ended = true
-						return undefined
-					},
-				)
-			const initial = await Promise.race([
-				settled.then((result) => ({ kind: "settled" as const, result })),
-				attach.then((obs) => ({ kind: "attached" as const, obs })),
-			])
-			if (initial.kind === "settled") {
-				return initial.result
+					end,
+				},
+				withAbortSignal(signal, BACKGROUND_CONTEXT),
+			)
+			// A backend may finish registration after the race has interrupted this fiber.
+			if (signal.aborted) {
+				observation.detach()
+				return
 			}
-			if (initial.obs !== undefined && mayHaveParkedActions(initial.obs.value)) {
-				checkPending = true
+			signal.addEventListener("abort", () => observation.detach(), { once: true })
+			if (mayHaveParkedActions(observation.value)) {
+				wake.openUnsafe()
 			}
-			while (true) {
-				if (checkPending) {
-					checkPending = false
-					if (signal.aborted) {
-						return await settled
-					}
-					const check = checkPaused(pi, operationId, turn)
-					check.catch(() => undefined)
-					const checked = await Promise.race([
-						settled.then((result) => ({ kind: "settled" as const, result })),
-						check.then((calls) => ({ kind: "checked" as const, calls })),
-					])
-					if (checked.kind === "settled") {
-						return checked.result
-					}
-					if (checked.calls !== undefined) {
-						stop.abort()
-						return { status: "paused", calls: checked.calls }
-					}
-					if (checkPending) {
-						continue
-					}
-				}
-				if (ended || signal.aborted) {
-					return await settled
-				}
-				const next = await Promise.race([
-					settled.then((result) => ({ kind: "settled" as const, result })),
-					new Promise<{ readonly kind: "wake" }>((resolve) => {
-						wake = () => resolve({ kind: "wake" })
-					}),
-				])
-				wake = undefined
-				if (next.kind === "settled") {
-					return next.result
-				}
-			}
-		} finally {
-			finished = true
-			observeStop.abort()
-			notify()
-			detachObservation()
 		}
-	} catch (error) {
-		stop.abort()
-		throw error
-	}
-}
+		if (!ended) {
+			void attach().catch(end)
+		}
+		while (true) {
+			if (!ended) {
+				yield* wake.await
+				wake.closeUnsafe()
+			}
+			const current = ended ? yield* Effect.promise(() => backend.pi()) : pi
+			const calls = yield* Effect.promise(() => checkPaused(current, operationId, turn))
+			if (calls !== undefined) {
+				return { status: "paused" as const, calls }
+			}
+			if (ended) {
+				yield* Effect.sleep(PAUSE_POLL_MS)
+			}
+		}
+	})
 
 /** Snapshots partial turn usage and reported tool/MCP keys when a turn pauses on parked actions. */
 export const pausePiDurableTurn = (
@@ -1636,8 +1534,11 @@ const observeAdmittedPiTurn = Effect.fn("PiDurableEngine.observeAdmittedTurn")(f
 			},
 		}
 	}
-	const settled = yield* Effect.promise((signal) =>
-		settleOrPause(backend, operationId, turn, signal),
+	const settled = yield* Effect.scoped(
+		Effect.raceFirst(
+			Effect.promise((signal) => backend.wait(operationId, signal)),
+			observePause(backend, operationId, turn),
+		),
 	)
 	const late = settled.status === "paused" ? [] : yield* endLateSteers(backend, operationId)
 	if (late.length > 0) {

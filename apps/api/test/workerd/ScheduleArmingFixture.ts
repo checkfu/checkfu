@@ -1,4 +1,5 @@
 import { withRuntimeDrivers, automationDrivers } from "../../src/RuntimeDrivers.ts"
+import * as Schema from "effect/Schema"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { AutomationId, McpEventRegistration } from "@checkfu/domain/Automation"
 import {
@@ -40,7 +41,7 @@ import { AutomationRunExecutor } from "../../src/Workflow/AutomationRunExecutorS
 import type { AutomationRunExecutorService } from "../../src/Workflow/AutomationRunExecutorService.ts"
 
 type AlarmCounterShape = {
-	readonly arm: (at: number) => Effect.Effect<{ readonly rejected: boolean }>
+	readonly arm: (at: number, notify?: string) => Effect.Effect<{ readonly rejected: boolean }>
 	readonly cancel: () => Effect.Effect<"Cancelled" | "NotScheduled" | "AlreadyExecuted">
 	readonly count: () => Effect.Effect<{ readonly runs: number }>
 }
@@ -77,7 +78,21 @@ const AlarmCounterDOLive = AlarmCounterDO.make(
 				Effect.promise(async () => {
 					ensureSchema()
 					await alarms.runDue(nowMs, {
-						fire_counter: (job) => {
+						fire_counter: async (job) => {
+							if (job.payloadJson !== "null") {
+								const notify = Schema.decodeSync(Schema.fromJsonString(Schema.String))(
+									job.payloadJson,
+								)
+								const first =
+									sqlOne(
+										sql,
+										"INSERT OR IGNORE INTO executed_jobs VALUES ('interrupted') RETURNING job_id",
+									) !== undefined
+								await fetch(notify + (first ? "/started" : "/resumed"))
+								if (first) {
+									state.raw.abort("Interrupt the first alarm delivery")
+								}
+							}
 							sql.transaction(() => {
 								sql.exec("UPDATE counter_state SET runs = runs + 1 WHERE id = 1")
 								sql.exec("INSERT OR REPLACE INTO executed_jobs (job_id) VALUES (?)", job.jobId)
@@ -88,7 +103,7 @@ const AlarmCounterDOLive = AlarmCounterDO.make(
 			)
 		return Effect.succeed<AlarmCounterShape & Cloudflare.DurableObjectShape>({
 			alarm,
-			arm: (at) =>
+			arm: (at, notify) =>
 				Effect.promise(async () => {
 					ensureSchema()
 					if (!Number.isFinite(at) || at <= 0) {
@@ -98,6 +113,7 @@ const AlarmCounterDOLive = AlarmCounterDO.make(
 					await alarms.schedule({
 						jobId: "alarm",
 						kind: "fire_counter",
+						payload: notify,
 						dueAt: at,
 						policy: "retry",
 					})
@@ -325,6 +341,11 @@ export default ScheduleArmingFixture.make(
 						return HttpServerResponse.jsonUnsafe(yield* counter().arm(0))
 					case "/cancel":
 						return HttpServerResponse.jsonUnsafe({ outcome: yield* counter().cancel() })
+					case "/interrupt": {
+						const notify = yield* Config.String("OAUTH_PROVIDER_URL").pipe(Effect.orDie)
+						yield* counter().arm((yield* Clock.currentTimeMillis) + 250, notify)
+						return HttpServerResponse.empty({ status: 202 })
+					}
 					case "/arm":
 					case "/arm-deferred": {
 						const delay = path === "/arm" ? 250 : 20_000

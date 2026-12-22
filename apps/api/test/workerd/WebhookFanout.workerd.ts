@@ -1,6 +1,7 @@
 import { writeFileSync } from "node:fs"
 import * as Schema from "effect/Schema"
 import { piSessionHelpers, startPiSessionStack } from "./PiSessionStack.ts"
+import { WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import { createServer } from "node:http"
 import { expect, it } from "vitest"
 import {
@@ -1287,6 +1288,260 @@ it(
 				])
 		} finally {
 			await worker.stop()
+		}
+	},
+)
+
+it(
+	"keeps healthy webhook delivery independent across pages and workspaces during retry bursts",
+	{ timeout: 360_000 },
+	async () => {
+		type Delivery = {
+			readonly event_id: string
+			readonly status: string
+			readonly attempt_count: number
+			readonly created_at: string
+			readonly completed_at: string | null
+			readonly next_attempt_at: string | null
+		}
+		type Problem = "fast" | "timeout" | "throttled" | "unavailable"
+		type Attempt = { target: string; event: string; at: number; problem: Problem }
+		let problem: Problem = "fast"
+		const attempts: Array<Attempt> = []
+		const receiver = createServer((request, response) => {
+			const target = request.headers[WEBHOOK_EGRESS_TARGET_HEADER]
+			if (typeof target !== "string") {
+				response.writeHead(400).end()
+				return
+			}
+			let body = ""
+			request.setEncoding("utf8")
+			request.on("data", (chunk: string) => {
+				body += chunk
+			})
+			request.on("end", () => {
+				const event = decodeEnvelope(body).id
+				const first = !attempts.some((a) => a.target === target && a.event === event)
+				const fault: Problem =
+					first && target.endsWith(problem === "throttled" ? "/0/late" : "/0/early")
+						? problem
+						: "fast"
+				attempts.push({ target, event, at: Date.now(), problem: fault })
+				const reply = () => {
+					response.writeHead(200, { "content-type": "application/json" })
+					response.end(
+						JSON.stringify(
+							fault === "timeout"
+								? { kind: "timeout" }
+								: {
+										kind: "response",
+										status: fault === "throttled" ? 429 : fault === "unavailable" ? 503 : 204,
+									},
+						),
+					)
+				}
+				if (fault === "fast") {
+					reply()
+				} else {
+					setTimeout(reply, 2000)
+				}
+			})
+		})
+		try {
+			await new Promise<void>((resolve, reject) => {
+				receiver.once("error", reject)
+				receiver.listen(0, "127.0.0.1", resolve)
+			})
+			const address = receiver.address()
+			if (!address || typeof address === "string") {
+				throw new Error("Missing local receiver")
+			}
+			const worker = await startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", undefined, {
+				webhookEgressUrl: `http://127.0.0.1:${address.port}/egress`,
+			})
+			try {
+				const { apiJson } = apiAt(() => worker.baseUrl)
+				const setups = await Promise.all(
+					[0, 1].map(async (workspace) => {
+						const ws = await apiJson<{ id: string }>("/v1/workspaces", {
+							method: "POST",
+							body: { name: `Isolation ${workspace}` },
+						})
+						expect(ws.status).toBe(201)
+						const headers = { [WORKSPACE_HEADER]: ws.body.id }
+						const register = async (label: string, event = "agent.created") => {
+							const url = `https://receiver.example.test/${workspace}/${label}`
+							const webhook = await apiJson<{ id: string }>("/v1/webhooks", {
+								method: "POST",
+								headers,
+								body: { url, event_types: [event] },
+							})
+							expect(webhook.status).toBe(201)
+							const deliveries = async () => {
+								const list = await apiJson<{ data: Array<Delivery> }>(
+									`/v1/webhooks/${webhook.body.id}/deliveries`,
+									{ headers },
+								)
+								expect(list.status).toBe(200)
+								return list.body.data
+							}
+							return { url, deliveries }
+						}
+						const healthy = await register("healthy")
+						const early = await register("early")
+						for (let i = 2; i < WEBHOOK_FANOUT_PAGE_SIZE; i++) {
+							await register(String(i), "agent.archived")
+						}
+						const late = await register("late")
+						return { headers, healthy, early, late }
+					}),
+				)
+				const results: Array<{
+					workspace: number
+					mode: Problem
+					enqueue: number
+					first: number
+					overdue: number
+					completion: number
+				}> = []
+				const retries: Array<{ event: string; target: string; due: number }> = []
+				const starts: Array<number> = []
+				const retryDelay: Array<number> = []
+				for (const mode of [
+					"fast",
+					"fast",
+					"timeout",
+					"throttled",
+					"unavailable",
+					"timeout",
+					"throttled",
+					"unavailable",
+					"fast",
+					"fast",
+				] as const) {
+					problem = mode
+					const started = Date.now()
+					starts.push(started)
+					const events = await Promise.all(
+						setups.map(async ({ headers }) => {
+							const agent = await apiJson<{ id: string }>("/v1/agents", {
+								method: "POST",
+								headers,
+								body: { name: "Burst", model: "gpt-4o-mini" },
+							})
+							expect(agent.status).toBe(201)
+							return `evt_agent_${agent.body.id}_1`
+						}),
+					)
+					await expect
+						.poll(() => attempts.filter((a) => events.includes(a.event)).length, {
+							timeout: 15_000,
+						})
+						.toBe(6)
+					await Promise.all(
+						setups.map(async ({ healthy, early, late }, workspace) => {
+							const event = events[workspace]
+							const first = attempts.find((a) => a.target === healthy.url && a.event === event)
+							let row: Delivery | undefined
+							await expect
+								.poll(
+									async () => {
+										row = (await healthy.deliveries()).find((r) => r.event_id === event)
+										return row?.status
+									},
+									{ timeout: 15_000 },
+								)
+								.toBe("succeeded")
+							if (!first || !row?.completed_at) {
+								throw new Error("Missing delivery timestamps")
+							}
+							expect(row.attempt_count).toBe(1)
+							const queued = Date.parse(row.created_at)
+							results.push({
+								workspace,
+								mode,
+								enqueue: queued - started,
+								first: first.at - started,
+								overdue: Math.max(0, first.at - queued),
+								completion: Date.parse(row.completed_at) - started,
+							})
+							if (workspace === 0 && mode !== "fast") {
+								const endpoint = mode === "throttled" ? late : early
+								let pending: Delivery | undefined
+								await expect
+									.poll(
+										async () => {
+											pending = (await endpoint.deliveries()).find(
+												(r) => r.event_id === event && r.attempt_count === 1,
+											)
+											return pending?.next_attempt_at
+										},
+										{ timeout: 15_000 },
+									)
+									.toBeTypeOf("string")
+								if (!pending?.next_attempt_at) {
+									throw new Error("Missing scheduled retry")
+								}
+								retries.push({
+									target: endpoint.url,
+									event: pending.event_id,
+									due: Date.parse(pending.next_attempt_at),
+								})
+							}
+						}),
+					)
+					await pauseMs(Math.max(0, started + 3500 - Date.now()))
+				}
+				await expect.poll(() => attempts.length, { timeout: 60_000 }).toBe(66)
+				for (const retry of retries) {
+					const dispatches = attempts.filter(
+						(a) => a.event === retry.event && a.target === retry.target,
+					)
+					expect(dispatches).toHaveLength(2)
+					expect(dispatches[1]?.problem).toBe("fast")
+					const retryAt = dispatches[1]?.at
+					if (retryAt === undefined) {
+						throw new Error("No retry")
+					}
+					expect(retryAt).toBeGreaterThanOrEqual(retry.due)
+					retryDelay.push(retryAt - retry.due)
+				}
+				for (const setup of setups) {
+					for (const endpoint of [setup.healthy, setup.early, setup.late]) {
+						await expect
+							.poll(
+								async () =>
+									(await endpoint.deliveries()).filter((row) => row.status === "succeeded").length,
+								{ timeout: 10_000 },
+							)
+							.toBe(10)
+					}
+				}
+				const controls = results.slice(0, 4)
+				const threshold = 2 * Math.max(...controls.map((r) => r.completion)) + 1000
+				if (process.env.CHECKFU_WEBHOOK_MEASUREMENTS !== undefined) {
+					writeFileSync(
+						process.env.CHECKFU_WEBHOOK_MEASUREMENTS,
+						JSON.stringify({
+							starts,
+							threshold,
+							results,
+							attempts: attempts.length,
+							failures: retries.length,
+							retryDelay,
+						}),
+					)
+				}
+				expect(attempts.filter((a) => a.problem !== "fast")).toHaveLength(6)
+				expect(Math.max(...results.map((r) => r.completion))).toBeLessThanOrEqual(threshold)
+			} finally {
+				await worker.stop()
+			}
+		} finally {
+			receiver.closeAllConnections()
+			await new Promise<void>((resolve) => {
+				receiver.close(() => resolve())
+			})
 		}
 	},
 )

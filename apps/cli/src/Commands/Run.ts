@@ -17,6 +17,7 @@ import {
 	FAILURE_EXIT_CODE,
 	actionRequired,
 	formatClientError,
+	isApiErrorEnvelope,
 	isGatewayError,
 	networkFailure,
 	notFound,
@@ -43,7 +44,7 @@ const runFlags = {
 	agent: Flag.String("agent").pipe(
 		Flag.withMetavar("ID|NAME"),
 		Flag.withDescription(
-			"Agent ID (agent_...) or the name of an existing agent to run with (defaults to reusing or creating an agent named default)",
+			"Agent ID or existing name. Values starting with agent_ are always IDs. Omitting this flag reuses or creates the default agent.",
 		),
 		Flag.optional,
 	),
@@ -138,7 +139,7 @@ const resolveDefaultModel = (
 		return DEFAULT_MODEL_BY_HARNESS[harness]
 	})
 
-type NamedAgent = { readonly id: string; readonly harness: string; readonly modelId: string }
+type NamedAgent = { readonly id: string; readonly modelId: string }
 
 /** The agents an exact name matches, or failing that the ones it matches ignoring case and edges. */
 const findAgentsByName = (client: CheckfuClient, name: string) =>
@@ -159,7 +160,7 @@ const findAgentsByName = (client: CheckfuClient, name: string) =>
 				})
 				.pipe(Effect.mapError(formatClientError))
 			for (const entry of response.data) {
-				const agent = { id: entry.id, harness: entry.harness, modelId: entry.model.id }
+				const agent = { id: entry.id, modelId: entry.model.id }
 				if (entry.name === name) {
 					exact.push(agent)
 				} else if (entry.name.trim().toLowerCase() === target) {
@@ -194,7 +195,7 @@ const resolveOrCreateAgent = (
 		const matches = yield* findAgentsByName(client, name)
 		const [only, ...others] = matches
 		if (only !== undefined && others.length === 0) {
-			return { ...only, created: false }
+			return only
 		}
 		if (only !== undefined) {
 			return yield* usageError(
@@ -221,9 +222,7 @@ const resolveOrCreateAgent = (
 			.pipe(Effect.mapError(formatClientError))
 		return {
 			id: created.id,
-			harness: created.harness,
 			modelId: created.model.id,
-			created: true,
 		}
 	})
 
@@ -358,41 +357,13 @@ export const runCommand = Command.make("run", runFlags, (input) =>
 				)
 			}
 		} else {
-			let sessionAgent:
-				| string
-				| {
-						readonly type: "agent"
-						readonly id: string
-						readonly overrides: { readonly model: string }
-				  }
-			let needsRuntimeSelection = false
-
-			if (agentRaw !== undefined && agentRaw.startsWith(AGENT_ID_PREFIX)) {
-				if (harness === undefined && model !== undefined) {
-					sessionAgent = { type: "agent", id: agentRaw, overrides: { model } }
-				} else {
-					sessionAgent = agentRaw
-					needsRuntimeSelection = harness !== undefined
-				}
-			} else {
-				const resolved = yield* resolveOrCreateAgent(client, {
-					agentName: agentRaw,
-					harness,
-					model,
-				})
-				if (
-					!resolved.created &&
-					harness === undefined &&
-					model !== undefined &&
-					model !== resolved.modelId
-				) {
-					sessionAgent = { type: "agent", id: resolved.id, overrides: { model } }
-				} else {
-					sessionAgent = resolved.id
-					needsRuntimeSelection = !resolved.created && harness !== undefined
-				}
-			}
-
+			const agent = agentRaw?.startsWith(AGENT_ID_PREFIX)
+				? { id: agentRaw, modelId: undefined }
+				: yield* resolveOrCreateAgent(client, { agentName: agentRaw, harness, model })
+			const sessionAgent =
+				model !== undefined && model !== agent.modelId
+					? { type: "agent" as const, id: agent.id, overrides: { model } }
+					: agent.id
 			const sessionKey = yield* client.generateIdempotencyKey
 			const session = yield* client.api.sessions
 				.create({
@@ -402,20 +373,24 @@ export const runCommand = Command.make("run", runFlags, (input) =>
 						...(environmentId === undefined ? {} : { environment_id: environmentId }),
 					},
 				})
-				.pipe(Effect.mapError(formatClientError))
-			sessionId = session.id
-
-			if (needsRuntimeSelection) {
-				yield* maybeSelectRuntime(
-					client,
-					sessionId,
-					{
-						harness: session.agent.harness,
-						modelId: session.agent.model.id,
-					},
-					{ harness, model },
+				.pipe(
+					Effect.mapError((error) => {
+						const failure = formatClientError(error)
+						if (
+							agentRaw?.startsWith(AGENT_ID_PREFIX) &&
+							isApiErrorEnvelope(error) &&
+							error.error.type === "not_found_error" &&
+							"resource_id" in error.error &&
+							error.error.resource_id === agentRaw
+						) {
+							return notFound(
+								`${failure.message} Values starting with agent_ are treated as IDs. For a name, run ${COMMAND} agents list --name "NAME" and pass the returned ID to --agent.`,
+							)
+						}
+						return failure
+					}),
 				)
-			}
+			sessionId = session.id
 		}
 
 		const settled = yield* executeRun(client, sessionId, prompt, timeoutSeconds)

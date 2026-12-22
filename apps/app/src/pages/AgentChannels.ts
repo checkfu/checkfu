@@ -1,12 +1,12 @@
 import { Chip, DataTable } from "@checkfu/ui/collection"
-import { Callout } from "@checkfu/ui/controls"
+import { Button, Callout } from "@checkfu/ui/controls"
 import { timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
 import * as stylex from "@stylexjs/stylex"
-import { Schema } from "effect"
-import { Component, UiSchema } from "effect/ui"
+import { Effect, Schema } from "effect"
+import { Command, Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { agentChannelsPath } from "../agent-navigation.ts"
 import { registrationLabel } from "../channel-setup.ts"
@@ -27,7 +27,14 @@ const styles = stylex.create({
 	row: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: space.sm },
 })
 
-const Message = UiSchema.TaggedEnum({ Navigate: { href: Schema.String } })
+class RetryChannels extends Command.Service<RetryChannels>()("dashboard/RetryAgentChannels", {
+	args: { agent: Schema.String },
+	invalidates: ({ agent }) => [ListAgentChannels.entry({ agent })],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+const Message = UiSchema.TaggedEnum({ Navigate: { href: Schema.String }, Retry: {} })
 
 const loading = <M>(h: Html.H<M>, result: { readonly _tag: string }, label: string) =>
 	h.p
@@ -71,7 +78,10 @@ export const AgentChannels = Html.component({
 })
 	.make({
 		init: () => null,
-		update: { Navigate: ($, { href }) => $.run(Navigate.make({ href })) },
+		update: {
+			Navigate: ($, { href }) => $.run(Navigate.make({ href })),
+			Retry: ($) => $.run(RetryChannels.make({ agent: $.props.agent })),
+		},
 		view: (h) => {
 			const { agent, channel, type, from } = h.props
 			const list = agentChannelsPath(agent, from === undefined ? {} : { from })
@@ -98,7 +108,8 @@ export const AgentChannels = Html.component({
 				channel: "new",
 				...(from === undefined ? {} : { from }),
 			})
-			const rows = valueOf(h.queries.channels)
+			const result = valueOf(h.queries.channels)
+			const rows = result?.rows
 			const failure = errorOf(h.queries.channels)
 			return h.section.attrs({ "aria-label": "Channels", ...sx(styles.root) }).children(
 				h.div
@@ -112,6 +123,19 @@ export const AgentChannels = Html.component({
 							"Add channel",
 						),
 					),
+				result?.complete === false
+					? h.p
+							.attr("role", "status")
+							.children("Only part of the workspace was checked. Some channels may be missing.")
+					: null,
+				failure !== undefined ||
+					rows?.some(({ activity }) => activity === "unavailable" || activity === "partial") ||
+					result?.complete === false
+					? Button(h, { variant: "outline" })
+							.disabled(h.queries.channels.waiting)
+							.on("click", Message.Retry())
+							.children("Retry")
+					: null,
 				failure !== undefined
 					? Callout(h, "error", [failure.message])
 					: rows === undefined
@@ -120,7 +144,9 @@ export const AgentChannels = Html.component({
 								label: "Channels",
 								rows,
 								rowKey: ({ id }) => id,
-								empty: "This agent is not on any channel yet.",
+								empty: result?.complete
+									? "This agent is not on any channel yet."
+									: "No matching channels in the pages checked.",
 								stackOnSmall: true,
 								columns: [
 									{
@@ -142,7 +168,7 @@ export const AgentChannels = Html.component({
 										cell: ({ registration, stepsLeft, activity }) => {
 											const status = registrationLabel(registration?.status, "the vendor", {
 												stepsLeft,
-												received: activity !== null,
+												received: activity === "unavailable" ? "unknown" : activity !== "empty",
 											})
 											return Chip(h, status.label, status.tone)
 										},
@@ -150,14 +176,22 @@ export const AgentChannels = Html.component({
 									{
 										key: "activity",
 										heading: "Last message",
-										cell: ({ activity }) =>
-											activity === null
-												? h.span.attrs(sx(ui.hint)).children("No messages yet")
-												: timeAgo(activity.last_activity_at),
+										cell: ({ activity }) => {
+											switch (activity) {
+												case "empty":
+													return h.span.attrs(sx(ui.hint)).children("No messages yet")
+												case "partial":
+													return "Latest message unknown"
+												case "unavailable":
+													return "Activity unavailable"
+												default:
+													return timeAgo(activity.latest)
+											}
+										},
 									},
 								],
 							}),
 			)
 		},
 	})
-	.pipe(Component.provide([ListAgentChannels.layer]))
+	.pipe(Component.provide([ListAgentChannels.layer, RetryChannels.layer]))

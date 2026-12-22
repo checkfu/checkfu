@@ -17,7 +17,7 @@ import { performance } from "node:perf_hooks"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import * as Schema from "effect/Schema"
 import { collectCodebaseMetrics } from "./CodebaseMetrics.ts"
-import { BenchmarkBaselineJson } from "./Schema.ts"
+import { BenchmarkBaselineJson, RepoGcSample } from "./Schema.ts"
 import type { BenchmarkBaseline, WorkerBundleMetric } from "./Schema.ts"
 
 export const EXCLUDED_WALK_DIRS = new Set([
@@ -258,8 +258,19 @@ export const runBenchmark = async (options?: {
 	}
 }
 
-if (process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.filename) {
-	const args = process.argv.slice(2)
+const isMain = process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.filename
+const args = process.argv.slice(2)
+if (isMain && args[0] === "--repo-gc") {
+	const { benchmarkRepoGc } = await import("./RepoGc.ts")
+	const history = Number(args[1] ?? 1000)
+	const samples = []
+	for (const mode of ["reopened", "warm"] as const) {
+		samples.push(await benchmarkRepoGc(history, mode))
+	}
+	process.stdout.write(
+		Schema.encodeSync(Schema.fromJsonString(Schema.Array(RepoGcSample)))(samples) + "\n",
+	)
+} else if (isMain) {
 	const writeIndex = args.indexOf("--write")
 	const writePath = writeIndex >= 0 ? args[writeIndex + 1] : undefined
 	const phaseIndex = args.indexOf("--phase")

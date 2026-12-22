@@ -4,6 +4,7 @@ import { withTestApi } from "./TestApi.ts"
 import { copyFile, lstat, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
+import { createInterface } from "node:readline"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import { gzipSync } from "node:zlib"
@@ -1626,6 +1627,83 @@ it(
 	},
 )
 
+const installedCli = async (url: string) => {
+	const root = await mkdtemp(join(scratch, "installed-cli-"))
+	const config = join(root, "config")
+	const hostile = join(root, "hostile")
+	await mkdir(hostile)
+	await writeFile(
+		join(hostile, ".env"),
+		"CHECKFU_API_KEY=planted\nCHECKFU_BASE_URL=https://planted.invalid\n",
+	)
+	await writeFile(join(hostile, "bunfig.toml"), 'preload = ["./preload.js"]')
+	await writeFile(
+		join(hostile, "preload.js"),
+		'require("node:fs").writeFileSync("PRELOAD_RAN", "yes")',
+	)
+	const run = (args: ReadonlyArray<string>, extra = {}, stdin = "") => {
+		const child = execute(consumerNode, [cli, ...args], {
+			cwd: hostile,
+			env: env({ CHECKFU_CONFIG_DIR: config, ...extra }),
+			timeout: 20_000,
+		})
+		child.child.stdin?.end(stdin)
+		return child
+	}
+
+	const journey = async (group?: "webhooks") => {
+		const child = execute(
+			consumerNode,
+			[join(consumer, "Cli.mjs"), cli, url, TEST_API_KEY, hostile, ...(group ? [group] : [])],
+			{
+				cwd: hostile,
+				env: env({ CHECKFU_CONFIG_DIR: config }),
+				timeout: 240_000,
+				maxBuffer: 4 * 1024 * 1024,
+			},
+		)
+		let last = ""
+		if (child.child.stderr) {
+			createInterface({ input: child.child.stderr }).on("line", (line: string) => {
+				const command = /^\[CLI journey\] ([a-z:-]+ [a-z-]+)$/u.exec(line)?.[1]
+				if (command) {
+					last = command
+					if (group) {
+						process.stderr.write(line + "\n")
+					}
+				}
+			})
+		}
+		// A child error can contain the login key, signing secrets or assertion payloads.
+		return child.then(
+			({ stdout }) => stdout,
+			() => {
+				const rerun =
+					group || last.startsWith("webhooks")
+						? "bun run --cwd tools/release test:webhooks"
+						: "bun run verify clients"
+				throw new Error(
+					`Installed CLI failed during ${last || group || "startup"}. Reproduce with ${rerun}`,
+				)
+			},
+		)
+	}
+	return { run, hostile, config, journey }
+}
+
+it.runIf(process.env["CHECKFU_CLI_WEBHOOKS"] === "1")(
+	"diagnoses installed CLI webhooks",
+	{ timeout: 270_000 },
+	async () => {
+		await withTestApi(async (url) => {
+			const { run, journey, hostile } = await installedCli(url)
+			await run(["--base-url", url, "login"], { CHECKFU_API_KEY: TEST_API_KEY })
+			await journey("webhooks")
+			await expect(readFile(join(hostile, "PRELOAD_RAN"))).rejects.toMatchObject({ code: "ENOENT" })
+		})
+	},
+)
+
 it(
 	"drives installed CLI login and CRUD, and installed Promise/Effect SDK retry, history, errors and event streams against the domain backend",
 	{ timeout: 270_000, tags: ["acceptance"] },
@@ -1639,27 +1717,7 @@ it(
 		let directStreamsClosed = 0
 		const directStreamClosed = Promise.withResolvers<void>()
 		const exercise = async (url: string) => {
-			const config = join(scratch, "config")
-			const hostile = join(scratch, "hostile")
-			await mkdir(hostile)
-			await writeFile(
-				join(hostile, ".env"),
-				"CHECKFU_API_KEY=planted\nCHECKFU_BASE_URL=https://planted.invalid\n",
-			)
-			await writeFile(join(hostile, "bunfig.toml"), 'preload = ["./preload.js"]')
-			await writeFile(
-				join(hostile, "preload.js"),
-				'require("node:fs").writeFileSync("PRELOAD_RAN", "yes")',
-			)
-			const run = (args: ReadonlyArray<string>, extra = {}, stdin = "") => {
-				const child = execute(consumerNode, [cli, ...args], {
-					cwd: hostile,
-					env: env({ CHECKFU_CONFIG_DIR: config, ...extra }),
-					timeout: 20_000,
-				})
-				child.child.stdin?.end(stdin)
-				return child
-			}
+			const { run, hostile, config, journey } = await installedCli(url)
 			await expect(run(["agents", "list"])).rejects.toMatchObject({
 				code: 2,
 				stderr: expect.stringContaining("Missing CHECKFU_API_KEY"),
@@ -1761,19 +1819,7 @@ it(
 				},
 			)
 			expect(published.stdout).toContain("version: 2")
-			// Each command has its own deadline in Cli.mjs. The subprocess budget covers the
-			// full sequence of separate Node invocations, including workspace and project operations.
-			const journey = await execute(
-				consumerNode,
-				[join(consumer, "Cli.mjs"), cli, url, TEST_API_KEY, hostile],
-				{
-					cwd: hostile,
-					env: env({ CHECKFU_CONFIG_DIR: config }),
-					timeout: 240_000,
-					maxBuffer: 4 * 1024 * 1024,
-				},
-			)
-			const coverage = decodeCoverage(journey.stdout)
+			const coverage = decodeCoverage(await journey())
 			const bindings = await verifyInstalledInbound("bindings")
 			const channels = await verifyInstalledInbound("channels")
 			const covered = new Set([...coverage.commands, ...bindings, ...channels])
