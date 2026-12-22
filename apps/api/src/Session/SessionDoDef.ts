@@ -398,6 +398,9 @@ export type SessionObjectShape = {
 		readonly text: string
 		readonly is_error: boolean
 	}) => Effect.Effect<"accepted" | "unknown" | "answered" | "expired">
+	readonly commitToolAnswer: (
+		input: Parameters<SessionStore["commitToolAnswer"]>[0],
+	) => Effect.Effect<Awaited<ReturnType<SessionStore["commitToolAnswer"]>>>
 	readonly resolveToolConfirmation: (input: {
 		readonly id: string
 		readonly status: "approved" | "denied" | "returned" | "cancelled" | "expired"

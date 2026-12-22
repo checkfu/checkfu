@@ -98,7 +98,7 @@ import type { PreloadedWebhookFirstPageValue } from "../Webhooks/WebhookEventsLi
 import { AutomationClient } from "../Workflow/AutomationClient.ts"
 import { lifecycleBoundary } from "../LifecycleBoundary.ts"
 import { SessionClient } from "./SessionClient.ts"
-import type { SessionClientService } from "./SessionClient.ts"
+import type { SessionClientService, SessionStub } from "./SessionClient.ts"
 import { SessionEventBus } from "./SessionEventBus.ts"
 import {
 	SessionRecoveryTickMs,
@@ -120,7 +120,6 @@ import type { SessionExtendedContext } from "./SessionSnapshotCodec.ts"
 import { publishSessionTo, sessionWebhookEvent } from "./SessionPublication.ts"
 import { MAX_EVENT_PAGE_LIMIT } from "./SessionStore.ts"
 import type { SessionEventRow, SessionSnapshot } from "./SessionStore.ts"
-import type { SessionDetailsRecord } from "./SessionRuntimeStore.ts"
 
 interface QueuedTurnMessage {
 	readonly text: string
@@ -1963,7 +1962,21 @@ export const makeSessionRunner = Effect.gen(function* () {
 						return null
 					}
 					if (state.status === "running" && state.turn > 0) {
-						const segment = Math.max(1, details.model_requests_started)
+						let segment = Math.max(1, details.model_requests_started)
+						if (details.open_model_request_id === null) {
+							const last = (yield* stub.listEvents({
+								types: ["session.status_running"],
+								order: "desc",
+								limit: 1,
+							})).data[0]
+							const next = details.model_requests_started + 1
+							if (
+								last?.eventId ===
+								submittedSessionEventId(sessionId, `running:${state.turn}:${next}`)
+							) {
+								segment = next
+							}
+						}
 						const cachedBatch = activeTurnInputs.get(`${sessionId}:${state.turn}`)
 						const batch =
 							cachedBatch !== undefined && cachedBatch.length > 0
@@ -2998,54 +3011,31 @@ export const makeSessionRunner = Effect.gen(function* () {
 			return outcome.result
 		})
 
-	const continueAfterAnswer = (
+	const commitAnswer = (
 		sessionId: SessionId,
 		workspaceId: WorkspaceId,
-		turn: number,
-		details: SessionDetailsRecord,
-		answeredId: string,
+		input: Parameters<SessionStub["commitToolAnswer"]>[0],
 	) =>
 		Effect.gen(function* () {
-			const stub = sessions.forSession(sessionId)
-			const remaining = yield* stub.listPendingToolConfirmations(turn)
-			let resumed = false
-			let fork: { readonly turn: number; readonly segment: number } | null = null
-			if (details.paused) {
-				if (remaining.length > 0) {
-					const ext = decodeSessionExtendedContext(details.system_context_json)
-					yield* appendAndPublish(sessionId, {
-						eventId: submittedSessionEventId(sessionId, `pause-refresh:${turn}:${answeredId}`),
-						turn,
-						type: "session.status_idle",
-						payload: {
-							type: "session.status_idle",
-							turn,
-							stop_reason: { type: "requires_action" },
-							event_ids: remaining.map((c) => c.tool_use_id),
-							usage: ext.turn_usage,
-						},
-					})
-				} else {
-					const nextSegment = details.model_requests_started + 1
-					const runtime = decodeSessionRuntimeJson(details.runtime_json)
-					yield* stub.patchDetails({ paused: false })
-					const runRow = yield* appendAndPublish(sessionId, {
-						eventId: submittedSessionEventId(sessionId, `running:${turn}:${nextSegment}`),
-						turn,
-						type: "session.status_running",
-						payload: {
-							type: "session.status_running",
-							turn,
-							...(runtime === undefined ? {} : { runtime }),
-						},
-					})
-					yield* publishSessionWebhook(workspaceId, sessionId, runRow, "session.status_run_started")
-					yield* syncTenantIndex(workspaceId, sessionId, "running", turn, false, LISTED)
-					fork = { turn, segment: nextSegment }
-					resumed = true
+			const answer = yield* sessions.forSession(sessionId).commitToolAnswer(input)
+			if (answer === null) {
+				return null
+			}
+			for (const row of [answer.event, answer.status]) {
+				if (row !== undefined) {
+					yield* bus.publish(sessionId, row)
 				}
 			}
-			return { resumed, fork }
+			if (answer.fork !== null && answer.status !== undefined) {
+				yield* publishSessionWebhook(
+					workspaceId,
+					sessionId,
+					answer.status,
+					"session.status_run_started",
+				)
+				yield* syncTenantIndex(workspaceId, sessionId, "running", input.turn, false, LISTED)
+			}
+			return answer
 		})
 
 	const expireUnansweredActions: SessionRunnerService["expireUnansweredActions"] = (
@@ -3074,21 +3064,16 @@ export const makeSessionRunner = Effect.gen(function* () {
 					const due = (yield* stub.listPendingToolConfirmations(state.turn)).filter(
 						(call) => call.expires_at !== null && call.expires_at <= nowMs,
 					)
-					const expired: Array<string> = []
 					for (const call of due) {
-						if (
-							(yield* stub.resolveToolConfirmation({ id: call.id, status: "expired" })) !== null
-						) {
-							yield* stub.applyAction({ type: "resume_action", callId: call.tool_use_id })
-							expired.push(call.tool_use_id)
+						const answer = yield* commitAnswer(sessionId, workspaceId, {
+							turn: state.turn,
+							decision: { id: call.id, status: "expired" },
+						})
+						if (answer !== null && answer.fork !== null) {
+							return answer.fork
 						}
 					}
-					const last = expired.at(-1)
-					if (last === undefined) {
-						return null
-					}
-					return (yield* continueAfterAnswer(sessionId, workspaceId, state.turn, details, last))
-						.fork
+					return null
 				}),
 			)
 			if (fork !== null) {
@@ -3149,50 +3134,45 @@ export const makeSessionRunner = Effect.gen(function* () {
 					) {
 						return { result: { status: "not_pending" as const }, fork: null }
 					}
-					yield* stub.resolveToolConfirmation({
-						id: confirmationId,
-						status: input.allow ? "approved" : "denied",
-						approved: input.allow,
-						result_json:
-							input.deny_message === undefined || input.deny_message === null
-								? null
-								: JSON.stringify({ deny_message: input.deny_message }),
-					})
 					const nowMs = yield* Clock.currentTimeMillis
-					const event = yield* appendAndPublish(input.session_id, {
-						eventId:
-							input.event_id ??
-							sessionEventId(input.session_id, `confirm:${input.tool_use_id}:${nowMs}`),
+					const answer = yield* commitAnswer(input.session_id, input.workspace_id, {
 						turn: existing.turn,
-						type: "user.tool_confirmation",
-						payload: {
+						...(runnerKey === undefined ? {} : { receiptKey: runnerKey }),
+						decision: {
+							id: confirmationId,
+							status: input.allow ? "approved" : "denied",
+							approved: input.allow,
+							result_json:
+								input.deny_message === undefined || input.deny_message === null
+									? null
+									: JSON.stringify({ deny_message: input.deny_message }),
+						},
+						event: {
+							eventId:
+								input.event_id ??
+								sessionEventId(input.session_id, `confirm:${input.tool_use_id}:${nowMs}`),
+							turn: existing.turn,
 							type: "user.tool_confirmation",
-							...(input.actor === undefined ? {} : { actor: input.actor }),
-							tool_use_id: input.tool_use_id,
-							result: input.allow ? "allow" : "deny",
-							...(input.deny_message === undefined ||
-							input.deny_message === null ||
-							input.deny_message === ""
-								? {}
-								: { deny_message: input.deny_message }),
+							payload: {
+								type: "user.tool_confirmation",
+								...(input.actor === undefined ? {} : { actor: input.actor }),
+								tool_use_id: input.tool_use_id,
+								result: input.allow ? "allow" : "deny",
+								...(input.deny_message === undefined ||
+								input.deny_message === null ||
+								input.deny_message === ""
+									? {}
+									: { deny_message: input.deny_message }),
+							},
 						},
 					})
-					yield* stub.applyAction({ type: "resume_action", callId: input.tool_use_id })
-					const { resumed, fork } = yield* continueAfterAnswer(
-						input.session_id,
-						input.workspace_id,
-						existing.turn,
-						details,
-						input.tool_use_id,
-					)
-					if (runnerKey !== undefined && input.event_id !== undefined) {
-						yield* stub.claimIdempotency({
-							key_hash: runnerKey,
-							fingerprint: input.event_id,
-							result_json: JSON.stringify({ event, resumed }),
-						})
+					if (answer?.event === undefined) {
+						return { result: { status: "not_pending" as const }, fork: null }
 					}
-					return { result: { status: "ok" as const, event, resumed }, fork }
+					return {
+						result: { status: "ok" as const, event: answer.event, resumed: answer.fork !== null },
+						fork: answer.fork,
+					}
 				}),
 			)
 			if (outcome.fork !== null) {
@@ -3257,46 +3237,41 @@ export const makeSessionRunner = Effect.gen(function* () {
 					if (existing.tool_name === ASK_USER_TOOL && input.source !== "user.answer") {
 						return { result: { status: "question" as const }, fork: null }
 					}
-					yield* stub.resolveToolConfirmation({
-						id: confirmationId,
-						status: "returned",
-						result_json: JSON.stringify({
-							text: input.text,
-							images: input.images ?? [],
-							is_error: input.is_error ?? false,
-						}),
-					})
 					const nowMs = yield* Clock.currentTimeMillis
 					const contentBlocks = input.content ?? [{ type: "text" as const, text: input.text }]
-					const event = yield* appendAndPublish(input.session_id, {
-						eventId:
-							input.event_id ??
-							sessionEventId(input.session_id, `toolres:${input.tool_use_id}:${nowMs}`),
+					const answer = yield* commitAnswer(input.session_id, input.workspace_id, {
 						turn: existing.turn,
-						type: "user.custom_tool_result",
-						payload: {
+						...(runnerKey === undefined ? {} : { receiptKey: runnerKey }),
+						decision: {
+							id: confirmationId,
+							status: "returned",
+							result_json: JSON.stringify({
+								text: input.text,
+								images: input.images ?? [],
+								is_error: input.is_error ?? false,
+							}),
+						},
+						event: {
+							eventId:
+								input.event_id ??
+								sessionEventId(input.session_id, `toolres:${input.tool_use_id}:${nowMs}`),
+							turn: existing.turn,
 							type: "user.custom_tool_result",
-							custom_tool_use_id: input.tool_use_id,
-							content: contentBlocks,
-							...(input.is_error ? { is_error: true as const } : {}),
+							payload: {
+								type: "user.custom_tool_result",
+								custom_tool_use_id: input.tool_use_id,
+								content: contentBlocks,
+								...(input.is_error ? { is_error: true as const } : {}),
+							},
 						},
 					})
-					yield* stub.applyAction({ type: "resume_action", callId: input.tool_use_id })
-					const { resumed, fork } = yield* continueAfterAnswer(
-						input.session_id,
-						input.workspace_id,
-						existing.turn,
-						details,
-						input.tool_use_id,
-					)
-					if (runnerKey !== undefined && input.event_id !== undefined) {
-						yield* stub.claimIdempotency({
-							key_hash: runnerKey,
-							fingerprint: input.event_id,
-							result_json: JSON.stringify({ event, resumed }),
-						})
+					if (answer?.event === undefined) {
+						return { result: { status: "not_pending" as const }, fork: null }
 					}
-					return { result: { status: "ok" as const, event, resumed }, fork }
+					return {
+						result: { status: "ok" as const, event: answer.event, resumed: answer.fork !== null },
+						fork: answer.fork,
+					}
 				}),
 			)
 			if (outcome.fork !== null) {

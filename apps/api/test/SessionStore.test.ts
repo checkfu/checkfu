@@ -1330,3 +1330,66 @@ it.each(["success", "failure"] as const)(
 		}
 	},
 )
+
+it("keeps the winning large tool answer when a competing upload finishes last", async () => {
+	const { sql, close } = makeTestDoSql()
+	const objects = new Map<string, Uint8Array>()
+	const release = Promise.withResolvers<void>()
+	try {
+		let first = true
+		const store = makeSessionStore(sql, {
+			spillover: {
+				put: async (key, bytes) => {
+					if (first) {
+						first = false
+						await release.promise
+					}
+					objects.set(key, bytes)
+				},
+				get: async (key) => objects.get(key) ?? null,
+				delete: async (key) => {
+					objects.delete(key)
+				},
+			},
+		})
+		store.initSession({
+			sessionId: "sess_compete",
+			tenantId: "t_1",
+			agentId: "agnt_1",
+			agentVersion: 1,
+			environmentId: "env_1",
+			harness: "pi",
+			model: "openrouter/test",
+		})
+		store.applyAction({ type: "start_turn", runId: "run_1" })
+		store.putToolConfirmation({
+			id: "id",
+			turn: 1,
+			tool_use_id: "call",
+			tool_name: "look",
+			kind: "custom_tool",
+			input_json: "{}",
+		})
+		store.applyAction({ type: "pause_for_action", callIds: ["call"] })
+		const submit = (text: string) =>
+			store.commitToolAnswer({
+				turn: 1,
+				decision: { id: "id", status: "returned", result_json: JSON.stringify(text) },
+				event: {
+					eventId: "evt_shared",
+					type: "user.custom_tool_result",
+					turn: 1,
+					payload: { text: text.repeat(MAX_INLINE_TOOL_RESULT_BYTES) },
+				},
+			})
+		const late = submit("late")
+		const winner = await submit("winner")
+		release.resolve()
+		expect(await late).toBeNull()
+		const bytes = objects.get(winner?.event?.spilloverR2Key ?? "")
+		expect(new TextDecoder().decode(bytes?.slice(0, 60))).toContain("winner")
+		expect(objects.size).toBe(1)
+	} finally {
+		close()
+	}
+})
