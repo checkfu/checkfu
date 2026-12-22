@@ -1076,6 +1076,9 @@ const runDeliveryFromInput = (input: StartAutomationRunInput): AutomationDeliver
 // less often as the turn runs on, so a long turn rings its run's alarm a few times a minute.
 const agentTurnRingMs = (runningMs: number) => Math.min(15_000, 2000 + Math.floor(runningMs / 2))
 
+const sourceUnavailable = new Error("Platform source unavailable")
+const unavailableSource = () => Effect.die(sourceUnavailable)
+
 export const makeAutomationRunExecutor = Effect.gen(function* () {
 	const remoteAutomations = yield* AutomationClient
 	// A drive inside a run's own object calls the object directly, never through its stub.
@@ -5485,20 +5488,28 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			const sessionId =
 				event.originSessionId ?? (event.resourceType === "session" ? event.resourceId : undefined)
 			if (sessionId !== undefined) {
-				const sessionDetails = yield* sessions
+				const snapshot = yield* sessions
 					.forSession(sessionId)
-					.getDetails()
-					.pipe(Effect.catchDefect(() => Effect.succeed(null)))
-				if (sessionDetails !== null) {
-					const ext = decodeSessionExtendedContext(sessionDetails.system_context_json)
-					if (ext.automation_run !== undefined) {
-						producer = {
-							automation_id: AutomationId.make(ext.automation_run.automation_id),
-							run_id: ext.automation_run.run_id,
-						}
-					}
+					.getSnapshot()
+					.pipe(Effect.catchDefect(unavailableSource))
+				// A missing Session has no recoverable context. Its default details would look producerless.
+				if (!snapshot || snapshot.meta.tenantId !== event.workspaceId) {
+					return []
 				}
-			} else if (event.resourceType === "automation_run" && event.automationId !== undefined) {
+				const context = Option.liftThrowable(decodeSessionExtendedContext)(
+					snapshot.details.system_context_json,
+				)
+				if (Option.isNone(context)) {
+					return []
+				}
+				const run = context.value.automation_run
+				if (run) {
+					producer = { automation_id: AutomationId.make(run.automation_id), run_id: run.run_id }
+				}
+			} else if (event.resourceType === "automation_run") {
+				if (event.automationId === undefined) {
+					return []
+				}
 				producer = {
 					automation_id: AutomationId.make(event.automationId),
 					run_id: event.resourceId,
@@ -5510,9 +5521,20 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				const sourceMeta = yield* automations
 					.forRun(producer.run_id)
 					.getRun()
-					.pipe(Effect.catchDefect(() => Effect.succeed(null)))
-				if (sourceMeta !== null) {
-					sourceTrigger = parseRunTrigger(sourceMeta.triggerJson)
+					.pipe(Effect.catchDefect(unavailableSource))
+				if (
+					!sourceMeta ||
+					sourceMeta.automationId !== producer.automation_id ||
+					sourceMeta.tenantId !== event.workspaceId
+				) {
+					return []
+				}
+				sourceTrigger = parseRunTrigger(sourceMeta.triggerJson)
+				if (
+					!sourceTrigger ||
+					(sourceTrigger.trigger_type === "platform" && !sourceTrigger.platform_origin)
+				) {
+					return []
 				}
 			}
 
@@ -5604,7 +5626,17 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 
 	const inlinePage = (page: PlatformPage): Effect.Effect<void> =>
 		Effect.gen(function* () {
-			for (const next of yield* dispatchPlatformPage(page)) {
+			const work = yield* dispatchPlatformPage(page).pipe(
+				Effect.catchDefect((defect) =>
+					defect === sourceUnavailable
+						? Effect.as(
+								Effect.forkIn(Effect.andThen(Effect.sleep(5000), inlinePage(page)), scope),
+								[],
+							)
+						: Effect.die(defect),
+				),
+			)
+			for (const next of work) {
 				yield* Effect.forkIn(
 					next.retry === undefined
 						? inlinePage(next)
