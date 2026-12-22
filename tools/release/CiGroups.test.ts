@@ -160,7 +160,7 @@ it("requires native and real Terraform tests on every event", () => {
 	expect(jobs.test.needs).toContain("test-packages")
 	expect(jobs["main-result"].needs).toContain("test-packages")
 	const step = jobs["test-packages"].steps.find(({ run }) => run?.includes("CHECKFU_TEST_PROVIDER"))
-	expect(step?.if).toBe("matrix.leg.name == 'rest'")
+	expect(step?.if).toBe("matrix.leg.name == 'cli'")
 	expect(step?.run).toContain("go -C tools/terraform test -count=1 ./...")
 	expect(step?.run).toContain(
 		"CHECKFU_TEST_PROVIDER=1 bun run --cwd tools/release test Provider.test.ts",
