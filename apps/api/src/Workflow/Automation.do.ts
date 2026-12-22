@@ -118,6 +118,7 @@ export type AutomationObjectShape = {
 	readonly admitRun: (input: {
 		readonly runId?: string
 		readonly slotId?: string | null
+		readonly platformAttempt?: string
 		readonly allowPaused?: boolean
 	}) => Effect.Effect<AdmitRunResult>
 	readonly releaseRun: (

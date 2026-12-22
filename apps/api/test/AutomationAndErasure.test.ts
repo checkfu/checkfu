@@ -28,6 +28,40 @@ import {
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
 describe("AutomationDO and AutomationRunDO", () => {
+	it("reconciles the same platform admission after losing the response and reopening SQLite", () => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			const target = () => makeAutomationStore(sql, () => 12_345)
+			target().upsertConfig({
+				automationId: "auto_receipt",
+				tenantId: "ws_1",
+				name: "Receipt",
+				status: "active",
+				graphJson: "{}",
+				maxConcurrency: 1,
+			})
+			const request = {
+				slotId: "$internal:platform_event:file.created:delivery:one",
+				platformAttempt: "attempt_1",
+			}
+			target().admitRun({ runId: "busy" })
+			expect(target().admitRun(request)).toMatchObject({ admitted: false, reason: "at_capacity" })
+			expect(target().getPollingCursor(request.slotId)).toBeNull()
+			target().releaseRun("busy", "completed")
+			const committed = target().admitRun(request)
+			expect(committed).toMatchObject({ admitted: true, runNumber: 1 })
+			expect(target().admitRun(request)).toEqual(committed)
+			expect(target().admitRun({ ...request, platformAttempt: "attempt_2" })).toEqual({
+				admitted: false,
+				reason: "duplicate",
+				runId: "arun_auto_receipt_1",
+			})
+			expect(target().getDetails().runs_count).toBe(1)
+		} finally {
+			close()
+		}
+	})
+
 	it("persists schedule slots, polling cursors and admission caps", () => {
 		expect(() => assertMonotonicMigrations(AUTOMATION_MIGRATIONS)).not.toThrow()
 		expect(() => assertMonotonicMigrations(AUTOMATION_RUN_MIGRATIONS)).not.toThrow()
