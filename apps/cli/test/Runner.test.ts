@@ -121,6 +121,70 @@ const until = (check: () => boolean) =>
 	}).pipe(Effect.timeout("5 seconds"), Effect.orDie)
 
 describe("checkfu runner", () => {
+	it.effect("interrupts all jobs before waiting for slow shutdown reports", () =>
+		Effect.gen(function* () {
+			const jobs = Array.from({ length: 10 }, (_, i) =>
+				item("work_" + i, "exec", { session_id: "sesn_" + i }),
+			)
+			let interrupted = 0
+			const fake = fakes({
+				batches: [jobs],
+				exec: () =>
+					Effect.sleep("72 seconds").pipe(
+						Effect.as(ran("late")),
+						Effect.onInterrupt(() =>
+							Effect.sync(() => {
+								interrupted++
+							}),
+						),
+					),
+			})
+			const stop = yield* Deferred.make<void>()
+			const serving = yield* Effect.forkChild(
+				serve({
+					work: {
+						...fake.work,
+						report: (id, result) =>
+							Effect.andThen(Effect.sleep("8 seconds"), fake.work.report(id, result)),
+					},
+					machines: fake.machines,
+					capacity: jobs.length,
+					stop: Deferred.await(stop),
+					retryAfter: "5 millis",
+					heartbeatEvery: "1 hour",
+					log: () => Effect.void,
+				}),
+			)
+			yield* TestClock.adjust("1 second")
+			expect(fake.calls).toHaveLength(jobs.length)
+			yield* Deferred.succeed(stop, undefined)
+			yield* TestClock.adjust("1 second")
+			expect(interrupted).toBe(jobs.length)
+			expect(fake.reports).toHaveLength(0)
+			yield* TestClock.adjust("61 seconds")
+			yield* Fiber.join(serving)
+			expect(fake.removedAll()).toBe(1)
+			expect(fake.reports).toHaveLength(jobs.length)
+			expect(fake.reports).toEqual(
+				expect.arrayContaining(jobs.map(({ id }) => ({ id, result: { error: STOPPED } }))),
+			)
+			yield* TestClock.adjust("30 seconds")
+			expect(fake.reports).toHaveLength(jobs.length)
+		}),
+	)
+
+	it.effect("reports a timeout when machine removal stalls", () =>
+		Effect.gen(function* () {
+			const fake = fakes({ batches: [] })
+			const machines = { ...fake.machines, removeAll: Effect.never }
+			const serving = yield* Effect.forkChild(
+				Effect.flip(run({ ...fake, machines }, Effect.sleep("1 second"))),
+			)
+			yield* TestClock.adjust("62 seconds")
+			expect((yield* Fiber.join(serving)).message).toContain("timed out")
+		}),
+	)
+
 	it.effect("waits for work without sending empty heartbeats", () =>
 		Effect.gen(function* () {
 			const fake = fakes({ batches: [] })
