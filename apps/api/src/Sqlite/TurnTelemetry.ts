@@ -123,6 +123,7 @@ export const makeTurnTelemetryReporter = (
 	if (url === undefined) {
 		return undefined
 	}
+	const profiling = new URL(url).searchParams.get("profile") === "1"
 	const pending: Array<TurnTelemetryEvent> = []
 	let flushScheduled = false
 
@@ -163,6 +164,9 @@ export const makeTurnTelemetryReporter = (
 
 	return {
 		activate: (object, waitUntil) => {
+			if (!profiling) {
+				return
+			}
 			enqueue({ kind: "activation", object, firstInIsolate: !observed }, waitUntil)
 			observed = true
 		},

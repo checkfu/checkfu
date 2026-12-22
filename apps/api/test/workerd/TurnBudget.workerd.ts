@@ -128,7 +128,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 
 	const startWorker = async (stage: string | undefined) => {
 		worker = await startAlchemyDev(fakeOpenAI.baseUrl, fakeGitHub.baseUrl, stage, {
-			turnTelemetryUrl: collector.url,
+			turnTelemetryUrl: profile ? collector.url + "?profile=1" : collector.url,
 			waitForApply: true,
 			...(profile
 				? { useProductionMachineIdle: true }
@@ -369,6 +369,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 				const sample = async (mode: string, id: string, cursor?: string) => {
 					const start = worker?.logs.length ?? 0
 					provider.length = 0
+					let setup: ReturnType<TurnTelemetryCollector["takeActivations"]> = []
 					const times = new Map<string, number>()
 					const turn = await runMeasuredTurnOn(
 						id,
@@ -378,6 +379,9 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 						AUTH_HEADERS,
 						undefined,
 						(event) => {
+							if (event === "send") {
+								setup = collector.takeActivations()
+							}
 							if (!times.has(event)) {
 								times.set(event, performance.now())
 							}
@@ -399,6 +403,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 					const trace = {
 						mode,
 						machine,
+						setup,
 						activations: collector.takeActivations(),
 						modelMs: first.received - sent,
 						providerMs: first.finished - first.received,
