@@ -35991,25 +35991,25 @@
 				"readOnly": true,
 				"idempotent": true,
 				"destructive": false,
-				"schemaHash": "7756e87a306331d474a1d641d4c8ea1f86e620697d156b1f2e834efb879207e1"
+				"schemaHash": "9eea91f1116a4d7da4ae003bb68bb598e4c9595c4b3f088ded804de9fb1a2def"
 			},
 			"execute_write": {
 				"readOnly": false,
 				"idempotent": false,
 				"destructive": true,
-				"schemaHash": "c866f698f0ce9fc9b42259bad65e0efceb32eaaa58faf22fa2aa3bc2e622c65c"
+				"schemaHash": "9eaf2cc2c989180e39d4dd221ad85d666e344e52fc6584633e2126b820b3530d"
 			},
 			"message": {
 				"readOnly": false,
 				"idempotent": false,
 				"destructive": false,
-				"schemaHash": "b7c2e646aab7a48a9b22e8fa20bbb9dc6c02a761c2f89af59654a4721429c38d"
+				"schemaHash": "1d5349d2d78cde5bf65432da9fe80b574d029f18eb5f2226194fdf2de96abec5"
 			},
 			"search": {
 				"readOnly": true,
 				"idempotent": true,
 				"destructive": false,
-				"schemaHash": "005d3d096f7e07dd9c16ca7034bde27787aa114f5ed46df3d8d9bfc64b4bb21d"
+				"schemaHash": "79ee039bae72545aa3a388b3b9c5b826f6b374703d054daeaeeea952f837d9f8"
 			}
 		},
 		"generatedTools": {
