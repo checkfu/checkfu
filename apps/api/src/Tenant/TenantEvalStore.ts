@@ -114,34 +114,52 @@ export const makeTenantEvalStore = (sql: DoSql, now: () => number) => {
 		readonly workspace_id: string
 		readonly id: string
 		readonly name?: string
-		readonly body?: { readonly case_count: number; readonly body_json: string }
-	}): EvalSetRow | null => {
-		const current = readEvalSet(input.workspace_id, input.id)
-		if (current === null) {
-			return null
+		readonly body?: {
+			readonly expected_version: number
+			readonly case_count: number
+			readonly body_json: string
 		}
-		const at = now()
-		const version = input.body === undefined ? current.version : current.version + 1
-		if (input.body !== undefined) {
+	}) =>
+		sql.transaction(() => {
+			const current = readEvalSet(input.workspace_id, input.id)
+			if (current === null) {
+				return { status: "missing" } as const
+			}
+			if (input.body !== undefined && input.body.expected_version !== current.version) {
+				return { status: "changed" } as const
+			}
+			const at = now()
+			const version = input.body === undefined ? current.version : current.version + 1
+			if (input.body !== undefined) {
+				sql.exec(
+					"INSERT INTO eval_set_versions (eval_set_id, version, case_count, body_json, created_at) VALUES (?, ?, ?, ?, ?)",
+					input.id,
+					version,
+					input.body.case_count,
+					input.body.body_json,
+					at,
+				)
+			}
 			sql.exec(
-				"INSERT INTO eval_set_versions (eval_set_id, version, case_count, body_json, created_at) VALUES (?, ?, ?, ?, ?)",
-				input.id,
+				"UPDATE eval_sets SET name = ?, version = ?, updated_at = ? WHERE workspace_id = ? AND id = ?",
+				input.name ?? current.name,
 				version,
-				input.body.case_count,
-				input.body.body_json,
 				at,
+				input.workspace_id,
+				input.id,
 			)
-		}
-		sql.exec(
-			"UPDATE eval_sets SET name = ?, version = ?, updated_at = ? WHERE workspace_id = ? AND id = ?",
-			input.name ?? current.name,
-			version,
-			at,
-			input.workspace_id,
-			input.id,
-		)
-		return readEvalSet(input.workspace_id, input.id)
-	}
+			return {
+				status: "saved",
+				row: {
+					...current,
+					name: input.name ?? current.name,
+					version,
+					updated_at: at,
+					case_count: input.body?.case_count ?? current.case_count,
+					body_json: input.body?.body_json ?? current.body_json,
+				},
+			} as const
+		})
 
 	// Newest first; the page token is the last row's created_at and id.
 	const listEvalSets = (

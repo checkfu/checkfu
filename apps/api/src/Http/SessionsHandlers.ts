@@ -85,6 +85,7 @@ import { mintSessionToken } from "../Session/SessionToken.ts"
 import type { CustomToolResultSource } from "../Session/SessionDoDef.ts"
 import type { SessionTokenScope } from "../Session/SessionToken.ts"
 import {
+	MAX_EVAL_SET_BYTES,
 	MAX_OUTPUT_HISTORY_PAGE_SIZE,
 	MAX_SESSION_INITIAL_MESSAGES_BYTES,
 	DEFAULT_MODEL_USAGE_PAGE_SIZE,
@@ -135,7 +136,7 @@ import {
 	openApiServers,
 } from "@checkfu/domain/Mcp"
 import type { AgentTool, McpServer } from "@checkfu/domain/Mcp"
-import { MAX_WORKSPACE_WRITE_BYTES } from "@checkfu/sdk/Api"
+import { CreateEvalSetBody, MAX_WORKSPACE_WRITE_BYTES } from "@checkfu/sdk/Api"
 import type {
 	AgentToolInput,
 	CreateEvalRunBody,
@@ -1596,6 +1597,8 @@ const checkGraders = (body: EvalSetBody) =>
 			}
 		}
 	})
+
+const validEvalSet = Schema.is(CreateEvalSetBody)
 
 const storedEvalSet = (body: EvalSetBody) =>
 	Effect.as(checkGraders(body), {
@@ -4818,32 +4821,45 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					const tenant = tenants.forTenant(workspaceId)
-					const current = yield* tenant.getEvalSet(workspaceId, params.eval_set_id)
-					if (current === null) {
-						return yield* reject(404, `Eval set ${params.eval_set_id} not found.`, {
-							resource_id: params.eval_set_id,
-						})
-					}
-					const body = yield* evalSetBody(current)
-					const stored =
-						payload.cases === undefined && payload.graders === undefined
-							? undefined
-							: yield* storedEvalSet({
-									cases: payload.cases ?? body.cases,
-									graders: payload.graders ?? body.graders,
-								})
-					const row = yield* tenant.updateEvalSet({
-						workspace_id: workspaceId,
-						id: params.eval_set_id,
-						...(payload.name === undefined ? {} : { name: payload.name }),
-						...(stored === undefined ? {} : { body: stored }),
+					const id = params.eval_set_id
+					const missing = () => reject(404, `Eval set ${id} not found.`, { resource_id: id })
+					const prepareBody = Effect.gen(function* () {
+						if (payload.cases === undefined && payload.graders === undefined) {
+							return undefined
+						}
+						const current = yield* tenant.getEvalSet(workspaceId, id)
+						if (current === null) {
+							return yield* missing()
+						}
+						const prior = yield* evalSetBody(current)
+						const merged = {
+							cases: payload.cases ?? prior.cases,
+							graders: payload.graders ?? prior.graders,
+						}
+						if (!validEvalSet({ name: payload.name ?? current.name, ...merged })) {
+							return yield* reject(
+								400,
+								`An eval set's cases and graders are at most ${MAX_EVAL_SET_BYTES} bytes of JSON.`,
+							)
+						}
+						return { expected_version: current.version, ...(yield* storedEvalSet(merged)) }
 					})
-					if (row === null) {
-						return yield* reject(404, `Eval set ${params.eval_set_id} not found.`, {
-							resource_id: params.eval_set_id,
+					for (let attempt = 0; attempt < 3; attempt++) {
+						const body = yield* prepareBody
+						const result = yield* tenant.updateEvalSet({
+							workspace_id: workspaceId,
+							id,
+							...(payload.name === undefined ? {} : { name: payload.name }),
+							...(body === undefined ? {} : { body }),
 						})
+						if (result.status === "missing") {
+							return yield* missing()
+						}
+						if (result.status === "saved") {
+							return yield* evalSetResource(result.row)
+						}
 					}
-					return yield* evalSetResource(row)
+					return yield* reject(409, "The eval set changed during the update. Try again.")
 				}).pipe(handled),
 			)
 			.handle("createEvalRun", ({ payload }) =>
