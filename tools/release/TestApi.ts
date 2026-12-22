@@ -65,7 +65,6 @@ export const withTestApi = (
 			})
 			yield* Effect.addFinalizer(() =>
 				Effect.promise(async () => {
-					listener.closeAllConnections()
 					await new Promise<void>((resolve, reject) => {
 						listener.close((error) => {
 							if (error) {
@@ -74,6 +73,7 @@ export const withTestApi = (
 								resolve()
 							}
 						})
+						listener.closeAllConnections()
 					})
 				}),
 			)
