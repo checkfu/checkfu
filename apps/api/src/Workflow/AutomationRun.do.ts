@@ -581,7 +581,7 @@ export const AutomationRunDOLive = AutomationRunDO.make(
 	Effect.map(
 		Effect.gen(function* () {
 			const state = yield* Cloudflare.DurableObjectState
-			const driver = Option.getOrUndefined(yield* Effect.serviceOption(AutomationRunDriver))
+			const driver = yield* AutomationRunDriver
 			const tenants = Option.getOrUndefined(yield* Effect.serviceOption(TenantClient))
 			const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
 			const metrics = yield* Metrics
@@ -604,7 +604,7 @@ export const AutomationRunDOLive = AutomationRunDO.make(
 						setAlarm: (at) => storage.setAlarm(at),
 						deleteAlarm: () => storage.deleteAlarm(),
 					},
-					...(driver === undefined ? {} : { driver }),
+					driver,
 					...(tenants === undefined
 						? {}
 						: {

@@ -55,7 +55,7 @@ export interface AutomationScheduleDriverService {
 	readonly fire: (input: ScheduleTickInput) => Effect.Effect<ScheduleRearm>
 }
 
-/** Gives `AutomationDO` a way to start scheduled runs; without it a schedule alarm starts nothing. */
+/** Gives `AutomationDO` a way to start scheduled runs. */
 export class AutomationScheduleDriver extends Context.Service<
 	AutomationScheduleDriver,
 	AutomationScheduleDriverService
@@ -66,7 +66,7 @@ export interface McpEventRecoveryDriverService {
 	readonly recover: (workspaceId: string, subscriptionId: string) => Effect.Effect<void>
 }
 
-/** Gives `AutomationDO` a way to resume MCP event subscriptions; without it a recovery alarm does nothing. */
+/** Gives `AutomationDO` a way to resume MCP event subscriptions. */
 export class McpEventRecoveryDriver extends Context.Service<
 	McpEventRecoveryDriver,
 	McpEventRecoveryDriverService
@@ -76,7 +76,7 @@ export interface AutomationPollDriverService {
 	readonly poll: (input: PollTickInput) => Effect.Effect<PollRearm>
 }
 
-/** Gives `AutomationDO` a way to poll; without it a poll alarm reads nothing. */
+/** Gives `AutomationDO` a way to poll. */
 export class AutomationPollDriver extends Context.Service<
 	AutomationPollDriver,
 	AutomationPollDriverService
@@ -173,9 +173,9 @@ export class AutomationDO extends Cloudflare.DurableObject<AutomationDO, Automat
 
 const automationObjectInit = Effect.gen(function* () {
 	const state = yield* Cloudflare.DurableObjectState
-	const driver = Option.getOrUndefined(yield* Effect.serviceOption(AutomationScheduleDriver))
-	const mcpEvents = Option.getOrUndefined(yield* Effect.serviceOption(McpEventRecoveryDriver))
-	const poller = Option.getOrUndefined(yield* Effect.serviceOption(AutomationPollDriver))
+	const driver = yield* AutomationScheduleDriver
+	const mcpEvents = yield* McpEventRecoveryDriver
+	const poller = yield* AutomationPollDriver
 	const tenants = Option.getOrUndefined(yield* Effect.serviceOption(TenantClient))
 	const telemetry = yield* readTurnTelemetryReporter
 	return { state, driver, mcpEvents, poller, telemetry, tenants }
@@ -228,7 +228,7 @@ export const AutomationDOLive = AutomationDO.make(
 		): Promise<void> => {
 			const current = store()
 			const config = current.getConfig()
-			if (driver === undefined || config === null) {
+			if (config === null) {
 				return
 			}
 			const scheduledAt = Option.match(decodeScheduleTickPayload(job.payloadJson), {
@@ -279,7 +279,7 @@ export const AutomationDOLive = AutomationDO.make(
 			run: (effect: Effect.Effect<void>) => Promise<void>,
 		): Promise<void> => {
 			const payload = Option.getOrUndefined(decodeMcpEventRecoveryPayload(job.payloadJson))
-			if (mcpEvents === undefined || payload === undefined) {
+			if (payload === undefined) {
 				return
 			}
 			await run(
@@ -305,7 +305,7 @@ export const AutomationDOLive = AutomationDO.make(
 		): Promise<void> => {
 			const current = store()
 			const config = current.getConfig()
-			if (poller === undefined || config === null) {
+			if (config === null) {
 				return
 			}
 			const pollingJson = current.getDetails().polling_json

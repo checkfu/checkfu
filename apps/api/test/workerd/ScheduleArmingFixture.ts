@@ -1,3 +1,4 @@
+import { withRuntimeDrivers, automationDrivers } from "../../src/RuntimeDrivers.ts"
 import * as Schema from "effect/Schema"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { AutomationId, McpEventRegistration } from "@checkfu/domain/Automation"
@@ -278,7 +279,10 @@ export default ScheduleArmingFixture.make(
 				new Error("ScheduleArmingFixture requires an owning instance Scope."),
 			)
 		}
-		const built = yield* Layer.buildWithScope(services, scope)
+		const built = yield* Layer.buildWithScope(
+			withRuntimeDrivers(services, automationDrivers),
+			scope,
+		)
 		const runtime = yield* Cloudflare.Worker
 		const where = yield* placement
 		const counterStubs = placedStub(yield* AlarmCounterDO.pipe(Effect.provide(built)), where)

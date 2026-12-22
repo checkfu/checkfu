@@ -1,3 +1,9 @@
+import { McpEventRunner } from "../src/Incoming/McpEventRunner.ts"
+import {
+	withRuntimeDrivers,
+	automationDrivers,
+	SessionPlatformEvents,
+} from "../src/RuntimeDrivers.ts"
 import { openApiEachPreviewGraph, openApiPreviewGraph } from "./helpers/OpenApiPreviewGraph.ts"
 import { Checkfu } from "@checkfu/sdk"
 import { CheckfuApi } from "../src/Http/Api.ts"
@@ -3316,6 +3322,47 @@ it(
 		return run(exercise)
 	},
 )
+
+it("starts one run when the same Session lifecycle delivery is replayed", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const { agentId, environmentId } = yield* prerequisites(apiFetch)
+			const automation = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				name: "Observe an idle Session",
+				agent: agentId,
+				environment_id: environmentId,
+				initial_events: message("Observe."),
+				platform_triggers: [{ event: "session.status_idled" }],
+				start: "finish",
+				nodes: { finish: { type: "end", result: "{{trigger.body.resource.id}}" } },
+			})
+			expect(automation.status).toBe(201)
+			const executor = yield* AutomationRunExecutor
+			const graph = Layer.mergeAll(
+				Layer.effect(SessionPlatformEvents, SessionPlatformEvents),
+				Layer.succeed(AutomationRunExecutor, executor),
+				Layer.mock(McpEventRunner, {}),
+			)
+			const event = {
+				workspace_id: DEFAULT_WORKSPACE_ID,
+				event_type: "session.status_idled",
+				event_id: "evt_replay_1",
+				resource_type: "session",
+				resource_id: "sess_replay_1",
+				occurred_at: yield* Clock.currentTimeMillis,
+			} as const
+			const replay = Effect.gen(function* () {
+				const dispatch = yield* SessionPlatformEvents
+				yield* dispatch(event)
+			}).pipe(Effect.provide(withRuntimeDrivers(graph, automationDrivers)))
+			yield* replay
+			yield* replay
+			const path = `/v1/automations/${automation.body.id}/runs`
+			const first = yield* readSettledRun(call<RunBody>(apiFetch, "GET", `${path}/1`))
+			expect(first.body).toMatchObject({ status: "succeeded", result: event.resource_id })
+			expect((yield* call(apiFetch, "GET", `${path}/2`)).status).toBe(404)
+		}),
+	))
 
 it("stores platform trigger config and runs platform deliveries with typed metadata", () =>
 	run((apiFetch) =>
