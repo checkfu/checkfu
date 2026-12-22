@@ -931,116 +931,34 @@ export const makeSessionRunner = Effect.gen(function* () {
 		workspaceId: string,
 		turn: number,
 		segment: number,
-		expectedRequestId: string | null,
-		errorType: string,
-		message: string,
+		openRequestId: string | null,
+		runtime: SessionRuntime | undefined,
 	): Effect.Effect<void> =>
 		Effect.gen(function* () {
-			const result = yield* withSessionLock(
+			const abandoned = yield* withSessionLock(
 				sessionId,
 				Effect.gen(function* () {
-					const stub = sessions.forSession(sessionId)
-					const snapshot = yield* stub.getSnapshot()
-					if (snapshot === null) {
-						return null
-					}
-					const { state, details } = snapshot
 					if (
-						details.archived ||
-						details.deleted ||
-						details.paused ||
-						state.status !== "running" ||
-						state.turn !== turn
+						!(yield* sessions
+							.forSession(sessionId)
+							.failInterruptedTurn({ turn, segment, openRequestId }))
 					) {
-						return null
+						return false
 					}
-					const openRequestId = details.open_model_request_id
-					if (
-						expectedRequestId !== null &&
-						openRequestId !== null &&
-						openRequestId !== expectedRequestId
-					) {
-						return null
-					}
-					const runningEntry = activeTurnEntries.get(sessionId)
-					if (runningEntry !== undefined) {
-						yield* Fiber.interrupt(runningEntry.fiber).pipe(Effect.ignore)
+					const entry = activeTurnEntries.get(sessionId)
+					if (entry !== undefined) {
+						yield* Fiber.interrupt(entry.fiber).pipe(Effect.ignore)
 						activeTurnEntries.delete(sessionId)
 					}
-					const cancelledIds = yield* cancelPendingConfirmations(stub, turn)
-					if (openRequestId !== null) {
-						yield* appendAndPublish(sessionId, {
-							eventId: submittedSessionEventId(sessionId, `req-end:${turn}:${segment}`),
-							turn,
-							type: "span.model_request_end",
-							payload: {
-								type: "span.model_request_end",
-								turn,
-								request_seq: segment,
-								model_request_start_id: openRequestId,
-								model_usage: EMPTY_MODEL_USAGE,
-								is_error: true,
-							},
-						})
-					}
-					yield* appendAndPublish(sessionId, {
-						eventId: submittedSessionEventId(sessionId, `err:${turn}:${segment}`),
-						turn,
-						type: "session.error",
-						payload: {
-							type: "session.error",
-							turn,
-							error: {
-								type: errorType,
-								message,
-								retry_status: { type: "exhausted" },
-							},
-						},
-					})
-					const stopReason: StopReason = { type: "retries_exhausted" }
-					const preExt = decodeSessionExtendedContext(details.system_context_json)
-					yield* stub.patchDetails({
-						open_model_request_id: null,
-						interrupted: false,
-						paused: false,
-					})
-					yield* stub.applyAction({ type: "complete_turn", stopReason: "error" })
-					const idleRow = yield* appendAndPublish(sessionId, {
-						eventId: submittedSessionEventId(sessionId, `idle:${turn}:${segment}`),
-						turn,
-						type: "session.status_idle",
-						payload: {
-							type: "session.status_idle",
-							turn,
-							stop_reason: stopReason,
-							...(cancelledIds.length === 0 ? {} : { event_ids: cancelledIds }),
-							usage: preExt.turn_usage,
-						},
-					})
-					yield* updateExtendedContext(sessionId, (cur) => ({
-						...cur,
-						preview: {
-							...EMPTY_PREVIEW_STATE,
-							stopped_request_id: openRequestId ?? cur.preview.stopped_request_id,
-						},
-						turn_completed_at: {
-							...(cur.turn_completed_at ?? {}),
-							[String(turn)]: cur.turn_completed_at?.[String(turn)] ?? idleRow.createdAt,
-						},
-					}))
-					yield* publishSessionWebhook(workspaceId, sessionId, idleRow, "session.status_idled")
 					activeTurnInputs.delete(`${sessionId}:${turn}`)
-					return {
-						stopReason,
-						runtime: decodeSessionRuntimeJson(details.runtime_json),
-					}
+					return true
 				}),
 			)
-			if (result === null) {
+			if (!abandoned) {
 				return
 			}
-			yield* retryHarnessInterrupt(sessionId, turn, result.runtime)
-			yield* maybeDrainPendingQueue(sessionId, workspaceId, result.stopReason)
+			yield* retryHarnessInterrupt(sessionId, turn, runtime)
+			yield* maybeDrainPendingQueue(sessionId, workspaceId, { type: "retries_exhausted" })
 		})
 
 	const executeTurn = (
@@ -2302,7 +2220,8 @@ export const makeSessionRunner = Effect.gen(function* () {
 					: { limitMicroUsd: input.model_spend_limit_micro_usd }),
 				...(input.head_commit_id === undefined ? {} : { headCommitId: input.head_commit_id }),
 			})
-			if (input.idempotency !== undefined) {
+			const fork = input.inherited === undefined ? undefined : input.idempotency
+			if (input.idempotency !== undefined && fork === undefined) {
 				yield* stub.claimIdempotency({
 					key_hash: input.idempotency.key_hash,
 					fingerprint: input.idempotency.fingerprint,
@@ -2360,7 +2279,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 						: JSON.stringify({ micro_usd: input.model_spend_limit_micro_usd }),
 			})
 			// The object's own job lists the session if this request dies before it does.
-			if (yield* stub.beginPublish()) {
+			if (yield* stub.beginPublish(fork)) {
 				const published = yield* stub.getSnapshot()
 				if (published !== null) {
 					yield* publishSessionTo(tenants, published)
@@ -3005,7 +2924,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 							},
 						}
 					}
-					const segment = Math.max(1, details.model_requests_started)
+					const segment = details.model_requests_started
 					const openRequestId = details.open_model_request_id
 					yield* stub.patchDetails({ interrupted: true })
 					yield* updateExtendedContext(input.session_id, (cur) => ({
@@ -3014,7 +2933,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 							...EMPTY_PREVIEW_STATE,
 							stopped_request_id:
 								openRequestId ??
-								`${segmentKey(input.session_id, state.turn, segment)}:req:${segment}`,
+								`${segmentKey(input.session_id, state.turn, Math.max(1, segment))}:req:${Math.max(1, segment)}`,
 						},
 					}))
 					return {
@@ -3066,8 +2985,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 											turn,
 											segment,
 											openRequestId,
-											HARNESS_UNAVAILABLE,
-											HARNESS_UNAVAILABLE_MESSAGE,
+											runtime,
 										),
 									),
 									Effect.ignore,
@@ -3548,14 +3466,17 @@ export const makeSessionRunner = Effect.gen(function* () {
 		})
 
 	const forkSession: SessionRunnerService["forkSession"] = (input) =>
-		executeForkSession(
-			{
-				sessions,
-				repos: Option.getOrUndefined(repoClientOpt),
-				turns: turnExecutor,
-				openSession,
-			},
-			input,
+		withSessionLock(
+			input.new_session_id,
+			executeForkSession(
+				{
+					sessions,
+					repos: Option.getOrUndefined(repoClientOpt),
+					turns: turnExecutor,
+					openSession,
+				},
+				input,
+			),
 		)
 
 	const waitForTurnSettlement: SessionRunnerService["waitForTurnSettlement"] = (
@@ -3833,8 +3754,6 @@ const executeChangeContext = (
 		return { status: changed.value }
 	})
 
-const FORK_IDEMPOTENCY_COMPLETED_JSON = '{"forked":true}'
-
 const executeForkSession = (
 	deps: {
 		readonly sessions: SessionClientService
@@ -3846,37 +3765,27 @@ const executeForkSession = (
 ): Effect.Effect<ForkSessionResult> =>
 	Effect.gen(function* () {
 		const targetStub = deps.sessions.forSession(input.new_session_id)
-
 		let targetAlreadyInitialized = false
 		if (input.idempotency !== undefined) {
-			const existingTarget = yield* targetStub.getSnapshot()
-			if (existingTarget !== null && !existingTarget.details.deleted) {
-				if (existingTarget.meta.tenantId !== input.workspace_id) {
+			const existing = yield* targetStub.getSnapshot()
+			if (existing !== null) {
+				if (
+					existing.details.deleted ||
+					existing.meta.tenantId !== input.workspace_id ||
+					existing.meta.parentSessionId !== input.source_session_id
+				) {
 					return { status: "conflict" as const }
 				}
-				const claim = yield* targetStub.claimIdempotency({
-					key_hash: input.idempotency.key_hash,
-					fingerprint: input.idempotency.fingerprint,
-					result_json: "{}",
-				})
-				if (claim.status === "conflict") {
+				const attempt = yield* targetStub.forkAttempt(input.idempotency)
+				if (attempt === "conflict") {
 					return { status: "conflict" as const }
 				}
-				if (claim.status === "reused" && claim.result_json !== "{}") {
+				if (attempt === "completed") {
 					return {
 						status: "ok" as const,
-						session: buildSessionViewSnapshot(
-							existingTarget.meta,
-							existingTarget.state,
-							existingTarget.details,
-						),
+						session: buildSessionViewSnapshot(existing.meta, existing.state, existing.details),
 					}
 				}
-				if (claim.status === "claimed") {
-					// Pre-existing session had no matching idempotency record for this key; refuse to clobber it.
-					return { status: "conflict" as const }
-				}
-				// claim.status === "reused" && claim.result_json === "{}" -> resume an incomplete fork attempt.
 				targetAlreadyInitialized = true
 			}
 		}
@@ -3941,32 +3850,14 @@ const executeForkSession = (
 						? {}
 						: { limitMicroUsd: sourceExt.model_spend_limit_micro_usd }),
 					pendingFork: true,
+					...(input.idempotency === undefined ? {} : { forkIdentity: input.idempotency }),
 				})
-				initializedByThisCall = true
-				if (input.idempotency !== undefined) {
-					const claim = yield* targetStub.claimIdempotency({
-						key_hash: input.idempotency.key_hash,
-						fingerprint: input.idempotency.fingerprint,
-						result_json: "{}",
-					})
-					if (claim.status === "conflict") {
-						initializedByThisCall = false
-						return { status: "conflict" as const }
-					}
-					if (claim.status === "reused" && claim.result_json !== "{}") {
-						initializedByThisCall = false
-						const existingSnap = yield* targetStub.getSnapshot()
-						if (existingSnap !== null && !existingSnap.details.deleted) {
-							return {
-								status: "ok" as const,
-								session: buildSessionViewSnapshot(
-									existingSnap.meta,
-									existingSnap.state,
-									existingSnap.details,
-								),
-							}
-						}
-					}
+				initializedByThisCall = input.idempotency === undefined
+				if (
+					input.idempotency !== undefined &&
+					(yield* targetStub.forkAttempt(input.idempotency)) !== "pending"
+				) {
+					return { status: "conflict" as const }
 				}
 			}
 
@@ -4059,15 +3950,7 @@ const executeForkSession = (
 					system_messages: (sourceExt.system_messages ?? []).slice(0, systemMessages),
 					system_context_length: systemLength,
 				},
-				...(input.idempotency === undefined
-					? {}
-					: {
-							idempotency: {
-								key_hash: input.idempotency.key_hash,
-								fingerprint: input.idempotency.fingerprint,
-								result_json: FORK_IDEMPOTENCY_COMPLETED_JSON,
-							},
-						}),
+				...(input.idempotency === undefined ? {} : { idempotency: input.idempotency }),
 			})
 			return { status: "ok" as const, session: opened }
 		}).pipe(Effect.onError(() => rollbackUnpublishedFork()))

@@ -132,6 +132,7 @@ import type {
 	AutomationConfigRecord,
 	AutomationDetailsRecord,
 	AutomationRunDetailsRecord,
+	RunDetailsPatch,
 	AutomationRunMeta,
 } from "./AutomationStore.ts"
 
@@ -1832,6 +1833,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		readonly recoverySourceRunId?: string
 		readonly recoveryBranchLeaf?: NonNullable<StoredRunRecoverySource["branch"]>
 		readonly resumedWait?: {
+			readonly waitId: string
 			readonly node: string
 			readonly visit: number
 			readonly resolution: WaitResolution
@@ -1892,6 +1894,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			const startNowMs = yield* Clock.currentTimeMillis
 			const existingDetails = params.runDetails ?? (yield* runStub.getDetails())
 			const existingPos = parseRunPosition(existingDetails.position_json)
+			if (
+				params.resumedWait !== undefined &&
+				existingPos.active_wait?.wait_id !== params.resumedWait.waitId
+			) {
+				return
+			}
 			const executionDeadline =
 				existingPos.execution_deadline ?? startNowMs + deadlineSeconds * 1000
 
@@ -2448,7 +2456,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 									),
 							}),
 					startStep: () => checkStopStatus(),
-					finishStep: (position, startedAt, step) =>
+					finishStep: (position, startedAt, step, afterWait) =>
 						Effect.gen(function* () {
 							const nowMs = yield* Clock.currentTimeMillis
 							const completed: AutomationRunStep = {
@@ -2460,7 +2468,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								anyStoredOutputs = true
 							}
 							recordedSteps.push(completed)
-							yield* runStub.recordStep({
+							const row = {
 								nodeId: completed.node,
 								status: completed.exit === "error" ? "failed" : "completed",
 								inputJson: JSON.stringify({
@@ -2470,8 +2478,32 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								}),
 								outputJson: JSON.stringify(completed),
 								error: completed.error?.message ?? null,
-							})
-							yield* runStub.patchDetails({
+							} as const
+							const wait = params.resumedWait
+							const consuming =
+								wait !== undefined &&
+								wait.node === completed.node &&
+								wait.visit === (completed.visit ?? 1)
+							let checkpoint: RunDetailsPatch | undefined
+							if (consuming) {
+								const current = yield* runStub.getDetails()
+								const pos = parseRunPosition(current.position_json)
+								if (pos.active_wait?.wait_id !== wait.waitId || current.cancel_requested) {
+									return yield* Effect.interrupt
+								}
+								checkpoint = {
+									completedWait: { expectedPosition: current.position_json, step: row },
+									position_json: JSON.stringify({
+										...pos,
+										active_wait: null,
+										in_flight: afterWait,
+									}),
+								}
+							} else {
+								yield* runStub.recordStep(row)
+							}
+							const saved = yield* runStub.patchDetails({
+								...checkpoint,
 								progress_json: JSON.stringify({
 									steps: recordedSteps,
 									...(recordedBranchSteps.size === 0
@@ -2482,6 +2514,9 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 										: { inherited_steps: persistedInheritedSteps }),
 								} satisfies StoredRunProgress),
 							})
+							if (checkpoint !== undefined && saved.position_json !== checkpoint.position_json) {
+								return yield* Effect.interrupt
+							}
 							return completed
 						}),
 					batch: (id, node, items, prompt, steps, visit) =>
@@ -4648,24 +4683,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							? "elapsed"
 							: "timed_out"
 						: "received"
-				yield* runStub.patchDetails({
-					position_json: JSON.stringify({
-						...position,
-						active_wait: null,
-						public_status: "running",
-					} satisfies StoredRunPosition),
-				})
-				if (!isInlineBranch) {
-					yield* syncRunListing(
-						meta.tenantId,
-						input.runId,
-						meta.automationId,
-						meta.createdAt,
-						trigger.trigger_type,
-						"running",
-						false,
-					)
-				}
 				const resumeWork = executeGraphRun({
 					runId: input.runId,
 					rootRunId,
@@ -4681,6 +4698,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						? {}
 						: { inheritedInputs: progress.inherited_steps }),
 					resumedWait: {
+						waitId: activeWait.wait_id,
 						node: activeWait.node,
 						visit: activeWait.visit ?? 1,
 						resolution,

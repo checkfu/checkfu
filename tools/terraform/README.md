@@ -55,4 +55,4 @@ Updates to key inputs replace the key. API key `secret` and webhook `signing_sec
 
 From the repository root, `bun run generate` derives the resource manifest from OpenAPI and `bun run generate:check` detects drift. Run `go -C tools/terraform test ./...` for schema and permission checks. With Go and the CLI on PATH, run `CHECKFU_TEST_PROVIDER=1 bun run --cwd tools/release test Provider.test.ts`. The test builds a temporary provider, applies all six resources to the local test API, verifies targeted and full plans after an external edit, repairs the drift and destroys the fixtures.
 
-CI runs the Go tests and local API fixture in the `test (rest)` leg on every pull request, merge group and push to main. The same commands run during triage with Go 1.26.5 and Terraform 1.14.8.
+CI runs the Go tests and local API fixture in the `test (cli)` leg on every pull request, merge group and push to main. The same commands run during triage with Go 1.26.5 and Terraform 1.14.8.
