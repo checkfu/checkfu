@@ -1,17 +1,14 @@
-import * as Cloudflare from "@alchemy.run/cloudflare"
+import { MetricWriter, MetricWriterLive } from "./MetricWriter.ts"
 import type { DataPoint } from "@alchemy.run/cloudflare/AnalyticsEngine"
 import { toolCallsOf } from "@checkfu/domain/Session"
 import type { ToolCall, ToolEvent } from "@checkfu/domain/Session"
 import type { HarnessTurnOutcome } from "@checkfu/pi/session-protocol"
 import { BUILTIN_TOOL_SERVER, BuiltinToolName } from "@checkfu/sdk/Schemas"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
-import { RuntimeContext } from "alchemy/RuntimeContext"
-import { Stage } from "alchemy/Stage"
 import * as Cause from "effect/Cause"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 
@@ -83,23 +80,10 @@ export const Metrics = Context.Reference<MetricsService>("@checkfu/api/Metrics",
 	defaultValue: () => makeMetrics(() => Effect.void),
 })
 
-export const MetricsDataset = Effect.gen(function* () {
-	const stage = Option.getOrElse(yield* Effect.serviceOption(Stage), () => "local")
-	return yield* Cloudflare.AnalyticsEngine.Dataset("Metrics", {
-		dataset: `checkfu_${stage.replaceAll(/[^A-Za-z0-9_]/g, "_")}_metrics`,
-	})
-})
-
 export const MetricsLive = Layer.effect(
 	Metrics,
-	Effect.gen(function* () {
-		const dataset = yield* Cloudflare.AnalyticsEngine.WriteDataset(yield* MetricsDataset)
-		const runtime = yield* Cloudflare.Worker
-		return makeMetrics((point) =>
-			dataset.writeDataPoint(point).pipe(Effect.provideService(RuntimeContext, runtime)),
-		)
-	}),
-).pipe(Layer.provide(Cloudflare.AnalyticsEngine.WriteDatasetBinding))
+	Effect.map(MetricWriter, (write) => makeMetrics(write)),
+).pipe(Layer.provideMerge(MetricWriterLive))
 
 export const turnOutcomeKind = (outcome: HarnessTurnOutcome): TurnOutcomeKind =>
 	outcome.ok === true

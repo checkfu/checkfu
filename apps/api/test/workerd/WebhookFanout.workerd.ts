@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs"
 import * as Schema from "effect/Schema"
 import { piSessionHelpers, startPiSessionStack } from "./PiSessionStack.ts"
 import { createServer } from "node:http"
@@ -1035,6 +1036,7 @@ it("enforces migration v16, 30-day audit retention with checkpointed /audit/veri
 		})
 
 		// 3. Verify /audit/verify walks bounded pages (never single unbounded read of all 535 rows).
+		const seeded = await inspect()
 		const beforePruneVerify = await verifyAudit()
 		expect(beforePruneVerify).toMatchObject({
 			valid: true,
@@ -1095,6 +1097,20 @@ it("enforces migration v16, 30-day audit retention with checkpointed /audit/veri
 		expect(pass2.nextDueAt).toBe(pass2At + TENANT_RETENTION_INTERVAL_MS)
 
 		const afterPrune = await inspect()
+		for (const { storageProbe } of [initial, seeded, afterPrune]) {
+			expect(storageProbe.raw).toBeGreaterThan(0)
+			expect(storageProbe.wrapped).toBe(storageProbe.raw)
+			expect(storageProbe.level).toBe("critical")
+			expect(storageProbe.statements).toBe(2)
+			expect(storageProbe.reads).toBeLessThanOrEqual(20)
+		}
+		expect(seeded.storageProbe.raw).toBeGreaterThan(initial.storageProbe.raw)
+		if (process.env.CHECKFU_STORAGE_MEASUREMENTS !== undefined) {
+			writeFileSync(
+				process.env.CHECKFU_STORAGE_MEASUREMENTS,
+				JSON.stringify([initial, seeded, afterPrune].map((snapshot) => snapshot.storageProbe)),
+			)
+		}
 		expect(afterPrune.head.sequence).toBe(535)
 		expect(afterPrune.head.pruned_through_sequence).toBe(520)
 		expect(afterPrune.head.pruned_head_hash.length).toBeGreaterThan(0)

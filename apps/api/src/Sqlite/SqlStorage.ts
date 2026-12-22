@@ -8,6 +8,7 @@ export type SqlRow = Readonly<Record<string, SqlCellValue>>
 
 /** Minimal synchronous SQLite execution and transaction interface used by DO stores. */
 export interface DoSql {
+	readonly databaseSize?: number | undefined
 	readonly exec: (query: string, ...bindings: ReadonlyArray<SqlBinding>) => Iterable<SqlRow>
 	readonly transaction: <A>(run: () => A) => A
 }
@@ -15,6 +16,7 @@ export interface DoSql {
 /** Structural subset of Cloudflare `DurableObjectStorage` required to wrap SQLite access. */
 export interface DurableObjectSqlLike {
 	readonly sql: {
+		readonly databaseSize?: number | undefined
 		readonly exec: (query: string, ...bindings: ReadonlyArray<unknown>) => Iterable<SqlRow>
 	}
 	readonly transactionSync: <A>(run: () => A) => A
@@ -22,6 +24,9 @@ export interface DurableObjectSqlLike {
 
 /** Adapts Cloudflare `DurableObjectStorage` into the store-facing `DoSql` interface. */
 export const wrapDurableObjectSql = (storage: DurableObjectSqlLike): DoSql => ({
+	get databaseSize() {
+		return storage.sql.databaseSize
+	},
 	exec: (query, ...bindings) => storage.sql.exec(query, ...bindings),
 	transaction: (run) => storage.transactionSync(run),
 })

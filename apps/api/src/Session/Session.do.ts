@@ -1,3 +1,5 @@
+import { MetricWriter } from "../MetricWriter.ts"
+import { observeDatabase } from "../Sqlite/DatabasePressure.ts"
 import { deliverTrace, queueTraces } from "./TraceOutbox.ts"
 import { scoreRunGoals } from "./RunGoals.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
@@ -2245,6 +2247,7 @@ export const SessionDOLive = SessionDO.make(
 			const workspaces = Option.getOrUndefined(yield* Effect.serviceOption(SessionWorkspaces))
 			const connections = Option.getOrUndefined(yield* Effect.serviceOption(ConnectionExecutor))
 			const providerCredentialRegistry = yield* ProviderCredentialRegistry
+			const writer = yield* MetricWriter
 			const metrics = yield* Metrics
 			const digest = Option.getOrUndefined(yield* Effect.serviceOption(Digest.Digest))
 			const random = Option.getOrUndefined(yield* Effect.serviceOption(SecureRandom.SecureRandom))
@@ -2265,6 +2268,7 @@ export const SessionDOLive = SessionDO.make(
 				connections,
 				providerCredentialRegistry,
 				metrics,
+				writer,
 				digest,
 				random,
 				eventBus,
@@ -2286,6 +2290,7 @@ export const SessionDOLive = SessionDO.make(
 			connections,
 			providerCredentialRegistry,
 			metrics,
+			writer,
 			digest,
 			random,
 			eventBus,
@@ -2308,6 +2313,7 @@ export const SessionDOLive = SessionDO.make(
 					),
 				)
 
+				const observe = observeDatabase("SessionDO", sql, writer)
 				const controller = makeSessionObjectController({
 					sql,
 					alarmPlatform: {
@@ -2384,7 +2390,7 @@ export const SessionDOLive = SessionDO.make(
 				const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
 					Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
 						Effect.promise(() => controller.fireAlarm(nowMs)),
-					)
+					).pipe(Effect.ensuring(observe))
 
 				return {
 					alarm,

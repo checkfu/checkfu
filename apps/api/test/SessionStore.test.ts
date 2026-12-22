@@ -1,3 +1,5 @@
+import { writeFileSync } from "node:fs"
+import { makeDatabaseSampler } from "../src/Sqlite/DatabasePressure.ts"
 import { describe, expect, it } from "vitest"
 import { SESSION_MIGRATIONS } from "../src/Session/SessionMigrations.ts"
 import { sessionCreateKey } from "../src/Session/SessionRuntimeStore.ts"
@@ -309,6 +311,65 @@ describe("SessionDO SQLite store", () => {
 		}
 	})
 
+	it("bounds diagnostics to pressure transitions and never reports pending payloads", () => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			makeSessionStore(sql)
+			sql.exec(
+				"INSERT INTO tenant_outbox (kind,payload_json,queued_at,attempts,next_attempt_at) VALUES ('status_sync','confidential',0,99,999999)",
+			)
+			let size = 79
+			let queries = 0
+			const measured = {
+				...sql,
+				get databaseSize() {
+					if (size < 0) {
+						throw new Error("unavailable")
+					}
+					return size
+				},
+				exec: (...args: Parameters<typeof sql.exec>) => {
+					queries++
+					return sql.exec(...args)
+				},
+			}
+			const sample = makeDatabaseSampler("SessionDO", measured, 100)
+			expect(sample(0)?.blobs).toContain("normal")
+			expect(queries).toBe(0)
+			size = 80
+			expect(sample(1)?.blobs).toEqual([
+				"database_pressure",
+				"SessionDO",
+				"warning",
+				"<1MB",
+				"growing",
+				"tenant_outbox",
+			])
+			expect(queries).toBe(3)
+			expect(sample(2)).toBeUndefined()
+			expect(sample(600_001)?.blobs).toContain("stable")
+			expect(queries).toBe(3)
+			size = 70
+			expect(sample(600_002)?.blobs).toContain("shrinking")
+			size = 85
+			expect(sample(600_003)?.blobs).toContain("warning")
+			expect(queries).toBe(6)
+			expect(makeDatabaseSampler("SessionDO", measured, null)(0)?.blobs).toContain("unknown")
+			size = -1
+			expect(sample(600_004)?.blobs).toEqual([
+				"database_pressure",
+				"SessionDO",
+				"unknown",
+				"unknown",
+				"unknown",
+				"none",
+			])
+			expect(queries).toBe(6)
+		} finally {
+			close()
+		}
+	})
+
 	it("archives the heavy events of old settled turns to R2 and still reads every event by sequence", async () => {
 		const { sql, close } = makeTestDoSql()
 		const r2 = new Map<string, Uint8Array>()
@@ -371,6 +432,25 @@ describe("SessionDO SQLite store", () => {
 				await append("idle", "session.status_idle", { turn, stop_reason: { type: "end_turn" } })
 			}
 			const before = await store.readEvents({ afterSeq: 0, limit: 200 })
+			const occupied = () =>
+				Number(
+					sqlAll(
+						sql,
+						"SELECT (page_count-freelist_count)*page_size AS bytes FROM pragma_page_count,pragma_freelist_count,pragma_page_size",
+					)[0]?.bytes,
+				)
+			const sizeBefore = occupied()
+			const sample = makeDatabaseSampler(
+				"SessionDO",
+				{
+					...sql,
+					get databaseSize() {
+						return occupied()
+					},
+				},
+				sizeBefore,
+			)
+			expect(sample(0)?.blobs).toContain("critical")
 			const bytesBefore = sqlAll(sql, "SELECT SUM(length(payload_json)) AS total FROM events")[0]
 				?.total
 
@@ -387,6 +467,16 @@ describe("SessionDO SQLite store", () => {
 			const bytesAfter = sqlAll(sql, "SELECT SUM(length(payload_json)) AS total FROM events")[0]
 				?.total
 			expect(Number(bytesAfter)).toBeLessThan(Number(bytesBefore) / 3)
+			const sizeAfter = occupied()
+			expect(sample(600_000)?.blobs).toContain(
+				sizeAfter < sizeBefore ? "shrinking" : sizeAfter === sizeBefore ? "stable" : "growing",
+			)
+			if (process.env.CHECKFU_SESSION_DB !== undefined) {
+				writeFileSync(
+					process.env.CHECKFU_SESSION_DB,
+					JSON.stringify({ sizeBefore, sizeAfter, bytesBefore, bytesAfter }),
+				)
+			}
 
 			reads.length = 0
 			const recent = await store.readEvents({ order: "desc", limit: 50 })
