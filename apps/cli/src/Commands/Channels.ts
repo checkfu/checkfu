@@ -19,7 +19,7 @@ import {
 	channelStatusLines,
 	finishCommand,
 	finishPendingChannel,
-	forgetChannelToken,
+	attachChannelToken,
 	listAll,
 	nextStep,
 	resolveVault,
@@ -511,36 +511,32 @@ export const channelsAddCommand = Command.make("add", flags, (input) =>
 				}
 
 				const vaultId = yield* resolveVault(client, vaultRequested)
-				const stored = yield* storeChannelToken(client, {
-					name,
-					service: summary.id,
-					credential: credentialId,
+				const attached = yield* attachChannelToken(
+					client,
 					vaultId,
-					token,
-					settings,
-				})
-
-				channel = yield* client.api.inbound_channels
-					.create({
-						payload: {
-							type: summary.id,
-							agent_id: agent.id,
-							environment_id: environment.id,
-							credential: { vault_id: vaultId, credential_id: stored },
-							...(appId === undefined ? {} : { application_id: appId }),
-							...(signingSecret === undefined ? {} : { signing_secret: signingSecret }),
-						},
-					})
-					.pipe(
-						Effect.catch((error) =>
-							Effect.gen(function* () {
-								const refusal = formatClientError(error)
-								// A token no channel uses should not stay behind in the vault.
-								yield* forgetChannelToken(client, vaultId, stored)
-								return yield* nextStep(refusal, createRefusalStep(refusal.message))
-							}),
-						),
-					)
+					storeChannelToken(client, {
+						name,
+						service: summary.id,
+						credential: credentialId,
+						vaultId,
+						token,
+						settings,
+					}),
+					(stored) =>
+						client.api.inbound_channels.create({
+							payload: {
+								type: summary.id,
+								agent_id: agent.id,
+								environment_id: environment.id,
+								credential: { vault_id: vaultId, credential_id: stored },
+								...(appId === undefined ? {} : { application_id: appId }),
+								...(signingSecret === undefined ? {} : { signing_secret: signingSecret }),
+							},
+						}),
+					createRefusalStep,
+					Effect.void,
+				)
+				channel = attached.channel
 			}
 		}
 
