@@ -9,7 +9,7 @@ import {
 import type { FetchResult } from "@checkfu/sdk/fetch"
 import { Query } from "effect/ui"
 import { Effect, Schema } from "effect"
-import { apiRequest } from "../api.ts"
+import { apiRequest, isSignedOut } from "../api.ts"
 import { ChannelEntry, channelEntry, channelEventReasons } from "../channel-setup.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
 import { valueOf } from "./query-result.ts"
@@ -76,22 +76,45 @@ const Activity = Schema.NullOr(
 	Schema.Struct({ session_id: Schema.String, last_activity_at: Schema.String }),
 )
 
-const latestActivity = async (channel_id: string, limit: number, signal: AbortSignal) => {
-	const { data } = await apiRequest(inboundChannelsListConversations, {
+const conversationPage = (channel_id: string, limit: number, signal: AbortSignal, page?: string) =>
+	apiRequest(inboundChannelsListConversations, {
 		path: { channel_id },
-		query: { limit },
+		query: { limit, ...(page === undefined ? {} : { page }) },
 		signal,
 	})
-	const latest = data.reduce<(typeof data)[number] | undefined>(
-		(best, row) =>
-			best === undefined || String(row.last_activity_at) > String(best.last_activity_at)
-				? row
-				: best,
-		undefined,
-	)
-	return latest === undefined
-		? null
-		: { session_id: latest.session_id, last_activity_at: String(latest.last_activity_at) }
+
+const ChannelActivity = Schema.Union([
+	Schema.Literals(["empty", "partial", "unavailable"]),
+	Schema.Struct({ latest: Schema.String }),
+])
+
+// Conversations are ordered by identity. Only a complete scan establishes the latest message.
+const channelActivity = async (
+	id: string,
+	signal: AbortSignal,
+): Promise<typeof ChannelActivity.Type> => {
+	let latest: string | undefined
+	let page: string | undefined
+	try {
+		for (let round = 0; round < 2; round++) {
+			const { data, next_page } = await conversationPage(id, 100, signal, page)
+			for (const { last_activity_at } of data) {
+				const at = String(last_activity_at)
+				if (latest === undefined || at > latest) {
+					latest = at
+				}
+			}
+			if (next_page === null) {
+				return latest === undefined ? "empty" : { latest }
+			}
+			page = next_page
+		}
+	} catch (error) {
+		if (isSignedOut(error) || signal.aborted) {
+			throw error
+		}
+	}
+	return latest === undefined ? "unavailable" : "partial"
 }
 
 export class ListChannelEntries extends Query.Service<ListChannelEntries>()(
@@ -161,14 +184,14 @@ const ChannelRow = Schema.Struct({
 	type: Schema.String,
 	registration: Schema.optionalKey(Registration),
 	stepsLeft: Schema.Boolean,
-	activity: Activity,
+	activity: ChannelActivity,
 })
 
 export class ListAgentChannels extends Query.Service<ListAgentChannels>()(
 	"dashboard/ListAgentChannels",
 	{
 		args: { agent: Schema.String },
-		success: Schema.Array(ChannelRow),
+		success: Schema.Struct({ rows: Schema.Array(ChannelRow), complete: Schema.Boolean }),
 		error: CollectionError,
 		staleTime: 0,
 	},
@@ -187,19 +210,18 @@ export class ListAgentChannels extends Query.Service<ListAgentChannels>()(
 					catch: collectionError,
 				})
 				channels.push(...listed.data.filter(({ agent_id }) => agent_id === agent))
-				if (listed.next_page === null) {
+				page = listed.next_page ?? undefined
+				if (page === undefined) {
 					break
 				}
-				page = listed.next_page
 			}
-			return yield* Effect.forEach(
+			const rows = yield* Effect.forEach(
 				channels,
 				({ id, type, registration, setup }) =>
 					Effect.tryPromise({
-						try: (signal) => latestActivity(id, 100, signal),
+						try: (signal) => channelActivity(id, signal),
 						catch: collectionError,
 					}).pipe(
-						Effect.orElseSucceed(() => null),
 						Effect.map((activity) => ({
 							id,
 							type,
@@ -210,6 +232,7 @@ export class ListAgentChannels extends Query.Service<ListAgentChannels>()(
 					),
 				{ concurrency: 4 },
 			)
+			return { rows, complete: page === undefined }
 		}),
 	)
 }
@@ -245,7 +268,13 @@ export class WatchFirstMessage extends Query.Service<WatchFirstMessage>()(
 ) {
 	static readonly layer = this.toLayer(({ id }) =>
 		Effect.tryPromise({
-			try: (signal) => latestActivity(id, 1, signal),
+			try: async (signal) => {
+				const { data } = await conversationPage(id, 1, signal)
+				const first = data[0]
+				return first === undefined
+					? null
+					: { session_id: first.session_id, last_activity_at: String(first.last_activity_at) }
+			},
 			catch: collectionError,
 		}),
 	)

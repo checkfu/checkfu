@@ -245,7 +245,7 @@ export const fillSteps = (steps: ReadonlyArray<string>, url: string | undefined)
 /** What a channel has done so far, which a manual registration alone cannot tell. */
 export interface ChannelProgress {
 	readonly stepsLeft: boolean
-	readonly received: boolean
+	readonly received: boolean | "unknown"
 }
 
 export const registrationLabel = (
@@ -259,11 +259,13 @@ export const registrationLabel = (
 			? ({ label: `Waiting for the ${vendor} app`, tone: "yellow" } as const)
 			: status === "failed"
 				? ({ label: "Registration failed", tone: "red" } as const)
-				: status === "manual" && received
-					? ({ label: "Connected", tone: "green" } as const)
-					: status === "manual" && stepsLeft
-						? ({ label: `Finish setup at ${vendor}`, tone: "yellow" } as const)
-						: ({ label: "Ready", tone: "gray" } as const)
+				: status === "manual" && received === "unknown"
+					? ({ label: "Manual registration", tone: "gray" } as const)
+					: status === "manual" && received
+						? ({ label: "Connected", tone: "green" } as const)
+						: status === "manual" && stepsLeft
+							? ({ label: `Finish setup at ${vendor}`, tone: "yellow" } as const)
+							: ({ label: "Ready", tone: "gray" } as const)
 
 type ChannelEventReason = NonNullable<
 	FetchResult<"inboundChannels.listEvents">["data"][number]["reason"]

@@ -915,3 +915,78 @@ describe("a channel set up by hand", () => {
 		expect(quiet.queryByText(/Finish setup/u)).toBeNull()
 	})
 })
+
+it.each(["complete", "partial", "unavailable"] as const)(
+	"distinguishes %s channel activity from an empty channel",
+	async (state) => {
+		vi.useFakeTimers({ now: Date.parse(at), toFake: ["Date"] })
+		let ready = state !== "unavailable"
+		let reads = 0
+		stubApi((request) => {
+			const path = pathOf(request)
+			if (path === "/v1/inbound_channels") {
+				return {
+					body: {
+						data: [
+							{
+								...created("slack"),
+								registration: { status: "manual" },
+								setup: { steps: ["Enter the Request URL."], values: {} },
+							},
+						],
+						next_page: null,
+					},
+				}
+			}
+			if (path.endsWith("/conversations")) {
+				reads++
+				if (!ready) {
+					return { status: 503, body: { error: { message: "Unavailable" } } }
+				}
+				const page = new URL(request.path, "https://example.test").searchParams.get("page")
+				return {
+					body: {
+						data: [
+							{
+								session_id: "sess_1",
+								last_activity_at: page === null ? "2026-12-07T00:00:00.000Z" : at,
+							},
+						],
+						next_page: page === null ? "next" : state === "partial" ? "another" : null,
+					},
+				}
+			}
+			return { body: entryOf(path.slice("/v1/catalog_entries/".length)) }
+		})
+		const view = await mountView(`/agents/${agent}?view=channels`, (container) =>
+			BrowserHost.mountEffect(AgentChannels, Effect.succeed({ agent }), container),
+		)
+		await view.findByRole("link", { name: "Slack" }, wait)
+		expect(view.queryByText("No messages yet")).toBeNull()
+		expect(view.queryByText("Finish setup at the vendor")).toBeNull()
+		if (!ready) {
+			expect(view.getByText("Activity unavailable")).toBeDefined()
+			ready = true
+			await click(button(view.container, "Retry"))
+		}
+		await view.findByText("Connected", {}, wait)
+		if (state === "partial") {
+			expect(view.getByText("Latest message unknown")).toBeDefined()
+			expect(view.queryByText("just now")).toBeNull()
+			expect(reads).toBe(2)
+		} else {
+			expect(view.getByText("just now")).toBeDefined()
+		}
+	},
+)
+
+it("warns when the workspace channel list ends at the scan limit", async () => {
+	let reads = 0
+	stubApi(() => ({ body: { data: [], next_page: String(++reads) } }))
+	const view = await mountView(`/agents/${agent}?view=channels`, (container) =>
+		BrowserHost.mountEffect(AgentChannels, Effect.succeed({ agent }), container),
+	)
+	await waitFor(() => expect(reads).toBe(10), wait)
+	expect(await view.findByText(/Only part of the workspace/u)).toBeDefined()
+	expect(view.queryByText("This agent is not on any channel yet.")).toBeNull()
+})
