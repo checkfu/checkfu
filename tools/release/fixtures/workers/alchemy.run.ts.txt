@@ -1,0 +1,21 @@
+import * as Cloudflare from "@alchemy.run/cloudflare"
+import * as Alchemy from "alchemy"
+import * as Effect from "effect/Effect"
+import { ApiWorker } from "@checkfu/api/Api"
+import { SessionHostWorker } from "@checkfu/api/Harness/SessionHost"
+import RepoLive, { RepoWorker } from "@checkfu/api/Repo/RepoWorker"
+import TenantLive, { TenantWorker } from "@checkfu/api/Tenant/TenantWorker"
+import ApiLive from "./Api.ts"
+import SessionLive from "./Session.ts"
+export default Alchemy.Stack(
+	"InstalledWorkers",
+	{ providers: Cloudflare.providers(), state: Alchemy.localState() },
+	Effect.gen(function* () {
+		if (!(yield* Alchemy.AlchemyContext).dev) return yield* Effect.die(new Error("Local only"))
+		yield* TenantWorker
+		yield* RepoWorker
+		const host = yield* SessionHostWorker
+		const api = yield* ApiWorker
+		return { api: api.url, host: host.url }
+	}).pipe(Effect.provide([SessionLive, ApiLive, TenantLive, RepoLive])),
+)

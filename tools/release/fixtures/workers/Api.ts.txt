@@ -1,0 +1,7 @@
+import * as Effect from "effect/Effect"
+import { ApiWorker } from "@checkfu/api/Api"
+import { apiWorkerProps, apiWorkerImplementation } from "@checkfu/api/ApiWorker"
+export default ApiWorker.make(
+	Effect.map(apiWorkerProps, (props) => ({ ...props, main: import.meta.url })),
+	apiWorkerImplementation,
+)

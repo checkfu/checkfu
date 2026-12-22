@@ -1,0 +1,8 @@
+import { SessionHostWorker } from "@checkfu/api/Harness/SessionHost"
+import { makeSessionHost } from "@checkfu/api/Harness/SessionHostWorker"
+const host = makeSessionHost({
+	main: import.meta.url,
+	providers: "workspace-only",
+	machineIdle: "1 minute",
+})
+export default SessionHostWorker.make(host.props, host.implementation)
