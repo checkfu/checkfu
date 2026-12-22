@@ -46,7 +46,7 @@ export const credentialHeaders = (
 
 export const MAX_TOOL_RESULT_CHARACTERS = 200_000
 const DECODE_SLICE_BYTES = 16_384
-export const TOOL_RESPONSE_TIMEOUT = "60 seconds"
+export const TOOL_RESPONSE_TIMEOUT = 60_000
 export const oversizedToolResult = Symbol("oversized tool result")
 export const unreadableToolResult = Symbol("unreadable tool result")
 
