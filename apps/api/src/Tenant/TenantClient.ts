@@ -537,6 +537,8 @@ const makeTenantClientLayer = <E, R>(
 					expireFileReservation: (id, reservation) =>
 						call("expireFileReservation", (s) => s.expireFileReservation(id, reservation)),
 					createFile: (input) => call("createFile", (s) => s.createFile(input)),
+					eraseWorkspaceBytePage: (workspaceId) =>
+						call("eraseWorkspaceBytePage", (s) => s.eraseWorkspaceBytePage(workspaceId)),
 					confirmBytePurge: (kind, id) =>
 						call("confirmBytePurge", (s) => s.confirmBytePurge(kind, id)).pipe(
 							Effect.catchDefect((cause) =>
@@ -1021,6 +1023,8 @@ export const makeTenantClientFromStores = (
 				),
 			createFile: (input) =>
 				Effect.map(Clock.currentTimeMillis, (nowMs) => s().createFile({ ...input, now_ms: nowMs })),
+			eraseWorkspaceBytePage: (workspaceId) =>
+				Effect.map(Clock.currentTimeMillis, (now) => s().eraseWorkspaceBytePage(workspaceId, now)),
 			confirmBytePurge: (kind, id) => Effect.sync(() => s().confirmBytePurge(kind, id)),
 			deleteFile: (id) => Effect.map(Clock.currentTimeMillis, (nowMs) => s().deleteFile(id, nowMs)),
 			listFiles: (options) => Effect.sync(() => s().listFiles(options)),

@@ -434,6 +434,9 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 								id,
 								workspace_id: workspaceId,
 							})
+							if (reserved.status === "erasing") {
+								return deleted
+							}
 							if (reserved.status === "already_exists") {
 								return yield* retry()
 							}

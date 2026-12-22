@@ -5,6 +5,8 @@ import {
 	McpEventRecoveryDriver,
 } from "../src/Workflow/Automation.do.ts"
 import { AutomationRunDriver } from "../src/Workflow/AutomationRun.do.ts"
+import { FileStore } from "../src/Files/FileStore.ts"
+import { ArtifactStore } from "../src/Artifacts/ArtifactStore.ts"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { expect, it } from "@effect/vitest"
 import * as Context from "effect/Context"
@@ -66,6 +68,8 @@ it.effect("replays a saved workspace page with only the restoring runtime's serv
 				Layer.mock(SessionRunner, {}),
 				Layer.mock(AutomationRunExecutor, {}),
 				Layer.mock(VaultCustodySettler, {}),
+				Layer.mock(FileStore, {}),
+				Layer.mock(ArtifactStore, {}),
 			)
 			return Layer.build(withRuntimeDrivers(graph, workspaceDrivers))
 		}
@@ -114,6 +118,8 @@ it.effect("fails registered callbacks when the runtime cannot finish building", 
 			Layer.mock(SessionRunner, {}),
 			Layer.mock(AutomationRunExecutor, {}),
 			Layer.mock(VaultCustodySettler, {}),
+			Layer.mock(FileStore, {}),
+			Layer.mock(ArtifactStore, {}),
 			Layer.effectDiscard(
 				Effect.gen(function* () {
 					yield* Deferred.succeed(registered, yield* WorkspaceStopDriver)

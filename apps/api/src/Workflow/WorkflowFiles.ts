@@ -143,6 +143,9 @@ export const makeWorkflowFiles = Effect.gen(function* () {
 		}
 
 		const reserved = yield* tenant.reserveFile({ id, workspace_id: workspace })
+		if (reserved.status === "erasing") {
+			return yield* Effect.fail(unavailable)
+		}
 		if (reserved.status === "already_exists") {
 			const expectedSha = yield* digest.digestHex(Digest.sha256, bytes)
 			if (!matchesExisting(reserved.file, expectedSha)) {

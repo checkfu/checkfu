@@ -2187,22 +2187,16 @@ export const runTenantAlarmJobs = async (
 ) =>
 	alarms.runDue(nowMs, {
 		byte_purge: async (job) => {
-			const kind = job.jobId.startsWith("byte_purge:file:") ? "file" : "artifact"
-			const id = job.jobId.slice(`byte_purge:${kind}:`.length)
-			const row = kind === "file" ? store.getFile(id) : store.getArtifactV2(id)
-			if (
-				row?.status !== "deleted" ||
-				JSON.stringify(row.workspace_id) !== job.payloadJson ||
-				!options?.purge
-			) {
-				throw new Error("Byte purge owner unavailable")
+			const { kind, id, deletedAt } = store.ownedBytePurge(job.jobId, job.payloadJson)
+			if (!options?.purge) {
+				throw new Error("Byte purge binding unavailable")
 			}
 			let success = false
 			try {
 				await options.purge(kind, id)
 				success = true
 			} finally {
-				options.observePurge?.(kind, nowMs - job.dueAt, nowMs - row.updated_at, success)
+				options.observePurge?.(kind, nowMs - job.dueAt, nowMs - deletedAt, success)
 			}
 		},
 		[TENANT_STORAGE_COUNT_JOB_KIND]: async () => {

@@ -78,6 +78,7 @@ export interface TenantFileRecord {
 
 /** Outcome of reserving a file identifier prior to writing bytes to object storage. */
 export type TenantFileReserveResult =
+	| { readonly status: "erasing" }
 	| { readonly status: "reserved"; readonly reservation: number }
 	| { readonly status: "already_exists"; readonly file: TenantFileRecord }
 
@@ -300,6 +301,7 @@ export interface TenantArtifactVersionRecord {
 
 /** Outcome of reserving an artifact identifier prior to uploading bundle objects. */
 export type TenantArtifactReserveResult =
+	| { readonly status: "erasing" }
 	| { readonly status: "reserved"; readonly reservation: number }
 	| { readonly status: "already_exists"; readonly artifact: TenantArtifactRecord }
 
@@ -768,6 +770,15 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		readonly now_ms?: number
 	}): TenantFileReserveResult =>
 		sql.transaction(() => {
+			if (
+				sqlOne(
+					sql,
+					"SELECT 1 AS erasing FROM workspace_byte_erasure WHERE workspace_id = ?",
+					input.workspace_id,
+				) !== undefined
+			) {
+				return { status: "erasing" as const }
+			}
 			const ts = input.now_ms ?? now()
 			const existing = getFile(input.id)
 			if (existing !== null && existing.status !== "") {
@@ -892,17 +903,28 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		sql.exec("DELETE FROM alarm_jobs WHERE job_id = ?", purgeJobId(kind, id))
 	}
 
-	const deleteFile = (id: string, nowMs?: number): TenantFileRecord | null =>
+	const deleteFile = (
+		id: string,
+		nowMs?: number,
+		erasingWorkspace?: string,
+	): TenantFileRecord | null =>
 		sql.transaction(() => {
 			const existing = getFile(id)
-			if (existing === null || existing.status === "") {
+			if (
+				existing === null ||
+				(existing.status === "" && existing.workspace_id !== erasingWorkspace)
+			) {
 				return null
 			}
 			if (existing.status === "deleted") {
 				return existing
 			}
 			const ts = nowMs ?? now()
-			sql.exec("UPDATE files_v2 SET status = 'deleted', updated_at = ? WHERE id = ?", ts, id)
+			sql.exec(
+				"UPDATE files_v2 SET status = 'deleted', open_reservation = 0, updated_at = ? WHERE id = ?",
+				ts,
+				id,
+			)
 			queueBytePurge("file", existing, ts)
 			return getFile(id)
 		})
@@ -1669,6 +1691,15 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		readonly now_ms?: number
 	}): TenantArtifactReserveResult =>
 		sql.transaction(() => {
+			if (
+				sqlOne(
+					sql,
+					"SELECT 1 AS erasing FROM workspace_byte_erasure WHERE workspace_id = ?",
+					input.workspace_id,
+				) !== undefined
+			) {
+				return { status: "erasing" as const }
+			}
 			const ts = input.now_ms ?? now()
 			const existing = getArtifactV2(input.id)
 			if (existing !== null && existing.status !== "") {
@@ -1906,10 +1937,17 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			return { status: "ok" as const, artifact: updated }
 		})
 
-	const deleteArtifactV2 = (id: string, nowMs?: number): TenantArtifactRecord | null =>
+	const deleteArtifactV2 = (
+		id: string,
+		nowMs?: number,
+		erasingWorkspace?: string,
+	): TenantArtifactRecord | null =>
 		sql.transaction(() => {
 			const existing = getArtifactV2(id)
-			if (existing === null || existing.status === "") {
+			if (
+				existing === null ||
+				(existing.status === "" && existing.workspace_id !== erasingWorkspace)
+			) {
 				return null
 			}
 			if (existing.status === "deleted") {
@@ -1917,13 +1955,52 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			}
 			const ts = nowMs ?? now()
 			sql.exec(
-				"UPDATE artifacts_v2 SET status = 'deleted', publication_token = '', pinned_version = 0, published_at = 0, public_access = '', public_grant = '', updated_at = ? WHERE id = ?",
+				"UPDATE artifacts_v2 SET status = 'deleted', open_reservation = 0, publication_token = '', pinned_version = 0, published_at = 0, public_access = '', public_grant = '', updated_at = ? WHERE id = ?",
 				ts,
 				id,
 			)
 			queueBytePurge("artifact", existing, ts)
 			return getArtifactV2(id)
 		})
+
+	const ownedBytePurge = (jobId: string, workspaceJson: string) => {
+		const kind: ByteKind = jobId.startsWith("byte_purge:file:") ? "file" : "artifact"
+		const id = jobId.slice(`byte_purge:${kind}:`.length)
+		const row = kind === "file" ? getFile(id) : getArtifactV2(id)
+		if (
+			row?.status !== "deleted" ||
+			JSON.stringify(row.workspace_id) !== workspaceJson ||
+			jobId !== purgeJobId(kind, id)
+		) {
+			throw new Error("Byte purge owner unavailable")
+		}
+		return { kind, id, deletedAt: row.updated_at }
+	}
+
+	const eraseWorkspaceBytePage = (workspaceId: string, at: number) => {
+		sql.exec("INSERT OR IGNORE INTO workspace_byte_erasure(workspace_id) VALUES (?)", workspaceId)
+		const pending = () =>
+			sqlAll(
+				sql,
+				"SELECT job_id, payload_json FROM alarm_jobs WHERE kind = 'byte_purge' AND payload_json = ? ORDER BY job_id LIMIT 25",
+				JSON.stringify(workspaceId),
+			).map((row) => ownedBytePurge(rowString(row, "job_id"), rowString(row, "payload_json")))
+		const previous = pending()
+		if (previous.length > 0) {
+			return previous
+		}
+		const resources = sqlAll(
+			sql,
+			"SELECT id, 'file' AS kind FROM files_v2 WHERE workspace_id = ? AND status != 'deleted' UNION ALL SELECT id, 'artifact' AS kind FROM artifacts_v2 WHERE workspace_id = ? AND status != 'deleted' LIMIT 25",
+			workspaceId,
+			workspaceId,
+		)
+		for (const row of resources) {
+			const remove = rowString(row, "kind") === "file" ? deleteFile : deleteArtifactV2
+			remove(rowString(row, "id"), at, workspaceId)
+		}
+		return pending()
+	}
 
 	const listArtifactsV2 = (options: {
 		readonly workspace_id: string
@@ -2614,6 +2691,8 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		createFile,
 		deleteFile,
 		confirmBytePurge,
+		ownedBytePurge,
+		eraseWorkspaceBytePage,
 		listFiles,
 		listExpiredFiles,
 		// Environments
