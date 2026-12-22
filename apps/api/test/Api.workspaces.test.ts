@@ -77,6 +77,35 @@ const makeWorld = () => {
 }
 
 describe("Workspaces API and X-Checkfu-Workspace middleware", () => {
+	it("lists invitations only while their workspace is active", async () => {
+		await makeWorld().run(({ call }) =>
+			Effect.gen(function* () {
+				const created = yield* call("POST", "/v1/workspaces", { name: "Team" })
+				expect(created.status).toBe(201)
+				const path = "/v1/workspaces/" + decodeWorkspace(created.body).id
+				const list = () => call("GET", path + "/invites")
+				expect(yield* list()).toMatchObject({ status: 200, body: { data: [] } })
+				const invite = yield* call("POST", path + "/invites", {
+					identifier: "reader@example.test",
+					role: "viewer",
+				})
+				expect(invite.status).toBe(201)
+				const pending = yield* list()
+				expect(pending).toMatchObject({
+					status: 200,
+					body: { data: [{ identifier: "reader@example.test" }] },
+				})
+				expect((yield* call("POST", path + "/archive")).status).toBe(200)
+				expect((yield* list()).status).toBe(404)
+				expect((yield* call("POST", path + "/restore")).status).toBe(200)
+				expect(yield* list()).toMatchObject({ status: 200, body: pending.body })
+				expect((yield* call("DELETE", path)).status).toBe(200)
+				expect((yield* list()).status).toBe(404)
+				expect((yield* call("GET", "/v1/workspaces/ws_missing/invites")).status).toBe(404)
+			}),
+		)
+	})
+
 	it("auto-provisions ws_default, runs full workspace CRUD/archive/restore/delete, and protects ws_default", async () => {
 		const world = makeWorld()
 		await world.run(({ call }) =>

@@ -16,7 +16,7 @@ import { apiKeyResource } from "./ApiKeysHandlers.ts"
 import { hashApiKey, apiKeyIdOf, NAMED_KEY_PREFIX } from "./ApiKeyAuth.ts"
 import { handled, randomId, reject } from "./HttpHelpers.ts"
 
-const resource = (row: ReturnType<TenantStore["listInvites"]>[number]) => ({
+const resource = (row: NonNullable<ReturnType<TenantStore["listInvites"]>>[number]) => ({
 	...row,
 	workspace_id: WorkspaceId.make(row.workspace_id),
 	created_at: DateTime.makeUnsafe(row.created_at),
@@ -71,9 +71,16 @@ export const InvitesLive = HttpApiBuilder.group(CheckfuApi, "workspace_invites",
 				}).pipe(handled),
 			)
 			.handle("list", ({ params }) =>
-				Effect.map(directory.listInvites(params.workspace_id), (rows) => ({
-					data: rows.map(resource),
-				})).pipe(handled),
+				Effect.gen(function* () {
+					if (params.workspace_id === DEFAULT_WORKSPACE_ID) {
+						yield* directory.ensureDefaultWorkspace()
+					}
+					const rows = yield* directory.listInvites(params.workspace_id)
+					if (rows === null) {
+						return yield* reject(404, "Active workspace not found.")
+					}
+					return { data: rows.map(resource) }
+				}).pipe(handled),
 			)
 			.handle("delete", ({ params }) =>
 				Effect.gen(function* () {
