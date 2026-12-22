@@ -1462,6 +1462,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					sessionRunner.sendUserMessage({
 						session_id: sessionId,
 						workspace_id: params.workspaceId,
+						automationId: params.automationId,
 						text: rendered.text,
 					}),
 					(result) => result.status === "concurrency_limited",
@@ -1517,6 +1518,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				sessionRunner.sendInitialMessages({
 					session_id: sessionId,
 					workspace_id: params.workspaceId,
+					automationId: params.automationId,
 					messages:
 						incomingEvent === undefined
 							? [{ text: rendered.text }]
@@ -2895,6 +2897,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 									sessionRunner.sendUserMessage({
 										session_id: sessionId,
 										workspace_id: params.workspaceId,
+										automationId: params.automationId,
 										text: revisionMessage,
 									}),
 									(result) => result.status === "concurrency_limited",

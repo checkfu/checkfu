@@ -235,6 +235,7 @@ export interface TenantTimeUsageRow {
 	readonly workspace_id: string
 	readonly session_id: string
 	readonly agent_id: string
+	readonly automation_id?: string
 	readonly meter: TenantTimeMeter
 	readonly duration_ms: number
 	readonly occurred_at_ms: number
@@ -1235,13 +1236,14 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 
 	const recordTimeUsage = (entry: TenantTimeUsageRow): TenantSettleWorkspaceBudgetsResult => {
 		sql.exec(
-			`INSERT INTO ${TIME_USAGE_TABLE[entry.meter]} (id, workspace_id, session_id, agent_id, duration_ms, occurred_at_ms)
-			VALUES (?, ?, ?, ?, ?, ?)
+			`INSERT INTO ${TIME_USAGE_TABLE[entry.meter]} (id, workspace_id, session_id, agent_id, automation_id, duration_ms, occurred_at_ms)
+			VALUES (?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (id) DO NOTHING`,
 			entry.id,
 			entry.workspace_id,
 			entry.session_id,
 			entry.agent_id,
+			entry.automation_id ?? "",
 			entry.duration_ms,
 			entry.occurred_at_ms,
 		)

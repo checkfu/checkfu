@@ -1198,6 +1198,7 @@ export const makeSessionObjectController = (
 						workspace_id: payload.workspaceId,
 						session_id: payload.sessionId,
 						agent_id: payload.agentId,
+						...(payload.automationId === undefined ? {} : { automation_id: payload.automationId }),
 						meter: payload.meter,
 						duration_ms: payload.durationMs,
 						occurred_at_ms: payload.occurredAt,
