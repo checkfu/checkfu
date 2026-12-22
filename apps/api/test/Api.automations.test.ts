@@ -14,6 +14,8 @@ import { AgentId } from "@checkfu/domain/Agent"
 import { EnvironmentId } from "@checkfu/domain/Environment"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
 import { describe, expect, it } from "@effect/vitest"
+import * as Cause from "effect/Cause"
+import * as Exit from "effect/Exit"
 import * as Clock from "effect/Clock"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
@@ -236,6 +238,80 @@ const run = async <A>(
 		await closeAll()
 	}
 }
+
+it(
+	"retries fresh and retained Automation candidates after a failed Session read",
+	{ timeout: 20_000 },
+	() =>
+		run((apiFetch) =>
+			Effect.gen(function* () {
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const {
+					body: { id },
+				} = yield* call<{ id: string }>(apiFetch, "POST", "/v1/sessions", {
+					agent: agentId,
+					environment_id: environmentId,
+				})
+				const sessions = yield* SessionClient
+				const query = {
+					type: "sessions",
+					agent_id: agentId,
+					status: "idle",
+					limit: 10,
+					then: { out: null, none: null, error: null },
+				} as const
+				const healthy = yield* makeWorkflowSessions
+				const pending = yield* healthy(DEFAULT_WORKSPACE_ID, { ...query, status: "terminated" })
+				expect(pending.position.pending).toEqual([id])
+				const retry = { _tag: "RpcCallError", cause: { retryable: true } }
+				const bug = new Error("unexpected")
+				let failure: typeof retry | Error | "interrupt" | null | undefined = retry
+				let snapshots = 0
+				const list = yield* makeWorkflowSessions.pipe(
+					Effect.provideService(SessionClient, {
+						forSession: (key) => {
+							const stub = sessions.forSession(key)
+							return {
+								...stub,
+								getMeta: () => Effect.die(retry),
+								getSnapshot: () => {
+									snapshots++
+									if (failure === "interrupt") {
+										return Effect.interrupt
+									}
+									if (failure === null) {
+										return Effect.succeed(null)
+									}
+									return failure === undefined ? stub.getSnapshot() : Effect.die(failure)
+								},
+							}
+						},
+					}),
+				)
+				for (const previous of [undefined, pending.position]) {
+					const read = () => list(DEFAULT_WORKSPACE_ID, query, previous)
+					failure = retry
+					expect(yield* Effect.result(read())).toMatchObject({
+						_tag: "Failure",
+						failure: { error_type: "workflow_sessions_unavailable", unrecoverable: false },
+					})
+					failure = bug
+					const defect = yield* Effect.exit(read())
+					expect(Exit.isFailure(defect) && Cause.squash(defect.cause)).toBe(bug)
+					failure = "interrupt"
+					expect(Exit.hasInterrupts(yield* Effect.exit(read()))).toBe(true)
+					failure = null
+					expect(yield* read()).toMatchObject({ exit: "none", position: { pending: [] } })
+					failure = undefined
+					snapshots = 0
+					const page = yield* read()
+					expect(page.output).toMatchObject({ sessions: [{ id }], count: 1 })
+					expect(snapshots).toBe(1)
+					expect((yield* list(DEFAULT_WORKSPACE_ID, query, page.position)).exit).toBe("none")
+				}
+			}).pipe(Effect.orDie),
+		),
+)
 
 it(
 	"rechecks hosted Session transcript access for IDs retained by an Automation cursor",

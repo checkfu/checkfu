@@ -1503,6 +1503,100 @@ describe("Model usage a harness reports to the session's own object", () => {
 })
 
 describe("Messages scheduled for later", () => {
+	it.each(["healthy", "stale"])(
+		"keeps the recovery deadline of a %s turn across due messages",
+		async (health) => {
+			const db = new DatabaseSync(":memory:")
+			let clockMs = 1_700_950_000_000
+			const deadline = clockMs + RECOVERY_TICK_INTERVAL_MS
+			const tenantMem = makeTenantClientMemory(() => clockMs)
+			const repoMem = makeRepoClientMemory(() => clockMs)
+			const sessionId = SessionId.make("sesn_in_do_scheduled_running")
+			const started = Latch.makeUnsafe(false)
+			const release = Latch.makeUnsafe(false)
+			const inputs: Array<ReadonlyArray<string>> = []
+			const build = () =>
+				makeSessionObjectController({
+					sql: wrapNodeSqlite(db),
+					alarmPlatform: NOOP_ALARM,
+					now: () => clockMs,
+					tenants: tenantMem.service,
+					repos: repoMem.service,
+					harness: makeStubHarness((args) =>
+						Effect.gen(function* () {
+							inputs.push(args.input)
+							if (inputs.length === 1) {
+								yield* started.open
+								yield* release.await
+							}
+							return makeReply("done")
+						}),
+					),
+				})
+			let controller = build()
+			try {
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const scope = yield* Scope.make()
+						const rpc = makeSimulatedDoRpcClient(() => controller)
+						const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, scope)
+						try {
+							yield* runner.openSession(makeOpenSessionInput(sessionId))
+							yield* runner.sendUserMessage({
+								session_id: sessionId,
+								workspace_id: WORKSPACE_ID,
+								text: "first",
+							})
+							yield* started.await
+							for (const text of ["second", "third"]) {
+								const due = clockMs + 5000
+								yield* controller.scheduleUserMessage({
+									input_id: "evt_" + text,
+									text,
+									blocks: [{ type: "text", text }],
+									images: [],
+									scheduled_for_ms: due,
+								})
+								clockMs = due
+								yield* Effect.promise(() => controller.fireAlarm(clockMs))
+								expect((yield* controller.getState()).status).toBe("running")
+								expect(
+									db
+										.prepare("SELECT due_at FROM alarm_jobs WHERE job_id = 'session:recovery-tick'")
+										.get()?.due_at,
+								).toBe(deadline)
+								if (health === "stale") {
+									controller = build()
+								}
+							}
+							expect(yield* controller.countPendingInputs()).toBe(2)
+							expect(inputs).toEqual([["first"]])
+							if (health === "stale") {
+								clockMs = deadline
+								yield* Effect.promise(() => controller.fireAlarm(clockMs))
+							} else {
+								yield* release.open
+							}
+							const settled = yield* runner.waitForTurnSettlement(sessionId, 2, "2 seconds")
+							expect(settled.snapshot?.status).toBe("idle")
+							expect(yield* controller.countPendingInputs()).toBe(0)
+							expect(inputs).toEqual([
+								["first"],
+								...(health === "stale" ? [["first"]] : []),
+								["second", "third"],
+							])
+						} finally {
+							yield* Scope.close(scope, Exit.void)
+						}
+					}),
+				)
+			} finally {
+				db.close()
+				tenantMem.close()
+				repoMem.close()
+			}
+		},
+	)
 	it("ends a turn waiting on a confirmation when a scheduled message comes due, and starts the message's turn", async () => {
 		const db = new DatabaseSync(":memory:")
 		let clockMs = 1_700_950_000_000

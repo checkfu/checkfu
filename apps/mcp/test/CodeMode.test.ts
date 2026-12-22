@@ -86,6 +86,14 @@ describe("Code Mode MCP (search, execute_read, execute_write, message)", () => {
 		expect(found.endpoints.every((e) => !("inputSchema" in e))).toBe(true)
 	})
 
+	it.each(GENERATED_TOOLS)(
+		"finds $name by its exact name with a one-result limit",
+		async ({ name, method, path }) => {
+			const { result } = await callServedTool("search", { query: name, limit: 1 })
+			expect(result.structuredContent).toMatchObject({ endpoints: [{ name, method, path }] })
+		},
+	)
+
 	it("ranks the endpoint named by the query first", async () => {
 		for (const [query, name] of [
 			["list sessions", "sessions_listSessions"],

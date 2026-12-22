@@ -126,7 +126,7 @@ const versions = await client.memoryStores.memories.versions.list(storeId, memor
 await client.memoryStores.memories.delete(storeId, memoryId)
 ```
 
-When archiving an Agent, pass the expected version in the request body.
+To archive only the Agent version you reviewed, pass its version in the SDK's second argument. The SDK sends `POST /v1/agents/{agent_id}/archive?version=2` with an empty body. If the active Agent has changed since you read version 2, the request returns `409 Conflict` and the newer version stays active. Omitting `version` skips this check.
 
 ```ts
 await client.agents.archive(agentId, { version: 2 })

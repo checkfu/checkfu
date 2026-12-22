@@ -32,6 +32,16 @@ If the provider reports missing credentials, set its API key in your shell and r
 
 ## Build an agent in TypeScript
 
+Install the SDK in your project. `new Checkfu()` reads the API URL and key from your environment. Copy both values from the `config.json` path printed by `checkfu deploy`, or create a separate key with `checkfu api-keys create --name quickstart`.
+
+```sh
+npm install @checkfu/sdk
+export CHECKFU_BASE_URL='https://<api-worker>.workers.dev'
+export CHECKFU_API_KEY='...'
+```
+
+Save the example as `quickstart.mts`. Choose a `model` your deployment supports (for example, `openai/gpt-5.4` with an OpenAI key), then run `node quickstart.mts`.
+
 ```ts
 import Checkfu from "@checkfu/sdk"
 

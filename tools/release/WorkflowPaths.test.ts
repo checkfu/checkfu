@@ -136,6 +136,7 @@ it("references only registered journey groups in GitHub workflows", () => {
 						token === undefined ||
 						token === "all" ||
 						token === "release" ||
+						token === "workers" ||
 						token.includes("$")
 					) {
 						continue

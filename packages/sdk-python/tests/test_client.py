@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import httpx
 
-from checkfu import AsyncCheckfu, AuthenticationError, Checkfu, WebhookVerificationError, verify_webhook
+from checkfu import APIError, AsyncCheckfu, AuthenticationError, Checkfu, WebhookVerificationError, verify_webhook
 
 BODY = b'{"type":"event","id":"evt_test","data":{"type":"future.test"}}'
 KEY = b"fixture-signing-key"
@@ -102,6 +102,17 @@ class Configuration(unittest.TestCase):
                         self.assertNotIn("fixture-secret", str(exc.exception))
                     transport.assert_not_called()
 
+    def test_base_url_preserves_proxy_before_one_version_suffix(self):
+        for client in (Checkfu, AsyncCheckfu):
+            for base in ("https://server.test", "https://server.test/edge%2Fproxy"):
+                for suffix in ("", "/", "/v1", "/v1/"):
+                    env = {"CHECKFU_BASE_URL": base + suffix, "CHECKFU_API_KEY": "test"}
+                    with self.subTest(client=client, url=base + suffix), patch.dict(
+                        "os.environ", env, clear=True
+                    ), patch.object(client, "_transport") as transport:
+                        client()
+                        self.assertEqual(transport.call_args.kwargs["base_url"], base)
+
     def test_invalid_workspace_never_falls_back_to_default(self):
         for client in (Checkfu, AsyncCheckfu):
             for workspace in (
@@ -145,12 +156,62 @@ class Streams(unittest.IsolatedAsyncioTestCase):
                 headers = {"Content-Type": "Text/Event-Stream ; charset=utf-8"}
                 body = b'data: {"id":1}\n\n'
                 self.assertEqual(await read(), [{"id": 1}])
+                body = (
+                    '\ufeffdata: {"seq":1,"text":"hello\ufeffworld"}\n\n'
+                    'data: {"seq":2}\n\n'
+                    '\ufeffdata: {"seq":3}\n\n'
+                ).encode()
+                self.assertEqual(await read(), [{"seq": 1, "text": "hello\ufeffworld"}, {"seq": 2}])
                 status, headers, body = 204, {}, b""
                 self.assertEqual(await read(), [])
                 status, body = 401, b'{"error":"expired"}'
                 with self.assertRaises(AuthenticationError) as exc:
                     await read()
                 self.assertEqual(exc.exception.body, {"error": "expired"})
+
+
+class Errors(unittest.IsolatedAsyncioTestCase):
+    async def test_validation_errors(self):
+        def respond(request):
+            return httpx.Response(400, headers={"request-id": "req_test"}, json=envelope)
+
+        config = dict(base_url="https://example.test", api_key="fixture-secret")
+        transport = httpx.MockTransport(respond)
+        with patch.object(Checkfu, "_transport", staticmethod(partial(httpx.Client, transport=transport))):
+            sync = Checkfu(**config)
+            self.addCleanup(sync.close)
+        with patch.object(AsyncCheckfu, "_transport", staticmethod(partial(httpx.AsyncClient, transport=transport))):
+            client = AsyncCheckfu(**config)
+            self.addAsyncCleanup(client.aclose)
+
+        for body, message in (
+            ({"name": "test"}, 'Missing key\n  at ["model"]'),
+            ({"name": "test", "model": "   "}, 'Model ID must not be blank.\n  at ["model"]'),
+            ({"name": "", "model": "test"}, 'Expected a value with a length of at least 1\n  at ["name"]'),
+            ({"sytem": "test"}, 'Unknown field "sytem". Did you mean "system"?'),
+        ):
+            envelope = {
+                "type": "error",
+                "request_id": "req_test",
+                "error": {"type": "invalid_request_error", "message": message},
+            }
+            with self.assertRaises(APIError) as first:
+                sync.agents.create(body=body)
+            with self.assertRaises(APIError) as second:
+                await client.agents.create(body=body)
+            for error in (first.exception, second.exception):
+                self.assertEqual(str(error), "Checkfu returned HTTP 400 (request req_test): " + " ".join(message.split()))
+                self.assertEqual(error.body, envelope)
+
+    def test_error_fallback_does_not_print_untrusted_content(self):
+        for content in (
+            b"<html>fixture-secret</html>",
+            b'["fixture-secret"]',
+            b'{"type":"error","error":"fixture-secret"}',
+            b'{"type":"error","request_id":"req_test","error":{"type":"invalid_request_error","message":"fixture-secret"}}',
+        ):
+            error = APIError(httpx.Response(400, headers={"request-id": "req_test"}, content=content))
+            self.assertEqual(str(error), "Checkfu returned HTTP 400 (request req_test)")
 
 
 class Idempotency(unittest.IsolatedAsyncioTestCase):

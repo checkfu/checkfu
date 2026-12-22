@@ -39,13 +39,11 @@ class ReadImages extends Command.Service<ReadImages>()("dashboard/ReadSessionIma
 	mode: "switch",
 }) {
 	static readonly layer = this.toLayer(({ files, text, images }) =>
-		Effect.promise(async (signal) => {
-			try {
-				return await readSessionImages(files, text, images, signal)
-			} catch {
-				return { images: [], error: "Could not read the images. Choose them again." }
-			}
-		}),
+		readSessionImages(files, text, images).pipe(
+			Effect.catchTag("FileReadError", () =>
+				Effect.succeed({ images: [], error: "Could not read the images. Choose them again." }),
+			),
+		),
 	)
 }
 

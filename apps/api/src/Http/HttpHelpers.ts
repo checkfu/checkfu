@@ -1,4 +1,5 @@
 import { ResourceInputError } from "../ResourceInputError.ts"
+import { requestSchemaMessage } from "@checkfu/sdk/RequestFields"
 import {
 	MAX_AGENT_DESCRIPTION_LENGTH,
 	MAX_AGENT_NAME_LENGTH,
@@ -29,6 +30,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
+import * as Stream from "effect/Stream"
 import * as Predicate from "effect/Predicate"
 import * as References from "effect/References"
 import * as Schema from "effect/Schema"
@@ -165,6 +167,20 @@ export const reject = <S extends ErrorStatus>(
 			),
 		),
 	)
+
+export const requireEmptyBody = Effect.fnUntraced(function* (
+	request: HttpServerRequest.HttpServerRequest,
+	message: string,
+) {
+	const first = yield* request.stream.pipe(
+		Stream.filter((chunk) => chunk.byteLength > 0),
+		Stream.runHead,
+		Effect.catch(() => reject(400, "The request body could not be read.")),
+	)
+	if (Option.isSome(first)) {
+		return yield* reject(400, message)
+	}
+})
 
 /** Refuses a change to, or use of, a resource that is archived. */
 export const rejectArchived = (message: string, resourceId?: string) =>
@@ -455,7 +471,7 @@ const answerSchemaError = (error: HttpApiError.HttpApiSchemaError) => {
 			reject(500, "Internal server error."),
 		)
 	}
-	return reject(400, error.cause.message)
+	return reject(400, requestSchemaMessage(error.cause))
 }
 
 // The endpoint's own failures pass through; a request or answer that does not fit its schema becomes a 400 or 500.

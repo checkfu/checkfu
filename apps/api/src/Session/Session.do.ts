@@ -248,6 +248,7 @@ export interface SessionObjectControllerOptions {
 
 /** Controller exposing `SessionObjectShape` plus direct alarm execution and store access. */
 export type SessionObjectController = SessionObjectShape & {
+	readonly resume: (nowMs: number) => Promise<void>
 	readonly fireAlarm: (atMs?: number) => Promise<void>
 	readonly store: SessionStore
 }
@@ -932,7 +933,10 @@ export const makeSessionObjectController = (
 		await alarms().cancel(RECOVERY_JOB_ID)
 	}
 
-	const syncNonRunningRecoveryAlarm = async (nowMs: number, state: SessionCoreState) => {
+	const syncRecoveryAlarm = async (nowMs: number, state: SessionCoreState) => {
+		if (state.status === "running") {
+			return
+		}
 		const currentStore = store()
 		if (
 			state.status === "idle" &&
@@ -1184,7 +1188,7 @@ export const makeSessionObjectController = (
 		await scheduleOutboxFlush(nowMs, 0)
 		const state = store().getState()
 		if (state.status === "idle") {
-			await syncNonRunningRecoveryAlarm(nowMs, state)
+			await syncRecoveryAlarm(nowMs, state)
 		}
 		for (const row of failure.events) {
 			await publishEventIfBus(failure.sessionId, row)
@@ -1571,10 +1575,7 @@ export const makeSessionObjectController = (
 						),
 					)
 				}
-				await syncNonRunningRecoveryAlarm(
-					nowMs,
-					currentStore.getSnapshot()?.state ?? snapshot.state,
-				)
+				await syncRecoveryAlarm(nowMs, currentStore.getSnapshot()?.state ?? snapshot.state)
 			},
 			[TOOL_URL_JOB_KIND]: async (job) => {
 				const payload = Option.getOrUndefined(decodeToolUrlJob(job.payloadJson))
@@ -1736,16 +1737,15 @@ export const makeSessionObjectController = (
 					) {
 						await scheduleRecoveryAlarm(nowMs + recoveryTickMs)
 					} else if (
-						result.state.status !== "running" &&
-						(recoveryAlarmArmed ||
-							action.type === "complete_turn" ||
-							action.type === "interrupt_turn" ||
-							action.type === "pause_for_action" ||
-							action.type === "archive" ||
-							result.abortedForRunawaySpend ||
-							result.failedByRecoveryExhaustion)
+						recoveryAlarmArmed ||
+						action.type === "complete_turn" ||
+						action.type === "interrupt_turn" ||
+						action.type === "pause_for_action" ||
+						action.type === "archive" ||
+						result.abortedForRunawaySpend ||
+						result.failedByRecoveryExhaustion
 					) {
-						await syncNonRunningRecoveryAlarm(nowMs, result.state)
+						await syncRecoveryAlarm(nowMs, result.state)
 					}
 					if (expediteTurnEnd && wasRunning && result.state.status !== "running") {
 						expediteTurnEnd = false
@@ -1958,7 +1958,7 @@ export const makeSessionObjectController = (
 					const currentStore = store()
 					const result = currentStore.applyAction({ type: "tenant_budget_stop" }, nowMs)
 					if (result.abortedForRunawaySpend || recoveryAlarmArmed) {
-						await syncNonRunningRecoveryAlarm(nowMs, result.state)
+						await syncRecoveryAlarm(nowMs, result.state)
 					}
 					if (!outboxAlarmArmed && currentStore.countPendingOutbox() > 0) {
 						await scheduleOutboxFlush(nowMs)
@@ -2248,6 +2248,21 @@ export const makeSessionObjectController = (
 
 	return {
 		...shape,
+		resume: async (nowMs) => {
+			const pending = store().countPendingOutbox() > 0
+			await alarms().resume(
+				nowMs,
+				pending
+					? {
+							jobId: OUTBOX_FLUSH_JOB_ID,
+							kind: OUTBOX_JOB_KIND,
+							dueAt: nowMs + OUTBOX_INITIAL_DELAY_MS,
+							policy: "retry",
+						}
+					: undefined,
+			)
+			outboxAlarmArmed = pending
+		},
 		fireAlarm,
 		get store() {
 			return store()
@@ -2344,6 +2359,7 @@ export const SessionDOLive = SessionDO.make(
 				const controller = makeSessionObjectController({
 					sql,
 					alarmPlatform: {
+						getAlarm: () => storage.getAlarm(),
 						setAlarm: (at) => storage.setAlarm(at),
 						deleteAlarm: () => storage.deleteAlarm(),
 					},
@@ -2414,6 +2430,9 @@ export const SessionDOLive = SessionDO.make(
 					runEffect: runWith,
 				})
 
+				yield* Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+					Effect.promise(() => controller.resume(nowMs)),
+				)
 				const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
 					Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
 						Effect.promise(() => controller.fireAlarm(nowMs)),
