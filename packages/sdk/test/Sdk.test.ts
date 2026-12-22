@@ -1738,6 +1738,63 @@ describe("@checkfu/sdk", () => {
 				}),
 		)
 
+		it.each(["abort", "close", "timeout", "stream", "retry"])(
+			"stops waiting for the API key on %s",
+			async (mode) => {
+				vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+				const controller = new AbortController()
+				const entered = Promise.withResolvers<void>()
+				const pending = Promise.withResolvers<string>()
+				const sent: Array<string | null> = []
+				let calls = 0
+				const client = new Checkfu({
+					baseURL: "http://localhost:1337",
+					apiKey: () => {
+						entered.resolve()
+						return ++calls === 1 ? pending.promise : Promise.resolve("next")
+					},
+					maxRetries: mode === "retry" ? 1 : 0,
+					fetch: async (input, init) => {
+						sent.push(toWebRequest(input, init).headers.get("authorization"))
+						return jsonResponse({ ok: true })
+					},
+				})
+				try {
+					const signal = controller.signal
+					const request =
+						mode === "stream"
+							? client.sessions.events.stream("sess_1", undefined, { signal })
+							: client.get("/v1/agents", { signal, timeout: 20 })
+					const settled = vi.fn()
+					void request.then(settled, settled)
+					await entered.promise
+					if (mode === "abort" || mode === "stream") {
+						controller.abort()
+					}
+					if (mode === "close") {
+						await client.close()
+					}
+					await vi.advanceTimersByTimeAsync(3000)
+					expect(settled).toHaveBeenCalledOnce()
+					if (mode === "retry") {
+						expect(settled).toHaveBeenCalledWith({ ok: true })
+						pending.reject(new Error("late provider error"))
+					} else {
+						expect(settled).toHaveBeenCalledWith(
+							expect.any(mode === "timeout" ? APIConnectionTimeoutError : APIUserAbortError),
+						)
+						pending.resolve("late")
+					}
+					await vi.advanceTimersByTimeAsync(0)
+					expect(sent).toEqual(mode === "retry" ? ["Bearer next"] : [])
+				} finally {
+					pending.resolve("late")
+					await client.close()
+					vi.useRealTimers()
+				}
+			},
+		)
+
 		it("keeps unary deadlines for incomplete successes and honors caller abort after headers", async () => {
 			for (const status of [200, 412]) {
 				const controller = new AbortController()
