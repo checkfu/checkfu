@@ -49,25 +49,27 @@ const Message = UiSchema.TaggedEnum({
 	Refresh: {},
 	More: {},
 	Answer: { ...Answer.fields, href: AnswerLink.fields.href, label: AnswerLink.fields.label },
-	Answered: { scopeId: Schema.String, error: Schema.NullOr(Schema.String) },
+	Answered: {},
+	Refused: { error: Schema.String },
+	Observed: {},
 })
 type Message = typeof Message.Type
 
 class AnswerApproval extends Command.Service<AnswerApproval>()("dashboard/AnswerWorkflowApproval", {
 	args: Answer,
-	success: Message,
+	success: Schema.Void,
+	error: Schema.String,
 	invalidates: () => [AutomationRunsChanged],
 }) {
-	static readonly layer = this.toLayer(({ runId, node, resolution, visit, branchId }) => {
-		const scopeId = branchId ?? runId
-		return workflowApi.resolveApproval(runId, node, resolution, visit, branchId).pipe(
-			Effect.match({
-				onSuccess: () => Message.Answered({ scopeId, error: null }),
-				onFailure: ({ cause: error }) => Message.Answered({ scopeId, error: errorMessage(error) }),
-			}),
-		)
-	})
+	static readonly layer = this.toLayer(({ runId, node, resolution, visit, branchId }) =>
+		workflowApi
+			.resolveApproval(runId, node, resolution, visit, branchId)
+			.pipe(Effect.mapError(({ cause }) => errorMessage(cause))),
+	)
 }
+
+const visitKey = (runId: string, node: string, visit?: number, branchId?: string) =>
+	JSON.stringify([runId, node, visit, branchId])
 
 const FocusAnswer = Mount.make(
 	"WorkflowApprovals.FocusAnswer",
@@ -94,7 +96,7 @@ const approvalRow = (run: AutomationRunRow, wait: ApprovalWait, branchId?: strin
 	run,
 	wait,
 	branchId,
-	key: branchId ?? run.id,
+	key: visitKey(run.id, wait.node, wait.visit, branchId),
 })
 type ApprovalRow = ReturnType<typeof approvalRow>
 
@@ -110,40 +112,68 @@ export const WorkflowApprovals = Html.component({
 	model: Schema.Struct({
 		pending: Schema.NullOr(AnswerLink),
 		answered: Schema.NullOr(AnswerLink),
+		confirmed: Schema.Array(Schema.String),
 		error: Schema.NullOr(Schema.String),
 	}),
 	queries: {
 		approvals: {
 			query: ListWorkspaceWorkflowRuns,
 			args: () => ({ wait_kind: "approval" as const }),
+			onChange: () => Message.Observed(),
 		},
 	},
 	message: Message,
 	restore: false,
 })
 	.make({
-		init: () => ({ pending: null, answered: null, error: null }),
+		init: () => ({ pending: null, answered: null, confirmed: [], error: null }),
 		update: {
 			Navigate: ($, { href }) => $.run(Navigate.make({ href })),
 			Refresh: ($) => $.run(RefreshWorkspaceWorkflowRuns.make({})),
 			More: ($) => $.loadMore("approvals"),
-			Answer: ($, { href, label, ...answer }) =>
-				$.model.pending === null
-					? $.evolve({
-							pending: {
-								scopeId: answer.branchId ?? answer.runId,
-								resolution: answer.resolution,
-								href,
-								label,
-							},
-							answered: null,
-							error: null,
-						}).run(AnswerApproval.make(answer))
-					: $.model,
-			Answered: ($, { scopeId, error }) =>
-				$.model.pending?.scopeId === scopeId
-					? $.evolve({ pending: null, answered: error === null ? $.model.pending : null, error })
-					: $.model,
+			Answer: ($, { href, label, ...answer }) => {
+				const scopeId = visitKey(answer.runId, answer.node, answer.visit, answer.branchId)
+				if ($.model.pending !== null || $.model.confirmed.includes(scopeId)) {
+					return $.model
+				}
+				return $.evolve({
+					pending: { scopeId, resolution: answer.resolution, href, label },
+					answered: null,
+					error: null,
+				}).run(
+					AnswerApproval.make(answer).pipe(
+						Command.afterRefetch("2 seconds"),
+						Command.match({
+							onSuccess: () => Message.Answered(),
+							onFailure: (error) => Message.Refused({ error }),
+						}),
+					),
+				)
+			},
+			Answered: ($) => {
+				const { pending, confirmed } = $.model
+				return pending === null
+					? $.model
+					: $.evolve({
+							pending: null,
+							answered: pending,
+							confirmed: [...confirmed, pending.scopeId],
+						})
+			},
+			Refused: ($, { error }) => $.evolve({ pending: null, error }),
+			Observed: ($) => {
+				const { approvals } = $.queries
+				if (
+					$.model.confirmed.length === 0 ||
+					approvals._tag !== "Success" ||
+					approvals.waiting ||
+					approvals.value.more._tag !== "End"
+				) {
+					return $.model
+				}
+				const retained = new Set(approvals.value.items.flatMap(approvalsOf).map(({ key }) => key))
+				return $.evolve({ confirmed: $.model.confirmed.filter((key) => retained.has(key)) })
+			},
 		},
 		view: (h, model) => {
 			const result = valueOf(h.queries.approvals)
@@ -227,7 +257,7 @@ export const WorkflowApprovals = Html.component({
 													.key(resolution)
 													.attr("data-approval-run", key)
 													.attr("aria-label", `${action} ${label}`)
-													.disabled(model.pending !== null)
+													.disabled(model.pending !== null || model.confirmed.includes(key))
 													.on(
 														"click",
 														Message.Answer({
