@@ -524,7 +524,7 @@ export const makeSessionObjectController = (
 	const deliverOutboxBeforeErase = async () => {
 		for (;;) {
 			const report = await drainTenantOutbox(options.now !== undefined ? options.now() : Date.now())
-			if (report.remaining === 0 || store().countDeliverableOutbox(OUTBOX_STUCK_ATTEMPTS) === 0) {
+			if (report.remaining === 0 || !store().blocksErasure()) {
 				return
 			}
 			if (report.flushed === 0) {
