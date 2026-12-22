@@ -681,10 +681,18 @@ describe("Named API keys", () => {
 
 	it("rejects forged or erased tenant-routed cfk_ tokens without instantiating TenantDO", async () => {
 		const seenTenants: Array<string> = []
+		let unavailable = false
 		const spy = Layer.effect(
 			TenantClient,
 			Effect.map(TenantClient, (inner) => ({
 				...inner,
+				directory: {
+					...inner.directory,
+					getWorkspace: (id) =>
+						unavailable
+							? Effect.die(new Error("Directory unavailable"))
+							: inner.directory.getWorkspace(id),
+				},
 				forTenant: (id: string) => {
 					seenTenants.push(id)
 					return inner.forTenant(id)
@@ -734,6 +742,28 @@ describe("Named API keys", () => {
 						expect((yield* call("GET", path, undefined, bearer(key))).status).toBe(code)
 					}
 					expect(seenTenants).toContain(wsA)
+					seenTenants.length = 0
+					unavailable = true
+					expect(
+						(yield* call("GET", "/v1/auth/verify", undefined, bearer(actKey))).status,
+					).toBeGreaterThanOrEqual(500)
+					expect(seenTenants).not.toContain(wsA)
+					unavailable = false
+					yield* tenants.forTenant(wsA).revokeApiKey("key_act")
+					expect((yield* call("GET", "/v1/auth/verify", undefined, bearer(actKey))).status).toBe(
+						401,
+					)
+					const nextKey = `cfk_${wsA}.newsecret0123456789`
+					yield* mkKey(wsA, "key_next", nextKey)
+					expect((yield* call("GET", "/v1/auth/verify", undefined, bearer(nextKey))).status).toBe(
+						200,
+					)
+					yield* tenants.directory.beginWorkspaceErasure(wsA, false)
+					seenTenants.length = 0
+					expect((yield* call("GET", "/v1/auth/verify", undefined, bearer(nextKey))).status).toBe(
+						401,
+					)
+					expect(seenTenants).not.toContain(wsA)
 				}),
 			spy,
 		)
