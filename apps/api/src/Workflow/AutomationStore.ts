@@ -19,6 +19,7 @@ import {
 } from "../Sqlite/RecoveryStrikes.ts"
 import { CURRENT_STEP_SCHEMA_VERSION } from "../Session/SessionState.ts"
 import { AUTOMATION_MIGRATIONS, AUTOMATION_RUN_MIGRATIONS } from "./AutomationMigrations.ts"
+import type { RunStepInput } from "./AutomationRuntimeStore.ts"
 import {
 	makeAutomationRunRuntimeStore,
 	makeAutomationRuntimeStore,
@@ -525,14 +526,7 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 		}
 	}
 
-	const recordStep = (input: {
-		readonly nodeId: string
-		readonly status: "running" | "completed" | "failed"
-		readonly inputJson: string
-		readonly outputJson?: string | null
-		readonly error?: string | null
-		readonly stepSchemaVersion?: number
-	}): RunStepRecord => {
+	const recordStep = (input: RunStepInput): RunStepRecord => {
 		const ts = now()
 		const finishedAt = input.status === "running" ? null : ts
 		sql.exec(
@@ -857,7 +851,7 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 			...(onStuck === undefined ? {} : { onStuck }),
 		})
 
-	const runRuntimeStore = makeAutomationRunRuntimeStore(sql)
+	const runRuntimeStore = makeAutomationRunRuntimeStore(sql, recordStep)
 
 	/** Keeps one item's state; an item that already has an outcome keeps it. */
 	const putBatchItem = (node: string, visit: number, item: RunBatchItem): void => {
