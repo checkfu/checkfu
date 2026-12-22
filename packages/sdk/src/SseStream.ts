@@ -415,21 +415,37 @@ const withTimeout = async <A>(work: Promise<A>, ms: number): Promise<Timed<A>> =
 	}
 }
 
-/**
- * A deadline that only bytes push back: `expired` resolves `ms` after the last `reset`. Empty
- * chunks do not count as activity. `ms` of 0 never expires.
- */
+// Bytes reset the connection deadline. Only the current read may wait on it.
 const makeIdleWatch = (ms: number) => {
 	let timer: ReturnType<typeof setTimeout> | undefined
-	const expired = Promise.withResolvers<"idle">()
+	let expired = false
+	let wake: (() => void) | undefined
 	const reset = () => {
 		clearTimeout(timer)
 		if (ms > 0) {
-			timer = setTimeout(() => expired.resolve("idle"), ms)
+			timer = setTimeout(() => {
+				expired = true
+				wake?.()
+			}, ms)
+		}
+	}
+	const read = async (reader: ReadableStreamDefaultReader<Uint8Array>) => {
+		if (ms === 0) {
+			return reader.read()
+		}
+		if (expired) {
+			return "idle" as const
+		}
+		const idle = Promise.withResolvers<"idle">()
+		wake = () => idle.resolve("idle")
+		try {
+			return await Promise.race([reader.read(), idle.promise])
+		} finally {
+			wake = undefined
 		}
 	}
 	reset()
-	return { expired: expired.promise, reset, clear: () => clearTimeout(timer) }
+	return { read, reset, clear: () => clearTimeout(timer) }
 }
 
 /**
@@ -649,7 +665,7 @@ export async function* streamSse<Event>(
 					}
 					let next: ReadableStreamReadResult<Uint8Array>
 					try {
-						const read = await Promise.race([reader.read(), idle.expired])
+						const read = await idle.read(reader)
 						if (signal.aborted) {
 							throw streamAborted()
 						}
