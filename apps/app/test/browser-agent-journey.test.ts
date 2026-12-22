@@ -574,7 +574,8 @@ it.skipIf(!required && !chrome)(
 									expect(savedSource).toContain("effort: medium")
 									await fill(
 										"#agent-definition",
-										savedSource.replace("effort: medium", "effort: high"),
+										savedSource.replace("effort: medium", "effort: high") +
+											"\nturn_timeout_seconds: 60\n",
 									)
 									await click("Form")
 									expect(
@@ -589,9 +590,9 @@ it.skipIf(!required && !chrome)(
 									await fill("#agent-system", revised)
 									await click("Save and test")
 									expect(await setup()).toEqual({ id, version: "2", accounts: false })
-									expect((await owner.agents.retrieve(id, { version: 2 })).model).toMatchObject({
-										id: model,
-										effort: "high",
+									expect(await owner.agents.retrieve(id, { version: 2 })).toMatchObject({
+										model: { id: model, effort: "high" },
+										turn_timeout_seconds: 60,
 									})
 									await owner.agents.update(id, {
 										version: 2,
@@ -1530,9 +1531,20 @@ it.skipIf(!required && !chrome)(
 					const lost = "The Agent create reply was lost."
 					const requests: Array<{ key: string | null; body: unknown }> = []
 					let committed: string | undefined
+					let savedDraft: unknown
 					let selectedHarness: string | undefined
 					const dashboardFetch: typeof fetch = async (input, init) => {
 						const request = new Request(input, init)
+						if (
+							committed &&
+							request.method === "POST" &&
+							new URL(request.url).pathname === "/v1/agents/" + committed &&
+							savedDraft === undefined
+						) {
+							const response = await apiFetch(request)
+							savedDraft = await response.clone().json()
+							return response
+						}
 						if (request.method !== "POST" || new URL(request.url).pathname !== "/v1/agents") {
 							return apiFetch(request)
 						}
@@ -1802,6 +1814,18 @@ it.skipIf(!required && !chrome)(
 								"the current version's Replies only setting",
 							)
 							await evaluate(`${repliesOnly}.click()`)
+							const addSettings = async (settings: string) => {
+								await click("YAML")
+								const yaml = await until(
+									() =>
+										evaluate<string | null>(
+											'document.getElementById("agent-definition")?.value ?? null',
+										),
+									"the current YAML",
+								)
+								await fill("agent-definition", yaml + "\n" + settings)
+							}
+							await addSettings("max_identical_tool_calls: 5")
 							await click("Save draft")
 							await until(
 								() =>
@@ -1815,6 +1839,11 @@ it.skipIf(!required && !chrome)(
 								() => evaluate<boolean>(`${repliesOnly}?.checked === true`),
 								"the published version while the draft waits",
 							)
+							expect(savedDraft).toMatchObject({
+								version: 1,
+								draft: { changes: { max_identical_tool_calls: 5 } },
+							})
+							expect(savedDraft).not.toHaveProperty("max_identical_tool_calls")
 							await click("Publish")
 							await until(
 								() =>
@@ -1834,6 +1863,22 @@ it.skipIf(!required && !chrome)(
 								() => evaluate<boolean>(`${repliesOnly} === null`),
 								"the saved third version",
 							)
+							await click("Edit")
+							await addSettings(
+								"default_model_spend_limit_micro_usd: 500000\nturn_timeout_seconds: 60\nstream_idle_timeout_seconds: 30\nrequires_action_timeout_seconds: 120",
+							)
+							await click("Save new version")
+							await until(
+								() => evaluate<boolean>('!document.getElementById("agent-definition")'),
+								"the YAML-only save",
+							)
+							await click("Edit")
+							await until(
+								() => evaluate<boolean>(`${repliesOnly}?.checked === false`),
+								"the saved Form",
+							)
+							await click("Save new version")
+							await until(() => evaluate<boolean>(`${repliesOnly} === null`), "an unchanged save")
 						}),
 					)
 					expect(requests[0]?.key).toEqual(expect.any(String))
@@ -1853,7 +1898,7 @@ it.skipIf(!required && !chrome)(
 								model: { id: selectedModel },
 								system: "New instructions",
 								metadata,
-								version: 3,
+								version: 4,
 							},
 						])
 						assert.ok(committed)
@@ -1864,7 +1909,15 @@ it.skipIf(!required && !chrome)(
 						})
 						expect(await owner.agents.retrieve(committed, { version: 2 })).toMatchObject({
 							system,
+							max_identical_tool_calls: 5,
 							replies_only: false,
+						})
+						expect(await owner.agents.retrieve(committed, { version: 4 })).toMatchObject({
+							default_model_spend_limit_micro_usd: 500_000,
+							turn_timeout_seconds: 60,
+							stream_idle_timeout_seconds: 30,
+							requires_action_timeout_seconds: 120,
+							max_identical_tool_calls: 5,
 						})
 						expect(await owner.agents.retrieve(committed)).toMatchObject({
 							harness: selectedHarness,
@@ -1905,7 +1958,12 @@ it.skipIf(!required && !chrome)(
 						const draft = "My unsaved browser description"
 						const originalSystem = "Keep titles exactly as supplied."
 						const newerSystem = "Keep the teammate's latest instructions."
-						const agent = await other.agents.create({ name, model, system: originalSystem })
+						const agent = await other.agents.create({
+							name,
+							model,
+							system: originalSystem,
+							subagents: { max_concurrent: 2 },
+						})
 						await other.agents.createProfile(agent.id, { name: "stable", version: 1 })
 						await other.agents.createProfile(agent.id, { name: "preview", follow: "latest" })
 						let pausedTranscript:
@@ -2043,7 +2101,11 @@ it.skipIf(!required && !chrome)(
 									"description editor",
 								)
 								await send("Input.insertText", { text: draft })
-								await other.agents.update(agent.id, { version: 1, system: newerSystem })
+								await other.agents.update(agent.id, {
+									version: 1,
+									system: newerSystem,
+									stream_idle_timeout_seconds: 30,
+								})
 								await click("button", "Save new version")
 								await view(detail, "Apply my edits to v2")
 								expect(
@@ -2059,6 +2121,8 @@ it.skipIf(!required && !chrome)(
 									version: 3,
 									description: draft,
 									system: newerSystem,
+									subagents: { max_concurrent: 2 },
+									stream_idle_timeout_seconds: 30,
 								})
 								await evaluate<void>("history.back()")
 								await view("/agents", name)
@@ -2216,6 +2280,19 @@ it.skipIf(!required && !chrome)(
 									"the unsent reply preserved after inspecting events",
 								)
 								await send("Emulation.clearDeviceMetricsOverride")
+								await evaluate<void>(
+									`document.querySelector('textarea[aria-label="Message"]').select()`,
+								)
+								await send("Input.dispatchKeyEvent", {
+									type: "keyDown",
+									key: "Backspace",
+									windowsVirtualKeyCode: 8,
+								})
+								await send("Input.dispatchKeyEvent", {
+									type: "keyUp",
+									key: "Backspace",
+									windowsVirtualKeyCode: 8,
+								})
 								await send("Page.navigate", { url: eventsUrl })
 								await view(path, "recorded events on this page through sequence")
 								await click("button", "Close recorded events")

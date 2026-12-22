@@ -289,3 +289,56 @@ it.each(Object.entries(starterDefinitions))(
 		)
 	},
 )
+
+const limits = {
+	default_model_spend_limit_micro_usd: 500_000,
+	turn_timeout_seconds: 60,
+	stream_idle_timeout_seconds: 30,
+	requires_action_timeout_seconds: 120,
+	max_identical_tool_calls: 5,
+}
+const mounts = {
+	memory_stores: [
+		{
+			type: "memory_store",
+			memory_store_id: "mem_test",
+			access: "read_only",
+			instructions: "Remember.",
+		},
+	],
+	handoff_tools: ["transfer"],
+} as const
+
+it.each([...Object.entries(limits).map(([key, value]) => ({ [key]: value })), limits, mounts])(
+	"round-trips settings %j through YAML and Form",
+	(settings) => {
+		const source = codec.parseAgentDefinition(
+			codec.agentDefinitionYaml({ ...editSourceBody(draftOf(agent)), ...settings }),
+		)
+		expect(changesFromSource(agent, source)).toEqual(settings)
+		const form = draftOf(source)
+		expect(bodyOf(form)).toMatchObject(settings)
+		expect(changesFromSource(agent, editSourceBody({ ...form, name: "New" }))).toEqual({
+			...settings,
+			name: "New",
+		})
+		const saved = { ...agent, ...settings }
+		expect(changesFromSource(saved, editSourceBody(draftOf(saved)))).toEqual({})
+	},
+)
+
+it("clears removed limits and explicitly emptied mount and handoff lists", () => {
+	const saved = { ...agent, ...limits, ...mounts }
+	const source = codec.parseAgentDefinition(
+		codec.agentDefinitionYaml(editSourceBody(draftOf(agent))) +
+			"memory_stores: []\nhandoff_tools: []\n",
+	)
+	expect(changesFromSource(saved, editSourceBody(draftOf(source)))).toEqual({
+		...Object.fromEntries(Object.keys(limits).map((key) => [key, null])),
+		memory_stores: [],
+		handoff_tools: [],
+	})
+	expect(
+		readAgentSource(codec, "name: Test\nmodel: test\nturn_timeout_seconds: null").error,
+	).toBeTruthy()
+})

@@ -14,6 +14,7 @@ import type { AgentToolInput, CreateAgentBody } from "@checkfu/sdk/Api"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import type { JsonAgent } from "@checkfu/sdk/client"
 import { duplicateJsonMember } from "@checkfu/authoring/json-members"
+import { pick } from "effect/Struct"
 import { is, JsonObject } from "effect/Schema"
 import { isOtherTool } from "./agent-tool-kinds.ts"
 import type { OtherTool } from "./agent-tool-kinds.ts"
@@ -64,7 +65,22 @@ interface GitIdentityDraft {
 	readonly email: string
 }
 
-export interface AgentDraft {
+export const settingKeys = [
+	"default_model_spend_limit_micro_usd",
+	"turn_timeout_seconds",
+	"stream_idle_timeout_seconds",
+	"requires_action_timeout_seconds",
+	"max_identical_tool_calls",
+	"memory_stores",
+	"handoff_tools",
+	"skills",
+	"subagents",
+] as const
+
+type Settings = Pick<CreateAgentBody, (typeof settingKeys)[number]>
+export const settingsOfAgent = (agent: Settings): Settings => pick(agent, settingKeys)
+
+export interface AgentDraft extends Settings {
 	readonly name: string
 	readonly harness: AgentHarness | ""
 	readonly repliesOnly: boolean
@@ -78,8 +94,6 @@ export interface AgentDraft {
 	readonly servers: ReadonlyArray<ServerDraft>
 	readonly customTools: ReadonlyArray<CustomToolDraft>
 	readonly apis?: ReadonlyArray<OpenApiTool>
-	readonly skills?: CreateAgentBody["skills"]
-	readonly subagents?: CreateAgentBody["subagents"]
 	readonly builtins?: BuiltinToolset
 	readonly otherTools?: ReadonlyArray<OtherTool>
 	readonly toolOrder: ReadonlyArray<string>
@@ -207,8 +221,7 @@ export const draftOf = ({
 			}
 		}),
 		apis: (agent.tools ?? []).filter((tool) => tool.type === "openapi_toolset"),
-		...(agent.skills === undefined ? {} : { skills: agent.skills }),
-		...(agent.subagents ? { subagents: agent.subagents } : {}),
+		...settingsOfAgent(agent),
 		...(builtins === undefined ? {} : { builtins }),
 		...(otherTools.length === 0 ? {} : { otherTools }),
 		customTools: (agent.tools ?? []).flatMap((tool) =>
