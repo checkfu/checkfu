@@ -17,6 +17,7 @@ import {
 	FAILURE_EXIT_CODE,
 	actionRequired,
 	formatClientError,
+	isApiErrorEnvelope,
 	isGatewayError,
 	networkFailure,
 	notFound,
@@ -43,7 +44,7 @@ const runFlags = {
 	agent: Flag.String("agent").pipe(
 		Flag.withMetavar("ID|NAME"),
 		Flag.withDescription(
-			"Agent ID (agent_...) or the name of an existing agent to run with (defaults to reusing or creating an agent named default)",
+			"Agent ID or existing name. Values starting with agent_ are always IDs. Omitting this flag reuses or creates the default agent.",
 		),
 		Flag.optional,
 	),
@@ -402,7 +403,23 @@ export const runCommand = Command.make("run", runFlags, (input) =>
 						...(environmentId === undefined ? {} : { environment_id: environmentId }),
 					},
 				})
-				.pipe(Effect.mapError(formatClientError))
+				.pipe(
+					Effect.mapError((error) => {
+						const failure = formatClientError(error)
+						if (
+							agentRaw?.startsWith(AGENT_ID_PREFIX) &&
+							isApiErrorEnvelope(error) &&
+							error.error.type === "not_found_error" &&
+							"resource_id" in error.error &&
+							error.error.resource_id === agentRaw
+						) {
+							return notFound(
+								`${failure.message} Values starting with agent_ are treated as IDs. For a name, run ${COMMAND} agents list --name "NAME" and pass the returned ID to --agent.`,
+							)
+						}
+						return failure
+					}),
+				)
 			sessionId = session.id
 
 			if (needsRuntimeSelection) {
