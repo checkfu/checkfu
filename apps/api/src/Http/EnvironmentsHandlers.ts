@@ -31,7 +31,14 @@ import { hasSetup, machineSetupOf, setupNetworkingProblem } from "../Workspace/M
 import { browserEnabled, browserWarnings } from "../Pi/PiBrowserBindings.ts"
 import { CheckfuApi } from "./Api.ts"
 import { checkAutomationArchiveConflict } from "./ArchiveInventory.ts"
-import { handled, recordedAt, reject, reusedKey, rejectArchived } from "./HttpHelpers.ts"
+import {
+	handled,
+	recordedAt,
+	reject,
+	reusedKey,
+	rejectArchived,
+	requireEmptyBody,
+} from "./HttpHelpers.ts"
 import { LIST_PAGE_BYTES, listPage, pageBytesWith } from "./Listing.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
@@ -488,8 +495,12 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					return { id, type: "environment_deleted" as const }
 				}).pipe(handled),
 			)
-			.handle("archive", ({ params, query }) =>
+			.handle("archive", ({ params, query, request }) =>
 				Effect.gen(function* () {
+					yield* requireEmptyBody(
+						request,
+						"Environment archive takes no body. Pass version in the query string.",
+					)
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.environment_id
 					const version = query.version

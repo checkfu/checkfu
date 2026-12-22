@@ -865,7 +865,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 			await Effect.runPromise(
 				Effect.gen(function* () {
 					const { fetch } = yield* makeApiHandler
-					const post = (path: string, body: Schema.JsonObject) =>
+					const post = (path: string, body?: Schema.JsonObject) =>
 						sendRequest(fetch, { method: "POST", path, body, headers: AUTH_HEADERS })
 					const create = (config: Schema.JsonObject) =>
 						Effect.gen(function* () {
@@ -904,7 +904,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					const rebuilt = yield* post(path + "/rebuild", {})
 					expect(yield* Effect.promise(() => rebuilt.json())).toMatchObject({ state: "ready" })
 					expect(yield* read).toMatchObject({ build: { state: "ready" } })
-					expect((yield* post(path + "/archive", {})).status).toBe(200)
+					expect((yield* post(path + "/archive")).status).toBe(200)
 					expect((yield* post(path + "/rebuild", {})).status).toBe(409)
 				}).pipe(Effect.provide(layer), Effect.scoped),
 			)
@@ -1924,6 +1924,51 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 						name: "Locked Down",
 						config: limited,
 					})
+
+					const envPath = `/v1/environments/${env.id}`
+					const archive = envPath + "/archive"
+					for (const [query, body] of [
+						["", { version: 1 }],
+						["", {}],
+						["?version=8", { version: 1 }],
+					] as const) {
+						const misplaced = yield* sendRequest(apiFetch, {
+							method: "POST",
+							path: archive + query,
+							headers: AUTH_HEADERS,
+							body,
+						})
+						expect(misplaced.status).toBe(400)
+						expect((yield* errorOf(misplaced)).message).toContain("version in the query")
+					}
+					const unreadable = yield* sendRequest(apiFetch, {
+						method: "POST",
+						path: archive,
+						headers: AUTH_HEADERS,
+						rawBody: new ReadableStream<Uint8Array>({
+							start(controller) {
+								controller.error(new Error("interrupted"))
+							},
+						}),
+					})
+					expect(unreadable.status).toBe(400)
+					expect((yield* errorOf(unreadable)).message).toContain("could not be read")
+					const live = yield* sendRequest(apiFetch, {
+						method: "GET",
+						path: envPath,
+						headers: AUTH_HEADERS,
+					})
+					expect(yield* Effect.promise(() => live.json())).toMatchObject({
+						version: 8,
+						archived_at: null,
+					})
+					expect(
+						(yield* sendRequest(apiFetch, {
+							method: "POST",
+							path: archive + "?version=1",
+							headers: AUTH_HEADERS,
+						})).status,
+					).toBe(409)
 
 					const archiveRes = yield* sendRequest(apiFetch, {
 						method: "POST",

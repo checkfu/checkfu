@@ -6030,6 +6030,35 @@ it("runs an on-demand automation and adds or clears its schedule cleanly", () =>
 		}),
 	))
 
+it("rejects misplaced archive guards before changing an Automation", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const { body: automation } = yield* call<AutomationBody>(
+				apiFetch,
+				"POST",
+				"/v1/automations",
+				{ name: "Report", start: "end", nodes: { end: { type: "end" } } },
+			)
+			const path = `/v1/automations/${automation.id}`
+			const archive = path + "/archive"
+			const current = archive + "?revision=1"
+			for (const [url, body] of [
+				[archive, { revision: 2 }],
+				[archive, {}],
+				[current, { revision: 2 }],
+			] as const) {
+				const response = yield* call<ErrorBody>(apiFetch, "POST", url, body)
+				expect(response.status).toBe(400)
+				expect(response.body.error.message).toContain("revision in the query")
+			}
+			expect((yield* call<AutomationBody>(apiFetch, "GET", path)).body).toMatchObject({
+				archived_at: null,
+				revision: 1,
+			})
+			expect((yield* call(apiFetch, "POST", archive + "?revision=2")).status).toBe(409)
+			expect((yield* call(apiFetch, "POST", current)).status).toBe(200)
+		}),
+	))
 it(
 	"keeps idempotent create, guarded dependency archives, and idempotent automation archive",
 	() =>

@@ -74,6 +74,7 @@ import {
 	reject,
 	sha256Json,
 	rejectArchived,
+	requireEmptyBody,
 } from "./HttpHelpers.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 
@@ -881,8 +882,12 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 					return { id, type: "vault_deleted" as const }
 				}).pipe(handled),
 			)
-			.handle("archive", ({ params, query }) =>
+			.handle("archive", ({ params, query, request }) =>
 				Effect.gen(function* () {
+					yield* requireEmptyBody(
+						request,
+						"Vault archive takes no body. Pass configuration_sha256 in the query string.",
+					)
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.vault_id
 					yield* requireVault(id)
