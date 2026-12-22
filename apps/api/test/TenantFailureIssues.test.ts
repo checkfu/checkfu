@@ -169,3 +169,65 @@ describe("Failure issues", () => {
 		}
 	})
 })
+
+it("loads retained examples for a page in bounded statements across ties and workspaces", () => {
+	const { sql, close } = makeTestDoSql()
+	try {
+		let calls = 0
+		const tenant = makeTenantStore(
+			{
+				...sql,
+				exec: (query, ...args) => {
+					calls += 1
+					return sql.exec(query, ...args)
+				},
+			},
+			() => 0,
+		)
+		for (let agent = 0; agent <= 100; agent += 1) {
+			for (let i = 0; i < (agent === 0 ? 7 : 3); i += 1) {
+				tenant.recordRunIndex(
+					failed("r" + agent + "_" + i, hour, {
+						workspace_id: agent === 100 ? "ws_2" : "ws_1",
+						agent_id: "a" + (agent % 100),
+					}),
+					hour,
+				)
+			}
+		}
+		sql.exec("DELETE FROM runs_index WHERE agent_id='a1'")
+		const filter = { workspace_id: "ws_1" }
+		calls = 0
+		const first = tenant.listFailureIssues(filter, null, 1)
+		const small = calls
+		calls = 0
+		const full = tenant.listFailureIssues(filter, null, 100)
+		const large = calls
+		expect(full.data).toHaveLength(100)
+		expect(full.next).toBeNull()
+		expect(full.data).toEqual([
+			...first.data,
+			...tenant.listFailureIssues(filter, first.next, 99).data,
+		])
+		expect(full.data).toEqual(full.data.map(({ id }) => tenant.getFailureIssue("ws_1", id)))
+		expect(full.data.find((row) => row.agent_id === "a0")).toMatchObject({
+			occurrences: 7,
+			examples: [6, 5, 4, 3, 2].map((n) => ({ run_id: "r0_" + n })),
+		})
+		expect(full.data.find((row) => row.agent_id === "a1")).toMatchObject({
+			occurrences: 0,
+			examples: [],
+		})
+		const id = first.data[0]?.id
+		if (id === undefined) {
+			throw new Error("Missing first issue")
+		}
+		tenant.updateFailureIssue("ws_1", id, { status: "ignored", note: null }, hour)
+		expect(
+			tenant.listFailureIssues({ ...filter, status: "ignored" }, null, 100).data,
+		).toMatchObject([{ id }])
+		expect([small, large]).toEqual([1, 1])
+	} finally {
+		close()
+	}
+})
