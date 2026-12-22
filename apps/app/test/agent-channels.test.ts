@@ -990,3 +990,48 @@ it("warns when the workspace channel list ends at the scan limit", async () => {
 	expect(await view.findByText(/Only part of the workspace/u)).toBeDefined()
 	expect(view.queryByText("This agent is not on any channel yet.")).toBeNull()
 })
+
+it.each([1, 10, 100])(
+	"counts activity reads for %i matching channels with one long history",
+	async (count) => {
+		vi.useFakeTimers({ now: Date.parse(at), toFake: ["Date"] })
+		const channels = Array.from({ length: count }, (_, index) => ({
+			...created("slack"),
+			id: "inc_" + index.toString(16).padStart(24, "0"),
+		}))
+		const sent = stubApi((request) => {
+			const path = pathOf(request)
+			if (path === "/v1/inbound_channels") {
+				return { body: { data: channels, next_page: null } }
+			}
+			if (path.endsWith("/conversations")) {
+				if (path !== "/v1/inbound_channels/" + channels[0]?.id + "/conversations") {
+					return { body: { data: [], next_page: null } }
+				}
+				const page = new URL(request.path, "https://example.test").searchParams.get("page")
+				return {
+					body:
+						page === null
+							? {
+									data: Array.from({ length: 100 }, (_, index) => ({
+										session_id: "sess_" + index,
+										last_activity_at: "2026-12-07T00:00:00.000Z",
+									})),
+									next_page: "older-ids",
+								}
+							: { data: [{ session_id: "sess_100", last_activity_at: at }], next_page: null },
+				}
+			}
+			return { body: entryOf(path.slice("/v1/catalog_entries/".length)) }
+		})
+		const view = await mountView(`/agents/${agent}?view=channels`, (container) =>
+			BrowserHost.mountEffect(AgentChannels, Effect.succeed({ agent }), container),
+		)
+		await view.findByText("just now", {}, wait)
+		expect(view.queryAllByText("No messages yet")).toHaveLength(count - 1)
+		expect(sent.filter((request) => pathOf(request) === "/v1/inbound_channels")).toHaveLength(1)
+		expect(sent.filter((request) => pathOf(request).endsWith("/conversations"))).toHaveLength(
+			count + 1,
+		)
+	},
+)
