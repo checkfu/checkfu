@@ -174,7 +174,7 @@ npx tsx server.ts
 
 - **Answer within 10 seconds.** Return `204` once handled (or durably enqueued); return `503` on transient failures so Checkfu retries with exponential backoff.
 - **Never redirect.** Any `3xx` response disables the Webhook immediately.
-- **Deduplicate deliveries.** Retries and manual redeliveries reuse the same `webhook-id`. In production, persist processed IDs in a database inbox rather than an in-memory map.
+- **Deduplicate deliveries.** Retries and manual redeliveries reuse the same `webhook-id`. The Assistant example shares in-flight sends and remembers up to 2,048 successful check-ins for 14 days per instance. A restart or eviction loses that history. In production, coordinate deliveries in a durable inbox. If the channel accepted a send but its reply was lost, reconcile the outcome before retrying.
 - **Fetch current state.** Notifications can arrive out of order or after a Session moves to another turn—always read the resource from the API and deduplicate completion work by `(session_id, turn)`.
 
 ## Test locally

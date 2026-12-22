@@ -64,6 +64,9 @@ it(
 	{ timeout: PI_WORKER_STARTUP_TIMEOUT_MS + 420_000, tags: ["acceptance"] },
 	async ({ signal }) => {
 		const inbox: Array<Message> = []
+		const deliveries = new Map<string, { body: string; headers: Headers }>()
+		let sends = 0
+		let failLookup = false
 		const handled: Array<Promise<unknown>> = []
 		const requests: Array<{ readonly target: string | null; readonly status: number }> = []
 		let assistant: Awaited<ReturnType<typeof createAssistant>> | undefined
@@ -89,7 +92,7 @@ it(
 					return 200
 				}
 				if (target === WEBHOOK_URL) {
-					await assistant.receiveWebhook(body, headers)
+					deliveries.set(headers.get("webhook-id") ?? "", { body, headers })
 					return 200
 				}
 				return 404
@@ -139,6 +142,17 @@ it(
 				apiKey: TEST_API_KEY,
 				baseURL: worker.baseUrl,
 				allowInsecureHttp: true,
+				fetch: async (input, init) => {
+					const request = new Request(input, init)
+					const path = new URL(request.url).pathname
+					if (failLookup && path.startsWith("/v1/automation_runs/")) {
+						return new Response(null, { status: 503 })
+					}
+					if (request.method === "POST" && path.endsWith("/messages")) {
+						sends++
+					}
+					return fetch(request)
+				},
 			})
 			assistant = await createAssistant({
 				client,
@@ -192,7 +206,36 @@ it(
 			await expect
 				.poll(() => requests, { timeout: 60_000 })
 				.toContainEqual({ target: WEBHOOK_URL, status: 200 })
+			const [first] = deliveries.values()
+			if (first === undefined) {
+				throw new Error("No check-in delivery")
+			}
+			const deliver = () => assistant?.receiveWebhook(first.body, first.headers)
+			failLookup = true
+			await expect(deliver()).rejects.toThrow()
+			failLookup = false
+			expect(sends).toBe(0)
+			expect(await Promise.all([deliver(), deliver()])).toEqual([true, true])
+			expect(sends).toBe(1)
+			expect(await deliver()).toBe(true)
+			const invalid = new Headers(first.headers)
+			invalid.delete("webhook-signature")
+			await expect(assistant.receiveWebhook(first.body, invalid)).rejects.toThrow()
 			await said("Good morning. How is Rex?")
+			expect(sends).toBe(1)
+			await client.automations.run(checkIn.id)
+			await expect.poll(() => deliveries.size, { timeout: 120_000 }).toBe(2)
+			const second = Array.from(deliveries.values())[1]
+			if (second === undefined) {
+				throw new Error("No second delivery")
+			}
+			expect(await assistant.receiveWebhook(second.body, second.headers)).toBe(true)
+			await expect
+				.poll(() => inbox.filter((message) => message.text === "Good morning. How is Rex?"), {
+					timeout: 60_000,
+				})
+				.toHaveLength(2)
+			expect(sends).toBe(2)
 			expect(inbox.every((message) => message.user === "ada")).toBe(true)
 			await Promise.all(handled)
 		} finally {
