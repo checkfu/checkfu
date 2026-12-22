@@ -47,20 +47,22 @@ const priced = {
 }
 
 afterEach(() => {
+	vi.useRealTimers()
 	vi.restoreAllMocks()
 	vi.unstubAllGlobals()
 })
 
 const Usage = Html.component({
 	name: "SessionUsageFixture",
-	model: Schema.Null,
-	message: Schema.Literal("refresh"),
+	model: Schema.Boolean,
+	message: Schema.Literals(["refresh", "start", "stop"]),
 	restore: false,
 })
 	.make({
-		init: () => null,
-		update: ($) => $.run(RefreshSession.make({ sessionId })),
-		view: (h) => SessionUsage(h, { props: { sessionId, running: false } }),
+		init: () => false,
+		update: ($, message) =>
+			message === "refresh" ? $.run(RefreshSession.make({ sessionId })) : message === "start",
+		view: (h, running) => SessionUsage(h, { props: { sessionId, running } }),
 	})
 	.pipe(Component.provide(RefreshSession.layer))
 
@@ -79,7 +81,13 @@ const mountUsage = async () => {
 				Effect.provideService(Scheduler.Scheduler, new Scheduler.MixedScheduler("sync")),
 			),
 		)
-		return { container, refresh: () => root.send("refresh"), unmount }
+		return {
+			container,
+			start: () => root.send("start"),
+			stop: () => root.send("stop"),
+			refresh: () => root.send("refresh"),
+			unmount,
+		}
 	} catch (error) {
 		await unmount()
 		throw error
@@ -454,6 +462,80 @@ it("reports an empty history only after a successful read", async () => {
 	try {
 		button(page.container, "Show requests").click()
 		await waitFor(() => expect(page.container.textContent).toContain("No metered requests."))
+	} finally {
+		await page.unmount()
+	}
+})
+
+it("lets a slow summary finish before polling and refreshes once on idle", async () => {
+	vi.useFakeTimers()
+	const slow = Promise.withResolvers<Response>()
+	const requests: Array<{ path: string; signal?: AbortSignal | null | undefined }> = []
+	vi.stubGlobal("fetch", (path: string, init: RequestInit) => {
+		requests.push({ path, signal: init.signal })
+		return requests.length === 1 ? slow.promise : Promise.resolve(Response.json(empty))
+	})
+	const page = await mountUsage()
+	try {
+		page.start()
+
+		await vi.advanceTimersByTimeAsync(10_500)
+		expect(requests).toHaveLength(1)
+		expect(requests[0]?.signal?.aborted).toBe(false)
+		slow.resolve(
+			Response.json({
+				...empty,
+				requests_started: 1,
+				requests_settled: 1,
+				known_cost_micro_usd: 36,
+				recorded_since: at,
+			}),
+		)
+		await vi.advanceTimersByTimeAsync(100)
+		expect(page.container.textContent).toContain("$0.000036")
+		page.stop()
+		await vi.advanceTimersByTimeAsync(10_500)
+		expect(requests).toHaveLength(2)
+		expect(page.container.textContent).toContain("Cost unavailable")
+		expect(requests.every((request) => request.path.endsWith("/usage"))).toBe(true)
+		page.start()
+		await vi.advanceTimersByTimeAsync(5500)
+		expect(requests).toHaveLength(3)
+	} finally {
+		await page.unmount()
+	}
+	await vi.advanceTimersByTimeAsync(5500)
+	expect(requests).toHaveLength(3)
+})
+
+it("replaces the in-flight running summary with an idle read", async () => {
+	vi.useFakeTimers()
+	const slow = Promise.withResolvers<Response>()
+	const fetch = vi
+		.fn()
+		.mockReturnValueOnce(slow.promise)
+		.mockResolvedValueOnce(Response.json(empty))
+	vi.stubGlobal("fetch", fetch)
+	const page = await mountUsage()
+	try {
+		page.start()
+		await vi.advanceTimersByTimeAsync(100)
+		expect(fetch).toHaveBeenCalledOnce()
+		page.stop()
+		await vi.advanceTimersByTimeAsync(100)
+		expect(fetch).toHaveBeenCalledTimes(2)
+		slow.resolve(
+			Response.json({
+				...empty,
+				requests_started: 1,
+				requests_settled: 1,
+				known_cost_micro_usd: 36,
+				recorded_since: at,
+			}),
+		)
+		await vi.advanceTimersByTimeAsync(5500)
+		expect(page.container.textContent).toContain("Cost unavailable")
+		expect(fetch).toHaveBeenCalledTimes(2)
 	} finally {
 		await page.unmount()
 	}
