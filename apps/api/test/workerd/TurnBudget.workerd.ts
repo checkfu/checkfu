@@ -148,9 +148,15 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 		prompt: string,
 		expectedReply: string,
 		afterEventId?: string,
-		headers: Readonly<Record<string, string>> = AUTH_HEADERS,
-		sibling?: () => Promise<number>,
-		observe?: (event: string) => void,
+		{
+			headers = AUTH_HEADERS,
+			sibling,
+			observe,
+		}: {
+			readonly headers?: Readonly<Record<string, string>>
+			readonly sibling?: () => Promise<number>
+			readonly observe?: (event: string) => void
+		} = {},
 	): Promise<{
 		readonly elapsed: number
 		readonly siblingReads: number
@@ -337,8 +343,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 					"[reply:Directory probe]",
 					"Directory probe",
 					undefined,
-					primary.headers,
-					busy ? other.read : undefined,
+					{ headers: primary.headers, ...(busy ? { sibling: other.read } : {}) },
 				)
 				const turnCalls = turn.snapshot.rpcCalls.filter((call) => call.tenant !== undefined)
 				expect(turnCalls.some((call) => call.tenant?.role === "directory")).toBe(true)
@@ -376,15 +381,15 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 						'[call:bash {"command":"echo $((73*89))"}][reply:Done]',
 						"Done",
 						cursor,
-						AUTH_HEADERS,
-						undefined,
-						(event) => {
-							if (event === "send") {
-								setup = collector.takeActivations()
-							}
-							if (!times.has(event)) {
-								times.set(event, performance.now())
-							}
+						{
+							observe: (event) => {
+								if (event === "send") {
+									setup = collector.takeActivations()
+								}
+								if (!times.has(event)) {
+									times.set(event, performance.now())
+								}
+							},
 						},
 					)
 					expect(fakeOpenAI.requests.at(-1)?.toolOutputs.join("")).toContain("6497")
@@ -411,6 +416,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 						toolMs: tool - sent,
 						resultMs: result - sent,
 						rpc: turn.snapshot.rpcByEdge,
+						tenantCalls: turn.snapshot.rpcCalls.filter((call) => call.tenant !== undefined),
 					}
 					completed++
 					process.stdout.write("TURN_PROFILE=" + JSON.stringify(trace) + "\n")
