@@ -772,7 +772,6 @@ export const FileLibrary = Html.component({
 									.ref(SearchInput)
 									.attrs({
 										...attrs,
-										"aria-label": "Search saved Files",
 										maxlength: String(MAX_FILE_NAME_LENGTH),
 										type: "search",
 									})
