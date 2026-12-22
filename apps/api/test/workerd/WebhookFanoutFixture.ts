@@ -209,6 +209,13 @@ const decodeWebhookLifecycle = Schema.decodeUnknownSync(WebhookLifecyclePayload)
 const decodeSeedDedup = Schema.decodeUnknownSync(SeedDedupPayload)
 
 interface FixtureShape {
+	readonly scheduleDeletion: () => Effect.Effect<
+		{ callback: string; id: string; payload: string; progress: number },
+		never,
+		RuntimeContext
+	>
+	readonly deletionAttempts: () => Effect.Effect<Array<string>>
+
 	readonly publish: () => Effect.Effect<void, never, RuntimeContext>
 	readonly snapshot: () => Effect.Effect<FanoutStatus, never, RuntimeContext>
 	readonly releaseRetry: () => Effect.Effect<void>
@@ -310,7 +317,24 @@ const FixtureLive = FanoutFixture.make(
 			}
 			const object = yield* webhookFanoutObject.pipe(
 				Effect.provide([
-					Layer.mock(WorkspaceDeletionDriver, {}),
+					Layer.succeed(WorkspaceDeletionDriver, {
+						step: (step) =>
+							Effect.sync(() => {
+								const attempt = state.raw.storage.sql
+									.exec<{ attempt: number }>(
+										"INSERT INTO deletion_attempts(payload) VALUES (?) RETURNING attempt",
+										JSON.stringify(step),
+									)
+									.one()
+								if (attempt.attempt === 1) {
+									throw new Error("Lost the reply before scheduling the next page")
+								}
+								if (step.phase === "records") {
+									return null
+								}
+								return { ...step, phase: "records" as const, after: null, step: step.step + 1 }
+							}),
+					}),
 					Layer.mock(WorkspaceStopDriver, {}),
 				]),
 				Effect.provideService(TenantClient, tenants),
@@ -358,6 +382,30 @@ const FixtureLive = FanoutFixture.make(
 			Effect.map(init, (fanout) => {
 				let event: WebhookEventPublication | undefined
 				return {
+					scheduleDeletion: () =>
+						Effect.gen(function* () {
+							sql.exec("CREATE TABLE deletion_attempts(attempt INTEGER PRIMARY KEY, payload TEXT)")
+							yield* fanout
+								.startWorkspaceDeletion({
+									workspace_id: WorkspaceId.make("ws_legacy"),
+									phase: "runs",
+									after: { id: "arun_cursor", created_at: 100 },
+									step: 7,
+								})
+								.pipe(Effect.orDie)
+							return state.raw.storage.sql
+								.exec<{ callback: string; id: string; payload: string; progress: number }>(
+									"SELECT callback,id,payload,progress FROM alchemy_alarm_callbacks",
+								)
+								.one()
+						}),
+					deletionAttempts: () =>
+						Effect.sync(() =>
+							state.raw.storage.sql
+								.exec<{ payload: string }>("SELECT payload FROM deletion_attempts ORDER BY attempt")
+								.toArray()
+								.map((row) => row.payload),
+						),
 					publish: () =>
 						Effect.gen(function* () {
 							if (event === undefined) {
@@ -862,6 +910,16 @@ export default FanoutTestWorker.make(
 			fetch: Effect.gen(function* () {
 				const request = yield* HttpServerRequest.HttpServerRequest
 				const path = new URL(request.url, "http://fixture.test").pathname
+				if (path === "/delete/schedule") {
+					return HttpServerResponse.jsonUnsafe(
+						yield* stub("workspace:ws_legacy").scheduleDeletion(),
+					)
+				}
+				if (path === "/delete/attempts") {
+					return HttpServerResponse.jsonUnsafe(
+						yield* stub("workspace:ws_legacy").deletionAttempts(),
+					)
+				}
 				if (path.startsWith("/retention/")) {
 					const retention = stub("retention")
 					const url = new URL(request.url, "http://fixture.test")

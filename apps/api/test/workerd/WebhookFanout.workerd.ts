@@ -1228,3 +1228,49 @@ it("exports a turn through custody and retries with the same trace IDs", async (
 		receiver.close()
 	}
 }, 300_000)
+
+const startDeletionWorker = (stage?: string) =>
+	startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", stage, {
+		fixture: webhookFanoutFixture,
+	})
+it(
+	"replays a persisted workspace deletion page after the previous attempt lost its reply",
+	{ timeout: 300_000 },
+	async () => {
+		let worker = await startDeletionWorker()
+		try {
+			const response = await fetch(`${worker.baseUrl}/delete/schedule`, { method: "POST" })
+			const payload =
+				'{"workspace_id":"ws_legacy","phase":"runs","after":{"id":"arun_cursor","created_at":100},"step":7}'
+			expect(await response.json()).toEqual({
+				callback: "workspaceDeletion",
+				id: "deletion",
+				payload,
+				progress: 7,
+			})
+			const attempts = async () => {
+				const res = await fetch(`${worker.baseUrl}/delete/attempts`)
+				return parseResponseJson<Array<string>>(
+					"GET",
+					"/delete/attempts",
+					res.status,
+					await res.text(),
+				)
+			}
+			await expect.poll(attempts, { timeout: 10_000 }).toEqual([payload])
+			const { stage } = worker
+			await worker.crash()
+			worker = await startDeletionWorker(stage)
+			await attempts()
+			await expect
+				.poll(attempts, { timeout: 15_000 })
+				.toEqual([
+					payload,
+					payload,
+					'{"workspace_id":"ws_legacy","phase":"records","after":null,"step":8}',
+				])
+		} finally {
+			await worker.stop()
+		}
+	},
+)

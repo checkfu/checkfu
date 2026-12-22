@@ -14,13 +14,12 @@ import {
 	WorkspaceDeletionContinuation,
 	WorkspaceDeletionDriver,
 } from "../Workspaces/WorkspaceDeletion.ts"
-import type { WorkspaceDeletionStep } from "../Workspaces/WorkspaceDeletion.ts"
+import { registerWorkspaceDeletion } from "../Workspaces/WorkspaceDeletionCallback.ts"
 import { WorkspaceStopContinuation, WorkspaceStopDriver } from "../Workspaces/WorkspaceStop.ts"
 import type { WorkspaceStopStep } from "../Workspaces/WorkspaceStop.ts"
 import {
 	FANOUT_PAGE_CALLBACK,
 	RETRY_SUBSCRIBER_CALLBACK,
-	WORKSPACE_DELETION_CALLBACK,
 	WORKSPACE_STOP_CALLBACK,
 } from "./FanoutPayloads.ts"
 import type { FanoutPagePayload, RetrySubscriberPayload } from "./FanoutPayloads.ts"
@@ -160,27 +159,9 @@ export const webhookFanoutObject = Effect.gen(function* () {
 				}),
 			)
 
-			// A deleted workspace's purge walks the same way, from the same object.
-			const scheduleDeletion = (step: WorkspaceDeletionStep) =>
-				onWorkspaceDeletion.schedule("deletion", {
-					after: "0 seconds",
-					payload: step,
-					progress: step.step,
-				})
-			const onWorkspaceDeletion: Alchemy.Callback<WorkspaceDeletionStep> =
-				yield* Alchemy.makeCallback(
-					WORKSPACE_DELETION_CALLBACK,
-					Effect.fn(function* (step: WorkspaceDeletionStep) {
-						const next = yield* deletions.step(step)
-						if (next !== null) {
-							yield* state.storage.transaction(scheduleDeletion(next)).pipe(Effect.orDie)
-						}
-					}),
-				)
-
+			const startWorkspaceDeletion = yield* registerWorkspaceDeletion(deletions)
 			return {
-				startWorkspaceDeletion: (step: WorkspaceDeletionStep) =>
-					reportDefects(scheduleDeletion(step).pipe(Effect.orDie)),
+				startWorkspaceDeletion,
 				startWorkspaceStop: (step: WorkspaceStopStep) =>
 					reportDefects(scheduleStop(step, step.not_before).pipe(Effect.orDie)),
 				enqueue: (event: AnyWebhookEventPublication, work: WebhookFanoutWork) =>
