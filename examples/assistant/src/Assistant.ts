@@ -164,15 +164,13 @@ export const createAssistant = async (options: AssistantOptions) => {
 		return reply === null ? null : { user: user.id, text: reply.text }
 	}
 
-	// A finished check-in, arriving at webhookUrl. It is posted into the person's conversation, so
-	// it reaches them the same way a reply does.
-	const receiveWebhook = async (body: string, headers: Headers): Promise<boolean> => {
-		// The event names only its type and the run; the run says which check-in it was.
-		const event = await client.webhooks.unwrap(body, headers, { secret: webhook.signing_secret })
-		if (event.data.type !== "automation_run.succeeded") {
-			return false
-		}
-		const run = await client.automationRuns.retrieve(event.data.id)
+	const pending = new Map<string, Promise<boolean>>()
+	const sent = new Map<string, number>()
+	const retentionMs = 14 * 24 * 60 * 60 * 1000
+	const maxSent = 2048
+
+	const postCheckIn = async (runId: string) => {
+		const run = await client.automationRuns.retrieve(runId)
 		const user = byCheckIn.get(run.automation_id)
 		if (user === undefined) {
 			return false
@@ -183,6 +181,46 @@ export const createAssistant = async (options: AssistantOptions) => {
 		}
 		await client.inboundChannels.sendMessage(user.channelId, conversation.id, { text: run.result })
 		return true
+	}
+
+	// A finished check-in, arriving at webhookUrl. It is posted into the person's conversation, so
+	// it reaches them the same way a reply does.
+	const receiveWebhook = async (body: string, headers: Headers): Promise<boolean> => {
+		// The event names only its type and the run; the run says which check-in it was.
+		const event = await client.webhooks.unwrap(body, headers, { secret: webhook.signing_secret })
+		if (event.data.type !== "automation_run.succeeded") {
+			return false
+		}
+		const now = Date.now()
+		for (const [id, expires] of sent) {
+			if (expires > now) {
+				break
+			}
+			sent.delete(id)
+		}
+		if (sent.has(event.id)) {
+			return true
+		}
+		const active = pending.get(event.id)
+		if (active !== undefined) {
+			return active
+		}
+		const delivery = postCheckIn(event.data.id)
+			.then((delivered) => {
+				if (delivered) {
+					sent.set(event.id, Date.now() + retentionMs)
+					if (sent.size > maxSent) {
+						const [oldest] = sent.keys()
+						if (oldest !== undefined) {
+							sent.delete(oldest)
+						}
+					}
+				}
+				return delivered
+			})
+			.finally(() => pending.delete(event.id))
+		pending.set(event.id, delivery)
+		return delivery
 	}
 
 	return {
