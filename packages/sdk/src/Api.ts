@@ -58,7 +58,9 @@ import {
 	ErrorIndex,
 } from "./ApiErrorSchemas.ts"
 import type { ErrorStatus } from "./ApiErrorSchemas.ts"
+/** Schema for a branded non-empty API request identifier. */
 export const RequestId = RequestIdSchema
+/** Branded string type representing an API request identifier. */
 export type RequestId = typeof RequestId.Type
 export { ERRORS, ErrorCodeField } from "./ApiErrorSchemas.ts"
 export type { ErrorStatus } from "./ApiErrorSchemas.ts"
