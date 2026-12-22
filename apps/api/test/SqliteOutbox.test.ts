@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest"
+import * as Effect from "effect/Effect"
+import { orDieObjectUpdating } from "../src/Placement.ts"
 import {
 	OUTBOX_CLAIM_WINDOW_MS,
 	OUTBOX_MAX_BACKOFF_MS,
@@ -123,6 +125,38 @@ const drainTestOutbox = (
 	})
 
 describe("drainSqlOutbox", () => {
+	it("retains the same work and retry budget while an older peer lacks a method", async () => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			createOutboxTable(sql)
+			enqueueRow(sql, "usage_1", 1000)
+			const delivered: Array<string> = []
+			const drain = (nowMs: number, message?: string) =>
+				drainTestOutbox(sql, {
+					nowMs,
+					stuckAttempts: 1,
+					deliver: async (item) => {
+						delivered.push(item.id)
+						if (message) {
+							await Effect.runPromise(orDieObjectUpdating(Effect.die(new TypeError(message))))
+						}
+					},
+				})
+			const waiting = await drain(
+				1000,
+				'The RPC receiver does not implement the method "recordUsageSettlement".',
+			)
+			expect(waiting).toMatchObject({ stuck: 0, remaining: 1 })
+			expect(readRowState(sql, "usage_1")).toMatchObject({ attempts: 0, nextAttemptAt: 2000 })
+			expect(await drain(2000, "storage unavailable")).toMatchObject({ stuck: 1, remaining: 1 })
+			expect(readRowState(sql, "usage_1")).toMatchObject({ attempts: 1, nextAttemptAt: 3000 })
+			expect(await drain(3000)).toMatchObject({ flushed: 1, remaining: 0 })
+			expect(delivered).toEqual(["usage_1", "usage_1", "usage_1"])
+		} finally {
+			close()
+		}
+	})
+
 	it("delivers in parallel up to bounded concurrency and deletes rows on ack", async () => {
 		const { sql, close } = makeTestDoSql()
 		try {

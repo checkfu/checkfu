@@ -26,7 +26,7 @@ export interface RecordedPauseCall {
 	}>
 }
 
-export const startToolPauseFixture = async (signal: AbortSignal) => {
+export const startToolPauseFixture = async (signal: AbortSignal, config?: string) => {
 	const { setup, setupReply, preamble, result, reply, unavailable, call } = toolPauseExample
 	const requestTool = Promise.withResolvers<void>()
 	const finishReply = Promise.withResolvers<void>()
@@ -77,17 +77,20 @@ export const startToolPauseFixture = async (signal: AbortSignal) => {
 	}
 	try {
 		const unusedProvider = "http://127.0.0.1:1"
-		worker = await startAlchemyDev(openAI.baseUrl, unusedProvider, undefined, {
-			oauthProviderUrl: unusedProvider,
-			signal,
-			fixture: {
-				config: "apps/api/test/workerd/ProviderCredentialsFixture.stack.ts",
-				stack: "ProviderCredentialsFixture",
-				worker: "ApiWorker",
-				harness: true,
-			},
-		})
-		const { baseUrl, logs } = worker
+		const launch = (config?: string, stage?: string) =>
+			startAlchemyDev(openAI.baseUrl, unusedProvider, stage, {
+				oauthProviderUrl: unusedProvider,
+				signal,
+				fixture: {
+					config: config ?? "apps/api/test/workerd/ProviderCredentialsFixture.stack.ts",
+					stack: config === undefined ? "ProviderCredentialsFixture" : "MixedVersions",
+					worker: "ApiWorker",
+					harness: true,
+				},
+				waitForApply: config !== undefined,
+			})
+		worker = await launch(config)
+		let { baseUrl, logs } = worker
 		const helpers = piSessionHelpers({
 			baseUrl: () => baseUrl,
 			agentId: () => agent.id,
@@ -108,6 +111,18 @@ export const startToolPauseFixture = async (signal: AbortSignal) => {
 		})
 		const environment = await helpers.createResource("/v1/environments", { name: "Reading list" })
 		return {
+			restart: async (nextConfig: string) => {
+				if (!worker) {
+					throw new Error("No peer to restart")
+				}
+				const { stage } = worker
+				await worker.crash()
+				worker = await launch(nextConfig, stage)
+				baseUrl = worker.baseUrl
+				logs = worker.logs
+			},
+			probeAddress: () =>
+				stripAnsi(logs.join("")).match(/\[MixedProbe\] ready at (http:\/\/[^\s]+)/u)?.[1],
 			baseUrl,
 			mcpAddress: () =>
 				stripAnsi(logs.join("")).match(/\[McpWorker\] ready at (http:\/\/[^\s]+)/u)?.[1],
