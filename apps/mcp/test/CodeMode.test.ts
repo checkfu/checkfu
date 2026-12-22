@@ -63,12 +63,19 @@ describe("Code Mode MCP (search, execute_read, execute_write, message)", () => {
 	})
 
 	it("keeps an endpoint that matches only some of a plain request's words, best first", async () => {
-		const names = async (query: string) => {
-			const { result } = await callServedTool("search", { query, limit: 10 })
+		const names = async (query: string, path_prefix = "") => {
+			const { result } = await callServedTool("search", { query, path_prefix, limit: 10 })
 			return (
 				result.structuredContent as { readonly endpoints: ReadonlyArray<{ readonly name: string }> }
 			).endpoints.map(({ name }) => name)
 		}
+		const agents = await names("agents")
+		expect(await names("agents zzznoentry")).toEqual(agents)
+		expect(agents).not.toContain("webhooks_listWebhooks")
+		const broader = await names("agents list webhooks")
+		expect(broader).toContain("webhooks_listWebhooks")
+		expect(broader).toContain("agents_listAgents")
+		expect(await names("agents list webhooks", "/v1/agents")).not.toContain("webhooks_listWebhooks")
 		const stop = await names("stop the running turn")
 		expect(stop).toContain("sessions_sendSessionEvents")
 		expect(stop.indexOf("sessions_sendSessionEvents")).toBeLessThan(

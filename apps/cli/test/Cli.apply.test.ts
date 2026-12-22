@@ -41,6 +41,45 @@ const plan = (result: CliRunResult) => {
 }
 
 describe("YAML projects", () => {
+	it("explains how to split multiple YAML documents", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const fileSystem = NodeFileSystem.layer
+					const file = path.join(root, "agent.yaml")
+					const validate = () => cli.run(["agent", "validate", file], { fileSystem })
+					yield* fs.writeFileString(file, "name: Private\n---\nname: Wrong\n")
+					const result = yield* validate()
+					expect(result.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(result.stderr).toContain("agent.yaml")
+					expect(result.stderr).toContain("line 2, column 1")
+					expect(result.stderr).toContain("Move the document after --- to a separate file.")
+					expect(result.stderr).not.toMatch(/Private|parseAllDocuments/u)
+					yield* fs.writeFileString(file, "name: Bob\nmodel: fixture-model\nsystem: |\n  ---\n")
+					expect((yield* validate()).exitCode).toBe(0)
+					yield* fs.writeFileString(file, "name: [")
+					const malformed = yield* validate()
+					expect(malformed.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(malformed.stderr).not.toContain("separate file")
+					yield* fs.remove(file)
+					yield* fs.writeFileString(
+						path.join(root, "environment.yaml"),
+						"name: Cloud\n---\nname: Other\n",
+					)
+					const preview = yield* cli.run(
+						["apply", "--lock-file", path.join(root, "checkfu-lock.json"), "--dry-run", root],
+						{ fileSystem },
+					)
+					expect(preview.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(preview.stderr).toContain("one definition per file")
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		))
+
 	it("preserves an agent profile through apply and export", () =>
 		Effect.runPromise(
 			Effect.scoped(

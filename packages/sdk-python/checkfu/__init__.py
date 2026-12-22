@@ -127,17 +127,24 @@ class _Events:
             self.data.append(line[5:].removeprefix(" "))
 
 
+def _setting(name, value):
+    variable = "CHECKFU_" + name.upper()
+    if value is None:
+        value = os.getenv(variable)
+    if not value or not value.strip():
+        raise ValueError(f"Provide a nonblank {name} or set {variable}")
+    return value
+
+
 class _Client:
     def __init__(self, *, base_url=None, api_key=None, timeout=60):
-        base = base_url or os.environ["CHECKFU_BASE_URL"]
-        key = api_key or os.environ["CHECKFU_API_KEY"]
+        base = _setting("base_url", base_url)
+        key = _setting("api_key", api_key)
         url = httpx.URL(base)
         if not url.host or url.userinfo or url.query or url.fragment or not (
             url.scheme == "https" or url.scheme == "http" and url.host in ("localhost", "127.0.0.1", "::1")
         ):
             raise ValueError("Use an HTTPS server or loopback HTTP")
-        if not key:
-            raise ValueError("Missing API key")
         self._http = self._transport(base_url=base, headers={"Authorization": f"Bearer {key}"}, timeout=timeout)
         for name, route in _ROUTES.items():
             *groups, operation = name.split(".")
