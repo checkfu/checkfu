@@ -2,7 +2,7 @@
 
 Use Python 3.10 or later. From the repository root, install with `python -m pip install ./packages/sdk-python` and follow the [quickstart](../../apps/docs/reference/python-sdk.mdx). This package is distributed from source.
 
-The SDK builds matching sync and async methods from the generated route table. Each entry names the HTTP verb, parameterized path and call style. Use path arguments in order, `params=` for query parameters and `body=` for JSON. For event streams, use `contextlib.closing` or `contextlib.aclosing` when stopping early.
+The SDK builds matching sync and async methods from the generated route table. Each entry names the HTTP verb, parameterized path, call style and whether the operation accepts `idempotency_key=`. Both clients raise `TypeError` before sending an unsupported key. Use path arguments in order, `params=` for query parameters and `body=` for JSON. For event streams, use `contextlib.closing` or `contextlib.aclosing` when stopping early.
 
 ## Verify from the repository root
 
