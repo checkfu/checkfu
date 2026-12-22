@@ -224,6 +224,7 @@ const makeSharedAutomationCluster = (
 		forAutomation: (automationId) => {
 			const s = () => getAutomationStore(automationId)
 			return {
+				archive: (input) => Effect.sync(() => s().archive(input)),
 				upsertConfig: (input) => Effect.sync(() => s().upsertConfig(input)),
 				getConfig: () => Effect.sync(() => s().getConfig()),
 				armNextSchedule: () => Effect.void,

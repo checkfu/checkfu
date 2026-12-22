@@ -1,3 +1,5 @@
+import { reconcileArchive } from "./AutomationArchive.ts"
+import type { TenantClientService } from "../Tenant/TenantClient.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Context from "effect/Context"
@@ -49,6 +51,7 @@ export const AutomationClientLive = Layer.effect(
 					Effect.suspend(() => run(fn(automationStubs(automationId)))),
 				)
 			return {
+				archive: (input) => call("archive", (s) => s.archive(input)),
 				upsertConfig: (input) => call("upsertConfig", (s) => s.upsertConfig(input)),
 				getConfig: () => call("getConfig", (s) => s.getConfig()),
 				armNextSchedule: (nextDueAtMs) =>
@@ -158,10 +161,19 @@ export const makeAutomationClientFromStores = (
 	getAutomationStore: (automationId: string) => AutomationStore,
 	getRunStore: (runId: string) => AutomationRunStore,
 	runSync: <A>(fn: () => A) => Effect.Effect<A> = Effect.sync,
+	tenants?: TenantClientService,
 ): AutomationClientService => ({
 	forAutomation: (automationId) => {
 		const s = () => getAutomationStore(automationId)
 		return {
+			archive: (input) =>
+				runSync(() => s().archive(input)).pipe(
+					Effect.tap((result) =>
+						result.kind === "archived" && tenants !== undefined
+							? reconcileArchive(s(), tenants)
+							: Effect.void,
+					),
+				),
 			upsertConfig: (input) => runSync(() => s().upsertConfig(input)),
 			getConfig: () => runSync(() => s().getConfig()),
 			armNextSchedule: () => Effect.void,

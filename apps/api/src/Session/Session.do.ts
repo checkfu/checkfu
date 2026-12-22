@@ -487,6 +487,7 @@ export const makeSessionObjectController = (
 				tenants.forTenant(workspaceId).pageListingRows(
 					{
 						kind: "automation",
+						session_id: sessionId,
 						workspace_id: workspaceId,
 						agent_id: null,
 						order: "asc",
@@ -497,21 +498,9 @@ export const makeSessionObjectController = (
 				),
 			)
 			for (const row of rows) {
-				const automation = automations.forAutomation(row.id)
-				const details = await runTeardown(automation.getDetails())
-				if (
-					details === null ||
-					details.parent_session_id !== sessionId ||
-					details.archived_at !== null
-				) {
-					continue
-				}
-				const config = await runTeardown(automation.getConfig())
-				const nowMs = options.now !== undefined ? options.now() : Date.now()
-				await runTeardown(automation.patchDetails({ archived_at: nowMs }))
-				if (config !== null) {
-					await runTeardown(automation.upsertConfig({ ...config, status: "archived" }))
-				}
+				await runTeardown(
+					automations.forAutomation(row.id).archive({ workspaceId, parentSessionId: sessionId }),
+				)
 			}
 			const last = rows.at(-1)
 			if (rows.length < AUTOMATION_PAGE_LIMIT || last === undefined) {
