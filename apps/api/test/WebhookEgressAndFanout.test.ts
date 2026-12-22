@@ -443,6 +443,61 @@ describe("WebhookEventsLive isolation, event-time bounds, and resumable batched 
 		)
 	})
 
+	it.live("withholds delivery for unreadable current or historical restrictions", () => {
+		const { layer, tenantClient } = makeWebhooksTestSupport(undefined, { autoDrain: false })
+		return Effect.gen(function* () {
+			const tenants = yield* TenantClient
+			const deliveries = yield* WebhookDeliveryStore
+			const digest = yield* Digest.Digest
+			const tenant = tenants.forTenant(DEFAULT_WORKSPACE_ID)
+			const event = sampleEvent
+			const workspace_id = DEFAULT_WORKSPACE_ID
+			let index = 0
+			for (const [restriction, allowed] of [
+				["{invalid", false],
+				['{"future_ids":["unknown"]}', false],
+				['{"agent_ids":["other"]}', false],
+				['{"agent_ids":[]}', true],
+				["", true],
+			] as const) {
+				for (const historical of [false, true]) {
+					const id = WebhookId.make("whe_filters_" + index++)
+					const endpoint = {
+						id,
+						workspace_id,
+						url: "https://receiver.example.test/callback",
+						description: "",
+						event_types: "*",
+					}
+					yield* tenant.createWebhookEndpoint({
+						...endpoint,
+						filters: historical ? restriction : "",
+						secret_salt: "0123456789abcdef0123456789abcdef",
+						now_ms: event.occurred_at - 1,
+					})
+					yield* tenants.directory.registerWebhookDirectory(id, workspace_id)
+					yield* tenant.updateWebhookEndpoint({
+						...endpoint,
+						filters: historical ? "" : restriction,
+						reactivate: false,
+						now_ms: event.occurred_at + 1,
+					})
+					yield* enqueueWebhookSubscriber(event, id, buildWebhookEventEnvelopeJson(event), {
+						tenants,
+						deliveries,
+						digest,
+					})
+					expect((yield* deliveries.listDeliveries(id, { limit: 10 })).data).toHaveLength(
+						allowed ? 1 : 0,
+					)
+				}
+			}
+		}).pipe(
+			Effect.ensuring(Effect.sync(() => tenantClient?.close())),
+			Effect.provide([layer, Digest.layerWebCrypto, SecureRandom.layerWebCrypto]),
+		)
+	})
+
 	it.live(
 		"uses the subscription effective at occurrence when edits and retries arrive later",
 		() => {

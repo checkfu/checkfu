@@ -1,5 +1,6 @@
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
+import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import {
 	DEFAULT_WORKSPACE_ID,
@@ -124,11 +125,17 @@ export const decodeWebhookFilters = (encoded: string): WebhookFilters =>
 const matchesIds = (ids: ReadonlyArray<string> | undefined, subject: string | undefined) =>
 	ids === undefined || ids.length === 0 || (subject !== undefined && ids.includes(subject))
 
-export const matchesWebhookFilters = (encoded: string, subjects: WebhookEventSubjects): boolean => {
-	if (encoded.length === 0) {
-		return true
-	}
-	const filters = decodeWebhookFilters(encoded)
+const decodeRestrictions = Schema.decodeUnknownResult(Schema.fromJsonString(WebhookFilters), {
+	onExcessProperty: "error",
+})
+
+export const decodeDeliveryFilters = (encoded: string) =>
+	encoded === "" ? Result.succeed<WebhookFilters>({}) : decodeRestrictions(encoded)
+
+export const matchesWebhookFilters = (
+	filters: WebhookFilters,
+	subjects: WebhookEventSubjects,
+): boolean => {
 	return (
 		matchesIds(filters.agent_ids, subjects.agent_id) &&
 		matchesIds(filters.session_ids, subjects.session_id) &&
