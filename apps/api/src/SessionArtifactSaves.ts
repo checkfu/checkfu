@@ -35,6 +35,7 @@ import {
 } from "./Http/ArtifactsHandlers.ts"
 import type { ResolvedFiles } from "./Http/ArtifactsHandlers.ts"
 import { reject } from "./Http/HttpHelpers.ts"
+import { ResourceInputError } from "./ResourceInputError.ts"
 import { SessionClient } from "./Session/SessionClient.ts"
 import { SessionResources } from "./SessionResources.ts"
 import { TenantClient } from "./Tenant/TenantClient.ts"
@@ -97,14 +98,18 @@ export const sessionArtifactId = (
 
 const explained = <A, E, R>(what: string, sessionId: string, effect: Effect.Effect<A, E, R>) =>
 	effect.pipe(
-		Effect.catch((error) =>
-			isApiErrorEnvelope(error)
-				? Effect.succeed(refused(error.error.message))
-				: Effect.andThen(
-						Effect.logError(`${what} failed`, error),
-						Effect.succeed(refused(`${what} failed; try again.`)),
-					),
-		),
+		Effect.catch((error) => {
+			if (error instanceof ResourceInputError) {
+				return Effect.succeed(refused(error.message))
+			}
+			if (isApiErrorEnvelope(error)) {
+				return Effect.succeed(refused(error.error.message))
+			}
+			return Effect.andThen(
+				Effect.logError(`${what} failed`, error),
+				Effect.succeed(refused(`${what} failed; try again.`)),
+			)
+		}),
 		Effect.annotateLogs({
 			request_id: typeof sessionId === "string" ? `session-tool:${sessionId}` : "session-tool",
 		}),
