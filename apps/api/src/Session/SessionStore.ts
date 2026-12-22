@@ -90,6 +90,15 @@ export type SessionTerminatedEvent = typeof SessionTerminatedEvent.Type
 
 /** Strict zero-default payload schema for durable deletion markers persisted in `SessionDO.session_deletion`. */
 export const SessionDeletionMarkerPayload = Schema.Struct({
+	progress: Schema.optionalKey(
+		Schema.Union([
+			Schema.Struct({
+				phase: Schema.Literal("automations"),
+				after: Schema.optionalKey(Schema.Struct({ id: Schema.String, created_at: Schema.Int })),
+			}),
+			Schema.Struct({ phase: Schema.Literals(["tenant", "refs", "spillover", "cache", "outbox"]) }),
+		]),
+	),
 	session_id: Schema.String,
 	workspace_id: Schema.String,
 	created_at: Schema.Int,
@@ -3429,6 +3438,17 @@ FROM session_meta WHERE id=1`,
 	const recordDeletionMarker = (marker: SessionDeletionMarker): SessionDeletionMarker =>
 		sql.transaction(() => recordDeletionMarkerInTx(marker))
 
+	const checkpointDeletion = (
+		marker: SessionDeletionMarker,
+		progress: NonNullable<SessionDeletionMarker["progress"]>,
+	) => {
+		sql.exec(
+			"UPDATE session_deletion SET payload_json = ? WHERE id = 1",
+			encodeSessionDeletionMarker({ ...marker, progress }),
+		)
+		return progress
+	}
+
 	const clearDeletionMarker = (): void => {
 		sql.exec("DELETE FROM session_deletion")
 	}
@@ -3680,6 +3700,7 @@ FROM session_meta WHERE id=1`,
 		countDeliverableTimeUsage,
 		getDeletionMarker,
 		recordDeletionMarker,
+		checkpointDeletion,
 		clearDeletionMarker,
 		eraseSessionData,
 		beginDeletion,
