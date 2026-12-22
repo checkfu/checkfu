@@ -1,4 +1,6 @@
 import { reconcileArchive } from "./AutomationArchive.ts"
+import * as Option from "effect/Option"
+import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { RuntimeContext } from "alchemy/RuntimeContext"
@@ -167,13 +169,17 @@ export const makeAutomationClientFromStores = (
 		const s = () => getAutomationStore(automationId)
 		return {
 			archive: (input) =>
-				runSync(() => s().archive(input)).pipe(
-					Effect.tap((result) =>
-						result.kind === "archived" && tenants !== undefined
-							? reconcileArchive(s(), tenants)
-							: Effect.void,
-					),
-				),
+				Effect.gen(function* () {
+					const result = yield* runSync(() => s().archive(input))
+					if (result.kind === "archived") {
+						const client =
+							tenants ?? Option.getOrUndefined(yield* Effect.serviceOption(TenantClient))
+						if (client !== undefined) {
+							yield* reconcileArchive(s(), client)
+						}
+					}
+					return result
+				}),
 			upsertConfig: (input) => runSync(() => s().upsertConfig(input)),
 			getConfig: () => runSync(() => s().getConfig()),
 			armNextSchedule: () => Effect.void,
