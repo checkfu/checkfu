@@ -3806,6 +3806,95 @@ it(
 	),
 )
 
+it("compares a stored latest activity time with two pages of conversation rows", async () => {
+	await Effect.runPromise(
+		Effect.gen(function* () {
+			const store = makeMemoryObjectStorage()
+			const admitted: Array<number> = []
+			const seen = new Set<string>()
+			const summary = "latest"
+			const listSummary = () => store.get<number | null>(summary)
+			expect(yield* listSummary()).toBeUndefined()
+			yield* store.put(summary, null)
+			expect(yield* listSummary()).toBeNull()
+			let reads = 0
+			let writes = 0
+			const record = Effect.fnUntraced(function* (
+				id: string,
+				thread: number,
+				at: number,
+				accepted = true,
+			) {
+				if (!accepted || seen.has(id)) {
+					return
+				}
+				seen.add(id)
+				admitted.push(at)
+				yield* store.transaction(
+					Effect.gen(function* () {
+						yield* store.put("conversation:" + String(thread).padStart(3, "0"), {
+							lastActivityAt: at,
+						})
+						const previous = yield* listSummary()
+						reads++
+						if (previous === null || (previous !== undefined && at > previous)) {
+							yield* store.put(summary, at)
+							writes++
+						}
+					}),
+				)
+			})
+			const lazyLatest = Effect.gen(function* () {
+				const first = yield* store.list<{ lastActivityAt: number }>({
+					prefix: "conversation:",
+					limit: 101,
+				})
+				const entries = [...first]
+				if (entries.length > 100) {
+					const cursor = entries[99]?.[0]
+					if (cursor === undefined) {
+						throw new Error("Missing conversation cursor")
+					}
+					entries.length = 100
+					const next = yield* store.list<{ lastActivityAt: number }>({
+						prefix: "conversation:",
+						startAfter: cursor,
+						limit: 101,
+					})
+					if (next.size > 100) {
+						return undefined
+					}
+					entries.push(...next)
+				}
+				return entries.length === 0
+					? null
+					: Math.max(...entries.map(([, row]) => row.lastActivityAt))
+			})
+			expect(yield* lazyLatest).toBeNull()
+			for (let index = 1; index <= 101; index++) {
+				yield* record(String(index), index, index)
+			}
+			expect(yield* lazyLatest).toBe(Math.max(...admitted))
+			yield* record("late retry", 101, 5)
+			yield* record("101", 101, 150)
+			yield* record("rejected", 101, 200, false)
+			expect(admitted).toHaveLength(102)
+			expect(yield* listSummary()).toBe(Math.max(...admitted))
+			expect(yield* lazyLatest).toBe(100)
+			expect({ reads, writes }).toEqual({ reads: 102, writes: 101 })
+			for (let index = 102; index <= 201; index++) {
+				yield* record(String(index), index, index)
+			}
+			expect(yield* lazyLatest).toBeUndefined()
+			expect(yield* listSummary()).toBe(Math.max(...admitted))
+			expect(yield* store.delete(summary)).toBe(true)
+			expect(yield* listSummary()).toBeUndefined()
+			yield* record("legacy", 201, 1)
+			expect(yield* listSummary()).toBeUndefined()
+		}),
+	)
+})
+
 const signedNumber = "106540352242922"
 const signedNumberSecret = "fixture-signed-number-secret"
 const signedNumberInput = {
