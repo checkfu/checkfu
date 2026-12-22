@@ -1078,6 +1078,7 @@ assert before.st_ctime_ns != after.st_ctime_ns
 			settled: async () => {},
 			touched: () => {},
 			disk: {
+				headCommitId: () => (saved === undefined ? null : "checkpoint"),
 				read: () => {
 					const disk = saved
 					return disk === undefined
@@ -1167,6 +1168,7 @@ assert before.st_ctime_ns != after.st_ctime_ns
 				},
 			},
 			disk: {
+				headCommitId: () => null,
 				read: () => undefined,
 				replace: async (archive) => {
 					let bytes = 0
@@ -1824,7 +1826,7 @@ server.listen(18443, "127.0.0.1");
 						kept.delete(k)
 					},
 				},
-				disk: { read: () => undefined, replace: async () => {} },
+				disk: { headCommitId: () => null, read: () => undefined, replace: async () => {} },
 				workspaceAgent: () => ({
 					refName: "refs/heads/main",
 					client: () => ({

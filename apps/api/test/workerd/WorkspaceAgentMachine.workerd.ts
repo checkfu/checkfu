@@ -410,7 +410,7 @@ describe("the sandbox machine runs its workspace agent behind a per-boot storage
 						kept.delete(key)
 					},
 				},
-				disk: { read: unexpected, replace: unexpected },
+				disk: { headCommitId: unexpected, read: unexpected, replace: unexpected },
 				stored: {
 					readdir: unexpected,
 					lstat: unexpected,
