@@ -336,7 +336,7 @@ export const checkfuWithHarness = <E, R>(
 	const tenantClient = makeTenantClientMemory()
 	const repoClient = makeRepoClientMemory()
 	const late = lateTeardown()
-	const automationClient = makeAutomationClientMemory()
+	const automationClient = makeAutomationClientMemory(undefined, { tenants: tenantClient.service })
 	automationClient.setUsageDelivery((usage) =>
 		tenantClient.service
 			.forTenant(WorkspaceId.make(usage.workspace_id))
@@ -1182,7 +1182,7 @@ export const makePiDurableTestLayer = (
 		interruptTimeout,
 		settleMargin: "50 millis",
 	})
-	const automationClient = makeAutomationClientMemory()
+	const automationClient = makeAutomationClientMemory(undefined, { tenants: tenantClient.service })
 	const admission = lateAdmissionRunner()
 	const evalSettlement = makeEvalSettlement()
 	const sessionClientMem = makeSessionClientMemory(undefined, {

@@ -83,6 +83,24 @@ const decodeJob = (row: SqlRow): AlarmJobRecord => {
 	}
 }
 
+/** Persist a job inside a local transaction. Sync the platform alarm immediately after commit. */
+export const saveAlarmJob = (sql: DoSql, input: ScheduleAlarmJobInput) => {
+	const payloadJson = JSON.stringify(input.payload ?? null)
+	const policy = input.policy
+	const maxAttempts =
+		policy === "retry" ? 0 : Math.max(1, input.maxAttempts ?? DEFAULT_MAX_ATTEMPTS)
+	const backoffMs = Math.max(100, input.backoffMs ?? DEFAULT_BACKOFF_MS)
+	sql.exec(
+		"INSERT INTO alarm_jobs (job_id, kind, due_at, payload_json, attempts, max_attempts, backoff_ms, last_error) VALUES (?, ?, ?, ?, 0, ?, ?, NULL) ON CONFLICT(job_id) DO UPDATE SET kind = excluded.kind, due_at = excluded.due_at, payload_json = excluded.payload_json, attempts = 0, max_attempts = excluded.max_attempts, backoff_ms = excluded.backoff_ms, last_error = NULL",
+		input.jobId,
+		input.kind,
+		Math.floor(input.dueAt),
+		payloadJson,
+		maxAttempts,
+		backoffMs,
+	)
+}
+
 /** Multiplex multiple scheduled jobs through a single SQLite-backed Durable Object alarm. */
 export const makeAlarmJobs = (sql: DoSql, platform: AlarmPlatformPort) => {
 	const nextDueAt = (): number | null => {
@@ -113,20 +131,7 @@ export const makeAlarmJobs = (sql: DoSql, platform: AlarmPlatformPort) => {
 	}
 
 	const schedule = async (input: ScheduleAlarmJobInput): Promise<number | null> => {
-		const payloadJson = JSON.stringify(input.payload ?? null)
-		const policy = input.policy
-		const maxAttempts =
-			policy === "retry" ? 0 : Math.max(1, input.maxAttempts ?? DEFAULT_MAX_ATTEMPTS)
-		const backoffMs = Math.max(100, input.backoffMs ?? DEFAULT_BACKOFF_MS)
-		sql.exec(
-			"INSERT INTO alarm_jobs (job_id, kind, due_at, payload_json, attempts, max_attempts, backoff_ms, last_error) VALUES (?, ?, ?, ?, 0, ?, ?, NULL) ON CONFLICT(job_id) DO UPDATE SET kind = excluded.kind, due_at = excluded.due_at, payload_json = excluded.payload_json, attempts = 0, max_attempts = excluded.max_attempts, backoff_ms = excluded.backoff_ms, last_error = NULL",
-			input.jobId,
-			input.kind,
-			Math.floor(input.dueAt),
-			payloadJson,
-			maxAttempts,
-			backoffMs,
-		)
+		saveAlarmJob(sql, input)
 		return syncPlatformAlarm()
 	}
 
@@ -244,6 +249,7 @@ export const makeAlarmJobs = (sql: DoSql, platform: AlarmPlatformPort) => {
 	}
 
 	return {
+		syncPlatformAlarm,
 		schedule,
 		resumeOverdue,
 		cancel,

@@ -4,7 +4,6 @@ import * as Schema from "effect/Schema"
 export const FANOUT_PAGE_CALLBACK = "fanoutPage"
 export const RETRY_SUBSCRIBER_CALLBACK = "retrySubscriber"
 export const WORKSPACE_STOP_CALLBACK = "workspaceStop"
-export const WORKSPACE_DELETION_CALLBACK = "workspaceDeletion"
 
 const Publication = Schema.Struct({
 	event_id: Schema.String,

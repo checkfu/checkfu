@@ -1,3 +1,5 @@
+import { deliveryTiming } from "../Sqlite/Outbox.ts"
+import type { DeliverySample } from "../Sqlite/Outbox.ts"
 import {
 	WEBHOOK_MAX_ATTEMPTS,
 	queueDelivery,
@@ -235,6 +237,7 @@ export interface RecordWebhookHealthOutcomeInput {
 }
 
 export interface DrainWebhookDeliveriesDeps {
+	readonly observe?: (sample: DeliverySample) => Effect.Effect<void>
 	readonly readEndpoint: Effect.Effect<WebhookEndpointState>
 	readonly recordOutcome: (
 		input: RecordWebhookHealthOutcomeInput,
@@ -1100,6 +1103,9 @@ export const makeWebhookDeliveryEngine = (
 					continue
 				}
 
+				const timing = deliveryTiming(row.created_at, row.next_attempt_at ?? attemptAt, attemptAt)
+				const observe = (state: DeliverySample["state"], failure: DeliverySample["failure"]) =>
+					deps.observe?.({ ...timing, state, failure }) ?? Effect.void
 				const attemptRevision = endpoint.definition_revision
 				const nextAttemptCount = row.attempt_count + 1
 				const outcomeId = `${row.delivery_id}:${nextAttemptCount}`
@@ -1152,6 +1158,7 @@ export const makeWebhookDeliveryEngine = (
 						deliveryId: row.delivery_id,
 						ordinal: nextAttemptCount,
 					}
+					yield* observe("in_flight", "none")
 					const httpResult = yield* deps.sendAttempt?.(attempt, send) ?? send
 					if (httpResult.kind === "deferred") {
 						const resumedAt = Math.max(httpResult.until, (yield* Clock.currentTimeMillis) + 1000)
@@ -1194,35 +1201,55 @@ export const makeWebhookDeliveryEngine = (
 					classified.healthOutcome === "delivered" && endpoint.failure_window_started_at === 0
 						? null
 						: classified.healthOutcome
-				const settled = yield* storage.transaction(
-					Effect.gen(function* () {
-						const current = yield* currentAttempt(row)
-						if (current === undefined) {
-							return false
-						}
-						yield* updateRow(current, {
-							status: delivery.status,
-							attempt_count: delivery.attempts,
-							next_attempt_at: delivery.next_attempt_at,
-							completed_at: delivery.completed_at,
-							last_attempt_at: finishedAt,
-							last_http_status: classified.httpStatus,
-							last_outcome: classified.deliveryOutcome,
-							last_error: classified.errorMessage,
-							updated_at: finishedAt,
-						})
-						if (healthOutcome !== null) {
-							yield* recordPendingHealthOutcome({
-								outcome_id: outcomeId,
-								definition_revision: attemptRevision,
-								outcome: healthOutcome,
-								observed_at: finishedAt,
-								created_at: finishedAt,
+				const settled = yield* storage
+					.transaction(
+						Effect.gen(function* () {
+							const current = yield* currentAttempt(row)
+							if (current === undefined) {
+								return false
+							}
+							yield* updateRow(current, {
+								status: delivery.status,
+								attempt_count: delivery.attempts,
+								next_attempt_at: delivery.next_attempt_at,
+								completed_at: delivery.completed_at,
+								last_attempt_at: finishedAt,
+								last_http_status: classified.httpStatus,
+								last_outcome: classified.deliveryOutcome,
+								last_error: classified.errorMessage,
+								updated_at: finishedAt,
 							})
-						}
-						return true
-					}),
-				)
+							if (healthOutcome !== null) {
+								yield* recordPendingHealthOutcome({
+									outcome_id: outcomeId,
+									definition_revision: attemptRevision,
+									outcome: healthOutcome,
+									observed_at: finishedAt,
+									created_at: finishedAt,
+								})
+							}
+							return true
+						}),
+					)
+					.pipe(
+						Effect.tapCause(() =>
+							observe("unknown", result === "delivered" ? "acknowledgement" : "persistence"),
+						),
+					)
+				if (settled) {
+					yield* observe(
+						delivery.status === "failed"
+							? "terminal"
+							: delivery.status === "pending"
+								? "delayed"
+								: "delivered",
+						result === "delivered"
+							? "none"
+							: classified.deliveryOutcome === "invalid_destination"
+								? "configuration"
+								: "recipient",
+					)
+				}
 				if (settled && healthOutcome !== null) {
 					endpoint = yield* flushHealthOutcomes(deps, endpoint)
 					if (gone(endpoint)) {

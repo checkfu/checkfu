@@ -21,7 +21,7 @@ import {
 import * as Callback from "alchemy/Callback"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import { ObjectHost, ObjectState } from "alchemy/Workers/ObjectHost"
-import type { Stub } from "alchemy/Workers/ObjectHost"
+import type { ObjectImpl, Stub } from "alchemy/Workers/ObjectHost"
 import { storageCallbacks } from "alchemy/Workers/StorageCallbacks"
 import * as Clock from "effect/Clock"
 import * as ConfigProvider from "effect/ConfigProvider"
@@ -90,21 +90,22 @@ const callbackHost = Effect.gen(function* () {
 		exclusive: mutex.withPermits(1),
 		waitUntil: (effect) => Effect.asVoid(Effect.forkDetach(effect)),
 	})
+	const build = (implementation: ObjectImpl) =>
+		implementation.pipe(
+			Effect.provide(callbacks.callbacks),
+			Effect.provideService(ObjectState, state),
+			Effect.provideService(RuntimeContext, runtime),
+			Effect.provideService(Scope.Scope, scope),
+			Effect.map((methods) => methods as Stub),
+		)
 	return {
+		build,
 		storage,
 		fire: callbacks.fire,
 		callbacks: callbacks.callbacks,
 		layer: Layer.succeed(ObjectHost, {
 			declare: (_name, implementation) =>
-				Effect.map(
-					implementation.pipe(
-						Effect.provide(callbacks.callbacks),
-						Effect.provideService(ObjectState, state),
-						Effect.provideService(RuntimeContext, runtime),
-						Effect.provideService(Scope.Scope, scope),
-					),
-					(methods) => ({ getByName: () => methods as Stub }),
-				),
+				Effect.map(build(implementation), (methods) => ({ getByName: () => methods })),
 		}),
 	}
 })
@@ -723,7 +724,9 @@ it(
 			const signPayload = (body: typeof payload) =>
 				"sha256=" + createHmac("sha256", formSecret).update(JSON.stringify(body)).digest("base64")
 			const postForm = (body: typeof payload, signature = signPayload(body)) =>
-				request("POST", catalogBinding.path, body, { "typeform-signature": signature })
+				request<{ readonly run_id: string }>("POST", catalogBinding.path, body, {
+					"typeform-signature": signature,
+				})
 			expect(yield* postForm(payload)).toMatchObject({ status: 401 })
 			const installedSecret = yield* request("PUT", catalogPath + "/signing_secret", {
 				signing_secret: formSecret,
@@ -746,6 +749,18 @@ it(
 				body: { run_id: expect.stringMatching(/^arun_/u) },
 			})
 			expect(yield* postForm(payload)).toEqual(received)
+			const catalogRun = {
+				id: received.body.run_id,
+				incoming: { source: "webhook", catalog_source: "typeform", event: "form_response" },
+			}
+			expect(yield* request("GET", "/v1/automation_runs/" + catalogRun.id)).toMatchObject({
+				status: 200,
+				body: catalogRun,
+			})
+			expect(yield* request("GET", "/v1/automation_runs")).toMatchObject({
+				status: 200,
+				body: { data: expect.arrayContaining([expect.objectContaining(catalogRun)]) },
+			})
 			expect(yield* request("DELETE", catalogPath)).toMatchObject({ status: 200 })
 			expect(yield* postForm(payload)).toMatchObject({ status: 404 })
 			const audit = yield* request<{
@@ -3367,9 +3382,109 @@ type ChannelBody = Readonly<
 	Record<string, string | { readonly type: string; readonly ids: ReadonlyArray<string> }>
 >
 
+const afterCall =
+	<Args extends ReadonlyArray<unknown>, A, E>(
+		call: (...args: Args) => Effect.Effect<A, E>,
+		after: (value: A) => Effect.Effect<unknown>,
+	) =>
+	(...args: Args) =>
+		Effect.tap(call(...args), after)
+
+const enrollmentHost = Effect.gen(function* () {
+	const base = yield* callbackHost
+	const directory = yield* callbackHost
+	const missing = yield* callbackHost
+	const gap = "inc_000000000000000000000000"
+	const enrolled = yield* Deferred.make<void>()
+	const bind = yield* Deferred.make<void>()
+	const read = yield* Deferred.make<void>()
+	const resume = yield* Deferred.make<void>()
+	let active = false
+	const layer = Layer.succeed(ObjectHost, {
+		declare: (_name, implementation) =>
+			Effect.gen(function* () {
+				const index = yield* directory.build(implementation)
+				const empty = yield* missing.build(implementation)
+				const channel = yield* base.build(implementation)
+				return {
+					getByName: (key: string) => {
+						if (key === gap) {
+							return empty
+						}
+						const methods = key.startsWith("directory:") ? index : channel
+						if (!active) {
+							return methods
+						}
+						const { enroll, get } = methods
+						if (enroll === undefined || get === undefined) {
+							throw new Error("Missing channel object methods")
+						}
+						return {
+							...methods,
+							enroll: afterCall(enroll, () =>
+								Effect.andThen(Deferred.succeed(enrolled, undefined), Deferred.await(bind)),
+							),
+							get: afterCall(get, (value) =>
+								value === null
+									? Effect.andThen(Deferred.succeed(read, undefined), Deferred.await(resume))
+									: Effect.void,
+							),
+						}
+					},
+				}
+			}),
+	})
+	const during = <A extends { id: string }>(
+		create: Effect.Effect<A>,
+		channels: typeof InboundChannels.Service,
+	) =>
+		Effect.gen(function* () {
+			if (channels === null) {
+				throw new Error("No channel service")
+			}
+			active = true
+			const creating = yield* Effect.forkChild(create)
+			yield* Deferred.await(enrolled)
+			const listing = yield* Effect.forkChild(channels.list(DEFAULT_WORKSPACE_ID, undefined, 1))
+			yield* Deferred.await(read)
+			yield* Deferred.succeed(bind, undefined)
+			const created = yield* Fiber.join(creating)
+			yield* Deferred.succeed(resume, undefined)
+			expect(yield* Fiber.join(listing)).toEqual({ data: [], next: null })
+			expect((yield* channels.get(created.id, DEFAULT_WORKSPACE_ID))?.id).toBe(created.id)
+			expect(
+				(yield* channels.list(DEFAULT_WORKSPACE_ID, undefined, 1)).data.map((row) => row.id),
+			).toEqual([created.id])
+			if ((yield* channels.get(created.id, DEFAULT_WORKSPACE_ID))?.credential) {
+				expect(
+					yield* channels.replyingWith(DEFAULT_WORKSPACE_ID, { vault_id: "vault-fixture" }),
+				).toBe(created.id)
+			}
+			active = false
+			const other = WorkspaceId.make("ws_other")
+			expect(yield* channels.list(other, undefined, 1)).toEqual({ data: [], next: null })
+			expect(yield* channels.replyingWith(other, { vault_id: "vault-fixture" })).toBeNull()
+			yield* Effect.orDie(directory.storage.put("enrolled:" + gap, true))
+			expect(yield* channels.list(DEFAULT_WORKSPACE_ID, undefined, 1)).toEqual({
+				data: [],
+				next: gap,
+			})
+			expect(yield* channels.list(DEFAULT_WORKSPACE_ID, gap, 1)).toMatchObject({
+				data: [{ id: created.id }],
+				next: null,
+			})
+			yield* Effect.orDie(directory.storage.delete("enrolled:" + gap))
+			return created
+		})
+	return { ...base, layer, during, directory: directory.storage }
+})
+
 const installationFixture =
 	(
 		run: (fixture: {
+			readonly interleaved: (
+				body: ChannelBody,
+			) => Effect.Effect<{ id: string; path: string; receiver_url?: string }>
 			readonly inputs: Array<string>
 			readonly replies: Array<string>
 			readonly post: (path: string, delivery: WebhookRequest) => Effect.Effect<Response>
@@ -3403,7 +3518,7 @@ const installationFixture =
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
-					const host = yield* callbackHost
+					const host = yield* enrollmentHost
 					const context = yield* Layer.build(
 						InboundChannelsLive.pipe(
 							Layer.provide([
@@ -3525,6 +3640,11 @@ const installationFixture =
 						events,
 						until,
 						api,
+						interleaved: (body) =>
+							host.during(
+								resource("/v1/inbound_channels", target(body)),
+								Context.get(context, InboundChannels),
+							),
 						create: (body) => resource("/v1/inbound_channels", target(body)),
 						refused: (body) =>
 							Effect.map(
@@ -3626,7 +3746,7 @@ it(
 it(
 	"lists a workspace's bound channels without secrets until they are revoked",
 	{ timeout: 90_000 },
-	installationFixture(({ create, refused, api }) =>
+	installationFixture(({ interleaved, refused, api }) =>
 		Effect.gen(function* () {
 			const list = (query = "") =>
 				Effect.flatMap(api("GET", `/v1/inbound_channels${query}`), (response) =>
@@ -3641,7 +3761,7 @@ it(
 			expect(yield* list()).toEqual({ data: [], next_page: null })
 			expect(yield* refused({ ...input, space: "US.1" })).toBe(400)
 			expect(yield* list()).toEqual({ data: [], next_page: null })
-			const binding = yield* create(input)
+			const binding = yield* interleaved(input)
 			const { signing_secret: _, verification_token: __, ...shown } = input
 			expect(yield* list("?limit=1")).toEqual({
 				data: [{ ...binding, ...shown }],
@@ -4889,6 +5009,7 @@ const pendingSlackFixture =
 			readonly unsigned: (body: string) => Effect.Effect<Response>
 			readonly advance: (ms: number) => Effect.Effect<void>
 			readonly replies: ReadonlyArray<string>
+			readonly enrolled: Effect.Effect<boolean>
 			readonly credentialChecks: () => number
 		}) => Effect.Effect<void>,
 	) =>
@@ -4901,7 +5022,7 @@ const pendingSlackFixture =
 		let credentialChecks = 0
 		const secret = "slack-pending-signing-secret"
 		const test = Effect.gen(function* () {
-			const host = yield* callbackHost
+			const host = yield* enrollmentHost
 			const context = yield* Layer.build(
 				InboundChannelsLive.pipe(
 					Layer.provide([
@@ -4980,7 +5101,10 @@ const pendingSlackFixture =
 			expect(yield* Effect.promise(() => withSecret.text())).toContain(
 				"created without its credential takes only",
 			)
-			const created = yield* make("/v1/inbound_channels", { ...target, type: "slack" })
+			const created = yield* host.during(
+				make("/v1/inbound_channels", { ...target, type: "slack" }),
+				Context.get(context, InboundChannels),
+			)
 			const signed = (raw: string) => {
 				const timestamp = String(Math.floor(now / 1000))
 				const digest = createHmac("sha256", secret)
@@ -5007,6 +5131,10 @@ const pendingSlackFixture =
 						yield* host.fire
 					}),
 				replies,
+				enrolled: host.directory.get("enrolled:" + created.id).pipe(
+					Effect.map((value) => value === true),
+					Effect.orDie,
+				),
 				credentialChecks: () => credentialChecks,
 			})
 		})
@@ -5139,7 +5267,7 @@ it(
 it(
 	"deletes a Slack channel left pending for 24 hours",
 	{ timeout: 90_000 },
-	pendingSlackFixture(({ api, created, unsigned, advance }) =>
+	pendingSlackFixture(({ api, created, unsigned, advance, enrolled }) =>
 		Effect.gen(function* () {
 			const check = JSON.stringify({ challenge: "pending-check", type: "url_verification" })
 			yield* advance(23 * 60 * 60 * 1000)
@@ -5148,6 +5276,7 @@ it(
 			expect((yield* api("GET", `/v1/inbound_channels/${created.id}`)).status).toBe(404)
 			const listed = yield* api("GET", "/v1/inbound_channels")
 			expect(yield* Effect.promise(() => listed.json())).toMatchObject({ data: [] })
+			expect(yield* enrolled).toBe(false)
 			expect((yield* unsigned(check)).status).toBe(404)
 			const finished = yield* api("POST", `/v1/inbound_channels/${created.id}`, {
 				credential: { vault_id: "vault-fixture", credential_id: "credential-fixture" },

@@ -415,7 +415,8 @@ const qualifyPrepared = async (destination: string, integrity: string) => {
 	const directory = validateCandidateDestination(repoRoot, destination, [QUALIFIED_RECORD])
 	const recordPath = join(directory, CANDIDATE_RECORD)
 	await qualifiedPackages(recordPath, integrity, "commit")
-	execFileSync("bun", ["run", "--cwd", "tools/release", "test"], {
+	// The installed SDK compiler and deployment build compete for the same runner cores.
+	execFileSync("bun", ["run", "--cwd", "tools/release", "test", "--no-file-parallelism"], {
 		cwd: repoRoot,
 		env: { ...process.env, [CANDIDATE_ENV]: recordPath, [CANDIDATE_INTEGRITY_ENV]: integrity },
 		stdio: "inherit",

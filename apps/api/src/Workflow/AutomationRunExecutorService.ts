@@ -108,10 +108,6 @@ export interface AutomationRunExecutorService {
 	readonly dispatchPlatformEvent: (event: PlatformEventInput) => Effect.Effect<void>
 	/** Polls an Automation's source for its poll alarm, starting a run for new items. */
 	readonly pollAutomation: (input: PollTickInput) => Effect.Effect<PollRearm>
-	readonly closeAndArchiveSessionAutomations: (
-		sessionId: string,
-		workspaceId: WorkspaceId,
-	) => Effect.Effect<void>
 }
 
 export class AutomationRunExecutor extends Context.Service<

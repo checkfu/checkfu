@@ -4383,13 +4383,20 @@ const channelObject = Effect.gen(function* () {
 					),
 				receiveResource: (url: string, bytes: string) =>
 					reportDefects(Effect.orDie(receiveResource(url, bytes))),
-				get: (workspace: WorkspaceId) =>
+				get: (workspace: WorkspaceId, listing = false) =>
 					reportDefects(
 						Effect.orDie(
 							Effect.gen(function* () {
 								const owned = yield* binding
 								if (owned === undefined) {
 									const pending = yield* storage.get<PendingChannel>(SETUP)
+									if (
+										listing &&
+										pending === undefined &&
+										(yield* storage.get(REVOKED)) === workspace
+									) {
+										return "revoked" as const
+									}
 									return pending?.workspaceId === workspace
 										? { ...pending.channel, credential: null }
 										: null
@@ -4558,7 +4565,7 @@ export const InboundChannelsLive = Layer.effect(
 			callPlacedObject<void>(objects, directoryOf(workspace), "withdraw", id)
 		return {
 			...(formOrigin === undefined ? {} : { receiverOrigin: formOrigin }),
-			// Enrolled before it is bound: an entry whose channel never bound is dropped when listed.
+			// A missing binding can still be in flight. Only a matching tombstone permits list cleanup.
 			create: Effect.fnUntraced(
 				function* (
 					id,
@@ -4617,9 +4624,16 @@ export const InboundChannelsLive = Layer.effect(
 				const data = yield* Effect.forEach(
 					page,
 					Effect.fnUntraced(function* (id) {
-						const channel = yield* get(id, workspace)
-						if (channel === null) {
+						const channel = yield* callPlacedObject<InboundChannel | "revoked" | null>(
+							objects,
+							id,
+							"get",
+							workspace,
+							true,
+						)
+						if (channel === "revoked") {
 							yield* withdraw(id, workspace)
+							return null
 						}
 						return channel
 					}),

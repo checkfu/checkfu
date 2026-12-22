@@ -62,7 +62,7 @@ import type {
 	WorkflowModelUsage,
 	WorkflowParked,
 } from "@checkfu/domain/Automation"
-import { ARCHIVED, LISTED, listingSearchKey } from "@checkfu/domain/Listing"
+import { LISTED } from "@checkfu/domain/Listing"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
 import { MessageText, SessionId } from "@checkfu/domain/Session"
@@ -132,6 +132,7 @@ import type {
 	AutomationConfigRecord,
 	AutomationDetailsRecord,
 	AutomationRunDetailsRecord,
+	RunDetailsPatch,
 	AutomationRunMeta,
 } from "./AutomationStore.ts"
 
@@ -858,38 +859,6 @@ export const resetAutomationUserState = (stub: AutomationStub): Effect.Effect<nu
 		return nextRevision
 	})
 
-export const makeAutomationListingRow = (input: {
-	readonly id: string
-	readonly workspace_id: string
-	readonly created_at: number
-	readonly name: string
-	readonly revision: number
-	readonly agent_id: string | null
-	readonly status: number
-	readonly parent_session_id?: string | null
-}): TenantListingUpsertRow => ({
-	kind: "automation",
-	id: input.id,
-	workspace_id: input.workspace_id,
-	created_at: input.created_at,
-	agent_id: input.agent_id,
-	status: input.status,
-	resource_created_at: input.created_at,
-	resource_name_search: listingSearchKey(input.name),
-	resource_name_version: input.revision,
-	session_agent_version: null,
-	session_title_search: null,
-	file_name_search: null,
-	file_session_id: input.parent_session_id ?? null,
-	deployment_id: null,
-	run_trigger: null,
-	run_has_error: null,
-	run_status: null,
-	session_status: null,
-	session_status_seq: null,
-	session_requires_action: null,
-})
-
 export const makeDeploymentRunListingRow = (input: {
 	readonly id: string
 	readonly workspace_id: string
@@ -1493,6 +1462,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					sessionRunner.sendUserMessage({
 						session_id: sessionId,
 						workspace_id: params.workspaceId,
+						automationId: params.automationId,
 						text: rendered.text,
 					}),
 					(result) => result.status === "concurrency_limited",
@@ -1548,6 +1518,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				sessionRunner.sendInitialMessages({
 					session_id: sessionId,
 					workspace_id: params.workspaceId,
+					automationId: params.automationId,
 					messages:
 						incomingEvent === undefined
 							? [{ text: rendered.text }]
@@ -1832,6 +1803,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		readonly recoverySourceRunId?: string
 		readonly recoveryBranchLeaf?: NonNullable<StoredRunRecoverySource["branch"]>
 		readonly resumedWait?: {
+			readonly waitId: string
 			readonly node: string
 			readonly visit: number
 			readonly resolution: WaitResolution
@@ -1892,6 +1864,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			const startNowMs = yield* Clock.currentTimeMillis
 			const existingDetails = params.runDetails ?? (yield* runStub.getDetails())
 			const existingPos = parseRunPosition(existingDetails.position_json)
+			if (
+				params.resumedWait !== undefined &&
+				existingPos.active_wait?.wait_id !== params.resumedWait.waitId
+			) {
+				return
+			}
 			const executionDeadline =
 				existingPos.execution_deadline ?? startNowMs + deadlineSeconds * 1000
 
@@ -2448,7 +2426,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 									),
 							}),
 					startStep: () => checkStopStatus(),
-					finishStep: (position, startedAt, step) =>
+					finishStep: (position, startedAt, step, afterWait) =>
 						Effect.gen(function* () {
 							const nowMs = yield* Clock.currentTimeMillis
 							const completed: AutomationRunStep = {
@@ -2460,7 +2438,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								anyStoredOutputs = true
 							}
 							recordedSteps.push(completed)
-							yield* runStub.recordStep({
+							const row = {
 								nodeId: completed.node,
 								status: completed.exit === "error" ? "failed" : "completed",
 								inputJson: JSON.stringify({
@@ -2470,8 +2448,32 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								}),
 								outputJson: JSON.stringify(completed),
 								error: completed.error?.message ?? null,
-							})
-							yield* runStub.patchDetails({
+							} as const
+							const wait = params.resumedWait
+							const consuming =
+								wait !== undefined &&
+								wait.node === completed.node &&
+								wait.visit === (completed.visit ?? 1)
+							let checkpoint: RunDetailsPatch | undefined
+							if (consuming) {
+								const current = yield* runStub.getDetails()
+								const pos = parseRunPosition(current.position_json)
+								if (pos.active_wait?.wait_id !== wait.waitId || current.cancel_requested) {
+									return yield* Effect.interrupt
+								}
+								checkpoint = {
+									completedWait: { expectedPosition: current.position_json, step: row },
+									position_json: JSON.stringify({
+										...pos,
+										active_wait: null,
+										in_flight: afterWait,
+									}),
+								}
+							} else {
+								yield* runStub.recordStep(row)
+							}
+							const saved = yield* runStub.patchDetails({
+								...checkpoint,
 								progress_json: JSON.stringify({
 									steps: recordedSteps,
 									...(recordedBranchSteps.size === 0
@@ -2482,6 +2484,9 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 										: { inherited_steps: persistedInheritedSteps }),
 								} satisfies StoredRunProgress),
 							})
+							if (checkpoint !== undefined && saved.position_json !== checkpoint.position_json) {
+								return yield* Effect.interrupt
+							}
 							return completed
 						}),
 					batch: (id, node, items, prompt, steps, visit) =>
@@ -2892,6 +2897,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 									sessionRunner.sendUserMessage({
 										session_id: sessionId,
 										workspace_id: params.workspaceId,
+										automationId: params.automationId,
 										text: revisionMessage,
 									}),
 									(result) => result.status === "concurrency_limited",
@@ -4648,24 +4654,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							? "elapsed"
 							: "timed_out"
 						: "received"
-				yield* runStub.patchDetails({
-					position_json: JSON.stringify({
-						...position,
-						active_wait: null,
-						public_status: "running",
-					} satisfies StoredRunPosition),
-				})
-				if (!isInlineBranch) {
-					yield* syncRunListing(
-						meta.tenantId,
-						input.runId,
-						meta.automationId,
-						meta.createdAt,
-						trigger.trigger_type,
-						"running",
-						false,
-					)
-				}
 				const resumeWork = executeGraphRun({
 					runId: input.runId,
 					rootRunId,
@@ -4681,6 +4669,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						? {}
 						: { inheritedInputs: progress.inherited_steps }),
 					resumedWait: {
+						waitId: activeWait.wait_id,
 						node: activeWait.node,
 						visit: activeWait.visit ?? 1,
 						resolution,
@@ -5591,65 +5580,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			}
 		}).pipe(Effect.catchDefect((defect) => Effect.logError("dispatchPlatformEvent defect", defect)))
 
-	const closeAndArchiveSessionAutomations: AutomationRunExecutorService["closeAndArchiveSessionAutomations"] =
-		(sessionId, workspaceId) =>
-			Effect.gen(function* () {
-				const tenant = tenants.forTenant(workspaceId)
-				const rows = yield* tenant.pageListingRows(
-					{
-						kind: "automation",
-						workspace_id: workspaceId,
-						include_archived: false,
-						agent_id: null,
-						session_id: sessionId,
-						order: "asc",
-					},
-					undefined,
-					100,
-				)
-				const nowMs = yield* Clock.currentTimeMillis
-				for (const row of rows) {
-					const autoStub = automations.forAutomation(row.id)
-					const config = yield* autoStub.getConfig()
-					if (config === null || config.tenantId !== workspaceId || config.status === "archived") {
-						continue
-					}
-					const details = yield* autoStub.getDetails()
-					if (details.parent_session_id !== sessionId) {
-						continue
-					}
-					yield* autoStub.upsertConfig({
-						automationId: config.automationId,
-						tenantId: config.tenantId,
-						name: config.name,
-						status: "archived",
-						graphJson: config.graphJson,
-						maxConcurrency: config.maxConcurrency,
-						reuseKey: config.reuseKey,
-						scheduleCron: config.scheduleCron,
-					})
-					yield* autoStub.patchDetails({ archived_at: nowMs })
-					yield* tenant.clearAutomationResourceRefs(config.automationId).pipe(Effect.ignore)
-					yield* tenant
-						.recordListingRows(
-							[
-								makeAutomationListingRow({
-									id: config.automationId,
-									workspace_id: workspaceId,
-									created_at: config.createdAt,
-									name: config.name,
-									revision: details.revision,
-									agent_id: details.agent_id === "" ? null : details.agent_id,
-									status: ARCHIVED,
-									parent_session_id: sessionId,
-								}),
-							],
-							[],
-						)
-						.pipe(Effect.ignore)
-				}
-			})
-
 	return {
 		startRun,
 		fireMcpEvent,
@@ -5662,7 +5592,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		recoverRun,
 		findRecoverableStep,
 		dispatchPlatformEvent,
-		closeAndArchiveSessionAutomations,
 		pollAutomation: makePoll(automations, startRun),
 	} satisfies AutomationRunExecutorService
 })

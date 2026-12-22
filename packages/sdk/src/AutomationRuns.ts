@@ -22,6 +22,7 @@ export type AutomationNodeId = typeof AutomationNodeId.Type
 
 export const AutomationRunIncoming = Schema.Struct({
 	source: InboundBindingType,
+	catalog_source: Schema.optionalKey(Schema.String),
 	event: Schema.optionalKey(Schema.String),
 })
 

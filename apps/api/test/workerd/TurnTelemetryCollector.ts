@@ -13,6 +13,10 @@ export type TelemetryObjectKey = typeof TelemetryObjectNameSchema.Type
 export type TurnObjectKey = "SessionDO" | "PiSession" | "TenantDO"
 const TURN_OBJECTS: ReadonlyArray<TurnObjectKey> = ["SessionDO", "PiSession", "TenantDO"]
 
+const TenantTiming = Schema.Struct({
+	role: Schema.Literals(["directory", "tenant"]),
+	durationMs: Schema.Finite,
+})
 const TelemetryEventSchema = Schema.Union([
 	Schema.Struct({
 		kind: Schema.Literal("sql"),
@@ -32,6 +36,7 @@ const TelemetryEventSchema = Schema.Union([
 		from: Schema.String,
 		to: Schema.String,
 		method: Schema.String,
+		tenant: Schema.optionalKey(TenantTiming),
 	}),
 ])
 
@@ -54,6 +59,7 @@ export interface RpcCallEntry {
 	readonly from: string
 	readonly to: string
 	readonly method: string
+	readonly tenant?: typeof TenantTiming.Type
 }
 
 export interface TurnTelemetrySnapshot<K extends TelemetryObjectKey = TurnObjectKey> {
@@ -117,7 +123,8 @@ export const startTurnTelemetryCollector = async <K extends TelemetryObjectKey =
 						bucket.kvReads += event.reads
 						bucket.kvWrites += event.writes
 					} else {
-						rpcCalls.push({ from: event.from, to: event.to, method: event.method })
+						const { from, to, method, tenant } = event
+						rpcCalls.push({ from, to, method, ...(tenant === undefined ? {} : { tenant }) })
 					}
 				}
 			}

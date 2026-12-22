@@ -260,12 +260,50 @@ describe("Session fork spillover isolation, idempotency, pagination, and atomici
 		const exportPageSizes: Array<number> = []
 		let eventsBeforePublish = -1
 		let failForkRef = true
+		let lostInit = true
+		let loseImport = true
+		let losePublish = true
+		let publications = 0
 
 		const spySessionClient: SessionClientService = {
 			forSession: (sessionId) => {
 				const base = sessionMem.service.forSession(sessionId)
 				return {
 					...base,
+					getSnapshot: () =>
+						sessionId === "sess_unreadable"
+							? Effect.die(new Error("Read failed"))
+							: base.getSnapshot(),
+					importForkEvents: (events, head, opts) =>
+						base.importForkEvents(events, head, opts).pipe(
+							Effect.tap(() => {
+								if (sessionId === "sess_incomplete" && loseImport) {
+									loseImport = false
+									return Effect.die(new Error("Lost chunk reply"))
+								}
+								return Effect.void
+							}),
+						),
+					finishPublish: () =>
+						base.finishPublish().pipe(
+							Effect.tap(() => {
+								if (sessionId === "sess_published" && losePublish) {
+									losePublish = false
+									return Effect.die(new Error("Lost publication reply"))
+								}
+								return Effect.void
+							}),
+						),
+					init: (input) =>
+						base.init(input).pipe(
+							Effect.tap(() => {
+								if (sessionId === "sess_retry" && input.pendingFork && lostInit) {
+									lostInit = false
+									return Effect.die(new Error("Lost fork initialization reply"))
+								}
+								return Effect.void
+							}),
+						),
 					exportForkSnapshot: (atSeq, opts) =>
 						base.exportForkSnapshot(atSeq, opts).pipe(
 							Effect.tap((page) =>
@@ -301,6 +339,9 @@ describe("Session fork spillover isolation, idempotency, pagination, and atomici
 					) =>
 						Effect.suspend(() => {
 							for (const row of rows) {
+								if (["sess_retry", "sess_incomplete", "sess_published"].includes(row.id)) {
+									publications += 1
+								}
 								if (row.id === "sess_fork_big") {
 									eventsBeforePublish = sessionMem.storeFor(row.id).getLatestSeq()
 								}
@@ -418,6 +459,86 @@ describe("Session fork spillover isolation, idempotency, pagination, and atomici
 						}
 						// All 260 events were ALREADY imported BEFORE TenantDO listing publication!
 						expect(eventsBeforePublish).toBe(260)
+						const target = SessionId.make("sess_retry")
+						const input = {
+							source_session_id: sourceId,
+							new_session_id: target,
+							workspace_id: WORKSPACE_ID,
+							idempotency: { key_hash: "create:fork-key", fingerprint: "fork-fingerprint" },
+						}
+						expect(Exit.isFailure(yield* Effect.exit(runner.forkSession(input)))).toBe(true)
+						sessionMem.restart(target)
+						const changed = {
+							...input,
+							idempotency: { ...input.idempotency, fingerprint: "other" },
+						}
+						expect((yield* runner.forkSession(changed)).status).toBe("conflict")
+						const retries = yield* Effect.all(
+							[runner.forkSession(input), runner.forkSession(input)],
+							{ concurrency: 2 },
+						)
+						expect(retries.map((r) => r.status)).toEqual(["ok", "ok"])
+						expect((yield* runner.forkSession(input)).status).toBe("ok")
+						expect(publications).toBe(1)
+						const rows = sessionMem
+							.dbFor(target)
+							.prepare("SELECT event_id FROM events ORDER BY seq")
+							.all()
+						expect(rows.map((row) => row.event_id)).toEqual(
+							Array.from({ length: 260 }, (_, i) => "evt_p_" + (i + 1)),
+						)
+						expect(yield* sessionMem.controllerFor(target).abandonFork()).toBe(false)
+						const progressed = sessionMem.storeFor(target)
+
+						yield* Effect.promise(() =>
+							progressed.appendEvent({ type: "agent.step", turn: 4, eventId: "new", payload: {} }),
+						)
+						progressed.pruneIdempotency(progressed.getMeta().createdAt + 2 * 86_400_000)
+						expect((yield* runner.forkSession(input)).status).toBe("ok")
+						expect(progressed.getLatestSeq()).toBe(261)
+						for (const id of ["sess_incomplete", "sess_published"]) {
+							const new_session_id = SessionId.make(id)
+							const retry = { ...input, new_session_id }
+							expect(Exit.isFailure(yield* Effect.exit(runner.forkSession(retry)))).toBe(true)
+							sessionMem.restart(id)
+							expect((yield* runner.forkSession(retry)).status).toBe("ok")
+							expect(sessionMem.storeFor(id).getLatestSeq()).toBe(260)
+						}
+						expect(publications).toBe(3)
+						const unreadable = SessionId.make("sess_unreadable")
+						expect(
+							Exit.isFailure(
+								yield* Effect.exit(runner.forkSession({ ...input, new_session_id: unreadable })),
+							),
+						).toBe(true)
+						expect(sessionMem.storeFor(unreadable).getSnapshot()).toBeNull()
+						const legacyId = SessionId.make("sess_unbound")
+						const legacy = sessionMem.controllerFor(legacyId)
+						yield* legacy.init({
+							...sourceStore.getMeta(),
+							sessionId: legacyId,
+							parentSessionId: sourceId,
+							pendingFork: true,
+						})
+						const legacyInput = { ...input, new_session_id: legacyId }
+						for (let i = 0; i < 2; i++) {
+							expect((yield* runner.forkSession(legacyInput)).status).toBe("conflict")
+						}
+						expect(
+							yield* legacy.claimIdempotency({ ...input.idempotency, result_json: "{}" }),
+						).toEqual({ status: "claimed" })
+						expect((yield* runner.forkSession(legacyInput)).status).toBe("ok")
+						expect(legacy.store.getLatestSeq()).toBe(260)
+						const unrelated = { ...input, new_session_id: okForkId }
+						for (let i = 0; i < 2; i++) {
+							expect((yield* runner.forkSession(unrelated)).status).toBe("conflict")
+						}
+						expect(
+							sessionMem
+								.dbFor(okForkId)
+								.prepare("SELECT * FROM session_idempotency WHERE key_hash='create:fork-key'")
+								.all(),
+						).toEqual([])
 					} finally {
 						yield* Scope.close(scope, Exit.void)
 					}

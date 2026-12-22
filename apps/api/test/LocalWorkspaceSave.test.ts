@@ -3,10 +3,14 @@ import * as Effect from "effect/Effect"
 import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
 import {
 	afterLocalWrite,
+	checkpointLocalWorkspace,
 	localAhead,
 	localIsWorkspace,
 	saveLocalWorkspace,
 } from "../src/Workspace/LocalWorkspaceSave.ts"
+import { checkpointSave, finishPendingSave } from "../src/Workspace/WorkspaceSave.ts"
+import type { LocalSave } from "../src/Workspace/LocalWorkspaceSave.ts"
+import type { WorkspaceSave } from "../src/Workspace/WorkspaceSave.ts"
 import type { StoredFiles } from "../src/Workspace/WorkspaceMachine.ts"
 
 const REF = "refs/heads/main"
@@ -73,6 +77,163 @@ const repoOf = (memory: ReturnType<typeof makeRepoClientMemory>) => {
 }
 
 describe("saving the files written before a machine starts", () => {
+	for (const known of [false, true]) {
+		it.each(["unchanged", "edited", "foreign", "unrelated"])(
+			`retries a lost reply with ${known ? "a known" : "no"} parent and %s files`,
+			async (scenario) => {
+				const memory = makeRepoClientMemory()
+				try {
+					const { stub, port } = repoOf(memory)
+					await Effect.runPromise(stub.init("ten_local", "lin_local"))
+					const input = {
+						sessionId: "ses_local",
+						roots: ["/workspace", "/mnt/session/outputs"],
+						repo: port,
+						refName: REF,
+						maxBytes: 1 << 20,
+						files: filesOf({
+							"/workspace": { kind: "dir", mode: 0o755 },
+							"/workspace/a": { kind: "file", text: "new", mode: 0o755 },
+							"/workspace/link": { kind: "link", target: "a" },
+							"/workspace/empty": { kind: "dir", mode: 0o700 },
+							"/mnt/session/outputs": { kind: "dir", mode: 0o755 },
+							"/mnt/session/outputs/b": { kind: "file", text: "output", mode: 0o644 },
+						}),
+					}
+					const base = known
+						? await saveLocalWorkspace({ ...input, parentCommitId: null, turn: 1 })
+						: undefined
+					const parentCommitId = base?.committed ? base.commit.commitId : null
+					const save = { ...input, parentCommitId, turn: 2 }
+					const outer = new AbortController().signal
+					let state: WorkspaceSave | undefined
+					const store = {
+						get: () => state,
+						put: (value: WorkspaceSave) => {
+							state = value
+						},
+					}
+					let local: LocalSave = { _tag: "Unsaved", base: parentCommitId }
+					let acknowledged = parentCommitId
+					const markers = {
+						get: () => structuredClone(local),
+						put: (next: LocalSave) => {
+							local = structuredClone(next)
+						},
+						advance: (commit: string) => {
+							acknowledged = commit
+						},
+						head: async () => (await Effect.runPromise(stub.listCommitHistory(REF, 1)))[0],
+					}
+					const ended = await checkpointSave(
+						store,
+						2,
+						(signal) =>
+							checkpointLocalWorkspace(
+								{
+									...save,
+									repo: {
+										...port,
+										commitChanges: async (request, body) => {
+											const sent =
+												scenario === "unrelated"
+													? await saveLocalWorkspace({ ...save, sessionId: "ses_other" })
+													: await port.commitChanges(request, body)
+											expect(sent.committed).toBe(true)
+											if (!signal.aborted) {
+												await new Promise<void>((resolve) => {
+													signal.addEventListener("abort", () => resolve(), { once: true })
+												})
+											}
+											throw new Error("reply lost")
+										},
+									},
+								},
+								markers,
+							),
+						outer,
+						20,
+					)
+					expect(ended._tag).toBe("TimedOut")
+					expect(store.get()).toEqual({ _tag: "Pending", turn: 2, attempts: 0 })
+					expect(acknowledged).toBe(parentCommitId)
+					expect(local).toMatchObject({ _tag: "Unsaved", base: parentCommitId })
+					const lost = await markers.head()
+					if (!lost) {
+						throw new Error("Missing committed snapshot")
+					}
+					expect(lost.parentId).toBe(parentCommitId)
+					const read = async (path: string) =>
+						new TextDecoder().decode(
+							(await Effect.runPromise(stub.readFileAtRef(REF, path)))?.bytes,
+						)
+					expect(await read("workspace/a")).toBe("new")
+					expect(await read("workspace/link")).toBe("a")
+					expect(await read("mnt/session/outputs/b")).toBe("output")
+					expect(
+						(await Effect.runPromise(stub.entriesOfRef(REF))).map(({ path, mode }) => [path, mode]),
+					).toContainEqual(["workspace/empty", 0o4_0700])
+					if (scenario === "unrelated") {
+						await finishPendingSave(store, () => checkpointLocalWorkspace(save, markers), outer)
+						expect(store.get()).toEqual({ _tag: "Pending", turn: 2, attempts: 1 })
+						expect(acknowledged).toBe(parentCommitId)
+						expect((await markers.head())?.commitId).toBe(lost.commitId)
+						return
+					}
+					if (scenario === "foreign") {
+						const other = await Effect.runPromise(
+							stub.commitRef({
+								refName: REF,
+								treeId: lost.treeId,
+								author: lost.author,
+								message: lost.message,
+								expectedParentId: lost.commitId,
+							}),
+						)
+						if (!other.committed) {
+							throw new Error(other.refused)
+						}
+						for (let attempt = 0; attempt < 3; attempt++) {
+							await finishPendingSave(store, () => checkpointLocalWorkspace(save, markers), outer)
+						}
+						expect(store.get()).toMatchObject({
+							_tag: "Failed",
+							message: expect.stringContaining("parent_conflict"),
+						})
+						expect((await markers.head())?.commitId).toBe(other.commit.commitId)
+						expect(acknowledged).toBe(parentCommitId)
+						return
+					}
+					if (scenario === "edited") {
+						save.files = filesOf({
+							"/workspace": { kind: "dir", mode: 0o755 },
+							"/workspace/a": { kind: "file", text: "newer", mode: 0o755 },
+							"/mnt/session/outputs": { kind: "dir", mode: 0o755 },
+						})
+						local = afterLocalWrite(local)
+					}
+					await finishPendingSave(store, () => checkpointLocalWorkspace(save, markers), outer)
+					expect(store.get()).toEqual({ _tag: "Saved" })
+					expect(acknowledged).toBe(lost.commitId)
+					expect(await Effect.runPromise(stub.listCommitHistory(REF))).toHaveLength(known ? 2 : 1)
+					expect(await read("workspace/a")).toBe("new")
+					if (scenario === "edited") {
+						expect(local).toEqual({ _tag: "Unsaved", base: lost.commitId })
+						await checkpointLocalWorkspace(
+							{ ...save, parentCommitId: lost.commitId, turn: 3 },
+							markers,
+						)
+						expect(await read("workspace/a")).toBe("newer")
+						expect((await markers.head())?.parentId).toBe(lost.commitId)
+					}
+					expect(local).toEqual({ _tag: "Saved", commit: acknowledged })
+				} finally {
+					memory.close()
+				}
+			},
+		)
+	}
+
 	it("commits the working directory and outputs as the whole tree, with the agent's modes", async () => {
 		const memory = makeRepoClientMemory()
 		try {
@@ -87,6 +248,7 @@ describe("saving the files written before a machine starts", () => {
 				"/workspace/link": { kind: "link", target: "a.txt" },
 			})
 			const first = await saveLocalWorkspace({
+				sessionId: "ses_local",
 				files,
 				roots: ["/workspace", "/mnt/session/outputs"],
 				repo: port,
@@ -110,6 +272,7 @@ describe("saving the files written before a machine starts", () => {
 
 			const parent = first.committed ? first.commit.commitId : null
 			const second = await saveLocalWorkspace({
+				sessionId: "ses_local",
 				files: filesOf({
 					"/workspace": { kind: "dir", mode: 0o755 },
 					"/workspace/a.txt": { kind: "file", text: "hello\nthere\n", mode: 0o644 },
@@ -128,6 +291,7 @@ describe("saving the files written before a machine starts", () => {
 			])
 
 			const stale = await saveLocalWorkspace({
+				sessionId: "ses_local",
 				files,
 				roots: ["/workspace"],
 				repo: port,
@@ -152,7 +316,7 @@ describe("saving the files written before a machine starts", () => {
 		expect(localAhead(saved, "commit_1")).toBe(false)
 		const again = afterLocalWrite(saved)
 		expect(again).toEqual({ _tag: "Unsaved", base: "commit_1" })
-		expect(afterLocalWrite(again)).toBe(again)
+		expect(afterLocalWrite(again)).toMatchObject(again)
 		expect(localAhead(again, "commit_1")).toBe(true)
 		expect(localAhead(again, "commit_from_machine")).toBe(false)
 	})

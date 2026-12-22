@@ -1,3 +1,4 @@
+import { makeAutomationListingRow } from "../Workflow/AutomationArchive.ts"
 import {
 	AutomationId,
 	DEFAULT_DECIDE_MODEL,
@@ -36,7 +37,6 @@ import type {
 import { AgentId } from "@checkfu/domain/Agent"
 import { EnvironmentId } from "@checkfu/domain/Environment"
 import {
-	ARCHIVED,
 	LISTED,
 	containsListingTime,
 	listingCursor,
@@ -75,7 +75,6 @@ import { TenantClient } from "../Tenant/TenantClient.ts"
 import { AutomationClient } from "../Workflow/AutomationClient.ts"
 import {
 	encodeAutomationScheduleJson,
-	makeAutomationListingRow,
 	nodeVisitKey,
 	parseAutomationScheduleJson,
 	parseRunOutcome,
@@ -2135,51 +2134,24 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			Effect.gen(function* () {
 				const workspaceId = yield* CurrentWorkspace
 				const current = yield* loadAutomation(id, workspaceId)
-				if (revision !== undefined && revision !== current.details.revision) {
+				const result = yield* automations
+					.forAutomation(id)
+					.archive({ workspaceId, expectedRevision: revision })
+				if (result.kind === "not_found") {
+					return yield* reject(404, `Automation ${id} not found.`, { resource_id: id })
+				}
+				if (result.kind === "conflict") {
 					return yield* reject(
 						409,
-						`The automation changed (revision conflict: expected ${revision}, current is ${current.details.revision}).`,
+						`The automation changed (revision conflict: expected ${revision}, current is ${result.revision}).`,
 					)
 				}
-				if (current.config.status === "archived") {
-					return yield* present(current)
+				if (result.changed) {
+					yield* publishAutomationEvent("automation.archived", id, workspaceId, "archived")
 				}
-				const nowMs = yield* Clock.currentTimeMillis
-				const stub = automations.forAutomation(id)
-				const updatedConfig = yield* stub.upsertConfig({
-					automationId: id,
-					tenantId: workspaceId,
-					name: current.config.name,
-					status: "archived",
-					graphJson: current.config.graphJson,
-					maxConcurrency: current.config.maxConcurrency,
-					reuseKey: current.config.reuseKey,
-					scheduleCron: current.config.scheduleCron,
-				})
-				const updatedDetails = yield* stub.patchDetails({ archived_at: nowMs })
-				yield* tenants.forTenant(workspaceId).clearAutomationResourceRefs(id).pipe(Effect.ignore)
-				yield* tenants
-					.forTenant(workspaceId)
-					.recordListingRows(
-						[
-							makeAutomationListingRow({
-								id,
-								workspace_id: workspaceId,
-								created_at: updatedConfig.createdAt,
-								name: updatedConfig.name,
-								revision: updatedDetails.revision,
-								agent_id: updatedDetails.agent_id === "" ? null : updatedDetails.agent_id,
-								status: ARCHIVED,
-								parent_session_id: updatedDetails.parent_session_id,
-							}),
-						],
-						[],
-					)
-					.pipe(Effect.ignore)
-				yield* publishAutomationEvent("automation.archived", id, workspaceId, "archived")
 				return yield* present({
-					config: updatedConfig,
-					details: updatedDetails,
+					config: result.config,
+					details: result.details,
 					stats: current.stats,
 				})
 			}).pipe(handled)

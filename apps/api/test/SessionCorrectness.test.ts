@@ -1,5 +1,7 @@
+import { DEFAULT_EXTENDED_CONTEXT } from "../src/Session/SessionSnapshotCodec.ts"
+
 import { DatabaseSync } from "node:sqlite"
-import { Harness, SessionId } from "@checkfu/domain/Session"
+import { Harness, SessionId, submittedSessionEventId } from "@checkfu/domain/Session"
 import type { HarnessReply, HarnessTurnInput } from "@checkfu/domain/Session"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
@@ -583,3 +585,118 @@ describe("Session correctness (cross-isolate lock, SQLite queue, autonomous reco
 		}
 	})
 })
+
+for (const cause of ["recovery_strike", "abandon_interrupted_turn"] as const) {
+	it.each([null, "request"])(
+		"commits " + cause + " exactly once for request %s",
+		async (openRequestId) => {
+			using db = new DatabaseSync(":memory:")
+			const sql = wrapNodeSqlite(db)
+			const getStore = () => makeSessionStore(sql, { now: () => 1000 })
+			const published: Array<string> = []
+			const tenant = makeTenantClientMemory(() => 1000)
+			const controller = () =>
+				makeSessionObjectController({
+					sql,
+					now: () => 1000,
+					alarmPlatform: { setAlarm: () => {}, deleteAlarm: () => {} },
+					tenants: tenant.service,
+					webhookEvents: {
+						publish: (event) =>
+							Effect.sync(() => {
+								published.push(event.event_id)
+							}),
+					},
+				})
+			const first = controller()
+			const store = first.store
+			store.initSession({
+				sessionId: "sess_1",
+				tenantId: "ws_1",
+				agentId: "agnt_1",
+				agentVersion: 1,
+				environmentId: "env_1",
+				harness: "pi",
+				model: "model",
+			})
+			await Effect.runPromise(first.applyAction({ type: "start_turn", runId: "first" }))
+			await first.fireAlarm(5000)
+			await store.appendEvent({
+				turn: 1,
+				eventId: "start",
+				type: "session.status_running",
+				payload: { type: "session.status_running", turn: 1 },
+			})
+			const usage = { input_tokens: 14, output_tokens: 7 }
+			store.patchDetails({
+				model_requests_started: 2,
+				open_model_request_id: openRequestId,
+				interrupted: cause === "abandon_interrupted_turn",
+				system_context_json: JSON.stringify({ ...DEFAULT_EXTENDED_CONTEXT, turn_usage: usage }),
+			})
+			if (openRequestId !== null) {
+				store.putToolConfirmation({
+					turn: 1,
+					id: "confirmation",
+					tool_use_id: "call",
+					tool_name: "tool",
+					input_json: "{}",
+					kind: "confirmation",
+				})
+			}
+			const fence = { turn: 1, segment: 2, openRequestId }
+			expect(store.failRunningTurn({ ...fence, segment: 1 }, cause)).toBeNull()
+			expect(store.failRunningTurn({ ...fence, openRequestId: "old" }, cause)).toBeNull()
+			expect(store.getState().recoveryStrikes).toEqual([])
+			if (cause === "recovery_strike") {
+				store.failRunningTurn(fence, cause, 100)
+				store.failRunningTurn(fence, cause, 200)
+			}
+			db.exec(
+				"CREATE TEMP TRIGGER crash BEFORE INSERT ON tenant_outbox WHEN NEW.kind = 'idle_webhook' BEGIN SELECT RAISE(ABORT, 'crash'); END",
+			)
+			expect(() => store.failRunningTurn(fence, cause)).toThrow("crash")
+			db.exec("DROP TRIGGER crash")
+			expect(store.getState().status).toBe("running")
+			expect(store.listPendingToolConfirmations()).toHaveLength(openRequestId === null ? 0 : 1)
+			expect(store.getLatestSeq()).toBe(1)
+			getStore().failRunningTurn(fence, cause)
+			const reopened = getStore()
+			expect(reopened.failRunningTurn(fence, cause)).toBeNull()
+			expect(reopened.getState().status).toBe("idle")
+			expect(reopened.listPendingToolConfirmations()).toHaveLength(0)
+			const rows = reopened.listEvents({ limit: 20 }).data
+			expect(rows.map((row) => row.type)).toEqual([
+				"session.status_running",
+				...(openRequestId === null ? [] : ["span.model_request_end"]),
+				"session.error",
+				"session.status_idle",
+			])
+			expect(JSON.parse(rows.at(-2)!.payloadJson)).toMatchObject({
+				error: { type: cause === "recovery_strike" ? "recovery_exhausted" : "harness_unavailable" },
+			})
+			expect(JSON.parse(rows.at(-1)!.payloadJson)).toMatchObject({
+				usage,
+				...(openRequestId === null ? {} : { event_ids: ["call"] }),
+			})
+			expect(rows.at(-1)?.eventId).toBe(submittedSessionEventId("sess_1", "idle:1:2"))
+			expect(
+				db.prepare("SELECT count(*) AS n FROM tenant_outbox WHERE kind = 'run_summary'").get(),
+			).toMatchObject({ n: 1 })
+			expect(reopened.blocksErasure()).toBe(true)
+			const fresh = controller()
+			try {
+				await fresh.fireAlarm(1000 + RECOVERY_TICK_INTERVAL_MS)
+				await fresh.fireAlarm(6000 + RECOVERY_TICK_INTERVAL_MS)
+				await fresh.fireAlarm(12_000 + RECOVERY_TICK_INTERVAL_MS)
+				expect(published).toEqual(["evt_session_sess_1_" + rows.at(-1)?.seq])
+				expect(reopened.blocksErasure()).toBe(false)
+			} finally {
+				tenant.close()
+			}
+			reopened.applyAction({ type: "start_turn", runId: "next" })
+			expect(reopened.failRunningTurn(fence, cause)).toBeNull()
+			expect(reopened.getState()).toMatchObject({ turn: 2, status: "running" })
+		},
+	)
+}

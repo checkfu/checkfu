@@ -1,12 +1,14 @@
 import type { InboundChannel } from "@checkfu/sdk/Api"
 import { VaultId } from "@checkfu/sdk/Schemas"
 import type { CredentialId } from "@checkfu/sdk/Schemas"
+import * as Console from "effect/Console"
 import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import type { CheckfuClient } from "./Client.ts"
-import { CliFailure, formatClientError, usageError } from "./Errors.ts"
+import { CliFailure, failure, isApiErrorEnvelope, formatClientError, usageError } from "./Errors.ts"
 import { decodePayload } from "./Input.ts"
 
 /** The vault channel bot tokens are kept in when no other vault is named. */
@@ -190,7 +192,66 @@ export const forgetChannelToken = (
 ) =>
 	client.api.vaults
 		.deleteCredential({ params: { vault_id: vaultId, credential_id: credentialId } })
-		.pipe(Effect.ignore)
+		.pipe(
+			Effect.catch((error) =>
+				isApiErrorEnvelope(error) && error.error.type === "not_found_error"
+					? Effect.void
+					: Effect.fail(
+							failure(
+								`Could not confirm removal of credential ${credentialId} in vault ${vaultId}. Check its channel references before retrying cleanup.`,
+							),
+						),
+			),
+		)
+
+/** A lost channel reply does not prove that the new credential is unused. */
+export const attachChannelToken = <R>(
+	client: CheckfuClient,
+	vaultId: VaultId,
+	acquire: Effect.Effect<CredentialId, CliFailure>,
+	attach: (
+		id: CredentialId,
+	) => Effect.Effect<InboundChannel, Parameters<typeof formatClientError>[0]>,
+	advice: (message: string) => string,
+	prepare: Effect.Effect<void, CliFailure, R>,
+) =>
+	Effect.uninterruptibleMask((restore) =>
+		Effect.gen(function* () {
+			const id = yield* acquire
+			const cleanup = forgetChannelToken(client, vaultId, id)
+			const prepared = yield* Effect.exit(restore(prepare))
+			if (Exit.isFailure(prepared)) {
+				yield* cleanup.pipe(Effect.tapError((error) => Console.error(error.message)))
+				return yield* Effect.failCause(prepared.cause)
+			}
+			const recovery = `Check inbound channels for credential ${id} in vault ${vaultId} before retrying. Remove it only after confirming it is unused.`
+			const channel = yield* restore(attach(id)).pipe(
+				Effect.onInterrupt(() => Console.error(recovery)),
+				Effect.catch((error) =>
+					Effect.gen(function* () {
+						if (isApiErrorEnvelope(error) && error.error.type === "invalid_request_error") {
+							yield* cleanup
+							const refusal = formatClientError(error)
+							return yield* nextStep(refusal, advice(refusal.message))
+						}
+						const channels = yield* listAll((page) =>
+							client.api.inbound_channels
+								.list({ query: { limit: 100, ...(page === undefined ? {} : { page }) } })
+								.pipe(Effect.mapError(formatClientError)),
+						).pipe(Effect.mapError(() => failure(recovery)))
+						const attached = channels.find(
+							(row) => row.credential?.vault_id === vaultId && row.credential.credential_id === id,
+						)
+						if (attached === undefined) {
+							return yield* failure(recovery)
+						}
+						return attached
+					}),
+				),
+			)
+			return { channel, credential: { vault_id: vaultId, credential_id: id } }
+		}),
+	)
 
 /** Stores the bot token and finishes a pending channel with it and the signing secret. */
 export const finishPendingChannel = (
@@ -206,35 +267,29 @@ export const finishPendingChannel = (
 		readonly retry: string
 	},
 ) =>
-	Effect.gen(function* () {
-		const credentialId = yield* storeChannelToken(client, {
+	attachChannelToken(
+		client,
+		input.vaultId,
+		storeChannelToken(client, {
 			name: input.name,
 			service: input.channel.type,
 			credential: input.credential,
 			vaultId: input.vaultId,
 			token: input.token,
-		})
-		return yield* client.api.inbound_channels
-			.update({
+		}),
+		(credentialId) =>
+			client.api.inbound_channels.update({
 				params: { channel_id: input.channel.id },
 				payload: {
 					credential: { vault_id: input.vaultId, credential_id: credentialId },
 					signing_secret: input.signingSecret,
 					...(input.applicationId === undefined ? {} : { application_id: input.applicationId }),
 				},
-			})
-			.pipe(
-				Effect.catch((error) =>
-					Effect.gen(function* () {
-						yield* forgetChannelToken(client, input.vaultId, credentialId)
-						return yield* nextStep(
-							formatClientError(error),
-							`The channel still waits for its ${input.name} app. Check the bot token and signing secret, then run \`${input.retry}\`.`,
-						)
-					}),
-				),
-			)
-	})
+			}),
+		() =>
+			`The channel still waits for its ${input.name} app. Check the bot token and signing secret, then run \`${input.retry}\`.`,
+		Effect.void,
+	).pipe(Effect.map(({ channel }) => channel))
 
 /** The command that finishes a pending channel without prompts, naming the variables to set. */
 export const finishCommand = (command: string, channel: InboundChannel) => {

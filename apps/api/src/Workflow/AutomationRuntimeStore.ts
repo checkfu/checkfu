@@ -499,7 +499,23 @@ const progressChunks = (text: string): ReadonlyArray<string> => {
 	return chunks
 }
 
-export const makeAutomationRunRuntimeStore = (sql: DoSql) => {
+export type RunStepInput = {
+	readonly nodeId: string
+	readonly status: "running" | "completed" | "failed"
+	readonly inputJson: string
+	readonly outputJson?: string | null
+	readonly error?: string | null
+	readonly stepSchemaVersion?: number
+}
+
+export type RunDetailsPatch = Partial<AutomationRunDetailsRecord> & {
+	readonly completedWait?: { readonly expectedPosition: string; readonly step: RunStepInput }
+}
+
+export const makeAutomationRunRuntimeStore = (
+	sql: DoSql,
+	recordStep: (step: RunStepInput) => void,
+) => {
 	// A run's progress lists every step and output, so a long run outgrows a single row. Progress
 	// over one chunk lives in run_progress_chunks and the column is left empty.
 	const readProgress = (column: string): string => {
@@ -534,13 +550,22 @@ export const makeAutomationRunRuntimeStore = (sql: DoSql) => {
 			: { ...stored, progress_json: readProgress(stored.progress_json) }
 	}
 
-	const patchDetails = (patch: Partial<AutomationRunDetailsRecord>): AutomationRunDetailsRecord =>
+	const patchDetails = (patch: RunDetailsPatch): AutomationRunDetailsRecord =>
 		sql.transaction(() => {
 			const stored = readRow()
 			if (stored === undefined) {
 				sql.exec("INSERT INTO run_details (id) VALUES (1)")
 			}
 			const current = stored ?? DEFAULT_RUN_DETAILS
+			if (patch.completedWait !== undefined) {
+				if (
+					current.cancel_requested ||
+					current.position_json !== patch.completedWait.expectedPosition
+				) {
+					return getDetails()
+				}
+				recordStep(patch.completedWait.step)
+			}
 			const next: AutomationRunDetailsRecord = {
 				automation_version: patch.automation_version ?? current.automation_version,
 				trigger_type: patch.trigger_type ?? current.trigger_type,
