@@ -428,7 +428,11 @@ export const SessionDetail = Html.component({
 					),
 			]
 		},
-		update: ($, message) => {
+		update: ($, input) => {
+			const message = input._tag === "Live" ? input.activity : input
+			if (message._tag === "Preview") {
+				return $.evolve({ preview: message.preview })
+			}
 			if (message._tag === "SetDraft") {
 				return $.evolve({ draft: message.text })
 			}
@@ -581,33 +585,31 @@ export const SessionDetail = Html.component({
 						RefreshSessionOutputs.make(),
 					)
 				}
-				case "Live": {
-					const captured = () =>
-						$.evolve({ recovery: model.recovery + 1 }).run(RefreshSessionOutputs.make())
-					return SessionActivity.match(message.activity, {
-						Events: ({ events: incoming }) => {
-							const tail = mergeBySeq(model.tail, incoming)
-							const loaded = transcriptEvents(stored, tail)
-							const first = firstUnselected(loaded)
-							const next =
-								first === undefined
-									? $.evolve({ tail })
-									: $.evolve({ tail, selectedMatch: first.seq }).run(scrollToMatch(first.seq))
-							return open &&
-								!endedIn(incoming) &&
-								history?.more._tag === "Available" &&
-								sessionCallsOf(loaded).unseen.length > 0
-								? next.loadMore("history")
-								: next
-						},
-						Preview: ({ preview }) => $.evolve({ preview }),
-						Connection: ({ reconnecting }) => $.evolve({ reconnecting }),
-						SnapshotChanged: () => $.run(refresh),
-						Captured: captured,
-						Recovered: captured,
-						SignedOut: requestSignIn,
-					})
+				case "Events": {
+					const incoming = message.events
+					const tail = mergeBySeq(model.tail, incoming)
+					const loaded = transcriptEvents(stored, tail)
+					const first = firstUnselected(loaded)
+					const next =
+						first === undefined
+							? $.evolve({ tail })
+							: $.evolve({ tail, selectedMatch: first.seq }).run(scrollToMatch(first.seq))
+					return open &&
+						!endedIn(incoming) &&
+						history?.more._tag === "Available" &&
+						sessionCallsOf(loaded).unseen.length > 0
+						? next.loadMore("history")
+						: next
 				}
+				case "Connection":
+					return $.evolve({ reconnecting: message.reconnecting })
+				case "SnapshotChanged":
+					return $.run(refresh)
+				case "Captured":
+				case "Recovered":
+					return $.evolve({ recovery: model.recovery + 1 }).run(RefreshSessionOutputs.make())
+				case "SignedOut":
+					return requestSignIn()
 				case "RetrySession":
 					return $.run(refresh)
 				case "RetryHistory":

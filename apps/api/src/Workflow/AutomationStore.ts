@@ -824,29 +824,32 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 					queuedAt: rowNumber(row, "queued_at"),
 					attempts: rowNumber(row, "attempts"),
 				})),
-			claimRow: (item, claimUntilMs) => {
+			claimRow: (item, claimUntilMs, claimId) => {
 				sql.exec(
-					"UPDATE run_model_requests SET next_attempt_at = ? WHERE request_id = ?",
+					"UPDATE run_model_requests SET next_attempt_at = ?, claim_id = ? WHERE request_id = ?",
 					claimUntilMs,
+					claimId,
 					item.requestId,
 				)
 			},
 			deliver: (item) => deliver(decodeRunModelUsage(item.payloadJson)),
-			deleteRow: (item) => {
-				sql.exec(
-					"UPDATE run_model_requests SET next_attempt_at = NULL, last_error = NULL WHERE request_id = ?",
+			deleteRow: (item, claimId) =>
+				sqlOne(
+					sql,
+					"UPDATE run_model_requests SET next_attempt_at = NULL, last_error = NULL, claim_id = NULL WHERE request_id = ? AND claim_id = ? RETURNING 1",
 					item.requestId,
-				)
-			},
-			recordFailure: (item, failure) => {
-				sql.exec(
-					"UPDATE run_model_requests SET attempts = ?, next_attempt_at = ?, last_error = ? WHERE request_id = ?",
+					claimId,
+				) !== undefined,
+			recordFailure: (item, failure, claimId) =>
+				sqlOne(
+					sql,
+					"UPDATE run_model_requests SET attempts = ?, next_attempt_at = ?, last_error = ?, claim_id = NULL WHERE request_id = ? AND claim_id = ? RETURNING 1",
 					failure.attempts,
 					failure.nextAttemptAt,
 					failure.lastError,
 					item.requestId,
-				)
-			},
+					claimId,
+				) !== undefined,
 			countRemaining: () => {
 				const row = sqlOne(
 					sql,

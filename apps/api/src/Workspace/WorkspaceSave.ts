@@ -56,6 +56,22 @@ export const boundedSave = async (
 	}
 }
 
+export const checkpointSave = async (
+	store: WorkspaceSaveStore,
+	turn: number,
+	work: (signal: AbortSignal) => Promise<void>,
+	outer: AbortSignal,
+	budgetMs = TURN_SAVE_BUDGET_MS,
+): Promise<BoundedSave> => {
+	const ended = await boundedSave(work, budgetMs, outer)
+	if (ended._tag === "Saved") {
+		store.put({ _tag: "Saved" })
+	} else if (ended._tag === "TimedOut") {
+		store.put({ _tag: "Pending", turn, attempts: 0 })
+	}
+	return ended
+}
+
 /** What finishing a pending save asks of its caller next. */
 export type PendingSaveStep =
 	| { readonly _tag: "Done"; readonly save: WorkspaceSave }

@@ -7,6 +7,7 @@ export const watchSessionEvents = <A>(
 	sessionId: string,
 	after: number,
 	select: (event: JsonSessionEvent) => A | undefined,
+	signedOut: A,
 ) =>
 	Stream.callback<A>((queue) =>
 		Effect.acquireRelease(
@@ -26,6 +27,10 @@ export const watchSessionEvents = <A>(
 					},
 					mayRetry: (signal) => sessionDetails.probe(sessionId, signal),
 					connection: () => undefined,
+					signedOut: () => {
+						Queue.offerUnsafe(queue, signedOut)
+						Queue.endUnsafe(queue)
+					},
 				})
 			}),
 			(stop) => Effect.sync(stop),

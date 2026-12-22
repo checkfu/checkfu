@@ -15,6 +15,7 @@ export interface GeneratedToolDescriptor {
 	readonly method: HttpMethod.HttpMethod
 	readonly path: string
 	readonly readOnly: boolean
+	readonly idempotencyKey?: "required" | "optional"
 	readonly idempotent: boolean
 	readonly destructive: boolean
 }
@@ -112,15 +113,26 @@ export const toolError = (type: string, message: string) => ({
 	error: { type, message },
 })
 
-const sameKeyRetry = "Retry this tool with the same arguments and idempotency_key."
-
-export const noUsableReply = (readOnly: boolean, hasRetryKey: boolean) =>
-	toolError(
-		"service_unavailable",
-		readOnly
-			? "The Checkfu API did not return a usable response. Retrying is safe."
-			: `The Checkfu API did not return a usable response, so whether this call took effect is unknown. ${hasRetryKey ? sameKeyRetry : "Check the resource before retrying."}`,
-	)
+export const noUsableReply = (
+	readOnly: boolean,
+	hasRetryKey: boolean,
+	accepted: boolean,
+	index?: number,
+) => {
+	if (readOnly) {
+		return toolError(
+			"service_unavailable",
+			"The Checkfu API did not return a usable response. Retrying is safe.",
+		)
+	}
+	const outcome = accepted
+		? "The Checkfu API accepted this call but its response could not be read, so whether this call took effect is unknown."
+		: "The Checkfu API did not return a usable response, so whether this call took effect is unknown."
+	const action = hasRetryKey
+		? `Retry ${index === undefined ? "this tool" : `only calls[${index}]`} with the same arguments and idempotency_key.`
+		: "Read the resource to confirm the result before retrying."
+	return toolError("service_unavailable", `${outcome} ${action}`)
+}
 
 export const callerCredentials = Effect.map(
 	Effect.serviceOption(HttpServerRequest.HttpServerRequest),

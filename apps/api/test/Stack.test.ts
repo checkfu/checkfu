@@ -564,8 +564,8 @@ describe("Alchemy stack and worker entry", () => {
 				)
 				expect(counts["ApiWorker"]).toBeGreaterThan(1)
 				expect(counts["PiHarnessWorker"]).toBeGreaterThan(1)
-				// MetricsLive declares this binding, so its absence means metrics would silently go nowhere.
 				expect(datasets["ApiWorker"]).toContain("Metrics")
+				expect(datasets["TenantWorker"]).toContain("Metrics")
 				const exportBudget = 100
 				for (const [worker, count] of Object.entries(counts)) {
 					expect(count, `${worker} has ${count} fresh exports`).toBeLessThanOrEqual(exportBudget)

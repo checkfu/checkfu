@@ -61,6 +61,7 @@ const ownerPath = "/v1" + vaultPath
 const openVault = async (
 	record: JsonVault | null = vault,
 	rows?: ReadonlyArray<JsonVaultCredential>,
+	selected?: string,
 ) => {
 	const transport = globalThis.fetch
 	let seedVault = record
@@ -89,7 +90,11 @@ const openVault = async (
 		})
 	})
 	const page = await mountView(vaultPath, (container) =>
-		BrowserHost.mountEffect(VaultDetail, { vaultId: vault.id }, container),
+		BrowserHost.mountEffect(
+			VaultDetail,
+			{ vaultId: vault.id, ...(selected === undefined ? {} : { credential: selected }) },
+			container,
+		),
 	)
 	await waitFor(() =>
 		expect(page.container.querySelector("h1")?.textContent).toBe(vault.display_name),
@@ -116,6 +121,7 @@ const held = (container: HTMLElement): string =>
 	].join("\n")
 
 afterEach(() => {
+	vi.useRealTimers()
 	vi.unstubAllGlobals()
 	vi.restoreAllMocks()
 	document.body.innerHTML = ""
@@ -496,10 +502,89 @@ describe("vault pages", () => {
 
 	it("says how many secrets are still being erased, whether or not their rows are listed", async () => {
 		const erasing = { ...vault, custody: { storing: 0, held: 0, erasing: 2 } }
+		const unexpected = stubApi(() => ({ status: 500, body: {} }))
 		const page = await openVault(erasing, [])
 		expect(page.container.textContent).toContain("2 secrets are still being erased.")
 		await page.unmount()
+		expect(unexpected).toHaveLength(0)
 	})
+
+	it.each(["list", "focused"])(
+		"lets slow %s credential reads finish while erasure is pending",
+		async (mode) => {
+			vi.useFakeTimers()
+			const erasing = { ...vault, custody: { storing: 0, held: 0, erasing: 1 } }
+			const older = { ...credential, id: "vcrd_old", display_name: "Older" }
+			const selected = mode === "focused"
+			const held = Promise.withResolvers<Response>()
+			const refresh = Promise.withResolvers<Response>()
+			const reads: Array<RequestInit> = []
+			let vaultReads = 0
+			vi.stubGlobal("fetch", (path: string, init: RequestInit) => {
+				if (path.startsWith("/connections/status?")) {
+					return Promise.resolve(
+						Response.json({
+							state: "unavailable",
+							issuer: null,
+							server_url: null,
+							expires_at: null,
+						}),
+					)
+				}
+				if (path === ownerPath) {
+					vaultReads++
+					return Promise.resolve(Response.json(vaultReads > 2 ? vault : erasing))
+				}
+				if (!selected && !path.includes("page=older")) {
+					return Promise.resolve(Response.json({ data: [credential], next_page: "older" }))
+				}
+
+				reads.push(init)
+				if (reads.length === 1) {
+					return held.promise
+				}
+				if (reads.length === 2) {
+					return refresh.promise
+				}
+				return Promise.resolve(Response.json(selected ? older : pageOf([older])))
+			})
+			const mounting = openVault(null, undefined, selected ? older.id : undefined)
+			await vi.advanceTimersByTimeAsync(300)
+			const page = await mounting
+			try {
+				if (!selected) {
+					button(page.container, "Load older credentials").click()
+				}
+				await vi.advanceTimersByTimeAsync(2200)
+				expect(vaultReads).toBe(1)
+				expect(reads).toHaveLength(1)
+				expect(reads[0]?.signal?.aborted).toBe(false)
+				held.resolve(Response.json(selected ? older : pageOf([older])))
+				await vi.advanceTimersByTimeAsync(100)
+				expect(page.container.textContent).toContain("Older")
+				const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden")
+				await vi.advanceTimersByTimeAsync(2100)
+				expect(reads).toHaveLength(1)
+				visibility.mockRestore()
+				const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false)
+				await vi.advanceTimersByTimeAsync(2100)
+				expect(reads).toHaveLength(1)
+				online.mockRestore()
+				await vi.advanceTimersByTimeAsync(2100)
+				expect(reads).toHaveLength(2)
+				await vi.advanceTimersByTimeAsync(2200)
+				expect(vaultReads).toBe(2)
+				expect(reads[1]?.signal?.aborted).toBe(false)
+				refresh.resolve(Response.json(selected ? older : pageOf([older])))
+				await vi.advanceTimersByTimeAsync(5000)
+				expect(page.container.textContent).not.toContain("still being erased")
+				expect(page.container.textContent).toContain("Older")
+				expect(reads).toHaveLength(3)
+			} finally {
+				await page.unmount()
+			}
+		},
+	)
 
 	it("loads exactly the queries the vault's page reads, once each", async () => {
 		const sent = stubApi((request) =>

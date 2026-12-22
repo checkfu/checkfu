@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs"
 import * as Schema from "effect/Schema"
 import { piSessionHelpers, startPiSessionStack } from "./PiSessionStack.ts"
 import { createServer } from "node:http"
@@ -1035,6 +1036,7 @@ it("enforces migration v16, 30-day audit retention with checkpointed /audit/veri
 		})
 
 		// 3. Verify /audit/verify walks bounded pages (never single unbounded read of all 535 rows).
+		const seeded = await inspect()
 		const beforePruneVerify = await verifyAudit()
 		expect(beforePruneVerify).toMatchObject({
 			valid: true,
@@ -1095,6 +1097,20 @@ it("enforces migration v16, 30-day audit retention with checkpointed /audit/veri
 		expect(pass2.nextDueAt).toBe(pass2At + TENANT_RETENTION_INTERVAL_MS)
 
 		const afterPrune = await inspect()
+		for (const { storageProbe } of [initial, seeded, afterPrune]) {
+			expect(storageProbe.raw).toBeGreaterThan(0)
+			expect(storageProbe.wrapped).toBe(storageProbe.raw)
+			expect(storageProbe.level).toBe("critical")
+			expect(storageProbe.statements).toBe(2)
+			expect(storageProbe.reads).toBeLessThanOrEqual(20)
+		}
+		expect(seeded.storageProbe.raw).toBeGreaterThan(initial.storageProbe.raw)
+		if (process.env.CHECKFU_STORAGE_MEASUREMENTS !== undefined) {
+			writeFileSync(
+				process.env.CHECKFU_STORAGE_MEASUREMENTS,
+				JSON.stringify([initial, seeded, afterPrune].map((snapshot) => snapshot.storageProbe)),
+			)
+		}
 		expect(afterPrune.head.sequence).toBe(535)
 		expect(afterPrune.head.pruned_through_sequence).toBe(520)
 		expect(afterPrune.head.pruned_head_hash.length).toBeGreaterThan(0)
@@ -1228,3 +1244,49 @@ it("exports a turn through custody and retries with the same trace IDs", async (
 		receiver.close()
 	}
 }, 300_000)
+
+const startDeletionWorker = (stage?: string) =>
+	startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", stage, {
+		fixture: webhookFanoutFixture,
+	})
+it(
+	"replays a persisted workspace deletion page after the previous attempt lost its reply",
+	{ timeout: 300_000 },
+	async () => {
+		let worker = await startDeletionWorker()
+		try {
+			const response = await fetch(`${worker.baseUrl}/delete/schedule`, { method: "POST" })
+			const payload =
+				'{"workspace_id":"ws_legacy","phase":"runs","after":{"id":"arun_cursor","created_at":100},"step":7}'
+			expect(await response.json()).toEqual({
+				callback: "workspaceDeletion",
+				id: "deletion",
+				payload,
+				progress: 7,
+			})
+			const attempts = async () => {
+				const res = await fetch(`${worker.baseUrl}/delete/attempts`)
+				return parseResponseJson<Array<string>>(
+					"GET",
+					"/delete/attempts",
+					res.status,
+					await res.text(),
+				)
+			}
+			await expect.poll(attempts, { timeout: 10_000 }).toEqual([payload])
+			const { stage } = worker
+			await worker.crash()
+			worker = await startDeletionWorker(stage)
+			await attempts()
+			await expect
+				.poll(attempts, { timeout: 15_000 })
+				.toEqual([
+					payload,
+					payload,
+					'{"workspace_id":"ws_legacy","phase":"records","after":null,"step":8}',
+				])
+		} finally {
+			await worker.stop()
+		}
+	},
+)

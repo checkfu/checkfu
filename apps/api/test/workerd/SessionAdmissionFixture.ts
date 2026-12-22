@@ -1,3 +1,5 @@
+import * as Stream from "effect/Stream"
+import { makeSessionEventBusRemote } from "../../src/Session/SessionEventBus.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { SessionId } from "@checkfu/domain/Session"
 import { RuntimeContext } from "alchemy/RuntimeContext"
@@ -58,6 +60,57 @@ export default SessionAdmissionTestWorker.make(
 			fetch: Effect.gen(function* () {
 				const request = yield* HttpServerRequest.HttpServerRequest
 				const path = new URL(request.url, "http://fixture.test").pathname
+				if (request.method === "POST" && path.startsWith("/_fixture/replay/")) {
+					const id = path.slice("/_fixture/replay/".length)
+					const stub = sessions.forSession(id)
+					const append = (seq: number) =>
+						stub.appendEvent({
+							eventId: "large_" + seq,
+							turn: 1,
+							type: "agent.message",
+							payload: {
+								type: "agent.message",
+								content: [{ type: "text", text: "雪".repeat(32_000) }],
+							},
+						})
+					const bus = makeSessionEventBusRemote(sessions)
+					const cursor = (yield* append(1)).seq
+					const slow = yield* Effect.orDie(bus.open(id))
+					const live = yield* Effect.orDie(bus.open(id))
+					// Publish the next row only after the healthy reader has consumed the previous one.
+					yield* append(2)
+					const drained = yield* live.stream.pipe(
+						Stream.take(32),
+						Stream.map((row) => row.seq),
+						Stream.tap((seq) => (seq < cursor + 32 ? append(seq - cursor + 2) : Effect.void)),
+						Stream.runCollect,
+						Effect.timeout("20 seconds"),
+						Effect.orDie,
+					)
+					const buffered = yield* slow.stream.pipe(
+						Stream.map((row) => row.seq),
+						Stream.runCollect,
+						Effect.timeout("20 seconds"),
+						Effect.orDie,
+					)
+					const afterSeq = buffered.at(-1) ?? cursor
+					const resumed = yield* Effect.orDie(bus.open(id))
+					const page = yield* stub.listEvents({ afterSeq, limit: 40 })
+					yield* append(34)
+					const tail = yield* resumed.stream.pipe(
+						Stream.map((row) => row.seq),
+						Stream.take(1),
+						Stream.runCollect,
+						Effect.timeout("20 seconds"),
+						Effect.orDie,
+					)
+					return HttpServerResponse.jsonUnsafe({
+						cursor,
+						drained,
+						buffered,
+						resumed: [...page.data.map((row) => row.seq), ...tail],
+					})
+				}
 				if (request.method === "POST" && path === "/_fixture/fence") {
 					const claim = yield* sessions.forSession(reservedId).claimIdempotency({
 						key_hash: "fixture:fence",

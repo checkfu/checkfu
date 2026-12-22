@@ -876,7 +876,7 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 			)
 
 			const store = makeRepoStore(sql, makeMemoryR2().port)
-			expect(store.migrationReport.applied).toEqual([2, 3])
+			expect(store.migrationReport.applied).toEqual([2, 3, 4])
 			expect(store.entriesOfRef("refs/heads/main")).toEqual(entries)
 			expect(store.getTree(emptyId)).toEqual([])
 			const read = await store.readFileAtRef("refs/heads/main", "b/c.txt")
@@ -1328,4 +1328,67 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 			close()
 		}
 	})
+})
+
+it("keeps a replacement upload when the old claim completes for the same blob and deadline", async () => {
+	const { sql, db, close } = makeTestDoSql()
+	try {
+		const r2 = makeMemoryR2()
+		let release!: () => void
+		let started!: () => void
+		const uploading = new Promise<void>((resolve) => {
+			started = resolve
+		})
+		const first = makeRepoStore(
+			sql,
+			{
+				...r2.port,
+				put: async () => {
+					started()
+					await new Promise<void>((resolve) => {
+						release = resolve
+					})
+				},
+			},
+			{ now: () => 1000 },
+		)
+		first.ensureLineage("t_acme", "lin_root")
+		const { sha256 } = await first.putBlob(new TextEncoder().encode("same bytes"))
+		const old = first.flushR2Outbox(1000)
+		await uploading
+		sql.exec("DELETE FROM r2_outbox WHERE sha256=?", sha256)
+		sql.exec("INSERT INTO r2_outbox(sha256,queued_at,next_attempt_at) VALUES (?,1000,1000)", sha256)
+		let finish!: () => void
+		let replaced!: () => void
+		const replacing = new Promise<void>((resolve) => {
+			replaced = resolve
+		})
+		const fresh = makeRepoStore(
+			sql,
+			{
+				...r2.port,
+				put: async () => {
+					replaced()
+					await new Promise<void>((resolve) => {
+						finish = resolve
+					})
+				},
+			},
+			{ now: () => 1000 },
+		)
+		const pending = fresh.flushR2Outbox(1000)
+		await replacing
+		release()
+		const stale = await old
+		const during = db.prepare("SELECT r2_synced FROM blobs_index WHERE sha256=?").get(sha256)
+		finish()
+		expect(await pending).toMatchObject({ flushed: 1, remaining: 0 })
+		expect(stale).toMatchObject({ flushed: 0, remaining: 1 })
+		expect(during).toMatchObject({ r2_synced: 0 })
+		expect(
+			db.prepare("SELECT r2_synced FROM blobs_index WHERE sha256=?").get(sha256),
+		).toMatchObject({ r2_synced: 1 })
+	} finally {
+		close()
+	}
 })

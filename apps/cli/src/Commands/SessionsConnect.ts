@@ -12,12 +12,13 @@ import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
 import * as Deferred from "effect/Deferred"
-import type * as Cause from "effect/Cause"
+import * as Cause from "effect/Cause"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as HttpClientError from "effect/http/HttpClientError"
 import * as Option from "effect/Option"
+import * as Pull from "effect/Pull"
 import * as Queue from "effect/Queue"
 import * as Ref from "effect/Ref"
 import * as Schedule from "effect/Schedule"
@@ -982,7 +983,7 @@ export const sessionsConnectCommand = Command.make(
 			)
 
 			const settleDeferredRef = yield* Ref.make(yield* Deferred.make<void>())
-			const streamFailedRef = yield* Ref.make<CliFailure | null>(null)
+			const streamFailedRef = yield* Ref.make<Cause.Cause<CliFailure> | null>(null)
 			const streamFailedDeferred = yield* Deferred.make<void>()
 			const incompleteTurnRef = yield* Ref.make<CliFailure | null>(null)
 			const failedTurnRef = yield* Ref.make<CliFailure | null>(null)
@@ -1011,9 +1012,12 @@ export const sessionsConnectCommand = Command.make(
 							!isInteractiveTty,
 						),
 					),
-					Effect.catch((error) =>
+					Effect.catchCause((cause) =>
 						Effect.gen(function* () {
-							yield* Ref.set(streamFailedRef, error)
+							if (Cause.hasInterruptsOnly(cause)) {
+								return
+							}
+							yield* Ref.set(streamFailedRef, cause)
 							yield* Deferred.succeed(streamFailedDeferred, undefined)
 							const settleDeferred = yield* Ref.get(settleDeferredRef)
 							yield* Deferred.succeed(settleDeferred, undefined)
@@ -1041,7 +1045,7 @@ export const sessionsConnectCommand = Command.make(
 					if (stdinCheckFiber === undefined) {
 						const endedStatusLabel = session.archived_at !== null ? "archived" : "terminated"
 						while (true) {
-							const nextEvent = yield* Effect.race(
+							const nextEvent = yield* Effect.raceFirst(
 								Effect.result(terminal.readLine).pipe(
 									Effect.map((outcome) => ({ _tag: "line" as const, outcome })),
 								),
@@ -1085,7 +1089,7 @@ export const sessionsConnectCommand = Command.make(
 					}
 
 					yield* Effect.gen(function* () {
-						const first = yield* Effect.race(
+						const first = yield* Effect.raceFirst(
 							Fiber.join(stdinCheckFiber).pipe(
 								Effect.map((outcome) => ({ _tag: "stdin" as const, outcome })),
 							),
@@ -1101,7 +1105,7 @@ export const sessionsConnectCommand = Command.make(
 							if (streamErr !== null) {
 								return
 							}
-							const afterReplay = yield* Effect.race(
+							const afterReplay = yield* Effect.raceFirst(
 								Fiber.join(stdinCheckFiber).pipe(
 									Effect.map((outcome) => ({ _tag: "stdin" as const, outcome })),
 								),
@@ -1222,7 +1226,7 @@ export const sessionsConnectCommand = Command.make(
 							if (state.ended) {
 								break
 							}
-							const nextEvent = yield* Effect.race(
+							const nextEvent = yield* Effect.raceFirst(
 								Effect.result(terminal.readLine).pipe(
 									Effect.map((outcome) => ({ _tag: "line" as const, outcome })),
 								),
@@ -1259,16 +1263,11 @@ export const sessionsConnectCommand = Command.make(
 					return
 				}
 
-				type PipedStdinItem =
-					| { readonly _tag: "line"; readonly line: string }
-					| { readonly _tag: "eof" }
-					| { readonly _tag: "error"; readonly failure: CliFailure }
-
 				let explicitExit = false
 				let stdinReachedEof = false
 				let pendingPartial = ""
 				let postStopPending: Deferred.Deferred<void> | undefined
-				const stdinQueue = yield* Queue.bounded<PipedStdinItem>(64)
+				const stdinQueue = yield* Queue.bounded<string, CliFailure | Cause.Done>(64)
 
 				const stdinReaderFiber = yield* splitBoundedLines(stdio.stdin, MAX_MESSAGE_TEXT_LENGTH, {
 					onChunkParsed: (_lines, pending) => {
@@ -1286,30 +1285,27 @@ export const sessionsConnectCommand = Command.make(
 							pendingPartial = ""
 						}),
 				}).pipe(
-					Stream.runForEach((line) => Queue.offer(stdinQueue, { _tag: "line", line })),
+					Stream.runForEach((line) => Queue.offer(stdinQueue, line)),
 					Effect.andThen(
 						Effect.sync(() => {
 							stdinReachedEof = true
 						}),
 					),
-					Effect.andThen(Queue.offer(stdinQueue, { _tag: "eof" })),
-					Effect.catch((error) => Queue.offer(stdinQueue, { _tag: "error", failure: error })),
+					Queue.into(stdinQueue),
 					Effect.forkChild,
 				)
 
+				const takeLine = Queue.take(stdinQueue).pipe(Pull.catchDone(() => Effect.undefined))
 				const dispatchLoop = Effect.gen(function* () {
 					while (true) {
-						const item = yield* Queue.take(stdinQueue)
-						if (item._tag === "eof") {
+						const item = yield* takeLine
+						if (item === undefined) {
 							return "stdin_eof" as const
-						}
-						if (item._tag === "error") {
-							return yield* item.failure
 						}
 						if (explicitExit) {
 							return "explicit_exit" as const
 						}
-						const trimmed = item.line.trim()
+						const trimmed = item.trim()
 						if (trimmed.length === 0) {
 							continue
 						}
@@ -1321,7 +1317,7 @@ export const sessionsConnectCommand = Command.make(
 						if (state.ended) {
 							return yield* failure(`Cannot send input: session ${session.id} has already ended.`)
 						}
-						const action = yield* dispatchUserLine(client, sessionId, item.line, stateRef, {
+						const action = yield* dispatchUserLine(client, sessionId, item, stateRef, {
 							failOnInterruptError: true,
 							onInterruptedSend: (failure) => Ref.set(incompleteTurnRef, failure),
 						})
@@ -1342,16 +1338,13 @@ export const sessionsConnectCommand = Command.make(
 				})
 
 				const inspectPipedItemAfterStop = (
-					item: PipedStdinItem,
+					item: string | undefined,
 				): Effect.Effect<"continue" | "done", CliFailure> => {
-					if (item._tag === "error") {
-						return Effect.fail(item.failure)
-					}
-					if (item._tag === "eof") {
+					if (item === undefined) {
 						stdinReachedEof = true
 						return Effect.succeed("done" as const)
 					}
-					const trimmed = item.line.trim()
+					const trimmed = item.trim()
 					if (trimmed.length === 0) {
 						return Effect.succeed("continue" as const)
 					}
@@ -1402,10 +1395,8 @@ export const sessionsConnectCommand = Command.make(
 					)
 					yield* Effect.gen(function* () {
 						while (!stdinReachedEof) {
-							const probed = yield* Effect.race(
-								Queue.take(stdinQueue).pipe(
-									Effect.map((item) => ({ _tag: "item" as const, item })),
-								),
+							const probed = yield* Effect.raceFirst(
+								takeLine.pipe(Effect.map((item) => ({ _tag: "item" as const, item }))),
 								Effect.race(
 									Deferred.await(pendingSignal).pipe(Effect.as({ _tag: "pending" as const })),
 									Deferred.await(probeDeadline).pipe(Effect.as({ _tag: "idle" as const })),
@@ -1422,10 +1413,8 @@ export const sessionsConnectCommand = Command.make(
 								if (pendingNow.length > 0 && !isExitCommandPrefix(pendingNow)) {
 									return yield* failUnreadBufferedInput
 								}
-								const afterPrefix = yield* Effect.race(
-									Queue.take(stdinQueue).pipe(
-										Effect.map((item) => ({ _tag: "item" as const, item })),
-									),
+								const afterPrefix = yield* Effect.raceFirst(
+									takeLine.pipe(Effect.map((item) => ({ _tag: "item" as const, item }))),
 									Deferred.await(probeDeadline).pipe(Effect.as({ _tag: "idle" as const })),
 								)
 								if (afterPrefix._tag === "item") {
@@ -1610,7 +1599,7 @@ export const sessionsConnectCommand = Command.make(
 
 			const streamError = yield* Ref.get(streamFailedRef)
 			if (streamError !== null) {
-				return yield* streamError
+				return yield* Effect.failCause(streamError)
 			}
 			const incompleteError = yield* Ref.get(incompleteTurnRef)
 			if (incompleteError !== null) {

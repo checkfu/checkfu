@@ -3,10 +3,17 @@ import type { ChannelLockEntry, LockEntry, ProjectLockfile } from "@checkfu/auth
 import { canonicalProjectJson } from "@checkfu/authoring/project"
 import { looksLikeProjectPath } from "@checkfu/authoring/schemas"
 import type { InboundChannel } from "@checkfu/sdk/Api"
-import { AgentId, CredentialId, EnvironmentId } from "@checkfu/sdk/Schemas"
+import { AgentId, EnvironmentId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
-import { catalogChannels, nextStep, resolveVault, secretEnv } from "../ChannelSetup.ts"
+import {
+	attachChannelToken,
+	forgetChannelToken,
+	catalogChannels,
+	nextStep,
+	resolveVault,
+	secretEnv,
+} from "../ChannelSetup.ts"
 import type { CheckfuClient } from "../Client.ts"
 import { formatClientError, isApiErrorEnvelope, usageError } from "../Errors.ts"
 import type { CliFailure } from "../Errors.ts"
@@ -437,16 +444,6 @@ const readSecret = (source: ProjectChannel, field: (typeof channelSecretSources)
 		return value.value
 	})
 
-const forgetCredential = (api: Api, lock: ChannelLockEntry) =>
-	api.vaults
-		.deleteCredential({
-			params: {
-				vault_id: lock.credential.vault_id,
-				credential_id: CredentialId.make(lock.credential.credential_id),
-			},
-		})
-		.pipe(Effect.ignore)
-
 /**
  * Applies the channel plan: updates in place, creates with a freshly stored token, and revokes a
  * replaced or removed channel before its token is deleted. The lock is saved after each step.
@@ -487,12 +484,12 @@ export const executeChannels = <R>(
 						),
 					)
 			}
-			delete lock.resources[file]
-			yield* lock.save
 			// The token stays usable until the channel that registered it is gone.
 			if (!entry.external_credential) {
-				yield* forgetCredential(api, entry)
+				yield* forgetChannelToken(client, entry.credential.vault_id, entry.credential.credential_id)
 			}
+			delete lock.resources[file]
+			yield* lock.save
 		})
 
 		for (const planned of plan.channels) {
@@ -544,7 +541,7 @@ export const executeChannels = <R>(
 					Object.entries(settings).filter(([id]) => requirements.apiSettings.has(id)),
 				)
 				const vaultId = yield* resolveVault(client, undefined)
-				const credential = yield* api.vaults
+				const acquire = api.vaults
 					.createCatalogCredential({
 						params: { vault_id: vaultId },
 						headers: { "idempotency-key": yield* client.generateIdempotencyKey },
@@ -565,54 +562,43 @@ export const executeChannels = <R>(
 							),
 						),
 					)
-				if (planned.lock !== undefined) {
-					yield* revoke(file, planned.lock, remote)
-				}
-				const created = yield* api.inbound_channels
-					.create({
-						payload: {
-							type: definition.channel,
-							agent_id: AgentId.make(agentId),
-							environment_id: EnvironmentId.make(environmentId),
-							credential: { vault_id: vaultId, credential_id: credential.id },
-							...(definition.senders === undefined ? {} : { senders: definition.senders }),
-							...Object.fromEntries(
-								channelCreateInputs
-									.filter((field) => field !== "settings")
-									.flatMap((field) =>
-										definition[field] === undefined ? [] : [[field, definition[field]] as const],
-									),
-							),
-							...(definition.settings !== undefined && requirements.inputs.includes("settings")
-								? { settings: definition.settings }
-								: {}),
-							...(signingSecret === undefined ? {} : { signing_secret: signingSecret }),
-							...(verificationToken === undefined ? {} : { verification_token: verificationToken }),
-						},
-					})
-					.pipe(
-						Effect.catch((error) =>
-							Effect.gen(function* () {
-								const refusal = formatClientError(error)
-								// A token no channel uses should not stay behind in the vault.
-								yield* api.vaults
-									.deleteCredential({
-										params: { vault_id: vaultId, credential_id: credential.id },
-									})
-									.pipe(Effect.ignore)
-								return yield* nextStep(
-									refusal,
-									`${file}: fix the field named above and apply again. The token was not kept.`,
-								)
-							}),
-						),
-					)
+				const { channel: created, credential } = yield* attachChannelToken(
+					client,
+					vaultId,
+					acquire.pipe(Effect.map((stored) => stored.id)),
+					(credentialId) =>
+						api.inbound_channels.create({
+							payload: {
+								type: definition.channel,
+								agent_id: AgentId.make(agentId),
+								environment_id: EnvironmentId.make(environmentId),
+								credential: { vault_id: vaultId, credential_id: credentialId },
+								...(definition.senders === undefined ? {} : { senders: definition.senders }),
+								...Object.fromEntries(
+									channelCreateInputs
+										.filter((field) => field !== "settings")
+										.flatMap((field) =>
+											definition[field] === undefined ? [] : [[field, definition[field]] as const],
+										),
+								),
+								...(definition.settings !== undefined && requirements.inputs.includes("settings")
+									? { settings: definition.settings }
+									: {}),
+								...(signingSecret === undefined ? {} : { signing_secret: signingSecret }),
+								...(verificationToken === undefined
+									? {}
+									: { verification_token: verificationToken }),
+							},
+						}),
+					() => `${file}: fix the field named above and apply again.`,
+					planned.lock === undefined ? Effect.void : revoke(file, planned.lock, remote),
+				)
 				channel = created
 				lock.resources[file] = {
 					kind: "channel",
 					id: created.id,
 					hash: channelHash(created),
-					credential: { vault_id: vaultId, credential_id: credential.id },
+					credential,
 					token_env: definition.token_env,
 					...(definition.signing_secret_env === undefined
 						? {}

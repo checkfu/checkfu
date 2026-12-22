@@ -1280,7 +1280,7 @@ describe("PR 7 turn-path TenantDO & SessionDO read folding", () => {
 			await Effect.runPromise(
 				Effect.gen(function* () {
 					const sessions = yield* SessionClient
-					const capped = makeSessionEventBus({ maxSubscribers: 1 })
+					const capped = makeSessionEventBus({ maxSubscribers: 1, maxQueueBytes: 512 })
 					let failLatestSeq = false
 					const wrappedSessions: SessionClientService = {
 						forSession: (sessionId) => {
@@ -1361,6 +1361,22 @@ describe("PR 7 turn-path TenantDO & SessionDO read folding", () => {
 					expect(reopened.status).toBe(200)
 					yield* Effect.promise(() => reopened.body?.cancel() ?? Promise.resolve())
 					expect([opens, closes]).toEqual([3, 3])
+					const stalled = yield* getSse()
+					const large = yield* sessions.forSession(session.id).appendEvent({
+						type: "agent.message",
+						eventId: "sevt_large",
+						turn: 1,
+						payload: { type: "agent.message", content: [{ type: "text", text: "雪".repeat(300) }] },
+					})
+					yield* capped.publish(session.id, large)
+					const resumed = yield* getSse()
+					expect(resumed.status).toBe(200)
+					const frames = yield* Effect.promise(() =>
+						readSseUntil(resumed, (event) => event.type === "agent.message"),
+					)
+					expect(frames.map((frame) => frame.id)).toEqual([String(large.seq)])
+					yield* Effect.promise(() => stalled.body?.cancel() ?? Promise.resolve())
+					expect([opens, closes]).toEqual([5, 5])
 					expect(
 						(yield* sendRequest(apiFetch, {
 							method: "POST",
@@ -1369,7 +1385,7 @@ describe("PR 7 turn-path TenantDO & SessionDO read folding", () => {
 						})).status,
 					).toBe(200)
 					expect((yield* head("?after=9999")).status).toBe(204)
-					expect([opens, closes]).toEqual([3, 3])
+					expect([opens, closes]).toEqual([5, 5])
 				}).pipe(Effect.scoped, Effect.provide(base.layer)),
 			)
 		} finally {

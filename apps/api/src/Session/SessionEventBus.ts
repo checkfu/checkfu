@@ -22,6 +22,7 @@ export const DEFAULT_MAX_EVENT_BUS_SUBSCRIBERS = 64
 /** Configuration bounds for `makeSessionEventBus`. */
 export interface SessionEventBusOptions {
 	readonly maxQueueSize?: number
+	readonly maxQueueBytes?: number
 	readonly maxSubscribers?: number
 }
 
@@ -64,6 +65,27 @@ export class SessionEventBus extends Context.Service<SessionEventBus, SessionEve
 	"@checkfu/api/Session/SessionEventBus",
 ) {}
 
+interface Entry {
+	readonly row: SessionEventRow
+	readonly cost: number
+}
+
+interface Reader {
+	readonly queue: Queue.Queue<Entry, Cause.Done>
+	bytes: number
+}
+
+// Four numeric fields and the UTF-8 strings held in memory. row.bytes describes the original
+// event even when the queue holds only a preview and an R2 reference.
+const encoder = new TextEncoder()
+const retainedBytes = (row: SessionEventRow) =>
+	32 +
+	encoder.encode(row.payloadJson).length +
+	encoder.encode(row.eventId).length +
+	encoder.encode(row.type).length +
+	encoder.encode(row.commitId ?? "").length +
+	encoder.encode(row.spilloverR2Key ?? "").length
+
 /** Creates a bounded in-memory `SessionEventBusService` fanout map keyed by session ID. */
 export const makeSessionEventBus = (
 	options: SessionEventBusOptions = {},
@@ -76,23 +98,20 @@ export const makeSessionEventBus = (
 		1,
 		Math.floor(options.maxSubscribers ?? DEFAULT_MAX_EVENT_BUS_SUBSCRIBERS),
 	)
-	const subscribers = new Map<string, Set<Queue.Queue<SessionEventRow, Cause.Done>>>()
+	const maxBytes = Math.max(1, options.maxQueueBytes ?? 1024 * 1024)
+	const subscribers = new Map<string, Set<Reader>>()
 
-	const removeSubscriber = (sessionId: string, queue: Queue.Queue<SessionEventRow, Cause.Done>) => {
+	const closeReader = (sessionId: string, reader: Reader) => {
 		const set = subscribers.get(sessionId)
-		if (set !== undefined) {
-			set.delete(queue)
-			if (set.size === 0) {
-				subscribers.delete(sessionId)
-			}
+		if (!set?.delete(reader)) {
+			return
 		}
-	}
-
-	const closeQueue = (sessionId: string, queue: Queue.Queue<SessionEventRow, Cause.Done>) => {
-		removeSubscriber(sessionId, queue)
-		// End with Cause.Done BEFORE shutdown so buffered items are freed immediately and readers observe clean EOF.
-		Queue.endUnsafe(queue)
-		Queue.shutdownUnsafe(queue)
+		if (set.size === 0) {
+			subscribers.delete(sessionId)
+		}
+		reader.bytes = 0
+		Queue.endUnsafe(reader.queue)
+		Queue.shutdownUnsafe(reader.queue)
 	}
 
 	const open = (
@@ -103,7 +122,7 @@ export const makeSessionEventBus = (
 			if (set !== undefined && set.size >= maxSubscribers) {
 				return yield* new SessionEventBusLimitExceeded({ sessionId, maxSubscribers })
 			}
-			const queue = yield* Queue.bounded<SessionEventRow, Cause.Done>(maxQueueSize)
+			const queue = yield* Queue.bounded<Entry, Cause.Done>(maxQueueSize)
 			set = subscribers.get(sessionId)
 			if (set !== undefined && set.size >= maxSubscribers) {
 				Queue.endUnsafe(queue)
@@ -114,14 +133,17 @@ export const makeSessionEventBus = (
 				set = new Set()
 				subscribers.set(sessionId, set)
 			}
-			set.add(queue)
-			const close = Effect.sync(() => {
-				closeQueue(sessionId, queue)
-			})
-			return {
-				stream: Stream.fromQueue(queue).pipe(Stream.ensuring(close)),
-				close,
-			}
+			const reader: Reader = { queue, bytes: 0 }
+			set.add(reader)
+			const close = Effect.sync(() => closeReader(sessionId, reader))
+			// Pull one row per demand. Taking a batch would hide its remainder from the byte limit.
+			const stream = Stream.fromEffectRepeat(
+				Effect.map(Queue.take(queue), ({ row, cost }) => {
+					reader.bytes -= cost
+					return row
+				}),
+			).pipe(Stream.ensuring(close))
+			return { stream, close }
 		})
 
 	return {
@@ -131,14 +153,13 @@ export const makeSessionEventBus = (
 				if (set === undefined || set.size === 0) {
 					return
 				}
-				const evicted: Array<Queue.Queue<SessionEventRow, Cause.Done>> = []
-				for (const queue of set) {
-					if (!Queue.offerUnsafe(queue, event)) {
-						evicted.push(queue)
+				const entry = { row: event, cost: retainedBytes(event) }
+				for (const reader of set) {
+					if (reader.bytes + entry.cost > maxBytes || !Queue.offerUnsafe(reader.queue, entry)) {
+						closeReader(sessionId, reader)
+					} else {
+						reader.bytes += entry.cost
 					}
-				}
-				for (const queue of evicted) {
-					closeQueue(sessionId, queue)
 				}
 			}),
 		open,

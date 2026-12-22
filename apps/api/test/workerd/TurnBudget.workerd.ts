@@ -135,7 +135,11 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 		prompt: string,
 		expectedReply: string,
 		afterEventId?: string,
+		headers: Readonly<Record<string, string>> = AUTH_HEADERS,
+		sibling?: () => Promise<number>,
 	): Promise<{
+		readonly elapsed: number
+		readonly siblingReads: number
 		readonly snapshot: TurnTelemetrySnapshot
 		readonly lastEventId: string | undefined
 	}> => {
@@ -147,7 +151,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 		const abort = new AbortController()
 		const streamRes = await fetch(`${baseUrl}/v1/sessions/${sessionId}/events/stream`, {
 			headers: {
-				...AUTH_HEADERS,
+				...headers,
 				...(afterEventId === undefined ? {} : { "last-event-id": afterEventId }),
 			},
 			signal: abort.signal,
@@ -158,11 +162,24 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 			throw new Error("Expected readable SSE response body")
 		}
 
+		const started = performance.now()
+		let stop = false
+		let siblingReads = 0
+		const background = (async () => {
+			while (!stop && sibling !== undefined) {
+				const at = performance.now()
+				await sibling()
+				siblingReads++
+				await sleep(Math.max(0, 250 - (performance.now() - at)))
+			}
+		})()
+		let elapsed: number
 		let reply = ""
 		let lastEventId: string | undefined
 		try {
 			const sent = await apiJson(`/v1/sessions/${sessionId}/events`, {
 				method: "POST",
+				headers,
 				body: {
 					events: [{ type: "user.message", content: [{ type: "text", text: prompt }] }],
 				},
@@ -209,13 +226,122 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 		} finally {
 			await reader.cancel().catch(() => {})
 			abort.abort()
+			stop = true
+			elapsed = performance.now() - started
+			await background
 		}
 
 		// Drain microtask-batched waitUntil telemetry posts from all DO isolates.
+
 		await sleep(400)
-		return { snapshot: collector.snapshot(), lastEventId }
+		return { snapshot: collector.snapshot(), lastEventId, elapsed, siblingReads }
 	}
 
+	const createProbeResource = async (
+		path: string,
+		body: unknown,
+		headers?: Record<string, string>,
+	) => {
+		const reply = await apiJson<{ id: string; secret?: string }>(path, {
+			method: "POST",
+			body,
+			...(headers === undefined ? {} : { headers }),
+		})
+		expect(reply.status).toBe(201)
+		return reply.body
+	}
+	const setupDirectoryProbe = async (name: string) => {
+		const workspace = await createProbeResource("/v1/workspaces", { name })
+		const scope = { [WORKSPACE_HEADER]: workspace.id }
+		const key = await createProbeResource("/v1/api_keys", {
+			workspace_id: workspace.id,
+			name: "Tenant read",
+		})
+		if (!key.secret) {
+			throw new Error("No key secret returned")
+		}
+		const headers = { authorization: `Bearer ${key.secret}`, ...scope }
+		const agent = await createProbeResource("/v1/agents", { name, model: "gpt-4o-mini" }, scope)
+		const environment = await createProbeResource("/v1/environments", { name }, scope)
+		const session = () =>
+			createProbeResource(
+				"/v1/sessions",
+				{ agent: agent.id, environment_id: environment.id },
+				scope,
+			)
+		const read = async () => {
+			const started = performance.now()
+			const response = await apiJson(`/v1/agents/${agent.id}`, { headers })
+			expect(response.status).toBe(200)
+			return performance.now() - started
+		}
+		return { read, session, headers }
+	}
+	it(
+		"distinguishes directory and tenant latency across paired independent reads and turns",
+		{ timeout: 150_000 },
+		async () => {
+			const primary = await setupDirectoryProbe("Primary")
+			const other = await setupDirectoryProbe("Sibling")
+			await Promise.all([primary.read(), other.read()])
+			const windows: Array<{
+				busy: boolean
+				operation: string
+				times: Array<number>
+				siblingReads: number
+				calls: TurnTelemetrySnapshot["rpcCalls"]
+			}> = []
+			for (const busy of [false, true, true, false]) {
+				await sleep(300)
+				collector.reset()
+				const times: Array<number> = []
+				const reads = 10
+				const started = performance.now()
+				for (let i = 0; i < reads; i++) {
+					await sleep(Math.max(0, started + 250 * i - performance.now()))
+					const [duration] = await Promise.all([primary.read(), busy ? other.read() : undefined])
+					times.push(duration)
+				}
+				await sleep(400)
+				const calls = collector.snapshot().rpcCalls.filter((call) => call.tenant !== undefined)
+				expect(
+					calls.filter(
+						(call) => call.tenant?.role === "directory" && call.method === "getNamedApiKeyByHash",
+					).length,
+				).toBe(reads * (busy ? 2 : 1))
+				expect(
+					calls.some((call) => call.tenant?.role === "tenant" && call.method === "getAgentV2"),
+				).toBe(true)
+				windows.push({ busy, operation: "read", times, siblingReads: busy ? reads : 0, calls })
+				const session = await primary.session()
+				const turn = await runMeasuredTurnOn(
+					session.id,
+					"[reply:Directory probe]",
+					"Directory probe",
+					undefined,
+					primary.headers,
+					busy ? other.read : undefined,
+				)
+				const turnCalls = turn.snapshot.rpcCalls.filter((call) => call.tenant !== undefined)
+				expect(turnCalls.some((call) => call.tenant?.role === "directory")).toBe(true)
+				expect(
+					turnCalls.some(
+						(call) => call.tenant?.role === "tenant" && call.method === "readTurnContext",
+					),
+				).toBe(true)
+				windows.push({
+					busy,
+					operation: "turn",
+					times: [turn.elapsed],
+					siblingReads: turn.siblingReads,
+					calls: turnCalls,
+				})
+			}
+			if (process.env.CHECKFU_DIRECTORY_MEASUREMENTS !== undefined) {
+				writeFileSync(process.env.CHECKFU_DIRECTORY_MEASUREMENTS, JSON.stringify(windows))
+			}
+		},
+	)
 	const runMeasuredScenario = async (
 		prompt: string,
 		expectedReply: string,

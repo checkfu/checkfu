@@ -25,6 +25,7 @@ type Step =
 			readonly status: number
 			readonly message: string
 			readonly retryAfter?: string
+			readonly body?: ReadableStream<Uint8Array>
 	  }
 	| { readonly kind: "reply"; readonly text: string }
 	| { readonly kind: "partial"; readonly text: string }
@@ -75,7 +76,7 @@ const run = async (
 			const send: typeof fetch = () =>
 				Promise.resolve(
 					step.kind === "http"
-						? new Response(JSON.stringify({ error: { message: step.message } }), {
+						? new Response(step.body ?? JSON.stringify({ error: { message: step.message } }), {
 								status: step.status,
 								headers: step.retryAfter === undefined ? {} : { "retry-after": step.retryAfter },
 							})
@@ -227,6 +228,36 @@ describe("retryTransientModelFailures", () => {
 		expect(result.requests).toHaveLength(2)
 		const [first = 0, second = 0] = result.requests
 		expect(second - first).toBeGreaterThanOrEqual(1000)
+	})
+
+	it("settles a stalled diagnostic once and retains Retry-After", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+		const body = new ReadableStream<Uint8Array>({
+			start(controller) {
+				controller.enqueue(new TextEncoder().encode("sk-live-abcdef123456"))
+			},
+		})
+		vi.useFakeTimers()
+		try {
+			const pending = run([
+				{ kind: "http", status: 429, message: "Rate limit reached", retryAfter: "1", body },
+				{ kind: "reply", text: "Done." },
+			])
+			await vi.advanceTimersByTimeAsync(2500)
+			const result = await pending
+			expect(result.requests).toHaveLength(2)
+			expect(result.settled).toHaveLength(2)
+			expect(result.elapsed).toBeGreaterThanOrEqual(1000)
+			expect(warn).toHaveBeenCalledWith(
+				"pi model response failed",
+				expect.objectContaining({ status: 429 }),
+			)
+			expect(JSON.stringify(warn.mock.calls)).not.toContain("abcdef123456")
+			expect(vi.getTimerCount()).toBe(0)
+		} finally {
+			warn.mockRestore()
+			vi.useRealTimers()
+		}
 	})
 
 	it("does not retry a rejected key", async () => {

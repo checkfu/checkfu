@@ -553,7 +553,32 @@ const toPreloadedWebhookPage = (
 				},
 			}
 
-/** Constructs the `SessionRunnerService` coordinating `SessionDO`, `TenantDO`, and execution harnesses. */
+const sessionReads = (sessions: SessionClientService) => {
+	const getSession: SessionRunnerService["getSession"] = (sessionId, workspaceId) =>
+		sessions
+			.forSession(sessionId)
+			.getSnapshot()
+			.pipe(
+				Effect.map((snapshot) => {
+					if (snapshot === null || snapshot.details.deleted) {
+						return null
+					}
+					if (workspaceId !== undefined && snapshot.meta.tenantId !== workspaceId) {
+						return null
+					}
+					return buildSessionViewSnapshot(snapshot.meta, snapshot.state, snapshot.details)
+				}),
+			)
+
+	const getQueuedMessages = (sessionId: string) =>
+		sessions
+			.forSession(sessionId)
+			.listPendingInputs()
+			.pipe(Effect.map((rows) => rows.map((row) => row.payload)))
+	return { getSession, getQueuedMessages }
+}
+
+/** Coordinates Session and Tenant state with the execution harnesses. */
 export const makeSessionRunner = Effect.gen(function* () {
 	const sessions = yield* SessionClient
 	const tenants = yield* TenantClient
@@ -615,7 +640,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 		string,
 		{ readonly fiber: Fiber.Fiber<void, never>; readonly startedAt: number }
 	>()
-	const activeOutputSaves = new Map<string, Fiber.Fiber<void, never>>()
+	const activeOutputSaves = new Map<SessionId, Set<Fiber.Fiber<void>>>()
 	const activeInterruptRetries = new Map<string, Fiber.Fiber<void, never>>()
 	const activeTurnInputs = new Map<string, ReadonlyArray<QueuedTurnMessage>>()
 	const eventArchiveAfterTurns = new Map<string, number | null>()
@@ -651,9 +676,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 
 	const getMetaOrNull = (stub: ReturnType<typeof sessions.forSession>) =>
 		stub.getMeta().pipe(Effect.catchDefect(() => Effect.succeed(null)))
-
-	const getSnapshotOrNull = (stub: ReturnType<typeof sessions.forSession>) =>
-		stub.getSnapshot().pipe(Effect.catchDefect(() => Effect.succeed(null)))
 
 	const publishSessionWebhook = (
 		workspaceId: string,
@@ -833,25 +855,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 			return row
 		})
 
-	const readSnapshot = (
-		sessionId: string,
-		workspaceId?: WorkspaceId,
-	): Effect.Effect<SessionViewSnapshot | null> =>
-		Effect.gen(function* () {
-			const stub = sessions.forSession(sessionId)
-			const snapshot = yield* getSnapshotOrNull(stub)
-			if (snapshot === null) {
-				return null
-			}
-			const { meta, state, details } = snapshot
-			if (workspaceId !== undefined && meta.tenantId !== workspaceId) {
-				return null
-			}
-			if (details.deleted) {
-				return null
-			}
-			return buildSessionViewSnapshot(meta, state, details)
-		}).pipe(Effect.catchDefect(() => Effect.succeed(null)))
+	const { getSession: readSnapshot, getQueuedMessages } = sessionReads(sessions)
 
 	const updateExtendedContext = (
 		sessionId: string,
@@ -891,7 +895,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 			const holder: TurnFiberHolder = { fiber: undefined }
 			const attempt = Effect.gen(function* () {
 				const stub = sessions.forSession(sessionId)
-				const snapshot = yield* getSnapshotOrNull(stub)
+				const snapshot = yield* stub.getSnapshot()
 				if (snapshot === null || snapshot.details.deleted) {
 					return
 				}
@@ -936,7 +940,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				sessionId,
 				Effect.gen(function* () {
 					const stub = sessions.forSession(sessionId)
-					const snapshot = yield* getSnapshotOrNull(stub)
+					const snapshot = yield* stub.getSnapshot()
 					if (snapshot === null) {
 						return null
 					}
@@ -1053,7 +1057,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				sessionId,
 				Effect.gen(function* () {
 					const stub = sessions.forSession(sessionId)
-					const snapshot = yield* getSnapshotOrNull(stub)
+					const snapshot = yield* stub.getSnapshot()
 					if (snapshot === null) {
 						return null
 					}
@@ -1290,7 +1294,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					sessionId,
 					Effect.gen(function* () {
 						const stub = sessions.forSession(sessionId)
-						const snapshot = yield* getSnapshotOrNull(stub)
+						const snapshot = yield* stub.getSnapshot()
 						if (snapshot === null) {
 							return { kind: "aborted" as const }
 						}
@@ -1443,32 +1447,33 @@ export const makeSessionRunner = Effect.gen(function* () {
 			),
 		)
 
-	const saveTurnOutputs = (sessionId: SessionId, turn: number, repliesOnly?: true) =>
+	const startOutputSave = (sessionId: SessionId, turn: number, repliesOnly?: true) =>
 		Effect.gen(function* () {
 			const saver = Option.getOrUndefined(outputsSaverOpt)
 			if (saver === undefined) {
-				return
+				return undefined
 			}
-			const saveFiber = yield* forkBackground(
+			const fiber = yield* forkBackground(
 				saver
 					.save({
 						session_id: sessionId,
 						turn,
 						...(repliesOnly === true ? { replies_only: true as const } : {}),
 					})
-					.pipe(
-						Effect.ignore,
-						Effect.ensuring(
-							Effect.sync(() => {
-								activeOutputSaves.delete(sessionId)
-							}),
-						),
-					),
+					.pipe(Effect.ignore),
 				scope,
 			)
-			activeOutputSaves.set(sessionId, saveFiber)
-			yield* Fiber.await(saveFiber).pipe(Effect.ignore)
-		})
+			const group = activeOutputSaves.get(sessionId) ?? new Set<Fiber.Fiber<void>>()
+			group.add(fiber)
+			activeOutputSaves.set(sessionId, group)
+			fiber.addObserver(() => {
+				group.delete(fiber)
+				if (group.size === 0 && activeOutputSaves.get(sessionId) === group) {
+					activeOutputSaves.delete(sessionId)
+				}
+			})
+			return fiber
+		}).pipe(Effect.uninterruptible)
 
 	const settleTurnSuccess = (
 		sessionId: SessionId,
@@ -1483,7 +1488,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				sessionId,
 				Effect.gen(function* () {
 					const stub = sessions.forSession(sessionId)
-					const snapshot = yield* getSnapshotOrNull(stub)
+					const snapshot = yield* stub.getSnapshot()
 					if (snapshot === null) {
 						return null
 					}
@@ -1637,13 +1642,18 @@ export const makeSessionRunner = Effect.gen(function* () {
 					}))
 					yield* publishSessionWebhook(workspaceId, sessionId, idleRow, "session.status_idled")
 					activeTurnInputs.delete(`${sessionId}:${turn}`)
-					return { stopReason }
+					return {
+						stopReason,
+						outputSave: yield* startOutputSave(sessionId, turn, reply.replies_only),
+					}
 				}),
 			)
 			if (settled === null) {
 				return
 			}
-			yield* saveTurnOutputs(sessionId, turn, reply.replies_only)
+			if (settled.outputSave !== undefined) {
+				yield* Fiber.await(settled.outputSave)
+			}
 			yield* maybeDrainPendingQueue(sessionId, workspaceId, settled.stopReason)
 		})
 
@@ -1660,7 +1670,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				sessionId,
 				Effect.gen(function* () {
 					const stub = sessions.forSession(sessionId)
-					const snapshot = yield* getSnapshotOrNull(stub)
+					const snapshot = yield* stub.getSnapshot()
 					if (snapshot === null) {
 						return null
 					}
@@ -1736,14 +1746,19 @@ export const makeSessionRunner = Effect.gen(function* () {
 					}))
 					yield* publishSessionWebhook(workspaceId, sessionId, idleRow, "session.status_idled")
 					activeTurnInputs.delete(`${sessionId}:${turn}`)
-					return { stopReason }
+					return {
+						stopReason,
+						outputSave: savesOutputs(stopReason)
+							? yield* startOutputSave(sessionId, turn)
+							: undefined,
+					}
 				}),
 			)
 			if (settled === null) {
 				return
 			}
-			if (savesOutputs(settled.stopReason)) {
-				yield* saveTurnOutputs(sessionId, turn)
+			if (settled.outputSave !== undefined) {
+				yield* Fiber.await(settled.outputSave)
 			}
 			yield* maybeDrainPendingQueue(sessionId, workspaceId, settled.stopReason)
 		})
@@ -1765,7 +1780,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				sessionId,
 				Effect.gen(function* () {
 					const stub = sessions.forSession(sessionId)
-					const snapshot = yield* getSnapshotOrNull(stub)
+					const snapshot = yield* stub.getSnapshot()
 					if (snapshot === null) {
 						return null
 					}
@@ -1889,6 +1904,10 @@ export const makeSessionRunner = Effect.gen(function* () {
 					activeTurnInputs.delete(`${sessionId}:${turn}`)
 					return {
 						stopReason,
+						outputSave:
+							!terminal && savesOutputs(stopReason)
+								? yield* startOutputSave(sessionId, turn)
+								: undefined,
 						runtime: decodeSessionRuntimeJson(details.runtime_json),
 					}
 				}),
@@ -1899,8 +1918,8 @@ export const makeSessionRunner = Effect.gen(function* () {
 			if (abandoned) {
 				yield* retryHarnessInterrupt(sessionId, turn, settled.runtime)
 			}
-			if (!terminal && savesOutputs(settled.stopReason)) {
-				yield* saveTurnOutputs(sessionId, turn)
+			if (settled.outputSave !== undefined) {
+				yield* Fiber.await(settled.outputSave)
 			}
 			if (!terminal) {
 				yield* maybeDrainPendingQueue(sessionId, workspaceId, settled.stopReason)
@@ -2011,7 +2030,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 						return null
 					}
 					const stub = sessions.forSession(sessionId)
-					const snapshot = yield* getSnapshotOrNull(stub)
+					const snapshot = yield* stub.getSnapshot()
 					if (snapshot === null || snapshot.meta.tenantId !== workspaceId) {
 						return null
 					}
@@ -2151,7 +2170,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 			Effect.gen(function* () {
 				const stub = sessions.forSession(sessionId)
 				const left = yield* tenants.forTenant(workspaceId).leaveAdmissionQueue(sessionId)
-				const snapshot = yield* getSnapshotOrNull(stub)
+				const snapshot = yield* stub.getSnapshot()
 				if (!left || snapshot === null || snapshot.state.status !== "idle") {
 					return
 				}
@@ -2192,7 +2211,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					if ((yield* stub.countPendingInputs()) === 0) {
 						return null
 					}
-					const snapshot = yield* getSnapshotOrNull(stub)
+					const snapshot = yield* stub.getSnapshot()
 					if (snapshot === null) {
 						return null
 					}
@@ -2283,7 +2302,8 @@ export const makeSessionRunner = Effect.gen(function* () {
 					: { limitMicroUsd: input.model_spend_limit_micro_usd }),
 				...(input.head_commit_id === undefined ? {} : { headCommitId: input.head_commit_id }),
 			})
-			if (input.idempotency !== undefined) {
+			const fork = input.inherited === undefined ? undefined : input.idempotency
+			if (input.idempotency !== undefined && fork === undefined) {
 				yield* stub.claimIdempotency({
 					key_hash: input.idempotency.key_hash,
 					fingerprint: input.idempotency.fingerprint,
@@ -2341,7 +2361,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 						: JSON.stringify({ micro_usd: input.model_spend_limit_micro_usd }),
 			})
 			// The object's own job lists the session if this request dies before it does.
-			if (yield* stub.beginPublish()) {
+			if (yield* stub.beginPublish(fork)) {
 				const published = yield* stub.getSnapshot()
 				if (published !== null) {
 					yield* publishSessionTo(tenants, published)
@@ -2364,7 +2384,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				input.session_id,
 				Effect.gen(function* () {
 					const stub = sessions.forSession(input.session_id)
-					const snapshot = yield* getSnapshotOrNull(stub)
+					const snapshot = yield* stub.getSnapshot()
 					if (snapshot === null || snapshot.meta.tenantId !== input.workspace_id) {
 						return null
 					}
@@ -2480,7 +2500,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				input.session_id,
 				Effect.gen(function* () {
 					const stub = sessions.forSession(input.session_id)
-					const snapshot = yield* getSnapshotOrNull(stub)
+					const snapshot = yield* stub.getSnapshot()
 					if (
 						snapshot === null ||
 						snapshot.meta.tenantId !== input.workspace_id ||
@@ -2791,7 +2811,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 			input.session_id,
 			Effect.gen(function* () {
 				const stub = sessions.forSession(input.session_id)
-				const snapshot = yield* getSnapshotOrNull(stub)
+				const snapshot = yield* stub.getSnapshot()
 				if (snapshot === null || snapshot.meta.tenantId !== input.workspace_id) {
 					return { status: "not_found" as const }
 				}
@@ -2882,7 +2902,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				input.session_id,
 				Effect.gen(function* () {
 					const stub = sessions.forSession(input.session_id)
-					const snapshot = yield* getSnapshotOrNull(stub)
+					const snapshot = yield* stub.getSnapshot()
 					if (snapshot === null || snapshot.meta.tenantId !== input.workspace_id) {
 						return { result: { status: "not_found" as const }, after: null }
 					}
@@ -3121,7 +3141,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				sessionId,
 				Effect.gen(function* () {
 					const stub = sessions.forSession(sessionId)
-					const snapshot = yield* getSnapshotOrNull(stub)
+					const snapshot = yield* stub.getSnapshot()
 					if (snapshot === null || snapshot.meta.tenantId !== workspaceId) {
 						return null
 					}
@@ -3170,7 +3190,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				input.session_id,
 				Effect.gen(function* () {
 					const stub = sessions.forSession(input.session_id)
-					const snapshot = yield* getSnapshotOrNull(stub)
+					const snapshot = yield* stub.getSnapshot()
 					if (snapshot === null || snapshot.meta.tenantId !== input.workspace_id) {
 						return { result: { status: "not_found" as const }, fork: null }
 					}
@@ -3275,7 +3295,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				input.session_id,
 				Effect.gen(function* () {
 					const stub = sessions.forSession(input.session_id)
-					const snapshot = yield* getSnapshotOrNull(stub)
+					const snapshot = yield* stub.getSnapshot()
 					if (snapshot === null || snapshot.meta.tenantId !== input.workspace_id) {
 						return { result: { status: "not_found" as const }, fork: null }
 					}
@@ -3383,7 +3403,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				sessionId,
 				Effect.gen(function* () {
 					const stub = sessions.forSession(sessionId)
-					const snapshot = yield* getSnapshotOrNull(stub)
+					const snapshot = yield* stub.getSnapshot()
 					if (snapshot === null || snapshot.meta.tenantId !== workspaceId) {
 						return { found: false as const }
 					}
@@ -3479,17 +3499,17 @@ export const makeSessionRunner = Effect.gen(function* () {
 				return null
 			}
 			if (archived.justArchived && teardown) {
-				const outputSaveFiber = activeOutputSaves.get(sessionId)
+				const outputSaves = activeOutputSaves.get(sessionId)
 				// A failure stays queued as the session's archive teardown alarm, which retries it.
 				const teardownNow = sessions
 					.forSession(sessionId)
 					.driveArchiveTeardown()
 					.pipe(Effect.catchDefect(() => Effect.succeed(false)))
-				if (outputSaveFiber === undefined) {
+				if (outputSaves === undefined) {
 					yield* teardownNow
 				} else {
 					const afterSave = yield* forkBackground(
-						Fiber.await(outputSaveFiber).pipe(Effect.andThen(teardownNow), Effect.asVoid),
+						Fiber.awaitAll(outputSaves).pipe(Effect.andThen(teardownNow), Effect.asVoid),
 						scope,
 					)
 					yield* Fiber.await(afterSave).pipe(Effect.timeoutOption(ARCHIVE_ANSWER_WAIT))
@@ -3529,14 +3549,17 @@ export const makeSessionRunner = Effect.gen(function* () {
 		})
 
 	const forkSession: SessionRunnerService["forkSession"] = (input) =>
-		executeForkSession(
-			{
-				sessions,
-				repos: Option.getOrUndefined(repoClientOpt),
-				turns: turnExecutor,
-				openSession,
-			},
-			input,
+		withSessionLock(
+			input.new_session_id,
+			executeForkSession(
+				{
+					sessions,
+					repos: Option.getOrUndefined(repoClientOpt),
+					turns: turnExecutor,
+					openSession,
+				},
+				input,
+			),
 		)
 
 	const waitForTurnSettlement: SessionRunnerService["waitForTurnSettlement"] = (
@@ -3763,14 +3786,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 		deleteSession,
 		forkSession,
 		waitForTurnSettlement,
-		getQueuedMessages: (sessionId) =>
-			sessions
-				.forSession(sessionId)
-				.listPendingInputs()
-				.pipe(
-					Effect.map((rows) => rows.map((row) => row.payload)),
-					Effect.catchDefect(() => Effect.succeed([])),
-				),
+		getQueuedMessages,
 		ensureTurnActive: noopEnsureTurnActive,
 		recoverSessionFromAlarm,
 		expireUnansweredActions,
@@ -3793,10 +3809,7 @@ const executeChangeContext = (
 	input: Parameters<SessionRunnerService["changeContext"]>[0],
 ): ReturnType<SessionRunnerService["changeContext"]> =>
 	Effect.gen(function* () {
-		const snapshot = yield* deps.sessions
-			.forSession(input.session_id)
-			.getSnapshot()
-			.pipe(Effect.catchDefect(() => Effect.succeed(null)))
+		const snapshot = yield* deps.sessions.forSession(input.session_id).getSnapshot()
 		if (
 			snapshot === null ||
 			snapshot.meta.tenantId !== input.workspace_id ||
@@ -3824,8 +3837,6 @@ const executeChangeContext = (
 		return { status: changed.value }
 	})
 
-const FORK_IDEMPOTENCY_COMPLETED_JSON = '{"forked":true}'
-
 const executeForkSession = (
 	deps: {
 		readonly sessions: SessionClientService
@@ -3837,47 +3848,33 @@ const executeForkSession = (
 ): Effect.Effect<ForkSessionResult> =>
 	Effect.gen(function* () {
 		const targetStub = deps.sessions.forSession(input.new_session_id)
-		const readTargetSnapshotOrNull = () =>
-			targetStub.getSnapshot().pipe(Effect.catchDefect(() => Effect.succeed(null)))
-
 		let targetAlreadyInitialized = false
 		if (input.idempotency !== undefined) {
-			const existingTarget = yield* readTargetSnapshotOrNull()
-			if (existingTarget !== null && !existingTarget.details.deleted) {
-				if (existingTarget.meta.tenantId !== input.workspace_id) {
+			const existing = yield* targetStub.getSnapshot()
+			if (existing !== null) {
+				if (
+					existing.details.deleted ||
+					existing.meta.tenantId !== input.workspace_id ||
+					existing.meta.parentSessionId !== input.source_session_id
+				) {
 					return { status: "conflict" as const }
 				}
-				const claim = yield* targetStub.claimIdempotency({
-					key_hash: input.idempotency.key_hash,
-					fingerprint: input.idempotency.fingerprint,
-					result_json: "{}",
-				})
-				if (claim.status === "conflict") {
+				const attempt = yield* targetStub.forkAttempt(input.idempotency)
+				if (attempt === "conflict") {
 					return { status: "conflict" as const }
 				}
-				if (claim.status === "reused" && claim.result_json !== "{}") {
+				if (attempt === "completed") {
 					return {
 						status: "ok" as const,
-						session: buildSessionViewSnapshot(
-							existingTarget.meta,
-							existingTarget.state,
-							existingTarget.details,
-						),
+						session: buildSessionViewSnapshot(existing.meta, existing.state, existing.details),
 					}
 				}
-				if (claim.status === "claimed") {
-					// Pre-existing session had no matching idempotency record for this key; refuse to clobber it.
-					return { status: "conflict" as const }
-				}
-				// claim.status === "reused" && claim.result_json === "{}" -> resume an incomplete fork attempt.
 				targetAlreadyInitialized = true
 			}
 		}
 
 		const sourceStub = deps.sessions.forSession(input.source_session_id)
-		const readSourceSnapshotOrNull = () =>
-			sourceStub.getSnapshot().pipe(Effect.catchDefect(() => Effect.succeed(null)))
-		const sourceSnapshot = yield* readSourceSnapshotOrNull()
+		const sourceSnapshot = yield* sourceStub.getSnapshot()
 		if (
 			sourceSnapshot === null ||
 			sourceSnapshot.meta.tenantId !== input.workspace_id ||
@@ -3899,7 +3896,7 @@ const executeForkSession = (
 			return { status: "past_last_event" as const, latest_seq: firstPage.latestSeq }
 		}
 		// Details are written before the events they go with, so read after the events they must cover.
-		const sourceDetails = (yield* readSourceSnapshotOrNull())?.details
+		const sourceDetails = (yield* sourceStub.getSnapshot())?.details
 		if (sourceDetails === undefined || sourceDetails.deleted) {
 			return { status: "not_found" as const }
 		}
@@ -3936,32 +3933,14 @@ const executeForkSession = (
 						? {}
 						: { limitMicroUsd: sourceExt.model_spend_limit_micro_usd }),
 					pendingFork: true,
+					...(input.idempotency === undefined ? {} : { forkIdentity: input.idempotency }),
 				})
-				initializedByThisCall = true
-				if (input.idempotency !== undefined) {
-					const claim = yield* targetStub.claimIdempotency({
-						key_hash: input.idempotency.key_hash,
-						fingerprint: input.idempotency.fingerprint,
-						result_json: "{}",
-					})
-					if (claim.status === "conflict") {
-						initializedByThisCall = false
-						return { status: "conflict" as const }
-					}
-					if (claim.status === "reused" && claim.result_json !== "{}") {
-						initializedByThisCall = false
-						const existingSnap = yield* readTargetSnapshotOrNull()
-						if (existingSnap !== null && !existingSnap.details.deleted) {
-							return {
-								status: "ok" as const,
-								session: buildSessionViewSnapshot(
-									existingSnap.meta,
-									existingSnap.state,
-									existingSnap.details,
-								),
-							}
-						}
-					}
+				initializedByThisCall = input.idempotency === undefined
+				if (
+					input.idempotency !== undefined &&
+					(yield* targetStub.forkAttempt(input.idempotency)) !== "pending"
+				) {
+					return { status: "conflict" as const }
 				}
 			}
 
@@ -4054,15 +4033,7 @@ const executeForkSession = (
 					system_messages: (sourceExt.system_messages ?? []).slice(0, systemMessages),
 					system_context_length: systemLength,
 				},
-				...(input.idempotency === undefined
-					? {}
-					: {
-							idempotency: {
-								key_hash: input.idempotency.key_hash,
-								fingerprint: input.idempotency.fingerprint,
-								result_json: FORK_IDEMPOTENCY_COMPLETED_JSON,
-							},
-						}),
+				...(input.idempotency === undefined ? {} : { idempotency: input.idempotency }),
 			})
 			return { status: "ok" as const, session: opened }
 		}).pipe(Effect.onError(() => rollbackUnpublishedFork()))
@@ -4087,26 +4058,8 @@ export const makeSessionRunnerRemote = (
 			buildSessionViewSnapshot(snap.meta, snap.state, snap.details),
 		)
 
-	const getSession: SessionRunnerService["getSession"] = (sessionId, workspaceId) =>
-		sessions
-			.forSession(sessionId)
-			.getSnapshot()
-			.pipe(
-				Effect.map((snapshot) => {
-					if (snapshot === null || snapshot.details.deleted) {
-						return null
-					}
-					if (workspaceId !== undefined && snapshot.meta.tenantId !== workspaceId) {
-						return null
-					}
-					return buildSessionViewSnapshot(snapshot.meta, snapshot.state, snapshot.details)
-				}),
-				Effect.catchDefect(() => Effect.succeed(null)),
-			)
-
 	return {
 		openSession,
-		getSession,
 		appendAndPublish: (sessionId, input) => sessions.forSession(sessionId).appendEvent(input),
 		sendInitialMessages: (input) =>
 			sessions.forSession(input.session_id).runnerSendInitialMessages(input),
@@ -4138,14 +4091,7 @@ export const makeSessionRunnerRemote = (
 				}),
 			)
 		},
-		getQueuedMessages: (sessionId) =>
-			sessions
-				.forSession(sessionId)
-				.listPendingInputs()
-				.pipe(
-					Effect.map((rows) => rows.map((row) => row.payload)),
-					Effect.catchDefect(() => Effect.succeed([])),
-				),
+		...sessionReads(sessions),
 		ensureTurnActive: () => Effect.void,
 		recoverSessionFromAlarm: () => Effect.void,
 		expireUnansweredActions: () => Effect.void,

@@ -7,6 +7,7 @@ import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { orDieObjectUpdating, placedStub, placement } from "../Placement.ts"
+import type { TenantRpcRole } from "../Sqlite/TurnTelemetry.ts"
 import { readTurnTelemetryReporter, traceRpcEffect } from "../Sqlite/TurnTelemetry.ts"
 import { TenantDO } from "./Tenant.do.ts"
 import type { TenantObjectShape } from "./Tenant.do.ts"
@@ -101,8 +102,11 @@ export class TenantClient extends Context.Service<TenantClient, TenantClientServ
 	"@checkfu/api/TenantClient",
 ) {}
 
-const makeClientService = (forTenant: (tenantId: string) => TenantStub): TenantClientService => {
-	const directory = forTenant(DEFAULT_WORKSPACE_ID)
+const makeClientService = (
+	stub: (tenantId: string, role: TenantRpcRole) => TenantStub,
+): TenantClientService => {
+	const forTenant = (tenantId: string) => stub(tenantId, "tenant")
+	const directory = stub(DEFAULT_WORKSPACE_ID, "directory")
 	const resolveWebhookWorkspace = (webhookId: string): Effect.Effect<string> =>
 		Effect.map(directory.lookupWebhookWorkspace(webhookId), (ws) => ws ?? DEFAULT_WORKSPACE_ID)
 	const resolveVaultWorkspace = (vaultId: string): Effect.Effect<string> =>
@@ -216,7 +220,7 @@ const makeTenantClientLayer = <E, R>(
 			const run = <A, E2>(effect: Effect.Effect<A, E2, RuntimeContext>): Effect.Effect<A> =>
 				orDieObjectUpdating(Effect.provideService(effect, RuntimeContext, runtime))
 
-			const stubFor = (tenantId: string): TenantStub => {
+			const stubFor = (tenantId: string, role: TenantRpcRole): TenantStub => {
 				const call = <A, E>(
 					method: keyof TenantStub & string,
 					fn: (stub: ReturnType<typeof stubs>) => Effect.Effect<A, E, RuntimeContext>,
@@ -227,6 +231,7 @@ const makeTenantClientLayer = <E, R>(
 						"TenantDO",
 						method,
 						Effect.suspend(() => run(fn(stubs(tenantId)))),
+						role,
 					)
 				return {
 					verifyApiKey: (rawKey) => call("verifyApiKey", (s) => s.verifyApiKey(rawKey)),

@@ -1,3 +1,5 @@
+import { MetricWriter } from "../MetricWriter.ts"
+import { observeDatabase } from "../Sqlite/DatabasePressure.ts"
 import { deliverTrace, queueTraces } from "./TraceOutbox.ts"
 import { scoreRunGoals } from "./RunGoals.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
@@ -524,7 +526,7 @@ export const makeSessionObjectController = (
 	const deliverOutboxBeforeErase = async () => {
 		for (;;) {
 			const report = await drainTenantOutbox(options.now !== undefined ? options.now() : Date.now())
-			if (report.remaining === 0 || store().countDeliverableOutbox(OUTBOX_STUCK_ATTEMPTS) === 0) {
+			if (report.remaining === 0 || !store().blocksErasure()) {
 				return
 			}
 			if (report.flushed === 0) {
@@ -2005,6 +2007,11 @@ export const makeSessionObjectController = (
 		getModelRequest: (requestId) => Effect.sync(() => store().getModelRequest(requestId)),
 		listModelRequests: (opts) => Effect.sync(() => store().listModelRequests(opts)),
 		getUsageSummary: () => Effect.sync(() => store().getUsageSummary()),
+		forkAttempt: (identity) =>
+			Effect.sync(() => {
+				const status = store().forkAttempt(identity)
+				return status === "pending" && pendingCreation()?.mode !== "fork" ? "conflict" : status
+			}),
 		claimIdempotency: (input) => Effect.sync(() => store().claimIdempotency(input)),
 		flushTenantOutbox: () =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
@@ -2067,10 +2074,13 @@ export const makeSessionObjectController = (
 				Effect.map(Option.getOrElse(() => false)),
 			),
 		driveDeletionCleanup: () => Effect.promise(() => executeDeletionCleanup()),
-		beginPublish: () =>
+		beginPublish: (fork) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
 					if (store().getSnapshot() === null || store().getDeletionMarker() !== null) {
+						return false
+					}
+					if (fork !== undefined && !store().completeFork(fork)) {
 						return false
 					}
 					await scheduleCreation("publish", nowMs)
@@ -2245,6 +2255,7 @@ export const SessionDOLive = SessionDO.make(
 			const workspaces = Option.getOrUndefined(yield* Effect.serviceOption(SessionWorkspaces))
 			const connections = Option.getOrUndefined(yield* Effect.serviceOption(ConnectionExecutor))
 			const providerCredentialRegistry = yield* ProviderCredentialRegistry
+			const writer = yield* MetricWriter
 			const metrics = yield* Metrics
 			const digest = Option.getOrUndefined(yield* Effect.serviceOption(Digest.Digest))
 			const random = Option.getOrUndefined(yield* Effect.serviceOption(SecureRandom.SecureRandom))
@@ -2265,6 +2276,7 @@ export const SessionDOLive = SessionDO.make(
 				connections,
 				providerCredentialRegistry,
 				metrics,
+				writer,
 				digest,
 				random,
 				eventBus,
@@ -2286,6 +2298,7 @@ export const SessionDOLive = SessionDO.make(
 			connections,
 			providerCredentialRegistry,
 			metrics,
+			writer,
 			digest,
 			random,
 			eventBus,
@@ -2308,6 +2321,7 @@ export const SessionDOLive = SessionDO.make(
 					),
 				)
 
+				const observe = observeDatabase("SessionDO", sql, writer)
 				const controller = makeSessionObjectController({
 					sql,
 					alarmPlatform: {
@@ -2384,7 +2398,7 @@ export const SessionDOLive = SessionDO.make(
 				const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
 					Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
 						Effect.promise(() => controller.fireAlarm(nowMs)),
-					)
+					).pipe(Effect.ensuring(observe))
 
 				return {
 					alarm,
@@ -2441,6 +2455,7 @@ export const SessionDOLive = SessionDO.make(
 					getModelRequest: controller.getModelRequest,
 					listModelRequests: controller.listModelRequests,
 					getUsageSummary: controller.getUsageSummary,
+					forkAttempt: controller.forkAttempt,
 					claimIdempotency: controller.claimIdempotency,
 					flushTenantOutbox: controller.flushTenantOutbox,
 					expediteTurnEndSync: controller.expediteTurnEndSync,

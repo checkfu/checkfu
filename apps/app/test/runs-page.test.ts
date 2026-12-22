@@ -106,3 +106,75 @@ it("shows failures by error type and lists the runs one of them names", async ()
 	).toContain("/sessions/sesn_beta")
 	expect(asked).toContain("?status=failed&error_type=model_overloaded_error")
 })
+
+it("keeps failure rows and counts scoped to the selected Agent version", async () => {
+	const asked: Array<URLSearchParams> = []
+	stubApi(({ path }) => {
+		const url = new URL(path, "https://dashboard.test")
+		if (url.pathname === "/auth/session") {
+			return { body: {} }
+		}
+		const q = url.searchParams
+		asked.push(q)
+		const rows = [1, 2].flatMap((version) => {
+			if (q.has("agent_version") && q.get("agent_version") !== String(version)) {
+				return []
+			}
+			return [
+				{
+					...run(`srun_${version}`, { status: "failed", error_type: "overload", turn: version }),
+					agent_version: version,
+				},
+			]
+		})
+		return {
+			body: {
+				data: rows,
+				next_page: null,
+				groups: [
+					{
+						key: "overload",
+						runs: rows.length,
+						completed: 0,
+						failed: rows.length,
+						cost_micro_usd: 0,
+						p50_duration_ms: null,
+						p90_duration_ms: null,
+						p90_first_token_ms: null,
+					},
+				],
+			},
+		}
+	})
+	const filter = "agent_id=agnt_support&agent_version=2"
+	const page = await mountRoute("/runs?status=failed&" + filter + "&error_type=overload")
+	const failures = await page.findByRole("table", { name: "Failures by error type" })
+	await within(failures).findByText("overload")
+	expect(asked.map((q) => [q.get("agent_id"), q.get("agent_version"), q.get("group_by")])).toEqual(
+		expect.arrayContaining([
+			["agnt_support", "2", null],
+			["agnt_support", "2", "error_type"],
+		]),
+	)
+	expect(within(failures).getByText("1")).toBeDefined()
+	const runs = await page.findByRole("table", { name: "Runs" })
+	expect(within(runs).queryByRole("link", { name: /turn 1/u })).toBeNull()
+	expect(within(runs).getByRole("link", { name: /turn 2/u })).toBeDefined()
+	expect(within(failures).getByRole("link", { name: "overload" }).getAttribute("href")).toContain(
+		filter,
+	)
+	await click(page.getByRole("link", { name: "Completed" }))
+	await waitFor(() => expect(page.location().url).toBe("/runs?status=completed&" + filter))
+	await page.back()
+	await waitFor(() => expect(page.location().url).toContain(filter + "&error_type=overload"))
+	for (const bad of [
+		"agent_version=2",
+		"agent_id=agnt_support&agent_version=-1",
+		"agent_id=agnt_support&agent_version=1.2",
+	]) {
+		asked.length = 0
+		await page.navigate("/runs?" + bad)
+		await waitFor(() => expect(asked.length).toBeGreaterThanOrEqual(2))
+		expect(asked.some((q) => q.has("agent_version"))).toBe(false)
+	}
+})

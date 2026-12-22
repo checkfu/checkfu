@@ -1,4 +1,5 @@
 import type * as Cloudflare from "@alchemy.run/cloudflare"
+import * as Clock from "effect/Clock"
 import * as Config from "effect/Config"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -15,6 +16,14 @@ export type TelemetryObjectName =
 	| "TenantDO"
 	| "AutomationDO"
 	| "AutomationRunDO"
+
+/** The client entry point identifies the role even when the same object serves both. */
+export type TenantRpcRole = "directory" | "tenant"
+
+interface TenantTiming {
+	readonly role: TenantRpcRole
+	readonly durationMs: number
+}
 
 /** Structured telemetry event posted to the local `workerd` test collector. */
 export type TurnTelemetryEvent =
@@ -36,6 +45,7 @@ export type TurnTelemetryEvent =
 			readonly from: string
 			readonly to: string
 			readonly method: string
+			readonly tenant?: TenantTiming
 	  }
 
 /** Lightweight reporter active only when a local loopback collector URL is configured. */
@@ -53,7 +63,7 @@ export interface TurnTelemetryReporter {
 		writes: number,
 		waitUntil?: (promise: Promise<unknown>) => void,
 	) => void
-	readonly recordRpc: (from: string, to: string, method: string) => void
+	readonly recordRpc: (from: string, to: string, method: string, tenant?: TenantTiming) => void
 }
 
 const isLoopbackHttpUrl = (raw: string): boolean => {
@@ -146,8 +156,8 @@ export const makeTurnTelemetryReporter = (
 		recordKv: (object, reads, writes, waitUntil) => {
 			enqueue({ kind: "kv", object, reads, writes }, waitUntil)
 		},
-		recordRpc: (from, to, method) => {
-			enqueue({ kind: "rpc", from, to, method })
+		recordRpc: (from, to, method, tenant) => {
+			enqueue({ kind: "rpc", from, to, method, ...(tenant === undefined ? {} : { tenant }) })
 		},
 	}
 }
@@ -228,6 +238,9 @@ export const instrumentDurableObjectSql = (
 	}
 	return {
 		sql: {
+			get databaseSize() {
+				return storage.sql.databaseSize
+			},
 			exec: (query, ...bindings) =>
 				wrapRowIterable(storage.sql.exec(query, ...bindings), objectName, reporter, waitUntil),
 		},
@@ -412,10 +425,25 @@ export const traceRpcEffect = <A, E, R>(
 	to: string,
 	method: string,
 	effect: Effect.Effect<A, E, R>,
+	role?: TenantRpcRole,
 ): Effect.Effect<A, E, R> =>
 	reporter === undefined
 		? effect
 		: Effect.flatMap(TurnTelemetryCaller, (caller) => {
+				if (role !== undefined) {
+					return Effect.flatMap(Clock.currentTimeMillis, (start) =>
+						effect.pipe(
+							Effect.onExit(() =>
+								Effect.map(Clock.currentTimeMillis, (finish) =>
+									reporter.recordRpc(caller ?? from, to, method, {
+										role,
+										durationMs: Math.max(0, finish - start),
+									}),
+								),
+							),
+						),
+					)
+				}
 				reporter.recordRpc(caller ?? from, to, method)
 				return effect
 			})

@@ -136,15 +136,10 @@ import {
 	afterLocalWrite,
 	localAhead,
 	localIsWorkspace,
-	saveLocalWorkspace,
+	checkpointLocalWorkspace,
 } from "./LocalWorkspaceSave.ts"
 import type { LocalSave } from "./LocalWorkspaceSave.ts"
-import {
-	PENDING_SAVE_RETRY_MS,
-	TURN_SAVE_BUDGET_MS,
-	boundedSave,
-	finishPendingSave,
-} from "./WorkspaceSave.ts"
+import { PENDING_SAVE_RETRY_MS, checkpointSave, finishPendingSave } from "./WorkspaceSave.ts"
 import type { WorkspaceSave, WorkspaceSaveStore } from "./WorkspaceSave.ts"
 import type {
 	WorkspaceStorageConfig,
@@ -1156,30 +1151,29 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						return
 					}
 					const repo = repoStubs(scope.lineageId)
-					const committed = await saveLocalWorkspace({
-						files: localFiles,
-						roots: [WORKING_DIRECTORY, SESSION_OUTPUTS_PATH],
-						repo: {
-							unsentBlobs: (refName, shas) => runObject(repo.unsentBlobs(refName, shas)),
-							uploadBlob: (refName, sha256, size, body) =>
-								runObject(Effect.asVoid(repo.uploadBlob(refName, sha256, size, body))),
-							commitChanges: (input, changes) => runObject(repo.commitChanges(input, changes)),
+					await checkpointLocalWorkspace(
+						{
+							sessionId,
+							files: localFiles,
+							roots: [WORKING_DIRECTORY, SESSION_OUTPUTS_PATH],
+							repo: {
+								unsentBlobs: (refName, shas) => runObject(repo.unsentBlobs(refName, shas)),
+								uploadBlob: (refName, sha256, size, body) =>
+									runObject(Effect.asVoid(repo.uploadBlob(refName, sha256, size, body))),
+								commitChanges: (input, changes) => runObject(repo.commitChanges(input, changes)),
+							},
+							refName: scope.refName,
+							parentCommitId: storage.kv.get<string>(AGENT_COMMIT) ?? null,
+							turn,
+							maxBytes: MAX_COMMIT_BODY_BYTES,
 						},
-						refName: scope.refName,
-						parentCommitId: storage.kv.get<string>(AGENT_COMMIT) ?? null,
-						turn,
-						maxBytes: MAX_COMMIT_BODY_BYTES,
-					})
-					if (!committed.committed) {
-						throw new Error(
-							`The files written in turn ${turn} were not saved: ${committed.refused}.`,
-						)
-					}
-					storage.kv.put(AGENT_COMMIT, committed.commit.commitId)
-					storage.kv.put(LOCAL_SAVE, {
-						_tag: "Saved",
-						commit: committed.commit.commitId,
-					} satisfies LocalSave)
+						{
+							get: () => storage.kv.get<LocalSave>(LOCAL_SAVE),
+							put: (save) => storage.kv.put(LOCAL_SAVE, save),
+							advance: (commit) => storage.kv.put(AGENT_COMMIT, commit),
+							head: async () => (await runObject(repo.listCommitHistory(scope.refName, 1)))[0],
+						},
+					)
 				}
 				const recordCommit = async (turn: number, signal: AbortSignal): Promise<void> => {
 					const commitId = storage.kv.get<string>(AGENT_COMMIT)
@@ -1796,15 +1790,13 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								if (signal.aborted) {
 									return
 								}
-								const ended = await boundedSave(
+								const ended = await checkpointSave(
+									saves,
+									token.turn,
 									(bounded) => saveTurn(token.turn, bounded),
-									TURN_SAVE_BUDGET_MS,
 									signal,
 								)
-								if (ended._tag === "Saved") {
-									saves.put({ _tag: "Saved" })
-								} else if (ended._tag === "TimedOut") {
-									saves.put({ _tag: "Pending", turn: token.turn, attempts: 0 })
+								if (ended._tag === "TimedOut") {
 									await runPromise(
 										Effect.logWarning(
 											"Workspace save left pending after its budget",

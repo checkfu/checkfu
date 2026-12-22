@@ -1,3 +1,5 @@
+import { makeDatabaseSampler } from "../../src/Sqlite/DatabasePressure.ts"
+import { instrumentDurableObjectSql } from "../../src/Sqlite/TurnTelemetry.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type { WebhookEventPublication } from "@checkfu/domain/Webhook"
 import { DEFAULT_WORKSPACE_ID, WebhookId, WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -38,6 +40,8 @@ import type {
 	TenantWebhookMutationResult,
 } from "../../src/Tenant/TenantStore.ts"
 import { UsageStore } from "../../src/Usage/UsageStore.ts"
+import { WorkspaceDeletionDriver } from "../../src/Workspaces/WorkspaceDeletion.ts"
+import { WorkspaceStopDriver } from "../../src/Workspaces/WorkspaceStop.ts"
 import { webhookFanoutObject } from "../../src/Webhooks/WebhookFanout.ts"
 import {
 	WebhookDeliveryStore,
@@ -87,6 +91,14 @@ export interface DedupInspection {
 }
 
 export interface RetentionInspection {
+	readonly storageProbe: {
+		readonly raw: number
+		readonly wrapped: number | undefined
+		readonly reads: number
+		readonly statements: number
+		readonly level: string | undefined
+	}
+
 	readonly schemaVersion: number
 	readonly indexes: ReadonlyArray<string>
 	readonly queryPlans: {
@@ -207,6 +219,13 @@ const decodeWebhookLifecycle = Schema.decodeUnknownSync(WebhookLifecyclePayload)
 const decodeSeedDedup = Schema.decodeUnknownSync(SeedDedupPayload)
 
 interface FixtureShape {
+	readonly scheduleDeletion: () => Effect.Effect<
+		{ callback: string; id: string; payload: string; progress: number },
+		never,
+		RuntimeContext
+	>
+	readonly deletionAttempts: () => Effect.Effect<Array<string>>
+
 	readonly publish: () => Effect.Effect<void, never, RuntimeContext>
 	readonly snapshot: () => Effect.Effect<FanoutStatus, never, RuntimeContext>
 	readonly releaseRetry: () => Effect.Effect<void>
@@ -307,6 +326,27 @@ const FixtureLive = FanoutFixture.make(
 				purge: () => Effect.die(new Error("Unexpected delivery purge in fan-out fixture")),
 			}
 			const object = yield* webhookFanoutObject.pipe(
+				Effect.provide([
+					Layer.succeed(WorkspaceDeletionDriver, {
+						step: (step) =>
+							Effect.sync(() => {
+								const attempt = state.raw.storage.sql
+									.exec<{ attempt: number }>(
+										"INSERT INTO deletion_attempts(payload) VALUES (?) RETURNING attempt",
+										JSON.stringify(step),
+									)
+									.one()
+								if (attempt.attempt === 1) {
+									throw new Error("Lost the reply before scheduling the next page")
+								}
+								if (step.phase === "records") {
+									return null
+								}
+								return { ...step, phase: "records" as const, after: null, step: step.step + 1 }
+							}),
+					}),
+					Layer.mock(WorkspaceStopDriver, {}),
+				]),
 				Effect.provideService(TenantClient, tenants),
 				Effect.provideService(WebhookDeliveryStore, store),
 			)
@@ -352,6 +392,30 @@ const FixtureLive = FanoutFixture.make(
 			Effect.map(init, (fanout) => {
 				let event: WebhookEventPublication | undefined
 				return {
+					scheduleDeletion: () =>
+						Effect.gen(function* () {
+							sql.exec("CREATE TABLE deletion_attempts(attempt INTEGER PRIMARY KEY, payload TEXT)")
+							yield* fanout
+								.startWorkspaceDeletion({
+									workspace_id: WorkspaceId.make("ws_legacy"),
+									phase: "runs",
+									after: { id: "arun_cursor", created_at: 100 },
+									step: 7,
+								})
+								.pipe(Effect.orDie)
+							return state.raw.storage.sql
+								.exec<{ callback: string; id: string; payload: string; progress: number }>(
+									"SELECT callback,id,payload,progress FROM alchemy_alarm_callbacks",
+								)
+								.one()
+						}),
+					deletionAttempts: () =>
+						Effect.sync(() =>
+							state.raw.storage.sql
+								.exec<{ payload: string }>("SELECT payload FROM deletion_attempts ORDER BY attempt")
+								.toArray()
+								.map((row) => row.payload),
+						),
 					publish: () =>
 						Effect.gen(function* () {
 							if (event === undefined) {
@@ -784,7 +848,22 @@ const FixtureLive = FanoutFixture.make(
 								"wh_wd_live",
 								Number.MAX_SAFE_INTEGER,
 							)
+							let reads = 0
+							let statements = 0
+							const wrapped = wrapDurableObjectSql(
+								instrumentDurableObjectSql("TenantDO", state.raw.storage, {
+									recordSql: (_, read, _written, count) => {
+										reads += read
+										statements += count
+									},
+									recordRpc: () => {},
+									recordKv: () => {},
+								}),
+							)
+							const raw = state.raw.storage.sql.databaseSize
+							const level = makeDatabaseSampler("TenantDO", wrapped, raw)(0)?.blobs?.[2]
 							return {
+								storageProbe: { raw, wrapped: wrapped.databaseSize, reads, statements, level },
 								schemaVersion: tenantStore.migrationReport.currentVersion,
 								indexes,
 								queryPlans: {
@@ -856,6 +935,16 @@ export default FanoutTestWorker.make(
 			fetch: Effect.gen(function* () {
 				const request = yield* HttpServerRequest.HttpServerRequest
 				const path = new URL(request.url, "http://fixture.test").pathname
+				if (path === "/delete/schedule") {
+					return HttpServerResponse.jsonUnsafe(
+						yield* stub("workspace:ws_legacy").scheduleDeletion(),
+					)
+				}
+				if (path === "/delete/attempts") {
+					return HttpServerResponse.jsonUnsafe(
+						yield* stub("workspace:ws_legacy").deletionAttempts(),
+					)
+				}
 				if (path.startsWith("/retention/")) {
 					const retention = stub("retention")
 					const url = new URL(request.url, "http://fixture.test")

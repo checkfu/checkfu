@@ -1152,12 +1152,25 @@ describe("PiSession real Durable Object under workerd", () => {
 				expect(group?.p90_duration_ms).toBeTypeOf("number")
 				const [opened] = await issues()
 				expect(opened).toMatchObject({ agent_version: 1 })
+				const single = await apiJson<Issue>(`/v1/issues/${opened?.id}`)
+				expect(single.body.occurrences).toBe(opened?.occurrences)
+				expect(single.body.example_runs).toEqual(opened?.example_runs)
 				expect(opened?.example_runs.every(({ session_id }) => session_id === session.id)).toBe(true)
 				const resolved = await apiJson<Issue>(`/v1/issues/${opened?.id}`, {
 					method: "POST",
 					body: { status: "resolved", resolution_note: "Raised the rate limit." },
 				})
 				expect(resolved.body.status).toBe("resolved")
+				const unchanged = await apiJson<Issue>(`/v1/issues/${opened?.id}`, {
+					method: "POST",
+					body: { status: "resolved" },
+				})
+				expect(unchanged.body).toMatchObject({ resolution_note: "Raised the rate limit." })
+				const cleared = await apiJson<Issue>(`/v1/issues/${opened?.id}`, {
+					method: "POST",
+					body: { status: "resolved", resolution_note: null },
+				})
+				expect(cleared.body).toMatchObject({ resolution_note: null })
 				await fail(4)
 				await expect
 					.poll(

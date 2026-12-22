@@ -34,7 +34,9 @@ export type WorkspaceDeletionServices =
 	| VaultCustodySettler
 
 /**
- * Purges one page of a workspace being erased and returns the next page, or null once its
+ * One workspace callback owns progress. A page handles up to 25 sessions, runs or vaults.
+ * Session and run work has four concurrent calls. Seals must settle before record erasure.
+ * Returns the next page, or null once its
  * sessions, automation runs, vaults, usage and audit records are gone and the directory marks it
  * erased. Every page is safe to repeat, and each deletes only what the listing still holds, so a
  * walk that restarts from any page reaches the same end.

@@ -5,6 +5,9 @@ import * as Exit from "effect/Exit"
 import * as Scope from "effect/Scope"
 import * as Clock from "effect/Clock"
 import * as TestClock from "effect/testing/TestClock"
+import * as JsonSchema from "effect/JsonSchema"
+import * as Schema from "effect/Schema"
+import * as SchemaRepresentation from "effect/SchemaRepresentation"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import { GENERATED_API_VERSION, GENERATED_TOOLS } from "../src/generated/Tools.ts"
@@ -382,6 +385,91 @@ describe("Checkfu Code Mode MCP server", () => {
 			}).pipe(Effect.scoped),
 	)
 
+	it.live("advertises and forwards scalar and repeated query values on both transports", () =>
+		Effect.gen(function* () {
+			const urls: Array<URL> = []
+			const api: ApiBinding["Service"] = {
+				fetch: async (input, init) => {
+					const url = new URL(new Request(input, init).url)
+					if (url.pathname === CREDENTIAL_CHECK_PATH) {
+						return Response.json({ type: "authentication_verified" })
+					}
+					urls.push(url)
+					return Response.json({ data: [] })
+				},
+			}
+			const mcp = makeMcpWebHandler()
+			yield* Effect.addFinalizer(() => Effect.promise(() => mcp.dispose()))
+			yield* Effect.promise(async () => {
+				for (const mode of ["legacy", "auto"] as const) {
+					const client = new Client(
+						{ name: "checkfu-test", version: "1" },
+						{ versionNegotiation: { mode } },
+					)
+					try {
+						await client.connect(
+							new StreamableHTTPClientTransport(new URL(MCP_URL), {
+								requestInit: { headers: { authorization: `Bearer ${TEST_API_KEY}` } },
+								fetch: (input, init) =>
+									mcp.handler(new Request(input, init), Context.make(ApiBinding, api)),
+							}),
+						)
+						const { tools } = await client.listTools()
+						const executionTools = tools.filter(
+							({ name }) => name === "execute_read" || name === "execute_write",
+						)
+						expect(executionTools).toHaveLength(2)
+						for (const tool of executionTools) {
+							const valid = Schema.is(
+								SchemaRepresentation.fromJsonSchemaDocument(
+									JsonSchema.fromSchemaDraft2020_12(tool.inputSchema),
+									{ patterns: "apply" },
+								),
+							)
+							for (const [path, query] of [
+								[
+									"/v1/sessions",
+									{ statuses: ["idle", "running"], metadata: ["team=one", "note=a=b"], limit: 5 },
+								],
+								[
+									"/v1/sessions/sess_1/events",
+									{ types: ["user.message", "agent.message"], order: "desc" },
+								],
+							] as const) {
+								const endpoint = { method: "GET", path }
+								const args = (query: unknown) => ({
+									calls: [{ ...endpoint, query }],
+									...(tool.name === "execute_write" ? { endpoints: [endpoint] } : {}),
+								})
+								expect(valid(args(query))).toBe(true)
+								expect(valid(args({ a: true, b: [1, false, "value"] }))).toBe(true)
+								const result = await client.callTool({ name: tool.name, arguments: args(query) })
+								expect(result.isError).not.toBe(true)
+								const url = urls.shift()
+								expect(url?.pathname).toBe(path)
+								for (const [key, value] of Object.entries(query)) {
+									expect(url?.searchParams.getAll(key)).toEqual(
+										Array.isArray(value) ? value : [String(value)],
+									)
+								}
+								for (const invalid of [null, {}, [["idle"]]]) {
+									const bad = args({ statuses: invalid })
+									expect(valid(bad)).toBe(false)
+									expect((await client.callTool({ name: tool.name, arguments: bad })).isError).toBe(
+										true,
+									)
+								}
+								expect(urls).toEqual([])
+							}
+						}
+					} finally {
+						await client.close()
+					}
+				}
+			})
+		}).pipe(Effect.scoped),
+	)
+
 	it.live(
 		"enforces /health, 401 auth, 503 credential check, 413 body limit, and cache-control",
 		() =>
@@ -479,6 +567,84 @@ describe("Checkfu Code Mode MCP server", () => {
 					}
 				})
 			}).pipe(Effect.scoped),
+	)
+
+	it.live("checks retry keys before writes and limits timeout advice to the failed call", () =>
+		Effect.gen(function* () {
+			const mcp = makeMcpWebHandler()
+			yield* Effect.addFinalizer(() => Effect.promise(() => mcp.dispose()))
+			const clock = yield* TestClock.make()
+			for (const mode of ["legacy", "auto"] as const) {
+				const sent: Array<string> = []
+				const dispatched = Promise.withResolvers<void>()
+				const api: ApiBinding["Service"] = {
+					fetch: async (input, init) => {
+						const request = new Request(input, init)
+						const path = new URL(request.url).pathname
+						if (path === CREDENTIAL_CHECK_PATH) {
+							return Response.json({ type: "authentication_verified" })
+						}
+						sent.push(path)
+						if (path === "/v1/coding_tasks") {
+							dispatched.resolve()
+							return new Promise<Response>(() => {})
+						}
+						return Response.json({ ok: true })
+					},
+				}
+				const context = Context.make(ApiBinding, api).pipe(Context.add(Clock.Clock, clock))
+				const client = new Client(
+					{ name: "checkfu-test", version: "1" },
+					{ versionNegotiation: { mode } },
+				)
+				yield* Effect.promise(() =>
+					client.connect(
+						new StreamableHTTPClientTransport(new URL(MCP_URL), {
+							requestInit: { headers: { authorization: `Bearer ${TEST_API_KEY}` } },
+							fetch: (input, init) => mcp.handler(new Request(input, init), context),
+						}),
+					),
+				)
+				try {
+					const first = { method: "POST", path: "/v1/decisions" }
+					const task = { method: "POST", path: "/v1/coding_tasks" }
+					const batch = (second: typeof first, idempotency_key: string) =>
+						client.callTool({
+							name: "execute_write",
+							arguments: {
+								endpoints: [first, task],
+								calls: [first, { ...second, idempotency_key }, first],
+							},
+						})
+					for (const [target, key] of [
+						[first, "unsupported"],
+						[task, " "],
+						[task, "bad\nkey"],
+					] as const) {
+						const result = yield* Effect.promise(() => batch(target, key))
+						expect(JSON.stringify(result.content)).toContain("invalid_request_error")
+						expect(sent).toEqual([])
+					}
+					const result = batch(task, "retry_task")
+					yield* Effect.promise(() => dispatched.promise)
+					yield* clock.adjust("61 seconds")
+					const answer = yield* Effect.promise(() => result)
+					const content = answer.content as ReadonlyArray<{ text: string }>
+					const error = JSON.parse(content[0]?.text ?? "{}") as { error: { message: string } }
+					expect(error).toMatchObject({
+						results: [{ ...first, status: 200 }],
+						failed_call: { ...task, index: 1 },
+						not_run: [first],
+					})
+					expect(error.error.message).toContain("Retry only calls[1]")
+					expect(error.error.message).toContain("same arguments and idempotency_key")
+					expect(error.error.message).not.toContain("Retry this tool")
+					expect(sent).toEqual([first.path, task.path])
+				} finally {
+					yield* Effect.promise(() => client.close())
+				}
+			}
+		}).pipe(Effect.scoped),
 	)
 
 	it.live("refuses every operation excluded from MCP before calling the API", () =>

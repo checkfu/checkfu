@@ -7,6 +7,7 @@ import { sx } from "@checkfu/ui/sx"
 import { Command, Component, Head, Query, Subscription, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import { Effect, Schema, Stream } from "effect"
+import type { AsyncResult } from "effect/reactivity"
 import { checkfu } from "../api.ts"
 import { catalogOrigin } from "../catalog-navigation.ts"
 import { actionLink, CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
@@ -79,6 +80,9 @@ type Message = typeof Message.Type
 const lifecycle = <M>(h: Html.H<M>, archived: string | null) =>
 	archived === null ? Chip(h, "Active", "green") : Chip(h, "Archived", "gray")
 const custodyTone = { storing: "yellow", held: "green", erasing: "yellow", erased: "gray" } as const
+
+const readyToPoll = <A>(query: AsyncResult.AsyncResult<A, typeof CollectionError.Type>) =>
+	!query.waiting && errorOf(query)?.signedOut !== true
 
 function tracksErasure(vault: Vault | undefined, fields: typeof Watch.Type | null) {
 	return fields !== null || (vault !== undefined && owedBy(vault) > 0)
@@ -311,16 +315,25 @@ export const VaultDetail = Html.component({
 		subscriptions: ({ model, queries }) => {
 			const vault = valueOf(queries.vault)
 			const focused = valueOf(queries.focusedCredential)
-			const rows = focused === undefined ? (valueOf(queries.credentials)?.items ?? []) : [focused]
+			const listed = valueOf(queries.credentials)
+			const rows = focused === undefined ? (listed?.items ?? []) : [focused]
 			return [
 				model.removed === null &&
+					readyToPoll(queries.vault) &&
+					readyToPoll(queries.credentials) &&
+					readyToPoll(queries.focusedCredential) &&
+					listed?.more._tag !== "Loading" &&
 					(tracksErasure(vault, model.watch) ||
 						rows.some((credential) =>
 							credentialErasing(credential, vault !== undefined && vault.archived_at !== null),
 						)) &&
 					Subscription.make(
 						"vault-erasure",
-						Stream.tick("2 seconds").pipe(Stream.as(Message.Refresh())),
+						Stream.tick("2 seconds").pipe(
+							Stream.drop(1),
+							Stream.filter(() => document.visibilityState !== "hidden" && navigator.onLine),
+							Stream.as(Message.Refresh()),
+						),
 					),
 			]
 		},

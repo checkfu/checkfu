@@ -8,20 +8,18 @@ import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import * as Option from "effect/Option"
 import { callPlacedObject } from "../Placement.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import {
 	WorkspaceDeletionContinuation,
 	WorkspaceDeletionDriver,
 } from "../Workspaces/WorkspaceDeletion.ts"
-import type { WorkspaceDeletionStep } from "../Workspaces/WorkspaceDeletion.ts"
+import { registerWorkspaceDeletion } from "../Workspaces/WorkspaceDeletionCallback.ts"
 import { WorkspaceStopContinuation, WorkspaceStopDriver } from "../Workspaces/WorkspaceStop.ts"
 import type { WorkspaceStopStep } from "../Workspaces/WorkspaceStop.ts"
 import {
 	FANOUT_PAGE_CALLBACK,
 	RETRY_SUBSCRIBER_CALLBACK,
-	WORKSPACE_DELETION_CALLBACK,
 	WORKSPACE_STOP_CALLBACK,
 } from "./FanoutPayloads.ts"
 import type { FanoutPagePayload, RetrySubscriberPayload } from "./FanoutPayloads.ts"
@@ -65,8 +63,8 @@ export const webhookFanoutObject = Effect.gen(function* () {
 	const tenants = yield* TenantClient
 	const deliveries = yield* WebhookDeliveryStore
 	const digest = yield* Digest.Digest
-	const stops = yield* Effect.serviceOption(WorkspaceStopDriver)
-	const deletions = yield* Effect.serviceOption(WorkspaceDeletionDriver)
+	const stops = yield* WorkspaceStopDriver
+	const deletions = yield* WorkspaceDeletionDriver
 	return { tenants, deliveries, digest, stops, deletions }
 }).pipe(
 	Effect.map(({ tenants, deliveries, digest, stops, deletions }) =>
@@ -154,40 +152,16 @@ export const webhookFanoutObject = Effect.gen(function* () {
 			const onWorkspaceStop: Alchemy.Callback<WorkspaceStopStep> = yield* Alchemy.makeCallback(
 				WORKSPACE_STOP_CALLBACK,
 				Effect.fn(function* (step: WorkspaceStopStep) {
-					if (Option.isNone(stops)) {
-						return yield* Effect.die(new Error("No driver runs workspace stops here."))
-					}
-					const next = yield* stops.value.step(step)
+					const next = yield* stops.step(step)
 					if (next !== null) {
 						yield* state.storage.transaction(scheduleStop(next, undefined)).pipe(Effect.orDie)
 					}
 				}),
 			)
 
-			// A deleted workspace's purge walks the same way, from the same object.
-			const scheduleDeletion = (step: WorkspaceDeletionStep) =>
-				onWorkspaceDeletion.schedule("deletion", {
-					after: "0 seconds",
-					payload: step,
-					progress: step.step,
-				})
-			const onWorkspaceDeletion: Alchemy.Callback<WorkspaceDeletionStep> =
-				yield* Alchemy.makeCallback(
-					WORKSPACE_DELETION_CALLBACK,
-					Effect.fn(function* (step: WorkspaceDeletionStep) {
-						if (Option.isNone(deletions)) {
-							return yield* Effect.die(new Error("No driver runs workspace deletions here."))
-						}
-						const next = yield* deletions.value.step(step)
-						if (next !== null) {
-							yield* state.storage.transaction(scheduleDeletion(next)).pipe(Effect.orDie)
-						}
-					}),
-				)
-
+			const startWorkspaceDeletion = yield* registerWorkspaceDeletion(deletions)
 			return {
-				startWorkspaceDeletion: (step: WorkspaceDeletionStep) =>
-					reportDefects(scheduleDeletion(step).pipe(Effect.orDie)),
+				startWorkspaceDeletion,
 				startWorkspaceStop: (step: WorkspaceStopStep) =>
 					reportDefects(scheduleStop(step, step.not_before).pipe(Effect.orDie)),
 				enqueue: (event: AnyWebhookEventPublication, work: WebhookFanoutWork) =>

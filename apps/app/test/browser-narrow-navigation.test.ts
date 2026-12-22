@@ -1099,3 +1099,92 @@ it.skipIf(!required && !chrome)(
 		)
 	},
 )
+
+it.skipIf(!required && !chrome)(
+	"opens the failed runs of the issue's Agent version and returns to Issues",
+	{ timeout: 75_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		const queries: Array<URLSearchParams> = []
+		const at = "2026-12-19T10:00:00.000Z"
+		await withDashboard(
+			async (input) => {
+				const url = new URL(typeof input === "object" && "url" in input ? input.url : input)
+				if (url.pathname === "/v1/issues") {
+					return Response.json({
+						data: [
+							{
+								type: "issue",
+								id: "iss_0123456789abcdef01234567",
+								agent_id: "agnt_support",
+								agent_version: 2,
+								error_type: "overload",
+								title: "Overload in version 2",
+								status: "open",
+								resolution_note: null,
+								occurrences: 4,
+								first_seen_at: at,
+								last_seen_at: at,
+								status_changed_at: null,
+								created_at: at,
+								example_runs: [],
+							},
+						],
+						next_page: null,
+					})
+				}
+				if (url.pathname === "/v1/runs") {
+					queries.push(url.searchParams)
+					return Response.json({ data: [], groups: [], next_page: null })
+				}
+				return Response.json({})
+			},
+			(origin) =>
+				withChrome(chrome, async (browser) => {
+					const { send, evaluate } = browser
+					await send("Emulation.setDeviceMetricsOverride", {
+						width: 360,
+						height: 640,
+						deviceScaleFactor: 1,
+						mobile: false,
+					})
+					await send("Page.navigate", { url: origin + "/issues" })
+					await enterDashboardKey(browser, TEST_API_KEY)
+					await connectionControls(browser).click("Sign in")
+					await until(
+						() => evaluate<boolean>('Boolean(document.querySelector("a[aria-label^=Failed]"))'),
+						"failure link",
+					)
+					await evaluate<void>('document.querySelector("a[aria-label^=Failed]").click()')
+					await until(
+						() =>
+							evaluate<boolean>(
+								'location.pathname === "/runs" && document.body.innerText.includes("v2")',
+							),
+						"filtered Runs",
+					)
+					await until(async () => queries.length >= 2, "row and group requests")
+					const grouped = queries.find((q) => q.has("group_by"))
+					const rows = queries.find((q) => !q.has("group_by"))
+					expect(Object.fromEntries(grouped ?? [])).toEqual({
+						agent_id: "agnt_support",
+						agent_version: "2",
+						status: "failed",
+						group_by: "error_type",
+						limit: "1",
+					})
+					expect(Object.fromEntries(rows ?? [])).toMatchObject({
+						agent_id: "agnt_support",
+						agent_version: "2",
+						status: "failed",
+						error_type: "overload",
+					})
+					await evaluate<void>("history.back()")
+					await until(
+						() => evaluate<boolean>('location.pathname === "/issues"'),
+						"return to Issues",
+					)
+				}),
+		)
+	},
+)

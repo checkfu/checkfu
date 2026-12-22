@@ -67,41 +67,42 @@ export type FailureIssueUpdate =
 
 /** Issues for a workspace's failed runs, one per agent version and error type, kept from its run index. */
 export const makeTenantFailureIssues = (sql: DoSql) => {
-	const failedRuns = `FROM runs_index WHERE workspace_id = ? AND agent_id = ? AND agent_version = ? AND error_type = ? AND status = 'failed'`
+	const groupKey = "workspace_id=? AND agent_id=? AND agent_version=? AND error_type=?"
+	const failedRuns = `FROM runs_index WHERE ${groupKey} AND status='failed'`
 
-	const decode = (row: SqlRow): TenantFailureIssue => {
-		const key = [
-			rowString(row, "workspace_id"),
-			rowString(row, "agent_id"),
-			rowNumber(row, "agent_version"),
-			rowString(row, "error_type"),
-		] as const
-		const count = sqlOne(sql, `SELECT COUNT(*) AS n ${failedRuns}`, ...key)
-		return {
-			id: rowString(row, "id"),
-			workspace_id: key[0],
-			agent_id: key[1],
-			agent_version: key[2],
-			error_type: key[3],
-			status: decodeStatus(rowString(row, "status")),
-			resolution_note: rowNullableString(row, "resolution_note"),
-			occurrences: count === undefined ? 0 : rowNumber(count, "n"),
-			first_seen_at: rowNumber(row, "first_seen_at"),
-			last_seen_at: rowNumber(row, "last_seen_at"),
-			status_changed_at: rowNullableNumber(row, "status_changed_at"),
-			created_at: rowNumber(row, "created_at"),
-			examples: sqlAll(
-				sql,
-				`SELECT id, session_id, finished_at ${failedRuns} ORDER BY finished_at DESC, id DESC LIMIT ?`,
-				...key,
-				FAILURE_ISSUE_EXAMPLES,
-			).map((example) => ({
-				run_id: rowString(example, "id"),
-				session_id: rowString(example, "session_id"),
-				finished_at: rowNumber(example, "finished_at"),
-			})),
-		}
-	}
+	const matching =
+		"FROM runs_index WHERE workspace_id=p.workspace_id AND agent_id=p.agent_id AND agent_version=p.agent_version AND error_type=p.error_type AND status='failed'"
+	const withRuns = (page: string) => `SELECT p.*,
+		(SELECT count(*) ${matching}) AS occurrences,
+		(SELECT json_group_array(json_object('run_id',id,'session_id',session_id,'finished_at',finished_at))
+		 FROM (SELECT id,session_id,finished_at ${matching} ORDER BY finished_at DESC,id DESC LIMIT ${FAILURE_ISSUE_EXAMPLES})) AS examples
+		FROM (${page}) p`
+	const examples = Schema.decodeSync(
+		Schema.fromJsonString(
+			Schema.Array(
+				Schema.Struct({
+					run_id: Schema.String,
+					session_id: Schema.String,
+					finished_at: Schema.Int,
+				}),
+			),
+		),
+	)
+	const decode = (row: SqlRow): TenantFailureIssue => ({
+		id: rowString(row, "id"),
+		workspace_id: rowString(row, "workspace_id"),
+		agent_id: rowString(row, "agent_id"),
+		agent_version: rowNumber(row, "agent_version"),
+		error_type: rowString(row, "error_type"),
+		status: decodeStatus(rowString(row, "status")),
+		resolution_note: rowNullableString(row, "resolution_note"),
+		occurrences: rowNumber(row, "occurrences"),
+		first_seen_at: rowNumber(row, "first_seen_at"),
+		last_seen_at: rowNumber(row, "last_seen_at"),
+		status_changed_at: rowNullableNumber(row, "status_changed_at"),
+		created_at: rowNumber(row, "created_at"),
+		examples: examples(rowString(row, "examples")),
+	})
 
 	// Called after the run index holds the run, so a delivery repeated by the outbox counts it once.
 	const noteRun = (run: TenantRunIndexRow, nowMs: number): void => {
@@ -109,42 +110,46 @@ export const makeTenantFailureIssues = (sql: DoSql) => {
 			return
 		}
 		const key = [run.workspace_id, run.agent_id, run.agent_version, run.error_type] as const
-		const existing = sqlOne(
+		const reopens = "status = 'resolved' AND coalesce(status_changed_at,0) < ?"
+		const updated = sqlOne(
 			sql,
-			"SELECT id, status, status_changed_at FROM failure_issues WHERE workspace_id = ? AND agent_id = ? AND agent_version = ? AND error_type = ?",
+			`UPDATE failure_issues SET last_seen_at=max(last_seen_at,?),
+status=iif(${reopens},'open',status),
+status_changed_at=iif(${reopens},?,status_changed_at)
+WHERE ${groupKey} RETURNING id`,
+			run.finished_at,
+			run.finished_at,
+			run.finished_at,
+			nowMs,
 			...key,
 		)
-		if (existing === undefined) {
-			const recent = sqlOne(
-				sql,
-				`SELECT COUNT(*) AS n, MIN(finished_at) AS first ${failedRuns} AND finished_at > ? AND finished_at <= ?`,
-				...key,
-				run.finished_at - DAY_MS,
-				run.finished_at,
-			)
-			if (recent === undefined || rowNumber(recent, "n") < FAILURE_ISSUE_THRESHOLD) {
-				return
-			}
-			sql.exec(
-				`INSERT INTO failure_issues (id, workspace_id, agent_id, agent_version, error_type, status, resolution_note, first_seen_at, last_seen_at, status_changed_at, created_at)
-				VALUES ('iss_' || lower(hex(randomblob(12))), ?, ?, ?, ?, 'open', NULL, ?, ?, NULL, ?)
-				ON CONFLICT (workspace_id, agent_id, agent_version, error_type) DO NOTHING`,
-				...key,
-				rowNumber(recent, "first"),
-				run.finished_at,
-				nowMs,
-			)
+		if (updated !== undefined) {
 			return
 		}
-		const reopens =
-			rowString(existing, "status") === "resolved" &&
-			run.finished_at > (rowNullableNumber(existing, "status_changed_at") ?? 0)
-		sql.exec(
-			`UPDATE failure_issues SET last_seen_at = MAX(last_seen_at, ?)${reopens ? ", status = 'open', status_changed_at = ?" : ""} WHERE id = ?`,
-			run.finished_at,
-			...(reopens ? [nowMs] : []),
-			rowString(existing, "id"),
-		)
+		// Every new qualifying window contains this timestamp. Include ties on the earlier side only.
+		const neighbors = (before: boolean) =>
+			sqlAll(
+				sql,
+				`SELECT finished_at ${failedRuns} AND finished_at ${before ? "<=" : ">"} ? ORDER BY finished_at ${before ? "DESC" : "ASC"} LIMIT ?`,
+				...key,
+				run.finished_at,
+				before ? FAILURE_ISSUE_THRESHOLD : FAILURE_ISSUE_THRESHOLD - 1,
+			).map((row) => rowNumber(row, "finished_at"))
+		const times = [...neighbors(true).reverse(), ...neighbors(false)]
+		const first = times.find((time, index) => {
+			const last = times[index + FAILURE_ISSUE_THRESHOLD - 1]
+			return last !== undefined && last - time < DAY_MS
+		})
+		if (first !== undefined) {
+			sql.exec(
+				`INSERT INTO failure_issues (id,workspace_id,agent_id,agent_version,error_type,status,first_seen_at,last_seen_at,created_at)
+SELECT 'iss_'||lower(hex(randomblob(12))),?,?,?,?,'open',?,max(finished_at),? ${failedRuns}`,
+				...key,
+				first,
+				nowMs,
+				...key,
+			)
+		}
 	}
 
 	const listIssues = (
@@ -170,7 +175,9 @@ export const makeTenantFailureIssues = (sql: DoSql) => {
 		}
 		const rows = sqlAll(
 			sql,
-			`SELECT * FROM failure_issues WHERE ${clauses.join(" AND ")} ORDER BY last_seen_at DESC, id DESC LIMIT ?`,
+			withRuns(
+				`SELECT * FROM failure_issues WHERE ${clauses.join(" AND ")} ORDER BY last_seen_at DESC, id DESC LIMIT ?`,
+			) + " ORDER BY last_seen_at DESC,id DESC",
 			...bindings,
 			limit + 1,
 		)
@@ -188,7 +195,7 @@ export const makeTenantFailureIssues = (sql: DoSql) => {
 	const getIssue = (workspaceId: string, id: string): TenantFailureIssue | null => {
 		const row = sqlOne(
 			sql,
-			"SELECT * FROM failure_issues WHERE workspace_id = ? AND id = ?",
+			withRuns("SELECT * FROM failure_issues WHERE workspace_id = ? AND id = ?"),
 			workspaceId,
 			id,
 		)
@@ -198,19 +205,16 @@ export const makeTenantFailureIssues = (sql: DoSql) => {
 	const updateIssue = (
 		workspaceId: string,
 		id: string,
-		change: { readonly status: FailureIssueStatus; readonly note: string | null },
+		change: { readonly status: FailureIssueStatus; readonly note?: string | null },
 		nowMs: number,
 	): FailureIssueUpdate => {
-		const current = getIssue(workspaceId, id)
-		if (current === null) {
-			return { type: "not_found" }
-		}
 		sql.exec(
-			"UPDATE failure_issues SET status = ?, resolution_note = ?, status_changed_at = CASE WHEN status = ? THEN status_changed_at ELSE ? END WHERE id = ?",
+			`UPDATE failure_issues SET status = ?, ${change.note === undefined ? "" : "resolution_note = ?,"} status_changed_at = CASE WHEN status = ? THEN status_changed_at ELSE ? END WHERE workspace_id = ? AND id = ?`,
 			change.status,
-			change.note,
+			...(change.note === undefined ? [] : [change.note]),
 			change.status,
 			nowMs,
+			workspaceId,
 			id,
 		)
 		const issue = getIssue(workspaceId, id)

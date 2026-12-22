@@ -44,9 +44,19 @@ export const RunFailureGroup = Schema.Struct({
 })
 export type RunFailureGroup = typeof RunFailureGroup.Type
 
+export const agentQuery = ({ agent_id, agent_version }: typeof RunIndexSearch.Type) => {
+	if (!agent_id?.trim()) {
+		return {}
+	}
+	const version = Number(agent_version)
+	return Number.isSafeInteger(version) && version > 0 && String(version) === agent_version
+		? { agent_id, agent_version: version }
+		: { agent_id }
+}
+
 const filterQuery = (filters: typeof RunIndexSearch.Type) => ({
 	...(filters.status === undefined ? {} : { status: filters.status }),
-	...(filters.agent_id === undefined ? {} : { agent_id: filters.agent_id }),
+	...agentQuery(filters),
 	...(filters.error_type === undefined ? {} : { error_type: filters.error_type }),
 })
 
@@ -92,7 +102,7 @@ export class ListRunFailures extends Query.Service<ListRunFailures>()("dashboard
 			try: async (signal) => {
 				const response = await apiRequest(runsList, {
 					query: {
-						...(filters.agent_id === undefined ? {} : { agent_id: filters.agent_id }),
+						...agentQuery(filters),
 						status: "failed",
 						group_by: "error_type",
 						limit: 1,

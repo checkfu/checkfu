@@ -83,7 +83,13 @@ describe("MCP tool projection", () => {
 			},
 		])
 
+		expect(byName.get("decisions_createDecisions")?.idempotencyKey).toBeUndefined()
+		expect(byName.get("delegate_task")).toMatchObject({
+			idempotencyKey: "optional",
+			idempotent: false,
+		})
 		expect(byName.get("agents_createAgent")).toMatchObject({
+			idempotencyKey: "optional",
 			method: "POST",
 			path: "/v1/agents",
 			readOnly: false,
@@ -335,6 +341,9 @@ describe("MCP tool projection", () => {
 			}),
 		).find((tool) => tool.name === "agents_searchAgents")
 		expect(mandatory?.idempotent).toBe(true)
+		expect(mandatory?.idempotencyKey).toBe("required")
+		const unkeyed = project(withOperation("/v1/agents", "post", exposed))
+		expect(unkeyed[0]?.idempotencyKey).toBeUndefined()
 	})
 
 	it("refuses a request body on GET", () => {

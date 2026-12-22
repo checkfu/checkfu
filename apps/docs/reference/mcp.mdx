@@ -141,7 +141,7 @@ Replace both placeholders, including braces, with the returned IDs. See [Message
 
 | Tool            | Arguments                                                                                                                         | Behavior                                                                                                                                                                                                                                                         |
 | :-------------- | :-------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `search`        | `query?`, `method?`, `path_prefix?`, `limit?` (`1`–`25`, default `10`)                                                            | An endpoint can match just one search term. For example, changing `agents` to `agents list webhooks` can bring in webhook operations and reorder results. Use `method` and `path_prefix` to narrow the search. Returns the `total` and ranked `endpoints` array. |
+| `search`        | `query?`, `method?`, `path_prefix?`, `offset?`, `limit?` (`1`–`25`, default `10`)                                                 | An endpoint can match just one search term. For example, changing `agents` to `agents list webhooks` can bring in webhook operations and reorder results. Use `method` and `path_prefix` to narrow the search. Returns the `total` and ranked `endpoints` array. |
 | `execute_read`  | `calls`: `1`–`20` items of `{ method, path, query? }`                                                                             | Accepts `GET` only so clients can auto-approve reads safely. Any write method fails before any call runs.                                                                                                                                                        |
 | `execute_write` | `endpoints`: `1`–`20` items of `{ method, path }`; `calls`: `1`–`20` items of `{ method, path, query?, body?, idempotency_key? }` | Validates every call against `endpoints` **before executing anything**. Marked `destructiveHint: true`, since it can delete. Clients display `endpoints` for approval; undeclared calls fail immediately.                                                        |
 
@@ -149,8 +149,27 @@ Replace both placeholders, including braces, with the returned IDs. See [Message
 - Paths must be canonical concrete paths starting with `/v1/` (for example `/v1/sessions/sess_123/runs`), with no `..`, duplicate slashes, or query strings embedded in `path`.
 - Calls run sequentially in array order and return `structuredContent: { results: [{ method, path, status, body }, ...] }`.
 - A batch stops at the first call that fails. The error still carries `results` for the calls before it, `failed_call: { index, method, path }`, and `not_run` for the calls after it, so a write the API accepted is never hidden.
+- Supply `idempotency_key` only on operations that accept the Idempotency-Key header. If a batch fails, keep completed results and retry only the failed call with the same arguments and key when advised. Without a key, check the resource before retrying.
 - Unknown argument keys are rejected.
 - A failed call returns `isError: true` with the [API error envelope](/reference/errors). Responses larger than `200,000` characters fail with `invalid_request_error` on reads or `response_too_large` on writes (the write itself was accepted—read the resource before retrying).
+
+### Page through search results
+
+Start with `{"path_prefix":"/v1/sessions","limit":25}`. If `search` returns `next_offset`, repeat the search with the same filters and that value as `offset`. Stop when `next_offset` is absent. The `total` counts all matches across pages.
+
+### Filter Sessions by multiple statuses
+
+Pass repeated query values as an array. For example, these `execute_read` arguments send `statuses=idle&statuses=running`.
+
+```json
+{
+	"calls": [
+		{ "method": "GET", "path": "/v1/sessions", "query": { "statuses": ["idle", "running"] } }
+	]
+}
+```
+
+Both execution tools accept strings, numbers, booleans and one-dimensional arrays of those values. Use arrays for repeated event `types` and Session `metadata` filters too. Keep each metadata pair together, as in `["team=one", "note=a=b"]`.
 
 ### Example: Create an Agent with `execute_write`
 
