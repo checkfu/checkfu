@@ -58,6 +58,8 @@ const makeSessionClientLayer = <E, R>(
 					getState: () => call("getState", (s) => s.getState()),
 					getSnapshot: () => call("getSnapshot", (s) => s.getSnapshot()),
 					slot: () => call("slot", (s) => s.slot()),
+					failInterruptedTurn: (fence) =>
+						call("failInterruptedTurn", (s) => s.failInterruptedTurn(fence)),
 					applyAction: (action) => call("applyAction", (s) => s.applyAction(action)),
 					submitUserInput: (input) => call("submitUserInput", (s) => s.submitUserInput(input)),
 					listPendingInputs: () => call("listPendingInputs", (s) => s.listPendingInputs()),
@@ -202,6 +204,8 @@ export const makeSessionClientFromStores = (
 			getState: () => Effect.sync(() => s().getState()),
 			getSnapshot: () => Effect.sync(() => s().getSnapshot()),
 			slot: () => Effect.sync(() => s().slot()),
+			failInterruptedTurn: (fence) =>
+				Effect.sync(() => s().failRunningTurn(fence, "abandon_interrupted_turn") !== null),
 			applyAction: (action) => Effect.sync(() => s().applyAction(action)),
 			submitUserInput: (input) => Effect.promise(() => s().submitUserInput(input)),
 			listPendingInputs: () => Effect.sync(() => s().listPendingInputs()),

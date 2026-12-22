@@ -61,6 +61,7 @@ import type {
 	SessionModelRequestRecord,
 	SessionOutputRecord,
 	SessionSnapshot,
+	TurnFailureFence,
 	SessionStore,
 	SessionToolConfirmationRecord,
 	SessionUsageSummaryRecord,
@@ -276,6 +277,7 @@ export type SessionObjectShape = {
 	readonly getState: () => Effect.Effect<SessionCoreState>
 	readonly getSnapshot: () => Effect.Effect<SessionSnapshot | null>
 	readonly slot: () => Effect.Effect<SessionSlot>
+	readonly failInterruptedTurn: (fence: TurnFailureFence) => Effect.Effect<boolean>
 	readonly applyAction: (action: SessionAction) => Effect.Effect<SessionTransitionResult>
 	readonly submitUserInput: (input: SubmitUserInputRequest) => Effect.Effect<SubmitUserInputResult>
 	readonly listPendingInputs: () => Effect.Effect<ReadonlyArray<PendingInputRow>>

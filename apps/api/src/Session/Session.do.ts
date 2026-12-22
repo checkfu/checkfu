@@ -4,13 +4,7 @@ import { deliverTrace, queueTraces } from "./TraceOutbox.ts"
 import { scoreRunGoals } from "./RunGoals.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { DELETED } from "@checkfu/domain/Listing"
-import {
-	Harness,
-	OutputsSaver,
-	SessionId,
-	submittedSessionEventId,
-	toolConfirmationId,
-} from "@checkfu/domain/Session"
+import { Harness, OutputsSaver, SessionId, toolConfirmationId } from "@checkfu/domain/Session"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import { MAX_SCHEDULED_USER_MESSAGES } from "@checkfu/sdk/Limits"
 import { ModelPricingSnapshot } from "@checkfu/sdk/ModelUsageLedger"
@@ -79,12 +73,7 @@ import type {
 import { publishSessionTo, sessionWebhookEvent } from "./SessionPublication.ts"
 import { makeSessionRunner } from "./SessionRunner.ts"
 import type { SessionRunnerService } from "./SessionRunner.ts"
-import {
-	EMPTY_MODEL_USAGE,
-	EMPTY_PREVIEW_STATE,
-	decodeSessionExtendedContext,
-	decodeSessionRuntimeJson,
-} from "./SessionSnapshotCodec.ts"
+import { decodeSessionRuntimeJson } from "./SessionSnapshotCodec.ts"
 import {
 	RECOVERY_TICK_INTERVAL_MS,
 	SessionRecoveryTickMs,
@@ -94,6 +83,7 @@ import type { SessionCoreState } from "./SessionState.ts"
 import {
 	decodeSessionStatusSyncOutboxPayload,
 	decodeSessionTimeUsageOutboxPayload,
+	decodeIdleWebhook,
 	decodeSessionRunSummaryOutboxPayload,
 	decodeSessionUsageSettlementOutboxPayload,
 	makeSessionStore,
@@ -103,7 +93,6 @@ import type {
 	OutboxFlushResult,
 	SessionEventRow,
 	SessionOutboxItem,
-	SessionSnapshot,
 	SessionSpilloverR2Port,
 	SessionStore,
 	SessionTerminatedEvent,
@@ -167,9 +156,6 @@ const PENDING_DRAIN_RECOVERY_DELAY_MS = 5000
 const AUTOMATION_PAGE_LIMIT = 200
 const R2_DELETE_LIST_LIMIT = 1000
 const R2_DELETE_BATCH_LIMIT = 1000
-const RECOVERY_EXHAUSTED_MESSAGE =
-	"The run was sealed after 3 crash recovery strikes within 15 minutes."
-
 const deleteR2Prefix = async (r2: SessionSpilloverR2Port, prefix: string): Promise<void> => {
 	if (prefix.length === 0 || r2.list === undefined || r2.deleteMany === undefined) {
 		return
@@ -1167,85 +1153,18 @@ export const makeSessionObjectController = (
 		)
 	}
 
-	const sealRecoveryExhausted = async (
-		currentStore: SessionStore,
-		snapshot: SessionSnapshot,
-	): Promise<void> => {
-		const { meta, state, details } = snapshot
-		const turn = state.turn
-		const segment = Math.max(1, details.model_requests_started)
-		const openRequestId = details.open_model_request_id
-		const pendingConfirmations = currentStore.listPendingToolConfirmations(turn)
-		const cancelledIds: Array<string> = []
-		for (const call of pendingConfirmations) {
-			currentStore.resolveToolConfirmation({ id: call.id, status: "cancelled" })
-			cancelledIds.push(call.tool_use_id)
+	const publishFailedTurn = async (
+		failure: NonNullable<ReturnType<SessionStore["failRunningTurn"]>>,
+		nowMs: number,
+	) => {
+		await scheduleOutboxFlush(nowMs, 0)
+		const state = store().getState()
+		if (state.status === "idle") {
+			await syncNonRunningRecoveryAlarm(nowMs, state)
 		}
-		if (openRequestId !== null) {
-			const reqEndRow = await currentStore.appendEvent({
-				eventId: submittedSessionEventId(meta.sessionId, `req-end:${turn}:${segment}`),
-				turn,
-				type: "span.model_request_end",
-				payload: {
-					type: "span.model_request_end",
-					turn,
-					request_seq: segment,
-					model_request_start_id: openRequestId,
-					model_usage: EMPTY_MODEL_USAGE,
-					is_error: true,
-				},
-			})
-			await publishEventIfBus(meta.sessionId, reqEndRow)
+		for (const row of failure.events) {
+			await publishEventIfBus(failure.sessionId, row)
 		}
-		const errRow = await currentStore.appendEvent({
-			eventId: submittedSessionEventId(meta.sessionId, `err:${turn}:${segment}`),
-			turn,
-			type: "session.error",
-			payload: {
-				type: "session.error",
-				turn,
-				error: {
-					type: "recovery_exhausted",
-					message: RECOVERY_EXHAUSTED_MESSAGE,
-					retry_status: { type: "exhausted" },
-				},
-			},
-		})
-		await publishEventIfBus(meta.sessionId, errRow)
-		const preExt = decodeSessionExtendedContext(details.system_context_json)
-		currentStore.patchDetails({
-			open_model_request_id: null,
-			interrupted: false,
-			paused: false,
-		})
-		const idleRow = await currentStore.appendEvent({
-			eventId: submittedSessionEventId(meta.sessionId, `idle:${turn}:${segment}`),
-			turn,
-			type: "session.status_idle",
-			payload: {
-				type: "session.status_idle",
-				turn,
-				stop_reason: { type: "retries_exhausted" },
-				...(cancelledIds.length === 0 ? {} : { event_ids: cancelledIds }),
-				usage: preExt.turn_usage,
-			},
-		})
-		await publishEventIfBus(meta.sessionId, idleRow)
-		const refreshedDetails = currentStore.getDetails()
-		const refreshedExt = decodeSessionExtendedContext(refreshedDetails.system_context_json)
-		currentStore.patchDetails({
-			system_context_json: JSON.stringify({
-				...refreshedExt,
-				preview: {
-					...EMPTY_PREVIEW_STATE,
-					stopped_request_id: openRequestId ?? refreshedExt.preview.stopped_request_id,
-				},
-				turn_completed_at: {
-					...(refreshedExt.turn_completed_at ?? {}),
-					[String(turn)]: refreshedExt.turn_completed_at?.[String(turn)] ?? idleRow.createdAt,
-				},
-			}),
-		})
 	}
 
 	const deliverOutboxItem = async (
@@ -1256,6 +1175,17 @@ export const makeSessionObjectController = (
 			throw new Error(
 				`Outbox item ${item.seq} was written by a newer release; it waits for that release to deliver it.`,
 			)
+		}
+		if (item.kind === "idle_webhook") {
+			if (options.webhookEvents !== undefined) {
+				const event = decodeIdleWebhook(item.payloadJson)
+				await runEffect(
+					options.webhookEvents.publish(
+						sessionWebhookEvent(event.workspaceId, event.sessionId, event, "session.status_idled"),
+					),
+				)
+			}
+			return
 		}
 		if (item.kind === "trace_export") {
 			const delivered = await runEffect(
@@ -1461,6 +1391,10 @@ export const makeSessionObjectController = (
 
 		// Case 1: idle with undrained pending inputs (completing isolate crashed before draining).
 		if (state.status === "idle") {
+			// A failure can commit just before the outbox alarm is armed.
+			if (!outboxAlarmArmed && currentStore.countPendingOutbox() > 0) {
+				await scheduleOutboxFlush(nowMs)
+			}
 			if (!isAutoDrainableStopReason(state.lastStopReason)) {
 				return
 			}
@@ -1489,13 +1423,17 @@ export const makeSessionObjectController = (
 		}
 
 		// Case 3: heartbeat is stale -> record ONE recovery_strike right here (alarm-only strikes).
-		const strike = currentStore.applyAction({ type: "recovery_strike", atMs: nowMs }, nowMs)
-		if (strike.failedByRecoveryExhaustion) {
-			await sealRecoveryExhausted(currentStore, snapshot)
-			if (!outboxAlarmArmed && currentStore.countPendingOutbox() > 0) {
-				await scheduleOutboxFlush(nowMs)
-			}
-			await cancelRecoveryAlarm()
+		const failure = currentStore.failRunningTurn(
+			{
+				turn: state.turn,
+				segment: details.model_requests_started,
+				openRequestId: details.open_model_request_id,
+			},
+			"recovery_strike",
+			nowMs,
+		)
+		if (failure !== null) {
+			await publishFailedTurn(failure, nowMs)
 			return
 		}
 
@@ -1711,6 +1649,17 @@ export const makeSessionObjectController = (
 		getState: () => Effect.sync(() => store().getState()),
 		getSnapshot: () => Effect.sync(() => store().getSnapshot()),
 		slot: () => Effect.sync(() => store().slot()),
+		failInterruptedTurn: (fence) =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.promise(async () => {
+					const failure = store().failRunningTurn(fence, "abandon_interrupted_turn", nowMs)
+					if (failure === null) {
+						return false
+					}
+					await publishFailedTurn(failure, nowMs)
+					return true
+				}),
+			),
 		applyAction: (action) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
@@ -2408,6 +2357,7 @@ export const SessionDOLive = SessionDO.make(
 					getSnapshot: controller.getSnapshot,
 					slot: controller.slot,
 					applyAction: controller.applyAction,
+					failInterruptedTurn: controller.failInterruptedTurn,
 					submitUserInput: controller.submitUserInput,
 					listPendingInputs: controller.listPendingInputs,
 					cancelPendingInput: controller.cancelPendingInput,
