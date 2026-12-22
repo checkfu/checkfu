@@ -111,6 +111,9 @@ const collectBinaryContent = async (
 					throw signal.reason
 				}
 				const next = await reader.read()
+				if (signal.aborted) {
+					throw signal.reason
+				}
 				if (next.done) {
 					break
 				}

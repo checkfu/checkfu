@@ -583,3 +583,88 @@ describe("streamed file downloads", () => {
 		}
 	})
 })
+
+it.each([
+	["file", "abort"],
+	["artifact", "abort"],
+	["workspace", "abort"],
+	["file", "close"],
+	["file", "timeout"],
+	["file", "abort before first byte"],
+])("rejects a stalled %s download on %s", async (resource, reason) => {
+	const caller = new AbortController()
+	const reading = Promise.withResolvers<void>()
+	const release = Promise.withResolvers<void>()
+	let requests = 0
+	let cancelled = 0
+	let first = true
+	const body = new ReadableStream<Uint8Array>(
+		{
+			pull(controller) {
+				if (first && reason !== "abort before first byte") {
+					first = false
+					controller.enqueue(Uint8Array.of(1, 2, 3))
+					return
+				}
+				reading.resolve()
+				return release.promise
+			},
+			cancel() {
+				cancelled++
+				return release.promise
+			},
+		},
+		{ highWaterMark: 0 },
+	)
+	const client = new Checkfu({
+		...common,
+		maxRetries: 0,
+		fetch: async () => {
+			requests++
+			return new Response(body)
+		},
+	})
+	try {
+		const options = { signal: caller.signal, timeout: reason === "timeout" ? 100 : 3000 }
+		const request =
+			resource === "artifact"
+				? client.artifacts.versions.bytes("art_download", 2, { file: "output.bin" }, options)
+				: resource === "workspace"
+					? client.sessions.workspace.downloadBytes(
+							"sess_download",
+							{ path: "/workspace/out.bin" },
+							options,
+						)
+					: client.files.bytes(id, options)
+		const rejected = expect(request).rejects.toMatchObject({
+			_tag: reason === "timeout" ? "APIConnectionTimeoutError" : "APIUserAbortError",
+		})
+		await reading.promise
+		if (reason === "close") {
+			await client.close()
+		} else if (reason !== "timeout") {
+			caller.abort()
+		}
+		await rejected
+		expect(requests).toBe(1)
+		expect(cancelled).toBe(1)
+		expect(body.locked).toBe(false)
+	} finally {
+		release.resolve()
+		await client.close()
+	}
+})
+
+it.each([true, false])("accepts clean EOF with declared length %s", async (declared) => {
+	const bytes = Uint8Array.of(1, 2, 3)
+	const client = new Checkfu({
+		...common,
+		maxRetries: 0,
+		fetch: async () => new Response(bytes, { headers: declared ? { "content-length": "3" } : {} }),
+	})
+	try {
+		expect(await client.files.bytes(id)).toEqual(bytes)
+	} finally {
+		await client.close()
+	}
+})
