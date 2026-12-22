@@ -540,6 +540,39 @@ describe("checkfu run", () => {
 		),
 	)
 
+	it.live("aborts a stalled run request without submitting another prompt", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const attempts: Array<Request> = []
+				const result = yield* cli.run(["run", "--timeout", "1", "hello"], {
+					env: { CHECKFU_API_KEY: TEST_API_KEY },
+					interceptFetch: (next, request) => {
+						if (request.method !== "POST" || !new URL(request.url).pathname.endsWith("/runs")) {
+							return next(request)
+						}
+						attempts.push(request)
+						return new Promise<Response>((resolve, reject) => {
+							const timer = setTimeout(() => resolve(new Response(null, { status: 400 })), 3000)
+							request.signal.addEventListener(
+								"abort",
+								() => {
+									clearTimeout(timer)
+									reject(request.signal.reason)
+								},
+								{ once: true },
+							)
+						})
+					},
+				})
+				expect(attempts).toHaveLength(1)
+				expect(attempts[0]?.signal.aborted).toBe(true)
+				expect(result.exitCode).toBe(7)
+				expect(result.stderr).toMatch(/sess_.*before retrying/u)
+			}),
+		),
+	)
+
 	it.live(
 		"supports --agent by name, --environment, --harness, --model, and terminal raw output",
 		() =>

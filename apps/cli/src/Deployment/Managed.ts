@@ -1,6 +1,16 @@
 import { execFile, spawn } from "node:child_process"
 import { createHash } from "node:crypto"
-import { mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises"
+import {
+	lstat,
+	mkdir,
+	open,
+	readFile,
+	readdir,
+	rename,
+	rm,
+	stat,
+	writeFile,
+} from "node:fs/promises"
 import { delimiter, dirname, join } from "node:path"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -91,6 +101,8 @@ const readManifest = async (file: string, release?: DeploymentRelease) => {
 	}
 }
 
+const replacedOperationLock = new Error("The operation lock was replaced.")
+
 /** The lock spans resolution, installation, Alchemy, readiness, and saving the connection. */
 export const acquireOperation = async (directory: string): Promise<() => Promise<void>> => {
 	await mkdir(directory, { recursive: true, mode: 0o700 })
@@ -107,7 +119,9 @@ export const acquireOperation = async (directory: string): Promise<() => Promise
 			{ cause: error },
 		)
 	}
+	let owned
 	try {
+		owned = await handle.stat()
 		await handle.writeFile(JSON.stringify({ pid: process.pid }))
 	} catch (error) {
 		await rm(file, { force: true })
@@ -115,7 +129,13 @@ export const acquireOperation = async (directory: string): Promise<() => Promise
 	} finally {
 		await handle.close()
 	}
-	return () => rm(file, { force: true })
+	return async () => {
+		const current = await lstat(file)
+		if (current.dev !== owned.dev || current.ino !== owned.ino) {
+			throw replacedOperationLock
+		}
+		await rm(file)
+	}
 }
 
 export const installDependencies = (
@@ -662,7 +682,27 @@ export const makeManagedResolver =
 
 			yield* Effect.acquireRelease(
 				attempt(() => acquireOperation(join(directory.value, "deploy"))),
-				(release) => Effect.promise(release).pipe(Effect.ignore),
+				(release) =>
+					Effect.tryPromise({
+						try: release,
+						catch: (error) => {
+							if (
+								error === replacedOperationLock ||
+								(error instanceof Error && "syscall" in error && "code" in error)
+							) {
+								return "LockReleaseFailed" as const
+							}
+							throw error
+						},
+					}).pipe(
+						Effect.catch(() =>
+							Effect.sync(() =>
+								options.announce(
+									"Warning: Could not release deploy/operation.lock. Check the operation result before retrying. Confirm no deployment operation owns the lock before removing it.",
+								),
+							),
+						),
+					),
 			)
 			const local = yield* attempt(() => resolveManagedStage(directory.value, request))
 			if (request.operation === "destroy" && local.recorded.destroy?.phase === "confirmed") {

@@ -119,6 +119,11 @@ const decodeRow = (row: SqlRow): TenantRunIndexRow => ({
 	handed_off: rowNumber(row, "handed_off") === 1,
 })
 
+// Integer division selects the zero-based rank. An empty sample has no element at index zero.
+const percentile = (column: "duration_ms" | "first_token_ms", tenths: 5 | 9) =>
+	`json_extract(json_group_array(${column} ORDER BY ${column}) FILTER (WHERE ${column} IS NOT NULL),
+				'$[' || (COUNT(${column}) * ${tenths} / 10) || ']')`
+
 const whereOf = (filter: TenantRunIndexFilter) => {
 	// Older builds recorded a turn-0 row for a session ended before its first turn; it is no run.
 	const clauses = ["workspace_id = ?", "turn >= 1"]
@@ -235,33 +240,6 @@ export const makeTenantRunIndex = (sql: DoSql) => {
 		}
 	}
 
-	const percentile = (
-		column: "duration_ms" | "first_token_ms",
-		where: {
-			readonly clauses: ReadonlyArray<string>
-			readonly bindings: ReadonlyArray<string | number>
-		},
-		key: string,
-		value: string | null,
-		fraction: number,
-	): number | null => {
-		const keyClause = value === null ? `${key} IS NULL` : `${key} = ?`
-		const scope = [...where.clauses, keyClause, `${column} IS NOT NULL`].join(" AND ")
-		const scoped = value === null ? [...where.bindings] : [...where.bindings, value]
-		const count = sqlOne(sql, `SELECT COUNT(*) AS n FROM runs_index WHERE ${scope}`, ...scoped)
-		const n = count === undefined ? 0 : rowNumber(count, "n")
-		if (n === 0) {
-			return null
-		}
-		const row = sqlOne(
-			sql,
-			`SELECT ${column} AS v FROM runs_index WHERE ${scope} ORDER BY ${column} LIMIT 1 OFFSET ?`,
-			...scoped,
-			Math.min(n - 1, Math.floor(fraction * n)),
-		)
-		return row === undefined ? null : rowNumber(row, "v")
-	}
-
 	const groupRuns = (
 		filter: TenantRunIndexFilter,
 		groupBy: TenantRunIndexGroupBy,
@@ -270,7 +248,14 @@ export const makeTenantRunIndex = (sql: DoSql) => {
 		const key = GROUP_KEY[groupBy]
 		return sqlAll(
 			sql,
-			`SELECT ${key} AS key, COUNT(*) AS runs, SUM(status = 'completed') AS completed, SUM(status = 'failed') AS failed, COALESCE(SUM(cost_micro_usd), 0) AS cost, COALESCE(SUM(unpriced_requests), 0) AS unpriced FROM runs_index WHERE ${where.clauses.join(" AND ")} GROUP BY ${key} ORDER BY runs DESC, key LIMIT ?`,
+			`SELECT ${key} AS key, COUNT(*) AS runs,
+				SUM(status = 'completed') AS completed, SUM(status = 'failed') AS failed,
+				COALESCE(SUM(cost_micro_usd), 0) AS cost, COALESCE(SUM(unpriced_requests), 0) AS unpriced,
+				${percentile("duration_ms", 5)} AS p50_duration_ms,
+				${percentile("duration_ms", 9)} AS p90_duration_ms,
+				${percentile("first_token_ms", 9)} AS p90_first_token_ms
+			FROM runs_index WHERE ${where.clauses.join(" AND ")}
+			GROUP BY ${key} ORDER BY runs DESC, key LIMIT ?`,
 			...where.bindings,
 			MAX_GROUPS,
 		).map((row) => {
@@ -282,9 +267,9 @@ export const makeTenantRunIndex = (sql: DoSql) => {
 				failed: rowNumber(row, "failed"),
 				cost_micro_usd: rowNumber(row, "cost"),
 				unpriced_requests: rowNumber(row, "unpriced"),
-				p50_duration_ms: percentile("duration_ms", where, key, value, 0.5),
-				p90_duration_ms: percentile("duration_ms", where, key, value, 0.9),
-				p90_first_token_ms: percentile("first_token_ms", where, key, value, 0.9),
+				p50_duration_ms: rowNullableNumber(row, "p50_duration_ms"),
+				p90_duration_ms: rowNullableNumber(row, "p90_duration_ms"),
+				p90_first_token_ms: rowNullableNumber(row, "p90_first_token_ms"),
 			}
 		})
 	}

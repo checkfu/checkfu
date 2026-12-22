@@ -59,12 +59,14 @@ export const makeMembership = (
 		)
 		return row === undefined ? null : decode(row)
 	}
-	const membership = (workspace: string) => {
-		const row = sqlOne(
+	const activeWorkspace = (workspace: string) =>
+		sqlOne(
 			sql,
 			"SELECT membership_revision,membership_watermark FROM workspaces WHERE id=? AND status='active'",
 			workspace,
 		)
+	const membership = (workspace: string) => {
+		const row = activeWorkspace(workspace)
 		if (row === undefined) {
 			return null
 		}
@@ -78,7 +80,7 @@ export const makeMembership = (
 			).map(decode),
 		}
 	}
-	const applyChange = (workspace: string, change: Change) => {
+	const applyChange = (workspace: string, change: Change, inviteId?: string) => {
 		const current = membership(workspace)
 		if (current === null) {
 			return "missing" as const
@@ -116,6 +118,9 @@ export const makeMembership = (
 					current.members.some((m) => m.identifier === change.member.identifier)
 				) {
 					return "conflict" as const
+				}
+				if (inviteId !== undefined) {
+					sql.exec("UPDATE workspace_invites SET accepted_at=? WHERE id=?", ts, inviteId)
 				}
 				insert(change.member)
 				break
@@ -182,7 +187,7 @@ export const makeMembership = (
 	const changeMembership = (workspace: string, change: Change) =>
 		sql.transaction(() => applyChange(workspace, change))
 	const pending = "accepted_at IS NULL AND revoked_at IS NULL AND expires_at>?"
-	const listInvites = (workspace: string) =>
+	const pendingInvites = (workspace: string) =>
 		sqlAll(
 			sql,
 			"SELECT * FROM workspace_invites WHERE workspace_id=? AND " +
@@ -191,13 +196,15 @@ export const makeMembership = (
 			workspace,
 			now(),
 		).map(invite)
+	const listInvites = (workspace: string) =>
+		activeWorkspace(workspace) === undefined ? null : pendingInvites(workspace)
 	const createInvite = (workspace: string, input: TenantMemberInput, hash: string, actor: string) =>
 		sql.transaction(() => {
 			const directory = membership(workspace)
 			if (!directory) {
 				return "missing" as const
 			}
-			const invitations = listInvites(workspace)
+			const invitations = pendingInvites(workspace)
 			if (
 				invitations.length + directory.members.length >= 100 ||
 				[...invitations, ...directory.members].some((m) => m.identifier === input.identifier)
@@ -248,28 +255,15 @@ export const makeMembership = (
 			}
 			const found = invite(row)
 			const workspace = found.workspace_id
-			const directory = membership(workspace)
-			if (
-				!directory ||
-				directory.members.length >= 100 ||
-				directory.members.some((m) => m.identifier === found.identifier)
-			) {
+			const result = applyChange(
+				workspace,
+				{ type: "create", member: { ...found, id: memberId } },
+				found.id,
+			)
+			if (typeof result === "string") {
 				return null
 			}
-			sql.exec("UPDATE workspace_invites SET accepted_at=? WHERE id=?", now(), found.id)
-			const result = applyChange(workspace, {
-				type: "create",
-				member: {
-					id: memberId,
-					identifier: found.identifier,
-					display_name: found.display_name,
-					role: found.role,
-				},
-			})
-			const member =
-				result && typeof result === "object"
-					? result.members.find((m) => m.id === memberId)
-					: undefined
+			const member = result?.members.find((m) => m.id === memberId)
 			if (!member) {
 				throw new Error("Could not save the invited member.")
 			}

@@ -121,6 +121,19 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           turbo-cache: test-${{ matrix.leg.name }}
+      - name: Test the installed Python SDK and both quickstarts
+        if: matrix.leg.name == 'release'
+        shell: bash
+        run: |
+          tmpdir=$(mktemp -d)
+          mkdir "$tmpdir/sdk"
+          cp -R packages/sdk-python/{pyproject.toml,checkfu} "$tmpdir/sdk"
+          python3 -m venv "$tmpdir/venv"
+          py="$tmpdir/venv/bin/python"
+          test -x "$py"
+          "$py" -m pip install "$tmpdir/sdk"
+          "$py" -I -m unittest discover -s packages/sdk-python/tests
+          CHECKFU_TEST_PYTHON="$py" bun run --cwd tools/release test Python.test.ts
       # New image tags are published only after merge. Exercise the same build context locally.
       - name: Build unpublished runner image for the installed package test
         if: matrix.leg.name == 'release'
@@ -143,6 +156,19 @@ jobs:
         run: bun x turbo run test:docs --affected --filter=@checkfu/release
       - if: ${{ !cancelled() && matrix.leg.name == 'api' }}
         run: bun run test:bun
+      - name: Test the Terraform provider against the local API
+        if: matrix.leg.name == 'rest'
+        shell: bash
+        env:
+          GOTOOLCHAIN: go1.26.5
+        run: |
+          bin=$(mktemp -d)
+          curl -fsSL --retry 3 https://releases.hashicorp.com/terraform/1.14.8/terraform_1.14.8_linux_amd64.zip -o "$bin/terraform.zip"
+          echo "56a5d12f47cbc1c6bedb8f5426ae7d5df984d1929572c24b56f4c82e9f9bf709  $bin/terraform.zip" | sha256sum -c -
+          unzip -q "$bin/terraform.zip" terraform -d "$bin"
+          export PATH="$bin:$PATH"
+          go -C tools/terraform test -count=1 ./...
+          CHECKFU_TEST_PROVIDER=1 bun run --cwd tools/release test Provider.test.ts
       - if: ${{ !cancelled() }}
         name: Fail if a test changed any tracked file
         run: git diff --exit-code

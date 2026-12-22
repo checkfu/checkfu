@@ -449,6 +449,122 @@ describe("run summaries", () => {
 		}
 	})
 
+	it("ranks non-null samples in a fixed number of statements for up to 100 groups", () => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			let calls = 0
+			const tenant = makeTenantStore(
+				{
+					...sql,
+					exec: (query, ...bindings) => {
+						calls += 1
+						return sql.exec(query, ...bindings)
+					},
+				},
+				() => 0,
+			)
+			const filter = { workspace_id: "ws_rank" }
+			const counts: Array<number> = []
+			const durations = [600, 200, 100, 200]
+			const tokens = [null, 300, 500, null]
+			const rank = (values: ReadonlyArray<number | null>, fraction: number) => {
+				const samples = values.filter((value) => value !== null).toSorted((a, b) => a - b)
+				return samples[Math.floor(fraction * samples.length)] ?? null
+			}
+			expect(tenant.groupRunIndex(filter, "agent")).toEqual([])
+			for (let n = 1; n <= 101; n++) {
+				const agent_id = "agnt_" + String(n).padStart(3, "0")
+				for (const [i, duration] of durations.entries()) {
+					tenant.recordRunIndex(
+						{
+							...filter,
+							id: agent_id + "_" + i,
+							agent_id,
+							session_id: "s_" + agent_id,
+							agent_version: 1,
+							turn: i + 1,
+							status: "completed",
+							stop_reason: "end_turn",
+							error_type: null,
+							actor: null,
+							cost_micro_usd: 10,
+							input_tokens: 1,
+							output_tokens: 1,
+							tool_calls: 0,
+							started_at: 1000 - duration,
+							finished_at: 1000,
+							first_token_ms: tokens[i] ?? null,
+							first_tool_ms: null,
+							handoff_candidate: null,
+						},
+						1000,
+					)
+				}
+				if ([1, 10, 100, 101].includes(n)) {
+					calls = 0
+					const groups = tenant.groupRunIndex(filter, "agent")
+					counts.push(calls)
+					expect(groups).toEqual(
+						Array.from({ length: Math.min(100, n) }, (_, i) => ({
+							key: "agnt_" + String(i + 1).padStart(3, "0"),
+							runs: 4,
+							completed: 4,
+							failed: 0,
+							cost_micro_usd: 40,
+							unpriced_requests: 0,
+							p50_duration_ms: rank(durations, 0.5),
+							p90_duration_ms: rank(durations, 0.9),
+							p90_first_token_ms: rank(tokens, 0.9),
+						})),
+					)
+				}
+			}
+			expect(tenant.groupRunIndex(filter, "actor")).toMatchObject([
+				{ key: null, runs: 404, p90_first_token_ms: 500 },
+			])
+			sql.exec(
+				"INSERT INTO experiment_sessions(session_id,experiment_id,version) VALUES ('s_agnt_001','exp',1),('s_agnt_002','exp',1)",
+			)
+			sql.exec(
+				"INSERT INTO eval_runs(id,workspace_id,eval_set_id,eval_set_version,agent_id,agent_version,cases_json,created_at) VALUES ('eval','ws_rank','set',1,'agnt_002',1,?,0)",
+				JSON.stringify([{ session_id: "s_agnt_002" }]),
+			)
+			const scoped = {
+				...filter,
+				experiment_id: "exp",
+				without_eval_cases: true,
+				finished_after_ms: 1000,
+				finished_before_ms: 1001,
+			}
+			for (const [mode, key] of [
+				["agent", "agnt_001"],
+				["version", "agnt_001:1"],
+				["actor", null],
+				["error_type", null],
+				["status", "completed"],
+				["day", "0"],
+			] as const) {
+				expect(tenant.groupRunIndex(scoped, mode)).toEqual([
+					{
+						key,
+						runs: 4,
+						completed: 4,
+						failed: 0,
+						cost_micro_usd: 40,
+						unpriced_requests: 0,
+						p50_duration_ms: 200,
+						p90_duration_ms: 600,
+						p90_first_token_ms: 500,
+					},
+				])
+			}
+			expect(tenant.groupRunIndex({ ...scoped, finished_before_ms: 1000 }, "agent")).toEqual([])
+			expect(counts).toEqual([1, 1, 1, 1])
+		} finally {
+			close()
+		}
+	})
+
 	it("keeps the newest copy of a run, lists by filter a page at a time, groups with latency, and forgets old runs", () => {
 		const { sql, close } = makeTestDoSql()
 		try {

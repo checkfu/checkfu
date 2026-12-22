@@ -114,6 +114,7 @@ describe("Named API keys", () => {
 		await run((call) =>
 			Effect.gen(function* () {
 				const path = "/v1/workspaces/ws_default/invites"
+				expect(yield* call("GET", path)).toMatchObject({ status: 200, body: { data: [] } })
 				const accept = (token: string) => call("POST", "/v1/invites/accept", { token }, {})
 				const invite = { identifier: "New@example.test", role: "viewer" }
 				const created = yield* call("POST", path, invite)

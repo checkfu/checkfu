@@ -26,6 +26,8 @@ import {
 	requireImageInput,
 } from "../src/Http/MessageImages.ts"
 import { ModelImageSupport } from "../src/Http/ModelImageSupport.ts"
+import { ObjectUpdating } from "../src/Placement.ts"
+import type { SessionClientService } from "../src/Session/SessionClient.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { makeProviderCredentialTestStore } from "./helpers/ProviderCredentialTestStore.ts"
 import {
@@ -83,7 +85,7 @@ type Call = (
 	method: string,
 	path: string,
 	payload?: unknown,
-) => Effect.Effect<{ readonly status: number; readonly body: any }>
+) => Effect.Effect<{ readonly status: number; readonly retry: string | null; readonly body: any }>
 
 const imagesOf = (context: TranscriptContext, role: "user" | "toolResult") =>
 	context.messages
@@ -104,6 +106,7 @@ const world = async (
 		upload: (content_type: string, bytes: Uint8Array<ArrayBuffer>) => Effect.Effect<{ id: string }>,
 	) => Effect.Effect<void>,
 	resize?: typeof ResizeMessageImage.Service,
+	wrapSessionClient?: (client: SessionClientService) => SessionClientService,
 ) => {
 	const contexts: Array<TranscriptContext> = []
 	const script = async (
@@ -131,6 +134,7 @@ const world = async (
 		return makeAssistantReply(model, null, "seen", 1, 1)
 	}
 	const harness = makePiDurableTestLayer(script, {
+		...(wrapSessionClient === undefined ? {} : { wrapSessionClient }),
 		env: {
 			CHECKFU_API_KEY: TEST_API_KEY,
 			OPENAI_API_KEY: "sk-openai-test",
@@ -153,7 +157,11 @@ const world = async (
 							...(payload === undefined ? {} : { body: payload }),
 						})
 						const text = yield* Effect.promise(() => res.text())
-						return { status: res.status, body: text.length === 0 ? null : JSON.parse(text) }
+						return {
+							status: res.status,
+							retry: res.headers.get("x-should-retry"),
+							body: text.length === 0 ? null : JSON.parse(text),
+						}
 					})
 				const upload = (content_type: string, bytes: Uint8Array<ArrayBuffer>) =>
 					Effect.flatMap(
@@ -524,64 +532,124 @@ describe("image input", () => {
 		)
 	}, 30_000)
 
+	it("reports failed snapshot reads without hiding an existing Session", async () => {
+		let fault: Error | undefined
+		await world(
+			(call) =>
+				Effect.gen(function* () {
+					const id = yield* session(call)
+					const path = "/v1/sessions/" + id
+					for (const [error, status] of [
+						[new ObjectUpdating({ method: "getSnapshot" }), 503],
+						[new Error("private snapshot detail"), 500],
+					] as const) {
+						fault = error
+						for (const route of [path, path + "/events/stream"]) {
+							const failed = yield* call("GET", route)
+							expect(failed.status).toBe(status)
+							expect(failed.retry).toBe(status === 503 ? "true" : null)
+							expect(JSON.stringify(failed.body)).not.toContain("private snapshot detail")
+						}
+					}
+					fault = undefined
+					expect((yield* call("GET", path)).status).toBe(200)
+				}),
+			undefined,
+			(client) => ({
+				forSession: (id) => {
+					const stub = client.forSession(id)
+					return {
+						...stub,
+						getSnapshot: () => (fault === undefined ? stub.getSnapshot() : Effect.die(fault)),
+					}
+				},
+			}),
+		)
+	})
+
 	it("refuses a queued message whose images would make the next turn too large", async () => {
+		let fault: Error | undefined
 		held = new Promise((resolve) => {
 			release = resolve
 		})
-		await world((call, contexts, upload) =>
-			Effect.gen(function* () {
-				const id = yield* session(call)
-				const big = yield* upload("image/png", new Uint8Array(600_000))
-				const withBig = (text: string) =>
-					message([
-						{ type: "text", text },
-						{ type: "image", source: { type: "file", file_id: big.id } },
-					])
-				expect(
-					(yield* call("POST", `/v1/sessions/${id}/events`, {
-						events: [message([{ type: "text", text: "hold" }])],
-					})).status,
-				).toBe(200)
-				const queued = { ...withBig("one"), id: "queued-image-first" }
-				const oversized = { ...withBig("two"), id: "queued-image-second" }
-				const first = yield* call("POST", `/v1/sessions/${id}/events`, { events: [queued] })
-				expect(first.status, JSON.stringify(first.body)).toBe(200)
-				try {
-					const replay = yield* call("POST", `/v1/sessions/${id}/events`, { events: [queued] })
-					expect(replay.status, JSON.stringify(replay.body)).toBe(200)
-					expect(replay.body).toEqual(first.body)
-					const conflicting = yield* call("POST", `/v1/sessions/${id}/events`, {
-						events: [{ ...withBig("changed"), id: queued.id }],
-					})
-					expect(conflicting.status).toBe(409)
-					const mixed = yield* call("POST", `/v1/sessions/${id}/events`, {
-						events: [queued, { ...message([base64(PNG)]), id: "queued-image-small" }],
-					})
-					expect(mixed.status, JSON.stringify(mixed.body)).toBe(200)
-					expect(mixed.body.data[0]).toEqual(first.body.data[0])
-					expect(mixed.body.data).toHaveLength(2)
-					const second = yield* call("POST", `/v1/sessions/${id}/events`, {
+		await world(
+			(call, contexts, upload) =>
+				Effect.gen(function* () {
+					const id = yield* session(call)
+					const big = yield* upload("image/png", new Uint8Array(600_000))
+					const withBig = (text: string) =>
+						message([
+							{ type: "text", text },
+							{ type: "image", source: { type: "file", file_id: big.id } },
+						])
+					expect(
+						(yield* call("POST", `/v1/sessions/${id}/events`, {
+							events: [message([{ type: "text", text: "hold" }])],
+						})).status,
+					).toBe(200)
+					const queued = { ...withBig("one"), id: "queued-image-first" }
+					const oversized = { ...withBig("two"), id: "queued-image-second" }
+					const first = yield* call("POST", `/v1/sessions/${id}/events`, { events: [queued] })
+					expect(first.status, JSON.stringify(first.body)).toBe(200)
+					try {
+						for (const [error, status] of [
+							[new ObjectUpdating({ method: "listPendingInputs" }), 503],
+							[new Error("private pending detail"), 500],
+						] as const) {
+							fault = error
+							const failed = yield* call("POST", `/v1/sessions/${id}/events`, {
+								events: [oversized],
+							})
+							expect(failed.status).toBe(status)
+							expect(JSON.stringify(failed.body)).not.toContain("private pending detail")
+						}
+						fault = undefined
+						const replay = yield* call("POST", `/v1/sessions/${id}/events`, { events: [queued] })
+						expect(replay.status, JSON.stringify(replay.body)).toBe(200)
+						expect(replay.body).toEqual(first.body)
+						const conflicting = yield* call("POST", `/v1/sessions/${id}/events`, {
+							events: [{ ...withBig("changed"), id: queued.id }],
+						})
+						expect(conflicting.status).toBe(409)
+						const mixed = yield* call("POST", `/v1/sessions/${id}/events`, {
+							events: [queued, { ...message([base64(PNG)]), id: "queued-image-small" }],
+						})
+						expect(mixed.status, JSON.stringify(mixed.body)).toBe(200)
+						expect(mixed.body.data[0]).toEqual(first.body.data[0])
+						expect(mixed.body.data).toHaveLength(2)
+						const second = yield* call("POST", `/v1/sessions/${id}/events`, {
+							events: [oversized],
+						})
+						expect(second.status).toBe(400)
+						expect(second.body.error.message).toContain("queued messages")
+					} finally {
+						release()
+					}
+					const all = yield* until(
+						call,
+						id,
+						(events) =>
+							events.filter(
+								(e) => e.type === "session.status_idle" && e.stop_reason?.type === "end_turn",
+							).length === 2,
+					)
+					expect(all.some((e) => e.type === "session.error")).toBe(false)
+					expect(imagesOf(contexts.at(-1)!, "user")).toHaveLength(2)
+					const afterDrain = yield* call("POST", `/v1/sessions/${id}/events`, {
 						events: [oversized],
 					})
-					expect(second.status).toBe(400)
-					expect(second.body.error.message).toContain("queued messages")
-				} finally {
-					release()
-				}
-				const all = yield* until(
-					call,
-					id,
-					(events) =>
-						events.filter(
-							(e) => e.type === "session.status_idle" && e.stop_reason?.type === "end_turn",
-						).length === 2,
-				)
-				expect(all.some((e) => e.type === "session.error")).toBe(false)
-				expect(imagesOf(contexts.at(-1)!, "user")).toHaveLength(2)
-				const afterDrain = yield* call("POST", `/v1/sessions/${id}/events`, {
-					events: [oversized],
-				})
-				expect(afterDrain.status, JSON.stringify(afterDrain.body)).toBe(200)
+					expect(afterDrain.status, JSON.stringify(afterDrain.body)).toBe(200)
+				}),
+			undefined,
+			(client) => ({
+				forSession: (id) => {
+					const stub = client.forSession(id)
+					return {
+						...stub,
+						listPendingInputs: () =>
+							fault === undefined ? stub.listPendingInputs() : Effect.die(fault),
+					}
+				},
 			}),
 		)
 	}, 30_000)

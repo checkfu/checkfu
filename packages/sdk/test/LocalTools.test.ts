@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { Checkfu } from "../src/Checkfu.ts"
 import { defineTool, isLocalToolJsonObject, runWithLocalTools } from "../src/LocalTools.ts"
 import type {
@@ -13,6 +13,7 @@ const fakeSession = (
 	react: (event: LocalToolOutgoingEvent, push: Push) => void,
 	history: ReadonlyArray<LocalToolEvent> = [],
 	closeEvery?: number,
+	receipt: { readonly data?: ReadonlyArray<unknown> } = {},
 ) => {
 	const timeline: Array<LocalToolEvent> = [...history]
 	const sent: Array<LocalToolOutgoingEvent> = []
@@ -36,7 +37,7 @@ const fakeSession = (
 						sent.push(event)
 						react(event, push)
 					}
-					return { data: [] }
+					return receipt
 				},
 				async *stream(_session, { after }, { signal }) {
 					streams += 1
@@ -118,6 +119,121 @@ const adding = (event: LocalToolOutgoingEvent, push: Push) => {
 }
 
 describe("runWithLocalTools", () => {
+	const queued = { data: [{ type: "user.message", id: "msg_2", turn: 2, queued: true }] }
+	const running = (turn: number): LocalToolEvent => ({ type: "session.status_running", turn })
+	const paused = (turn: number, ...ids: Array<string>): LocalToolEvent => ({
+		type: "session.status_idle",
+		turn,
+		stop_reason: { type: "requires_action", event_ids: ids },
+	})
+	const call = (id: string): LocalToolEvent => ({
+		type: "agent.custom_tool_use",
+		id,
+		name: "add_numbers",
+		input: { a: 1, b: 2 },
+	})
+	const options = { sessionId: "ses_1", prompt: "next", tools: [addTool] }
+	it("waits for the queued turn across reconnects and answers only its outstanding calls", async () => {
+		const session = fakeSession(
+			(event, push) => {
+				if (event.type === "user.message") {
+					push(
+						call("foreign"),
+						paused(1, "foreign"),
+						reply("previous"),
+						{ ...idle("end_turn"), turn: 1 },
+						running(2),
+						call("closed"),
+						call("owned"),
+						paused(2, "owned"),
+						paused(2, "owned"),
+					)
+				} else if (event.custom_tool_use_id === "owned") {
+					push(running(2), reply("next"), { ...idle("end_turn"), turn: 2 })
+				}
+			},
+			[{ ...running(1), seq: 5 }],
+			2,
+			queued,
+		)
+		const result = await runWithLocalTools(session.client, options)
+		expect(result.text).toBe("next")
+		expect(result.toolRuns.map((run) => run.callId)).toEqual(["owned"])
+		expect(session.sent).toHaveLength(2)
+		expect(result.events[0]).toMatchObject({ turn: 2, seq: 10 })
+		expect(session.streams()).toBeGreaterThan(1)
+	})
+
+	it("joins messages coalesced into one turn without counting user events", async () => {
+		const session = fakeSession(
+			(_event, push) =>
+				push(
+					{ type: "user.message", id: "msg_2" },
+					{ type: "user.message", id: "msg_3" },
+					reply("previous"),
+					{ ...idle("end_turn"), turn: 1 },
+					running(2),
+					reply("shared"),
+					{ ...idle("end_turn"), turn: 2 },
+				),
+			[],
+			undefined,
+			queued,
+		)
+		expect((await runWithLocalTools(session.client, options)).text).toBe("shared")
+	})
+
+	it("stops on termination while queued without borrowing the active turn's reply", async () => {
+		const session = fakeSession(
+			(_event, push) => push(reply("previous"), { type: "session.status_terminated" }),
+			[],
+			undefined,
+			queued,
+		)
+		expect(await runWithLocalTools(session.client, options)).toMatchObject({
+			text: "",
+			stopReason: "terminated",
+			toolRuns: [],
+		})
+	})
+
+	it("aborts while an earlier turn is paused without executing its tool", async () => {
+		const controller = new AbortController()
+		const session = fakeSession(
+			(_event, push) => push(call("foreign"), paused(1, "foreign")),
+			[],
+			undefined,
+			queued,
+		)
+		const waiting = runWithLocalTools(session.client, { ...options, signal: controller.signal })
+		await vi.waitFor(() => expect(session.streams()).toBe(1))
+		controller.abort()
+		await expect(waiting).rejects.toMatchObject({ name: "AbortError" })
+		expect(session.sent).toHaveLength(1)
+	})
+
+	it("stops when the queued message is cancelled", async () => {
+		const session = fakeSession(
+			(_event, push) =>
+				push(
+					{ type: "user.message_cancelled", cancelled_event_id: "msg_2" },
+					{ type: "session.archived" },
+				),
+			[],
+			undefined,
+			queued,
+		)
+		await expect(runWithLocalTools(session.client, options)).rejects.toThrow(/cancelled/)
+	})
+
+	it.each([
+		{ data: [] },
+		{ data: [{ type: "user.message", turn: null }] },
+		{ data: [{ type: "user.interrupt", turn: 2 }] },
+	])("rejects invalid message receipts %o", async (receipt) => {
+		const session = fakeSession((_event, push) => push(idle("end_turn")), [], undefined, receipt)
+		await expect(runWithLocalTools(session.client, options)).rejects.toThrow(/receipt/)
+	})
 	it("accepts the SDK client", () => {
 		const client: LocalToolSessionClient = new Checkfu({
 			apiKey: "key",

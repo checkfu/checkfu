@@ -17,4 +17,6 @@ CHECKFU_TEST_PYTHON="$py" bun run --cwd tools/release test Python.test.ts
 bun run generate:check
 ```
 
+CI runs the installed tests in the release leg on every PR, merge group and push to main. Locally, set `CHECKFU_TEST_PYTHON` to the absolute path of the installed environment’s interpreter to enable the integration test.
+
 The integration test executes the documented snippets against a temporary local API, replays the session asynchronously and checks a typed missing-resource error. Regenerate the route table with `bun run generate` after API changes.
