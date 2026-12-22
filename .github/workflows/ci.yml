@@ -157,7 +157,7 @@ jobs:
       - if: ${{ !cancelled() && matrix.leg.name == 'api' }}
         run: bun run test:bun
       - name: Test the Terraform provider against the local API
-        if: matrix.leg.name == 'rest'
+        if: matrix.leg.name == 'cli'
         shell: bash
         env:
           GOTOOLCHAIN: go1.26.5

@@ -86,7 +86,8 @@ it("reruns a leg with the command and step limit ci.yml gives it", () => {
 	)
 	expect(named("test (cli)")?.command).not.toContain("CHECKFU_TEST_PYTHON")
 	expect(named("test (release)")?.command).not.toContain("--filter=@checkfu/cli")
-	const provider = named("test (rest)")?.command ?? ""
+	expect(named("test (rest)")?.command).not.toContain("CHECKFU_TEST_PROVIDER")
+	const provider = named("test (cli)")?.command ?? ""
 	expect(provider).toContain("export GOTOOLCHAIN='go1.26.5'")
 	expect(provider).toContain("terraform_1.14.8_linux_amd64.zip")
 	expect(provider).toContain("sha256sum -c")
