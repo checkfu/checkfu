@@ -34,13 +34,7 @@ import type {
 import { placedStub, placement } from "../Placement.ts"
 import { RepoLineageDO } from "../Repo/RepoLineage.do.ts"
 import { RepoWorker } from "../Repo/RepoWorkerDef.ts"
-import {
-	AGENT_UNIX_USER,
-	SandboxError,
-	Sandboxes,
-	machineIdle,
-	machineSizeOf,
-} from "../Sandbox/Sandboxes.ts"
+import { SandboxError, Sandboxes, machineIdle, machineSizeOf } from "../Sandbox/Sandboxes.ts"
 import type { Sandbox } from "../Sandbox/Sandboxes.ts"
 import { SelfHostedWorkFailed } from "../SelfHosted/SelfHostedPlatform.ts"
 import { SelfHostedSandboxes } from "../SelfHosted/SelfHostedSandboxes.ts"
@@ -1761,24 +1755,9 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						),
 					),
 				)
-				// A background process the agent started keeps the machine awake while it runs.
-				const processesRun = Effect.promise(async () => {
-					const { RUNNING_PROCESSES_SCRIPT } = await import("./ProcessTools.ts")
-					const counted = await machine
-						.inRunningMachine((sandbox) =>
-							sandbox.exec(["bash", "-c", RUNNING_PROCESSES_SCRIPT], {
-								timeout: 30_000,
-								user: AGENT_UNIX_USER,
-							}),
-						)
-						.catch(() => ({ running: false as const }))
-					return counted.running && Number(counted.value.stdout.trim()) > 0
-				})
 				const idle = yield* makeCallback(SLEEP, (_: null) =>
-					Effect.suspend(() =>
-						machine.busy()
-							? stayAwake
-							: Effect.flatMap(processesRun, (held) => (held ? stayAwake : putToSleep)),
+					Effect.flatMap(Effect.promise(machine.shouldStayAwake), (held) =>
+						held ? stayAwake : putToSleep,
 					),
 				)
 
