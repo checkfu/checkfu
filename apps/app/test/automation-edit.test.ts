@@ -1031,6 +1031,54 @@ it("refuses to archive a changed automation until the operator sees its new revi
 	}
 })
 
+it("names each history action by run and replays the selected run", async () => {
+	const rows = [2, 1].map(
+		(run) =>
+			({
+				id: "arun_auto_1_" + run,
+				type: "automation_run",
+				automation_id: automation.id,
+				run,
+				status: "started",
+				steps: [],
+				trigger: { type: "manual" },
+				agent: automation.agent,
+				session_id: "sess_auto_1_" + run,
+				error: null,
+				created_at: automation.created_at,
+			}) satisfies JsonAutomationRun,
+	)
+	const sent = stubApi(({ method, path }) => {
+		if (path === "/auth/session") {
+			return scopeFixture
+		}
+		if (method === "POST") {
+			return { status: 202, body: { id: "arun_auto_1_3", automation_id: automation.id, run: 3 } }
+		}
+		if (new URL(path, "https://app.test").pathname === endpoint + "/runs") {
+			return { body: { data: rows, next_page: null } }
+		}
+		return { body: path === endpoint ? { ...automation, run_count: rows.length } : emptyPage }
+	})
+	const page = await openAutomation()
+	try {
+		await page.findByRole("link", { name: "#2" })
+		for (const { run, session_id } of rows) {
+			const link = page.getByRole("link", { name: "Open session for run #" + run })
+			expect(link.getAttribute("href")).toContain("/sessions/" + session_id)
+			expect(page.getByRole("button", { name: "Rerun #" + run })).toBeDefined()
+		}
+		await click(page.getByRole("button", { name: "Rerun #1" }))
+		await waitFor(() =>
+			expect(sent.filter(({ method }) => method === "POST").map(({ path }) => path)).toEqual([
+				"/v1/automation_runs/arun_auto_1_1/rerun?start=agent",
+			]),
+		)
+	} finally {
+		await page.unmount()
+	}
+})
+
 it("refreshes a queued run until its session link is available", async () => {
 	const queued = {
 		id: "arun_auto_1_1",
@@ -1076,7 +1124,7 @@ it("refreshes a queued run until its session link is available", async () => {
 		await waitFor(
 			() => {
 				const history = within(page.getByRole("region", { name: "Runs" }))
-				const link = history.getByRole("link", { name: "Open session" })
+				const link = history.getByRole("link", { name: "Open session for run #1" })
 				const url = new URL(link.getAttribute("href") ?? "", "https://app.test")
 				expect(url.pathname).toBe("/sessions/sess_auto_1_1")
 				expect(url.searchParams.get("from")).toBe(`/automations/${automation.id}/runs/1`)
@@ -1151,8 +1199,14 @@ it.each([
 	const page = await openAutomation()
 	try {
 		await page.findByText(first.message)
-		await click(button(page.container, operation.action))
+		expect(page.getByRole("button", { name: "Decline run #1" })).toBeDefined()
+		await click(
+			page.getByRole("button", {
+				name: operation.action === "Approve" ? "Approve run #1" : "Cancel run #1",
+			}),
+		)
 		await page.findByRole("cell", { name: "Running" })
+		expect(page.getByRole("button", { name: "Cancel run #1" })).toBeDefined()
 		settled = true
 		await waitFor(
 			() => expect(page.container.querySelector("tbody")?.textContent).toContain(operation.result),
