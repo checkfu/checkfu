@@ -6484,3 +6484,43 @@ describe("requests the SDK sends", () => {
 		expect(requests).toEqual([])
 	})
 })
+
+it("applies the retry policy of each generated write method", async () => {
+	const rateLimit = apiErrorBody("rate_limit_error", "Slow down")
+	const safeOnly = [2, 2, 1, 1, 1, 1]
+	for (const [status, body, suppress, expected] of [
+		[503, {}, false, safeOnly],
+		[429, {}, false, safeOnly],
+		[429, rateLimit, false, [2, 2, 2, 2, 2, 2]],
+		[429, rateLimit, true, [1, 1, 1, 1, 1, 1]],
+		[429, { ...rateLimit, unconfirmed_index: 0 }, false, safeOnly],
+		[429, { ...rateLimit, accepted: [{ id: "evt_1" }] }, false, safeOnly],
+	] as const) {
+		const fetch = vi.fn(async () =>
+			jsonResponse(body, status, {
+				"retry-after-ms": "1",
+				...(suppress ? { "x-should-retry": "false" } : {}),
+			}),
+		)
+		await using client = new Checkfu({
+			apiKey: "ck_test",
+			baseURL: "https://fixture.invalid",
+			fetch,
+			maxRetries: 1,
+		})
+		const counts = []
+		for (const call of [
+			() => client.files.delete("file"),
+			() => client.webhooks.pause("webhook"),
+			() => client.memoryStores.memories.delete("store", "memory"),
+			() => client.sessions.resources.delete("resource", { session_id: "session" }),
+			() => client.automations.pause("automation"),
+			() => client.automationRuns.resume("run", { node: "wait", token: "fixture" }),
+		]) {
+			fetch.mockClear()
+			await expect(call()).rejects.toMatchObject({ status })
+			counts.push(fetch.mock.calls.length)
+		}
+		expect(counts).toEqual(expected)
+	}
+})
