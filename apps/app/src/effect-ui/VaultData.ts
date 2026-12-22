@@ -111,15 +111,11 @@ export class ListVaultCredentials extends Query.InfiniteService<ListVaultCredent
 	static readonly layer = this.toLayer(({ vaultId }, cursor) =>
 		Effect.tryPromise({
 			try: async (signal) => {
-				const list = await checkfu.vaults.credentials.list(
-					vaultId,
-					true,
-					Option.getOrUndefined(cursor),
-					signal,
-				)
+				const page = Option.getOrUndefined(cursor)
+				const list = await checkfu.vaults.credentials.list(vaultId, true, page, signal)
 				return {
 					data: list.data.map(credentialView),
-					cursor: Option.getOrNull(cursor),
+					cursor: page ?? null,
 					next_page: list.next_page,
 				}
 			},
