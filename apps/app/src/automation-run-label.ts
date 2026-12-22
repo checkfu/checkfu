@@ -52,7 +52,11 @@ export const runSourceLabel = (
 		return runTriggerLabels[type]
 	}
 	const event = incoming.event ? ` · ${incoming.event}` : ""
-	return sources[incoming.source] + event
+	const catalogName = incoming.catalog_source
+		?.split("-")
+		.map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+		.join(" ")
+	return (catalogName ?? sources[incoming.source]) + event
 }
 
 type NamedRun = Pick<JsonAutomationRun, "automation_id" | "automation_name" | "run">

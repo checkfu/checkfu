@@ -11041,6 +11041,7 @@ export interface PromiseOperationTypes {
 						| "polar"
 						| "resend"
 						| "stripe"
+					readonly catalog_source?: string
 					readonly event?: string
 				}
 				readonly agent: { readonly id: string; readonly version: number } | null
@@ -11179,6 +11180,7 @@ export interface PromiseOperationTypes {
 					| "polar"
 					| "resend"
 					| "stripe"
+				readonly catalog_source?: string
 				readonly event?: string
 			}
 			readonly agent: { readonly id: string; readonly version: number } | null
@@ -12075,6 +12077,7 @@ export interface PromiseOperationTypes {
 						| "polar"
 						| "resend"
 						| "stripe"
+					readonly catalog_source?: string
 					readonly event?: string
 				}
 				readonly agent: { readonly id: string; readonly version: number } | null
@@ -12179,6 +12182,7 @@ export interface PromiseOperationTypes {
 					| "polar"
 					| "resend"
 					| "stripe"
+				readonly catalog_source?: string
 				readonly event?: string
 			}
 			readonly agent: { readonly id: string; readonly version: number } | null

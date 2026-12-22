@@ -723,7 +723,9 @@ it(
 			const signPayload = (body: typeof payload) =>
 				"sha256=" + createHmac("sha256", formSecret).update(JSON.stringify(body)).digest("base64")
 			const postForm = (body: typeof payload, signature = signPayload(body)) =>
-				request("POST", catalogBinding.path, body, { "typeform-signature": signature })
+				request<{ readonly run_id: string }>("POST", catalogBinding.path, body, {
+					"typeform-signature": signature,
+				})
 			expect(yield* postForm(payload)).toMatchObject({ status: 401 })
 			const installedSecret = yield* request("PUT", catalogPath + "/signing_secret", {
 				signing_secret: formSecret,
@@ -746,6 +748,18 @@ it(
 				body: { run_id: expect.stringMatching(/^arun_/u) },
 			})
 			expect(yield* postForm(payload)).toEqual(received)
+			const catalogRun = {
+				id: received.body.run_id,
+				incoming: { source: "webhook", catalog_source: "typeform", event: "form_response" },
+			}
+			expect(yield* request("GET", "/v1/automation_runs/" + catalogRun.id)).toMatchObject({
+				status: 200,
+				body: catalogRun,
+			})
+			expect(yield* request("GET", "/v1/automation_runs")).toMatchObject({
+				status: 200,
+				body: { data: expect.arrayContaining([expect.objectContaining(catalogRun)]) },
+			})
 			expect(yield* request("DELETE", catalogPath)).toMatchObject({ status: 200 })
 			expect(yield* postForm(payload)).toMatchObject({ status: 404 })
 			const audit = yield* request<{
