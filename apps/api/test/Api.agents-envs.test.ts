@@ -2078,9 +2078,24 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					expect(stale.status).toBe(409)
 					expect((yield* errorOf(stale)).message).toBe("Agent version does not match.")
 
+					const archive = `/v1/agents/${agent.id}/archive`
+					const misplaced = yield* sendRequest(apiFetch, {
+						method: "POST",
+						path: archive,
+						headers: AUTH_HEADERS,
+						body: { version: 1 },
+					})
+					expect(misplaced.status).toBe(400)
+					expect((yield* errorOf(misplaced)).message).toContain("query")
+					const staleArchive = yield* sendRequest(apiFetch, {
+						method: "POST",
+						path: archive + "?version=1",
+						headers: AUTH_HEADERS,
+					})
+					expect(staleArchive.status).toBe(409)
 					const archiveRes = yield* sendRequest(apiFetch, {
 						method: "POST",
-						path: `/v1/agents/${agent.id}/archive`,
+						path: archive + "?version=8",
 						headers: AUTH_HEADERS,
 					})
 					expect(archiveRes.status).toBe(200)

@@ -60,7 +60,6 @@ import * as DateTime from "effect/DateTime"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
-import * as Stream from "effect/Stream"
 import type * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Iterable from "effect/Iterable"
@@ -151,6 +150,7 @@ import {
 	idempotentCommandId,
 	rateLimited,
 	reject,
+	requireEmptyBody,
 	rejectWorkspacePaused,
 	reusedKey,
 	rejectArchived,
@@ -2226,14 +2226,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			key: string | undefined,
 			request: HttpServerRequest.HttpServerRequest,
 		) {
-			const first = yield* request.stream.pipe(
-				Stream.filter((chunk) => chunk.byteLength > 0),
-				Stream.runHead,
-				Effect.catch(() => reject(400, "The request body could not be read.")),
-			)
-			if (Option.isSome(first)) {
-				return yield* reject(400, "run takes no body. Send input to run_with_input.")
-			}
+			yield* requireEmptyBody(request, "run takes no body. Send input to run_with_input.")
 			const workspaceId = yield* CurrentWorkspace
 			const { config } = yield* loadAutomation(id, workspaceId)
 			return yield* queueRunWithIdempotency({

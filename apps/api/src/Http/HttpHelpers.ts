@@ -29,6 +29,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
+import * as Stream from "effect/Stream"
 import * as Predicate from "effect/Predicate"
 import * as References from "effect/References"
 import * as Schema from "effect/Schema"
@@ -165,6 +166,20 @@ export const reject = <S extends ErrorStatus>(
 			),
 		),
 	)
+
+export const requireEmptyBody = Effect.fnUntraced(function* (
+	request: HttpServerRequest.HttpServerRequest,
+	message: string,
+) {
+	const first = yield* request.stream.pipe(
+		Stream.filter((chunk) => chunk.byteLength > 0),
+		Stream.runHead,
+		Effect.catch(() => reject(400, "The request body could not be read.")),
+	)
+	if (Option.isSome(first)) {
+		return yield* reject(400, message)
+	}
+})
 
 /** Refuses a change to, or use of, a resource that is archived. */
 export const rejectArchived = (message: string, resourceId?: string) =>
