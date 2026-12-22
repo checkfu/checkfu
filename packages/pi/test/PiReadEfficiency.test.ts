@@ -15,6 +15,7 @@ import type {
 import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare"
 import { obj, str } from "@earendil-works/pi-schema"
 import * as Effect from "effect/Effect"
+import * as Latch from "effect/Latch"
 import { describe, expect, it, vi } from "vitest"
 
 vi.mock("agents/lifecycle", () => {
@@ -192,7 +193,7 @@ vi.mock("agents/harness/pi", () => {
 	return { PiHarness }
 })
 import { toolLimitLog } from "../src/Harness/ToolLimit.ts"
-import { actionsExtension, customToolsExtension } from "../src/Pi/PiActions.ts"
+import { actionsExtension, customToolsExtension, parkedActions } from "../src/Pi/PiActions.ts"
 import {
 	answerPiDurableCall,
 	readPiDurableToolEvents,
@@ -1595,6 +1596,239 @@ describe("settleOrPause event-driven observeTaskGraph", () => {
 			}
 			expect(detachCalls).toBe(observeCalls)
 		} finally {
+			await backend.close()
+		}
+	})
+
+	it.each(["rejected", "ended", "absent"] as const)(
+		"recovers a parked custom tool after %s observation",
+		async (mode) => {
+			let step = 0
+			const models = makeScriptedPiModels(async (model) =>
+				++step === 1
+					? makeToolCallReply(model, null, [{ id: "tc_custom", name: "ask_human", arguments: {} }])
+					: makeAssistantReply(model, null, "done", 12, 6),
+			)
+			const registry = createCheckfuRegistry()
+			registry.install(
+				customToolsExtension([
+					{
+						type: "custom",
+						name: "ask_human",
+						description: "Ask",
+						input_schema: { type: "object", properties: {} },
+					},
+				]),
+			)
+			registry.install(
+				actionsExtension(
+					() => undefined,
+					undefined,
+					(name) => name === "ask_human",
+				),
+			)
+			const backend = await createInMemoryPiDurableBackend(models, 1, registry, () => true, {
+				model: (provider, modelId) => models.getModel(provider, modelId),
+			})
+			const operationId = "op:observation"
+			const release = Latch.makeUnsafe(false)
+			const abort = new AbortController()
+			try {
+				const pi = await backend.pi()
+				const observe = pi.observeTaskGraph.bind(pi)
+				let detached = 0
+				if (mode === "absent") {
+					Object.defineProperty(pi, "observeTaskGraph", {
+						value: undefined,
+						configurable: true,
+						writable: true,
+					})
+				} else {
+					pi.observeTaskGraph = async (observer, context) => {
+						const obs = await observe({ advance: () => {}, end: () => {} }, context)
+						await Effect.runPromise(release.await)
+						if (mode === "rejected") {
+							obs.detach()
+							throw new Error("attach failed")
+						}
+						observer.end({ kind: "ended" })
+						return {
+							value: obs.value,
+							detach() {
+								detached++
+								obs.detach()
+							},
+						}
+					}
+				}
+				const submit = vi.fn(backend.submit)
+				const wait = vi.fn(backend.wait)
+				const running = Effect.runPromise(
+					runPiDurableTurn(
+						{ ...backend, submit, wait },
+						{
+							operationId,
+							unpublishedOperationIds: [],
+							turn: 1,
+							provider: "openai",
+							modelId: "gpt-4o-mini",
+							system: null,
+							text: "Ask",
+						},
+					).pipe(Effect.timeout("3 seconds")),
+					{ signal: abort.signal },
+				)
+				await expect.poll(() => parkedActions(pi, 1)).toMatchObject([{ awaits: "result" }])
+				release.openUnsafe()
+				const paused = await running
+				expect(paused.ok).toBe("paused")
+				if (paused.ok !== "paused") {
+					return
+				}
+				expect(wait).toHaveBeenCalledTimes(1)
+				expect(wait.mock.calls[0]?.[1]?.aborted).toBe(true)
+				expect(detached).toBe(mode === "ended" ? 1 : 0)
+				pi.observeTaskGraph = observe
+				const recovered = await Effect.runPromise(recoverPiDurableTurn(backend, operationId))
+				expect(recovered).toMatchObject({ ok: "paused", calls: paused.calls })
+				const call = paused.calls[0]
+				await Effect.runPromise(
+					answerPiDurableCall(backend, call.tool_use_id, {
+						type: "result",
+						text: "yes",
+						is_error: false,
+					}),
+				)
+				expect(await Effect.runPromise(recoverPiDurableTurn(backend, operationId))).toMatchObject({
+					ok: true,
+					reply: { text: "done" },
+				})
+				expect(submit).toHaveBeenCalledTimes(1)
+				expect(step).toBe(2)
+			} finally {
+				release.openUnsafe()
+				abort.abort()
+				await backend.close()
+			}
+		},
+	)
+
+	it.each(["settled", "failed", "interrupted"] as const)(
+		"detaches a late subscription when the wait is %s",
+		async (mode) => {
+			const attach = Latch.makeUnsafe(false)
+			const acquired = Latch.makeUnsafe(false)
+			const models = makeScriptedPiModels(async (model) =>
+				makeAssistantReply(model, null, "ready", 8, 2),
+			)
+			const backend = await createInMemoryPiDurableBackend(
+				models,
+				1,
+				createCheckfuRegistry(),
+				() => true,
+				{
+					model: (provider, modelId) => models.getModel(provider, modelId),
+				},
+			)
+			try {
+				const pi = await backend.pi()
+				const observe = pi.observeTaskGraph.bind(pi)
+				const detach = vi.fn()
+				pi.observeTaskGraph = async (observer, context) => {
+					const obs = await observe(observer, context)
+					acquired.openUnsafe()
+					await Effect.runPromise(attach.await)
+					return {
+						value: obs.value,
+						detach() {
+							detach()
+							obs.detach()
+						},
+					}
+				}
+				const abort = new AbortController()
+				const wait = vi.fn(async (id: string, signal?: AbortSignal) => {
+					await Effect.runPromise(acquired.await)
+					if (mode === "failed") {
+						throw new Error("settlement failed")
+					}
+					if (mode === "interrupted") {
+						abort.abort()
+					}
+					return backend.wait(id, signal)
+				})
+				const running = Effect.runPromise(
+					runPiDurableTurn(
+						{ ...backend, wait },
+						{
+							operationId: "op:late-attach",
+							unpublishedOperationIds: [],
+							turn: 1,
+							provider: "openai",
+							modelId: "gpt-4o-mini",
+							system: null,
+							text: "Reply",
+						},
+					),
+					{ signal: abort.signal },
+				)
+				if (mode === "settled") {
+					expect(await running).toMatchObject({ ok: true, reply: { text: "ready" } })
+				} else if (mode === "failed") {
+					await expect(running).rejects.toThrow("settlement failed")
+				} else {
+					await expect(running).rejects.toThrow()
+					expect(wait.mock.calls[0]?.[1]?.aborted).toBe(true)
+				}
+				attach.openUnsafe()
+				await expect.poll(() => detach.mock.calls.length).toBe(1)
+			} finally {
+				attach.openUnsafe()
+				await backend.close()
+			}
+		},
+	)
+
+	it("settles without waiting for an in-flight pause check", async () => {
+		const inspecting = Latch.makeUnsafe(false)
+		const resume = Latch.makeUnsafe(false)
+		const models = makeScriptedPiModels(async (model) => {
+			await Effect.runPromise(inspecting.await)
+			return makeAssistantReply(model, null, "settled", 5, 2)
+		})
+		const backend = await createInMemoryPiDurableBackend(
+			models,
+			1,
+			createCheckfuRegistry(),
+			() => true,
+			{
+				model: (provider, modelId) => models.getModel(provider, modelId),
+			},
+		)
+		try {
+			const pi = await backend.pi()
+			Object.defineProperty(pi, "observeTaskGraph", { value: undefined, configurable: true })
+			const inspect = pi.inspect.bind(pi)
+			pi.inspect = async (context) => {
+				inspecting.openUnsafe()
+				await Effect.runPromise(resume.await)
+				return inspect(context)
+			}
+			const result = await Effect.runPromise(
+				runPiDurableTurn(backend, {
+					operationId: "op:slow-check",
+					unpublishedOperationIds: [],
+					turn: 1,
+					provider: "openai",
+					modelId: "gpt-4o-mini",
+					system: null,
+					text: "Reply",
+				}).pipe(Effect.timeout("2 seconds")),
+			)
+			expect(result).toMatchObject({ ok: true, reply: { text: "settled" } })
+		} finally {
+			inspecting.openUnsafe()
+			resume.openUnsafe()
 			await backend.close()
 		}
 	})
