@@ -135,10 +135,12 @@ export interface LocalToolSessionClient {
 			readonly list: (
 				sessionId: string,
 				params: { readonly limit: number; readonly order: "desc" },
+				options?: { readonly signal?: AbortSignal | undefined },
 			) => PromiseLike<{ readonly data: ReadonlyArray<StreamedSessionEvent> }>
 			readonly send: (
 				sessionId: string,
 				params: { readonly events: ReadonlyArray<LocalToolOutgoingEvent> },
+				options?: { readonly signal?: AbortSignal | undefined },
 			) => PromiseLike<object>
 			readonly stream: (
 				sessionId: string,
@@ -329,15 +331,20 @@ export const runWithLocalTools = async (
 	let channel: SessionToolChannel | undefined
 	let assistantText = ""
 
-	const latest = await events.list(options.sessionId, { limit: 1, order: "desc" })
+	const request = { signal: options.signal }
+	const latest = await events.list(options.sessionId, { limit: 1, order: "desc" }, request)
 	options.signal?.throwIfAborted()
 	const newest = latest.data[0] === undefined ? undefined : readEvent(latest.data[0])
 	let lastSeq = newest?.seq
 
 	const receipt = readMessageReceipt(
-		await events.send(options.sessionId, {
-			events: [{ type: "user.message", content: [{ type: "text", text: options.prompt }] }],
-		}),
+		await events.send(
+			options.sessionId,
+			{
+				events: [{ type: "user.message", content: [{ type: "text", text: options.prompt }] }],
+			},
+			request,
+		),
 	)
 	let activeTurn: number | undefined
 
@@ -399,7 +406,7 @@ export const runWithLocalTools = async (
 				}
 				await channel.submit(result)
 			} else {
-				await events.send(options.sessionId, { events: [result] })
+				await events.send(options.sessionId, { events: [result] }, request)
 			}
 		}
 	}

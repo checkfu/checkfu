@@ -234,6 +234,100 @@ describe("runWithLocalTools", () => {
 		const session = fakeSession((_event, push) => push(idle("end_turn")), [], undefined, receipt)
 		await expect(runWithLocalTools(session.client, options)).rejects.toThrow(/receipt/)
 	})
+	it.each([1, 2, 4, 0])(
+		"honors cancellation while waiting for credential %i (0 completes normally)",
+		async (hold) => {
+			const entered = Promise.withResolvers<void>()
+			const pending = Promise.withResolvers<string>()
+			const controller = new AbortController()
+			const sent: Array<string> = []
+			const posts: Array<unknown> = []
+			let credentials = 0
+			const client = new Checkfu({
+				baseURL: "http://localhost:1337",
+				maxRetries: 0,
+				apiKey: () => {
+					if (++credentials === hold) {
+						entered.resolve()
+						return pending.promise
+					}
+					return Promise.resolve("ck_test_key")
+				},
+				fetch: async (input, init) => {
+					const request = new Request(input, init)
+					sent.push(request.method)
+					expect(request.signal.aborted).toBe(false)
+					if (request.method === "POST") {
+						posts.push(await request.json())
+						return Response.json({
+							data: [{ type: "user.message", id: "msg_1", turn: 1, queued: false }],
+						})
+					}
+					if (!request.url.includes("/stream")) {
+						return Response.json({ data: [], next_page: null })
+					}
+					const frames = [
+						running(1),
+						{ ...call("evt_2"), tool_use_id: "tool_2", name: "unknown" },
+						{ ...paused(1, "evt_2"), stop_details: null },
+						{ ...idle("end_turn"), turn: 1, stop_details: null },
+					].map((event, index) => {
+						const seq = index + 1
+						const data = {
+							...event,
+							id: "evt_" + seq,
+							seq,
+							created_at: "2026-01-02T03:04:05.000Z",
+							processed_at: null,
+						}
+						return (
+							"id: " + seq + "\nevent: " + event.type + "\ndata: " + JSON.stringify(data) + "\n\n"
+						)
+					})
+					return new Response(frames.join(""), { headers: { "content-type": "text/event-stream" } })
+				},
+			})
+			try {
+				const run = runWithLocalTools(client, {
+					sessionId: "sess_1",
+					prompt: "Go",
+					tools: [],
+					signal: controller.signal,
+				})
+				if (hold === 0) {
+					await expect(run).resolves.toMatchObject({ stopReason: "end_turn" })
+					expect(sent).toEqual(["GET", "POST", "GET", "POST"])
+					expect(posts[1]).toMatchObject({
+						events: [
+							{ type: "user.custom_tool_result", custom_tool_use_id: "tool_2", is_error: true },
+						],
+					})
+					return
+				}
+				await Promise.race([entered.promise, run])
+				controller.abort()
+				const rejected = run.catch((error: unknown) => error)
+				let deadline: ReturnType<typeof setTimeout> | undefined
+				const result = await Promise.race([
+					rejected,
+					new Promise<void>((resolve) => {
+						deadline = setTimeout(resolve, 1000)
+					}),
+				]).finally(() => clearTimeout(deadline))
+				pending.resolve("ck_test_key")
+				await rejected
+				await new Promise<void>((resolve) => {
+					setTimeout(resolve, 0)
+				})
+				expect(sent).toEqual(["GET", "POST", "GET"].slice(0, hold - 1))
+				expect(result).toMatchObject({ _tag: "APIUserAbortError" })
+			} finally {
+				pending.resolve("ck_test_key")
+				await client.close()
+			}
+		},
+	)
+
 	it("accepts the SDK client", () => {
 		const client: LocalToolSessionClient = new Checkfu({
 			apiKey: "key",
