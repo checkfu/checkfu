@@ -12,7 +12,7 @@ import { WorkspaceStopDriver, runWorkspaceStopStep } from "./Workspaces/Workspac
 // Objects register callbacks before the services that execute them can finish building.
 export const withRuntimeDrivers = <Out, E, In, Drivers>(
 	graph: Layer.Layer<Out, E, In>,
-	drivers: (ready: Effect.Effect<Context.Context<Out>>) => Layer.Layer<Drivers>,
+	drivers: (ready: Effect.Effect<Context.Context<NoInfer<Out>>>) => Layer.Layer<Drivers>,
 ) =>
 	Layer.suspend(() => {
 		const ready = Deferred.makeUnsafe<Context.Context<Out>>()

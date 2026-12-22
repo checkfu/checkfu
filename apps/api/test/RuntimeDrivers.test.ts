@@ -93,7 +93,12 @@ it.effect("fails registered callbacks when the runtime cannot finish building", 
 	Effect.gen(function* () {
 		const registered = yield* Deferred.make<typeof WorkspaceStopDriver.Service>()
 		const runtime = Layer.mergeAll(
-			Layer.mock(TenantClient, {}),
+			Layer.succeed(
+				TenantClient,
+				makeTenantClientFromStores(() => {
+					throw new Error("No active workspace")
+				}),
+			),
 			Layer.mock(SessionRunner, {}),
 			Layer.mock(AutomationRunExecutor, {}),
 			Layer.mock(VaultCustodySettler, {}),
