@@ -613,4 +613,11 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE TRIGGER platform_removed AFTER DELETE ON listing WHEN OLD.kind='automation' BEGIN DELETE FROM platform_targets WHERE id=OLD.id; END",
 		],
 	},
+	{
+		version: 63,
+		name: "eval_runs_by_suggestion",
+		statements: [
+			"CREATE INDEX eval_runs_by_suggestion ON eval_runs(workspace_id,eval_set_id,eval_set_version,agent_id,agent_version,system_override,created_at,id)",
+		],
+	},
 ]

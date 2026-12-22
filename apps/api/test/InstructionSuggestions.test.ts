@@ -63,15 +63,13 @@ describe("instruction suggestions", () => {
 			"",
 		)
 		const runs = [
-			{ id: "evrun_old_version", agent_version: 1, system: null, summary: summary(4) },
 			{
 				id: "evrun_too_long",
-				agent_version: 2,
 				system: tooLong?.system ?? "",
 				summary: summary(3),
 			},
-			{ id: "evrun_timeout", agent_version: 2, system: timeout?.system ?? "", summary: summary(1) },
-			{ id: "evrun_baseline", agent_version: 2, system: null, summary: summary(2) },
+			{ id: "evrun_timeout", system: timeout?.system ?? "", summary: summary(1) },
+			{ id: "evrun_baseline", system: null, summary: summary(2) },
 		]
 		const ranked = rankSuggestions(
 			suggestInstructionChanges(
@@ -83,7 +81,6 @@ describe("instruction suggestions", () => {
 				"",
 			),
 			runs,
-			2,
 		)
 		expect(ranked.baseline?.id).toBe("evrun_baseline")
 		expect(

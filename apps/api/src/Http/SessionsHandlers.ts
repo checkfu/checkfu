@@ -2848,11 +2848,20 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				return yield* readEvalRun(workspaceId, runId)
 			})
 
+		const suggestionSet = (workspaceId: WorkspaceId, id: string) =>
+			Effect.gen(function* () {
+				const set = yield* tenants.forTenant(workspaceId).getEvalSet(workspaceId, id)
+				if (set === null) {
+					return yield* reject(404, `Eval set ${id} not found.`, { resource_id: id })
+				}
+				return set
+			})
+
 		// The open issues' changes, each beside its newest run of the set; reading a run grades what has settled.
 		const instructionSuggestions = (
 			workspaceId: WorkspaceId,
 			agentId: string,
-			evalSetId: string | null,
+			set: { readonly id: string; readonly version: number } | null,
 		) =>
 			Effect.gen(function* () {
 				const tenant = tenants.forTenant(workspaceId)
@@ -2861,7 +2870,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					return yield* reject(404, `Agent ${agentId} not found.`, { resource_id: agentId })
 				}
 				const issues = yield* tenant.listFailureIssues(
-					{ workspace_id: workspaceId, agent_id: agentId, status: "open" },
+					{
+						workspace_id: workspaceId,
+						agent_id: agentId,
+						agent_version: agent.version,
+						status: "open",
+					},
 					null,
 					MAX_SUGGESTION_ISSUES,
 				)
@@ -2869,39 +2883,28 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					issues.data,
 					agent.has_system ? agent.system : "",
 				)
-				if (evalSetId !== null && (yield* tenant.getEvalSet(workspaceId, evalSetId)) === null) {
-					return yield* reject(404, `Eval set ${evalSetId} not found.`, { resource_id: evalSetId })
-				}
 				const rows =
-					evalSetId === null
+					set === null
 						? []
-						: yield* tenant.listEvalRuns(workspaceId, evalSetId, { limit: MAX_TEST_RUNS_READ })
-				const picked = rankSuggestions(
-					suggestions,
-					rows.map((row) => ({
-						id: row.id,
-						agent_version: row.agent_version,
-						system: row.system_override,
-						summary: null,
-					})),
-					agent.version,
-				)
-				const wanted = [
-					...(picked.baseline === undefined ? [] : [picked.baseline.id]),
-					...picked.suggestions.flatMap(({ test }) => (test === null ? [] : [test.run.id])),
-				]
-				const read = yield* Effect.forEach(wanted, (id) => readEvalRun(workspaceId, id), {
+						: yield* tenant.listEvalRuns(workspaceId, set.id, {
+								limit: MAX_TEST_RUNS_READ,
+								suggestion: {
+									agent_id: agentId,
+									agent_version: agent.version,
+									eval_set_version: set.version,
+									systems: suggestions.map(({ system }) => system),
+								},
+							})
+				const read = yield* Effect.forEach(rows, ({ id }) => readEvalRun(workspaceId, id), {
 					concurrency: 4,
 				})
 				const ranked = rankSuggestions(
 					suggestions,
 					read.map((run) => ({
 						id: run.id,
-						agent_version: run.agent_version,
 						system: run.system,
 						summary: run.status === "completed" ? run.summary : null,
 					})),
-					agent.version,
 				)
 				const testRun = (id: string) => {
 					const run = read.find((candidate) => candidate.id === id)
@@ -2913,7 +2916,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					type: "instruction_suggestions" as const,
 					agent_id: AgentId.make(agentId),
 					agent_version: agent.version,
-					eval_set_id: evalSetId,
+					eval_set_id: set?.id ?? null,
 					baseline: ranked.baseline === undefined ? null : testRun(ranked.baseline.id),
 					data: ranked.suggestions.map(({ test, ...suggestion }) => {
 						const run = test === null ? null : testRun(test.run.id)
@@ -4852,18 +4855,20 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				),
 			)
 			.handle("suggestInstructions", ({ params, query }) =>
-				Effect.flatMap(CurrentWorkspace, (workspaceId) =>
-					instructionSuggestions(workspaceId, params.agent_id, query.eval_set_id ?? null),
-				).pipe(handled),
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					const set =
+						query.eval_set_id === undefined
+							? null
+							: yield* suggestionSet(workspaceId, query.eval_set_id)
+					return yield* instructionSuggestions(workspaceId, params.agent_id, set)
+				}).pipe(handled),
 			)
 			.handle("testInstructionSuggestions", ({ params, payload }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
-					const before = yield* instructionSuggestions(
-						workspaceId,
-						params.agent_id,
-						payload.eval_set_id,
-					)
+					const set = yield* suggestionSet(workspaceId, payload.eval_set_id)
+					const before = yield* instructionSuggestions(workspaceId, params.agent_id, set)
 					const untried = [
 						...(before.baseline === null ? [undefined] : []),
 						...before.data.filter(({ test }) => test === null).map(({ system }) => system),
@@ -4873,6 +4878,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						(system) =>
 							startEvalRun(workspaceId, {
 								eval_set_id: payload.eval_set_id,
+								eval_set_version: set.version,
 								agent_id: params.agent_id,
 								agent_version: before.agent_version,
 								...(payload.environment_id === undefined
@@ -4882,7 +4888,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							}),
 						{ concurrency: 1 },
 					)
-					return yield* instructionSuggestions(workspaceId, params.agent_id, payload.eval_set_id)
+					return yield* instructionSuggestions(
+						workspaceId,
+						params.agent_id,
+						yield* suggestionSet(workspaceId, payload.eval_set_id),
+					)
 				}).pipe(handled),
 			)
 			.handle("listEvalRuns", ({ params, query }) =>
