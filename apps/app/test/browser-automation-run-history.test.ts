@@ -153,7 +153,8 @@ it.skipIf(!required && !chrome)(
 								.some(
 									({ pathname, searchParams }) =>
 										pathname === "/v1/automation_runs" &&
-										searchParams.get("status") === "failed" &&
+										searchParams.get("outcome") === "failed" &&
+										!searchParams.has("status") &&
 										searchParams.get("automation_id") === review.id,
 								),
 						).toBe(true)
