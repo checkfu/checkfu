@@ -2144,8 +2144,16 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			})
 		})
 
-		const archive = (id: AutomationId, revision?: number) =>
+		const archive = (
+			id: AutomationId,
+			request: HttpServerRequest.HttpServerRequest,
+			revision?: number,
+		) =>
 			Effect.gen(function* () {
+				yield* requireEmptyBody(
+					request,
+					"Automation archive takes no body. Pass revision in the query string.",
+				)
 				const workspaceId = yield* CurrentWorkspace
 				const current = yield* loadAutomation(id, workspaceId)
 				const result = yield* automations
@@ -2722,7 +2730,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			)
 			.handle("pause", ({ params }) => pause(params.automation_id).pipe(handled))
 			.handle("unpause", ({ params }) => unpause(params.automation_id).pipe(handled))
-			.handle("archive", ({ params, query }) => archive(params.automation_id, query.revision))
+			.handle("archive", ({ params, query, request }) =>
+				archive(params.automation_id, request, query.revision),
+			)
 			.handle("run", ({ params, headers, request }) =>
 				run(params.automation_id, headers["idempotency-key"], request).pipe(handled),
 			)

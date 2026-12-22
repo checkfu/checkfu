@@ -1,3 +1,5 @@
+import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
+import { memoryStoreProjectDefinition } from "@checkfu/sdk/ResourceConfiguration"
 import { createHash } from "node:crypto"
 import { describe, expect, it } from "@effect/vitest"
 import * as Cause from "effect/Cause"
@@ -115,6 +117,36 @@ describe("Memory stores", () => {
 			}),
 		))
 
+	it("rejects misplaced archive guards before changing a Memory Store", () =>
+		withApi((apiFetch) =>
+			Effect.gen(function* () {
+				const store = yield* json<StoreBody>(
+					yield* request(apiFetch, "POST", "/v1/memory_stores", { name: "Reports" }),
+				)
+				const path = `/v1/memory_stores/${store.id}`
+				const archive = path + "/archive"
+				const hash = sha256(canonicalJson(memoryStoreProjectDefinition(store)))
+				const current = archive + "?configuration_sha256=" + hash
+				const stale = "0".repeat(64)
+				const guard = { configuration_sha256: stale }
+				for (const [url, body] of [
+					[archive, guard],
+					[archive, {}],
+					[current, guard],
+				] as const) {
+					const response = yield* request(apiFetch, "POST", url, body)
+					expect(response.status).toBe(400)
+					expect(yield* json(response)).toMatchObject({
+						error: { message: expect.stringContaining("configuration_sha256 in the query") },
+					})
+				}
+				expect(yield* json(yield* request(apiFetch, "GET", path))).toEqual(store)
+				expect(
+					(yield* request(apiFetch, "POST", archive + "?configuration_sha256=" + stale)).status,
+				).toBe(409)
+				expect((yield* request(apiFetch, "POST", current)).status).toBe(200)
+			}),
+		))
 	it("creates, reads, renames, lists, archives and deletes a store", () =>
 		withApi((apiFetch) =>
 			Effect.gen(function* () {

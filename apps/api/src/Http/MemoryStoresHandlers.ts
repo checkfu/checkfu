@@ -33,6 +33,7 @@ import {
 	reject,
 	reusedKey,
 	rejectArchived,
+	requireEmptyBody,
 } from "./HttpHelpers.ts"
 import { listPage } from "./Listing.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
@@ -313,8 +314,12 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 					return storeResource(updated.store)
 				}).pipe(handled),
 			)
-			.handle("archive", ({ params, query }) =>
+			.handle("archive", ({ params, query, request }) =>
 				Effect.gen(function* () {
+					yield* requireEmptyBody(
+						request,
+						"Memory Store archive takes no body. Pass configuration_sha256 in the query string.",
+					)
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.memory_store_id
 					yield* requireStore(id, workspaceId)

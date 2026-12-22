@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto"
+import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
+import { vaultProjectDefinition } from "@checkfu/sdk/ResourceConfiguration"
 import type { CredentialAuth } from "@checkfu/sdk/Schemas"
 import { exactToken } from "./helpers/CustodyDatabase.ts"
 import {
@@ -565,6 +568,47 @@ describe("Vaults", () => {
 		)
 	})
 
+	it("rejects misplaced archive guards before retiring Vault credentials", async () => {
+		const { run, vaults } = world()
+		await run(({ call }) =>
+			Effect.gen(function* () {
+				const vault = yield* createVault(call)
+				const credential = (yield* createCredential(call, vault.id)).body as CredentialBody
+				const path = `/v1/vaults/${vault.id}`
+				const archive = path + "/archive"
+				const hash = createHash("sha256")
+					.update(canonicalJson(vaultProjectDefinition(vault)))
+					.digest("hex")
+				const current = archive + "?configuration_sha256=" + hash
+				const stale = "0".repeat(64)
+				const guard = { configuration_sha256: stale }
+				const live = yield* call("GET", path)
+				const audit = yield* call("GET", "/v1/audit?limit=100")
+				for (const [url, body] of [
+					[archive, guard],
+					[archive, {}],
+					[current, guard],
+					[archive, guard],
+				] as const) {
+					const response = yield* call("POST", url, body)
+					expect(response.status).toBe(400)
+					expect(response.body).toMatchObject({
+						error: { message: expect.stringContaining("configuration_sha256 in the query") },
+					})
+				}
+				expect(yield* call("GET", path)).toEqual(live)
+				expect(yield* call("GET", path + "/credentials/" + credential.id)).toEqual({
+					status: 200,
+					body: credential,
+				})
+				expect(yield* vaults.credentialUsable(credential.id)).toBe(true)
+				expect((yield* call("POST", archive + "?configuration_sha256=" + stale)).status).toBe(409)
+				expect(yield* call("GET", "/v1/audit?limit=100")).toEqual(audit)
+				expect((yield* call("POST", current)).status).toBe(200)
+				expect(yield* vaults.credentialUsable(credential.id)).toBe(false)
+			}),
+		)
+	})
 	it("creates, reads, renames, archives and deletes a vault", async () => {
 		const { run } = world()
 		await run(({ call }) =>
