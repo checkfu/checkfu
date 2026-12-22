@@ -117,6 +117,8 @@ export interface AutomationConfigRecord {
 }
 
 export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) => {
+	// Only live calls can finish writing. After a restart the next read can safely repair the index.
+	let platformWriters = 0
 	const runtimeStore = makeAutomationRuntimeStore(sql, now)
 	const migrationReport = applyMigrations(sql, AUTOMATION_MIGRATIONS, now())
 
@@ -386,6 +388,16 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 
 	return {
 		...runtimeStore,
+		beginPlatformEdit: () => {
+			platformWriters++
+			return () => {
+				platformWriters--
+			}
+		},
+		getDetails: () => ({
+			...runtimeStore.getDetails(),
+			...(platformWriters > 0 ? { platformEditing: true } : {}),
+		}),
 		archive,
 		migrationReport,
 		upsertConfig,

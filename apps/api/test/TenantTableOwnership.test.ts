@@ -69,6 +69,7 @@ const LIVE_TENANT_TABLE_OWNERS = {
 	session_listing_memory: "session_listing_memory",
 	session_listing_vaults: "session_listing_vaults",
 	automation_directory: "automation_directory",
+	platform_targets: "platform_event_target",
 	automation_resource_refs: "automation_resource_refs",
 	vaults: "vault",
 	vault_credentials: "vault_credential",

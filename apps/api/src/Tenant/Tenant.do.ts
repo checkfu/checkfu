@@ -200,6 +200,15 @@ export type TenantObjectShape = {
 		readonly expiresAt?: number | null
 	}) => Effect.Effect<ApiKeyRecord>
 	readonly revokeApiKey: (id: string) => Effect.Effect<boolean>
+	readonly editingPlatform: (
+		...args: Parameters<TenantStore["editingPlatform"]>
+	) => Effect.Effect<ReturnType<TenantStore["editingPlatform"]>>
+	readonly indexPlatform: (
+		...args: Parameters<TenantStore["indexPlatform"]>
+	) => Effect.Effect<ReturnType<TenantStore["indexPlatform"]>>
+	readonly platformPage: (
+		...args: Parameters<TenantStore["platformPage"]>
+	) => Effect.Effect<ReturnType<TenantStore["platformPage"]>>
 	readonly recordListingRows: (
 		rows: ReadonlyArray<TenantListingUpsertRow>,
 		links: ReadonlyArray<TenantListingSessionLink>,
@@ -1301,6 +1310,9 @@ export const TenantDOLive = TenantDO.make(
 						})
 					}),
 				revokeApiKey: (id) => Effect.sync(() => store().revokeApiKey(id)),
+				editingPlatform: (...args) => Effect.sync(() => store().editingPlatform(...args)),
+				indexPlatform: (...args) => Effect.sync(() => store().indexPlatform(...args)),
+				platformPage: (...args) => Effect.sync(() => store().platformPage(...args)),
 				recordListingRows: (rows, links) =>
 					withRetentionAlarm(
 						() => store().recordListingRows(rows, links),

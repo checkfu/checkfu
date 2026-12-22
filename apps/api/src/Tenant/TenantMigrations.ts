@@ -601,4 +601,16 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE INDEX workspace_artifacts_to_erase ON artifacts_v2(workspace_id, id) WHERE status != 'deleted'",
 		],
 	},
+	{
+		version: 62,
+		name: "platform_event_targets",
+		statements: [
+			"ALTER TABLE listing ADD COLUMN platform_epoch INTEGER NOT NULL DEFAULT 0",
+			"ALTER TABLE listing ADD COLUMN platform_known INTEGER NOT NULL DEFAULT 0",
+			"CREATE INDEX platform_unindexed ON listing(workspace_id,id) WHERE kind='automation' AND status=0 AND platform_known=0",
+			"CREATE TABLE platform_targets(workspace TEXT NOT NULL,event TEXT NOT NULL,id TEXT NOT NULL,PRIMARY KEY(workspace,event,id))",
+			"CREATE INDEX platform_by_id ON platform_targets(id)",
+			"CREATE TRIGGER platform_removed AFTER DELETE ON listing WHEN OLD.kind='automation' BEGIN DELETE FROM platform_targets WHERE id=OLD.id; END",
+		],
+	},
 ]

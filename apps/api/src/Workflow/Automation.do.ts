@@ -1,3 +1,4 @@
+import { PlatformDriver, PlatformPage, patchAutomationDetails } from "./PlatformDispatch.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { SCHEDULE_EXHAUSTED } from "@checkfu/domain/Automation"
 import * as Clock from "effect/Clock"
@@ -82,7 +83,20 @@ export class AutomationPollDriver extends Context.Service<
 	AutomationPollDriverService
 >()("@checkfu/api/Workflow/AutomationPollDriver") {}
 
+const decodePlatformPage = Schema.decodeUnknownSync(Schema.fromJsonString(PlatformPage))
+const platformJob = (payload: PlatformPage, dueAt: number) => ({
+	jobId:
+		"platform:" +
+		payload.attempt +
+		":" +
+		(payload.retry === undefined ? "scan:" + payload.after : "retry:" + payload.retry),
+	kind: "platform",
+	payload,
+	dueAt,
+	policy: "retry" as const,
+})
 export type AutomationObjectShape = {
+	readonly dispatchPlatform: (page: PlatformPage) => Effect.Effect<void>
 	readonly upsertConfig: (input: {
 		readonly automationId: string
 		readonly tenantId: string
@@ -125,7 +139,7 @@ export type AutomationObjectShape = {
 		runId: string,
 		status: "completed" | "failed" | "cancelled",
 	) => Effect.Effect<void>
-	readonly getDetails: () => Effect.Effect<AutomationDetailsRecord>
+	readonly getDetails: () => Effect.Effect<ReturnType<AutomationStore["getDetails"]>>
 	readonly patchDetails: (
 		patch: Partial<AutomationDetailsRecord>,
 	) => Effect.Effect<AutomationDetailsRecord>
@@ -178,7 +192,8 @@ const automationObjectInit = Effect.gen(function* () {
 	const poller = yield* AutomationPollDriver
 	const tenants = Option.getOrUndefined(yield* Effect.serviceOption(TenantClient))
 	const telemetry = yield* readTurnTelemetryReporter
-	return { state, driver, mcpEvents, poller, telemetry, tenants }
+	const platform = yield* PlatformDriver
+	return { state, driver, mcpEvents, poller, telemetry, tenants, platform }
 })
 
 // An Automation whose schedule has no upcoming firing and nothing else to fire it pauses.
@@ -198,7 +213,8 @@ const exhaustSchedule = (current: AutomationStore) => {
 }
 
 export const AutomationDOLive = AutomationDO.make(
-	Effect.map(automationObjectInit, ({ state, driver, mcpEvents, poller, telemetry, tenants }) => {
+	Effect.map(automationObjectInit, (services) => {
+		const { state, driver, mcpEvents, poller, telemetry, tenants, platform } = services
 		const { storage } = state.raw
 		const sql = wrapDurableObjectSql(
 			instrumentDurableObjectSql("AutomationDO", storage, telemetry, (p) => state.raw.waitUntil(p)),
@@ -341,24 +357,53 @@ export const AutomationDOLive = AutomationDO.make(
 			tenants === undefined
 				? Effect.die(new Error("Missing TenantClient"))
 				: reconcileArchive(store(), tenants)
+		const deliverPage = Effect.fnUntraced(function* (payload: PlatformPage) {
+			const work = yield* platform(payload).pipe(
+				Effect.provideService(BackgroundWaitUntil, (promise) => state.raw.waitUntil(promise)),
+			)
+			if (payload.retry !== undefined && work.length > 0) {
+				return yield* Effect.die(new Error("Platform target pending"))
+			}
+			const now = yield* Clock.currentTimeMillis
+			for (const page of work) {
+				yield* Effect.promise(() =>
+					alarms().schedule(platformJob(page, now + (page.retry === undefined ? 1000 : 5000))),
+				)
+			}
+		})
 		const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
 			Effect.flatMap(
 				Effect.all([Clock.currentTimeMillis, Effect.context<never>()]),
 				([nowMs, context]) =>
 					Effect.promise(async () => {
 						store()
-						await alarms().runDue(nowMs, {
-							[ARCHIVE_JOB]: () => Effect.runPromiseWith(context)(reconcile()),
-							[SCHEDULE_TICK_JOB_KIND]: (job) => fireSchedule(job, Effect.runPromiseWith(context)),
-							[MCP_EVENT_RECOVERY_JOB_KIND]: (job) =>
-								recoverMcpEvent(job, Effect.runPromiseWith(context)),
-							[POLL_TICK_JOB_KIND]: (job) => firePoll(job, Effect.runPromiseWith(context)),
-						})
+						await alarms().runDue(
+							nowMs,
+							{
+								platform: (job) =>
+									Effect.runPromiseWith(context)(deliverPage(decodePlatformPage(job.payloadJson))),
+								[ARCHIVE_JOB]: () => Effect.runPromiseWith(context)(reconcile()),
+								[SCHEDULE_TICK_JOB_KIND]: (job) =>
+									fireSchedule(job, Effect.runPromiseWith(context)),
+								[MCP_EVENT_RECOVERY_JOB_KIND]: (job) =>
+									recoverMcpEvent(job, Effect.runPromiseWith(context)),
+								[POLL_TICK_JOB_KIND]: (job) => firePoll(job, Effect.runPromiseWith(context)),
+							},
+							store().getConfig() === null ? { batchSize: 1 } : undefined,
+						)
 					}),
 			)
 
 		return Effect.succeed<AutomationObjectShape & Cloudflare.DurableObjectShape>({
 			alarm,
+			dispatchPlatform: (page) =>
+				Effect.gen(function* () {
+					store()
+					const pending = platformJob(page, (yield* Clock.currentTimeMillis) + 60_000)
+					yield* Effect.promise(() => alarms().schedule(pending))
+					yield* deliverPage(page)
+					yield* Effect.promise(() => alarms().cancel(pending.jobId))
+				}),
 			archive: (input) =>
 				Effect.gen(function* () {
 					const result = store().archive(input)
@@ -407,7 +452,8 @@ export const AutomationDOLive = AutomationDO.make(
 			admitRun: (input) => Effect.sync(() => store().admitRun(input)),
 			releaseRun: (runId, status) => Effect.sync(() => store().releaseRun(runId, status)),
 			getDetails: () => Effect.sync(() => store().getDetails()),
-			patchDetails: (patch) => Effect.sync(() => store().patchDetails(patch)),
+			patchDetails: (patch) =>
+				Effect.suspend(() => patchAutomationDetails(store(), tenants, patch)),
 			recordVersion: (input) => Effect.sync(() => store().recordVersion(input)),
 			getVersion: (version) => Effect.sync(() => store().getVersion(version)),
 			listVersions: (limit) => Effect.sync(() => store().listVersions(limit)),

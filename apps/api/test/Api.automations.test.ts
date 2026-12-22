@@ -4,6 +4,12 @@ import {
 	automationDrivers,
 	SessionPlatformEvents,
 } from "../src/RuntimeDrivers.ts"
+
+import type { PlatformPage } from "../src/Workflow/PlatformDispatch.ts"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
+import { makeAutomationListingRow } from "../src/Workflow/AutomationArchive.ts"
+import { makeAutomationRunExecutor } from "../src/Workflow/AutomationRunExecutor.ts"
+
 import { openApiEachPreviewGraph, openApiPreviewGraph } from "./helpers/OpenApiPreviewGraph.ts"
 import { Checkfu } from "@checkfu/sdk"
 import { CheckfuApi } from "../src/Http/Api.ts"
@@ -3418,6 +3424,190 @@ it("stores platform trigger config and runs platform deliveries with typed metad
 			expect((yield* call(apiFetch, "GET", path)).body).toMatchObject({ run_count: 1 })
 		}),
 	))
+
+it(
+	"dispatches bounded platform pages and skips unrelated automations after backfill",
+	{ timeout: 60_000 },
+	() =>
+		run((apiFetch) =>
+			Effect.gen(function* () {
+				const workspace = DEFAULT_WORKSPACE_ID
+				const tenant = (yield* TenantClient).forTenant(workspace)
+				const clients = yield* AutomationClient
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const create = Effect.fnUntraced(function* (name: string) {
+					const target = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						name,
+						agent: agentId,
+						environment_id: environmentId,
+						initial_events: message("Observe."),
+						platform_triggers: [{ event: "file.created" }],
+						start: "finish",
+						nodes: { finish: { type: "end", result: "{{trigger.body.id}}" } },
+					})
+					expect(target.status).toBe(201)
+					return target.body.id
+				})
+				const a = yield* create("First")
+				const b = yield* create("Second")
+				const unrelated = Array.from(
+					{ length: 103 },
+					(_, i) => "auto_legacy_" + String(i).padStart(3, "0"),
+				)
+				for (const id of unrelated) {
+					yield* clients.forAutomation(id).upsertConfig({
+						automationId: id,
+						tenantId: workspace,
+						name: id,
+						status: "active",
+						graphJson: "",
+					})
+				}
+				yield* tenant.recordListingRows(
+					unrelated.map((id) =>
+						makeAutomationListingRow({
+							id,
+							name: id,
+							workspace_id: workspace,
+							created_at: 0,
+							revision: 1,
+							agent_id: null,
+							status: 0,
+						}),
+					),
+					[],
+				)
+				const queue: Array<PlatformPage> = []
+				let reads = 0
+				let blocked = ""
+				let lost = 0
+				const measured = yield* makeAutomationRunExecutor.pipe(
+					Effect.provideService(AutomationClient, {
+						...clients,
+						dispatchPlatform: (page) =>
+							Effect.sync(() => {
+								queue.push(page)
+							}),
+						forAutomation: (id) => {
+							const stub = clients.forAutomation(id)
+							return {
+								...stub,
+								admitRun: (input) =>
+									stub.admitRun(input).pipe(
+										Effect.flatMap((result) => {
+											if (id === b && lost > 0) {
+												lost--
+												return Effect.die(new Error("lost response"))
+											}
+											return Effect.succeed(result)
+										}),
+									),
+								getConfig: () =>
+									Effect.suspend(() => {
+										reads++
+										return blocked === id ? Effect.die(new Error("offline")) : stub.getConfig()
+									}),
+								getDetails: () =>
+									Effect.suspend(() => {
+										reads++
+										return stub.getDetails()
+									}),
+							}
+						},
+					}),
+				)
+				const dispatch = (eventId: string, resourceType: string) =>
+					measured.dispatchPlatformEvent({
+						workspaceId: workspace,
+						eventId,
+						eventType: resourceType + ".created",
+						resourceType,
+						resourceId: "resource",
+						occurredAt: Date.parse(NOW),
+					})
+				const step = () =>
+					Effect.gen(function* () {
+						const page = queue.shift()
+						if (!page) {
+							throw new Error("missing page")
+						}
+						queue.push(...(yield* measured.dispatchPlatformPage(page)))
+						return page
+					})
+				yield* dispatch("warm", "memory_store")
+				yield* step()
+				expect(reads).toBe(16)
+				let pages = 1
+				while (queue.length > 0) {
+					yield* step()
+					pages++
+				}
+				expect(pages).toBe(13)
+				expect(reads).toBe(206)
+				reads = 0
+				yield* dispatch("zero", "memory_store")
+				expect(queue).toHaveLength(0)
+				expect(reads).toBe(0)
+				// A writer can die after invalidating the old projection but before patching the owner.
+				const stale = yield* tenant.editingPlatform(b, workspace)
+				const fresh = yield* tenant.editingPlatform(b, workspace)
+				yield* tenant.indexPlatform({ id: b, workspace, epoch: stale, events: [] })
+				expect(yield* tenant.platformPage(workspace, "memory_store.created", "", 8)).toEqual([
+					{ id: b, epoch: fresh },
+				])
+				yield* dispatch("repair", "memory_store")
+				yield* step()
+				expect(reads).toBe(2)
+				yield* dispatch("repaired", "memory_store")
+				expect(queue).toHaveLength(0)
+				expect(
+					(yield* call(apiFetch, "POST", `/v1/automations/${b}`, { name: "Renamed" })).status,
+				).toBe(200)
+				yield* tenant.indexPlatform({ id: b, workspace, epoch: stale, events: [] })
+				expect(
+					(yield* tenant.platformPage(workspace, "file.created", "", 8)).map((row) => row.id),
+				).toEqual([a, b].sort())
+				blocked = [a, b].sort()[0] ?? ""
+				yield* dispatch("one", "file")
+				const original = yield* step()
+				expect(queue).toMatchObject([{ retry: blocked }])
+				blocked = ""
+				yield* step()
+				expect(queue).toHaveLength(0)
+				expect(yield* measured.dispatchPlatformPage(original)).toHaveLength(0)
+				expect((yield* clients.forAutomation(a).getDetails()).runs_count).toBe(1)
+				expect((yield* clients.forAutomation(b).getDetails()).runs_count).toBe(1)
+				expect(
+					(yield* call(apiFetch, "POST", `/v1/automations/${a}`, { platform_triggers: [] })).status,
+				).toBe(200)
+				reads = 0
+				lost = 2
+				yield* dispatch("lost", "file")
+				yield* step()
+				expect(queue).toMatchObject([{ retry: b }])
+				expect(reads).toBe(4)
+				yield* step()
+				expect(queue).toHaveLength(0)
+				const result = yield* readSettledRun(
+					call<RunBody>(apiFetch, "GET", `/v1/automations/${b}/runs/2`),
+				)
+				expect(result.body).toMatchObject({ status: "succeeded", result: "lost" })
+				expect((yield* clients.forAutomation(a).getDetails()).runs_count).toBe(1)
+				const owner = clients.forAutomation(b)
+				const capacity = (yield* owner.getConfig())?.maxConcurrency ?? 0
+				for (let i = 0; i < capacity; i++) {
+					yield* owner.admitRun({ runId: "held" + String(i) })
+				}
+				yield* dispatch("capacity", "file")
+				yield* step()
+				expect(queue).toMatchObject([{ retry: b }])
+				yield* owner.releaseRun("held0", "completed")
+				yield* step()
+				expect(queue).toHaveLength(0)
+				expect((yield* owner.getDetails()).runs_count).toBe(3)
+			}),
+		),
+)
 
 it("admits each platform trigger once after capacity returns", () =>
 	run((apiFetch) =>
