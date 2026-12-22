@@ -65,6 +65,7 @@ type State = "pending" | "leased" | "done" | "failed" | "abandoned"
 interface Entry {
 	readonly item: WorkItem
 	readonly done: Deferred.Deferred<WorkOutcome>
+	readonly taken: Deferred.Deferred<void>
 	readonly pendingUntil: number
 	state: State
 	runner: string | null
@@ -122,7 +123,24 @@ export const makeWorkQueue = (
 			Deferred.doneUnsafe(entry.done, Effect.succeed(outcome))
 		}
 
+		const remaining = (entry: Entry, at: number) => {
+			if (entry.state !== "pending" && entry.state !== "leased") {
+				return 0
+			}
+			const until =
+				entry.state === "pending" ? entry.pendingUntil : entry.heard + ms(timings.leaseWindow)
+			if (at <= until) {
+				return Math.floor(until - at) + 1
+			}
+			settle(entry, at, {
+				_tag: "failed",
+				message: entry.state === "pending" ? NO_RUNNER : LEASE_LOST,
+			})
+			return 0
+		}
+		let lastSweep = Number.NEGATIVE_INFINITY
 		const sweep = (now: number) => {
+			lastSweep = now
 			for (const [runner, seen] of runners) {
 				if (now - seen > ms(timings.runnerSilence)) {
 					runners.delete(runner)
@@ -135,14 +153,9 @@ export const makeWorkQueue = (
 				}
 			}
 			for (const [id, entry] of entries) {
-				if (entry.state === "pending" && now > entry.pendingUntil) {
-					settle(entry, now, { _tag: "failed", message: NO_RUNNER })
-				} else if (entry.state === "leased" && now - entry.heard > ms(timings.leaseWindow)) {
-					settle(entry, now, { _tag: "failed", message: LEASE_LOST })
-				} else if (
-					(entry.state === "done" || entry.state === "failed" || entry.state === "abandoned") &&
-					now - entry.settled > ms(timings.keepSettled)
-				) {
+				if (entry.state === "pending" || entry.state === "leased") {
+					remaining(entry, now)
+				} else if (now - entry.settled > ms(timings.keepSettled)) {
 					entries.delete(id)
 				}
 			}
@@ -163,6 +176,7 @@ export const makeWorkQueue = (
 				entry.state = "leased"
 				entry.runner = runner
 				entry.heard = at
+				Deferred.doneUnsafe(entry.taken, Effect.void)
 				bindings.set(entry.item.session_id, runner)
 				taken.push(entry.item)
 			}
@@ -172,9 +186,13 @@ export const makeWorkQueue = (
 		const submit = (request: WorkRequest) =>
 			Effect.gen(function* () {
 				const at = yield* now
+				if (at - lastSweep >= ms(timings.tick)) {
+					sweep(at)
+				}
 				const entry: Entry = {
 					item: { id: newId(), ...request },
 					done: Deferred.makeUnsafe<WorkOutcome>(),
+					taken: Deferred.makeUnsafe<void>(),
 					pendingUntil: at + ms(request.op === "start" ? timings.startPending : timings.pending),
 					state: "pending",
 					runner: null,
@@ -185,9 +203,19 @@ export const makeWorkQueue = (
 				}
 				entries.set(entry.item.id, entry)
 				notify()
-				const watch = Effect.forever(
-					Effect.andThen(Effect.sleep(timings.tick), Effect.map(now, sweep)),
-				)
+				const watch = Effect.gen(function* () {
+					while (true) {
+						const wait = remaining(entry, yield* now)
+						if (wait === 0) {
+							return yield* Deferred.await(entry.done)
+						}
+						if (entry.state === "pending") {
+							yield* Deferred.await(entry.taken).pipe(Effect.timeoutOption(wait))
+						} else {
+							yield* Effect.sleep(wait)
+						}
+					}
+				})
 				return yield* Effect.race(Deferred.await(entry.done), watch).pipe(
 					Effect.onInterrupt(() =>
 						Effect.map(now, (at) => {
