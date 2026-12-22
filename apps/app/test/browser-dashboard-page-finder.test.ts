@@ -75,6 +75,24 @@ it.skipIf(!required && !chrome)(
 								"the visible page finder",
 							)
 							const documentStart = await evaluate<number>("performance.timeOrigin")
+							for (const [query, href, heading] of [
+								["Approvals", "/automations/approvals", "Workflow approvals"],
+								["Workflow runs", "/automations/runs", "Workflow runs"],
+								["Runs", "/runs", "Runs"],
+							] as const) {
+								await shortcut()
+								await waitForFinder()
+								await fill(filter, query)
+								expect((await results())[0]).toBe(href)
+								await enter()
+								await until(
+									() =>
+										evaluate<boolean>(
+											`location.pathname === ${JSON.stringify(href)} && !document.querySelector("dialog[open]") && document.querySelector("main h1")?.textContent === ${JSON.stringify(heading)}`,
+										),
+									query + " opened from the page finder",
+								)
+							}
 							await shortcut()
 							await waitForFinder()
 							await fill(filter, "new")
