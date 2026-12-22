@@ -1412,13 +1412,16 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			const ts = input.now_ms ?? now()
 			sql.exec(
 				`UPDATE workspace_budgets SET name = ?, soft_limit = ?, hard_limit = ?, action = ?, updated_at = ?${
-					input.hard_limit > existing.hard_limit ? ", unpriced_period_key = ''" : ""
+					input.hard_limit > existing.hard_limit
+						? ", unpriced_period_key = '', unpriced_since = ?"
+						: ""
 				} WHERE id = ?`,
 				input.name,
 				input.soft_limit,
 				input.hard_limit,
 				input.action,
 				ts,
+				...(input.hard_limit > existing.hard_limit ? [ts] : []),
 				input.id,
 			)
 			return {
@@ -1636,33 +1639,6 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		}
 	}
 
-	// Until it is raised, paused or cleared, a blocking money budget that covered a request of unknown
-	// price admits no request in the period that request settled in.
-	const markWorkspaceBudgetsUnpriced = (input: {
-		readonly workspace_id: string
-		readonly agent_id: string
-		readonly session_id: string
-		readonly now_ms: number
-	}): void => {
-		const rows = sqlAll(
-			sql,
-			`SELECT id, window_kind FROM workspace_budgets
-			 WHERE workspace_id = ? AND status = 'active' AND action = 'block'
-			   AND metric = 'total_spend_micro_usd' AND active_since <= ? ${APPLIES_TO_SCOPE}`,
-			input.workspace_id,
-			input.now_ms,
-			input.agent_id,
-			input.session_id,
-		)
-		for (const row of rows) {
-			sql.exec(
-				"UPDATE workspace_budgets SET unpriced_period_key = ? WHERE id = ?",
-				computeBudgetPeriodKey(decodeWindowKind(rowString(row, "window_kind")), input.now_ms),
-				rowString(row, "id"),
-			)
-		}
-	}
-
 	function* matchingBudgets(input: TenantSettleWorkspaceBudgetsInput) {
 		const maxCount = clampPageLimit(input.max_count, 100, 200)
 		let cursor: { createdAt: number; id: string } | undefined
@@ -1671,7 +1647,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				sql,
 				`SELECT id, workspace_id, status, name, scope_kind, scope_resource_id, metric, window_kind,
 				        soft_limit, hard_limit, action, period_key, period_order, spent_units, created_at, updated_at, archived_at,
-				        active_since, unpriced_period_key
+				        active_since, unpriced_since, unpriced_period_key
 				 FROM workspace_budgets
 				 WHERE workspace_id = ? AND status = 'active' ${APPLIES_TO_SCOPE}
 				 ${cursor === undefined ? "" : "AND (created_at, id) > (?, ?)"}
@@ -1694,10 +1670,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 	const settleWorkspaceBudgets = (
 		input: TenantSettleWorkspaceBudgetsInput,
 	): TenantSettleWorkspaceBudgetsResult => {
-		if (input.priced === false) {
-			markWorkspaceBudgetsUnpriced(input)
-		}
-		if (!input.record_spend && !input.check_runaway) {
+		if (input.priced !== false && !input.record_spend && !input.check_runaway) {
 			return { recorded_budget_ids: [], runaway: false, alerts: [] }
 		}
 		const ts = input.now_ms
@@ -1707,6 +1680,29 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			for (const row of matchingBudgets(input)) {
 				const budget = decodeWorkspaceBudget(row)
 				const currentPeriod = computeBudgetPeriodKey(budget.window_kind, ts)
+				// Unknown prices have no debit on this USD budget. Token budgets keep their own receipts.
+				if (
+					input.priced === false &&
+					budget.action === "block" &&
+					budget.metric === "total_spend_micro_usd" &&
+					ts >= rowNumber(row, "active_since") &&
+					ts >= rowNumber(row, "unpriced_since") &&
+					computeCalendarPeriodOrder(currentPeriod) >=
+						computeCalendarPeriodOrder(budget.unpriced_period_key) &&
+					sqlOne(
+						sql,
+						"INSERT OR IGNORE INTO budget_spend_dedup (budget_id, request_id, recorded_at) VALUES (?, ?, ?) RETURNING 1",
+						budget.id,
+						input.request_id,
+						ts,
+					) !== undefined
+				) {
+					sql.exec(
+						"UPDATE workspace_budgets SET unpriced_period_key = ? WHERE id = ?",
+						currentPeriod,
+						budget.id,
+					)
+				}
 				let currentPeriodKey = budget.period_key
 				let currentSpentUnits = budget.spent_units
 				// A request settled before the budget was created or last resumed is not its spend.
@@ -2648,7 +2644,6 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			readonly now_ms?: number
 		}) => checkWorkspaceBudgetsThreshold(input, "runaway") === "blocked",
 		settleWorkspaceBudgets,
-		markWorkspaceBudgetsUnpriced,
 		registerWebhookDirectory,
 		lookupWebhookWorkspace,
 		getWebhookEndpoint,

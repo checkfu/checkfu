@@ -631,4 +631,11 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE TRIGGER retain_session_cleanup BEFORE DELETE ON listing WHEN OLD.kind='session' AND OLD.status=2 AND OLD.cleanup_done=0 BEGIN INSERT OR IGNORE INTO retired_sessions VALUES(OLD.workspace_id,OLD.id); END",
 		],
 	},
+	{
+		version: 65,
+		name: "unpriced_reset",
+		statements: [
+			"ALTER TABLE workspace_budgets ADD COLUMN unpriced_since INTEGER NOT NULL DEFAULT 0",
+		],
+	},
 ]

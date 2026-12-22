@@ -3525,10 +3525,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 	// What a session's subagent sessions have settled, when the session has a model spend limit they count against.
 	const subagentsSpentUnderLimit = (stub: ReturnType<typeof sessions.forSession>) =>
 		Effect.gen(function* () {
-			const snapshot = yield* stub.getSnapshot()
-			if (snapshot?.state.spend.limitMicroUsd === undefined) {
-				return 0
-			}
 			const spent = yield* Effect.forEach(
 				yield* stub.listSubagentSessions(),
 				(child) =>
@@ -3545,17 +3541,14 @@ export const makeSessionRunner = Effect.gen(function* () {
 		Effect.gen(function* () {
 			const stub = sessions.forSession(input.session_id)
 			const nowMs = yield* Clock.currentTimeMillis
-			let agentId = input.agent_id
-			if (agentId === undefined) {
-				const snapshot = yield* stub.getSnapshot()
-				if (snapshot === null) {
-					return yield* Effect.die(new Error("SessionDO has not been initialized"))
-				}
-				if (snapshot.state.status !== "running" || snapshot.state.turn !== input.turn) {
-					return { allowed: false as const, reason: "turn_ended" as const }
-				}
-				agentId = snapshot.meta.agentId
+			const snapshot = yield* stub.getSnapshot()
+			if (snapshot === null) {
+				return yield* Effect.die(new Error("SessionDO has not been initialized"))
 			}
+			if (snapshot.state.status !== "running" || snapshot.state.turn !== input.turn) {
+				return { allowed: false as const, reason: "turn_ended" as const }
+			}
+			const agentId = input.agent_id ?? snapshot.meta.agentId
 			const budget = yield* workspaceBudgetAdmission({
 				workspaceId: input.workspace_id,
 				agentId,
@@ -3575,7 +3568,8 @@ export const makeSessionRunner = Effect.gen(function* () {
 				})
 				return { allowed: false as const, reason }
 			}
-			const subagentsSpent = yield* subagentsSpentUnderLimit(stub)
+			const subagentsSpent =
+				snapshot.state.spend.limitMicroUsd === undefined ? 0 : yield* subagentsSpentUnderLimit(stub)
 			// Admission is checked again with the request recorded in one step, after the await above.
 			return yield* stub.admitModelRequest({
 				...(subagentsSpent === 0 ? {} : { subagents_spent_micro_usd: subagentsSpent }),
@@ -3588,6 +3582,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					? {}
 					: { max_cost_micro_usd: input.max_cost_micro_usd }),
 				workspace_budget: budget,
+				unpriced_acks: snapshot.unpricedAcks ?? 0,
 			})
 		})
 
@@ -3636,7 +3631,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 								check_runaway: checkRunaway,
 								priced: input.priced,
 								max_count: MAX_SETTLEMENT_BUDGETS,
-								now_ms: nowMs,
+								now_ms: settledRequest.settled_at ?? nowMs,
 							})
 							.pipe(
 								// The outbox delivers this debit again with the usage row, so a lost call is not lost spend.

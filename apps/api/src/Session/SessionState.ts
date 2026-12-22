@@ -123,12 +123,11 @@ export type SpendAdmissionDecision =
  * Non-blocking actual-spend admission (Invariant #3):
  * - Allows parallel calls while requestsStarted > requestsSettled.
  * - Guard 1: refuses when tenant budget is blocked or settled spend >= limit.
- * - Guard 2: refuses when unpricedRequests > 0 under an active spend limit, the session's own or
- *   a blocking workspace budget that applies to it.
+ * - A Session cap covers all past unknown prices. Workspace limits use the current Tenant decision.
  */
 export const checkSpendAdmission = (
 	spend: SessionSpendState,
-	workspaceBudget: "open" | "guarded" = "open",
+	staleBudget = false,
 ): SpendAdmissionDecision => {
 	if (spend.tenantBudgetBlocked) {
 		return { ok: false, stopReason: "budget_reached" }
@@ -136,10 +135,7 @@ export const checkSpendAdmission = (
 	if (spend.limitMicroUsd !== undefined && spend.settledMicroUsd >= spend.limitMicroUsd) {
 		return { ok: false, stopReason: "budget_reached" }
 	}
-	if (
-		spend.unpricedRequests > 0 &&
-		(spend.limitMicroUsd !== undefined || workspaceBudget === "guarded")
-	) {
+	if (staleBudget || (spend.unpricedRequests > 0 && spend.limitMicroUsd !== undefined)) {
 		return { ok: false, stopReason: "budget_unavailable" }
 	}
 	return { ok: true }
@@ -160,12 +156,12 @@ export type ModelAdmission =
  */
 export const checkRunSpendAdmission = (
 	spend: SessionSpendState,
-	workspaceBudget: "open" | "guarded" | undefined,
+	staleBudget: boolean,
 	runLimitMicroUsd: number,
 	runSpentMicroUsd: number,
 	maxCostMicroUsd: number | undefined,
 ): SpendAdmissionDecision => {
-	const session = checkSpendAdmission(spend, workspaceBudget)
+	const session = checkSpendAdmission(spend, staleBudget)
 	if (!session.ok) {
 		return session
 	}

@@ -852,6 +852,78 @@ describe("PR 7 turn-path TenantDO & SessionDO read folding", () => {
 		)
 	})
 
+	it("blocks another Session after a lost unpriced settlement reaches the Tenant", async () => {
+		const clockMs = Date.UTC(2026, 11, 12, 12, 0, 0)
+		const wsId = WorkspaceId.make("wksp_budget_outbox")
+		const sid = SessionId.make("sesn_budget_outbox_1")
+		await runDoFixture(
+			() => clockMs,
+			() => true,
+			({ tenantMem, counted, makeCtrl, open }) =>
+				Effect.gen(function* () {
+					const store = tenantMem.storeFor(wsId)
+					store.createWorkspaceBudget({
+						id: "bdg_ws",
+						workspace_id: wsId,
+						name: "bdg_ws",
+						scope_kind: "workspace",
+						scope_resource_id: "",
+						metric: "total_spend_micro_usd",
+						window_kind: "daily",
+						soft_limit: 500,
+						hard_limit: 1000,
+						action: "block",
+						period_key: "2026-12-12",
+						now_ms: clockMs,
+					})
+					const c = makeCtrl({})
+					yield* open(c, sid, wsId, "agnt_budget", "env_budget")
+					yield* c.applyAction({ type: "start_turn", runId: "run_1" })
+					const request = (request_id: string) =>
+						Effect.gen(function* () {
+							yield* c.runnerBeginModelUsage({
+								session_id: sid,
+								workspace_id: wsId,
+								request_id,
+								turn: 1,
+								provider: "openai",
+								model: "gpt-4o-mini",
+							})
+							return yield* c.runnerSettleModelUsage({
+								session_id: sid,
+								workspace_id: wsId,
+								agent_id: "agnt_budget",
+								request_id,
+								model: "gpt-4o-mini",
+								status: "settled",
+								input_tokens: 70,
+								output_tokens: 50,
+								total_tokens: 120,
+								cost_micro_usd: 0,
+								priced: false,
+								record_workspace_budgets: false,
+							})
+						})
+
+					counted.loseNext("settleWorkspaceBudgets")
+					expect(yield* request("req_lost_1")).toEqual({ ok: true, abortRunaway: false })
+
+					yield* c.flushTenantOutbox()
+					expect(store.listUsageLedgerRows({ workspace_id: wsId }).totals).toMatchObject({
+						requests: 1,
+						unpriced_requests: 1,
+					})
+					expect(
+						store.workspaceBudgetAdmission({
+							workspace_id: wsId,
+							agent_id: "agnt_budget",
+							session_id: "other",
+							now_ms: clockMs,
+						}),
+					).toBe("unpriced")
+				}),
+		)
+	})
 	it("debits a budget from the session's outbox when the direct debit was lost, and counts a delivery that stays stuck", async () => {
 		let clockMs = Date.UTC(2026, 11, 12, 12, 0, 0)
 		const wsId = WorkspaceId.make("wksp_budget_outbox")
