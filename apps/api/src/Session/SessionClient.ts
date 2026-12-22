@@ -87,7 +87,8 @@ const makeSessionClientLayer = <E, R>(
 					getRun: (turn) => call("getRun", (s) => s.getRun(turn)),
 					getRunForEvent: (eventId) => call("getRunForEvent", (s) => s.getRunForEvent(eventId)),
 					getTurnActor: (turn) => call("getTurnActor", (s) => s.getTurnActor(turn)),
-					readTurnEvents: (turn) => call("readTurnEvents", (s) => s.readTurnEvents(turn)),
+					readTurnEvents: (turn, payloadTypes) =>
+						call("readTurnEvents", (s) => s.readTurnEvents(turn, payloadTypes)),
 					getRunCommits: (turn) => call("getRunCommits", (s) => s.getRunCommits(turn)),
 					listRuns: (options) => call("listRuns", (s) => s.listRuns(options)),
 					subscribeEvents: (sid) =>
@@ -246,7 +247,8 @@ export const makeSessionClientFromStores = (
 			getRun: (turn) => Effect.sync(() => s().getRun(turn)),
 			getRunForEvent: (eventId) => Effect.sync(() => s().getRunForEvent(eventId)),
 			getTurnActor: (turn) => Effect.sync(() => s().getTurnActor(turn)),
-			readTurnEvents: (turn) => Effect.promise(() => s().readTurnEvents(turn)),
+			readTurnEvents: (turn, payloadTypes) =>
+				Effect.promise(() => s().readTurnEvents(turn, payloadTypes)),
 			getRunCommits: (turn) => Effect.sync(() => s().getRunCommits(turn)),
 			listRuns: (options) => Effect.sync(() => s().listRuns(options)),
 			subscribeEvents: () =>

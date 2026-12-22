@@ -2235,15 +2235,24 @@ export const makeSessionStore = (
 		}
 	}
 
-	/** Every event of one turn in order, archived payloads read back: what a replay of the turn reads. */
-	const readTurnEvents = async (turn: number): Promise<ReadonlyArray<SessionEventRow>> =>
-		restoreArchived(
+	/** Keep every event for timing. Project unwanted payloads out before restoring archives. */
+	const readTurnEvents = async (
+		turn: number,
+		payloadTypes?: ReadonlyArray<string>,
+	): Promise<ReadonlyArray<SessionEventRow>> => {
+		const payload =
+			payloadTypes === undefined
+				? "payload_json"
+				: `CASE WHEN type IN (${payloadTypes.map(() => "?").join(", ")}) THEN payload_json ELSE '{}' END AS payload_json`
+		return restoreArchived(
 			sqlAll(
 				sql,
-				"SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE turn = ? ORDER BY seq ASC",
+				`SELECT seq, event_id, turn, type, ${payload}, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE turn = ? ORDER BY seq ASC`,
+				...(payloadTypes ?? []),
 				turn,
 			).map(decodeEventRow),
 		)
+	}
 
 	/** Reads the run that holds a submitted event: a message carried into a later turn reads as that turn. */
 	const getRunForEvent = (eventId: string): SessionRunRecord | null => {
