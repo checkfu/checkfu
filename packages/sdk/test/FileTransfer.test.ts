@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
+import { Cause, Exit } from "effect"
 import * as Effect from "effect/Effect"
 import { Checkfu } from "../src/Checkfu.ts"
 import { CheckfuClient } from "../src/Client.ts"
@@ -44,6 +45,134 @@ const upload = async (
 }
 
 describe("files.upload / files.content (hand-written: Forge skips byte bodies)", () => {
+	it.each(["abort", "closed", "pre-aborted", "response", "effect"])(
+		"releases a pending upload without dispatch on %s",
+		async (mode) => {
+			const started = Promise.withResolvers<void>()
+			const controller = new AbortController()
+			let cancellations = 0
+			let requests = 0
+			const stream = new ReadableStream<Uint8Array>(
+				{
+					pull() {
+						started.resolve()
+					},
+					cancel() {
+						cancellations++
+						return new Promise<void>(() => {})
+					},
+				},
+				{ highWaterMark: 0 },
+			)
+			const config = {
+				apiKey: "ck_test_key",
+				baseURL: "http://localhost:1337",
+				fetch: async () => {
+					requests++
+					return Response.json(file)
+				},
+			}
+			const params = {
+				body: mode === "response" ? new Response(stream) : stream,
+				filename: file.filename,
+			}
+			const { signal } = controller
+			if (mode === "effect") {
+				const result = Effect.runPromiseExit(
+					Effect.flatMap(CheckfuClient, (client) => client.files.upload(params)).pipe(
+						Effect.provide(CheckfuClient.layerFetch(config)),
+					),
+					{ signal },
+				)
+				await started.promise
+				controller.abort()
+				const exit = await result
+				expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true)
+			} else {
+				const client = new Checkfu(config)
+				try {
+					if (mode === "pre-aborted") {
+						controller.abort()
+					}
+					const pending = client.files.upload(params, { signal })
+					if (!signal.aborted) {
+						await started.promise
+					}
+					if (mode === "closed") {
+						await client.close()
+					} else {
+						controller.abort()
+					}
+					await expect(pending).rejects.toMatchObject({ _tag: "APIUserAbortError" })
+				} finally {
+					await client.close()
+				}
+			}
+			expect(stream.locked).toBe(false)
+			expect(cancellations).toBe(mode === "pre-aborted" ? 0 : 1)
+			expect(requests).toBe(0)
+		},
+	)
+
+	it.each(["pending", "construct", "throws"])(
+		"returns a cancelled upload iterator (%s)",
+		async (mode) => {
+			const started = Promise.withResolvers<void>()
+			const late = Promise.withResolvers<IteratorResult<Uint8Array>>()
+			const controller = new AbortController()
+			let reads = 0
+			let returned = 0
+			let requests = 0
+			const body = {
+				[Symbol.asyncIterator]() {
+					if (mode === "construct") {
+						controller.abort()
+					}
+					return {
+						next() {
+							reads++
+							started.resolve()
+							return late.promise
+						},
+						return() {
+							returned++
+							if (mode === "throws") {
+								throw new Error("cleanup failed")
+							}
+							return new Promise<IteratorResult<Uint8Array>>(() => {})
+						},
+					}
+				},
+			}
+			const client = new Checkfu({
+				apiKey: "ck_test_key",
+				baseURL: "http://localhost:1337",
+				fetch: async () => {
+					requests++
+					return Response.json(file)
+				},
+			})
+			try {
+				const call = client.files.upload(
+					{ body, filename: file.filename },
+					{ signal: controller.signal },
+				)
+				if (mode !== "construct") {
+					await started.promise
+					controller.abort()
+				}
+				await expect(call).rejects.toMatchObject({ _tag: "APIUserAbortError" })
+				expect(returned).toBe(1)
+				late.resolve({ done: false, value: Uint8Array.of(1) })
+				await Promise.resolve()
+				expect(requests).toBe(0)
+				expect(reads).toBe(mode === "construct" ? 0 : 1)
+			} finally {
+				await client.close()
+			}
+		},
+	)
+
 	it("uploads raw bytes with the filename and content type, and decodes the File", async () => {
 		const seen: Array<{
 			url: string

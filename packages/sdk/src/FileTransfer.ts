@@ -57,7 +57,7 @@ export const decodeArtifactContentResponse = HttpApiClient.decodeResponse(Checkf
 
 const snapshotUploadBytes = (body: Uploadable) =>
 	Effect.tryPromise({
-		try: () => snapshotBody(body),
+		try: (signal) => snapshotBody(body, signal),
 		catch: (cause) => (cause instanceof CheckfuConfigError ? cause : unreadable(cause)),
 	})
 
