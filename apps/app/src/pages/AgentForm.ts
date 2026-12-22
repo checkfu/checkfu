@@ -239,6 +239,7 @@ class WriteAgent extends Command.Service<WriteAgent>()("dashboard/WriteAgent", {
 		scope: Schema.NullOr(Schema.String),
 	},
 	success: Message,
+	invalidates: ({ base }) => (base === null ? [] : [GetAgent.entry({ id: base.id })]),
 	writes: (result) =>
 		result._tag === "Saved" && result.committed !== undefined
 			? [GetAgent.set({ id: result.id }, result.committed)]
@@ -264,8 +265,7 @@ class WriteAgent extends Command.Service<WriteAgent>()("dashboard/WriteAgent", {
 
 class GetLatest extends Command.Service<GetLatest>()("dashboard/RefreshAgentForm", {
 	args: { id: Schema.String, saved: Schema.optionalKey(Schema.Boolean) },
-	invalidates: ({ id, saved }) =>
-		saved ? [GetAgent.entry({ id }), CatalogChanged] : [GetAgent.entry({ id })],
+	invalidates: ({ id, saved }) => (saved ? [CatalogChanged] : [GetAgent.entry({ id })]),
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }
