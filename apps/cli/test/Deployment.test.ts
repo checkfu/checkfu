@@ -23,6 +23,8 @@ import { packTar } from "modern-tar"
 import { afterEach, describe, expect, it } from "vitest"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import * as Effect from "effect/Effect"
+import * as Cause from "effect/Cause"
+import * as Exit from "effect/Exit"
 import * as Fiber from "effect/Fiber"
 import * as ConfigProvider from "effect/ConfigProvider"
 import {
@@ -359,6 +361,57 @@ describe("managed deployment lifecycle", () => {
 		).rejects.toThrow("Build and install the CLI package from a current Checkfu checkout")
 		expect(f.calls).toEqual(["latest"])
 	})
+	it.each(["success", "failure", "interrupt"])(
+		"preserves %s when lock cleanup fails",
+		async (outcome) => {
+			const directory = await temporary()
+			const f = await fixture()
+			const messages: Array<string> = []
+			const resolver = makeManagedResolver({
+				...f.options,
+				announce: (line) => messages.push(line),
+			})
+			const lock = join(directory, "deploy", "operation.lock")
+			const operation = Effect.gen(function* () {
+				yield* resolver({ operation: "deploy" })
+				yield* Effect.promise(async () => {
+					await rename(lock, lock + ".original")
+					if (outcome === "success") {
+						await writeFile(lock, "replacement")
+					}
+				})
+				if (outcome === "interrupt") {
+					return yield* Effect.interrupt
+				}
+				if (outcome === "failure") {
+					return yield* Effect.fail("original")
+				}
+				return "finished"
+			})
+			const exit = await Effect.runPromiseExit(
+				operation.pipe(
+					Effect.scoped,
+					Effect.provide([
+						NodeServices.layer,
+						ConfigProvider.layer(ConfigProvider.fromUnknown({ CHECKFU_CONFIG_DIR: directory })),
+					]),
+				),
+			)
+			if (outcome === "interrupt") {
+				expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true)
+			} else {
+				expect(exit).toEqual(
+					outcome === "success" ? Exit.succeed("finished") : Exit.fail("original"),
+				)
+			}
+			expect(messages.filter((line) => line.includes("operation.lock"))).toHaveLength(1)
+			expect(f.calls.filter((call) => call === "install")).toHaveLength(1)
+			if (outcome === "success") {
+				expect(await readFile(lock, "utf8")).toBe("replacement")
+			}
+		},
+	)
+
 	it("holds the operation lock until cancellation has finished asynchronous cleanup", async () => {
 		const directory = await temporary()
 		const f = await fixture()
