@@ -441,3 +441,52 @@ it("does not restart a search when a cursor refresh outlives navigation", async 
 	await settle()
 	expect(sent).toHaveLength(2)
 })
+
+it.runIf(process.env.CHECKFU_MEASURE_DASHBOARD_TRANSCRIPT === "1").each([1, 100, 1000])(
+	"renders %i consecutive deltas over stored history",
+	async (count) => {
+		const data = Array.from(
+			{ length: 500 },
+			(_, i) =>
+				({
+					id: "evt_" + i,
+					seq: 500 - i,
+					type: "agent.message",
+					created_at: at,
+					processed_at: at,
+					content: [{ type: "text", text: "Stored " + i }],
+				}) as const satisfies JsonSessionEvent,
+		)
+		serve(() => Response.json({ data, next_page: null }))
+		const live = Promise.withResolvers<LiveSource>()
+		class PreviewSource extends LiveSource {
+			constructor() {
+				super()
+				live.resolve(this)
+			}
+		}
+		vi.stubGlobal("EventSource", PreviewSource)
+		const [start, delta] = previewEvents("evt_draft", "猫")
+		const frames = [start!, ...Array.from({ length: count }, () => delta!)].map(
+			(frame) => new MessageEvent(frame.type, { data: JSON.stringify(frame) }),
+		)
+		const page = await open()
+		try {
+			await page.findByText("Stored 0", {}, { timeout: 15_000 })
+			const source = await live.promise
+			await settle()
+			const started = performance.now()
+			await flush(async () => {
+				for (const frame of frames) {
+					source.dispatchEvent(frame)
+				}
+			})
+			await page.findByText("猫".repeat(count), {}, { timeout: 15_000 })
+			process.stdout.write(JSON.stringify({ count, elapsedMs: performance.now() - started }) + "\n")
+			expect(page.container.textContent).toContain("Stored 0")
+		} finally {
+			await page.unmount()
+		}
+	},
+	60_000,
+)
