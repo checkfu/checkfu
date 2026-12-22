@@ -1393,3 +1393,29 @@ it("keeps the winning large tool answer when a competing upload finishes last", 
 		close()
 	}
 })
+
+it("samples scheduled, due, claimed, empty and unreadable tenant queues separately", async () => {
+	const { sql, close } = makeTestDoSql()
+	try {
+		const store = makeSessionStore(sql)
+		expect(store.sampleTenantOutbox(10)[0]?.state).toBe("empty")
+		sql.exec(
+			"INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at) VALUES ('future_kind','{}',10,2,1000)",
+		)
+		expect(store.sampleTenantOutbox(500)).toMatchObject([
+			{ kind: "newer_release", state: "delayed", ageMs: 490, overdueMs: 0 },
+		])
+		expect(store.sampleTenantOutbox(1050)).toMatchObject([
+			{ state: "due", ageMs: 1040, overdueMs: 50 },
+		])
+		const gate = Promise.withResolvers<void>()
+		const flush = store.flushTenantOutbox(() => gate.promise, 1050)
+		expect(store.sampleTenantOutbox(1100)[0]?.state).toBe("in_flight")
+		gate.resolve()
+		await flush
+		sql.exec("DROP TABLE tenant_outbox")
+		expect(store.sampleTenantOutbox(1150)[0]?.state).toBe("unknown")
+	} finally {
+		close()
+	}
+})

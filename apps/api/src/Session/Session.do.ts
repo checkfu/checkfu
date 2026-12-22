@@ -37,7 +37,7 @@ import { OutputsSaverLive } from "../Files/OutputsSaverLive.ts"
 import { SessionHarnessLive } from "../Harness/SessionHarness.ts"
 import { TurnExecutor } from "../Harness/TurnExecutor.ts"
 import type { TurnExecutorService } from "../Harness/TurnExecutor.ts"
-import { Metrics } from "../Metrics.ts"
+import { Metrics, deliveryObservations } from "../Metrics.ts"
 import type { MetricsService } from "../Metrics.ts"
 import { RepoClient } from "../Repo/RepoClient.ts"
 import type { RepoClientService } from "../Repo/RepoClient.ts"
@@ -473,6 +473,7 @@ export const makeSessionObjectController = (
 				tenants.forTenant(workspaceId).pageListingRows(
 					{
 						kind: "automation",
+						session_id: sessionId,
 						workspace_id: workspaceId,
 						agent_id: null,
 						order: "asc",
@@ -483,21 +484,9 @@ export const makeSessionObjectController = (
 				),
 			)
 			for (const row of rows) {
-				const automation = automations.forAutomation(row.id)
-				const details = await runTeardown(automation.getDetails())
-				if (
-					details === null ||
-					details.parent_session_id !== sessionId ||
-					details.archived_at !== null
-				) {
-					continue
-				}
-				const config = await runTeardown(automation.getConfig())
-				const nowMs = options.now !== undefined ? options.now() : Date.now()
-				await runTeardown(automation.patchDetails({ archived_at: nowMs }))
-				if (config !== null) {
-					await runTeardown(automation.upsertConfig({ ...config, status: "archived" }))
-				}
+				await runTeardown(
+					automations.forAutomation(row.id).archive({ workspaceId, parentSessionId: sessionId }),
+				)
 			}
 			const last = rows.at(-1)
 			if (rows.length < AUTOMATION_PAGE_LIMIT || last === undefined) {
@@ -1360,15 +1349,36 @@ export const makeSessionObjectController = (
 			}
 		}
 		const tenantClient = options.tenants
-		return currentStore.flushTenantOutbox((item) => deliverOutboxItem(tenantClient, item), nowMs, {
-			onStuck: (item) => {
-				if (options.metrics !== undefined) {
-					void runEffect(
-						options.metrics.outboxDeliveryStuck({ object: "SessionDO", item: item.kind }),
-					)
-				}
-			},
-		})
+		const metrics = options.metrics
+		const observations = deliveryObservations()
+		if (metrics !== undefined) {
+			for (const sample of currentStore.sampleTenantOutbox(nowMs)) {
+				observations.add(sample.kind, sample)
+			}
+		}
+		try {
+			return await currentStore.flushTenantOutbox(
+				(item) => deliverOutboxItem(tenantClient, item),
+				nowMs,
+				{
+					observe: (item, sample) =>
+						observations.add(
+							item.kind,
+							item.kind === "newer_release" ? { ...sample, failure: "configuration" } : sample,
+						),
+					onStuck: (item) => {
+						if (metrics !== undefined) {
+							void runEffect(metrics.outboxDeliveryStuck({ object: "SessionDO", item: item.kind }))
+						}
+					},
+				},
+			)
+		} finally {
+			if (metrics !== undefined) {
+				const write = runEffect(observations.write(metrics))
+				options.waitUntil?.(write)
+			}
+		}
 	}
 
 	const handleRecoveryTick = async (nowMs: number): Promise<void> => {
@@ -1862,7 +1872,8 @@ export const makeSessionObjectController = (
 		getRun: (turn) => Effect.sync(() => store().getRun(turn)),
 		getRunForEvent: (eventId) => Effect.sync(() => store().getRunForEvent(eventId)),
 		getTurnActor: (turn) => Effect.sync(() => store().getTurnActor(turn)),
-		readTurnEvents: (turn) => Effect.promise(() => store().readTurnEvents(turn)),
+		readTurnEvents: (turn, payloadTypes) =>
+			Effect.promise(() => store().readTurnEvents(turn, payloadTypes)),
 		getRunCommits: (turn) => Effect.sync(() => store().getRunCommits(turn)),
 		listRuns: (opts) => Effect.sync(() => store().listRuns(opts)),
 		subscribeEvents: (sessionId) =>

@@ -1,3 +1,6 @@
+import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
+import { makeAlarmJobs } from "../src/Sqlite/AlarmJobs.ts"
+import { reconcileArchive } from "../src/Workflow/AutomationArchive.ts"
 import { readdirSync, readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { ProviderCredentialId, WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -17,7 +20,11 @@ import {
 	AUTOMATION_RUN_MIGRATIONS,
 } from "../src/Workflow/AutomationMigrations.ts"
 import { makeAutomationModelService } from "../src/Workflow/AutomationModel.ts"
-import { makeAutomationRunStore, makeAutomationStore } from "../src/Workflow/AutomationStore.ts"
+import {
+	ARCHIVE_JOB,
+	makeAutomationRunStore,
+	makeAutomationStore,
+} from "../src/Workflow/AutomationStore.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
 describe("AutomationDO and AutomationRunDO", () => {
@@ -342,3 +349,86 @@ describe("AutomationDO and AutomationRunDO", () => {
 		expect(violations).toEqual([])
 	})
 })
+
+it.each(["active", "archived"] as const)(
+	"repairs a partial %s archive and replays its Tenant update after restart",
+	async (status) => {
+		const { sql, close } = makeTestDoSql()
+		const tenants = makeTenantClientMemory()
+		try {
+			const store = makeAutomationStore(sql, () => 500)
+			const workspaceId = "ws_owner"
+			const parentSessionId = "sesn_owner"
+			store.upsertConfig({
+				automationId: "auto_owned",
+				name: "Owned",
+				tenantId: workspaceId,
+				graphJson: "{}",
+				status,
+			})
+			store.patchDetails({
+				revision: 3,
+				parent_session_id: parentSessionId,
+				archived_at: status === "active" ? 200 : null,
+			})
+			const jobs = makeAlarmJobs(sql, { setAlarm: () => {} })
+			expect(store.archive({ workspaceId: "other" }).kind).toBe("not_found")
+			expect(store.archive({ workspaceId, parentSessionId: "other" }).kind).toBe("not_found")
+			expect(store.archive({ workspaceId, expectedRevision: 2 })).toEqual({
+				kind: "conflict",
+				revision: 3,
+			})
+			expect(jobs.list()).toEqual([])
+			const result = store.archive({ workspaceId, parentSessionId, expectedRevision: 3 })
+			expect(result).toMatchObject({
+				kind: "archived",
+				changed: status === "active",
+				details: { archived_at: status === "active" ? 200 : 500 },
+			})
+			const version = store.getConfig()?.version
+			expect(store.archive({ workspaceId })).toMatchObject({ changed: false, config: { version } })
+			expect(store.admitRun({ runId: "late" }).admitted).toBe(false)
+			const failure = await jobs.runDue(500, {
+				[ARCHIVE_JOB]: () => {
+					throw new Error("Tenant unavailable")
+				},
+			})
+			expect(failure.retried).toBe(1)
+			const restarted = makeAutomationStore(sql)
+			const recovered = makeAlarmJobs(sql, { setAlarm: () => {} })
+			expect(
+				(
+					await recovered.runDue(6000, {
+						[ARCHIVE_JOB]: () => Effect.runPromise(reconcileArchive(restarted, tenants.service)),
+					})
+				).succeeded,
+			).toBe(1)
+			expect(recovered.list()).toEqual([])
+			const rows = await Effect.runPromise(
+				tenants.service.forTenant(workspaceId).pageListingRows(
+					{
+						kind: "automation",
+						workspace_id: workspaceId,
+						session_id: parentSessionId,
+						order: "asc",
+						include_archived: true,
+						agent_id: null,
+					},
+					undefined,
+					10,
+				),
+			)
+			expect(rows).toMatchObject([{ id: "auto_owned" }])
+			expect(
+				await Effect.runPromise(
+					tenants.service
+						.forTenant(workspaceId)
+						.getListingRow("automation", "auto_owned", workspaceId),
+				),
+			).toBeNull()
+		} finally {
+			tenants.close()
+			close()
+		}
+	},
+)

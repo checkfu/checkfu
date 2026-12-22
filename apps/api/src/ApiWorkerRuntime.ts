@@ -318,6 +318,7 @@ const AutomationClientRuntimeLive = AutomationClientLive.pipe(
 					AutomationScheduleDriverLive,
 					McpEventRecoveryDriverLive,
 					AutomationPollDriverLive,
+					TenantClientLive,
 				]),
 			),
 			AutomationRunDOLive.pipe(

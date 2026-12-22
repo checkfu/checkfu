@@ -7,6 +7,7 @@ const INTERNAL_CALLS = "/run/checkfu-internal-calls"
 const VALID_UNIX_USER = /^[a-z_][a-z0-9_-]*$/u
 export const COMMAND_MARK = "CHECKFU_COMMAND=1"
 const GRACE_SECONDS = 30
+export const commandTimeoutMs = (seconds: number) => (seconds + GRACE_SECONDS) * 1000
 const NOT_STARTED = "0 0 not-started"
 
 const callsDirFor = (user: string | undefined): string => {
@@ -133,7 +134,7 @@ export const runMachineCommand = (
 				],
 				{
 					env: settings.env,
-					timeout: (settings.seconds + GRACE_SECONDS) * 1000,
+					timeout: commandTimeoutMs(settings.seconds),
 					...(settings.stdin === undefined ? {} : { stdin: settings.stdin }),
 					...userOption,
 				},

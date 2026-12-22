@@ -13,8 +13,8 @@ import {
 	HARNESS_UNAVAILABLE_MESSAGE,
 } from "@checkfu/domain/Session"
 import { applyMigrations } from "../Sqlite/Migrations.ts"
-import { drainSqlOutbox } from "../Sqlite/Outbox.ts"
-import type { SqlOutboxDrainResult } from "../Sqlite/Outbox.ts"
+import { drainSqlOutbox, deliveryTiming } from "../Sqlite/Outbox.ts"
+import type { DeliverySample, SqlOutboxDrainResult } from "../Sqlite/Outbox.ts"
 import {
 	rowNullableNumber,
 	rowNullableString,
@@ -634,6 +634,7 @@ export interface SessionOutboxItem {
 		| "newer_release"
 	readonly payloadJson: string
 	readonly queuedAt: number
+	readonly dueAt: number
 	readonly attempts: number
 }
 
@@ -2244,15 +2245,24 @@ export const makeSessionStore = (
 		}
 	}
 
-	/** Every event of one turn in order, archived payloads read back: what a replay of the turn reads. */
-	const readTurnEvents = async (turn: number): Promise<ReadonlyArray<SessionEventRow>> =>
-		restoreArchived(
+	/** Keep every event for timing. Project unwanted payloads out before restoring archives. */
+	const readTurnEvents = async (
+		turn: number,
+		payloadTypes?: ReadonlyArray<string>,
+	): Promise<ReadonlyArray<SessionEventRow>> => {
+		const payload =
+			payloadTypes === undefined
+				? "payload_json"
+				: `CASE WHEN type IN (${payloadTypes.map(() => "?").join(", ")}) THEN payload_json ELSE '{}' END AS payload_json`
+		return restoreArchived(
 			sqlAll(
 				sql,
-				"SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE turn = ? ORDER BY seq ASC",
+				`SELECT seq, event_id, turn, type, ${payload}, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE turn = ? ORDER BY seq ASC`,
+				...(payloadTypes ?? []),
 				turn,
 			).map(decodeEventRow),
 		)
+	}
 
 	/** Reads the run that holds a submitted event: a message carried into a later turn reads as that turn. */
 	const getRunForEvent = (eventId: string): SessionRunRecord | null => {
@@ -2739,10 +2749,41 @@ export const makeSessionStore = (
 			TRACE_EXPORT_ATTEMPTS_BEFORE_ERASURE,
 		) !== undefined
 
+	const sampleTenantOutbox = (
+		nowMs: number,
+	): ReadonlyArray<DeliverySample & { kind: SessionOutboxItem["kind"] | "session" }> => {
+		try {
+			const rows = sqlAll(
+				sql,
+				"SELECT kind, queued_at, next_attempt_at, claim_id FROM tenant_outbox ORDER BY next_attempt_at LIMIT ?",
+				MAX_OUTBOX_FLUSH_BATCH,
+			)
+			if (rows.length === 0) {
+				return [{ kind: "session", state: "empty", failure: "none", ageMs: 0, overdueMs: 0 }]
+			}
+			return rows.map((row) => {
+				const dueAt = rowNumber(row, "next_attempt_at")
+				return {
+					kind: outboxKindOf(rowString(row, "kind")),
+					state:
+						dueAt <= nowMs
+							? "due"
+							: rowNullableString(row, "claim_id") === null
+								? "delayed"
+								: "in_flight",
+					failure: "none",
+					...deliveryTiming(rowNumber(row, "queued_at"), dueAt, nowMs),
+				}
+			})
+		} catch {
+			return [{ kind: "session", state: "unknown", failure: "persistence", ageMs: 0, overdueMs: 0 }]
+		}
+	}
 	const flushTenantOutbox = (
 		deliver: (item: SessionOutboxItem) => Promise<void>,
 		nowMs: number = now(),
 		options?: {
+			readonly observe?: (item: SessionOutboxItem, sample: DeliverySample) => void
 			readonly onStuck?: (item: SessionOutboxItem, error: unknown, attempts: number) => void
 		},
 	): Promise<OutboxFlushResult> =>
@@ -2753,7 +2794,7 @@ export const makeSessionStore = (
 			selectDue: (ts, limit) =>
 				sqlAll(
 					sql,
-					"SELECT seq, kind, payload_json, queued_at, attempts FROM tenant_outbox WHERE next_attempt_at <= ? ORDER BY seq ASC LIMIT ?",
+					"SELECT seq, kind, payload_json, queued_at, attempts, next_attempt_at FROM tenant_outbox WHERE next_attempt_at <= ? ORDER BY seq ASC LIMIT ?",
 					ts,
 					limit,
 				).map((row) => {
@@ -2763,6 +2804,7 @@ export const makeSessionStore = (
 						kind: outboxKindOf(kindRaw),
 						payloadJson: rowString(row, "payload_json"),
 						queuedAt: rowNumber(row, "queued_at"),
+						dueAt: rowNumber(row, "next_attempt_at"),
 						attempts: rowNumber(row, "attempts"),
 					}
 				}),
@@ -2796,6 +2838,7 @@ export const makeSessionStore = (
 				const remRow = sqlOne(sql, "SELECT COUNT(*) AS count FROM tenant_outbox")
 				return remRow === undefined ? 0 : rowNumber(remRow, "count")
 			},
+			...(options?.observe === undefined ? {} : { observe: options.observe }),
 			...(options?.onStuck === undefined ? {} : { onStuck: options.onStuck }),
 		})
 
@@ -3620,6 +3663,7 @@ export const makeSessionStore = (
 		countPendingOutbox,
 		enqueueTrace: (workspace: string, sessionId: string, turn: number, id: string) =>
 			enqueueOutbox("trace_export", { workspace, sessionId, turn, id }),
+		sampleTenantOutbox,
 		flushTenantOutbox,
 		blocksErasure,
 		countDeliverableTimeUsage,

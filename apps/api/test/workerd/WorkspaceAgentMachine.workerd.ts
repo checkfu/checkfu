@@ -23,7 +23,8 @@ import {
 	makeWorkspaceAgentClient,
 	sandboxAgentTransport,
 } from "../../src/Workspace/WorkspaceAgentBridge.ts"
-import { handOver } from "../../src/Workspace/WorkspaceMachine.ts"
+import { RUNNING_PROCESSES_SCRIPT } from "../../src/Workspace/ProcessTools.ts"
+import { handOver, makeWorkspaceMachine } from "../../src/Workspace/WorkspaceMachine.ts"
 import {
 	makeRepoStoragePortFromStore,
 	makeWorkspaceStorageProxy,
@@ -54,6 +55,10 @@ const docker = (args: ReadonlyArray<string>, stdin?: string): Promise<Ran> =>
 		child.on("close", (code) => done({ exitCode: code ?? 1, stdout, stderr }))
 		child.stdin.end(stdin)
 	})
+
+const unexpected = (): never => {
+	throw new Error("The running container must be reused.")
+}
 
 const until = async (check: () => Promise<boolean>, what: string) => {
 	for (let attempt = 0; attempt < 100; attempt += 1) {
@@ -387,6 +392,67 @@ describe("the sandbox machine runs its workspace agent behind a per-boot storage
 		const after = await exec(listing)
 		expect(after.stdout).toBe(before.stdout)
 		expect(after.stdout).toContain("f 640 agent:agent mnt/session/outputs/report.md")
+	}, 120_000)
+
+	it("holds the same container through workspace reconstruction while a foreground command runs", async () => {
+		const kept = new Map<string, unknown>([
+			["machine", { phase: "awake", incarnation: container, notice: false }],
+		])
+		const workspace = () =>
+			makeWorkspaceMachine({
+				key: "workspace",
+				store: {
+					get: <A>(key: string) => kept.get(key) as A | undefined,
+					put: (key, value) => {
+						kept.set(key, value)
+					},
+					delete: (key) => {
+						kept.delete(key)
+					},
+				},
+				disk: { read: unexpected, replace: unexpected },
+				stored: {
+					readdir: unexpected,
+					lstat: unexpected,
+					readlink: unexpected,
+					readFile: unexpected,
+				},
+				sandboxes: { open: () => Effect.succeed(machine()), remove: unexpected },
+				settled: unexpected,
+				touched: () => {},
+				directory: "/workspace",
+			})
+		const job = workspace().command(
+			[
+				"bash",
+				"-c",
+				"touch /tmp/started; until [ -e /tmp/release ]; do sleep 0.1; done; echo complete >>/workspace/foreground.txt",
+			],
+			{ cwd: "/workspace", seconds: 60 },
+			undefined,
+		)
+		try {
+			await until(
+				async () => (await exec("test -e /tmp/started")).exitCode === 0,
+				"the foreground command to start",
+			)
+			const processes = await exec(RUNNING_PROCESSES_SCRIPT, { user: "agent" })
+			expect(processes.exitCode).toBe(0)
+			expect(processes.stdout.trim()).toBe("0")
+			expect(await workspace().shouldStayAwake()).toBe(true)
+		} finally {
+			await exec("touch /tmp/release")
+		}
+		expect((await job).isError).toBe(false)
+		expect(await workspace().shouldStayAwake()).toBe(false)
+		const agent = makeWorkspaceAgentClient(sandboxAgentTransport(machine()))
+		await agent.commit({
+			ref: "refs/heads/main",
+			roots: ["/workspace", "/mnt/session/outputs"],
+			message: "foreground completion",
+		})
+		const file = await repo.readFileAtRef("refs/heads/main", "workspace/foreground.txt")
+		expect(new TextDecoder().decode(file?.bytes)).toBe("complete\n")
 	}, 120_000)
 
 	it("restarts the workspace agent when it exits", async () => {
