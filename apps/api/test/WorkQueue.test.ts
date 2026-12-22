@@ -2,7 +2,12 @@ import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as TestClock from "effect/testing/TestClock"
-import { LEASE_LOST, NO_RUNNER, makeWorkQueue } from "../src/SelfHosted/WorkQueue.ts"
+import {
+	DEFAULT_TIMINGS,
+	LEASE_LOST,
+	NO_RUNNER,
+	makeWorkQueue,
+} from "../src/SelfHosted/WorkQueue.ts"
 import type { WorkRequest } from "../src/SelfHosted/WorkQueue.ts"
 
 const request = (
@@ -218,6 +223,47 @@ describe("EnvironmentWork queue", () => {
 			yield* Effect.yieldNow
 			yield* Fiber.interrupt(dropped)
 			expect(yield* queue.lease("runner-a", 1, 0)).toEqual([])
+		}),
+	)
+
+	it.effect("shortens a pending start on lease and expires without traffic", () =>
+		Effect.gen(function* () {
+			const queue = yield* makeWorkQueue(undefined, counter())
+			const start = yield* Effect.forkChild(queue.submit(request("start", "start")))
+			yield* TestClock.adjust(0)
+			expect(yield* queue.lease("runner", 1, 0)).toHaveLength(1)
+			yield* TestClock.adjust(30_000)
+			expect(start.pollUnsafe()).toBeUndefined()
+			yield* TestClock.adjust(1)
+			expect(yield* Fiber.join(start)).toEqual({ _tag: "failed", message: LEASE_LOST })
+			yield* TestClock.adjust("10 minutes")
+			expect((yield* queue.result("runner", "work_1", ok))._tag).toBe("late")
+			yield* TestClock.adjust(1)
+			expect((yield* queue.result("runner", "work_1", ok))._tag).toBe("unknown")
+		}),
+	)
+	it.effect("does not scan the other leases during an idle tick", () =>
+		Effect.gen(function* () {
+			let reads = 0
+			const queue = yield* makeWorkQueue(
+				{
+					...DEFAULT_TIMINGS,
+					get leaseWindow() {
+						reads++
+						return DEFAULT_TIMINGS.leaseWindow
+					},
+				},
+				counter(),
+			)
+			for (let i = 0; i < 10; i++) {
+				yield* Effect.forkChild(queue.submit(request(String(i), "exec")))
+			}
+			yield* Effect.yieldNow
+			expect(yield* queue.lease("runner", 10, 0)).toHaveLength(10)
+			yield* TestClock.adjust(0)
+			reads = 0
+			yield* TestClock.adjust("1 second")
+			expect(reads).toBe(0)
 		}),
 	)
 })
