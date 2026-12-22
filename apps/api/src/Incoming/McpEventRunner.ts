@@ -48,17 +48,9 @@ interface FiberHolder {
 	fiber: Fiber.Fiber<void, never> | undefined
 }
 
-export const McpEventRunner = Context.Reference<McpEventRunnerService>(
+export class McpEventRunner extends Context.Service<McpEventRunner, McpEventRunnerService>()(
 	"@checkfu/api/Incoming/McpEventRunner",
-	{
-		defaultValue: () => ({
-			onConfigured: () => Effect.void,
-			onRevoked: () => Effect.void,
-			recoverSubscription: () => Effect.void,
-			cancelSubscription: () => Effect.void,
-		}),
-	},
-)
+) {}
 
 export const makeMcpEventRunner = Effect.gen(function* () {
 	const tenants = yield* TenantClient

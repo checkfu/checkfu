@@ -1,3 +1,10 @@
+import { McpEventRunner } from "../src/Incoming/McpEventRunner.ts"
+import {
+	AutomationPollDriver,
+	AutomationScheduleDriver,
+	McpEventRecoveryDriver,
+} from "../src/Workflow/Automation.do.ts"
+import { AutomationRunDriver } from "../src/Workflow/AutomationRun.do.ts"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { expect, it } from "@effect/vitest"
 import * as Context from "effect/Context"
@@ -7,7 +14,12 @@ import * as Exit from "effect/Exit"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
 import { VaultCustodySettler } from "../src/Connection/VaultCustodySettler.ts"
-import { withRuntimeDrivers, workspaceDrivers } from "../src/RuntimeDrivers.ts"
+import {
+	withRuntimeDrivers,
+	workspaceDrivers,
+	automationDrivers,
+	SessionPlatformEvents,
+} from "../src/RuntimeDrivers.ts"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
 import { TenantClient, makeTenantClientFromStores } from "../src/Tenant/TenantClient.ts"
 import { AutomationRunExecutor } from "../src/Workflow/AutomationRunExecutorService.ts"
@@ -118,5 +130,101 @@ it.effect("fails registered callbacks when the runtime cannot finish building", 
 			admission_changed_at: 1,
 		})
 		expect(Exit.isFailure(yield* Effect.exit(driver.step(step)))).toBe(true)
+	}),
+)
+
+const event = {
+	workspace_id: DEFAULT_WORKSPACE_ID,
+	event_type: "session.status_terminated",
+	event_id: "evt_1",
+	resource_type: "session",
+	resource_id: "sess_1",
+	occurred_at: 100,
+} as const
+
+it.effect("never acknowledges an eligible Session event when startup fails", () =>
+	Effect.gen(function* () {
+		const dispatch = yield* SessionPlatformEvents
+		yield* dispatch({ ...event, event_type: "session.status_run_started" })
+		expect(Exit.isFailure(yield* Effect.exit(dispatch(event)))).toBe(true)
+	}).pipe(Effect.provide(automationDrivers(Effect.die(new Error("Startup failed"))))),
+)
+
+it.effect("restores the same alarm identities in separate Worker graphs", () =>
+	Effect.gen(function* () {
+		const calls: Array<string> = []
+		const runtime = (name: string) => {
+			const record = (id: string) =>
+				Effect.sync(() => {
+					calls.push(`${name}:${id}`)
+				})
+			const graph = Layer.mergeAll(
+				Layer.effectContext(
+					Effect.context<
+						| AutomationRunDriver
+						| AutomationScheduleDriver
+						| AutomationPollDriver
+						| McpEventRecoveryDriver
+						| SessionPlatformEvents
+					>(),
+				),
+				Layer.mock(AutomationRunExecutor, {
+					resumeAfterWait: ({ waitId }) => record(waitId),
+					resumeInterruptedRun: ({ runId }) => record(runId),
+					settleExhaustedRun: ({ runId }) => record(runId),
+					startRun: ({ scheduled_at }) =>
+						Effect.as(record(String(scheduled_at)), {
+							status: "started",
+							run_id: "arun_auto_1_1",
+							run_number: 1,
+						} as const),
+					pollAutomation: ({ automationId }) =>
+						Effect.as(record(automationId), { type: "stop" } as const),
+					dispatchPlatformEvent: ({ eventId }) => record(eventId),
+				}),
+				Layer.mock(McpEventRunner, { recoverSubscription: (_workspace, id) => record(id) }),
+			)
+			return Layer.build(withRuntimeDrivers(graph, automationDrivers))
+		}
+		const replay = Effect.gen(function* () {
+			const schedule = yield* AutomationScheduleDriver
+			const runs = yield* AutomationRunDriver
+			const mcp = yield* McpEventRecoveryDriver
+			const poller = yield* AutomationPollDriver
+			const dispatch = yield* SessionPlatformEvents
+			const tick = {
+				automationId: "auto_1",
+				workspaceId: DEFAULT_WORKSPACE_ID,
+				status: "active",
+				scheduledAt: 1000,
+			} as const
+			yield* schedule.fire({
+				...tick,
+				scheduleJson: JSON.stringify({ type: "once", at: tick.scheduledAt }),
+			})
+			yield* runs.resumeAfterWait({
+				runId: "run_1",
+				waitId: "wait_1",
+				resolution: "{}",
+				timedOut: false,
+			})
+			yield* runs.resumeInterruptedRun!({ runId: "run_2" })
+			yield* runs.settleExhaustedRun!({ runId: "run_3" })
+			yield* poller.poll({ ...tick, pollingJson: null })
+			yield* mcp.recover(DEFAULT_WORKSPACE_ID, "sub_1")
+			yield* dispatch(event)
+			yield* dispatch({ ...event, event_type: "session.status_run_started" })
+		})
+		const a = yield* runtime("A")
+		yield* Effect.scoped(
+			Effect.gen(function* () {
+				const b = yield* runtime("B")
+				yield* Effect.provide(replay, a)
+				yield* Effect.provide(replay, b)
+			}),
+		)
+		yield* Effect.provide(replay, a)
+		const ids = ["1000", "wait_1", "run_2", "run_3", "auto_1", "sub_1", "evt_1"]
+		expect(calls).toEqual(["A", "B", "A"].flatMap((name) => ids.map((id) => `${name}:${id}`)))
 	}),
 )

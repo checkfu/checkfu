@@ -59,8 +59,7 @@ import { InboundChannelVaultLive } from "./Incoming/InboundChannelVault.ts"
 import { InboundSecretsLive } from "./Incoming/InboundSecrets.ts"
 import { InboundSubscriptionLive } from "./Incoming/InboundSubscription.ts"
 import { McpEventRegistrationLive } from "./Incoming/McpEventRegistrationLive.ts"
-import { McpEventRunner, McpEventRunnerLive } from "./Incoming/McpEventRunner.ts"
-import type { McpEventRunnerService } from "./Incoming/McpEventRunner.ts"
+import { McpEventRunnerLive } from "./Incoming/McpEventRunner.ts"
 import { McpEventSigningLive } from "./Incoming/McpEventSigning.ts"
 import { McpEventIngressLive } from "./Incoming/McpEventIngress.ts"
 import { McpEventDiscoveryLive } from "./Incoming/McpEventDiscovery.ts"
@@ -71,18 +70,10 @@ import { OwnerOAuthApi } from "./Connection/OwnerOAuthApi.ts"
 import { SessionInputsLive } from "./Session/SessionInputs.ts"
 import { SYSTEM_ONE_KEY_ENV, SystemOneJudgmentLive } from "./Judgment/SystemOne.ts"
 import { apiWorkerBrowserEnv } from "./Pi/PiBrowserBindings.ts"
-import {
-	AutomationDOLive,
-	AutomationPollDriver,
-	AutomationScheduleDriver,
-	McpEventRecoveryDriver,
-} from "./Workflow/Automation.do.ts"
-import { AutomationRunDOLive, AutomationRunDriver } from "./Workflow/AutomationRun.do.ts"
+import { AutomationDOLive } from "./Workflow/Automation.do.ts"
+import { AutomationRunDOLive } from "./Workflow/AutomationRun.do.ts"
 import { AutomationClientLive } from "./Workflow/AutomationClient.ts"
 import { AutomationRunExecutorLive } from "./Workflow/AutomationRunExecutor.ts"
-import { AutomationRunExecutor } from "./Workflow/AutomationRunExecutorService.ts"
-import { fireScheduleTick } from "./Workflow/AutomationScheduleFiring.ts"
-import type { AutomationRunExecutorService } from "./Workflow/AutomationRunExecutorService.ts"
 import { AutomationModelLive } from "./Workflow/AutomationModel.ts"
 import { AutomationHttpLive } from "./Workflow/AutomationHttp.ts"
 import { AutomationCatalogPollLive } from "./Workflow/AutomationCatalogPoll.ts"
@@ -123,7 +114,12 @@ import { readRetainedWebhookRows } from "./Webhooks/RetainedWebhookSql.ts"
 import { makeWebhookDeliveryStoreObjects } from "./Webhooks/WebhookDeliverer.ts"
 import { WebhookEventsLive } from "./Webhooks/WebhookEventsLive.ts"
 import { WebhookFanoutContinuationObjects } from "./Webhooks/WebhookFanout.ts"
-import { withRuntimeDrivers, workspaceDrivers } from "./RuntimeDrivers.ts"
+import {
+	withRuntimeDrivers,
+	workspaceDrivers,
+	automationDrivers,
+	SessionPlatformEvents,
+} from "./RuntimeDrivers.ts"
 import { WebhookSigningMasterKeyLive } from "./Webhooks/WebhookSigning.ts"
 
 const ArtifactStoreLive = ArtifactStoreR2.pipe(
@@ -186,37 +182,15 @@ const WebhookEventsRuntimeLive = WebhookEventsLive.pipe(
 	Layer.provide(Digest.layerWebCrypto),
 )
 
-// A Session's lifecycle events also start the Automations whose platform triggers name them.
-const SESSION_PLATFORM_EVENTS: ReadonlySet<string> = new Set([
-	"session.status_idled",
-	"session.status_terminated",
-])
-
-const dispatchSessionPlatformEvent = (event: WebhookEventPublication) =>
-	Effect.suspend(() =>
-		automationRunDriverExecutor === undefined ||
-		event.workspace_id === undefined ||
-		event.resource_type !== "session" ||
-		!SESSION_PLATFORM_EVENTS.has(event.event_type)
-			? Effect.void
-			: automationRunDriverExecutor.dispatchPlatformEvent({
-					workspaceId: event.workspace_id,
-					eventId: event.event_id,
-					eventType: event.event_type,
-					resourceId: event.resource_id,
-					resourceType: event.resource_type,
-					occurredAt: event.occurred_at,
-				}),
-	)
-
 const SessionWebhookEventsLive = Layer.effect(
 	WebhookEvents,
 	Effect.gen(function* () {
 		const events = yield* WebhookEvents
+		const dispatch = yield* SessionPlatformEvents
 		return {
 			...events,
 			publish: (event: WebhookEventPublication) =>
-				Effect.andThen(events.publish(event), dispatchSessionPlatformEvent(event)),
+				Effect.andThen(events.publish(event), dispatch(event)),
 		}
 	}),
 ).pipe(Layer.provide(WebhookEventsRuntimeLive))
@@ -235,95 +209,11 @@ const WorkflowOutputsLive = WorkflowOutputsR2.pipe(
 
 const WorkflowCodeLive = AutomationCodeLive.pipe(Layer.provide(TenantClientLive))
 
-let automationRunDriverExecutor: AutomationRunExecutorService | undefined
-
-const AutomationRunDriverLive = Layer.succeed(AutomationRunDriver, {
-	resumeAfterWait: (input) =>
-		Effect.suspend(() => {
-			if (automationRunDriverExecutor === undefined) {
-				return Effect.die(
-					new Error(
-						"AutomationRunExecutor is not initialized yet for alarm-driven automation wait resume.",
-					),
-				)
-			}
-			return automationRunDriverExecutor.resumeAfterWait(input)
-		}),
-	resumeInterruptedRun: (input) =>
-		Effect.suspend(() =>
-			automationRunDriverExecutor === undefined
-				? Effect.die(
-						new Error(
-							"AutomationRunExecutor is not initialized yet for alarm-driven automation run recovery.",
-						),
-					)
-				: automationRunDriverExecutor.resumeInterruptedRun(input),
-		),
-	settleExhaustedRun: (input) =>
-		Effect.suspend(() =>
-			automationRunDriverExecutor === undefined
-				? Effect.die(
-						new Error("AutomationRunExecutor is not initialized yet to settle a struck-out run."),
-					)
-				: automationRunDriverExecutor.settleExhaustedRun(input),
-		),
-	drivePiece: (input) =>
-		Effect.suspend(() =>
-			automationRunDriverExecutor === undefined
-				? Effect.die(new Error("AutomationRunExecutor is not initialized yet for a run's piece."))
-				: automationRunDriverExecutor.drivePiece(input),
-		),
-})
-
-const AutomationScheduleDriverLive = Layer.succeed(AutomationScheduleDriver, {
-	fire: (input) =>
-		Effect.suspend(() => {
-			if (automationRunDriverExecutor === undefined) {
-				return Effect.die(
-					new Error("AutomationRunExecutor is not initialized yet for scheduled automation runs."),
-				)
-			}
-			return fireScheduleTick(automationRunDriverExecutor.startRun)(input)
-		}),
-})
-let mcpEventRecoveryRunner: McpEventRunnerService | undefined
-
-const McpEventRecoveryDriverLive = Layer.succeed(McpEventRecoveryDriver, {
-	recover: (workspaceId, subscriptionId) =>
-		Effect.suspend(() => {
-			if (mcpEventRecoveryRunner === undefined) {
-				return Effect.die(
-					new Error("McpEventRunner is not initialized yet for MCP event subscription recovery."),
-				)
-			}
-			return mcpEventRecoveryRunner.recoverSubscription(workspaceId, subscriptionId)
-		}),
-})
-const AutomationPollDriverLive = Layer.succeed(AutomationPollDriver, {
-	poll: (input) =>
-		Effect.suspend(() => {
-			if (automationRunDriverExecutor === undefined) {
-				return Effect.die(
-					new Error("AutomationRunExecutor is not initialized yet for automation polls."),
-				)
-			}
-			return automationRunDriverExecutor.pollAutomation(input)
-		}),
-})
 const AutomationClientRuntimeLive = AutomationClientLive.pipe(
 	Layer.provide(
 		Layer.mergeAll(
-			AutomationDOLive.pipe(
-				Layer.provide([
-					AutomationScheduleDriverLive,
-					McpEventRecoveryDriverLive,
-					AutomationPollDriverLive,
-					TenantClientLive,
-				]),
-			),
-			AutomationRunDOLive.pipe(
-				Layer.provide([AutomationRunDriverLive, TenantClientLive, WebhookEventsRuntimeLive]),
-			),
+			AutomationDOLive.pipe(Layer.provide(TenantClientLive)),
+			AutomationRunDOLive.pipe(Layer.provide([TenantClientLive, WebhookEventsRuntimeLive])),
 		).pipe(Layer.provide(PlacedObjectHost)),
 	),
 )
@@ -563,7 +453,9 @@ const apiWorkerGraph = Layer.mergeAll(
 	Layer.provideMerge(SecureRandom.layerWebCrypto),
 )
 
-export const ApiWorkerLive = withRuntimeDrivers(apiWorkerGraph, workspaceDrivers)
+export const ApiWorkerLive = withRuntimeDrivers(apiWorkerGraph, (ready) =>
+	Layer.merge(workspaceDrivers(ready), automationDrivers(ready)),
+)
 
 const schedulePriceRefresh = (runtime: RuntimeContext["Service"]) =>
 	Effect.gen(function* () {
@@ -588,8 +480,6 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 		return yield* Effect.die(new Error("ApiWorker requires an owning instance Scope."))
 	}
 	const services = yield* Layer.buildWithScope(ApiWorkerLive, scope)
-	automationRunDriverExecutor = yield* AutomationRunExecutor.pipe(Effect.provide(services))
-	mcpEventRecoveryRunner = yield* McpEventRunner.pipe(Effect.provide(services))
 	const runtime = yield* Cloudflare.Worker
 	yield* schedulePriceRefresh(runtime)
 	const images = yield* Cloudflare.Images.Images("MESSAGE_IMAGES").pipe(

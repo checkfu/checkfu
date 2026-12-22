@@ -1,4 +1,14 @@
-import type * as Context from "effect/Context"
+import type { WebhookEventPublication } from "@checkfu/domain/Webhook"
+import { McpEventRunner } from "./Incoming/McpEventRunner.ts"
+import {
+	AutomationPollDriver,
+	AutomationScheduleDriver,
+	McpEventRecoveryDriver,
+} from "./Workflow/Automation.do.ts"
+import { AutomationRunDriver } from "./Workflow/AutomationRun.do.ts"
+import { AutomationRunExecutor } from "./Workflow/AutomationRunExecutorService.ts"
+import { fireScheduleTick } from "./Workflow/AutomationScheduleFiring.ts"
+import * as Context from "effect/Context"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -38,3 +48,57 @@ export const workspaceDrivers = (
 				Effect.flatMap(ready, (services) => Effect.provide(runWorkspaceStopStep(page), services)),
 		}),
 	)
+
+export class SessionPlatformEvents extends Context.Service<
+	SessionPlatformEvents,
+	(event: WebhookEventPublication) => Effect.Effect<void>
+>()("@checkfu/api/SessionPlatformEvents") {}
+
+export const automationDrivers = (
+	ready: Effect.Effect<Context.Context<AutomationRunExecutor | McpEventRunner>>,
+) => {
+	const executor = Effect.map(ready, Context.get(AutomationRunExecutor))
+	return Layer.mergeAll(
+		Layer.succeed(AutomationRunDriver, {
+			resumeAfterWait: (input) => Effect.flatMap(executor, (runs) => runs.resumeAfterWait(input)),
+			resumeInterruptedRun: (input) =>
+				Effect.flatMap(executor, (runs) => runs.resumeInterruptedRun(input)),
+			settleExhaustedRun: (input) =>
+				Effect.flatMap(executor, (runs) => runs.settleExhaustedRun(input)),
+			drivePiece: (input) => Effect.flatMap(executor, (runs) => runs.drivePiece(input)),
+		}),
+		Layer.succeed(AutomationScheduleDriver, {
+			fire: (input) => Effect.flatMap(executor, (runs) => fireScheduleTick(runs.startRun)(input)),
+		}),
+		Layer.succeed(AutomationPollDriver, {
+			poll: (input) => Effect.flatMap(executor, (runs) => runs.pollAutomation(input)),
+		}),
+		Layer.succeed(McpEventRecoveryDriver, {
+			recover: (workspaceId, subscriptionId) =>
+				Effect.flatMap(ready, (services) =>
+					Context.get(services, McpEventRunner).recoverSubscription(workspaceId, subscriptionId),
+				),
+		}),
+		Layer.succeed(SessionPlatformEvents, (event) => {
+			const workspaceId = event.workspace_id
+			if (
+				workspaceId === undefined ||
+				event.resource_type !== "session" ||
+				(event.event_type !== "session.status_idled" &&
+					event.event_type !== "session.status_terminated")
+			) {
+				return Effect.void
+			}
+			return Effect.flatMap(executor, (runs) =>
+				runs.dispatchPlatformEvent({
+					workspaceId,
+					eventId: event.event_id,
+					eventType: event.event_type,
+					resourceId: event.resource_id,
+					resourceType: event.resource_type,
+					occurredAt: event.occurred_at,
+				}),
+			)
+		}),
+	)
+}
