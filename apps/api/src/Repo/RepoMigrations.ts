@@ -38,4 +38,9 @@ export const REPO_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE TABLE IF NOT EXISTS blob_grants (grant_id INTEGER PRIMARY KEY AUTOINCREMENT, ref_name TEXT NOT NULL, sha256 TEXT NOT NULL, UNIQUE (ref_name, sha256))",
 		],
 	},
+	{
+		version: 4,
+		name: "outbox_claim_identity",
+		statements: ["ALTER TABLE r2_outbox ADD COLUMN claim_id TEXT"],
+	},
 ]
