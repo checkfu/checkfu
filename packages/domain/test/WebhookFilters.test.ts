@@ -40,9 +40,7 @@ describe("webhook filters", () => {
 	})
 
 	it("needs an event to match every list that is set, and never matches a list an event does not touch", () => {
-		const filters = encodeWebhookFilters(
-			filtersOf({ agent_ids: ["a1"], automation_ids: ["m1", "m2"] }),
-		)
+		const filters = filtersOf({ agent_ids: ["a1"], automation_ids: ["m1", "m2"] })
 		expect(
 			matchesWebhookFilters(filters, { agent_id: "a1", session_id: "s1", automation_id: "m2" }),
 		).toBe(true)
@@ -57,11 +55,14 @@ describe("webhook filters", () => {
 			}),
 		).toBe(false)
 		expect(
-			matchesWebhookFilters("", {
-				agent_id: undefined,
-				session_id: undefined,
-				automation_id: undefined,
-			}),
+			matchesWebhookFilters(
+				{},
+				{
+					agent_id: undefined,
+					session_id: undefined,
+					automation_id: undefined,
+				},
+			),
 		).toBe(true)
 	})
 })
