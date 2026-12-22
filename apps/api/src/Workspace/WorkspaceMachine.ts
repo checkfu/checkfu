@@ -18,7 +18,12 @@ import type { EnvironmentConfig, AgentGitIdentity } from "@checkfu/sdk/Schemas"
 import { AGENT_UNIX_USER, TIMED_OUT } from "../Sandbox/Sandboxes.ts"
 import type { Sandbox, Sandboxes } from "../Sandbox/Sandboxes.ts"
 import { asMachineSetup, currentTurnSignal, noteMachineSetup } from "./CallSignal.ts"
-import { COMMAND_MARK, commandReport, runMachineCommand } from "./MachineCommand.ts"
+import {
+	COMMAND_MARK,
+	commandReport,
+	commandTimeoutMs,
+	runMachineCommand,
+} from "./MachineCommand.ts"
 import {
 	AGENT_PACKAGE_ENV,
 	hasSetup,
@@ -286,6 +291,14 @@ ${SAVE}`
 const MACHINE = "machine"
 const SETUP = "machine-setup"
 const SAVE_STATE = "machine-save"
+const COMMANDS = "machine-active-commands"
+const UNKNOWN_PROBE = "machine-unknown-probe"
+const PROBE_MS = 30_000
+interface ActiveCommand {
+	readonly id: string
+	readonly incarnation: string
+	readonly deadline: number
+}
 const SLEEP_FAILURES = "machine-sleep-failures"
 /** The commit the workspace agent last saved: once there is one, the machine starts from it. */
 export const AGENT_COMMIT = "machine-agent-commit"
@@ -507,6 +520,32 @@ export const makeWorkspaceMachine = (options: {
 	let attached: Sandbox | undefined
 	const calls = new Set<Promise<unknown>>()
 	let active = 0
+	const liveCommands = (incarnation: string) => {
+		const now = clock()
+		return (options.store.get<ReadonlyArray<ActiveCommand>>(COMMANDS) ?? []).filter(
+			(entry) => entry.incarnation === incarnation && entry.deadline > now,
+		)
+	}
+	const busy = () => active > 0 || liveCommands(record().incarnation).length > 0
+	const beginCommand = (incarnation: string, seconds: number) => {
+		const id = crypto.randomUUID()
+		options.store.put(COMMANDS, [
+			...liveCommands(incarnation),
+			{ id, incarnation, deadline: clock() + commandTimeoutMs(seconds) },
+		])
+		return () => {
+			const entries = options.store.get<ReadonlyArray<ActiveCommand>>(COMMANDS)
+			if (!entries?.some((entry) => entry.id === id)) {
+				return
+			}
+			const other = entries.filter((entry) => entry.id !== id)
+			if (other.length) {
+				options.store.put(COMMANDS, other)
+			} else {
+				options.store.delete(COMMANDS)
+			}
+		}
+	}
 	let last: Promise<unknown> = Promise.resolve()
 	const inTurn = <A>(work: () => Promise<A>): Promise<A> => {
 		const next = last.then(work, work)
@@ -987,7 +1026,7 @@ export const makeWorkspaceMachine = (options: {
 	const inMachine = async <A, E>(
 		call: (sandbox: Sandbox) => Effect.Effect<A, E>,
 		signal?: AbortSignal,
-		access?: SandboxCallOptions,
+		access?: SandboxCallOptions & { readonly seconds?: number },
 	): Promise<A> => {
 		signal?.throwIfAborted()
 		const enter = () => (access?.internal === true ? attach(signal) : forCall(signal))
@@ -997,12 +1036,19 @@ export const makeWorkspaceMachine = (options: {
 			const sandbox = await enter()
 			signal?.throwIfAborted()
 			const startedAt = clock()
+			const finish =
+				access?.seconds === undefined
+					? undefined
+					: beginCommand(sandbox.incarnation, access.seconds)
 			const running = run(call(sandbox), access?.retainOutcome === true ? undefined : signal)
 			calls.add(running)
 			try {
-				return await running.finally(() => {
+				const answer = await running.finally(() => {
 					options.ran?.(startedAt, Math.max(0, clock() - startedAt))
 				})
+				// A lost reply leaves the command protected until its sandbox deadline.
+				finish?.()
+				return answer
 			} catch (error) {
 				calls.delete(running)
 				if (signal?.aborted !== true) {
@@ -1135,32 +1181,63 @@ export const makeWorkspaceMachine = (options: {
 			}),
 		inMachine: ((call, signal?: AbortSignal, access?: SandboxCallOptions) =>
 			inMachine(call, signal, access)) satisfies InSandbox,
-		inRunningMachine: async <A, E>(
-			call: (sandbox: Sandbox) => Effect.Effect<A, E>,
-			signal?: AbortSignal,
-		): Promise<{ readonly running: true; readonly value: A } | { readonly running: false }> => {
+		shouldStayAwake: async (): Promise<boolean> => {
+			if (busy()) {
+				return true
+			}
 			const before = record()
 			if (before.phase !== "awake" || before.incarnation === "") {
-				return { running: false }
+				return false
 			}
-			return inMachine<
-				{ readonly running: true; readonly value: A } | { readonly running: false },
-				E
-			>(
-				(sandbox) =>
-					sandbox.incarnation !== before.incarnation
-						? Effect.succeed({ running: false as const })
-						: call(sandbox).pipe(Effect.map((value) => ({ running: true as const, value }))),
-				signal,
+			const { RUNNING_PROCESSES_SCRIPT } = await import("./ProcessTools.ts")
+			const result = await inMachine<"idle" | "running" | "missing" | "unknown", never>(
+				(sandbox) => {
+					if (sandbox.incarnation !== before.incarnation) {
+						return Effect.succeed("missing" as const)
+					}
+					return sandbox
+						.exec(["bash", "-c", RUNNING_PROCESSES_SCRIPT], {
+							timeout: PROBE_MS,
+							user: AGENT_UNIX_USER,
+						})
+						.pipe(
+							Effect.timeout(PROBE_MS),
+							Effect.map(({ exitCode, stdout }) => {
+								const count = stdout.trim()
+								if (exitCode !== 0 || !/^\d+$/u.test(count)) {
+									return "unknown" as const
+								}
+								return Number(count) > 0 ? ("running" as const) : ("idle" as const)
+							}),
+							Effect.catchCause(() => Effect.succeed("unknown" as const)),
+						)
+				},
+				undefined,
 				{ internal: true },
-			)
+			).catch(() => "unknown" as const)
+			if (busy()) {
+				return true
+			}
+			if (result !== "unknown") {
+				options.store.delete(UNKNOWN_PROBE)
+				return result === "running"
+			}
+			const prior = options.store.get<{ incarnation: string; until: number }>(UNKNOWN_PROBE)
+			if (prior?.incarnation === before.incarnation) {
+				return prior.until > clock()
+			}
+			options.store.put(UNKNOWN_PROBE, {
+				incarnation: before.incarnation,
+				until: clock() + 2 * PROBE_MS,
+			})
+			return true
 		},
 		setUp,
 		settledSetup: async (): Promise<void> => {
 			await setupTurn
 		},
 		engaged: (): boolean => record().phase !== "local",
-		busy: (): boolean => active > 0,
+		busy,
 		command: async (
 			argv: ReadonlyArray<string>,
 			settings: {
@@ -1218,7 +1295,12 @@ export const makeWorkspaceMachine = (options: {
 				undefined,
 				settings,
 			)
-			if (settings.internal !== true && !interrupted() && ranIn !== undefined) {
+			if (
+				settings.internal !== true &&
+				!interrupted() &&
+				ranIn !== undefined &&
+				record().incarnation === ranIn.incarnation
+			) {
 				await commitCommand(ranIn)
 			}
 			const { deadline, cut } = commandReport(stderr)
@@ -1281,6 +1363,7 @@ export const makeWorkspaceMachine = (options: {
 							signal,
 						),
 					signal,
+					{ seconds },
 				)
 				const { deadline } = commandReport(stderr)
 				const timedOut =
@@ -1352,6 +1435,8 @@ export const makeWorkspaceMachine = (options: {
 				}
 				attached = undefined
 				await run(options.sandboxes.remove(options.key))
+				options.store.delete(COMMANDS)
+				options.store.delete(UNKNOWN_PROBE)
 				return true
 			}),
 	}
