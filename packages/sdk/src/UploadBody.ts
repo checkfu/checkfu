@@ -185,7 +185,9 @@ async function* readChunks(
 	const source = isReadableStream(body) ? body.getReader() : body[Symbol.asyncIterator]()
 	const cancel = () => {
 		if ("next" in source) {
-			void source.return?.().catch(() => undefined)
+			void Promise.resolve()
+				.then(() => source.return?.())
+				.catch(() => undefined)
 		} else {
 			void source.cancel().catch(() => undefined)
 			source.releaseLock()

@@ -114,50 +114,64 @@ describe("files.upload / files.content (hand-written: Forge skips byte bodies)",
 		},
 	)
 
-	it("returns a pending upload iterator without awaiting cleanup or consuming late bytes", async () => {
-		const started = Promise.withResolvers<void>()
-		const late = Promise.withResolvers<IteratorResult<Uint8Array>>()
-		const controller = new AbortController()
-		let returned = 0
-		let requests = 0
-		const body = {
-			[Symbol.asyncIterator]() {
-				return {
-					next() {
-						started.resolve()
-						return late.promise
-					},
-					return() {
-						returned++
-						return new Promise<IteratorResult<Uint8Array>>(() => {})
-					},
+	it.each(["pending", "construct", "throws"])(
+		"returns a cancelled upload iterator (%s)",
+		async (mode) => {
+			const started = Promise.withResolvers<void>()
+			const late = Promise.withResolvers<IteratorResult<Uint8Array>>()
+			const controller = new AbortController()
+			let reads = 0
+			let returned = 0
+			let requests = 0
+			const body = {
+				[Symbol.asyncIterator]() {
+					if (mode === "construct") {
+						controller.abort()
+					}
+					return {
+						next() {
+							reads++
+							started.resolve()
+							return late.promise
+						},
+						return() {
+							returned++
+							if (mode === "throws") {
+								throw new Error("cleanup failed")
+							}
+							return new Promise<IteratorResult<Uint8Array>>(() => {})
+						},
+					}
+				},
+			}
+			const client = new Checkfu({
+				apiKey: "ck_test_key",
+				baseURL: "http://localhost:1337",
+				fetch: async () => {
+					requests++
+					return Response.json(file)
+				},
+			})
+			try {
+				const call = client.files.upload(
+					{ body, filename: file.filename },
+					{ signal: controller.signal },
+				)
+				if (mode !== "construct") {
+					await started.promise
+					controller.abort()
 				}
-			},
-		}
-		const client = new Checkfu({
-			apiKey: "ck_test_key",
-			baseURL: "http://localhost:1337",
-			fetch: async () => {
-				requests++
-				return Response.json(file)
-			},
-		})
-		try {
-			const call = client.files.upload(
-				{ body, filename: file.filename },
-				{ signal: controller.signal },
-			)
-			await started.promise
-			controller.abort()
-			await expect(call).rejects.toMatchObject({ _tag: "APIUserAbortError" })
-			expect(returned).toBe(1)
-			late.resolve({ done: false, value: Uint8Array.of(1) })
-			await Promise.resolve()
-			expect(requests).toBe(0)
-		} finally {
-			await client.close()
-		}
-	})
+				await expect(call).rejects.toMatchObject({ _tag: "APIUserAbortError" })
+				expect(returned).toBe(1)
+				late.resolve({ done: false, value: Uint8Array.of(1) })
+				await Promise.resolve()
+				expect(requests).toBe(0)
+				expect(reads).toBe(mode === "construct" ? 0 : 1)
+			} finally {
+				await client.close()
+			}
+		},
+	)
 
 	it("uploads raw bytes with the filename and content type, and decodes the File", async () => {
 		const seen: Array<{
