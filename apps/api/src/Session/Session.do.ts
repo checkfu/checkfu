@@ -897,7 +897,10 @@ export const makeSessionObjectController = (
 		await alarms().cancel(RECOVERY_JOB_ID)
 	}
 
-	const syncNonRunningRecoveryAlarm = async (nowMs: number, state: SessionCoreState) => {
+	const syncRecoveryAlarm = async (nowMs: number, state: SessionCoreState) => {
+		if (state.status === "running") {
+			return
+		}
 		const currentStore = store()
 		if (
 			state.status === "idle" &&
@@ -1149,7 +1152,7 @@ export const makeSessionObjectController = (
 		await scheduleOutboxFlush(nowMs, 0)
 		const state = store().getState()
 		if (state.status === "idle") {
-			await syncNonRunningRecoveryAlarm(nowMs, state)
+			await syncRecoveryAlarm(nowMs, state)
 		}
 		for (const row of failure.events) {
 			await publishEventIfBus(failure.sessionId, row)
@@ -1536,10 +1539,7 @@ export const makeSessionObjectController = (
 						),
 					)
 				}
-				await syncNonRunningRecoveryAlarm(
-					nowMs,
-					currentStore.getSnapshot()?.state ?? snapshot.state,
-				)
+				await syncRecoveryAlarm(nowMs, currentStore.getSnapshot()?.state ?? snapshot.state)
 			},
 			[TOOL_URL_JOB_KIND]: async (job) => {
 				const payload = Option.getOrUndefined(decodeToolUrlJob(job.payloadJson))
@@ -1701,16 +1701,15 @@ export const makeSessionObjectController = (
 					) {
 						await scheduleRecoveryAlarm(nowMs + recoveryTickMs)
 					} else if (
-						result.state.status !== "running" &&
-						(recoveryAlarmArmed ||
-							action.type === "complete_turn" ||
-							action.type === "interrupt_turn" ||
-							action.type === "pause_for_action" ||
-							action.type === "archive" ||
-							result.abortedForRunawaySpend ||
-							result.failedByRecoveryExhaustion)
+						recoveryAlarmArmed ||
+						action.type === "complete_turn" ||
+						action.type === "interrupt_turn" ||
+						action.type === "pause_for_action" ||
+						action.type === "archive" ||
+						result.abortedForRunawaySpend ||
+						result.failedByRecoveryExhaustion
 					) {
-						await syncNonRunningRecoveryAlarm(nowMs, result.state)
+						await syncRecoveryAlarm(nowMs, result.state)
 					}
 					if (expediteTurnEnd && wasRunning && result.state.status !== "running") {
 						expediteTurnEnd = false
@@ -1923,7 +1922,7 @@ export const makeSessionObjectController = (
 					const currentStore = store()
 					const result = currentStore.applyAction({ type: "tenant_budget_stop" }, nowMs)
 					if (result.abortedForRunawaySpend || recoveryAlarmArmed) {
-						await syncNonRunningRecoveryAlarm(nowMs, result.state)
+						await syncRecoveryAlarm(nowMs, result.state)
 					}
 					if (!outboxAlarmArmed && currentStore.countPendingOutbox() > 0) {
 						await scheduleOutboxFlush(nowMs)
