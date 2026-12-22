@@ -2005,6 +2005,11 @@ export const makeSessionObjectController = (
 		getModelRequest: (requestId) => Effect.sync(() => store().getModelRequest(requestId)),
 		listModelRequests: (opts) => Effect.sync(() => store().listModelRequests(opts)),
 		getUsageSummary: () => Effect.sync(() => store().getUsageSummary()),
+		forkAttempt: (identity) =>
+			Effect.sync(() => {
+				const status = store().forkAttempt(identity)
+				return status === "pending" && pendingCreation()?.mode !== "fork" ? "conflict" : status
+			}),
 		claimIdempotency: (input) => Effect.sync(() => store().claimIdempotency(input)),
 		flushTenantOutbox: () =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
@@ -2067,10 +2072,13 @@ export const makeSessionObjectController = (
 				Effect.map(Option.getOrElse(() => false)),
 			),
 		driveDeletionCleanup: () => Effect.promise(() => executeDeletionCleanup()),
-		beginPublish: () =>
+		beginPublish: (fork) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
 					if (store().getSnapshot() === null || store().getDeletionMarker() !== null) {
+						return false
+					}
+					if (fork !== undefined && !store().completeFork(fork)) {
 						return false
 					}
 					await scheduleCreation("publish", nowMs)
@@ -2441,6 +2449,7 @@ export const SessionDOLive = SessionDO.make(
 					getModelRequest: controller.getModelRequest,
 					listModelRequests: controller.listModelRequests,
 					getUsageSummary: controller.getUsageSummary,
+					forkAttempt: controller.forkAttempt,
 					claimIdempotency: controller.claimIdempotency,
 					flushTenantOutbox: controller.flushTenantOutbox,
 					expediteTurnEndSync: controller.expediteTurnEndSync,

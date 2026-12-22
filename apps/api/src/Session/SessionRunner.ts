@@ -2287,7 +2287,8 @@ export const makeSessionRunner = Effect.gen(function* () {
 					: { limitMicroUsd: input.model_spend_limit_micro_usd }),
 				...(input.head_commit_id === undefined ? {} : { headCommitId: input.head_commit_id }),
 			})
-			if (input.idempotency !== undefined) {
+			const fork = input.inherited === undefined ? undefined : input.idempotency
+			if (input.idempotency !== undefined && fork === undefined) {
 				yield* stub.claimIdempotency({
 					key_hash: input.idempotency.key_hash,
 					fingerprint: input.idempotency.fingerprint,
@@ -2345,7 +2346,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 						: JSON.stringify({ micro_usd: input.model_spend_limit_micro_usd }),
 			})
 			// The object's own job lists the session if this request dies before it does.
-			if (yield* stub.beginPublish()) {
+			if (yield* stub.beginPublish(fork)) {
 				const published = yield* stub.getSnapshot()
 				if (published !== null) {
 					yield* publishSessionTo(tenants, published)
@@ -3533,14 +3534,17 @@ export const makeSessionRunner = Effect.gen(function* () {
 		})
 
 	const forkSession: SessionRunnerService["forkSession"] = (input) =>
-		executeForkSession(
-			{
-				sessions,
-				repos: Option.getOrUndefined(repoClientOpt),
-				turns: turnExecutor,
-				openSession,
-			},
-			input,
+		withSessionLock(
+			input.new_session_id,
+			executeForkSession(
+				{
+					sessions,
+					repos: Option.getOrUndefined(repoClientOpt),
+					turns: turnExecutor,
+					openSession,
+				},
+				input,
+			),
 		)
 
 	const waitForTurnSettlement: SessionRunnerService["waitForTurnSettlement"] = (
@@ -3818,8 +3822,6 @@ const executeChangeContext = (
 		return { status: changed.value }
 	})
 
-const FORK_IDEMPOTENCY_COMPLETED_JSON = '{"forked":true}'
-
 const executeForkSession = (
 	deps: {
 		readonly sessions: SessionClientService
@@ -3831,37 +3833,27 @@ const executeForkSession = (
 ): Effect.Effect<ForkSessionResult> =>
 	Effect.gen(function* () {
 		const targetStub = deps.sessions.forSession(input.new_session_id)
-
 		let targetAlreadyInitialized = false
 		if (input.idempotency !== undefined) {
-			const existingTarget = yield* targetStub.getSnapshot()
-			if (existingTarget !== null && !existingTarget.details.deleted) {
-				if (existingTarget.meta.tenantId !== input.workspace_id) {
+			const existing = yield* targetStub.getSnapshot()
+			if (existing !== null) {
+				if (
+					existing.details.deleted ||
+					existing.meta.tenantId !== input.workspace_id ||
+					existing.meta.parentSessionId !== input.source_session_id
+				) {
 					return { status: "conflict" as const }
 				}
-				const claim = yield* targetStub.claimIdempotency({
-					key_hash: input.idempotency.key_hash,
-					fingerprint: input.idempotency.fingerprint,
-					result_json: "{}",
-				})
-				if (claim.status === "conflict") {
+				const attempt = yield* targetStub.forkAttempt(input.idempotency)
+				if (attempt === "conflict") {
 					return { status: "conflict" as const }
 				}
-				if (claim.status === "reused" && claim.result_json !== "{}") {
+				if (attempt === "completed") {
 					return {
 						status: "ok" as const,
-						session: buildSessionViewSnapshot(
-							existingTarget.meta,
-							existingTarget.state,
-							existingTarget.details,
-						),
+						session: buildSessionViewSnapshot(existing.meta, existing.state, existing.details),
 					}
 				}
-				if (claim.status === "claimed") {
-					// Pre-existing session had no matching idempotency record for this key; refuse to clobber it.
-					return { status: "conflict" as const }
-				}
-				// claim.status === "reused" && claim.result_json === "{}" -> resume an incomplete fork attempt.
 				targetAlreadyInitialized = true
 			}
 		}
@@ -3926,32 +3918,14 @@ const executeForkSession = (
 						? {}
 						: { limitMicroUsd: sourceExt.model_spend_limit_micro_usd }),
 					pendingFork: true,
+					...(input.idempotency === undefined ? {} : { forkIdentity: input.idempotency }),
 				})
-				initializedByThisCall = true
-				if (input.idempotency !== undefined) {
-					const claim = yield* targetStub.claimIdempotency({
-						key_hash: input.idempotency.key_hash,
-						fingerprint: input.idempotency.fingerprint,
-						result_json: "{}",
-					})
-					if (claim.status === "conflict") {
-						initializedByThisCall = false
-						return { status: "conflict" as const }
-					}
-					if (claim.status === "reused" && claim.result_json !== "{}") {
-						initializedByThisCall = false
-						const existingSnap = yield* targetStub.getSnapshot()
-						if (existingSnap !== null && !existingSnap.details.deleted) {
-							return {
-								status: "ok" as const,
-								session: buildSessionViewSnapshot(
-									existingSnap.meta,
-									existingSnap.state,
-									existingSnap.details,
-								),
-							}
-						}
-					}
+				initializedByThisCall = input.idempotency === undefined
+				if (
+					input.idempotency !== undefined &&
+					(yield* targetStub.forkAttempt(input.idempotency)) !== "pending"
+				) {
+					return { status: "conflict" as const }
 				}
 			}
 
@@ -4044,15 +4018,7 @@ const executeForkSession = (
 					system_messages: (sourceExt.system_messages ?? []).slice(0, systemMessages),
 					system_context_length: systemLength,
 				},
-				...(input.idempotency === undefined
-					? {}
-					: {
-							idempotency: {
-								key_hash: input.idempotency.key_hash,
-								fingerprint: input.idempotency.fingerprint,
-								result_json: FORK_IDEMPOTENCY_COMPLETED_JSON,
-							},
-						}),
+				...(input.idempotency === undefined ? {} : { idempotency: input.idempotency }),
 			})
 			return { status: "ok" as const, session: opened }
 		}).pipe(Effect.onError(() => rollbackUnpublishedFork()))

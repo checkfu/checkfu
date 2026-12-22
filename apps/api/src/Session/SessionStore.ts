@@ -641,6 +641,12 @@ export type OutboxFlushResult = SqlOutboxDrainResult
  */
 export type SessionSlot = "free" | "live" | "archived" | "deleted"
 
+/** Identity supplied by the caller that created a fork. */
+export interface ForkIdentity {
+	readonly key_hash: string
+	readonly fingerprint: string
+}
+
 /** Initial metadata and core state returned by `initSession`. */
 export interface InitSessionResult {
 	readonly meta: SessionMeta
@@ -934,7 +940,57 @@ export const makeSessionStore = (
 		return ids
 	}
 
-	const initSession = (input: {
+	const forkAttempt = (identity: ForkIdentity) => {
+		const row = sqlOne(
+			sql,
+			"SELECT result_json FROM session_idempotency WHERE key_hash=? AND fingerprint=?",
+			identity.key_hash,
+			identity.fingerprint,
+		)
+		if (row === undefined) {
+			return "conflict"
+		}
+		switch (rowString(row, "result_json")) {
+			case "{}":
+				return "pending"
+			case '{"forked":true}':
+				return "completed"
+			default:
+				return "conflict"
+		}
+	}
+
+	const completeFork = (identity: ForkIdentity) =>
+		sqlOne(
+			sql,
+			`UPDATE session_idempotency SET result_json='{"forked":true}' WHERE key_hash=? AND fingerprint=? AND result_json='{}' RETURNING key_hash`,
+			identity.key_hash,
+			identity.fingerprint,
+		) !== undefined
+
+	const initSession = (
+		input: Parameters<typeof initialize>[0] & { readonly forkIdentity?: ForkIdentity },
+	): InitSessionResult => {
+		const identity = input.forkIdentity
+		if (identity === undefined) {
+			return initialize(input)
+		}
+		return sql.transaction(() => {
+			if (readMetaAndState() !== null) {
+				return initialize(input)
+			}
+			const result = initialize(input)
+			sql.exec(
+				"INSERT INTO session_idempotency (key_hash,fingerprint,result_json,created_at) VALUES (?,?,'{}',?)",
+				identity.key_hash,
+				identity.fingerprint,
+				result.meta.createdAt,
+			)
+			return result
+		})
+	}
+
+	const initialize = (input: {
 		readonly sessionId: string
 		readonly tenantId: string
 		readonly agentId: string
@@ -3234,6 +3290,8 @@ export const makeSessionStore = (
 		...runtimeStore,
 		migrationReport,
 		initSession,
+		forkAttempt,
+		completeFork,
 		slot,
 		getMeta,
 		getState,

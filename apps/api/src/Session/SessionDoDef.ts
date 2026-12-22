@@ -36,6 +36,7 @@ import type {
 } from "./SessionState.ts"
 import type {
 	BeginDeletionResult,
+	ForkIdentity,
 	DrainPendingInputsResult,
 	ImportForkEventsOptions,
 	OutboxFlushResult,
@@ -452,6 +453,9 @@ export type SessionObjectShape = {
 		readonly next_cursor: string | null
 	}>
 	readonly getUsageSummary: () => Effect.Effect<SessionUsageSummaryRecord>
+	readonly forkAttempt: (
+		identity: ForkIdentity,
+	) => Effect.Effect<"completed" | "pending" | "conflict">
 	readonly claimIdempotency: (input: {
 		readonly key_hash: string
 		readonly fingerprint: string
@@ -471,7 +475,7 @@ export type SessionObjectShape = {
 	 * Writes a job that lists the session and records its directory entry, which the alarm retries
 	 * unless `finishPublish` follows. Returns false for a session that is missing or being deleted.
 	 */
-	readonly beginPublish: () => Effect.Effect<boolean>
+	readonly beginPublish: (fork?: ForkIdentity) => Effect.Effect<boolean>
 	/** Drops the publishing job once the caller has listed the session itself. */
 	readonly finishPublish: () => Effect.Effect<void>
 	/** Undoes a fork whose events never all arrived; its alarm retries what fails. */

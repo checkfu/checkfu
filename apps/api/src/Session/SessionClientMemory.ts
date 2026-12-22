@@ -89,7 +89,7 @@ export const makeSessionClientMemory = (
 	const controllerFor = (sessionId: string): SessionObjectController => {
 		let controller = controllers.get(sessionId)
 		if (controller === undefined) {
-			const db = new DatabaseSync(":memory:")
+			const db = dbs.get(sessionId) ?? new DatabaseSync(":memory:")
 			dbs.set(sessionId, db)
 			controller = makeSessionObjectController({
 				sql: wrapNodeSqlite(db),
@@ -150,6 +150,9 @@ export const makeSessionClientMemory = (
 		layer,
 		storeFor,
 		dbFor,
+		restart: (sessionId: string) => {
+			controllers.delete(sessionId)
+		},
 		controllerFor,
 		scheduledAlarms,
 		spilloverObjects,
