@@ -4,10 +4,10 @@ import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, screen, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Query, Router, UiSchema } from "effect/ui"
-import { Html, HtmlCommand } from "effect/ui/html"
+import { Command, Component, Query, Router, Subscription, UiSchema } from "effect/ui"
+import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
-import { Effect, Schema } from "effect"
+import { Clock, Effect, Schema, Stream } from "effect"
 import { newIdempotencyKey } from "../api.ts"
 import { draftOf, emptyDraft, localTimezone, scheduleOf } from "../automation-form-draft.ts"
 import type { AutomationDraft } from "../automation-form-draft.ts"
@@ -16,7 +16,6 @@ import { GetAgent, RefreshAgent } from "../effect-ui/AgentReads.ts"
 import { Automation, Draft, ScheduleSeed } from "../effect-ui/AutomationData.ts"
 import { AutomationChanged } from "../effect-ui/AutomationCache.ts"
 import { CatalogChanged, CollectionError, collectionError } from "../effect-ui/Collection.ts"
-import { draftDiscardDialog } from "../effect-ui/DraftDiscardDialog.ts"
 import {
 	blockDraftNavigation,
 	hrefWith,
@@ -78,6 +77,9 @@ class PreviewSchedule extends Query.Service<PreviewSchedule>()("dashboard/Previe
 	)
 }
 
+const DraftDiscardDialog = Component.lazy("DraftDiscardDialog", () =>
+	import("../effect-ui/DraftDiscardDialog.ts").then(({ DraftDiscardDialog }) => DraftDiscardDialog),
+)
 const ContextEditor = Component.lazy("AutomationContextEditor", () =>
 	import("./AutomationContextEditor.ts").then(
 		({ AutomationContextEditor }) => AutomationContextEditor,
@@ -227,6 +229,8 @@ const Model = Schema.Struct({
 	base: Schema.NullOr(Automation),
 	draft: Draft,
 	trigger: TriggerMode,
+	visible: Schema.Boolean,
+	upcoming: Schema.NullOr(Schema.Int),
 	setup: Schema.NullOr(WorkspaceChoiceKind),
 	contextOpen: Schema.Boolean,
 	choosingFile: Schema.Boolean,
@@ -242,6 +246,27 @@ const Model = Schema.Struct({
 	discardingDraft: Schema.Boolean,
 })
 type Model = typeof Model.Type
+const candidateTime = ({ trigger, draft }: Model) =>
+	trigger === "once" ? onceTime(draft.onceAt?.trim() ?? "") : 0
+
+const observeSchedule = (at: number) =>
+	Subscription.make("automation-once", String(at), () => {
+		const expiry = Effect.gen(function* () {
+			let remaining = at - (yield* Clock.currentTimeMillis)
+			// Browser timers accept only signed 32-bit delays.
+			while (remaining > 0) {
+				yield* Effect.sleep(Math.min(remaining, 2_147_483_647))
+				remaining = at - (yield* Clock.currentTimeMillis)
+			}
+			return Message.ScheduleChecked({ at, upcoming: false })
+		})
+		return Stream.fromEffect(Clock.currentTimeMillis).pipe(
+			Stream.flatMap((now) => {
+				const first = Stream.make(Message.ScheduleChecked({ at, upcoming: at > now }))
+				return at > now ? Stream.concat(first, Stream.fromEffect(expiry)) : first
+			}),
+		)
+	})
 const fingerprint = ({ draft, trigger }: Pick<Model, "draft" | "trigger">) =>
 	canonicalJson({ draft, trigger })
 const ContextSection = Html.ref("AutomationForm.context", "section")
@@ -314,24 +339,30 @@ class Save extends Command.Service<Save>()("dashboard/SaveAutomationForm", {
 	args: {
 		base: Schema.NullOr(Automation),
 		attempt: Attempt,
+		deadline: Schema.optionalKey(Schema.Int),
 	},
 	success: Message,
 	invalidates: () => [CatalogChanged, AutomationChanged],
 }) {
-	static readonly layer = this.toLayer((args) =>
-		Effect.promise((signal) =>
-			loadActions().then(
-				({ saveAutomation }) => saveAutomation(args, signal),
-				() =>
-					Message.Failed({
-						message: "Could not load the form actions. Reload the page and try again.",
-						signedOut: false,
-						scope: args.attempt.scope,
-						scopeChanged: false,
-						missing: false,
-					}),
-			),
-		),
+	static readonly layer = this.toLayer(({ deadline, ...args }) =>
+		Effect.gen(function* () {
+			if (deadline !== undefined && (yield* Clock.currentTimeMillis) >= deadline) {
+				return Message.ScheduleExpired()
+			}
+			return yield* Effect.promise((signal) =>
+				loadActions().then(
+					({ saveAutomation }) => saveAutomation(args, signal),
+					() =>
+						Message.Failed({
+							message: "Could not load the form actions. Reload the page and try again.",
+							signedOut: false,
+							scope: args.attempt.scope,
+							scopeChanged: false,
+							missing: false,
+						}),
+				),
+			)
+		}),
 	)
 }
 
@@ -447,6 +478,8 @@ export const AutomationForm = Html.component({
 			}
 			return {
 				...initial,
+				visible: true,
+				upcoming: null,
 				base: props.initial,
 				setup: null,
 				initialDraft: props.initial === null ? fingerprint(initial) : null,
@@ -463,15 +496,25 @@ export const AutomationForm = Html.component({
 				error: null,
 			}
 		},
-		subscriptions: ({ model }) => [
-			!model.discardingDraft &&
-				model.initialDraft !== null &&
-				(model.pending || model.uploadBlocked || model.initialDraft !== fingerprint(model)) &&
-				blockDraftNavigation("automation-draft", (attempt) =>
-					Message.ReviewNavigation({ attempt }),
-				),
-		],
+		subscriptions: ({ model }) => {
+			const at = candidateTime(model)
+			return [
+				HtmlSubscription.onVisibility((visible) => Message.ScheduleVisibility({ visible })),
+				model.visible && at > 0 && observeSchedule(at),
+				!model.discardingDraft &&
+					model.initialDraft !== null &&
+					(model.pending || model.uploadBlocked || model.initialDraft !== fingerprint(model)) &&
+					blockDraftNavigation("automation-draft", (attempt) =>
+						Message.ReviewNavigation({ attempt }),
+					),
+			]
+		},
 		update: {
+			ScheduleVisibility: ($, { visible }) =>
+				$.evolve({ visible, upcoming: visible ? $.model.upcoming : null }),
+			ScheduleChecked: ($, { at, upcoming }) =>
+				candidateTime($.model) === at ? $.evolve({ upcoming: upcoming ? at : null }) : $.model,
+			ScheduleExpired: ($) => $.evolve({ pending: false, attempt: null, upcoming: null }),
 			ReviewNavigation: ($, { attempt }) => $.evolve({ navigation: attempt }),
 			KeepEditing: ($) => $.evolve({ navigation: null }),
 			DiscardDraft: ($) => {
@@ -699,6 +742,7 @@ export const AutomationForm = Html.component({
 					Save.make({
 						base: $.model.base,
 						attempt,
+						...(context.deadline === undefined ? {} : { deadline: context.deadline }),
 					}).pipe(Command.afterRefetch("5 seconds")),
 				)
 			},
@@ -775,12 +819,20 @@ export const AutomationForm = Html.component({
 			const reviewNavigation =
 				model.navigation === null || model.discardingDraft
 					? null
-					: draftDiscardDialog(h, {
-							resource: "automation",
-							closing: false,
-							pending: model.pending || model.uploadBlocked,
-							keepEditing: Message.KeepEditing(),
-							confirm: Message.DiscardDraft(),
+					: DraftDiscardDialog(h, {
+							props: {
+								resource: "automation",
+								closing: false,
+								pending: model.pending || model.uploadBlocked,
+							},
+							onEmit: {
+								KeepEditing: () => Message.KeepEditing(),
+								Discard: () => Message.DiscardDraft(),
+							},
+							fallback: (result) =>
+								result._tag === "Failure"
+									? Button(h).on("click", Message.KeepEditing()).children("Keep editing")
+									: h.p.attr("role", "status").children("Loading draft review…"),
 						})
 			if (model.setup !== null) {
 				return h.div.children(
@@ -805,8 +857,8 @@ export const AutomationForm = Html.component({
 			const { draft, workspace, mounts, credentials, checkingCredentials, servers, unused, retry } =
 				state
 			const schedule = scheduleOf(draft)
-			const onceAt = schedule?.type === "once" ? onceTime(schedule.at) : 0
-			const onceIso = onceAt > Date.now() ? new Date(onceAt).toISOString() : null
+			const onceAt = candidateTime(model)
+			const onceIso = model.upcoming === onceAt ? new Date(onceAt).toISOString() : null
 			const firings =
 				schedule?.type === "once"
 					? onceIso === null
@@ -1349,17 +1401,25 @@ function formState(
 		!environment.archived &&
 		!queries.environment.waiting &&
 		errorOf(queries.environment) === undefined
+	const deadline =
+		model.trigger === "once" &&
+		retry === null &&
+		(model.base?.schedule?.type !== "once" ||
+			canonicalJson(scheduleOf(draft)) !== canonicalJson(model.base.schedule))
+			? candidateTime(model)
+			: undefined
 	const canSubmit =
 		!model.pending &&
 		model.recovery === null &&
 		!model.uploadBlocked &&
-		(model.trigger !== "once" || onceTime(draft.onceAt?.trim() ?? "") > Date.now()) &&
+		(deadline === undefined || deadline === model.upcoming) &&
 		(retry !== null ||
 			!needsContext ||
 			(ready &&
 				(agentActive || (draft.workflow === true && draft.agentId === "")) &&
 				(environmentActive || (draft.workflow === true && draft.environmentId === ""))))
 	return {
+		deadline,
 		draft,
 		intent,
 		workspace,

@@ -1648,3 +1648,41 @@ it.each(["available", "missing", "changed"] as const)(
 		}
 	},
 )
+
+it("renames a fired one-time Automation without resending its schedule", async () => {
+	const page = await editor({
+		initial: { ...automation, schedule: { type: "once", at: "2020-01-01T00:00:00Z" } },
+	})
+	try {
+		await type(field(page.container, "Name"), "Renamed")
+		await waitFor(() => expect(button(page.container, "Save").disabled).toBe(false))
+		await submit(page.container.querySelector("form"))
+		await waitFor(() => expect(page.writes()).toEqual([{ name: "Renamed", revision: 1 }]))
+	} finally {
+		await page.unmount()
+	}
+})
+
+it("expires a replaced one-time schedule exactly at its new deadline without another edit", async () => {
+	const page = await editor({
+		initial: { ...automation, schedule: { type: "once", at: "2020-01-01T00:00:00Z" } },
+	})
+	try {
+		await waitFor(() => expect(button(page.container, "Save")).toBeDefined())
+		vi.useFakeTimers()
+		const now = Date.now()
+		const at = field(page.container, "Run once at")
+		fireEvent.input(at, { target: { value: new Date(now + 1000).toISOString() } })
+		await vi.advanceTimersByTimeAsync(100)
+		fireEvent.input(at, { target: { value: new Date(now + 2000).toISOString() } })
+		await vi.advanceTimersByTimeAsync(1899)
+		expect(button(page.container, "Save").disabled).toBe(false)
+		await vi.advanceTimersByTimeAsync(1)
+		expect(button(page.container, "Save").disabled).toBe(true)
+		expect(page.container.textContent).toContain("This time has passed")
+		expect(page.writes()).toEqual([])
+	} finally {
+		vi.useRealTimers()
+		await page.unmount()
+	}
+})
