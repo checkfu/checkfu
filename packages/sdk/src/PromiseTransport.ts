@@ -374,13 +374,7 @@ export const asSdkError = (error: unknown): CheckfuSdkError => {
 	return new APIConnectionError({ message: String(error), cause: error })
 }
 
-const resolveBearer = async (
-	apiKey: TransportConfig["apiKey"],
-	describe: string,
-): Promise<string> => {
-	if (typeof apiKey !== "function") {
-		return apiKey
-	}
+const resolveBearer = async (apiKey: () => Promise<string>, describe: string): Promise<string> => {
 	const failure = (cause: unknown) =>
 		new TransportFailure(
 			new APIConnectionError({
@@ -472,24 +466,25 @@ export const linkSignals = (signals: ReadonlyArray<AbortSignal | undefined>): Li
 	}
 }
 
-/**
- * Settles with the response, or rejects once `signal` aborts even when a custom fetch ignores it. A
- * response that arrives after the abort has its body cancelled.
- */
-const settleOnAbort = (pending: Promise<Response>, signal: AbortSignal): Promise<Response> =>
-	new Promise<Response>((resolve, reject) => {
+const settleOnAbort = <A>(
+	pending: Promise<A>,
+	signal: AbortSignal,
+	onLate?: (value: A) => void,
+): Promise<A> =>
+	new Promise<A>((resolve, reject) => {
 		const onAbort = () => reject(signal.reason)
 		if (signal.aborted) {
 			onAbort()
+		} else {
+			signal.addEventListener("abort", onAbort, { once: true })
 		}
-		signal.addEventListener("abort", onAbort, { once: true })
 		pending.then(
-			(response) => {
+			(value) => {
 				signal.removeEventListener("abort", onAbort)
 				if (signal.aborted) {
-					cancelBody(response)
+					onLate?.(value)
 				}
-				resolve(response)
+				resolve(value)
 			},
 			(error: unknown) => {
 				signal.removeEventListener("abort", onAbort)
@@ -516,7 +511,11 @@ export const fetchOnce = async (
 	applyHeaders(headers, config.platformHeaders)
 	applyHeaders(headers, config.defaultHeaders)
 	applyHeaders(headers, request.headers)
-	const bearer = await resolveBearer(config.apiKey, describe)
+	signal.throwIfAborted()
+	const bearer =
+		typeof config.apiKey === "function"
+			? await settleOnAbort(resolveBearer(config.apiKey, describe), signal)
+			: config.apiKey
 	headers.set("authorization", `Bearer ${bearer}`)
 	if (request.accept !== undefined && !headers.has("accept")) {
 		headers.set("accept", request.accept)
@@ -527,6 +526,7 @@ export const fetchOnce = async (
 	config.logger.debug(`checkfu: ${request.method} ${url}`)
 	let response: Response
 	try {
+		signal.throwIfAborted()
 		response = await settleOnAbort(
 			socket
 				? socket(url, headers, signal)
@@ -539,6 +539,7 @@ export const fetchOnce = async (
 						signal,
 					}),
 			signal,
+			cancelBody,
 		)
 	} catch (error) {
 		if (signal.aborted) {
