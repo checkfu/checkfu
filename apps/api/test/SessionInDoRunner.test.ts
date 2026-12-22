@@ -133,6 +133,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				getSnapshot: w0("getSnapshot", c.getSnapshot),
 				slot: w0("slot", c.slot),
 				applyAction: w1("applyAction", c.applyAction),
+				failInterruptedTurn: w1("failInterruptedTurn", c.failInterruptedTurn),
 				submitUserInput: w1("submitUserInput", c.submitUserInput),
 				listPendingInputs: w0("listPendingInputs", c.listPendingInputs),
 				cancelPendingInput: w1("cancelPendingInput", c.cancelPendingInput),
@@ -155,7 +156,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				getRun: w1("getRun", c.getRun),
 				getRunForEvent: w1("getRunForEvent", c.getRunForEvent),
 				getTurnActor: w1("getTurnActor", c.getTurnActor),
-				readTurnEvents: w1("readTurnEvents", c.readTurnEvents),
+				readTurnEvents: w2("readTurnEvents", c.readTurnEvents),
 				getRunCommits: w1("getRunCommits", c.getRunCommits),
 				listRuns: w1("listRuns", c.listRuns),
 				subscribeEvents: (sid) =>

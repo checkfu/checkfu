@@ -205,7 +205,7 @@ const fixtureExecutorLayer = Layer.effect(
 			drivePiece: unavailableRunExecutor,
 			requestCancel: unavailableRunExecutor,
 			recoverRun: unavailableRunExecutor,
-			closeAndArchiveSessionAutomations: unavailableRunExecutor,
+
 			pollAutomation: unavailableRunExecutor,
 			fireMcpEvent: (input) =>
 				Effect.gen(function* () {

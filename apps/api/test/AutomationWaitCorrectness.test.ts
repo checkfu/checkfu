@@ -224,6 +224,7 @@ const makeSharedAutomationCluster = (
 		forAutomation: (automationId) => {
 			const s = () => getAutomationStore(automationId)
 			return {
+				archive: (input) => Effect.sync(() => s().archive(input)),
 				upsertConfig: (input) => Effect.sync(() => s().upsertConfig(input)),
 				getConfig: () => Effect.sync(() => s().getConfig()),
 				armNextSchedule: () => Effect.void,
@@ -2071,3 +2072,158 @@ describe("Automation runs driven in pieces by their run object's alarm", () => {
 		},
 	)
 })
+
+for (const pieces of [false, true]) {
+	it.each(["resolved", "checkpoint", "signal", "cancel", "repeat"] as const)(
+		`recovers a wait after the driver stops at %s (pieces=${pieces})`,
+		{ timeout: 15_000 },
+		async (cut) => {
+			let clockMs = 1_700_004_000_000
+			const now = () => clockMs
+			const cluster = makeSharedAutomationCluster(now, { pieces })
+			const automationId = AutomationId.make("auto_resume_wait")
+			registerAutomation(cluster.getAutomationStore(automationId), automationId, "Resume wait", {
+				start: "hold",
+				nodes: {
+					hold:
+						cut === "signal"
+							? {
+									type: "wait",
+									until: { signal: "ready", timeout: 600 },
+									then: { out: "done", timed_out: "late" },
+								}
+							: { type: "wait", for: 600, then: { out: cut === "repeat" ? "check" : "done" } },
+					...(cut === "signal" ? { late: { type: "end" as const, result: "late" } } : {}),
+					...(cut === "repeat"
+						? {
+								check: {
+									type: "if" as const,
+									cases: [
+										{
+											when: { all: [{ value: "ready", op: "equals" as const, to: "ready" }] },
+											then: "hold",
+										},
+									],
+									else: "done",
+									repeat: { exit: "case_1", max_attempts: 2, exhausted: "done" },
+								},
+							}
+						: {}),
+					done: { type: "end", result: "recovered" },
+				},
+			})
+			try {
+				await Effect.runPromise(
+					withVirtualClock(
+						Effect.gen(function* () {
+							const init = yield* makeIsolatedExecutor(cluster.layer, now)
+							cluster.setDriver(init.executor)
+							const started = yield* init.executor.startRun({
+								automation_id: automationId,
+								workspace_id: WORKSPACE_ID,
+								trigger_type: "manual",
+							})
+							if (started.status !== "started") {
+								throw new Error("not started")
+							}
+							const entry = cluster.getRunEntry(started.run_id)
+							const store = entry.controller.store
+							if (pieces) {
+								yield* Effect.promise(() => entry.controller.fireAlarm(clockMs))
+							}
+							yield* waitUntil(() => store.getRun()?.status === "waiting", "delay")
+							const deadline = clockMs + 600_000
+							expect(store.getWait("hold")?.deadlineAt).toBe(deadline)
+							yield* init.close()
+							const cutting = silencingClient(
+								cluster.client,
+								(method, args) =>
+									method === "patchDetails" &&
+									JSON.stringify(args[0]).includes(
+										cut !== "checkpoint"
+											? String.raw`\"public_status\":\"running\"`
+											: "progress_json",
+									),
+							)
+							const cutWorker = yield* makeIsolatedExecutor(cutting.layer, now)
+							cluster.setDriver({
+								resumeAfterWait: (input) =>
+									cutWorker.executor.resumeAfterWait(input).pipe(
+										Effect.provideService(LocalAutomationRun, {
+											runId: input.runId,
+											run: cutting.hold(entry.controller),
+										}),
+									),
+							})
+							if (cut === "signal") {
+								expect(
+									yield* cutWorker.executor.resolveWait({
+										run_id: started.run_id,
+										wait_id: "hold",
+										payload: { resolution: "received" },
+									}),
+								).toEqual({ resolved: true })
+							} else {
+								clockMs = deadline
+								yield* Effect.promise(() => entry.controller.fireAlarm(clockMs))
+							}
+							yield* waitUntil(cutting.silenced, "cut after " + cut)
+							expect(store.getWait("hold")?.status).toBe(
+								cut === "signal" ? "resolved" : "timed_out",
+							)
+							yield* cutWorker.close()
+							const recovered = yield* makeIsolatedExecutor(cluster.layer, now)
+							cluster.setDriver(recovered.executor)
+							try {
+								if (cut === "cancel") {
+									expect(yield* recovered.executor.requestCancel(started.run_id)).toEqual({
+										cancelled: true,
+									})
+								}
+								for (let i = 0; i < 2; i++) {
+									clockMs += RECOVERY_TICK_INTERVAL_MS
+									yield* Effect.promise(() => entry.controller.fireAlarm(clockMs))
+									yield* waitUntil(() => store.getRun()?.status !== "running", "recovered wait")
+								}
+								if (cut === "cancel") {
+									expect(store.getRun()?.status).toBe("cancelled")
+									expect(store.listSteps()).toHaveLength(0)
+									return
+								}
+								if (cut === "repeat") {
+									expect(store.getWait("hold/2")?.status).toBe("open")
+									yield* recovered.executor.resumeAfterWait({
+										runId: started.run_id,
+										waitId: "hold",
+										resolution: "elapsed",
+										timedOut: true,
+									})
+									expect(
+										parseRunPosition(store.getDetails().position_json).active_wait?.wait_id,
+									).toBe("hold/2")
+									clockMs += 600_000
+									yield* Effect.promise(() => entry.controller.fireAlarm(clockMs))
+									yield* waitUntil(() => store.getRun()?.status === "completed", "repeat visit")
+								}
+								expect(parseRunOutcome(store.getRun()?.outputsJson ?? "")).toMatchObject({
+									public_status: "succeeded",
+									result: "recovered",
+								})
+								expect(store.listSteps().map((step) => step.nodeId)).toEqual(
+									cut === "repeat" ? ["hold", "check", "hold", "check", "done"] : ["hold", "done"],
+								)
+								expect(store.getWait("hold")?.deadlineAt).toBe(deadline)
+							} finally {
+								cluster.setDriver(undefined)
+								yield* recovered.close()
+							}
+						}),
+						now,
+					),
+				)
+			} finally {
+				cluster.close()
+			}
+		},
+	)
+}

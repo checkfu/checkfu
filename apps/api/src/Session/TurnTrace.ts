@@ -4,8 +4,9 @@ import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
-import type { SessionModelRequestRecord } from "../Session/SessionRuntimeStore.ts"
-import type { SessionEventRow } from "../Session/SessionStore.ts"
+import type { SessionModelRequestRecord } from "./SessionRuntimeStore.ts"
+import type { SessionObjectShape } from "./SessionDoDef.ts"
+import type { SessionEventRow } from "./SessionStore.ts"
 
 const SERVER = 2
 const CLIENT = 3
@@ -32,6 +33,7 @@ const TOOL_RESULTS = new Set([
 	"agent.mcp_tool_result",
 	"user.custom_tool_result",
 ])
+const TRACE_PAYLOAD_TYPES = ["user.message", ...TOOL_CALLS, ...TOOL_RESULTS]
 const ENDS_TURN = new Set(["session.status_idle", "session.status_terminated"])
 
 const nanos = (ms: number): string => (BigInt(Math.trunc(ms)) * 1_000_000n).toString()
@@ -43,28 +45,6 @@ const whole = (key: string, value: number): TraceAttribute => ({
 	key,
 	value: { intValue: String(Math.trunc(value)) },
 })
-
-/** The most model requests one read of a session's store gives. */
-export const REQUESTS_PAGE = 200
-
-/** Every item of a list read a page at a time, each page after the last one's cursor. */
-export const everyPage = <A>(
-	read: (
-		after: number | undefined,
-	) => Effect.Effect<{ readonly data: ReadonlyArray<A>; readonly next_cursor: string | null }>,
-): Effect.Effect<ReadonlyArray<A>> =>
-	Effect.gen(function* () {
-		const all: Array<A> = []
-		let after: number | undefined
-		for (;;) {
-			const page = yield* read(after)
-			all.push(...page.data)
-			if (page.next_cursor === null) {
-				return all
-			}
-			after = Number(page.next_cursor)
-		}
-	})
 
 const OpeningMessage = Schema.fromJsonString(
 	Schema.Struct({ traceparent: Schema.optionalKey(TraceParent) }),
@@ -90,7 +70,7 @@ const payloadOf = (row: SessionEventRow) =>
  * call a span under it. The ids come from the session, the turn and each thing's own id, so the
  * same turn always reads as the same trace.
  */
-export const turnTrace = (
+const turnTrace = (
 	digest: Digest.Digest["Service"],
 	input: {
 		readonly sessionId: string
@@ -206,4 +186,33 @@ export const turnTrace = (
 				},
 			],
 		}
+	})
+
+/** An absent turn has no trace. Retry attempts read the latest persisted requests. */
+export const readTurnTrace = (
+	digest: Digest.Digest["Service"],
+	session: Pick<SessionObjectShape, "readTurnEvents" | "listModelRequests">,
+	sessionId: string,
+	turn: number,
+): Effect.Effect<SessionTurnTrace | null> =>
+	Effect.gen(function* () {
+		const events = yield* session.readTurnEvents(turn, TRACE_PAYLOAD_TYPES)
+		if (events.length === 0) {
+			return null
+		}
+		const requests: Array<SessionModelRequestRecord> = []
+		let after: number | undefined
+		for (;;) {
+			const page = yield* session.listModelRequests({
+				turn,
+				limit: 200,
+				...(after === undefined ? {} : { after }),
+			})
+			requests.push(...page.data)
+			if (page.next_cursor === null) {
+				break
+			}
+			after = Number(page.next_cursor)
+		}
+		return yield* turnTrace(digest, { events, requests, sessionId, turn })
 	})

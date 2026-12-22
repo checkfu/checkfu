@@ -2,7 +2,7 @@ import * as Clock from "effect/Clock"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
-import { turnTrace, everyPage, REQUESTS_PAGE } from "../Http/TurnTrace.ts"
+import { readTurnTrace } from "./TurnTrace.ts"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
 import type { TraceTransport } from "../Webhooks/TraceTransport.ts"
 import type {
@@ -56,20 +56,19 @@ export const deliverTrace = (
 		if (!row?.config.enabled) {
 			return true
 		}
-		const events = yield* Effect.promise(() => store.readTurnEvents(turn))
-		if (events.length === 0) {
+		const trace = yield* readTurnTrace(
+			yield* Digest.Digest,
+			{
+				readTurnEvents: (turn, payloadTypes) =>
+					Effect.promise(() => store.readTurnEvents(turn, payloadTypes)),
+				listModelRequests: (options) => Effect.sync(() => store.listModelRequests(options)),
+			},
+			sessionId,
+			turn,
+		)
+		if (trace === null) {
 			return true
 		}
-		const requests = yield* everyPage((after) =>
-			Effect.sync(() =>
-				store.listModelRequests({
-					turn,
-					limit: REQUESTS_PAGE,
-					...(after === undefined ? {} : { after }),
-				}),
-			),
-		)
-		const trace = yield* turnTrace(yield* Digest.Digest, { events, requests, sessionId, turn })
 		const body = JSON.stringify(trace)
 		const status = yield* (
 			send?.(workspace, id, row.config.endpoint, row.sealed, body) ?? Effect.succeed(null)

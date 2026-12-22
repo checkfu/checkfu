@@ -849,6 +849,114 @@ describe("workspace machine", () => {
 		expect(paused.state.openAttempts).toBe(0)
 	})
 
+	it("preserves two command deadlines across reconstruction and saves both results before sleeping", async () => {
+		const { machine, again, state, savedContent } = makeMachine()
+		const first = deferred(),
+			second = deferred()
+		let completed = 0
+		state.answer = async () => {
+			const data = state.disk!
+			await (state.commands.length === 1 ? first : second).held
+			data.content = "result " + ++completed
+			return { exitCode: 0, stdout: "", stderr: "0" }
+		}
+		const command = () => machine.command(["write"], { cwd: "/workspace", seconds: 10 }, undefined)
+		const a = command()
+		await expect.poll(() => state.commands.length).toBe(1)
+		const b = command()
+		await expect.poll(() => state.commands.length).toBe(2)
+		const restored = again()
+		expect(restored.busy()).toBe(true)
+		expect(await restored.shouldStayAwake()).toBe(true)
+		first.release()
+		await a
+		expect(restored.busy()).toBe(true)
+		second.release()
+		await b
+		expect(restored.busy()).toBe(false)
+		state.answer = async () => ({ exitCode: 0, stdout: "0", stderr: "" })
+		expect(await restored.shouldStayAwake()).toBe(false)
+		expect(await restored.sleep()).toBe(true)
+		expect(savedContent()).toContain("result 2")
+		expect(completed).toBe(2)
+		expect(state.removed).toBe(1)
+	})
+	it("expires a lost command and ignores a late reply after replacement or discard", async () => {
+		let now = 0
+		const { machine, state, again } = makeMachine(undefined, { now: () => now })
+		const old = deferred(),
+			fresh = deferred()
+		const ok = { exitCode: 0, stdout: "", stderr: "0" }
+		state.answer = async () => {
+			await old.held
+			return ok
+		}
+		const first = machine.command(["old"], { cwd: "/workspace", seconds: 5 }, undefined)
+		await expect.poll(() => state.commands.length).toBe(1)
+		const restored = again()
+		now = 34_999
+		expect(restored.busy()).toBe(true)
+		now = 35_000
+		expect(restored.busy()).toBe(false)
+		await restored.remove()
+		expect(again().busy()).toBe(false)
+		state.answer = async () => {
+			await fresh.held
+			return ok
+		}
+		const replacement = again()
+		await expect(
+			replacement.command(["new"], { cwd: "/workspace", seconds: 30 }, undefined),
+		).rejects.toMatchObject({ _tag: "MachineReplaced", call: "not_run" })
+		const next = replacement.command(["new"], { cwd: "/workspace", seconds: 30 }, undefined)
+		await expect.poll(() => state.commands.length).toBe(2)
+		old.release()
+		await first
+		expect(again().busy()).toBe(true)
+		await again().remove()
+		expect(again().busy()).toBe(false)
+		fresh.release()
+		await next
+		expect(again().busy()).toBe(false)
+	})
+	it("bounds unknown process probes and distinguishes active, idle and missing machines", async () => {
+		let now = 0
+		const { machine, state, again, content } = makeMachine(undefined, { now: () => now })
+		expect(await machine.shouldStayAwake()).toBe(false)
+		expect(state.openAttempts).toBe(0)
+		await content(machine)
+		state.answer = async () => {
+			throw new Error("probe failed")
+		}
+		expect(await machine.shouldStayAwake()).toBe(true)
+		state.answer = async () => ({ exitCode: 1, stdout: "0", stderr: "" })
+		expect(await again().shouldStayAwake()).toBe(true)
+		state.answer = async () => ({ exitCode: 0, stdout: "invalid", stderr: "" })
+		now = 60_000
+		expect(await again().shouldStayAwake()).toBe(false)
+		state.answer = async () => ({ exitCode: 0, stdout: "1", stderr: "" })
+		expect(await again().shouldStayAwake()).toBe(true)
+		state.answer = async () => ({ exitCode: 0, stdout: "0", stderr: "" })
+		expect(await again().shouldStayAwake()).toBe(false)
+	})
+
+	it("ignores an idle answer when the container changes while the probe is outstanding", async () => {
+		const { machine, again, state, content, kill } = makeMachine()
+		await content(machine)
+		const reply = deferred()
+		state.answer = async () => {
+			await reply.held
+			return { exitCode: 0, stdout: "0", stderr: "" }
+		}
+		const idle = machine.shouldStayAwake()
+		await expect.poll(() => state.commands.length).toBe(1)
+		kill()
+		await expect(content(again())).rejects.toMatchObject({ _tag: "MachineReplaced" })
+		reply.release()
+		expect(await idle).toBe(true)
+		expect(await again().shouldStayAwake()).toBe(false)
+	})
+
 	it("counts every call into the machine as activity, and is busy only while one runs", async () => {
 		const { machine, state, touches } = makeMachine()
 		const running = deferred()

@@ -1,3 +1,5 @@
+import { makeAutomationClientMemory } from "../src/Workflow/AutomationClientMemory.ts"
+import { makeAutomationListingRow } from "../src/Workflow/AutomationArchive.ts"
 import { DatabaseSync } from "node:sqlite"
 import { Harness, SessionId } from "@checkfu/domain/Session"
 import type { HarnessReply, HarnessTurnInput } from "@checkfu/domain/Session"
@@ -1213,4 +1215,91 @@ describe("Durable session deletion", () => {
 			repoMem.close()
 		}
 	})
+})
+
+it("finishes archiving a follow-up after losing the first durable reply", async () => {
+	const tenants = makeTenantClientMemory()
+	const workflows = makeAutomationClientMemory(undefined, { tenants: tenants.service })
+	const owner = "sesn_parent"
+	const id = "auto_owned"
+	const automation = workflows.service.forAutomation(id)
+	let lose = true
+	const sessions = makeSessionClientMemory(Date.now, {
+		tenants: tenants.service,
+		automations: {
+			...workflows.service,
+			forAutomation: (key) => {
+				const stub = workflows.service.forAutomation(
+					key.startsWith("auto_stale") ? "auto_missing" : key,
+				)
+				return {
+					...stub,
+					archive: (patch) =>
+						stub.archive(patch).pipe(
+							Effect.tap(() => {
+								if (lose) {
+									lose = false
+									return Effect.die(new Error("Lost reply"))
+								}
+								return Effect.void
+							}),
+						),
+				}
+			},
+		},
+	})
+	try {
+		const session = sessions.controllerFor(owner)
+		session.store.initSession({
+			sessionId: owner,
+			tenantId: WORKSPACE_ID,
+			agentId: "agnt_a",
+			agentVersion: 1,
+			environmentId: "env_a",
+			harness: "pi",
+			model: "openai/gpt-4o-mini",
+		})
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const config = yield* automation.upsertConfig({
+					automationId: id,
+					tenantId: WORKSPACE_ID,
+					name: "Bound",
+					graphJson: "{}",
+					status: "active",
+				})
+				yield* automation.patchDetails({ parent_session_id: owner, archived_at: 123 })
+				const last = workflows.service.forAutomation("auto_z")
+				yield* last.upsertConfig({ ...config, automationId: "auto_z" })
+				yield* last.patchDetails({ parent_session_id: owner })
+				yield* tenants.service.forTenant(WORKSPACE_ID).recordListingRows(
+					[id, ...Array.from({ length: 201 }, (_, i) => "auto_stale" + String(i)), "auto_z"].map(
+						(key) =>
+							makeAutomationListingRow({
+								id: key,
+								workspace_id: WORKSPACE_ID,
+								created_at: config.createdAt,
+								name: config.name,
+								revision: 1,
+								agent_id: null,
+								status: 0,
+								parent_session_id: owner,
+							}),
+					),
+					[],
+				)
+				yield* session.beginDeletion({ workspaceId: WORKSPACE_ID })
+				expect(Exit.isFailure(yield* Effect.exit(session.driveDeletionCleanup()))).toBe(true)
+				expect(yield* session.driveDeletionCleanup()).toBe(true)
+				expect((yield* automation.admitRun({ runId: "after" })).admitted).toBe(false)
+				expect((yield* automation.getConfig())?.status).toBe("archived")
+				expect((yield* automation.getDetails()).archived_at).toBe(123)
+				expect((yield* last.getConfig())?.status).toBe("archived")
+			}),
+		)
+	} finally {
+		sessions.close()
+		workflows.close()
+		tenants.close()
+	}
 })

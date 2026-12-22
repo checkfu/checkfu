@@ -61,6 +61,7 @@ import type {
 	SessionModelRequestRecord,
 	SessionOutputRecord,
 	SessionSnapshot,
+	TurnFailureFence,
 	SessionStore,
 	SessionToolConfirmationRecord,
 	SessionUsageSummaryRecord,
@@ -276,6 +277,7 @@ export type SessionObjectShape = {
 	readonly getState: () => Effect.Effect<SessionCoreState>
 	readonly getSnapshot: () => Effect.Effect<SessionSnapshot | null>
 	readonly slot: () => Effect.Effect<SessionSlot>
+	readonly failInterruptedTurn: (fence: TurnFailureFence) => Effect.Effect<boolean>
 	readonly applyAction: (action: SessionAction) => Effect.Effect<SessionTransitionResult>
 	readonly submitUserInput: (input: SubmitUserInputRequest) => Effect.Effect<SubmitUserInputResult>
 	readonly listPendingInputs: () => Effect.Effect<ReadonlyArray<PendingInputRow>>
@@ -339,7 +341,10 @@ export type SessionObjectShape = {
 	readonly getRunForEvent: (eventId: string) => Effect.Effect<SessionRunRecord | null>
 	/** The actor the turn's first message named, or null. */
 	readonly getTurnActor: (turn: number) => Effect.Effect<string | null>
-	readonly readTurnEvents: (turn: number) => Effect.Effect<ReadonlyArray<SessionEventRow>>
+	readonly readTurnEvents: (
+		turn: number,
+		payloadTypes?: ReadonlyArray<string>,
+	) => Effect.Effect<ReadonlyArray<SessionEventRow>>
 	readonly getRunCommits: (turn: number) => Effect.Effect<SessionRunCommits>
 	readonly listRuns: (options?: {
 		readonly afterTurn?: number
