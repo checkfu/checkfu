@@ -1,4 +1,4 @@
-import type { CommitOutcome } from "../Repo/RepoStore.ts"
+import type { CommitOutcome, CommitRecord } from "../Repo/RepoStore.ts"
 import { comparePaths } from "../Repo/TreeChunks.ts"
 import type { StoredFiles } from "./WorkspaceMachine.ts"
 
@@ -8,7 +8,17 @@ import type { StoredFiles } from "./WorkspaceMachine.ts"
  * `Unsaved.base` is the commit of the previous such save, or null before the first.
  */
 export type LocalSave =
-	| { readonly _tag: "Unsaved"; readonly base: string | null }
+	| {
+			readonly _tag: "Unsaved"
+			readonly base: string | null
+			readonly revision?: number
+			readonly attempt?: {
+				readonly id: string
+				readonly refName: string
+				readonly turn: number
+				readonly revision: number
+			}
+	  }
 	| { readonly _tag: "Saved"; readonly commit: string }
 
 export const afterLocalWrite = (save: LocalSave | undefined): LocalSave =>
@@ -16,7 +26,7 @@ export const afterLocalWrite = (save: LocalSave | undefined): LocalSave =>
 		? { _tag: "Unsaved", base: null }
 		: save._tag === "Saved"
 			? { _tag: "Unsaved", base: save.commit }
-			: save
+			: { ...save, revision: (save.revision ?? 0) + 1 }
 
 /**
  * Whether the local files are the whole workspace and newer than the ref: true only while the ref
@@ -52,7 +62,8 @@ export interface LocalSaveRepo {
 			readonly author: string
 			readonly message: string
 			readonly parentCommitId: string | null
-			readonly replace: boolean
+			readonly replace: true
+			readonly localSaveId: string
 			readonly maxBytes: number
 		},
 		changes: ReadableStream<Uint8Array>,
@@ -140,11 +151,8 @@ const entriesOf = async (
 	return entries.sort((a, b) => comparePaths(a.path, b.path))
 }
 
-/**
- * Commits the files under `roots` as the whole tree of `refName` on top of `parentCommitId`,
- * sending only the blobs the ref does not hold yet.
- */
-export const saveLocalWorkspace = async (input: {
+interface SaveInput {
+	readonly sessionId: string
 	readonly files: StoredFiles
 	readonly roots: ReadonlyArray<string>
 	readonly repo: LocalSaveRepo
@@ -152,7 +160,16 @@ export const saveLocalWorkspace = async (input: {
 	readonly parentCommitId: string | null
 	readonly turn: number
 	readonly maxBytes: number
-}): Promise<CommitOutcome> => {
+}
+
+/**
+ * Commits the files under `roots` as the whole tree of `refName` on top of `parentCommitId`,
+ * sending only the blobs the ref does not hold yet.
+ */
+export const saveLocalWorkspace = async (
+	input: SaveInput,
+	beforeCommit?: (id: string) => void,
+): Promise<CommitOutcome> => {
 	const entries = await entriesOf(input.files, input.roots)
 	const unsent = new Set(
 		await input.repo.unsentBlobs(input.refName, [...new Set(entries.map((entry) => entry.sha256))]),
@@ -167,6 +184,12 @@ export const saveLocalWorkspace = async (input: {
 			JSON.stringify({ path, sha256, size: bytes.byteLength, mode }),
 		)
 		.join("\n")
+	const localSaveId = await sha256Of(
+		new TextEncoder().encode(
+			JSON.stringify([input.sessionId, input.refName, input.parentCommitId, input.turn, lines]),
+		),
+	)
+	beforeCommit?.(localSaveId)
 	return input.repo.commitChanges(
 		{
 			refName: input.refName,
@@ -174,8 +197,60 @@ export const saveLocalWorkspace = async (input: {
 			message: `Files written in turn ${input.turn}`,
 			parentCommitId: input.parentCommitId,
 			replace: true,
+			localSaveId,
 			maxBytes: input.maxBytes,
 		},
 		new Blob([lines]).stream(),
 	)
+}
+
+export const checkpointLocalWorkspace = async (
+	input: SaveInput,
+	markers: {
+		readonly get: () => LocalSave | undefined
+		readonly put: (save: LocalSave) => void
+		readonly advance: (commit: string) => void
+		readonly head: () => Promise<CommitRecord | undefined>
+	},
+): Promise<void> => {
+	const unsaved = () => {
+		const current = markers.get()
+		if (current?._tag !== "Unsaved" || current.base !== input.parentCommitId) {
+			throw new Error("Local workspace base changed during checkpoint.")
+		}
+		return current
+	}
+	const confirm = (commit: string, revision: number) => {
+		const changed = (unsaved().revision ?? 0) !== revision
+		markers.advance(commit)
+		markers.put(changed ? { _tag: "Unsaved", base: commit } : { _tag: "Saved", commit })
+		return changed
+	}
+	const previous = unsaved().attempt
+	if (previous?.refName === input.refName) {
+		const head = await markers.head()
+		if (
+			head &&
+			head.parentId === input.parentCommitId &&
+			head.metadataJson === JSON.stringify({ localSaveId: previous.id })
+		) {
+			const changed = confirm(head.commitId, previous.revision)
+			if (changed && previous.turn !== input.turn) {
+				await checkpointLocalWorkspace({ ...input, parentCommitId: head.commitId }, markers)
+			}
+			return
+		}
+	}
+	const revision = unsaved().revision ?? 0
+	const result = await saveLocalWorkspace(input, (id) => {
+		const current = unsaved()
+		if ((current.revision ?? 0) !== revision) {
+			throw new Error("Local files changed while reading the checkpoint.")
+		}
+		markers.put({ ...current, attempt: { id, refName: input.refName, turn: input.turn, revision } })
+	})
+	if (!result.committed) {
+		throw new Error(`The files written in turn ${input.turn} were not saved: ${result.refused}.`)
+	}
+	confirm(result.commit.commitId, revision)
 }

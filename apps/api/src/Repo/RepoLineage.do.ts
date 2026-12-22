@@ -91,6 +91,7 @@ export type RepoLineageShape = {
 			readonly message: string
 			readonly parentCommitId: string | null
 			readonly replace: boolean
+			readonly localSaveId?: string
 			readonly maxBytes: number
 		},
 		changes: ReadableStream<Uint8Array>,
