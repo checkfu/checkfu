@@ -1,6 +1,7 @@
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { expect, it } from "@effect/vitest"
 import * as Context from "effect/Context"
+import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Layer from "effect/Layer"
@@ -85,5 +86,32 @@ it.effect("replays a saved workspace page with only the restoring runtime's serv
 			"A:ws_default",
 			"A:ws_default",
 		])
+	}),
+)
+
+it.effect("fails registered callbacks when the runtime cannot finish building", () =>
+	Effect.gen(function* () {
+		const registered = yield* Deferred.make<typeof WorkspaceStopDriver.Service>()
+		const runtime = Layer.mergeAll(
+			Layer.mock(TenantClient, {}),
+			Layer.mock(SessionRunner, {}),
+			Layer.mock(AutomationRunExecutor, {}),
+			Layer.mock(VaultCustodySettler, {}),
+			Layer.effectDiscard(
+				Effect.gen(function* () {
+					yield* Deferred.succeed(registered, yield* WorkspaceStopDriver)
+					return yield* Effect.fail("runtime unavailable")
+				}),
+			),
+		)
+		const built = yield* Effect.exit(Layer.build(withRuntimeDrivers(runtime, workspaceDrivers)))
+		expect(Exit.isFailure(built)).toBe(true)
+		const driver = yield* Deferred.await(registered)
+		const step = firstWorkspaceStopStep({
+			id: DEFAULT_WORKSPACE_ID,
+			stop_requested_at: 3,
+			admission_changed_at: 1,
+		})
+		expect(Exit.isFailure(yield* Effect.exit(driver.step(step)))).toBe(true)
 	}),
 )
