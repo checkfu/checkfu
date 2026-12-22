@@ -8478,7 +8478,7 @@ it.each(["save", "publish", "discard", "restore", "edit", "archive", "unguarded"
 					yield* Deferred.await(ready).pipe(Effect.timeout("5 seconds"), Effect.orDie)
 					const won =
 						mode === "archive"
-							? yield* call(apiFetch, "POST", path + "/archive", { revision: 1 })
+							? yield* call(apiFetch, "POST", path + "/archive?revision=1")
 							: direct
 								? yield* call(apiFetch, "POST", path, {
 										revision: 1,

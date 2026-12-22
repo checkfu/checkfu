@@ -176,17 +176,21 @@ export const makeAutomationClientFromStores = (
 ): AutomationClientService => ({
 	forAutomation: (automationId) => {
 		const s = () => getAutomationStore(automationId)
+		const tenantClient = tenants
+			? Effect.succeed(tenants)
+			: Effect.map(Effect.serviceOption(TenantClient), Option.getOrUndefined)
 		return {
 			changeDraft: (input) => runSync(() => s().changeDraft(input)),
 			publishRevision: (input) =>
-				Effect.flatMap(runSync(s), (store) => publishRevision(store, tenants, input)),
+				Effect.flatMap(tenantClient, (client) =>
+					Effect.flatMap(runSync(s), (store) => publishRevision(store, client, input)),
+				),
 			archive: (input) =>
 				s().serializeRevision(
 					Effect.gen(function* () {
 						const result = yield* runSync(() => s().archive(input))
 						if (result.kind === "archived") {
-							const client =
-								tenants ?? Option.getOrUndefined(yield* Effect.serviceOption(TenantClient))
+							const client = yield* tenantClient
 							if (client !== undefined) {
 								yield* reconcileArchive(s(), client)
 							}
@@ -208,7 +212,9 @@ export const makeAutomationClientFromStores = (
 			releaseRun: (runId, status) => runSync(() => s().releaseRun(runId, status)),
 			getDetails: () => runSync(() => s().getDetails()),
 			patchDetails: (patch) =>
-				Effect.flatMap(runSync(s), (store) => patchAutomationDetails(store, tenants, patch)),
+				Effect.flatMap(tenantClient, (client) =>
+					Effect.flatMap(runSync(s), (store) => patchAutomationDetails(store, client, patch)),
+				),
 			recordVersion: (input) => runSync(() => s().recordVersion(input)),
 			getVersion: (version) => runSync(() => s().getVersion(version)),
 			listVersions: (limit) => runSync(() => s().listVersions(limit)),
