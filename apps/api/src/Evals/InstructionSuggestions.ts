@@ -65,7 +65,6 @@ export const suggestInstructionChanges = (
 /** An eval run of the set, as a ranking reads it. */
 export interface TestRun {
 	readonly id: string
-	readonly agent_version: number
 	readonly system: string | null
 	readonly summary: EvalRunSummary | null
 }
@@ -81,19 +80,14 @@ const verdictOf = (suggested: TestRun, baseline: TestRun | undefined): TestVerdi
 	return delta > 0 ? "suggestion" : delta < 0 ? "current" : "tie"
 }
 
-/**
- * Finds, among runs newest first, the newest run of the agent's current version with its own instructions, and the
- * newest with each suggestion's, then puts the suggestions that passed the most cases first and untested ones last.
- */
+/** Rank the selected tests for one Agent and set version by pass rate, untested changes last. */
 export const rankSuggestions = (
 	suggestions: ReadonlyArray<InstructionSuggestion>,
 	runs: ReadonlyArray<TestRun>,
-	version: number,
 ) => {
-	const current = runs.filter((run) => run.agent_version === version)
-	const baseline = current.find((run) => run.system === null)
+	const baseline = runs.find((run) => run.system === null)
 	const tested = suggestions.map((suggestion) => {
-		const run = current.find((candidate) => candidate.system === suggestion.system)
+		const run = runs.find((candidate) => candidate.system === suggestion.system)
 		return {
 			...suggestion,
 			test: run === undefined ? null : { run, better: verdictOf(run, baseline) },

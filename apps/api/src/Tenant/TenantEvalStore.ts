@@ -266,9 +266,32 @@ export const makeTenantEvalStore = (sql: DoSql, now: () => number) => {
 		options: {
 			readonly after?: { readonly created_at: number; readonly id: string }
 			readonly limit: number
+			readonly suggestion?: {
+				readonly agent_id: string
+				readonly agent_version: number
+				readonly eval_set_version: number
+				readonly systems: ReadonlyArray<string>
+			}
 		},
-	): ReadonlyArray<EvalRunRow> =>
-		sqlAll(
+	): ReadonlyArray<EvalRunRow> => {
+		const scope = options.suggestion
+		if (scope) {
+			return [null, ...scope.systems].slice(0, options.limit).flatMap((system) =>
+				sqlAll(
+					sql,
+					`SELECT * FROM eval_runs WHERE workspace_id = ? AND eval_set_id = ?
+					AND eval_set_version = ? AND agent_id = ? AND agent_version = ? AND system_override IS ?
+					ORDER BY created_at DESC, id DESC LIMIT 1`,
+					workspaceId,
+					evalSetId,
+					scope.eval_set_version,
+					scope.agent_id,
+					scope.agent_version,
+					system,
+				).map(runOf),
+			)
+		}
+		return sqlAll(
 			sql,
 			`SELECT id, eval_set_id, eval_set_version, agent_id, agent_version, system_override, cases_json, results_json, created_at, completed_at
 			FROM eval_runs WHERE workspace_id = ? AND eval_set_id = ?
@@ -282,6 +305,7 @@ export const makeTenantEvalStore = (sql: DoSql, now: () => number) => {
 			options.after?.id ?? null,
 			options.limit,
 		).map(runOf)
+	}
 
 	// The first read to grade a settled case keeps its grades; a read that started from older launches writes nothing.
 	const keepEvalCaseGrades = (input: {
