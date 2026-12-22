@@ -237,6 +237,6 @@ export const serve = (options: ServeOptions): Effect.Effect<void, CliFailure> =>
 		})
 
 		yield* Effect.raceFirst(Effect.raceFirst(leaseLoop, heartbeatLoop), options.stop).pipe(
-			Effect.ensuring(cleanup),
+			Effect.onExit(() => cleanup),
 		)
 	}).pipe(Effect.scoped)
