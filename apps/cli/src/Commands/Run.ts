@@ -341,8 +341,11 @@ export const runCommand = Command.make("run", runFlags, (input) =>
 					client,
 					sessionId,
 					{
-						harness: existingSession.agent.harness,
-						modelId: existingSession.agent.model.id,
+						harness: existingSession.runtime?.harness ?? existingSession.agent.harness,
+						modelId:
+							existingSession.runtime?.model.id ??
+							existingSession.overrides?.model?.id ??
+							existingSession.agent.model.id,
 					},
 					{ harness, model },
 				)
