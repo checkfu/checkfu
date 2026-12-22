@@ -63,6 +63,10 @@ describe("Alchemy stack and worker entry", () => {
 		const readme = await readFile(new URL("../../../README.md", import.meta.url), "utf8")
 		const stackSource = await readFile(new URL("../../../alchemy.run.ts", import.meta.url), "utf8")
 		const dashboardSource = await readFile(new URL("../../app/Website.ts", import.meta.url), "utf8")
+		const codemodeSource = await readFile(
+			new URL("../src/Pi/PiCodemode.ts", import.meta.url),
+			"utf8",
+		)
 		const devPortOf = (source: string) => Number(/dev: \{ port: (\d+) \}/u.exec(source)?.[1])
 		const api = API_WORKER_PROPS.dev.port
 		const mcp = devPortOf(stackSource)
@@ -78,7 +82,9 @@ describe("Alchemy stack and worker entry", () => {
 			SESSION_HOST_WORKER_PROPS.dev.port,
 			TENANT_WORKER_PROPS.dev.port,
 			REPO_WORKER_PROPS.dev.port,
+			devPortOf(codemodeSource),
 		]
+		expect(ports.every(Number.isInteger)).toBe(true)
 		expect(new Set(ports).size).toBe(ports.length)
 	})
 

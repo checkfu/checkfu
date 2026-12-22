@@ -87,6 +87,9 @@ import {
 	decodeSessionRunSummaryOutboxPayload,
 	decodeSessionUsageSettlementOutboxPayload,
 	makeSessionStore,
+	sessionDepCacheArchiveKey,
+	sessionDepCachePrefix,
+	sessionSpilloverPrefix,
 } from "./SessionStore.ts"
 import type {
 	BeginDeletionResult,
@@ -153,34 +156,23 @@ const OUTBOX_JOB_KIND = "session_tenant_outbox"
 const OUTBOX_INITIAL_DELAY_MS = 3000
 const OUTBOX_RETRY_DELAY_MS = 5000
 const PENDING_DRAIN_RECOVERY_DELAY_MS = 5000
-const AUTOMATION_PAGE_LIMIT = 200
-const R2_DELETE_LIST_LIMIT = 1000
+const AUTOMATION_PAGE_LIMIT = 32
 const R2_DELETE_BATCH_LIMIT = 1000
-const deleteR2Prefix = async (r2: SessionSpilloverR2Port, prefix: string): Promise<void> => {
-	if (prefix.length === 0 || r2.list === undefined || r2.deleteMany === undefined) {
-		return
+const deleteR2Page = async (r2: SessionSpilloverR2Port, prefix: string) => {
+	if (r2.list === undefined || r2.deleteMany === undefined) {
+		return true
 	}
-	if (!prefix.endsWith("/")) {
-		throw new Error(`Refusing non-slash-terminated R2 deletion prefix: ${prefix}`)
+	const page = await r2.list({ prefix, limit: R2_DELETE_BATCH_LIMIT })
+	if (
+		page.keys.length > R2_DELETE_BATCH_LIMIT ||
+		page.keys.some((key) => !key.startsWith(prefix))
+	) {
+		throw new Error("Unexpected Session deletion page")
 	}
-	let cursor: string | undefined
-	for (;;) {
-		const page = await r2.list({
-			prefix,
-			...(cursor === undefined ? {} : { cursor }),
-			limit: R2_DELETE_LIST_LIMIT,
-		})
-		if (page.keys.length > 0) {
-			// Keep R2 calls strictly sequential (concurrency 1 <= 6) and bounded per delete batch.
-			for (let offset = 0; offset < page.keys.length; offset += R2_DELETE_BATCH_LIMIT) {
-				await r2.deleteMany(page.keys.slice(offset, offset + R2_DELETE_BATCH_LIMIT))
-			}
-		}
-		if (!page.truncated || page.cursor === undefined) {
-			return
-		}
-		cursor = page.cursor
+	if (page.keys.length > 0) {
+		await r2.deleteMany(page.keys)
 	}
+	return !page.truncated
 }
 
 /** Service interface invoked by `SessionDO` alarms to resume stale runs or drain pending inputs. */
@@ -461,55 +453,36 @@ export const makeSessionObjectController = (
 		return result
 	}
 
-	const archiveBoundAutomations = async (sessionId: string, workspaceId: string) => {
+	const archiveBoundAutomations = async (
+		sessionId: string,
+		workspaceId: string,
+		after: TenantListingEntry | undefined,
+	) => {
 		const automations = options.automations
 		const tenants = options.tenants
 		if (automations === undefined || tenants === undefined) {
 			return
 		}
-		let after: TenantListingEntry | undefined
-		for (;;) {
-			const rows = await runTeardown(
-				tenants.forTenant(workspaceId).pageListingRows(
-					{
-						kind: "automation",
-						session_id: sessionId,
-						workspace_id: workspaceId,
-						agent_id: null,
-						order: "asc",
-						include_archived: false,
-					},
-					after,
-					AUTOMATION_PAGE_LIMIT,
-				),
+		const rows = await runTeardown(
+			tenants.forTenant(workspaceId).pageListingRows(
+				{
+					kind: "automation",
+					session_id: sessionId,
+					workspace_id: workspaceId,
+					agent_id: null,
+					order: "asc",
+					include_archived: false,
+				},
+				after,
+				AUTOMATION_PAGE_LIMIT,
+			),
+		)
+		for (const row of rows) {
+			await runTeardown(
+				automations.forAutomation(row.id).archive({ workspaceId, parentSessionId: sessionId }),
 			)
-			for (const row of rows) {
-				await runTeardown(
-					automations.forAutomation(row.id).archive({ workspaceId, parentSessionId: sessionId }),
-				)
-			}
-			const last = rows.at(-1)
-			if (rows.length < AUTOMATION_PAGE_LIMIT || last === undefined) {
-				return
-			}
-			after = last
 		}
-	}
-
-	// The usage, machine time and run summaries a session queued are the workspace's ledger, so they
-	// are delivered before its storage is erased; what cannot be yet keeps the deletion retrying.
-	const deliverOutboxBeforeErase = async () => {
-		for (;;) {
-			const report = await drainTenantOutbox(options.now !== undefined ? options.now() : Date.now())
-			if (report.remaining === 0 || !store().blocksErasure()) {
-				return
-			}
-			if (report.flushed === 0) {
-				throw new Error(
-					`${report.remaining} of the session's usage and run records could not be delivered yet, so its deletion waits and retries.`,
-				)
-			}
-		}
+		return rows.length === AUTOMATION_PAGE_LIMIT ? rows.at(-1) : undefined
 	}
 
 	const runDeletionCleanup = async (): Promise<boolean> => {
@@ -519,85 +492,147 @@ export const makeSessionObjectController = (
 			return false
 		}
 		const sessionId = SessionId.make(marker.session_id)
-		await publishTerminatedWebhook(marker.workspace_id, sessionId, marker.terminated_webhook)
-		const teardown = await runEffect(getTeardown())
-		if (teardown !== null) {
-			const runtime = decodeSessionRuntimeJson(marker.runtime_json)
-			if (marker.stop_turn !== null) {
-				await runTeardown(lifecycleBoundary("delete.interrupt", sessionId))
+		let progress = marker.progress
+		const checkpoint = (next: NonNullable<typeof marker.progress>) =>
+			currentStore.checkpointDeletion(marker, next)
+		const resume = async () => {
+			await alarms().schedule({
+				jobId: DELETION_CLEANUP_JOB_ID,
+				kind: DELETION_CLEANUP_JOB_KIND,
+				dueAt: (options.now?.() ?? Date.now()) + 1,
+				policy: "retry",
+				payload: { workspace_id: marker.workspace_id },
+			})
+			return false
+		}
+		if (progress === undefined) {
+			await publishTerminatedWebhook(marker.workspace_id, sessionId, marker.terminated_webhook)
+			const teardown = await runEffect(getTeardown())
+			if (teardown !== null) {
+				const runtime = decodeSessionRuntimeJson(marker.runtime_json)
+				if (marker.stop_turn !== null) {
+					await runTeardown(lifecycleBoundary("delete.interrupt", sessionId))
+					await runTeardown(
+						teardown.interrupt({
+							session_id: sessionId,
+							turn: marker.stop_turn,
+							...(runtime === undefined ? {} : { runtime }),
+						}),
+					)
+				}
+				await runTeardown(lifecycleBoundary("delete.erase_runtime", sessionId))
 				await runTeardown(
-					teardown.interrupt({
-						session_id: sessionId,
-						turn: marker.stop_turn,
-						...(runtime === undefined ? {} : { runtime }),
-					}),
+					teardown.eraseSession({ session_id: sessionId, generation: runtime?.generation ?? 0 }),
 				)
 			}
-			await runTeardown(lifecycleBoundary("delete.erase_runtime", sessionId))
-			await runTeardown(
-				teardown.eraseSession({ session_id: sessionId, generation: runtime?.generation ?? 0 }),
-			)
+			progress = checkpoint({ phase: "automations" })
 		}
-		await runTeardown(lifecycleBoundary("delete.automations", sessionId))
-		await archiveBoundAutomations(marker.session_id, marker.workspace_id)
-		if (options.tenants !== undefined) {
-			await runTeardown(lifecycleBoundary("delete.tenant_listing", sessionId))
-			await runTeardown(
-				options.tenants.forTenant(marker.workspace_id).recordListingRows(
-					[
-						{
-							kind: "session",
-							id: marker.session_id,
-							workspace_id: marker.workspace_id,
-							created_at: marker.created_at,
-							agent_id: null,
-							status: DELETED,
-							resource_created_at: null,
-							resource_name_search: null,
-							resource_name_version: null,
-							session_agent_version: null,
-							session_title_search: null,
-							file_name_search: null,
-							file_session_id: null,
-							deployment_id: null,
-							run_trigger: null,
-							run_has_error: null,
-							run_status: null,
-							session_status: null,
-							session_status_seq: null,
-							session_requires_action: null,
-						},
-					],
-					[],
-				),
+		if (progress.phase === "automations") {
+			await runTeardown(lifecycleBoundary("delete.automations", sessionId))
+			const after = await archiveBoundAutomations(
+				marker.session_id,
+				marker.workspace_id,
+				progress.after,
 			)
-			await runTeardown(lifecycleBoundary("delete.tenant_directory", sessionId))
-			await runTeardown(
-				options.tenants
-					.forTenant(marker.workspace_id)
-					.writeHistoryStore(marker.workspace_id, marker.session_id, null),
-			)
-			await runTeardown(options.tenants.directory.deleteSessionDirectory(marker.session_id))
-		}
-		if (options.repos !== undefined && marker.lineage_id.length > 0) {
-			const refs = Array.from(
-				new Set([marker.ref_name, marker.harness_home_ref].filter((ref) => ref.length > 0)),
-			)
-			if (refs.length > 0) {
-				await runTeardown(lifecycleBoundary("delete.repo_refs", sessionId))
-				await runTeardown(options.repos.forLineage(marker.lineage_id).deleteRefsAndGc(refs))
+			if (after !== undefined) {
+				checkpoint({ phase: "automations", after })
+				return resume()
 			}
+			progress = checkpoint({ phase: "tenant" })
 		}
-		if (options.spillover !== undefined) {
-			await runTeardown(lifecycleBoundary("delete.r2", sessionId))
-			await deleteR2Prefix(options.spillover, marker.spillover_prefix)
-			if (options.spillover.deleteMany !== undefined && marker.dep_cache_key.length > 0) {
-				await options.spillover.deleteMany([marker.dep_cache_key])
+		if (progress.phase === "tenant") {
+			if (options.tenants !== undefined) {
+				await runTeardown(lifecycleBoundary("delete.tenant_listing", sessionId))
+				await runTeardown(
+					options.tenants.forTenant(marker.workspace_id).recordListingRows(
+						[
+							{
+								kind: "session",
+								id: marker.session_id,
+								workspace_id: marker.workspace_id,
+								created_at: marker.created_at,
+								agent_id: null,
+								status: DELETED,
+								resource_created_at: null,
+								resource_name_search: null,
+								resource_name_version: null,
+								session_agent_version: null,
+								session_title_search: null,
+								file_name_search: null,
+								file_session_id: null,
+								deployment_id: null,
+								run_trigger: null,
+								run_has_error: null,
+								run_status: null,
+								session_status: null,
+								session_status_seq: null,
+								session_requires_action: null,
+							},
+						],
+						[],
+					),
+				)
+				await runTeardown(lifecycleBoundary("delete.tenant_directory", sessionId))
+				await runTeardown(
+					options.tenants
+						.forTenant(marker.workspace_id)
+						.writeHistoryStore(marker.workspace_id, marker.session_id, null),
+				)
+				await runTeardown(options.tenants.directory.deleteSessionDirectory(marker.session_id))
 			}
-			await deleteR2Prefix(options.spillover, marker.dep_cache_prefix)
+			progress = checkpoint({ phase: "refs" })
+		}
+		if (progress.phase === "refs") {
+			if (options.repos !== undefined && marker.lineage_id.length > 0) {
+				const refs = Array.from(
+					new Set([marker.ref_name, marker.harness_home_ref].filter((ref) => ref.length > 0)),
+				)
+				if (refs.length > 0) {
+					await runTeardown(lifecycleBoundary("delete.repo_refs", sessionId))
+					await runTeardown(options.repos.forLineage(marker.lineage_id).deleteRefsAndGc(refs))
+				}
+			}
+			progress = checkpoint({ phase: "spillover" })
+		}
+		const r2 = options.spillover
+		if (progress.phase === "spillover") {
+			if (r2 !== undefined) {
+				if (
+					!marker.workspace_id ||
+					!marker.session_id ||
+					marker.spillover_prefix !== sessionSpilloverPrefix(marker.workspace_id, sessionId) ||
+					marker.dep_cache_prefix !== sessionDepCachePrefix(marker.workspace_id, sessionId) ||
+					marker.dep_cache_key !== sessionDepCacheArchiveKey(marker.workspace_id, sessionId)
+				) {
+					throw new Error("Refusing unscoped Session cleanup")
+				}
+				await runTeardown(lifecycleBoundary("delete.r2", sessionId))
+				if (!(await deleteR2Page(r2, marker.spillover_prefix))) {
+					return resume()
+				}
+				await r2.deleteMany?.([marker.dep_cache_key])
+			}
+			progress = checkpoint({ phase: "cache" })
+		}
+		if (progress.phase === "cache") {
+			if (
+				r2 !== undefined &&
+				!(await deleteR2Page(r2, sessionDepCachePrefix(marker.workspace_id, sessionId)))
+			) {
+				return resume()
+			}
+			checkpoint({ phase: "outbox" })
 		}
 		await runTeardown(lifecycleBoundary("delete.outbox", sessionId))
-		await deliverOutboxBeforeErase()
+		const report = await drainTenantOutbox(options.now?.() ?? Date.now())
+		if (report.remaining > 0 && currentStore.blocksErasure()) {
+			if (report.flushed === 0) {
+				throw new Error(
+					`${report.remaining} of the session's usage and run records could not be delivered yet, so its deletion waits and retries.`,
+				)
+			}
+			return resume()
+		}
 		outboxAlarmArmed = false
 		recoveryAlarmArmed = false
 		currentStore.eraseAll()
@@ -1942,6 +1977,29 @@ export const makeSessionObjectController = (
 				return stored
 			}),
 		getToolConfirmation: (id) => Effect.sync(() => store().getToolConfirmation(id)),
+		commitToolAnswer: (input) =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.promise(async () => {
+					const current = store()
+					if (current.getState().status === "paused") {
+						// If the isolate exits after committing, the alarm still drives the resumed segment.
+						await scheduleRecoveryAlarm(nowMs + recoveryTickMs)
+					}
+					const answer = await current.commitToolAnswer(input)
+					if (answer !== null) {
+						const { sessionId } = current.getMeta()
+						for (const row of [answer.event, answer.status]) {
+							if (row !== undefined) {
+								await publishEventIfBus(sessionId, row)
+							}
+						}
+						if (answer.fork !== null) {
+							await scheduleOutboxFlush(nowMs)
+						}
+					}
+					return answer
+				}),
+			),
 		resolveToolConfirmation: (input) => Effect.sync(() => store().resolveToolConfirmation(input)),
 		callToolUrl,
 		answerToolCallback,
@@ -2408,6 +2466,7 @@ export const SessionDOLive = SessionDO.make(
 					callToolUrl: controller.callToolUrl,
 					answerToolCallback: controller.answerToolCallback,
 					resolveToolConfirmation: controller.resolveToolConfirmation,
+					commitToolAnswer: controller.commitToolAnswer,
 					listPendingToolConfirmations: controller.listPendingToolConfirmations,
 					putSessionOutputs: controller.putSessionOutputs,
 					getSessionOutputs: controller.getSessionOutputs,

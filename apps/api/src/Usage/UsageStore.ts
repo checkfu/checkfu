@@ -15,7 +15,7 @@ import * as Option from "effect/Option"
 import { SessionClient } from "../Session/SessionClient.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { computeBudgetPeriodKey } from "../Tenant/TenantStore.ts"
-import type { WorkspaceBudgetAdmission } from "../Tenant/TenantStore.ts"
+import type { TenantUsageListOptions, WorkspaceBudgetAdmission } from "../Tenant/TenantStore.ts"
 
 export interface UsageLedgerRow {
 	readonly actor?: string | null
@@ -89,11 +89,7 @@ export interface UsageStoreService {
 	readonly record: (entry: UsageLedgerRow) => Effect.Effect<void>
 	readonly list: (
 		filter: UsageFilter,
-		options?: {
-			readonly limit?: number
-			readonly page?: string
-			readonly group_by?: UsageGroupBy
-		},
+		options?: TenantUsageListOptions,
 	) => Effect.Effect<UsageListResult>
 	readonly series: (
 		filter: UsageFilter,
@@ -194,21 +190,6 @@ const buildGroups = (
 		)
 }
 
-const parseUsageCursor = (
-	cursor: string,
-): { readonly occurred_at_ms: number; readonly id: string } | null => {
-	const split = cursor.indexOf(":")
-	if (split <= 0) {
-		return null
-	}
-	const occurred_at_ms = Number(cursor.slice(0, split))
-	const id = cursor.slice(split + 1)
-	if (!Number.isSafeInteger(occurred_at_ms) || id.length === 0) {
-		return null
-	}
-	return { occurred_at_ms, id }
-}
-
 const formatUsageCursor = (row: UsageLedgerRow): string => `${row.occurred_at_ms}:${row.id}`
 
 const matchesFilter = (row: UsageLedgerRow, filter: UsageFilter): boolean =>
@@ -239,9 +220,9 @@ export const makeUsageStoreMemory = () => {
 							: b.id.localeCompare(a.id),
 					)
 				const totals = aggregateTotals(matching)
-				const cursor = options?.page === undefined ? null : parseUsageCursor(options.page)
+				const cursor = options?.page
 				const after =
-					cursor === null
+					cursor === undefined
 						? matching
 						: matching.filter(
 								(row) =>

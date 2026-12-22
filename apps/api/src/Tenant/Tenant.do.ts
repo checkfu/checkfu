@@ -218,7 +218,7 @@ export type TenantObjectShape = {
 	readonly insertAuditChainRow: (row: TenantAuditChainRow) => Effect.Effect<void>
 	readonly listAuditChainRows: (
 		workspaceId: string,
-		options?: { readonly action?: string; readonly limit?: number; readonly page?: string },
+		options?: { readonly action?: string; readonly limit?: number; readonly page?: number },
 	) => Effect.Effect<{
 		readonly records: ReadonlyArray<TenantAuditChainRow>
 		readonly next_page: string | null

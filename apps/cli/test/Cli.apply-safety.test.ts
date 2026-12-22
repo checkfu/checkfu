@@ -390,6 +390,31 @@ it("prunes only tracked files under the selected directory or explicitly named",
 		),
 	))
 
+it("blocks a first directory apply before any writes when a typed file is malformed", () =>
+	Effect.runPromise(
+		testProject(({ apply, write, run }) =>
+			Effect.gen(function* () {
+				yield* write("one.yaml", "type: agent\n" + agentSource("Valid"))
+				yield* write("config.yaml", "nested:\n  type: agent\nother: [")
+				yield* write("unrelated.yaml", "type: pipeline\nsteps: [")
+				expect(rows(yield* apply(["."], ["--dry-run"]))).toMatchObject([{ file: "./one.yaml" }])
+				for (const suffix of ["model: repeated", "metadata: ["]) {
+					yield* write("two.yaml", "type: agent\n" + agentSource("Broken") + suffix)
+					for (const result of [
+						yield* apply(["two.yaml"], ["--dry-run"]),
+						yield* apply(["."], ["--dry-run"]),
+						yield* apply(["."]),
+					]) {
+						expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
+						expect(result.stderr).toContain("two.yaml")
+					}
+				}
+				const agents = yield* run(["agents", "list"])
+				expect(JSON.parse(agents.stdout)).toMatchObject({ data: [] })
+			}),
+		),
+	))
+
 it("uses tracked kinds on pathless and directory applies and validates authored references", () =>
 	Effect.runPromise(
 		testProject(({ apply, write }) =>

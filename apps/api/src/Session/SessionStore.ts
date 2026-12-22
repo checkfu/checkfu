@@ -29,6 +29,7 @@ import { historyPassages, clearHistoryIndex, readHistory, searchHistory } from "
 import { makeSessionRuntimeStore } from "./SessionRuntimeStore.ts"
 import {
 	decodeSessionExtendedContext,
+	decodeSessionRuntimeJson,
 	importedPublished,
 	EMPTY_MODEL_USAGE,
 	EMPTY_PREVIEW_STATE,
@@ -89,6 +90,15 @@ export type SessionTerminatedEvent = typeof SessionTerminatedEvent.Type
 
 /** Strict zero-default payload schema for durable deletion markers persisted in `SessionDO.session_deletion`. */
 export const SessionDeletionMarkerPayload = Schema.Struct({
+	progress: Schema.optionalKey(
+		Schema.Union([
+			Schema.Struct({
+				phase: Schema.Literal("automations"),
+				after: Schema.optionalKey(Schema.Struct({ id: Schema.String, created_at: Schema.Int })),
+			}),
+			Schema.Struct({ phase: Schema.Literals(["tenant", "refs", "spillover", "cache", "outbox"]) }),
+		]),
+	),
 	session_id: Schema.String,
 	workspace_id: Schema.String,
 	created_at: Schema.Int,
@@ -1680,7 +1690,11 @@ export const makeSessionStore = (
 		readonly runTiming?: HarnessTurnTiming
 	}
 
-	const appendEvent = async (input: EventInput): Promise<SessionEventRow> => {
+	const appendEvent = async (input: EventInput): Promise<SessionEventRow> =>
+		(await prepareEvent(input)).append()
+
+	// Stage large payloads before entering a local transaction.
+	const prepareEvent = async (input: EventInput, uniqueUpload = false) => {
 		const rawJson = JSON.stringify(input.payload)
 		const rawBytes = textEncoder.encode(rawJson)
 		let payloadJson = rawJson
@@ -1692,10 +1706,11 @@ export const makeSessionStore = (
 				input.eventId,
 			)
 			if (existing !== undefined) {
-				return decodeEventRow(existing)
+				return { append: () => decodeEventRow(existing), stagedKey: null }
 			}
 			const ids = readSessionIds()
-			spilloverR2Key = `${sessionSpilloverPrefix(ids.tenantId, ids.sessionId)}${input.eventId}.json`
+			const objectId = uniqueUpload ? crypto.randomUUID() : input.eventId
+			spilloverR2Key = `${sessionSpilloverPrefix(ids.tenantId, ids.sessionId)}${objectId}.json`
 			await options.spillover.put(spilloverR2Key, rawBytes)
 			const decodedMeta = decodeSpilloverMetaFields(input.payload)
 			const metaFields = decodedMeta._tag === "Some" ? decodedMeta.value : {}
@@ -1707,7 +1722,10 @@ export const makeSessionStore = (
 				preview: rawJson.slice(0, 2048),
 			})
 		}
-		return insertEvent(input, payloadJson, rawBytes.byteLength, spilloverR2Key)
+		return {
+			append: () => insertEvent(input, payloadJson, rawBytes.byteLength, spilloverR2Key),
+			stagedKey: spilloverR2Key,
+		}
 	}
 
 	const insertEvent = (
@@ -2843,7 +2861,7 @@ FROM session_meta WHERE id=1`,
 			...(options?.onStuck === undefined ? {} : { onStuck: options.onStuck }),
 		})
 
-	const runtimeStore = makeSessionRuntimeStore(sql, now, {
+	const { claimIdempotencyInTx, ...runtimeStore } = makeSessionRuntimeStore(sql, now, {
 		initialIdempotencyPruneAt: migrationReport.previousVersion === 0 ? initTs : null,
 		onModelRequestSettled: (settled, ts) => {
 			sql.exec(
@@ -2871,6 +2889,99 @@ FROM session_meta WHERE id=1`,
 			meta: decodeMeta(row),
 			state: decodeSessionCoreState(rowString(row, "state_json")),
 			details: decodeJoinedDetails(row),
+		}
+	}
+
+	const commitToolAnswer = async (input: {
+		readonly turn: number
+		readonly decision: Parameters<typeof runtimeStore.resolveToolConfirmation>[0]
+		readonly event?: EventInput
+		readonly receiptKey?: string
+	}) => {
+		const prepared = input.event === undefined ? undefined : await prepareEvent(input.event, true)
+		try {
+			return sql.transaction(() => {
+				const snapshot = getSnapshot()
+				if (snapshot === null) {
+					return null
+				}
+				const { meta, state, details } = snapshot
+				const { turn, decision } = input
+				const call = runtimeStore.getToolConfirmation(decision.id)
+				if (
+					details.deleted ||
+					details.archived ||
+					details.interrupted ||
+					(state.status !== "running" && state.status !== "paused") ||
+					state.turn !== turn ||
+					call === null ||
+					call.status !== "pending" ||
+					call.turn !== turn ||
+					(decision.status !== "expired" && call.expires_at !== null && call.expires_at <= now())
+				) {
+					return null
+				}
+				runtimeStore.resolveToolConfirmation(decision)
+				const event = prepared?.append()
+				const next = applyActionInTx({ type: "resume_action", callId: call.tool_use_id }).state
+				const resumed = state.status === "paused" && next.status === "running"
+				let status: SessionEventRow | undefined
+				const segment = details.model_requests_started + 1
+				if (state.status === "paused") {
+					const runtime = decodeSessionRuntimeJson(details.runtime_json)
+					const payload = resumed
+						? {
+								type: "session.status_running",
+								turn,
+								...(runtime === undefined ? {} : { runtime }),
+							}
+						: {
+								type: "session.status_idle",
+								turn,
+								stop_reason: { type: "requires_action" },
+								event_ids: next.pendingActionCallIds,
+								usage: decodeSessionExtendedContext(details.system_context_json).turn_usage,
+							}
+					const eventId = submittedSessionEventId(
+						meta.sessionId,
+						resumed ? `running:${turn}:${segment}` : `pause-refresh:${turn}:${call.tool_use_id}`,
+					)
+					const json = JSON.stringify(payload)
+					status = insertEvent(
+						{ eventId, turn, type: payload.type, payload },
+						json,
+						textEncoder.encode(json).byteLength,
+						null,
+					)
+					if (resumed) {
+						runtimeStore.patchDetails({ paused: false })
+					}
+				}
+				if (input.receiptKey !== undefined && event !== undefined) {
+					claimIdempotencyInTx({
+						key_hash: input.receiptKey,
+						fingerprint: event.eventId,
+						result_json: JSON.stringify({ event, resumed }),
+					})
+				}
+				return { event, status, fork: resumed ? { turn, segment } : null }
+			})
+		} finally {
+			// A lost transaction reply can still mean the staged object is referenced.
+			const key = prepared?.stagedKey
+			if (
+				key !== null &&
+				key !== undefined &&
+				input.event !== undefined &&
+				sqlOne(
+					sql,
+					"SELECT 1 FROM events WHERE event_id = ? AND spillover_r2_key = ?",
+					input.event.eventId,
+					key,
+				) === undefined
+			) {
+				await bestEffortDeleteSpillover(options?.spillover, [key])
+			}
 		}
 	}
 
@@ -3327,6 +3438,17 @@ FROM session_meta WHERE id=1`,
 	const recordDeletionMarker = (marker: SessionDeletionMarker): SessionDeletionMarker =>
 		sql.transaction(() => recordDeletionMarkerInTx(marker))
 
+	const checkpointDeletion = (
+		marker: SessionDeletionMarker,
+		progress: NonNullable<SessionDeletionMarker["progress"]>,
+	) => {
+		sql.exec(
+			"UPDATE session_deletion SET payload_json = ? WHERE id = 1",
+			encodeSessionDeletionMarker({ ...marker, progress }),
+		)
+		return progress
+	}
+
 	const clearDeletionMarker = (): void => {
 		sql.exec("DELETE FROM session_deletion")
 	}
@@ -3506,6 +3628,7 @@ FROM session_meta WHERE id=1`,
 
 	return {
 		...runtimeStore,
+		commitToolAnswer,
 		failRunningTurn,
 		migrationReport,
 		initSession,
@@ -3577,6 +3700,7 @@ FROM session_meta WHERE id=1`,
 		countDeliverableTimeUsage,
 		getDeletionMarker,
 		recordDeletionMarker,
+		checkpointDeletion,
 		clearDeletionMarker,
 		eraseSessionData,
 		beginDeletion,

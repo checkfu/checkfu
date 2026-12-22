@@ -191,6 +191,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				getToolConfirmation: w1("getToolConfirmation", c.getToolConfirmation),
 				callToolUrl: w1("callToolUrl", c.callToolUrl),
 				answerToolCallback: w1("answerToolCallback", c.answerToolCallback),
+				commitToolAnswer: w1("commitToolAnswer", c.commitToolAnswer),
 				resolveToolConfirmation: w1("resolveToolConfirmation", c.resolveToolConfirmation),
 				listPendingToolConfirmations: w1(
 					"listPendingToolConfirmations",
@@ -273,7 +274,7 @@ const makeOpenSessionInput = (sessionId: SessionId) => ({
 const buildRemoteRunner = (
 	rpcLayer: Layer.Layer<SessionClient>,
 	repoLayer: ReturnType<typeof makeRepoClientMemory>["layer"],
-	scope: Scope.Closeable,
+	scope: Scope.Scope,
 ) =>
 	Layer.buildWithScope(
 		SessionRunnerRemoteLive.pipe(Layer.provide([rpcLayer, repoLayer])),
@@ -1668,3 +1669,158 @@ describe("Messages scheduled for later", () => {
 		}
 	})
 })
+
+for (const kind of ["confirmation", "custom_tool"] as const) {
+	it.each(["before", "after"] as const)(
+		"replays " + kind + " after a crash %s committing the answer",
+		async (phase) => {
+			using db = new DatabaseSync(":memory:")
+			const sql = wrapNodeSqlite(db)
+			let clockMs = 1_700_800_000_000
+			const tenantMem = makeTenantClientMemory(() => clockMs)
+			const repoMem = makeRepoClientMemory(() => clockMs)
+			const sessionId = SessionId.make("sesn_in_do_replay")
+			const segments: Array<number> = []
+			let trip = false
+			let controller: ReturnType<typeof makeSessionObjectController>
+			const open = () =>
+				makeSessionObjectController({
+					sql: {
+						...sql,
+						transaction: <A>(fn: () => A) => {
+							const result = sql.transaction(fn)
+							if (
+								trip &&
+								db.prepare("SELECT 1 FROM tool_confirmations WHERE status!='pending'").get()
+							) {
+								trip = false
+								throw new Error("after commit")
+							}
+							return result
+						},
+					},
+					alarmPlatform: NOOP_ALARM,
+					now: () => clockMs,
+					tenants: tenantMem.service,
+					repos: repoMem.service,
+					harness: {
+						...makeStubHarness(() => Effect.succeed(makeReply("unused"))),
+						runTurn: (args) =>
+							Effect.gen(function* () {
+								segments.push(args.segment)
+								if (args.segment > 1) {
+									return makeReply("completed")
+								}
+								yield* controller.putToolConfirmation({
+									id: toolConfirmationId(sessionId, "call_1"),
+									turn: args.turn,
+									tool_use_id: "call_1",
+									tool_name: "deploy",
+									input_json: "{}",
+									kind,
+									expires_at: clockMs + 60_000,
+								})
+								if (phase === "before") {
+									yield* controller.putToolConfirmation({
+										id: toolConfirmationId(sessionId, "call_2"),
+										turn: args.turn,
+										tool_use_id: "call_2",
+										tool_name: "publish",
+										input_json: "{}",
+										kind: "confirmation",
+										expires_at: clockMs + 60_000,
+									})
+								}
+								return yield* Effect.fail({
+									_tag: "TurnPaused" as const,
+									model_usage: { input_tokens: 0, output_tokens: 0 },
+								})
+							}),
+					},
+				})
+			controller = open()
+			try {
+				await Effect.runPromise(
+					Effect.scoped(
+						Effect.gen(function* () {
+							const rpc = makeSimulatedDoRpcClient(() => controller)
+							const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, yield* Effect.scope)
+							const target = { session_id: sessionId, workspace_id: WORKSPACE_ID }
+							yield* runner.openSession(makeOpenSessionInput(sessionId))
+							yield* runner.sendUserMessage({ ...target, text: "deploy" })
+							yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
+							const answer = (event_id: string, allow = true) =>
+								kind === "confirmation"
+									? runner.answerToolConfirmation({
+											...target,
+											event_id,
+											tool_use_id: "call_1",
+											allow,
+										})
+									: runner.returnCustomToolResult({
+											...target,
+											event_id,
+											tool_use_id: "call_1",
+											text: allow ? "done" : "conflict",
+										})
+							const eventType =
+								kind === "confirmation" ? "user.tool_confirmation" : "user.custom_tool_result"
+							if (phase === "before") {
+								const denied = yield* runner.answerToolConfirmation({
+									...target,
+									event_id: "evt_denied",
+									tool_use_id: "call_2",
+									allow: false,
+								})
+								expect(denied).toMatchObject({ status: "ok", resumed: false })
+								expect(controller.store.getState().pendingActionCallIds).toEqual(["call_1"])
+								expect(
+									controller.store.getToolConfirmation(toolConfirmationId(sessionId, "call_2"))
+										?.status,
+								).toBe("denied")
+								db.exec(
+									"CREATE TEMP TRIGGER crash BEFORE INSERT ON events WHEN NEW.type='" +
+										eventType +
+										"' BEGIN SELECT RAISE(ABORT, 'cut'); END",
+								)
+							} else {
+								trip = true
+							}
+							expect(Exit.isFailure(yield* Effect.exit(answer("evt_stable")))).toBe(true)
+							db.exec("DROP TRIGGER IF EXISTS crash")
+							controller = open()
+							if (phase === "after") {
+								clockMs += 30_000
+								yield* Effect.promise(() => controller.fireAlarm(clockMs))
+							}
+							const retry = yield* answer("evt_stable")
+							expect(retry).toMatchObject({ status: "ok", resumed: true })
+							expect(yield* answer("evt_stable")).toEqual(retry)
+							expect((yield* answer("evt_conflict", false)).status).toBe("not_pending")
+							yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
+							for (let n = 0; n < 4; n++) {
+								clockMs += 30_000
+								yield* Effect.promise(() => controller.fireAlarm(clockMs))
+							}
+							yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
+							expect(segments).toEqual([1, 2])
+							expect(
+								controller.store
+									.listEvents({ limit: 100 })
+									.data.filter((row) => row.type === eventType && row.eventId === "evt_stable"),
+							).toHaveLength(1)
+							expect(controller.store.getState().pendingActionCallIds).toEqual([])
+							expect(
+								controller.store.getToolConfirmation(toolConfirmationId(sessionId, "call_1"))
+									?.status,
+							).toBe(kind === "confirmation" ? "approved" : "returned")
+						}),
+					),
+				)
+			} finally {
+				tenantMem.close()
+				repoMem.close()
+			}
+		},
+	)
+}

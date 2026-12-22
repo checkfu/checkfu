@@ -628,58 +628,60 @@ export const makeSessionRuntimeStore = (
 		},
 	): number => sql.transaction(() => pruneIdempotencyInTx(nowMs, pruneOptions))
 
-	const claimIdempotency = (input: {
+	const claimIdempotencyInTx = (input: {
 		readonly key_hash: string
 		readonly fingerprint: string
 		readonly result_json: string
 	}):
 		| { readonly status: "claimed" }
 		| { readonly status: "reused"; readonly result_json: string }
-		| { readonly status: "conflict" } =>
-		sql.transaction(() => {
-			if (input.result_json !== "{}") {
-				const populated = sqlOne(
-					sql,
-					"UPDATE session_idempotency SET result_json = ? WHERE key_hash = ? AND fingerprint = ? AND result_json = '{}' RETURNING key_hash",
-					input.result_json,
-					input.key_hash,
-					input.fingerprint,
-				)
-				if (populated !== undefined) {
-					return { status: "reused" as const, result_json: input.result_json }
-				}
-			}
-			const ts = now()
-			if (
-				lastIdempotencyPruneAt === null ||
-				ts - lastIdempotencyPruneAt >= SESSION_IDEMPOTENCY_PRUNE_INTERVAL_MS
-			) {
-				pruneIdempotencyInTx(ts)
-			}
-			const inserted = sqlOne(
+		| { readonly status: "conflict" } => {
+		if (input.result_json !== "{}") {
+			const populated = sqlOne(
 				sql,
-				"INSERT INTO session_idempotency (key_hash, fingerprint, result_json, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(key_hash) DO NOTHING RETURNING key_hash",
+				"UPDATE session_idempotency SET result_json = ? WHERE key_hash = ? AND fingerprint = ? AND result_json = '{}' RETURNING key_hash",
+				input.result_json,
 				input.key_hash,
 				input.fingerprint,
-				input.result_json,
-				ts,
 			)
-			if (inserted !== undefined) {
-				return { status: "claimed" as const }
+			if (populated !== undefined) {
+				return { status: "reused" as const, result_json: input.result_json }
 			}
-			const existing = sqlOne(
-				sql,
-				"SELECT fingerprint, result_json FROM session_idempotency WHERE key_hash = ?",
-				input.key_hash,
-			)
-			if (existing === undefined) {
-				throw new Error(`Idempotency key ${input.key_hash} missing after conflict`)
-			}
-			if (rowString(existing, "fingerprint") !== input.fingerprint) {
-				return { status: "conflict" as const }
-			}
-			return { status: "reused" as const, result_json: rowString(existing, "result_json") }
-		})
+		}
+		const ts = now()
+		if (
+			lastIdempotencyPruneAt === null ||
+			ts - lastIdempotencyPruneAt >= SESSION_IDEMPOTENCY_PRUNE_INTERVAL_MS
+		) {
+			pruneIdempotencyInTx(ts)
+		}
+		const inserted = sqlOne(
+			sql,
+			"INSERT INTO session_idempotency (key_hash, fingerprint, result_json, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(key_hash) DO NOTHING RETURNING key_hash",
+			input.key_hash,
+			input.fingerprint,
+			input.result_json,
+			ts,
+		)
+		if (inserted !== undefined) {
+			return { status: "claimed" as const }
+		}
+		const existing = sqlOne(
+			sql,
+			"SELECT fingerprint, result_json FROM session_idempotency WHERE key_hash = ?",
+			input.key_hash,
+		)
+		if (existing === undefined) {
+			throw new Error(`Idempotency key ${input.key_hash} missing after conflict`)
+		}
+		if (rowString(existing, "fingerprint") !== input.fingerprint) {
+			return { status: "conflict" as const }
+		}
+		return { status: "reused" as const, result_json: rowString(existing, "result_json") }
+	}
+
+	const claimIdempotency = (input: Parameters<typeof claimIdempotencyInTx>[0]) =>
+		sql.transaction(() => claimIdempotencyInTx(input))
 
 	const eraseRuntimeTables = (): void => {
 		sql.exec("DELETE FROM tool_confirmations")
@@ -707,6 +709,7 @@ export const makeSessionRuntimeStore = (
 		listModelRequests,
 		getUsageSummary,
 		claimIdempotency,
+		claimIdempotencyInTx,
 		pruneIdempotency,
 		eraseRuntimeTables,
 	}

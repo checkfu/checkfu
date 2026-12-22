@@ -22,6 +22,7 @@ import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
 import * as Path from "effect/Path"
 import * as Schema from "effect/Schema"
+import * as YAML from "yaml"
 import { usageError } from "../Errors.ts"
 import { resolveTextOrFile } from "../Input.ts"
 
@@ -128,6 +129,15 @@ export const readSource = (
 		if (parsed._tag === "Failure") {
 			if (named || located !== undefined) {
 				return yield* parsed.failure
+			}
+			if (!markdown) {
+				const type = YAML.parseDocument(read.success, {
+					logLevel: "silent",
+					prettyErrors: false,
+				}).get("type")
+				if (projectKinds.some((kind) => kind === type)) {
+					return yield* parsed.failure
+				}
 			}
 			return undefined
 		}

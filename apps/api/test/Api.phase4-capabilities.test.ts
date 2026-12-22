@@ -405,6 +405,32 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 						},
 					})
 
+					const usagePage = (page = "") =>
+						call("GET", `/v1/usage?limit=1${page}`, undefined, wsAHeaders)
+					expect(yield* usagePage()).toMatchObject({
+						status: 200,
+						body: { data: [{ id: settlement.id }], next_page: `${nowMs}:${settlement.id}` },
+					})
+					expect(yield* usagePage(`&page=${nowMs}:${settlement.id}`)).toMatchObject({
+						status: 200,
+						body: { data: [{ id: "auto_req_1" }], next_page: null },
+					})
+					for (const token of [
+						"",
+						"no-such-page",
+						"xyz:foo",
+						"1:",
+						":id",
+						"1.5:id",
+						"1e2:id",
+						"9007199254740992:id",
+					]) {
+						expect(yield* usagePage(`&page=${token}`), token).toMatchObject({
+							status: 400,
+							body: { error: { message: expect.stringContaining("next_page") } },
+						})
+					}
+
 					expect(
 						yield* call("GET", "/v1/usage?group_by=actor", undefined, wsAHeaders),
 					).toMatchObject({
@@ -552,6 +578,40 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 						})
 					}
 					const expectedTotalWsB = initialWsBExport.head_sequence + multiPageCount
+					const auditPage = (page = "") =>
+						call("GET", `/v1/audit?action=custody.rewrapped&limit=2${page}`, undefined, wsBHeaders)
+					const first = yield* auditPage()
+					expect(first).toMatchObject({
+						status: 200,
+						body: {
+							data: [{ sequence: expectedTotalWsB }, { sequence: expectedTotalWsB - 2 }],
+							next_page: String(expectedTotalWsB - 2),
+						},
+					})
+					expect(yield* auditPage(`&page=${expectedTotalWsB - 2}`)).toMatchObject({
+						status: 200,
+						body: {
+							data: [{ sequence: expectedTotalWsB - 4 }, { sequence: expectedTotalWsB - 6 }],
+							next_page: String(expectedTotalWsB - 6),
+						},
+					})
+					for (const token of [
+						"no-such-page",
+						"",
+						"0",
+						"-1",
+						"1.5",
+						"1e2",
+						"0x10",
+						"01",
+						"%201",
+						"9007199254740992",
+					]) {
+						expect(yield* auditPage(`&page=${token}`), token).toMatchObject({
+							status: 400,
+							body: { error: { message: expect.stringContaining("next_page") } },
+						})
+					}
 					const multiExport = yield* call("GET", "/v1/audit/export", undefined, wsBHeaders)
 					expect(multiExport.status).toBe(200)
 					const decodedMulti = yield* decodeAuditExport(multiExport.body)

@@ -123,6 +123,7 @@ const makeSessionClientLayer = <E, R>(
 					callToolUrl: (input) => call("callToolUrl", (s) => s.callToolUrl(input)),
 					answerToolCallback: (input) =>
 						call("answerToolCallback", (s) => s.answerToolCallback(input)),
+					commitToolAnswer: (input) => call("commitToolAnswer", (s) => s.commitToolAnswer(input)),
 					resolveToolConfirmation: (input) =>
 						call("resolveToolConfirmation", (s) => s.resolveToolConfirmation(input)),
 					listPendingToolConfirmations: (turn) =>
@@ -282,6 +283,7 @@ export const makeSessionClientFromStores = (
 						"makeSessionClientFromStores does not call tool URLs; use makeSessionObjectController instead.",
 					),
 				),
+			commitToolAnswer: (input) => Effect.promise(() => s().commitToolAnswer(input)),
 			resolveToolConfirmation: (input) => Effect.sync(() => s().resolveToolConfirmation(input)),
 			listPendingToolConfirmations: (turn) =>
 				Effect.sync(() => s().listPendingToolConfirmations(turn)),

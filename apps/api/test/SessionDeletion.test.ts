@@ -256,24 +256,26 @@ describe("Durable session deletion", () => {
 				}),
 		}
 
-		const controller = makeSessionObjectController({
-			sql,
-			alarmPlatform: {
-				setAlarm: (atMs) => {
-					scheduledAlarmAt = atMs
+		const restart = () =>
+			makeSessionObjectController({
+				sql,
+				alarmPlatform: {
+					setAlarm: (atMs) => {
+						scheduledAlarmAt = atMs
+					},
+					deleteAlarm: () => {
+						deleteAlarmCalls += 1
+						scheduledAlarmAt = null
+					},
 				},
-				deleteAlarm: () => {
-					deleteAlarmCalls += 1
-					scheduledAlarmAt = null
-				},
-			},
-			now: () => clockMs,
-			spillover: r2.port,
-			tenants: tenantMem.service,
-			repos: recordingRepos,
-			teardown,
-		})
+				now: () => clockMs,
+				spillover: r2.port,
+				tenants: tenantMem.service,
+				repos: recordingRepos,
+				teardown,
+			})
 
+		let controller = restart()
 		const sessionId = "sesn_crash_1"
 		const siblingSessionId = "sesn_crash_12"
 		const lineageId = "lin_crash_shared"
@@ -512,6 +514,16 @@ describe("Durable session deletion", () => {
 
 			// Fire SessionDO alarm with ZERO incoming HTTP requests.
 			await controller.fireAlarm(clockMs)
+			expect(r2.listCalls).toBe(1)
+			expect(controller.store.getDeletionMarker()).not.toBeNull()
+			for (let i = 0; i < 10 && scheduledAlarmAt !== null; i++) {
+				expect(countRows(db, "alarm_jobs")).toBe(1)
+				const before = r2.listCalls
+				controller = restart()
+				clockMs = scheduledAlarmAt
+				await controller.fireAlarm(clockMs)
+				expect(r2.listCalls - before).toBeLessThanOrEqual(2)
+			}
 
 			// 1. TenantDO listing marked DELETED and directory removed.
 			const listed = await Effect.runPromise(
@@ -1223,8 +1235,10 @@ it("finishes archiving a follow-up after losing the first durable reply", async 
 	const owner = "sesn_parent"
 	const id = "auto_owned"
 	const automation = workflows.service.forAutomation(id)
+	let calls = 0
 	let lose = true
-	const sessions = makeSessionClientMemory(Date.now, {
+	let now = 1_700_500_000_000
+	const sessions = makeSessionClientMemory(() => now, {
 		tenants: tenants.service,
 		automations: {
 			...workflows.service,
@@ -1237,6 +1251,7 @@ it("finishes archiving a follow-up after losing the first durable reply", async 
 					archive: (patch) =>
 						stub.archive(patch).pipe(
 							Effect.tap(() => {
+								calls++
 								if (lose) {
 									lose = false
 									return Effect.die(new Error("Lost reply"))
@@ -1273,24 +1288,53 @@ it("finishes archiving a follow-up after losing the first durable reply", async 
 				yield* last.upsertConfig({ ...config, automationId: "auto_z" })
 				yield* last.patchDetails({ parent_session_id: owner })
 				yield* tenants.service.forTenant(WORKSPACE_ID).recordListingRows(
-					[id, ...Array.from({ length: 201 }, (_, i) => "auto_stale" + String(i)), "auto_z"].map(
-						(key) =>
-							makeAutomationListingRow({
-								id: key,
-								workspace_id: WORKSPACE_ID,
-								created_at: config.createdAt,
-								name: config.name,
-								revision: 1,
-								agent_id: null,
-								status: 0,
-								parent_session_id: owner,
-							}),
+					[
+						id,
+						"other",
+						"legacy_unbound",
+						...Array.from({ length: 201 }, (_, i) => "auto_stale" + String(i)),
+						"auto_z",
+					].map((key) =>
+						makeAutomationListingRow({
+							id: key,
+							workspace_id: WORKSPACE_ID,
+							created_at: config.createdAt,
+							name: config.name,
+							revision: 1,
+							agent_id: null,
+							status: 0,
+							parent_session_id:
+								key === "other" ? "sesn_other" : key === "legacy_unbound" ? null : owner,
+						}),
 					),
 					[],
 				)
+				for (let i = 0; i < 201; i++) {
+					session.store.enqueueUsageSettlement({
+						requestId: "req_" + String(i),
+						model: "openai/gpt-4o-mini",
+						inputTokens: 10,
+						outputTokens: 5,
+						costMicroUsd: 42,
+						settledAt: now,
+					})
+				}
 				yield* session.beginDeletion({ workspaceId: WORKSPACE_ID })
 				expect(Exit.isFailure(yield* Effect.exit(session.driveDeletionCleanup()))).toBe(true)
-				expect(yield* session.driveDeletionCleanup()).toBe(true)
+				expect(yield* session.driveDeletionCleanup()).toBe(false)
+				for (let i = 0; i < 10 && session.store.getDeletionMarker() !== null; i++) {
+					const before = calls
+					const pending = session.store.countPendingOutbox()
+					yield* Effect.promise(() => session.fireAlarm(++now))
+					expect(pending - session.store.countPendingOutbox()).toBeLessThanOrEqual(100)
+					expect(calls - before).toBeLessThanOrEqual(32)
+				}
+				expect(calls).toBe(203)
+				const ledger = yield* tenants.service
+					.forTenant(WORKSPACE_ID)
+					.listUsageLedgerRows({ workspace_id: WORKSPACE_ID, session_id: owner })
+				expect(ledger.totals.requests).toBe(201)
+				expect(session.store.getDeletionMarker()).toBeNull()
 				expect((yield* automation.admitRun({ runId: "after" })).admitted).toBe(false)
 				expect((yield* automation.getConfig())?.status).toBe("archived")
 				expect((yield* automation.getDetails()).archived_at).toBe(123)

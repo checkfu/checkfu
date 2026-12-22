@@ -19,7 +19,7 @@ export const REPO_WORKER_PROPS = {
 	},
 	codeUpdateStrategy: LEAN_CODE_UPDATE_STRATEGY,
 	observability: { enabled: true, issues: { enabled: true } },
-	dev: { port: 1342 },
+	dev: { port: 1343 },
 } satisfies Cloudflare.WorkerProps
 
 /** Runtime implementation for `RepoWorker`, binding `RepoLineageDO` and R2 storage. */
