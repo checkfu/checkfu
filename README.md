@@ -91,7 +91,7 @@ Every interface calls the same OpenAPI 3.1 `/v1` HTTP API.
 - **CLI (`checkfu`)**: `checkfu deploy`, `checkfu run`, `checkfu sessions connect`, `checkfu channels add`, `checkfu apply`, `checkfu doctor`, `--format`, and GJSON `--transform`. See [`apps/cli`](apps/cli/README.md).
 - **TypeScript SDK (`@checkfu/sdk`)**: Promise-first client, optional `@checkfu/sdk/effect`, tree-shakeable `@checkfu/sdk/fetch`, `defineTool` / `runWithLocalTools`, `resumeToolCalls`, and stream helpers. See [`packages/sdk`](packages/sdk/README.md).
 - **HTTP & SSE API**: REST and server-sent events under `/v1/*`, plus `GET /openapi.json`.
-- **MCP Server**: Streamable HTTP endpoint at `/mcp` exposing 3-tool Code Mode (`search`, `execute_read`, `execute_write` with manifest enforcement).
+- **MCP Server**: Streamable HTTP endpoint at `/mcp` exposing `message` for Agent conversations and three Code Mode tools (`search`, `execute_read`, `execute_write`).
 - **Agents as Code**: Manage Agents, Environments, Automations, Channels, Memory Stores, and Vaults in Markdown/YAML with `checkfu apply`. See [Agents as code](apps/docs/guides/agents-as-code.mdx).
 - **Dashboard**: Effect UI console to inspect live Sessions, approve actions, manage Channels, Vaults, and API keys, and export Agents as code.
 
