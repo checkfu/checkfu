@@ -296,6 +296,22 @@ const usageRange = (query: {
 			})
 }
 
+const usagePage = (page: string) => {
+	const split = page.indexOf(":")
+	const timestamp = page.slice(0, split)
+	const occurred_at_ms = Number(timestamp)
+	const id = page.slice(split + 1)
+	if (
+		split <= 0 ||
+		!Number.isSafeInteger(occurred_at_ms) ||
+		String(occurred_at_ms) !== timestamp ||
+		id.trim().length === 0
+	) {
+		return reject(400, "Invalid usage page. Use next_page from the previous response.")
+	}
+	return Effect.succeed({ occurred_at_ms, id })
+}
+
 export const UsageLive = HttpApiBuilder.group(CheckfuApi, "usage", (handlers) =>
 	Effect.gen(function* () {
 		const usageStore = yield* UsageStore
@@ -316,7 +332,7 @@ export const UsageLive = HttpApiBuilder.group(CheckfuApi, "usage", (handlers) =>
 							},
 							{
 								...(query.limit === undefined ? {} : { limit: query.limit }),
-								...(query.page === undefined ? {} : { page: query.page }),
+								...(query.page === undefined ? {} : { page: yield* usagePage(query.page) }),
 								...(query.group_by === undefined ? {} : { group_by: query.group_by }),
 							},
 						)
