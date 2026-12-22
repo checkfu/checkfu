@@ -42,6 +42,7 @@ const LIVE_TENANT_TABLE_OWNERS = {
 	workspaces: "workspace",
 	workspace_members: "workspace_member",
 	workspace_invites: "workspace_invitation",
+	workspace_byte_erasure: "workspace_byte_erasure",
 	dashboard_sessions: "dashboard_session",
 	oauth_grants: "oauth_grant",
 	api_keys: "tenant_routed_api_key",
