@@ -279,16 +279,22 @@ export const presentAutomationRun = (
 			? { type: "schedule", scheduled_at: DateTime.makeUnsafe(trigger.scheduled_at) }
 			: { type: domainTrigger === "schedule" ? "manual" : domainTrigger }
 
-	const deliverySource = trigger?.delivery?.source
-	const deliveryEvent = trigger?.delivery?.event
-	const incoming: AutomationRun["incoming"] =
+	const delivery = trigger?.delivery
+	let incoming: AutomationRun["incoming"]
+	if (
 		domainTrigger === "manual" &&
 		!details.delivery_erased &&
 		trigger?.rerun_of === undefined &&
-		deliverySource !== undefined &&
-		isInboundBindingType(deliverySource)
-			? { source: deliverySource, ...(deliveryEvent === undefined ? {} : { event: deliveryEvent }) }
-			: undefined
+		delivery !== undefined
+	) {
+		const { source, event } = delivery
+		const metadata = event === undefined ? {} : { event }
+		if (isInboundBindingType(source)) {
+			incoming = { source, ...metadata }
+		} else if (trigger?.trigger_type === "webhook") {
+			incoming = { source: "webhook", catalog_source: source, ...metadata }
+		}
+	}
 
 	const error: AutomationRun["error"] =
 		status === "failed"

@@ -160490,6 +160490,9 @@
 																	"stripe"
 																]
 															},
+															"catalog_source": {
+																"type": "string"
+															},
 															"event": {
 																"type": "string"
 															}
@@ -161420,6 +161423,9 @@
 														"stripe"
 													]
 												},
+												"catalog_source": {
+													"type": "string"
+												},
 												"event": {
 													"type": "string"
 												}
@@ -162323,6 +162329,9 @@
 														"resend",
 														"stripe"
 													]
+												},
+												"catalog_source": {
+													"type": "string"
 												},
 												"event": {
 													"type": "string"
@@ -169923,6 +169932,9 @@
 																	"resend",
 																	"stripe"
 																]
+															},
+															"catalog_source": {
+																"type": "string"
 															},
 															"event": {
 																"type": "string"
