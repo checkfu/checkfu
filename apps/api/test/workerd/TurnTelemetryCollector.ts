@@ -17,7 +17,13 @@ const TenantTiming = Schema.Struct({
 	role: Schema.Literals(["directory", "tenant"]),
 	durationMs: Schema.Finite,
 })
+const Activation = Schema.Struct({
+	kind: Schema.Literal("activation"),
+	object: TelemetryObjectNameSchema,
+	firstInIsolate: Schema.Boolean,
+})
 const TelemetryEventSchema = Schema.Union([
+	Activation,
 	Schema.Struct({
 		kind: Schema.Literal("sql"),
 		object: TelemetryObjectNameSchema,
@@ -72,6 +78,7 @@ export interface TurnTelemetrySnapshot<K extends TelemetryObjectKey = TurnObject
 export interface TurnTelemetryCollector<K extends TelemetryObjectKey = TurnObjectKey> {
 	readonly url: string
 	readonly reset: () => void
+	readonly takeActivations: () => ReadonlyArray<typeof Activation.Type>
 	readonly snapshot: () => TurnTelemetrySnapshot<K>
 	readonly close: () => Promise<void>
 }
@@ -96,6 +103,7 @@ export const startTurnTelemetryCollector = async <K extends TelemetryObjectKey =
 		(objects as Partial<Record<TelemetryObjectKey, ReturnType<typeof emptyObjectTotals>>>)[name]
 	let objects = emptyObjects()
 	let rpcCalls: Array<RpcCallEntry> = []
+	const activations: Array<typeof Activation.Type> = []
 
 	const server = createServer((req, res) => {
 		const chunks: Array<Buffer> = []
@@ -107,7 +115,9 @@ export const startTurnTelemetryCollector = async <K extends TelemetryObjectKey =
 			const parsed = decodeBatch(raw)
 			if (parsed._tag === "Some") {
 				for (const event of parsed.value.events) {
-					if (event.kind === "sql") {
+					if (event.kind === "activation") {
+						activations.push(event)
+					} else if (event.kind === "sql") {
 						const bucket = bucketFor(event.object)
 						if (bucket === undefined) {
 							continue
@@ -144,6 +154,7 @@ export const startTurnTelemetryCollector = async <K extends TelemetryObjectKey =
 
 	return {
 		url: `http://127.0.0.1:${address.port}/telemetry`,
+		takeActivations: () => activations.splice(0),
 		reset: () => {
 			objects = emptyObjects()
 			rpcCalls = []

@@ -71,6 +71,8 @@ const allowedCeiling = (baseline: number): number =>
 	baseline === 0 ? 0 : Math.ceil(baseline * 1.1) + 4
 
 describe("real turn SQLite row and object-to-object call budget under workerd", () => {
+	const profile = process.env["CHECKFU_TURN_PROFILE"] === "1"
+	const provider: Array<{ received: number; finished: number }> = []
 	let collector: TurnTelemetryCollector
 	let fakeOpenAI: FakeOpenAIResponsesServer
 	let fakeGitHub: FakeGitHubServer
@@ -87,7 +89,14 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 
 	beforeAll(async () => {
 		collector = await startTurnTelemetryCollector()
-		fakeOpenAI = await startFakeOpenAIResponsesServer(makeScriptedOpenAIHandler())
+		fakeOpenAI = await startFakeOpenAIResponsesServer(
+			makeScriptedOpenAIHandler(),
+			profile
+				? (received, finished) => {
+						provider.push({ received, finished })
+					}
+				: undefined,
+		)
 		fakeGitHub = await startFakeGitHubServer([
 			{ name: "acme/api", files: { "README.md": "# Acme\n" }, token: TEST_GITHUB_TOKEN },
 		])
@@ -121,11 +130,15 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 		worker = await startAlchemyDev(fakeOpenAI.baseUrl, fakeGitHub.baseUrl, stage, {
 			turnTelemetryUrl: collector.url,
 			waitForApply: true,
-			fixture: {
-				config: "apps/api/test/workerd/TurnBudgetFixture.stack.ts",
-				stack: "TurnBudgetFixture",
-				worker: "ApiWorker",
-			},
+			...(profile
+				? { useProductionMachineIdle: true }
+				: {
+						fixture: {
+							config: "apps/api/test/workerd/TurnBudgetFixture.stack.ts",
+							stack: "TurnBudgetFixture",
+							worker: "ApiWorker",
+						},
+					}),
 		})
 		baseUrl = worker.baseUrl
 	}
@@ -137,6 +150,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 		afterEventId?: string,
 		headers: Readonly<Record<string, string>> = AUTH_HEADERS,
 		sibling?: () => Promise<number>,
+		observe?: (event: string) => void,
 	): Promise<{
 		readonly elapsed: number
 		readonly siblingReads: number
@@ -177,6 +191,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 		let reply = ""
 		let lastEventId: string | undefined
 		try {
+			observe?.("send")
 			const sent = await apiJson(`/v1/sessions/${sessionId}/events`, {
 				method: "POST",
 				headers,
@@ -205,6 +220,9 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 						.filter((line) => line.startsWith("data: "))
 						.map((line) => line.slice("data: ".length))
 						.join("\n")
+					if (event) {
+						observe?.(event)
+					}
 					if (event === "agent.message" && data.length > 0) {
 						const decoded = decodeAgentMessageData(data)
 						reply += decoded.content.map((part) => part.text ?? "").join("")
@@ -342,6 +360,80 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 			}
 		},
 	)
+	if (profile) {
+		it(
+			"measures first observed turn phases with one controlled command",
+			{ timeout: 1_200_000, tags: ["acceptance"] },
+			async () => {
+				let completed = 0
+				const sample = async (mode: string, id: string, cursor?: string) => {
+					const start = worker?.logs.length ?? 0
+					provider.length = 0
+					const times = new Map<string, number>()
+					const turn = await runMeasuredTurnOn(
+						id,
+						'[call:bash {"command":"echo 10"}][reply:Done]',
+						"Done",
+						cursor,
+						AUTH_HEADERS,
+						undefined,
+						(event) => {
+							if (!times.has(event)) {
+								times.set(event, performance.now())
+							}
+						},
+					)
+					const first = provider[0]
+					const sent = times.get("send")
+					const tool = times.get("agent.tool_use")
+					const result = times.get("agent.tool_result")
+					if (!first || provider.length !== 2 || !sent || !tool || !result) {
+						throw new Error("Incomplete timing sample for " + mode)
+					}
+					const logs = worker?.logs.slice(start).join("") ?? ""
+					const machine = logs.includes("workspace.machine.started")
+						? "started"
+						: logs.includes("workspace.machine.restored")
+							? "restored"
+							: "no start observed"
+					const trace = {
+						mode,
+						machine,
+						activations: collector.takeActivations(),
+						modelMs: first.received - sent,
+						providerMs: first.finished - first.received,
+						toolMs: tool - sent,
+						resultMs: result - sent,
+						rpc: turn.snapshot.rpcByEdge,
+					}
+					completed++
+					process.stdout.write("TURN_PROFILE=" + JSON.stringify(trace) + "\n")
+					return turn.lastEventId
+				}
+				const sessions = []
+				for (let i = 0; i < 3; i++) {
+					const { id } = await createSession()
+					const first = await sample("fresh", id)
+					sessions.push({ id, cursor: await sample("warm", id, first) })
+				}
+				for (let trial = 0; trial < 2; trial++) {
+					const stage = worker?.stage
+					await worker?.halt()
+					const started = performance.now()
+					await startWorker(stage)
+					process.stdout.write("STACK_READY_MS=" + String(performance.now() - started) + "\n")
+					for (const [i, session] of sessions.entries()) {
+						session.cursor = await sample(
+							i === 0 ? "first after restart" : "evicted",
+							session.id,
+							session.cursor,
+						)
+					}
+				}
+				expect(completed).toBe(12)
+			},
+		)
+	}
 	const runMeasuredScenario = async (
 		prompt: string,
 		expectedReply: string,
