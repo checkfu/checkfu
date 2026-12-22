@@ -260,3 +260,40 @@ it(
 		}
 	},
 )
+
+it(
+	"resumes an interrupted handler without another request to the object",
+	{ timeout: 480_000, tags: ["acceptance"] },
+	async ({ signal }) => {
+		const deliveries: Array<string> = []
+		const listener = serve({
+			hostname: "127.0.0.1",
+			port: 0,
+			fetch: (request) => {
+				deliveries.push(new URL(request.url).pathname)
+				return new Response(null, { status: 204 })
+			},
+		})
+		let worker: Awaited<ReturnType<typeof start>> | undefined
+		try {
+			if (!listener.listening) {
+				await once(listener, "listening")
+			}
+			const address = listener.address()
+			if (address === null || typeof address === "string") {
+				throw new Error("Alarm listener did not bind a port")
+			}
+			worker = await start(signal, undefined, `http://127.0.0.1:${address.port}`)
+			const response = await fetch(`${worker.baseUrl}/interrupt`, { method: "POST", signal })
+			expect(response.status).toBe(202)
+			await expect.poll(() => deliveries, { timeout: 35_000 }).toEqual(["/started", "/resumed"])
+			await expectOneFiring(worker.baseUrl, signal)
+		} finally {
+			await worker?.stop()
+			await new Promise<void>((resolve) => {
+				listener.close(() => resolve())
+				listener.closeAllConnections()
+			})
+		}
+	},
+)

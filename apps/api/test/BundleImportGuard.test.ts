@@ -194,6 +194,23 @@ const collectStaticValueGraph = (entryRelPath: string) => {
 	}
 }
 
+it.each([
+	"Incoming/InboundChannelImages.ts",
+	"Incoming/InboundChannels.ts",
+	"Session/SessionFileMount.ts",
+	"Session/SessionInputs.ts",
+	"Session/ImageInputs.ts",
+	"Session/ModelImageSupport.ts",
+	"Artifacts/ArtifactInputs.ts",
+	"Artifacts/ArtifactReadSupport.ts",
+	"Memory/AgentDefaultMemoryStore.ts",
+	"Workflow/AutomationRunExecutor.ts",
+])("keeps %s independent of HTTP handlers", (entry) => {
+	const pathName = path.join(API_SRC_ROOT, entry)
+	const imports = extractImportSpecifiers(fs.readFileSync(pathName, "utf8"))
+	expect(imports.filter((specifier) => specifier.includes("/Http/"))).toEqual([])
+})
+
 describe("Lean Worker bundle import guard", () => {
 	it("keeps TenantWorker strictly isolated from Session/Pi/Harness/Http/Workspace and heavy runtime deps", () => {
 		const graph = collectImportGraph("Tenant/TenantWorker.ts")

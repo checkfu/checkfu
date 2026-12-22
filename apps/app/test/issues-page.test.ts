@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { waitFor, within } from "@testing-library/dom"
 import { afterEach, expect, it, vi } from "vitest"
-import { click, mountRoute, stubApi } from "./native-dom.ts"
+import { click, mountRoute, stubApi, type } from "./native-dom.ts"
 
 const issue = (status: string, fields: Partial<Record<"agent_version", number>> = {}) => ({
 	type: "issue",
@@ -84,4 +84,100 @@ it("lists failure issues, filters them to one agent version, and resolves one", 
 			name: "Reopen model_overloaded_error in version 2",
 		}),
 	).toBeDefined()
+})
+
+const openEditor = async (initial: string | null = null) => {
+	let row = { ...issue("open"), resolution_note: initial }
+	const updates: Array<unknown> = []
+	let refused = false
+	stubApi(({ path, method, body }) => {
+		if (path === "/auth/session") {
+			return { body: {} }
+		}
+		if (method === "POST") {
+			expect(path).toBe("/v1/issues/" + row.id)
+			updates.push(body)
+			if (refused) {
+				return { status: 503, body: { error: { type: "api_error", message: "Try again later" } } }
+			}
+			if (typeof body === "object" && body !== null) {
+				row = { ...row, ...body }
+			}
+			return { body: row }
+		}
+		return { body: { data: [row], next_page: null } }
+	})
+	const page = await mountRoute("/issues")
+	const button = (name: RegExp) => page.getByRole<HTMLButtonElement>("button", { name })
+	const note = () => page.getByRole<HTMLTextAreaElement>("textbox", { name: "Resolution note" })
+	await click(await page.findByRole("button", { name: /^(Add|Edit) note/ }))
+	return {
+		page,
+		updates,
+		button,
+		note,
+		refuse: (value: boolean) => {
+			refused = value
+		},
+		refresh: async (status: string, resolution_note: string | null) => {
+			row = { ...row, status, resolution_note }
+			await click(button(/^Refresh$/))
+		},
+	}
+}
+
+it("validates the note, submits once and omits it on a one-click reopen", async () => {
+	const { page, updates, button, note } = await openEditor()
+	expect(document.activeElement).toBe(note())
+	const text = "a".repeat(2000)
+	await type(note(), text + "!")
+	expect(button(/^Resolve and save/).disabled).toBe(true)
+	button(/^Resolve and save/).click()
+	expect(updates).toEqual([])
+	await type(note(), text)
+	const save = button(/^Resolve and save/)
+	save.click()
+	save.click()
+	await page.findByText(text)
+	expect(updates).toEqual([{ status: "resolved", resolution_note: text }])
+	await click(button(/^Reopen /))
+	await page.findByRole("button", { name: /^Resolve / })
+	expect(updates[1]).toEqual({ status: "open" })
+	expect(page.getByText(text)).toBeTruthy()
+})
+
+it("keeps a refused draft across a concurrent status change and requires a fresh choice", async () => {
+	const { page, updates, button, note, refuse, refresh } = await openEditor("Earlier")
+	await type(note(), "Rechecked")
+	refuse(true)
+	await click(button(/^Ignore and save/))
+	await page.findByText("Try again later")
+	expect(updates).toEqual([{ status: "ignored", resolution_note: "Rechecked" }])
+	expect(note().value).toBe("Rechecked")
+	refuse(false)
+	await refresh("resolved", "Another operator checked")
+	await page.findByText(/Another operator checked/)
+	await page.findByRole("button", { name: /^Reopen and save/ })
+	expect(page.queryByRole("button", { name: /^Ignore and save/ })).toBeNull()
+	expect(note().value).toBe("Rechecked")
+	expect(updates).toHaveLength(1)
+	await click(button(/^Reopen and save/))
+	await page.findByText("Rechecked")
+	expect(updates[1]).toEqual({ status: "open", resolution_note: "Rechecked" })
+})
+
+it("cancels without saving and clears the note only with an explicit status action", async () => {
+	const { page, updates, button, note } = await openEditor("Earlier")
+	await type(note(), "discard me")
+	await click(button(/^Cancel$/))
+	expect(document.activeElement).toBe(button(/^Edit note/))
+	expect(updates).toEqual([])
+	await click(button(/^Edit note/))
+	expect(note().value).toBe("Earlier")
+	await type(note(), "")
+	expect(updates).toEqual([])
+	await click(button(/^Ignore and clear note/))
+	await page.findByRole("button", { name: /^Reopen / })
+	expect(updates).toEqual([{ status: "ignored", resolution_note: null }])
+	expect(page.queryByText("Earlier")).toBeNull()
 })

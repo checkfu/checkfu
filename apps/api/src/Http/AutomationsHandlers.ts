@@ -158,7 +158,7 @@ import {
 import { byResourceName, creationTimeRange, hydratePage, listPage } from "./Listing.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
-import { makeSessionInputs } from "./SessionInputs.ts"
+import { makeSessionInputs } from "../Session/SessionInputs.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
 export const AutomationReadWaitTimeout = Context.Reference<Duration.Input>(

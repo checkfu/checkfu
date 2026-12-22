@@ -504,6 +504,7 @@ const readBody = (req: IncomingMessage): Promise<string> =>
 
 export const startFakeOpenAIResponsesServer = async (
 	initialHandler: (request: RecordedOpenAIRequest) => FakeOpenAIAction | Promise<FakeOpenAIAction>,
+	observe?: (received: number, finished: number) => void,
 ): Promise<FakeOpenAIResponsesServer> => {
 	let handler = initialHandler
 	let nextId = 1
@@ -522,6 +523,10 @@ export const startFakeOpenAIResponsesServer = async (
 				return
 			}
 
+			if (observe) {
+				const received = performance.now()
+				res.once("finish", () => observe(received, performance.now()))
+			}
 			const raw = await readBody(req)
 			const parsed = JSON.parse(raw) as unknown
 			const body = isRecord(parsed) ? parsed : {}

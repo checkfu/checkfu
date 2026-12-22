@@ -40,8 +40,8 @@ import type {
 	TenantListingUpsertRow,
 } from "../Tenant/TenantStore.ts"
 import { CheckfuApi } from "./Api.ts"
-import { makeArtifactInputs } from "./ArtifactInputs.ts"
-import { stored } from "./ArtifactReadSupport.ts"
+import { makeArtifactInputs } from "../Artifacts/ArtifactInputs.ts"
+import { stored } from "../Artifacts/ArtifactReadSupport.ts"
 import {
 	canonicalJsonDigest,
 	handled,

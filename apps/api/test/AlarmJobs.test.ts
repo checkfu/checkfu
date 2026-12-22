@@ -306,3 +306,74 @@ it("preserves healthy alarms and awaits a missing wake before returning from rec
 		close()
 	}
 })
+
+describe("AlarmJobs replacement", () => {
+	for (const [scenario, dueAt, fail, policy] of [
+		["same time", 100, false, "retry"],
+		["later", 200, false, "retry"],
+		["retry", 200, true, "retry"],
+		["drop", 100, true, "best_effort"],
+		["recreate", 100, true, "best_effort"],
+	] as const) {
+		it(`leaves a replacement untouched on ${scenario}`, async () => {
+			const { jobs, close } = initAlarmJobs()
+			try {
+				const input = { jobId: "a", kind: "send", dueAt: 100, payload: 1, policy, maxAttempts: 1 }
+				const payload = scenario === "recreate" ? 1 : 2
+				await jobs.schedule(input)
+				let failures = 0
+				const report = await jobs.runDue(
+					100,
+					{
+						send: async () => {
+							if (scenario === "recreate") {
+								await jobs.cancel("a")
+							}
+							await jobs.schedule({ ...input, dueAt, payload })
+							if (fail) {
+								throw new Error("old job")
+							}
+						},
+					},
+					{
+						onFailure: () => {
+							failures += 1
+						},
+					},
+				)
+				expect(jobs.list()).toMatchObject([
+					{ dueAt, attempts: 0, lastError: null, payloadJson: String(payload) },
+				])
+				expect(report).toMatchObject({ retried: 0, deadLettered: 0 })
+				expect(failures).toBe(0)
+				expect((await jobs.runDue(dueAt, { send: () => {} })).succeeded).toBe(1)
+				expect(jobs.list()).toEqual([])
+			} finally {
+				close()
+			}
+		})
+	}
+
+	it("skips canceled and replaced jobs in the remaining batch", async () => {
+		const { jobs, close } = initAlarmJobs()
+		try {
+			const input = { kind: "send", dueAt: 100, policy: "retry" } as const
+			for (const jobId of ["a", "b", "c"]) {
+				await jobs.schedule({ ...input, jobId })
+			}
+			const seen: Array<string> = []
+			const result = await jobs.runDue(100, {
+				send: async ({ jobId }) => {
+					seen.push(jobId)
+					await jobs.cancel("b")
+					await jobs.schedule({ ...input, jobId: "c" })
+				},
+			})
+			expect(seen).toEqual(["a"])
+			expect(result.executed).toBe(1)
+			expect(jobs.list()).toMatchObject([{ jobId: "c", dueAt: 100, attempts: 0 }])
+		} finally {
+			close()
+		}
+	})
+})

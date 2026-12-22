@@ -5,6 +5,7 @@ import * as Schema from "effect/Schema"
 import * as Stdio from "effect/Stdio"
 import * as Stream from "effect/Stream"
 import { duplicateJsonMember } from "@checkfu/authoring/json-members"
+import { yamlValue } from "@checkfu/authoring/yaml"
 import * as YAML from "yaml"
 import { usageError } from "./Errors.ts"
 import type { CliFailure } from "./Errors.ts"
@@ -139,15 +140,8 @@ const parseYamlDocument = (raw: string): ParsedStructuredInput => {
 	if (error !== undefined) {
 		throw new Error(`Invalid YAML (${error.code}) at character ${error.pos[0] + 1}.`)
 	}
-	YAML.visit(doc, {
-		Pair: (_index, pair) => {
-			if (!YAML.isScalar(pair.key) || typeof pair.key.value !== "string") {
-				throw new Error("Mapping keys must be strings. Quote a literal key.")
-			}
-		},
-	})
 	return {
-		value: requireJsonValue(doc.toJS({ maxAliasCount: 100 })),
+		value: yamlValue(doc, requireJsonValue),
 		warnings: doc.warnings.map((warning) => warning.message),
 	}
 }

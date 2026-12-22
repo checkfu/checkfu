@@ -20,14 +20,11 @@ import * as Schedule from "effect/Schedule"
 import { BEARER_KEY_ROUTE } from "@checkfu/pi/catalog-providers"
 import { ProviderCredentialRegistry } from "../src/Connection/ProviderCredentialRegistry.ts"
 import { statusOf } from "../src/Http/Api.ts"
-import {
-	ResizeMessageImage,
-	checkImageInputSupport,
-	requireImageInput,
-} from "../src/Http/MessageImages.ts"
-import { ModelImageSupport } from "../src/Http/ModelImageSupport.ts"
 import { ObjectUpdating } from "../src/Placement.ts"
 import type { SessionClientService } from "../src/Session/SessionClient.ts"
+import { ResizeMessageImage, requireImageInput } from "../src/Http/MessageImages.ts"
+import { checkImageInputSupport } from "../src/Session/ImageInputs.ts"
+import { ModelImageSupport } from "../src/Session/ModelImageSupport.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { makeProviderCredentialTestStore } from "./helpers/ProviderCredentialTestStore.ts"
 import {

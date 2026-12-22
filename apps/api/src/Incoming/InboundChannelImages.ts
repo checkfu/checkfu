@@ -2,7 +2,6 @@ import { FileId } from "@checkfu/domain/File"
 import type { FileMount, MessageImage, SessionViewSnapshot } from "@checkfu/domain/Session"
 import { decodeSessionOverrides } from "@checkfu/domain/Session"
 import type { ChannelFile } from "@checkfu/integrations/channel-messages"
-import { statusOf } from "@checkfu/sdk/Api"
 import { FileName, fileMountPath } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Digest from "effect/crypto/Digest"
@@ -22,10 +21,10 @@ import type {
 } from "../Connection/VaultChannelFile.ts"
 import type { WorkspaceCredential } from "../Connection/WorkspaceCredentials.ts"
 import { makeStoreFile } from "../Files/StoreFile.ts"
-import { idempotentId } from "../Http/HttpHelpers.ts"
-import { makeMountSessionFile } from "../Http/SessionFileMount.ts"
-import { checkImageInputSupport } from "../Http/MessageImages.ts"
-import { ModelImageSupport } from "../Http/ModelImageSupport.ts"
+import { idempotentId } from "../ResourceIds.ts"
+import { makeMountSessionFile } from "../Session/SessionFileMount.ts"
+import { checkImageInputSupport } from "../Session/ImageInputs.ts"
+import { ModelImageSupport } from "../Session/ModelImageSupport.ts"
 import { configuredApiCustomProviders } from "../Pi/PiCatalog.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { tenantAgentVersionToSnapshot } from "../Tenant/TenantResourceHelpers.ts"
@@ -336,7 +335,7 @@ export const makeInboundChannelImages = Effect.gen(function* () {
 			mount_path: taken ? `${id}/${file.name}` : file.name,
 		}).pipe(Effect.result)
 		if (Result.isFailure(added)) {
-			return statusOf(added.failure) >= 500
+			return added.failure.retryable
 				? "retry"
 				: { line: unreadAttachment(file, "It could not be mounted for the session.") }
 		}

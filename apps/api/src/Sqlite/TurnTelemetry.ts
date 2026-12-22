@@ -28,6 +28,11 @@ interface TenantTiming {
 /** Structured telemetry event posted to the local `workerd` test collector. */
 export type TurnTelemetryEvent =
 	| {
+			readonly kind: "activation"
+			readonly object: TelemetryObjectName
+			readonly firstInIsolate: boolean
+	  }
+	| {
 			readonly kind: "sql"
 			readonly object: TelemetryObjectName
 			readonly rowsRead: number
@@ -50,6 +55,10 @@ export type TurnTelemetryEvent =
 
 /** Lightweight reporter active only when a local loopback collector URL is configured. */
 export interface TurnTelemetryReporter {
+	readonly activate?: (
+		object: TelemetryObjectName,
+		waitUntil?: (promise: Promise<unknown>) => void,
+	) => void
 	readonly recordSql: (
 		object: TelemetryObjectName,
 		rowsRead: number,
@@ -104,6 +113,9 @@ export const turnTelemetryWorkerEnv: Effect.Effect<Readonly<Record<string, strin
 		url === undefined ? {} : { [TURN_TELEMETRY_URL_ENV]: url },
 )
 
+// A module instance approximates an isolate. Only the loopback collector receives this marker.
+let observed = false
+
 /** Create a microtask-batched loopback telemetry reporter, or `undefined` when disabled. */
 export const makeTurnTelemetryReporter = (
 	url: string | undefined,
@@ -111,6 +123,7 @@ export const makeTurnTelemetryReporter = (
 	if (url === undefined) {
 		return undefined
 	}
+	const profiling = new URL(url).searchParams.get("profile") === "1"
 	const pending: Array<TurnTelemetryEvent> = []
 	let flushScheduled = false
 
@@ -150,6 +163,13 @@ export const makeTurnTelemetryReporter = (
 	}
 
 	return {
+		activate: (object, waitUntil) => {
+			if (!profiling) {
+				return
+			}
+			enqueue({ kind: "activation", object, firstInIsolate: !observed }, waitUntil)
+			observed = true
+		},
 		recordSql: (object, rowsRead, rowsWritten, statements, waitUntil) => {
 			enqueue({ kind: "sql", object, rowsRead, rowsWritten, statements }, waitUntil)
 		},
@@ -236,6 +256,7 @@ export const instrumentDurableObjectSql = (
 	if (reporter === undefined || storage?.sql === undefined) {
 		return storage
 	}
+	reporter.activate?.(objectName, waitUntil)
 	return {
 		sql: {
 			get databaseSize() {
@@ -271,6 +292,7 @@ export const instrumentPiDurableObjectState = (
 	const waitUntil = (promise: Promise<unknown>) => {
 		state.waitUntil(promise)
 	}
+	reporter.activate?.(objectName, waitUntil)
 	const innerSql = state.storage.sql
 	const wrappedSql: RawSqlStorage = {
 		exec<T extends Record<string, RawSqlValue>>(query: string, ...bindings: Array<unknown>) {

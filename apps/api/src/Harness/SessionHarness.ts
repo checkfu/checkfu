@@ -155,7 +155,7 @@ const decodeCustomToolResultJson = Schema.decodeUnknownOption(
 const parseCustomToolResultJson = (raw: string): ParsedCustomToolResultJson =>
 	Option.getOrElse(decodeCustomToolResultJson(raw), () => ({}))
 import { subagentAgentOf } from "./Subagents.ts"
-import { imageInputBytes, tooLargeMessage, turnText } from "../Http/MessageImages.ts"
+import { imageInputBytes, tooLargeMessage, turnText } from "../Session/ImageInputs.ts"
 import { WORKSPACE_PROMPT } from "../Workspace/WorkspacePolicy.ts"
 import { approvalSummary } from "../Session/ApprovalSummary.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"

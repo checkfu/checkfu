@@ -386,6 +386,17 @@ export const createFetchClient = (options: FetchClientOptions = {}): FetchClient
 		if (text === "") {
 			throw new Error(`${operationId} answered ${response.status} with an empty body.`)
 		}
-		return parseJsonAs<FetchResult<Op>>(text)
+		try {
+			return parseJsonAs<FetchResult<Op>>(text)
+		} catch {
+			const html =
+				/^text\/html\b/iu.test(response.headers.get("content-type") ?? "") ||
+				/^\s*<(?:!doctype\s+html|html|head|body)\b/iu.test(text)
+			throw new Error(
+				html
+					? "Checkfu received a web page instead of API data. Check your connection or sign in again."
+					: "Checkfu received invalid JSON from the API. Try again.",
+			)
+		}
 	}
 }
