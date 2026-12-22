@@ -940,6 +940,23 @@ describe("workspace machine", () => {
 		expect(await again().shouldStayAwake()).toBe(false)
 	})
 
+	it("ignores an idle answer when the container changes while the probe is outstanding", async () => {
+		const { machine, again, state, content, kill } = makeMachine()
+		await content(machine)
+		const reply = deferred()
+		state.answer = async () => {
+			await reply.held
+			return { exitCode: 0, stdout: "0", stderr: "" }
+		}
+		const idle = machine.shouldStayAwake()
+		await expect.poll(() => state.commands.length).toBe(1)
+		kill()
+		await expect(content(again())).rejects.toMatchObject({ _tag: "MachineReplaced" })
+		reply.release()
+		expect(await idle).toBe(true)
+		expect(await again().shouldStayAwake()).toBe(false)
+	})
+
 	it("counts every call into the machine as activity, and is busy only while one runs", async () => {
 		const { machine, state, touches } = makeMachine()
 		const running = deferred()

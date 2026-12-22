@@ -1215,7 +1215,7 @@ export const makeWorkspaceMachine = (options: {
 				undefined,
 				{ internal: true },
 			).catch(() => "unknown" as const)
-			if (busy()) {
+			if (busy() || record().incarnation !== before.incarnation) {
 				return true
 			}
 			if (result !== "unknown") {
