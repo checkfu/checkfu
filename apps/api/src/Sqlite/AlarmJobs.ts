@@ -91,7 +91,7 @@ export const saveAlarmJob = (sql: DoSql, input: ScheduleAlarmJobInput) => {
 		policy === "retry" ? 0 : Math.max(1, input.maxAttempts ?? DEFAULT_MAX_ATTEMPTS)
 	const backoffMs = Math.max(100, input.backoffMs ?? DEFAULT_BACKOFF_MS)
 	sql.exec(
-		"INSERT INTO alarm_jobs (job_id, kind, due_at, payload_json, attempts, max_attempts, backoff_ms, last_error) VALUES (?, ?, ?, ?, 0, ?, ?, NULL) ON CONFLICT(job_id) DO UPDATE SET kind = excluded.kind, due_at = excluded.due_at, payload_json = excluded.payload_json, attempts = 0, max_attempts = excluded.max_attempts, backoff_ms = excluded.backoff_ms, last_error = NULL",
+		"INSERT INTO alarm_jobs (rowid, job_id, kind, due_at, payload_json, attempts, max_attempts, backoff_ms, last_error) VALUES (random(), ?, ?, ?, ?, 0, ?, ?, NULL) ON CONFLICT(job_id) DO UPDATE SET rowid = excluded.rowid, kind = excluded.kind, due_at = excluded.due_at, payload_json = excluded.payload_json, attempts = 0, max_attempts = excluded.max_attempts, backoff_ms = excluded.backoff_ms, last_error = NULL",
 		input.jobId,
 		input.kind,
 		Math.floor(input.dueAt),
@@ -163,11 +163,9 @@ export const makeAlarmJobs = (sql: DoSql, platform: AlarmPlatformPort) => {
 	}
 
 	const list = (limit = 100): ReadonlyArray<AlarmJobRecord> =>
-		sqlAll(
-			sql,
-			"SELECT job_id, kind, due_at, payload_json, attempts, max_attempts, backoff_ms, last_error FROM alarm_jobs ORDER BY due_at ASC, job_id ASC LIMIT ?",
-			limit,
-		).map(decodeJob)
+		sqlAll(sql, "SELECT * FROM alarm_jobs ORDER BY due_at ASC, job_id ASC LIMIT ?", limit).map(
+			decodeJob,
+		)
 
 	const runDue = async (
 		nowMs: number,
@@ -178,26 +176,36 @@ export const makeAlarmJobs = (sql: DoSql, platform: AlarmPlatformPort) => {
 		},
 	): Promise<AlarmRunReport> => {
 		const batchSize = options?.batchSize ?? DEFAULT_DUE_BATCH
+		// Each schedule assigns a random rowid, including after cancellation. Keep all 64 bits
+		// across the JS boundary, even when the platform returns integers as doubles.
 		const due = sqlAll(
 			sql,
-			"SELECT job_id, kind, due_at, payload_json, attempts, max_attempts, backoff_ms, last_error FROM alarm_jobs WHERE due_at <= ? ORDER BY due_at ASC, job_id ASC LIMIT ?",
+			"SELECT CAST(rowid AS TEXT) AS generation FROM alarm_jobs WHERE due_at <= ? ORDER BY due_at ASC, job_id ASC LIMIT ?",
 			Math.floor(nowMs),
 			batchSize,
-		).map(decodeJob)
+		)
 
+		let executed = 0
 		let succeeded = 0
 		let retried = 0
 		let deadLettered = 0
 
-		for (const job of due) {
+		for (const entry of due) {
+			const generation = rowString(entry, "generation")
+			const row = sqlOne(sql, "SELECT * FROM alarm_jobs WHERE rowid = ?", generation)
+			if (row === undefined) {
+				continue
+			}
+			const job = decodeJob(row)
+			executed += 1
 			const handler = handlers[job.kind]
 			if (handler === undefined) {
 				const message = `No alarm handler for job kind "${job.kind}": a newer release scheduled it.`
 				sql.exec(
-					"UPDATE alarm_jobs SET due_at = ?, last_error = ? WHERE job_id = ?",
+					"UPDATE alarm_jobs SET due_at = ?, last_error = ? WHERE rowid = ?",
 					Math.floor(nowMs + UNHANDLED_KIND_RETRY_MS),
 					message,
-					job.jobId,
+					generation,
 				)
 				retried += 1
 				options?.onFailure?.(job, new Error(message), false)
@@ -205,29 +213,26 @@ export const makeAlarmJobs = (sql: DoSql, platform: AlarmPlatformPort) => {
 			}
 			try {
 				await handler(job)
-				// Delete only if the handler didn't re-schedule this job with a later due_at.
-				sql.exec(
-					"DELETE FROM alarm_jobs WHERE job_id = ? AND due_at = ? AND attempts = ?",
-					job.jobId,
-					job.dueAt,
-					job.attempts,
-				)
+				sql.exec("DELETE FROM alarm_jobs WHERE rowid = ?", generation)
 				succeeded += 1
 			} catch (error) {
+				if (sqlOne(sql, "SELECT 1 FROM alarm_jobs WHERE rowid = ?", generation) === undefined) {
+					continue
+				}
 				const nextAttempt = job.attempts + 1
 				const message = error instanceof Error ? error.message : String(error)
 				if (job.policy === "best_effort" && nextAttempt >= job.maxAttempts) {
-					sql.exec("DELETE FROM alarm_jobs WHERE job_id = ?", job.jobId)
+					sql.exec("DELETE FROM alarm_jobs WHERE rowid = ?", generation)
 					deadLettered += 1
 					options?.onFailure?.(job, error, true)
 				} else {
 					const delay = Math.min(MAX_BACKOFF_MS, job.backoffMs * 2 ** Math.min(20, nextAttempt - 1))
 					sql.exec(
-						"UPDATE alarm_jobs SET attempts = ?, due_at = ?, last_error = ? WHERE job_id = ?",
+						"UPDATE alarm_jobs SET attempts = ?, due_at = ?, last_error = ? WHERE rowid = ?",
 						nextAttempt,
 						Math.floor(nowMs + delay),
 						message.slice(0, 1024),
-						job.jobId,
+						generation,
 					)
 					retried += 1
 					options?.onFailure?.(job, error, false)
@@ -240,7 +245,7 @@ export const makeAlarmJobs = (sql: DoSql, platform: AlarmPlatformPort) => {
 			advancePastNext: due.length === 0,
 		})
 		return {
-			executed: due.length,
+			executed,
 			succeeded,
 			retried,
 			deadLettered,
