@@ -720,7 +720,10 @@ export const AutomationForm = Html.component({
 					(needsContext && agent !== undefined
 						? {
 								...draft,
-								agentPin: { id: agent.id, version: agent.version },
+								agentPin:
+									draft.agentPin?.id === agent.id
+										? draft.agentPin
+										: { id: agent.id, version: agent.version },
 								context: {
 									...draft.context,
 									machine: Object.fromEntries(

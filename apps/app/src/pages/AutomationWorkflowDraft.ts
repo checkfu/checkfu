@@ -13,6 +13,7 @@ import { Command, Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
+import { agentSelector } from "../automation-form-draft.ts"
 import { errorMessage } from "../api.ts"
 import { readAutomationScope, scopedAutomationClient } from "../automation-write-scope.ts"
 import { WorkflowDraftEditorContext } from "../workflow-draft.ts"
@@ -48,7 +49,7 @@ const documentOf = (automation: JsonAutomation): Document => {
 	return {
 		name,
 		description,
-		...(agent === null ? {} : { agent: { type: "agent", ...agent } }),
+		...(agent === null ? {} : { agent: agentSelector(agent) }),
 		...(environment_id === null ? {} : { environment_id }),
 		...(initial_events === null ? {} : { initial_events }),
 		schedule,

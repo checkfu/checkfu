@@ -6,7 +6,7 @@ import { contextBody } from "./automation-context.ts"
 import type { AutomationContext } from "./automation-context.ts"
 
 import { messageOf } from "./automation-labels.ts"
-import { scheduleOf } from "./automation-form-draft.ts"
+import { agentSelector, scheduleOf } from "./automation-form-draft.ts"
 import type { AutomationDraft } from "./automation-form-draft.ts"
 
 export { firingLabel } from "./automation-firing-label.ts"
@@ -21,15 +21,7 @@ const descriptionOf = (draft: AutomationDraft): string | null =>
 	draft.description.trim() === "" ? null : draft.description.trim()
 
 const agentOf = (draft: AutomationDraft) =>
-	draft.agentPin?.id === draft.agentId
-		? {
-				type: "agent" as const,
-				id: draft.agentPin.id,
-				...(draft.agentPin.profile === undefined
-					? { version: draft.agentPin.version }
-					: { profile: draft.agentPin.profile }),
-			}
-		: draft.agentId
+	draft.agentPin?.id === draft.agentId ? agentSelector(draft.agentPin) : draft.agentId
 
 type TextField = Exclude<keyof AutomationDraft, "context" | "agentPin" | "onceAt" | "workflow">
 
@@ -109,7 +101,11 @@ export const changesOf = (base: AutomationDraft, draft: AutomationDraft): Update
 }
 
 const agentPin = ({ agent }: Automation) =>
-	agent === null ? null : `${agent.id} (version ${agent.version})`
+	agent === null
+		? null
+		: agent.profile === undefined
+			? `${agent.id} (version ${agent.version})`
+			: `${agent.id} (profile ${agent.profile})`
 
 const scheduleLabel = (schedule: Automation["schedule"]) =>
 	schedule === null
