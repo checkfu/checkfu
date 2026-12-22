@@ -19,7 +19,11 @@ import {
 	recordWindowedRecoveryStrike,
 } from "../Sqlite/RecoveryStrikes.ts"
 import { CURRENT_STEP_SCHEMA_VERSION } from "../Session/SessionState.ts"
-import { AUTOMATION_MIGRATIONS, AUTOMATION_RUN_MIGRATIONS } from "./AutomationMigrations.ts"
+import {
+	AUTOMATION_MIGRATIONS,
+	AUTOMATION_RUN_MIGRATIONS,
+	INITIAL_RUN_SCHEMA,
+} from "./AutomationMigrations.ts"
 import * as Semaphore from "effect/Semaphore"
 import type {
 	RunStepInput,
@@ -613,7 +617,7 @@ const batchItemRow = (row: SqlRow): RunBatchItem => {
 }
 
 export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now) => {
-	const migrationReport = applyMigrations(sql, AUTOMATION_RUN_MIGRATIONS, now())
+	const migrationReport = applyMigrations(sql, AUTOMATION_RUN_MIGRATIONS, now(), INITIAL_RUN_SCHEMA)
 
 	const initRun = (input: {
 		readonly runId: string
