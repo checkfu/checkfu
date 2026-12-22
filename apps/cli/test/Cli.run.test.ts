@@ -47,6 +47,69 @@ const waitUntilAgentListed = <E, R>(run: Effect.Effect<CliRunResult, E, R>, name
 	)
 
 describe("checkfu run", () => {
+	it.live("compares requested models with the effective Session runtime", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const turns: Array<unknown> = []
+				const cli = yield* makeTestServer({
+					generate: (args) =>
+						Effect.sync(() => {
+							turns.push(args)
+							return {
+								thinking: null,
+								text: "ok",
+								input_tokens: 1,
+								output_tokens: 1,
+								stop_reason: { type: "end_turn" as const },
+							}
+						}),
+				})
+				const env = { CHECKFU_API_KEY: TEST_API_KEY }
+				const pinned = "gpt-6.2-sol"
+				const override = "gpt-5.5"
+				const created = yield* cli.run(
+					["agents", "create", "--name", "Pinned", "--model", pinned],
+					{ env },
+				)
+				const { id } = JSON.parse(created.stdout) as { id: string }
+				const first = yield* cli.run(["run", "--agent", id, "--model", override, "hello"], { env })
+				expect(first.exitCode, first.stderr).toBe(0)
+				const { session_id } = JSON.parse(first.stdout) as RunOutput
+				const paths: Array<string> = []
+				const run = (...flags: Array<string>) =>
+					cli.run(["run", "--session", session_id, ...flags, "again"], {
+						env,
+						interceptFetch: (next, request) => {
+							if (request.method === "POST") {
+								paths.push(new URL(request.url).pathname)
+							}
+							return next(request)
+						},
+					})
+				const select = `/v1/sessions/${session_id}/runtime`
+				const prompt = `/v1/sessions/${session_id}/runs`
+				for (const [model, change] of [
+					[override, false],
+					[pinned, true],
+					["gpt-6.2-sol-healthcare", true],
+					["gpt-6.2-sol-healthcare", false],
+					[override, true],
+				] as const) {
+					const result = yield* run("--model", model)
+					expect(result.exitCode, result.stderr).toBe(0)
+					expect(paths.splice(0)).toEqual(change ? [select, prompt] : [prompt])
+					if (change) {
+						expect(turns.at(-1)).toMatchObject({ runtime: { model: { id: model } } })
+					}
+				}
+				expect((yield* run()).exitCode).toBe(0)
+				expect(paths.splice(0)).toEqual([prompt])
+				expect((yield* run("--model", "unknown-model-for-test")).exitCode).not.toBe(0)
+				expect(paths).toEqual([select])
+			}),
+		),
+	)
+
 	it.live("creates a default agent and session, runs the prompt, and prints the reply", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
