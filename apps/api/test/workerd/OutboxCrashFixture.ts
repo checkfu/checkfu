@@ -1,3 +1,6 @@
+import * as Clock from "effect/Clock"
+import { placedStub, placement } from "../../src/Placement.ts"
+import { wrapDurableObjectSql } from "../../src/Sqlite/SqlStorage.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { SessionId } from "@checkfu/domain/Session"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -11,7 +14,11 @@ import { PlacedObjectHost } from "../../src/PlacedDurableObjects.ts"
 import { RepoClient, RepoClientLocalLive } from "../../src/Repo/RepoClient.ts"
 import { RepoLineageDO, RepoLineageDOLive } from "../../src/Repo/RepoLineage.do.ts"
 import { lineageBlobKey } from "../../src/Repo/RepoStore.ts"
-import { SessionDO, SessionDOLive } from "../../src/Session/Session.do.ts"
+import {
+	SessionDO,
+	SessionDOLive,
+	makeSessionObjectController,
+} from "../../src/Session/Session.do.ts"
 import { SessionClient, SessionClientLive } from "../../src/Session/SessionClient.ts"
 import { makeSessionRunnerRemote } from "../../src/Session/SessionRunner.ts"
 import { MAX_INLINE_TOOL_RESULT_BYTES } from "../../src/Session/SessionStore.ts"
@@ -48,6 +55,64 @@ const SessionDoLayer = SessionDOLive.pipe(
 )
 const SessionLocalRuntimeLive = SessionClientLive.pipe(Layer.provideMerge(SessionDoLayer))
 
+type ProbeShape = {
+	readonly reconstruct: () => Effect.Effect<{
+		readonly original: number | null
+		readonly restored: number | null
+	}>
+}
+class OutboxWakeProbe extends Cloudflare.DurableObject<OutboxWakeProbe, ProbeShape>()(
+	"OutboxWakeProbe",
+) {}
+
+const probeLive = OutboxWakeProbe.make(
+	Effect.map(
+		Effect.gen(function* () {
+			const state = yield* Cloudflare.DurableObjectState
+			const tenants = yield* TenantClient
+			const { storage } = state.raw
+			const sql = wrapDurableObjectSql(storage)
+			const open = () =>
+				makeSessionObjectController({
+					sql,
+					tenants,
+					alarmPlatform: {
+						getAlarm: () => storage.getAlarm(),
+						setAlarm: (at) => storage.setAlarm(at),
+						deleteAlarm: () => storage.deleteAlarm(),
+					},
+				})
+			return { open, storage }
+		}),
+		({ open, storage }) =>
+			Effect.succeed<ProbeShape & Cloudflare.DurableObjectShape>({
+				alarm: () => Effect.promise(() => open().fireAlarm()),
+				reconstruct: () =>
+					Effect.gen(function* () {
+						const initial = open()
+						yield* initial.init({
+							sessionId: "sess_early",
+							tenantId: "ws_early",
+							agentId: "agnt_early",
+							agentVersion: 1,
+							environmentId: "env_early",
+							harness: "pi",
+							model: "openai/gpt-5.4-mini",
+						})
+						yield* initial.applyAction({ type: "start_turn", runId: "run_early" })
+
+						const now = yield* Clock.currentTimeMillis
+						return yield* Effect.promise(async () => {
+							const original = await storage.getAlarm()
+							await storage.deleteAlarm()
+							await open().resume(now)
+							return { original, restored: await storage.getAlarm() }
+						})
+					}),
+			}),
+	),
+).pipe(Layer.provide(TenantLocalRuntimeLive), Layer.provide(PlacedObjectHost))
+
 export default OutboxCrashWorker.make(
 	{
 		main: import.meta.url,
@@ -58,6 +123,7 @@ export default OutboxCrashWorker.make(
 		},
 	},
 	Effect.gen(function* () {
+		const probes = placedStub(yield* OutboxWakeProbe, yield* placement)
 		yield* TenantDO
 		yield* SessionDO
 		yield* RepoLineageDO
@@ -122,10 +188,31 @@ export default OutboxCrashWorker.make(
 					})
 				}
 
+				if (url.pathname === "/early/reconstruct" && request.method === "POST") {
+					return HttpServerResponse.jsonUnsafe(yield* probes("early").reconstruct())
+				}
+				if (url.pathname === "/early/status") {
+					const rows = yield* tenants.forTenant("ws_early").pageListingRows(
+						{
+							kind: "session",
+							workspace_id: "ws_early",
+							include_archived: false,
+							agent_id: null,
+							statuses: ["running"],
+							order: "desc",
+						},
+						undefined,
+						10,
+					)
+					return HttpServerResponse.jsonUnsafe(rows.map((row) => row.id))
+				}
+				if (url.pathname === "/session/wake" && request.method === "POST") {
+					return HttpServerResponse.jsonUnsafe(
+						yield* sessions.forSession(SESSION_ID).pendingOutboxCount(),
+					)
+				}
 				if (url.pathname === "/session/status") {
-					const session = sessions.forSession(SESSION_ID)
 					const tenant = tenants.forTenant(WORKSPACE_ID)
-					const pendingOutbox = yield* session.pendingOutboxCount()
 					const ledger = yield* tenant.listUsageLedgerRows(
 						{ workspace_id: WORKSPACE_ID },
 						{ group_by: "actor" },
@@ -143,7 +230,6 @@ export default OutboxCrashWorker.make(
 						10,
 					)
 					return HttpServerResponse.jsonUnsafe({
-						pendingOutbox,
 						ledgerRows: ledger.entries,
 						actors: ledger.groups,
 						runningSessionIds: runningRows.map((row) => row.id),
@@ -168,18 +254,17 @@ export default OutboxCrashWorker.make(
 					})
 				}
 
+				if (url.pathname === "/repo/wake" && request.method === "POST") {
+					const sha = url.searchParams.get("sha") ?? ""
+					return HttpServerResponse.jsonUnsafe(yield* repos.forLineage(LINEAGE_ID).hasBlobs([sha]))
+				}
 				if (url.pathname === "/repo/status") {
 					const key = url.searchParams.get("key") ?? ""
-					const sha = url.searchParams.get("sha") ?? ""
-					// Wake the DO instance after local workerd restart so its persisted alarm fires.
-					const missing =
-						sha.length === 64 ? yield* repos.forLineage(LINEAGE_ID).hasBlobs([sha]) : []
 					const obj = yield* bucket.get(key)
 					const text = obj === null ? null : new TextDecoder().decode(yield* obj.bytes())
 					return HttpServerResponse.jsonUnsafe({
 						r2Exists: obj !== null,
 						r2Text: text,
-						missingFromIndex: missing,
 					})
 				}
 
@@ -330,6 +415,7 @@ export default OutboxCrashWorker.make(
 		}
 	}).pipe(
 		Effect.provide([
+			probeLive,
 			TenantLocalRuntimeLive,
 			SessionLocalRuntimeLive,
 			RepoLocalRuntimeLive,

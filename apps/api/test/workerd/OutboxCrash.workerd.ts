@@ -11,11 +11,36 @@ const startOutboxWorker = (stage?: string) =>
 
 describe("Durable Object SQLite outbox crash recovery under workerd", () => {
 	it(
-		"delivers SessionDO tenant_outbox exactly once after SIGKILL between local commit and alarm delivery",
+		"recovers SessionDO from a missing early alarm and delivers once after SIGKILL before dispatch",
 		{ timeout: CRASH_TEST_TIMEOUT },
 		async () => {
 			let worker = await startOutboxWorker()
 			try {
+				const early = await fetch(`${worker.baseUrl}/early/reconstruct`, { method: "POST" })
+				const report = parseResponseJson<{ original: number | null; restored: number | null }>(
+					"POST",
+					"/early/reconstruct",
+					early.status,
+					await early.text(),
+				)
+				expect(report.original).toBeTypeOf("number")
+				expect(report.restored).toBe(report.original)
+				await expect
+					.poll(
+						async () => {
+							const response = await fetch(`${worker.baseUrl}/early/status`)
+							return parseResponseJson<Array<string>>(
+								"GET",
+								"/early/status",
+								response.status,
+								await response.text(),
+							)
+						},
+						{
+							timeout: 20_000,
+						},
+					)
+					.toEqual(["sess_early"])
 				const commitRes = await fetch(`${worker.baseUrl}/session/commit`, { method: "POST" })
 				const commitRaw = await commitRes.text()
 				expect(commitRes.status, commitRaw).toBe(200)
@@ -33,12 +58,13 @@ describe("Durable Object SQLite outbox crash recovery under workerd", () => {
 				await worker.crash()
 				worker = await startOutboxWorker(stage)
 
+				const wake = await fetch(`${worker.baseUrl}/session/wake`, { method: "POST" })
+				expect(wake.status).toBe(200)
 				const readStatus = async () => {
 					const res = await fetch(`${worker.baseUrl}/session/status`)
 					const raw = await res.text()
 					expect(res.status, raw).toBe(200)
 					return parseResponseJson<{
-						readonly pendingOutbox: number
 						readonly actors: ReadonlyArray<{
 							readonly key: string
 							readonly requests: number
@@ -55,8 +81,17 @@ describe("Durable Object SQLite outbox crash recovery under workerd", () => {
 				}
 
 				await expect
-					.poll(async () => (await readStatus()).pendingOutbox, { timeout: 20_000 })
-					.toBe(0)
+					.poll(
+						async () => {
+							const status = await readStatus()
+							return (
+								status.ledgerRows.length === 1 &&
+								status.runningSessionIds.includes("sess_outbox_crash_1")
+							)
+						},
+						{ timeout: 20_000 },
+					)
+					.toBe(true)
 
 				const delivered = await readStatus()
 				expect(delivered.ledgerRows).toHaveLength(1)
@@ -102,16 +137,20 @@ describe("Durable Object SQLite outbox crash recovery under workerd", () => {
 				await worker.crash()
 				worker = await startOutboxWorker(stage)
 
+				const wake = await fetch(
+					`${worker.baseUrl}/repo/wake?sha=${encodeURIComponent(committed.sha256)}`,
+					{ method: "POST" },
+				)
+				expect(wake.status).toBe(200)
 				const readRepoStatus = async () => {
 					const res = await fetch(
-						`${worker.baseUrl}/repo/status?key=${encodeURIComponent(committed.r2Key)}&sha=${encodeURIComponent(committed.sha256)}`,
+						`${worker.baseUrl}/repo/status?key=${encodeURIComponent(committed.r2Key)}`,
 					)
 					const raw = await res.text()
 					expect(res.status, raw).toBe(200)
 					return parseResponseJson<{
 						readonly r2Exists: boolean
 						readonly r2Text: string | null
-						readonly missingFromIndex: ReadonlyArray<string>
 					}>("GET", "/repo/status", res.status, raw)
 				}
 

@@ -196,6 +196,44 @@ it.skipIf(!required && !chrome)(
 									"the next reply in the live transcript",
 								)
 								expect(await evaluate("performance.timeOrigin")).toBe(documentStart)
+								await send("Emulation.setDeviceMetricsOverride", {
+									width: 1280,
+									height: 850,
+									deviceScaleFactor: 1,
+									mobile: false,
+								})
+								await evaluate(
+									`document.querySelector('nav[aria-label="Main"] a[href="/sessions"]').click()`,
+								)
+								const onList = () =>
+									until(
+										() =>
+											evaluate<boolean>(
+												`location.pathname === "/sessions" && [...document.querySelectorAll("main a")].some(a => a.pathname === ${JSON.stringify(path)})`,
+											),
+										"Session history after leaving the conversation",
+									)
+								await onList()
+								await evaluate(
+									`[...document.querySelectorAll("main a")].find(a => a.pathname === ${JSON.stringify(path)}).click()`,
+								)
+								const composer = `document.querySelector('textarea[aria-label="Message"]')`
+								await until(
+									() => evaluate<boolean>(`Boolean(${composer} && !${composer}.disabled)`),
+									"the reopened composer",
+								)
+								await evaluate(`${composer}.focus()`)
+								const unsent = "One more question"
+								await send("Input.insertText", { text: unsent })
+								await evaluate(
+									`document.querySelector('nav[aria-label="Main"] a[href="/agents"]').click()`,
+								)
+								await click("Keep editing")
+								expect(await evaluate(`${composer}.value`)).toBe(unsent)
+								await evaluate("history.back()")
+								await click("Discard and leave")
+								await onList()
+								expect(await ownMessages()).toHaveLength(2)
 							}),
 						)
 					} finally {

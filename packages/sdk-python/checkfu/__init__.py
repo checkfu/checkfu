@@ -19,6 +19,15 @@ import httpx
 _ROUTES = json.loads(files(__package__).joinpath("routes.json").read_text("utf-8"))
 
 
+# Only schema diagnostics with no submitted values are safe in tracebacks.
+_VALIDATION = re.compile(
+    r'(?:Missing key|Model ID must not be blank\.|Expected (?:string|no excess property|'
+    r'a value with a length of at least [0-9]+))\n  at (?:\[(?:"[a-zA-Z_]\w*"|[0-9]+)\])+'
+    r'|Unknown field "[a-zA-Z_]\w*"\.(?: Did you mean "[a-zA-Z_]\w*"\?)?',
+    re.ASCII,
+)
+
+
 class APIError(Exception):
     """An unsuccessful HTTP response, including its correlation ID."""
 
@@ -29,7 +38,16 @@ class APIError(Exception):
             self.body = response.json()
         except ValueError:
             self.body = None
-        super().__init__(f"Checkfu returned HTTP {self.status} (request {self.request_id})")
+        summary = f"Checkfu returned HTTP {self.status} (request {self.request_id})"
+        match self.body:
+            case {
+                "type": "error",
+                "request_id": str(request_id),
+                "error": {"type": "invalid_request_error", "message": str(message)},
+            } if self.status == 400 and request_id == self.request_id:
+                if len(message) <= 256 and _VALIDATION.fullmatch(message):
+                    summary += ": " + " ".join(message.split())
+        super().__init__(summary)
 
 
 class AuthenticationError(APIError):
@@ -119,8 +137,12 @@ def _check_stream(response):
 class _Events:
     def __init__(self):
         self.data = []
+        self.first_line = True
 
     def feed(self, line):
+        if self.first_line:
+            self.first_line = False
+            line = line.removeprefix("\ufeff")
         if not line and self.data:
             payload = "\n".join(self.data)
             self.data.clear()
@@ -140,11 +162,10 @@ def _setting(name, value):
 
 class _Client:
     def __init__(self, *, base_url=None, api_key=None, workspace=None, timeout=60):
-        base = _setting("base_url", base_url)
+        url = httpx.URL(_setting("base_url", base_url))
         key = _setting("api_key", api_key).strip()
         if not key.isascii() or not key.isprintable():
             raise ValueError("Invalid api_key or CHECKFU_API_KEY")
-        url = httpx.URL(base)
         if not url.host or url.userinfo or url.query or url.fragment or not (
             url.scheme == "https" or url.scheme == "http" and url.host in ("localhost", "127.0.0.1", "::1")
         ):
@@ -162,6 +183,7 @@ class _Client:
             ):
                 raise ValueError("Invalid workspace or CHECKFU_WORKSPACE")
             headers["X-Checkfu-Workspace"] = workspace
+        base = url.copy_with(raw_path=url.raw_path.rstrip(b"/").removesuffix(b"/v1"))
         self._http = self._transport(base_url=base, headers=headers, timeout=timeout)
         for name, route in _ROUTES.items():
             *groups, operation = name.split(".")

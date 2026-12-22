@@ -2104,6 +2104,7 @@ describe("custom tools", () => {
 					Effect.map(call("GET", `/v1/sessions/${id}/turns/${turn}/trace`), (read) => {
 						const spans: ReadonlyArray<{
 							readonly name: string
+							readonly spanId: string
 							readonly traceId: string
 							readonly parentSpanId?: string
 						}> = read.body.resourceSpans[0].scopeSpans[0].spans
@@ -2115,13 +2116,14 @@ describe("custom tools", () => {
 					wait: true,
 				})
 				expect(run.status).toBe(201)
-				expect(yield* root(1)).toMatchObject({
+				const first = yield* root(1)
+				expect(first).toMatchObject({
 					name: "turn 1",
 					traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
 					parentSpanId: "00f067aa0ba902b7",
 				})
 
-				const traceparent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
+				const traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-b7ad6b7169203331-01"
 				yield* send(call, id, [{ ...message("again"), traceparent }])
 				const all = yield* until(
 					call,
@@ -2130,10 +2132,14 @@ describe("custom tools", () => {
 					"second turn did not end",
 				)
 				expect(all.findLast((e) => e.type === "user.message")).toMatchObject({ traceparent })
-				expect(yield* root(2)).toMatchObject({
-					traceId: "0af7651916cd43dd8448eb211c80319c",
+				const second = yield* root(2)
+				expect(second).toMatchObject({
+					traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
 					parentSpanId: "b7ad6b7169203331",
 				})
+				expect(second?.spanId).not.toBe(first?.spanId)
+				expect(yield* root(1)).toEqual(first)
+				expect(yield* root(2)).toEqual(second)
 				const zero = `00-${"0".repeat(32)}-b7ad6b7169203331-01`
 				expect((yield* send(call, id, [{ ...message("x"), traceparent: zero }])).status).toBe(400)
 			}),

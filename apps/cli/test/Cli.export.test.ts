@@ -112,7 +112,18 @@ describe("checkfu export (KIR-876)", () => {
 					expect(credential.exitCode, credential.stderr).toBe(0)
 
 					const target = yield* fs.makeTempDirectoryScoped()
-					const result = yield* cli.run(["export", "--path", target], options)
+					const requests: Array<string> = []
+					const result = yield* cli.run(["export", "--path", target], {
+						...options,
+						interceptFetch: (next, request) => {
+							const url = new URL(request.url)
+							requests.push(url.pathname)
+							if (url.searchParams.has("limit")) {
+								url.searchParams.set("limit", "1")
+							}
+							return next(new Request(url, request))
+						},
+					})
 					expect(result.stderr).toContain("Skipped channels")
 					const exported = rows(result)
 					expect(exported.map(({ file }) => file).sort()).toEqual([
@@ -145,6 +156,29 @@ describe("checkfu export (KIR-876)", () => {
 						expect(yield* fs.readFileString(path.join(target, file))).not.toContain(secret)
 					}
 
+					const remote = yield* cli.run(
+						["agents", "update", "--agent-id", reviewer, "--current-version", "2"],
+						{ stdin: JSON.stringify({ system: "Changed after export." }) },
+					)
+					expect(remote.exitCode, remote.stderr).toBe(0)
+					const drift = rows(
+						yield* cli.run(["apply", "--lock-file", lockFile, "--dry-run", target], options),
+					)
+					expect(drift.find((row) => row.id === reviewer)).toMatchObject({
+						action: "blocked",
+						reason: expect.stringContaining("Remote configuration changed"),
+					})
+					expect(requests.sort()).toEqual([
+						"/v1/agents",
+						"/v1/agents",
+						"/v1/automations",
+						"/v1/environments",
+						"/v1/inbound_channels",
+						"/v1/memory_stores",
+						"/v1/vaults",
+						"/v1/vaults",
+					])
+
 					const refused = yield* cli.run(["export", "--path", target], options)
 					expect(refused.exitCode).toBe(USAGE_EXIT_CODE)
 					expect(refused.stderr).toContain("already exists")
@@ -157,6 +191,56 @@ describe("checkfu export (KIR-876)", () => {
 					expect(fresh.map(({ file, action }) => `${action} ${file}`).sort()).toEqual(
 						exported.map(({ file }) => `create ${file}`).sort(),
 					)
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		))
+
+	it("keeps duplicate names distinct, skips archived agents and refuses incomplete lists", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const target = yield* fs.makeTempDirectoryScoped()
+					const args = ["export", "--path", target, "--include", "agents"]
+					const fileSystem = NodeFileSystem.layer
+					const incomplete = yield* cli.run(args, {
+						fileSystem,
+						interceptFetch: () =>
+							Promise.resolve(Response.json({ type: "list", data: [], next_page: "1:more" })),
+					})
+					expect(incomplete.exitCode, incomplete.stderr).toBe(USAGE_EXIT_CODE)
+					expect(incomplete.stderr).toContain("Listing exceeded")
+					expect(yield* fs.readDirectory(target)).toEqual([])
+					for (const name of ["Duplicate", "Duplicate", "Archived"]) {
+						const created = yield* cli.run([
+							"agents",
+							"create",
+							"--name",
+							name,
+							"--model",
+							"fixture-model",
+						])
+						expect(created.exitCode, created.stderr).toBe(0)
+						if (name === "Archived") {
+							const { id } = JSON.parse(created.stdout) as { id: string }
+							const archived = yield* cli.run(["agents", "archive", "--agent-id", id])
+							expect(archived.exitCode, archived.stderr).toBe(0)
+						}
+					}
+					const exported = rows(yield* cli.run(args, { fileSystem }))
+					expect(exported).toHaveLength(2)
+					expect(new Set(exported.map(({ id }) => id)).size).toBe(2)
+					expect(exported.map(({ file }) => file)).toContain("./agents/duplicate.yaml")
+					expect(exported.some(({ file, id }) => file === `./agents/duplicate-${id}.yaml`)).toBe(
+						true,
+					)
+					const lock = path.join(target, "checkfu-lock.json")
+					const preview = rows(
+						yield* cli.run(["apply", "--lock-file", lock, "--dry-run", target], { fileSystem }),
+					)
+					expect(preview.map(({ action }) => action)).toEqual(["unchanged", "unchanged"])
 				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
 			),
 		))

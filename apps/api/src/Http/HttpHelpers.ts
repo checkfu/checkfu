@@ -1,4 +1,5 @@
 import { ResourceInputError } from "../ResourceInputError.ts"
+import { requestSchemaMessage } from "@checkfu/sdk/RequestFields"
 import {
 	MAX_AGENT_DESCRIPTION_LENGTH,
 	MAX_AGENT_NAME_LENGTH,
@@ -470,7 +471,7 @@ const answerSchemaError = (error: HttpApiError.HttpApiSchemaError) => {
 			reject(500, "Internal server error."),
 		)
 	}
-	return reject(400, error.cause.message)
+	return reject(400, requestSchemaMessage(error.cause))
 }
 
 // The endpoint's own failures pass through; a request or answer that does not fit its schema becomes a 400 or 500.

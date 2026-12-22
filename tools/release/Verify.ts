@@ -8,7 +8,7 @@ import { verifySource } from "./VerifySource.ts"
 
 const root = resolve(import.meta.dirname, "../..")
 const reportDirectory = process.env["CHECKFU_JOURNEY_REPORT_DIR"]
-const usage = `Usage: bun run verify [all|${groupNames.join("|")}] [--full]
+const usage = `Usage: bun run verify [all|workers|${groupNames.join("|")}] [--full]
        bun run verify release <qualified-directory> <integrity> <output-directory> <tag> [upgrade-from-tag]`
 
 const bun = (args: ReadonlyArray<string>, env: Record<string, string> = {}) =>
@@ -50,7 +50,10 @@ const runGroup = (group: Group, full: boolean) => {
 
 const [action = "all", ...inputs] = process.argv.slice(2)
 
-if (action === "release") {
+if (action === "workers" && inputs.length === 0) {
+	const { verifyInstalledWorkers } = await import("./InstalledWorkers.ts")
+	await verifyInstalledWorkers()
+} else if (action === "release") {
 	const [directory, integrity, output, tag, upgradeFromTag] = inputs
 	if (
 		directory === undefined ||

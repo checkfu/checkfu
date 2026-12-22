@@ -726,22 +726,34 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 					const { fetch: apiFetch } = yield* makeApiHandler
 					const session = yield* createIdleSession(apiFetch)
 					const agent = { name: "Assistant", model: "gpt-4o-mini" }
-					const cases: ReadonlyArray<readonly [path: string, body: unknown, field: string]> = [
-						["/v1/agents", { ...agent, sytem: "Be brief." }, '["sytem"]'],
-						["/v1/agents", { ...agent, model: { id: "gpt-4o-mini", speed: "fast" } }, '["speed"]'],
-						["/v1/environments", { name: "default", confg: {} }, '["confg"]'],
+					const cases: ReadonlyArray<readonly [path: string, body: unknown, diagnostic: string]> = [
+						[
+							"/v1/agents",
+							{ ...agent, sytem: "Be brief." },
+							'Unknown field "sytem". Did you mean "system"?',
+						],
+						[
+							"/v1/agents",
+							{ ...agent, model: { id: "gpt-4o-mini", speed: "fast" } },
+							'Unknown field "speed".\n  at ["model"]["speed"]',
+						],
+						[
+							"/v1/environments",
+							{ name: "default", confg: {} },
+							'Unknown field "confg". Did you mean "config"?',
+						],
 						[
 							"/v1/sessions",
 							{ agent: "agent_any", environment_id: session.environment_id, titel: "x" },
-							'["titel"]',
+							'Unknown field "titel". Did you mean "title"?',
 						],
 						[
 							`/v1/sessions/${session.id}/events`,
 							{ events: [{ type: "user.interrupt", reason: "stop" }] },
-							'["reason"]',
+							'Unknown field "reason".\n  at ["events"][0]["reason"]',
 						],
 					]
-					for (const [path, body, field] of cases) {
+					for (const [path, body, diagnostic] of cases) {
 						const res = yield* sendRequest(apiFetch, {
 							method: "POST",
 							path,
@@ -749,6 +761,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 							body,
 						})
 						const envelope = (yield* Effect.promise(() => res.json())) as {
+							request_id: string
 							error: { type: string; message: string }
 						}
 						expect({ path, status: res.status, type: envelope.error.type }).toEqual({
@@ -756,7 +769,8 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 							status: 400,
 							type: "invalid_request_error",
 						})
-						expect(envelope.error.message).toContain(field)
+						expect(envelope.request_id).toBeTruthy()
+						expect(envelope.error.message).toBe(diagnostic)
 					}
 
 					const declared = yield* sendRequest(apiFetch, {
