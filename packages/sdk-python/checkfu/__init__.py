@@ -137,8 +137,12 @@ def _check_stream(response):
 class _Events:
     def __init__(self):
         self.data = []
+        self.first_line = True
 
     def feed(self, line):
+        if self.first_line:
+            self.first_line = False
+            line = line.removeprefix("\ufeff")
         if not line and self.data:
             payload = "\n".join(self.data)
             self.data.clear()
