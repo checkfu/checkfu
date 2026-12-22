@@ -4,7 +4,6 @@ import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
 import * as Prompt from "effect/cli/Prompt"
-import * as Clock from "effect/Clock"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
@@ -278,7 +277,6 @@ const waitForConversation = (
 	seconds: number,
 ): Effect.Effect<Option.Option<ChannelConversation>, CliFailure, Stdio.Stdio> =>
 	Effect.gen(function* () {
-		const deadline = (yield* Clock.currentTimeMillis) + seconds * 1000
 		yield* writeStderrLine(
 			`Send your bot a message now. Waiting up to ${seconds === 1 ? "1 second" : `${seconds} seconds`} for it (Ctrl-C stops waiting; the channel stays set up).`,
 		)
@@ -287,13 +285,14 @@ const waitForConversation = (
 			if (Option.isSome(found)) {
 				return found
 			}
-			const remaining = deadline - (yield* Clock.currentTimeMillis)
-			if (remaining <= 0) {
-				return Option.none()
-			}
-			yield* Effect.sleep(Duration.millis(Math.min(POLL_INTERVAL_MS, remaining)))
+			yield* Effect.sleep(Duration.millis(POLL_INTERVAL_MS))
 		}
-	})
+	}).pipe(
+		Effect.timeoutOrElse({
+			duration: Duration.seconds(seconds),
+			orElse: () => Effect.succeed(Option.none<ChannelConversation>()),
+		}),
+	)
 
 const describeChannel = (name: string, agent: Named, channel: InboundChannel, created: boolean) => [
 	`${created ? "Added" : "Already added:"} ${name} channel ${channel.id} for agent ${agent.name} (${agent.id})`,

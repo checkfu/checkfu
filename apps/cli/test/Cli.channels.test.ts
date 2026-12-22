@@ -576,7 +576,7 @@ describe("checkfu channels add", () => {
 				expect(JSON.parse(result.stdout)).toMatchObject({ created: true, conversation: null })
 				expect(result.stderr).toContain("No message reached Telegram channel")
 				expect(result.stderr).toContain(`channels add telegram --agent ${ids["Support"]}`)
-				expect(fake.polls).toBeGreaterThanOrEqual(1)
+				expect(fake.polls).toBe(1)
 			}),
 		),
 	)
