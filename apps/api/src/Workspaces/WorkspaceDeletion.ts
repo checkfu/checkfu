@@ -114,6 +114,22 @@ export const runWorkspaceDeletionStep = Effect.fnUntraced(function* (step: Works
 		return next("records")
 	}
 	// Persisted callbacks can already be at records when a Worker upgrades.
+	const pending = yield* tenant.pendingSessionCleanup(workspaceId)
+	if (pending.length > 0) {
+		const runner = yield* SessionRunner
+		yield* Effect.forEach(
+			pending,
+			(id) =>
+				Effect.gen(function* () {
+					if (!(yield* runner.finishDeletion(SessionId.make(id)))) {
+						return yield* Effect.die(new Error("Session cleanup pending"))
+					}
+					yield* tenant.confirmSessionCleanup(workspaceId, id)
+				}),
+			{ concurrency: 4, discard: true },
+		)
+		return next("records")
+	}
 	const bytes = yield* tenant.eraseWorkspaceBytePage(workspaceId)
 	if (bytes.length > 0) {
 		const files = yield* FileStore

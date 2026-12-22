@@ -824,6 +824,30 @@ ORDER BY 1 LIMIT ?`,
 			take,
 		).map((row) => ({ id: rowString(row, "id"), epoch: rowNullableNumber(row, "platform_epoch") }))
 
+	const usageErased = (workspace: string) =>
+		sqlOne(
+			sql,
+			"SELECT 1 FROM workspace_byte_erasure WHERE workspace_id=? AND usage_erased=1",
+			workspace,
+		) !== undefined
+
+	// A deleted listing owns the pending identity until retention transfers it to retired_sessions.
+	const pendingSessionCleanup = (workspace: string) =>
+		sqlAll(
+			sql,
+			`SELECT id FROM listing WHERE workspace_id=? AND kind='session' AND status=2 AND cleanup_done=0 UNION ALL SELECT id FROM retired_sessions WHERE workspace_id=? LIMIT 25`,
+			workspace,
+			workspace,
+		).map((row) => rowString(row, "id"))
+	const confirmSessionCleanup = (workspace: string, id: string): void => {
+		sql.exec(
+			"UPDATE listing SET cleanup_done=1 WHERE workspace_id=? AND kind='session' AND status=2 AND id=?",
+			workspace,
+			id,
+		)
+		sql.exec("DELETE FROM retired_sessions WHERE workspace_id=? AND id=?", workspace, id)
+	}
+
 	const recordListingRows = (
 		rows: ReadonlyArray<TenantListingUpsertRow>,
 		links: ReadonlyArray<TenantListingSessionLink>,
@@ -849,6 +873,19 @@ ORDER BY 1 LIMIT ?`,
 				}
 			}
 			for (const row of rows) {
+				if (
+					row.kind === "session" &&
+					row.status === 2 &&
+					(usageErased(row.workspace_id) ||
+						sqlOne(
+							sql,
+							"SELECT 1 FROM retired_sessions WHERE workspace_id=? AND id=?",
+							row.workspace_id,
+							row.id,
+						))
+				) {
+					continue
+				}
 				sql.exec(
 					`INSERT INTO listing (
 						kind, id, workspace_id, created_at, agent_id, status,
@@ -1197,6 +1234,9 @@ ORDER BY 1 LIMIT ?`,
 	const recordUsageSettlement = (
 		entry: TenantUsageLedgerRow,
 	): TenantSettleWorkspaceBudgetsResult => {
+		if (usageErased(entry.workspace_id)) {
+			return { alerts: [], runaway: false, recorded_budget_ids: [] }
+		}
 		const automationId = entry.automation_id ?? ""
 		sql.transaction(() => {
 			const inserted = sqlAll(
@@ -1276,6 +1316,9 @@ ORDER BY 1 LIMIT ?`,
 	const failureIssues = makeTenantFailureIssues(sql)
 
 	const recordTimeUsage = (entry: TenantTimeUsageRow): TenantSettleWorkspaceBudgetsResult => {
+		if (usageErased(entry.workspace_id)) {
+			return { alerts: [], runaway: false, recorded_budget_ids: [] }
+		}
 		sql.exec(
 			`INSERT INTO ${TIME_USAGE_TABLE[entry.meter]} (id, workspace_id, session_id, agent_id, automation_id, duration_ms, occurred_at_ms)
 			VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -1878,6 +1921,15 @@ ORDER BY 1 LIMIT ?`,
 	}
 
 	const deleteUsageLedgerRowsByWorkspace = (workspaceId: string): number => {
+		sql.transaction(() => {
+			if (pendingSessionCleanup(workspaceId).length) {
+				throw new Error("Session cleanup pending")
+			}
+			sql.exec(
+				"INSERT INTO workspace_byte_erasure(workspace_id,usage_erased) VALUES(?,1) ON CONFLICT(workspace_id) DO UPDATE SET usage_erased=1",
+				workspaceId,
+			)
+		})
 		const countRow = sqlOne(
 			sql,
 			"SELECT COUNT(*) AS n FROM usage_ledger WHERE workspace_id = ?",
@@ -2144,6 +2196,8 @@ ORDER BY 1 LIMIT ?`,
 		aggregateUsageLedgerSeries,
 		pruneExpiredRetentionData,
 		countStorage,
+		pendingSessionCleanup,
+		confirmSessionCleanup,
 		deleteUsageLedgerRowsByWorkspace,
 	}
 }

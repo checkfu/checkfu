@@ -3708,6 +3708,9 @@ FROM session_meta WHERE id=1`,
 		blocksErasure,
 		countDeliverableTimeUsage,
 		getDeletionMarker,
+		// Old deletions may leave a free slot. Read the slot and deliveries together before acknowledging.
+		deletionComplete: () =>
+			getDeletionMarker() === null && getSnapshot() === null && !blocksErasure(),
 		recordDeletionMarker,
 		checkpointDeletion,
 		clearDeletionMarker,

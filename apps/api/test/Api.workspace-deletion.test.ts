@@ -1,3 +1,6 @@
+import * as Clock from "effect/Clock"
+import { vi } from "vitest"
+import { SessionId } from "@checkfu/domain/Session"
 import { ArtifactStore, artifactPrefix } from "../src/Artifacts/ArtifactStore.ts"
 import { fileContentKey } from "../src/Files/FileStore.ts"
 import { DEFAULT_STORAGE_SCOPE } from "../src/Placement.ts"
@@ -460,6 +463,124 @@ it(
 				expect((yield* call("GET", "/v1/audit?action=workspace.deleted")).body).toMatchObject({
 					data: [{ actor_id: "root", resource_id: workspace_id }],
 				})
+			}),
+		)
+	},
+)
+
+it.each(["refused", "committed", "unlisted"])(
+	"keeps the workspace erasing while a Session settlement is %s",
+	{ timeout: 60_000 },
+	async (mode) => {
+		await inWorld((call, world) =>
+			Effect.gen(function* () {
+				const workspace = WorkspaceId.make(
+					idOf((yield* call("POST", "/v1/workspaces", { name: "Usage" })).body),
+				)
+				const headers = { ...AUTH_HEADERS, [WORKSPACE_HEADER]: workspace }
+				const post = (path: string, payload: unknown) => call("POST", path, payload, headers)
+				const agent = idOf((yield* post("/v1/agents", { name: "A", model: "gpt-4o-mini" })).body)
+				const environment_id = idOf((yield* post("/v1/environments", { name: "E" })).body)
+				const id = SessionId.make(
+					idOf((yield* post("/v1/sessions", { agent, environment_id })).body),
+				)
+				const owner = world.tenantClient.storeFor(workspace)
+				const now = yield* Clock.currentTimeMillis
+				const sessions = world.sessionClient
+				const records = vi.spyOn(owner, "recordListingRows")
+				const receive = owner.recordUsageSettlement
+				const settlement = vi.spyOn(owner, "recordUsageSettlement").mockImplementation((entry) => {
+					if (mode === "committed") {
+						receive(entry)
+					}
+					throw new Error("no reply")
+				})
+				sessions.storeFor(id).enqueueUsageSettlement({
+					requestId: "req_last",
+					model: "openai/gpt-4o-mini",
+					inputTokens: 10,
+					outputTokens: 5,
+					costMicroUsd: 42,
+					settledAt: now,
+				})
+				const tenants = yield* TenantClient
+				const runner = yield* SessionRunner
+				if (mode === "unlisted") {
+					expect(yield* runner.deleteSession(id, workspace)).toBe(true)
+				}
+				expect((yield* tenants.directory.beginWorkspaceErasure(workspace, false)).ok).toBe(true)
+				let page: WorkspaceDeletionStep = firstWorkspaceDeletionStep(workspace)
+				if (mode === "unlisted") {
+					page = { ...page, phase: "records" }
+				}
+				for (let n = 0; n < 5 && page.phase !== "records"; n++) {
+					const next = yield* runWorkspaceDeletionStep(page)
+					if (!next) {
+						throw new Error("workspace finished before records")
+					}
+					page = next
+				}
+				expect(sessions.storeFor(id).countPendingOutbox()).toBe(1)
+				if (mode === "unlisted") {
+					owner.pruneExpiredRetentionData(now + 31 * 86_400_000)
+				}
+				expect(owner.pendingSessionCleanup(workspace)).toEqual([id])
+				expect(() => owner.deleteUsageLedgerRowsByWorkspace(workspace)).toThrow(
+					"Session cleanup pending",
+				)
+				const replay = () => runWorkspaceDeletionStep(page)
+				expect(Exit.isFailure(yield* Effect.exit(replay()))).toBe(true)
+				const pending = (yield* tenants.directory.getWorkspace(workspace))?.status
+				const entry = settlement.mock.calls[0]?.[0]
+				if (!entry) {
+					throw new Error("missing delivery")
+				}
+				settlement.mockRestore()
+				sessions.restart(id)
+				const db = sessions.dbFor(id)
+				db.exec("UPDATE tenant_outbox SET next_attempt_at=0")
+				const fire = () =>
+					Effect.promise(() => sessions.controllerFor(id).fireAlarm(now + 3_600_000))
+				const ack = vi.spyOn(owner, "confirmSessionCleanup")
+				if (mode === "unlisted") {
+					ack.mockImplementationOnce(() => {
+						throw new Error("acknowledgement unavailable")
+					})
+				}
+				yield* fire()
+				expect(ack).toHaveBeenCalledWith(workspace, id)
+				ack.mockRestore()
+				expect(owner.pendingSessionCleanup(workspace)).toEqual(mode === "unlisted" ? [id] : [])
+				sessions.restart(id)
+				expect(sessions.storeFor(id).getDeletionMarker()).toBeNull()
+				expect(sessions.storeFor(id).countPendingOutbox()).toBe(0)
+				const deletion = records.mock.calls
+					.flatMap(([rows]) => rows)
+					.find((row) => row.id === id && row.status === 2)
+				records.mockRestore()
+				if (!deletion) {
+					throw new Error("missing Session unlisting")
+				}
+				owner.recordListingRows([deletion], [])
+				if (mode === "committed") {
+					owner.pruneExpiredRetentionData(now + 31 * 86_400_000)
+					owner.recordListingRows([deletion], [])
+				}
+				expect(owner.pendingSessionCleanup(workspace)).toEqual(mode === "refused" ? [] : [id])
+				const requests = () =>
+					owner.listUsageLedgerRows({ workspace_id: workspace }).totals.requests
+				expect(requests()).toBe(1)
+				expect(pending).toBe("erasing")
+				for (let n = 0; n < 3; n++) {
+					yield* replay()
+				}
+				expect((yield* call("GET", "/v1/workspaces/" + workspace)).status).toBe(404)
+				sessions.restart(id)
+				yield* fire()
+				expect(receive(entry)).toEqual({ alerts: [], recorded_budget_ids: [], runaway: false })
+				owner.recordListingRows([deletion], [])
+				expect(owner.pendingSessionCleanup(workspace)).toEqual([])
+				expect(requests()).toBe(0)
 			}),
 		)
 	},

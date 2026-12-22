@@ -540,6 +540,10 @@ const makeTenantClientLayer = <E, R>(
 					expireFileReservation: (id, reservation) =>
 						call("expireFileReservation", (s) => s.expireFileReservation(id, reservation)),
 					createFile: (input) => call("createFile", (s) => s.createFile(input)),
+					pendingSessionCleanup: (workspace) =>
+						call("pendingSessionCleanup", (s) => s.pendingSessionCleanup(workspace)),
+					confirmSessionCleanup: (workspace, id) =>
+						call("confirmSessionCleanup", (s) => s.confirmSessionCleanup(workspace, id)),
 					eraseWorkspaceBytePage: (workspaceId) =>
 						call("eraseWorkspaceBytePage", (s) => s.eraseWorkspaceBytePage(workspaceId)),
 					confirmBytePurge: (kind, id) =>
@@ -1029,6 +1033,9 @@ export const makeTenantClientFromStores = (
 				),
 			createFile: (input) =>
 				Effect.map(Clock.currentTimeMillis, (nowMs) => s().createFile({ ...input, now_ms: nowMs })),
+			pendingSessionCleanup: (workspace) => Effect.sync(() => s().pendingSessionCleanup(workspace)),
+			confirmSessionCleanup: (workspace, id) =>
+				Effect.sync(() => s().confirmSessionCleanup(workspace, id)),
 			eraseWorkspaceBytePage: (workspaceId) =>
 				Effect.map(Clock.currentTimeMillis, (now) => s().eraseWorkspaceBytePage(workspaceId, now)),
 			confirmBytePurge: (kind, id) => Effect.sync(() => s().confirmBytePurge(kind, id)),

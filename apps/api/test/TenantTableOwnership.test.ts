@@ -65,6 +65,7 @@ const LIVE_TENANT_TABLE_OWNERS = {
 	memories_v2: "memory",
 	memory_store_directory: "memory_store_directory",
 	session_directory: "session_directory",
+	retired_sessions: "retired_session_cleanup",
 	listing: "listing",
 	session_listing_memory: "session_listing_memory",
 	session_listing_vaults: "session_listing_vaults",
