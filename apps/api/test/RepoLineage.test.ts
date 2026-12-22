@@ -1226,6 +1226,7 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 				sql,
 				r2: r2.port,
 				alarmPlatform: {
+					getAlarm: () => armed.at(-1) ?? null,
 					setAlarm: (atMs) => {
 						armed.push(atMs)
 					},
@@ -1250,7 +1251,13 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 			armed.length = 0
 			clock += 1000
 			await Effect.runPromise(wake().resume())
-			expect(armed).toEqual([])
+			expect(armed).toEqual([clock + 2000])
+			await Effect.runPromise(wake().resume())
+			expect(armed).toEqual([clock + 2000])
+			armed.push(clock + 500)
+			await Effect.runPromise(wake().resume())
+			expect(armed).toEqual([clock + 2000, clock + 500])
+			armed.length = 0
 
 			clock += 10_000
 			const woken = wake()

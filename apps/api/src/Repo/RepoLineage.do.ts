@@ -253,12 +253,17 @@ export const makeRepoLineageController = (options: {
 		Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 			Effect.promise(async () => {
 				const currentStore = store()
-				if (await alarms().resumeOverdue(nowMs)) {
-					return
-				}
-				if (existingOutboxFlushDueAt() === null && currentStore.nextR2OutboxAttemptAt() !== null) {
-					await scheduleOutboxFlush(nowMs)
-				}
+				await alarms().resume(
+					nowMs,
+					currentStore.nextR2OutboxAttemptAt() === null
+						? undefined
+						: {
+								jobId: OUTBOX_FLUSH_JOB_ID,
+								kind: OUTBOX_FLUSH_JOB_KIND,
+								dueAt: nowMs + OUTBOX_INITIAL_DELAY_MS,
+								policy: "retry",
+							},
+				)
 			}),
 		)
 
@@ -408,6 +413,7 @@ export const RepoLineageDOLive = RepoLineageDO.make(
 					sql,
 					r2: r2Port,
 					alarmPlatform: {
+						getAlarm: () => storage.getAlarm(),
 						setAlarm: (at) => storage.setAlarm(at),
 						deleteAlarm: () => storage.deleteAlarm(),
 					},

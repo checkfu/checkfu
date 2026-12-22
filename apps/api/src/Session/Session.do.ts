@@ -248,6 +248,7 @@ export interface SessionObjectControllerOptions {
 
 /** Controller exposing `SessionObjectShape` plus direct alarm execution and store access. */
 export type SessionObjectController = SessionObjectShape & {
+	readonly resume: (nowMs: number) => Promise<void>
 	readonly fireAlarm: (atMs?: number) => Promise<void>
 	readonly store: SessionStore
 }
@@ -2247,6 +2248,21 @@ export const makeSessionObjectController = (
 
 	return {
 		...shape,
+		resume: async (nowMs) => {
+			const pending = store().countPendingOutbox() > 0
+			await alarms().resume(
+				nowMs,
+				pending
+					? {
+							jobId: OUTBOX_FLUSH_JOB_ID,
+							kind: OUTBOX_JOB_KIND,
+							dueAt: nowMs + OUTBOX_INITIAL_DELAY_MS,
+							policy: "retry",
+						}
+					: undefined,
+			)
+			outboxAlarmArmed = pending
+		},
 		fireAlarm,
 		get store() {
 			return store()
@@ -2343,6 +2359,7 @@ export const SessionDOLive = SessionDO.make(
 				const controller = makeSessionObjectController({
 					sql,
 					alarmPlatform: {
+						getAlarm: () => storage.getAlarm(),
 						setAlarm: (at) => storage.setAlarm(at),
 						deleteAlarm: () => storage.deleteAlarm(),
 					},
@@ -2413,6 +2430,9 @@ export const SessionDOLive = SessionDO.make(
 					runEffect: runWith,
 				})
 
+				yield* Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+					Effect.promise(() => controller.resume(nowMs)),
+				)
 				const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
 					Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
 						Effect.promise(() => controller.fireAlarm(nowMs)),
