@@ -1,3 +1,4 @@
+import { patchAutomationDetails } from "./PlatformDispatch.ts"
 import { reconcileArchive } from "./AutomationArchive.ts"
 import * as Option from "effect/Option"
 import { TenantClient } from "../Tenant/TenantClient.ts"
@@ -15,10 +16,11 @@ import { AutomationRunDO } from "./AutomationRun.do.ts"
 import type { AutomationRunObjectShape } from "./AutomationRun.do.ts"
 import type { AutomationRunStore, AutomationStore } from "./AutomationStore.ts"
 
-export type AutomationStub = AutomationObjectShape
+export type AutomationStub = Omit<AutomationObjectShape, "dispatchPlatform">
 export type AutomationRunStub = AutomationRunObjectShape
 
 export interface AutomationClientService {
+	readonly dispatchPlatform?: AutomationObjectShape["dispatchPlatform"]
 	readonly forAutomation: (automationId: string) => AutomationStub
 	readonly forRun: (runId: string) => AutomationRunStub
 }
@@ -155,7 +157,14 @@ export const AutomationClientLive = Layer.effect(
 			}
 		}
 
-		return { forAutomation, forRun } satisfies AutomationClientService
+		return {
+			forAutomation,
+			forRun,
+			dispatchPlatform: (page) =>
+				Effect.suspend(() =>
+					run(automationStubs("platform:" + page.event.workspaceId).dispatchPlatform(page)),
+				),
+		} satisfies AutomationClientService
 	}),
 )
 
@@ -192,7 +201,8 @@ export const makeAutomationClientFromStores = (
 			admitRun: (input) => runSync(() => s().admitRun(input)),
 			releaseRun: (runId, status) => runSync(() => s().releaseRun(runId, status)),
 			getDetails: () => runSync(() => s().getDetails()),
-			patchDetails: (patch) => runSync(() => s().patchDetails(patch)),
+			patchDetails: (patch) =>
+				Effect.flatMap(runSync(s), (store) => patchAutomationDetails(store, tenants, patch)),
 			recordVersion: (input) => runSync(() => s().recordVersion(input)),
 			getVersion: (version) => runSync(() => s().getVersion(version)),
 			listVersions: (limit) => runSync(() => s().listVersions(limit)),

@@ -772,6 +772,58 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		return row === undefined ? null : rowNullableNumber(row, "not_before")
 	}
 
+	// While a change crosses the object boundary every event must reconsider this target.
+	const editingPlatform = (id: string, workspace: string) => {
+		const row = sqlOne(
+			sql,
+			"UPDATE listing SET platform_known=0,platform_epoch=platform_epoch+1 WHERE kind='automation' AND id=? AND workspace_id=? RETURNING platform_epoch",
+			id,
+			workspace,
+		)
+		return row === undefined ? 0 : rowNumber(row, "platform_epoch")
+	}
+	const indexPlatform = (input: {
+		readonly id: string
+		readonly workspace: string
+		readonly events: ReadonlyArray<string>
+		readonly epoch: number
+	}) =>
+		sql.transaction(() => {
+			const { id, workspace, epoch } = input
+
+			if (
+				!sqlOne(
+					sql,
+					"UPDATE listing SET platform_known=1 WHERE kind='automation' AND id=? AND workspace_id=? AND platform_epoch=? AND platform_known=0 RETURNING id",
+					id,
+					workspace,
+					epoch,
+				)
+			) {
+				return
+			}
+			sql.exec("DELETE FROM platform_targets WHERE id=?", id)
+			for (const event of new Set(input.events)) {
+				sql.exec("INSERT INTO platform_targets VALUES(?,?,?)", workspace, event, id)
+			}
+		})
+	const platformPage = (workspace: string, event: string, after: string, take: number) =>
+		sqlAll(
+			sql,
+			`
+SELECT id,platform_epoch FROM listing WHERE workspace_id=? AND kind='automation' AND status=0 AND platform_known=0 AND id>?
+UNION ALL
+SELECT t.id,NULL FROM platform_targets t JOIN listing l ON l.id=t.id AND l.kind='automation'
+WHERE t.workspace=? AND t.event=? AND t.id>? AND l.workspace_id=t.workspace AND l.status=0 AND l.platform_known=1
+ORDER BY 1 LIMIT ?`,
+			workspace,
+			after,
+			workspace,
+			event,
+			after,
+			take,
+		).map((row) => ({ id: rowString(row, "id"), epoch: rowNullableNumber(row, "platform_epoch") }))
+
 	const recordListingRows = (
 		rows: ReadonlyArray<TenantListingUpsertRow>,
 		links: ReadonlyArray<TenantListingSessionLink>,
@@ -2061,6 +2113,9 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		revokeApiKey,
 		cutSessionTokens,
 		sessionTokensNotBefore,
+		editingPlatform,
+		indexPlatform,
+		platformPage,
 		recordListingRows,
 		pageListingRows,
 		getListingRow,

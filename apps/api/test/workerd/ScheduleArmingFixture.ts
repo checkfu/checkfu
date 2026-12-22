@@ -241,6 +241,7 @@ const fixtureExecutorLayer = Layer.effect(
 				}),
 			findRecoverableStep: () => Effect.undefined,
 			dispatchPlatformEvent: () => Effect.void,
+			dispatchPlatformPage: unavailableRunExecutor,
 		} satisfies AutomationRunExecutorService
 	}),
 ).pipe(Layer.provide(automationClientLayer))

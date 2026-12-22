@@ -1,3 +1,4 @@
+import type { PlatformPage } from "./PlatformDispatch.ts"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import {
 	AGENT_UNAVAILABLE,
@@ -4352,7 +4353,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			const scheduledAt = input.scheduled_at
 			const attempt =
 				input.trigger_type === "platform" && input.slot_id !== null && input.slot_id !== undefined
-					? yield* nextUuid()
+					? (input.platformAttempt ?? (yield* nextUuid()))
 					: undefined
 			const admit = autoStub.admitRun({
 				...(attempt === undefined ? {} : { platformAttempt: attempt }),
@@ -4377,6 +4378,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				return { status: "at_capacity" as const, retry_at_ms: nowMs + 5000 }
 			}
 			const runId = admission.runId
+			if (
+				input.platformAttempt !== undefined &&
+				(yield* automations.forRun(runId).getRun()) !== null
+			) {
+				return { status: "duplicate" as const, run_id: runId }
+			}
 			unheldRunId = runId
 			const runNumber = admission.runNumber ?? details.runs_count + 1
 			// Claimed only once admitted, so a slot refused for capacity can be tried again.
@@ -5467,10 +5474,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 
 	const isPlatformEvent = Schema.is(AutomationPlatformTrigger.fields.event)
 
-	const dispatchPlatformEvent: AutomationRunExecutorService["dispatchPlatformEvent"] = (event) =>
+	const pageSize = 8
+	const dispatchPlatformPage: AutomationRunExecutorService["dispatchPlatformPage"] = (page) =>
 		Effect.gen(function* () {
+			const { event } = page
 			if (!isPlatformEvent(event.eventType)) {
-				return
+				return []
 			}
 			let producer: { readonly automation_id: AutomationId; readonly run_id: string } | undefined
 			const sessionId =
@@ -5521,35 +5530,37 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			}
 
 			const tenant = tenants.forTenant(event.workspaceId)
-			let after: { readonly created_at: number; readonly id: string } | undefined
-			for (;;) {
-				const rows = yield* tenant.pageListingRows(
-					{
-						kind: "automation",
-						workspace_id: event.workspaceId,
-						include_archived: false,
-						agent_id: null,
-						order: "asc",
-					},
-					after,
-					100,
-				)
-				for (const row of rows) {
+			const rows =
+				page.retry === undefined
+					? (page.first ??
+						(yield* tenant.platformPage(event.workspaceId, event.eventType, page.after, pageSize)))
+					: [{ id: page.retry, epoch: null }]
+			const work: Array<PlatformPage> = []
+			for (const row of rows) {
+				const retry = yield* Effect.gen(function* () {
 					const targetId = AutomationId.make(row.id)
 					const autoStub = automations.forAutomation(targetId)
 					const config = yield* autoStub.getConfig()
 					if (
 						config === null ||
-						config.status !== "active" ||
+						config.status === "archived" ||
 						config.tenantId !== event.workspaceId
 					) {
-						continue
+						return false
 					}
 					const details = yield* autoStub.getDetails()
 					const triggers = decodePlatformAutomationConfig(details.platform_config_json ?? undefined)
+					if (row.epoch !== null && !details.platformEditing) {
+						yield* tenant.indexPlatform({
+							id: row.id,
+							workspace: event.workspaceId,
+							epoch: row.epoch,
+							events: triggers.map((trigger) => trigger.event),
+						})
+					}
 					const matched = triggers.find((candidate) => candidate.event === event.eventType)
-					if (matched === undefined) {
-						continue
+					if (matched === undefined || config.status !== "active") {
+						return false
 					}
 					const nextOrigin = nextPlatformAutomationOrigin(
 						targetId,
@@ -5558,7 +5569,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						sourceTrigger?.ancestors?.map((a) => AutomationId.make(a)),
 					)
 					if (nextOrigin === null) {
-						continue
+						return false
 					}
 					const dedupe = triggerDedupeKey(matched.dedupe, body)
 					const receiptKey =
@@ -5566,34 +5577,55 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							? `$internal:platform_event:${event.eventType}:delivery:${event.eventId}`
 							: `$internal:platform_event:${event.eventType}:dedupe:${dedupe}`
 					const already = yield* autoStub.getPollingCursor(receiptKey)
-					if (already !== null) {
-						continue
+					if (already !== null && already !== page.attempt) {
+						return false
 					}
 					const started = yield* startRunInternal({
 						slot_id: receiptKey,
+						platformAttempt: page.attempt,
 						automation_id: targetId,
 						workspace_id: event.workspaceId,
 						trigger_type: "platform",
 						delivery,
 						platform_origin: nextOrigin,
 					})
-					if (started.status === "at_capacity") {
-						yield* Effect.logWarning("Platform delivery pending capacity", {
-							targetId,
-							eventId: event.eventId,
-							retry_at_ms: started.retry_at_ms,
-						})
-					}
+					return started.status === "at_capacity"
+				}).pipe(Effect.catchDefect(() => Effect.succeed(true)))
+				if (retry) {
+					work.push({ event, attempt: page.attempt, after: page.after, retry: row.id })
 				}
-				if (rows.length < 100) {
-					break
-				}
-				const last = rows.at(-1)
-				if (last === undefined) {
-					break
-				}
-				after = { created_at: last.created_at, id: last.id }
 			}
+			const last = rows.at(-1)
+			if (last && rows.length === pageSize) {
+				work.push({ event, attempt: page.attempt, after: last.id })
+			}
+			return work
+		})
+
+	const inlinePage = (page: PlatformPage): Effect.Effect<void> =>
+		Effect.gen(function* () {
+			for (const next of yield* dispatchPlatformPage(page)) {
+				yield* Effect.forkIn(
+					next.retry === undefined
+						? inlinePage(next)
+						: Effect.andThen(Effect.sleep(5000), inlinePage(next)),
+					scope,
+				)
+			}
+		})
+	const dispatchPlatformEvent: AutomationRunExecutorService["dispatchPlatformEvent"] = (event) =>
+		Effect.gen(function* () {
+			if (!isPlatformEvent(event.eventType)) {
+				return
+			}
+			const first = yield* tenants
+				.forTenant(event.workspaceId)
+				.platformPage(event.workspaceId, event.eventType, "", pageSize)
+			if (first.length === 0) {
+				return
+			}
+			const page = { event, attempt: yield* nextUuid(), after: "", first }
+			yield* (remoteAutomations.dispatchPlatform ?? inlinePage)(page)
 		}).pipe(Effect.catchDefect((defect) => Effect.logError("dispatchPlatformEvent defect", defect)))
 
 	return {
@@ -5607,6 +5639,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		requestCancel,
 		recoverRun,
 		findRecoverableStep,
+		dispatchPlatformPage,
 		dispatchPlatformEvent,
 		pollAutomation: makePoll(automations, startRun),
 	} satisfies AutomationRunExecutorService

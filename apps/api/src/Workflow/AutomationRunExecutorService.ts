@@ -1,3 +1,4 @@
+import type { DeliverPlatformPage } from "./PlatformDispatch.ts"
 import type {
 	AutomationDelivery,
 	AutomationId,
@@ -24,6 +25,7 @@ export interface StartAutomationRunInput {
 	readonly scheduled_at?: number
 	readonly resume_from_run_id?: string
 	readonly start_node?: string
+	readonly platformAttempt?: string
 	readonly platform_origin?: PlatformAutomationOrigin
 }
 
@@ -105,6 +107,7 @@ export interface AutomationRunExecutorService {
 	readonly findRecoverableStep: (input: {
 		readonly run_id: string
 	}) => Effect.Effect<RecoverableStepCandidate | undefined>
+	readonly dispatchPlatformPage: DeliverPlatformPage
 	readonly dispatchPlatformEvent: (event: PlatformEventInput) => Effect.Effect<void>
 	/** Polls an Automation's source for its poll alarm, starting a run for new items. */
 	readonly pollAutomation: (input: PollTickInput) => Effect.Effect<PollRearm>

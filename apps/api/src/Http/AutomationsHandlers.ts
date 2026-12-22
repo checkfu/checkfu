@@ -14,6 +14,7 @@ import {
 	calibrateDecision,
 	criteriaArtifactRead,
 	decodeAutomationPolling,
+	decodePlatformAutomationConfig,
 	encodeAutomationPolling,
 	encodePlatformAutomationConfig,
 	hasAutomationSessionInputs,
@@ -1544,6 +1545,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				session_inputs_json: sessionInputsJson,
 				revision: nextRevision,
 			})
+
 			yield* stub.recordVersion({
 				version: nextRevision,
 				name: definition.name,
@@ -1778,6 +1780,17 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					[],
 				)
 				.pipe(Effect.ignore)
+			const snapshot = yield* autoStub.getDetails()
+			if (!snapshot.platformEditing) {
+				yield* tenant.indexPlatform({
+					id,
+					workspace: workspaceId,
+					epoch: 0,
+					events: decodePlatformAutomationConfig(snapshot.platform_config_json ?? undefined).map(
+						(trigger) => trigger.event,
+					),
+				})
+			}
 			yield* armAlarmsIfActive(id, "active", scheduleJson)
 			yield* publishAutomationEvent("automation.created", id, workspaceId, "created")
 			const stats = yield* readAutomationStats(autoStub)
@@ -1999,6 +2012,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				metadata_json: metadata,
 				revision: nextRevision,
 			})
+
 			yield* stub.recordVersion({
 				version: nextRevision,
 				name: nextName,

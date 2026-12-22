@@ -241,6 +241,9 @@ const makeTenantClientLayer = <E, R>(
 						call("sessionTokensNotBefore", (s) => s.sessionTokensNotBefore(sessionId)),
 					createApiKey: (input) => call("createApiKey", (s) => s.createApiKey(input)),
 					revokeApiKey: (id) => call("revokeApiKey", (s) => s.revokeApiKey(id)),
+					editingPlatform: (...args) => call("editingPlatform", (s) => s.editingPlatform(...args)),
+					indexPlatform: (...args) => call("indexPlatform", (s) => s.indexPlatform(...args)),
+					platformPage: (...args) => call("platformPage", (s) => s.platformPage(...args)),
 					recordListingRows: (rows, mounts) =>
 						call("recordListingRows", (s) => s.recordListingRows(rows, mounts)),
 					pageListingRows: (filter, after, limit) =>
@@ -662,6 +665,9 @@ export const makeTenantClientFromStores = (
 					})
 				}),
 			revokeApiKey: (id) => Effect.sync(() => s().revokeApiKey(id)),
+			editingPlatform: (...args) => Effect.sync(() => s().editingPlatform(...args)),
+			indexPlatform: (...args) => Effect.sync(() => s().indexPlatform(...args)),
+			platformPage: (...args) => Effect.sync(() => s().platformPage(...args)),
 			recordListingRows: (rows, mounts) => Effect.sync(() => s().recordListingRows(rows, mounts)),
 			pageListingRows: (filter, after, limit) =>
 				Effect.sync(() => s().pageListingRows(filter, after, limit)),

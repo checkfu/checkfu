@@ -1,3 +1,4 @@
+import { PlatformDriver } from "./Workflow/PlatformDispatch.ts"
 import type { WebhookEventPublication } from "@checkfu/domain/Webhook"
 import { McpEventRunner } from "./Incoming/McpEventRunner.ts"
 import {
@@ -67,6 +68,9 @@ export const automationDrivers = (
 				Effect.flatMap(executor, (runs) => runs.settleExhaustedRun(input)),
 			drivePiece: (input) => Effect.flatMap(executor, (runs) => runs.drivePiece(input)),
 		}),
+		Layer.succeed(PlatformDriver, (page) =>
+			Effect.flatMap(executor, (runs) => runs.dispatchPlatformPage(page)),
+		),
 		Layer.succeed(AutomationScheduleDriver, {
 			fire: (input) => Effect.flatMap(executor, (runs) => fireScheduleTick(runs.startRun)(input)),
 		}),
