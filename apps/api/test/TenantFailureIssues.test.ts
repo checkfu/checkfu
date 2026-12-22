@@ -29,6 +29,58 @@ const failed = (id: string, finishedAt: number, fields: Partial<TenantRunIndexRe
 })
 
 describe("Failure issues", () => {
+	it.each(["123", "132", "213", "231", "312", "321"])(
+		"opens once for delivery order %s",
+		(order) => {
+			const { sql, close } = makeTestDoSql()
+			try {
+				const tenant = makeTenantStore(sql, () => 0)
+				const list = () => tenant.listFailureIssues({ workspace_id: "ws_1" }, null, 10).data
+				for (const n of order) {
+					tenant.recordRunIndex(failed("r" + n, Number(n) * hour), 4 * hour)
+				}
+				const issues = list()
+				expect(issues).toMatchObject([
+					{
+						status: "open",
+						occurrences: 3,
+						first_seen_at: hour,
+						last_seen_at: 3 * hour,
+						examples: [{ run_id: "r3" }, { run_id: "r2" }, { run_id: "r1" }],
+					},
+				])
+				tenant.recordRunIndex(failed("r1", hour), 5 * hour)
+				expect(list()).toEqual(issues)
+			} finally {
+				close()
+			}
+		},
+	)
+
+	it("counts ties by ID but excludes the exact day boundary", () => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			const tenant = makeTenantStore(sql, () => 0)
+			const list = () => tenant.listFailureIssues({ workspace_id: "ws_1" }, null, 10).data
+			for (const [id, n] of [
+				["a", 1],
+				["c", 25],
+				["b", 13],
+			] as const) {
+				tenant.recordRunIndex(failed(id, n * hour), 26 * hour)
+			}
+			expect(list()).toEqual([])
+			for (const id of ["z", "x", "y"]) {
+				tenant.recordRunIndex(failed(id, 51 * hour), 52 * hour)
+			}
+			expect(list()).toMatchObject([
+				{ first_seen_at: 51 * hour, last_seen_at: 51 * hour, occurrences: 6 },
+			])
+		} finally {
+			close()
+		}
+	})
+
 	it("open on the third failure within a day, per agent version and error type, and not for failures further apart", () => {
 		const { sql, close } = makeTestDoSql()
 		try {

@@ -115,23 +115,37 @@ export const makeTenantFailureIssues = (sql: DoSql) => {
 			...key,
 		)
 		if (existing === undefined) {
-			const recent = sqlOne(
-				sql,
-				`SELECT COUNT(*) AS n, MIN(finished_at) AS first ${failedRuns} AND finished_at > ? AND finished_at <= ?`,
-				...key,
-				run.finished_at - DAY_MS,
-				run.finished_at,
-			)
-			if (recent === undefined || rowNumber(recent, "n") < FAILURE_ISSUE_THRESHOLD) {
+			// Every new qualifying window contains this run, so only its nearest neighbors matter.
+			const neighbors = (before: boolean) =>
+				sqlAll(
+					sql,
+					`SELECT finished_at ${failedRuns} AND (finished_at, id) ${before ? "<" : ">"} (?, ?)
+ORDER BY ${before ? "finished_at DESC, id DESC" : "finished_at ASC, id ASC"} LIMIT ?`,
+					...key,
+					run.finished_at,
+					run.id,
+					FAILURE_ISSUE_THRESHOLD - 1,
+				).map((row) => rowNumber(row, "finished_at"))
+			const times = [...neighbors(true).reverse(), run.finished_at, ...neighbors(false)]
+			const first = times.find((time, index) => {
+				const last = times[index + FAILURE_ISSUE_THRESHOLD - 1]
+				return last !== undefined && last - time < DAY_MS
+			})
+			if (first === undefined) {
 				return
 			}
+			const newest = sqlOne(
+				sql,
+				`SELECT finished_at ${failedRuns} ORDER BY finished_at DESC, id DESC LIMIT 1`,
+				...key,
+			)
 			sql.exec(
 				`INSERT INTO failure_issues (id, workspace_id, agent_id, agent_version, error_type, status, resolution_note, first_seen_at, last_seen_at, status_changed_at, created_at)
 				VALUES ('iss_' || lower(hex(randomblob(12))), ?, ?, ?, ?, 'open', NULL, ?, ?, NULL, ?)
 				ON CONFLICT (workspace_id, agent_id, agent_version, error_type) DO NOTHING`,
 				...key,
-				rowNumber(recent, "first"),
-				run.finished_at,
+				first,
+				newest === undefined ? run.finished_at : rowNumber(newest, "finished_at"),
 				nowMs,
 			)
 			return
