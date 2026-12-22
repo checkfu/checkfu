@@ -140,11 +140,10 @@ def _setting(name, value):
 
 class _Client:
     def __init__(self, *, base_url=None, api_key=None, workspace=None, timeout=60):
-        base = _setting("base_url", base_url)
+        url = httpx.URL(_setting("base_url", base_url))
         key = _setting("api_key", api_key).strip()
         if not key.isascii() or not key.isprintable():
             raise ValueError("Invalid api_key or CHECKFU_API_KEY")
-        url = httpx.URL(base)
         if not url.host or url.userinfo or url.query or url.fragment or not (
             url.scheme == "https" or url.scheme == "http" and url.host in ("localhost", "127.0.0.1", "::1")
         ):
@@ -162,6 +161,7 @@ class _Client:
             ):
                 raise ValueError("Invalid workspace or CHECKFU_WORKSPACE")
             headers["X-Checkfu-Workspace"] = workspace
+        base = url.copy_with(raw_path=url.raw_path.rstrip(b"/").removesuffix(b"/v1"))
         self._http = self._transport(base_url=base, headers=headers, timeout=timeout)
         for name, route in _ROUTES.items():
             *groups, operation = name.split(".")

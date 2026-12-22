@@ -102,6 +102,17 @@ class Configuration(unittest.TestCase):
                         self.assertNotIn("fixture-secret", str(exc.exception))
                     transport.assert_not_called()
 
+    def test_base_url_preserves_proxy_before_one_version_suffix(self):
+        for client in (Checkfu, AsyncCheckfu):
+            for base in ("https://server.test", "https://server.test/edge%2Fproxy"):
+                for suffix in ("", "/", "/v1", "/v1/"):
+                    env = {"CHECKFU_BASE_URL": base + suffix, "CHECKFU_API_KEY": "test"}
+                    with self.subTest(client=client, url=base + suffix), patch.dict(
+                        "os.environ", env, clear=True
+                    ), patch.object(client, "_transport") as transport:
+                        client()
+                        self.assertEqual(transport.call_args.kwargs["base_url"], base)
+
     def test_invalid_workspace_never_falls_back_to_default(self):
         for client in (Checkfu, AsyncCheckfu):
             for workspace in (
