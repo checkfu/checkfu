@@ -1,6 +1,10 @@
 import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client"
 import { describe, expect, it } from "@effect/vitest"
+import * as Exit from "effect/Exit"
+import * as Scope from "effect/Scope"
+import * as Clock from "effect/Clock"
+import * as TestClock from "effect/testing/TestClock"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import { GENERATED_API_VERSION, GENERATED_TOOLS } from "../src/generated/Tools.ts"
@@ -52,6 +56,146 @@ const connectMcp = async (
 }
 
 describe("Checkfu Code Mode MCP server", () => {
+	it.live("bounds message waits separately from transport time on both transports", () =>
+		Effect.gen(function* () {
+			const clock = yield* TestClock.make()
+			const mcp = makeMcpWebHandler()
+			yield* Effect.addFinalizer(() => Effect.promise(() => mcp.dispose()))
+			const receipt = { session_id: "sess_1", run_id: "run_1", status: "running" }
+
+			for (const mode of ["legacy", "auto"] as const) {
+				for (const scenario of [
+					undefined,
+					60_000,
+					90_000,
+					120_000,
+					"headers",
+					"body",
+					"no-wait",
+					"invalid",
+					"other",
+					"abort",
+				] as const) {
+					const timeout_ms = typeof scenario === "string" ? 120_000 : scenario
+					if (
+						mode === "legacy" &&
+						(scenario === "invalid" || scenario === "no-wait" || scenario === "other")
+					) {
+						continue
+					}
+					const endpoint = {
+						method: "POST",
+						path: scenario === "other" ? "/v1/agents" : "/v1/agents/agent_1/message",
+					}
+					const caller = yield* Scope.fork(yield* Effect.scope, "sequential")
+					const callerSignal = yield* Scope.provide(Effect.abortSignal, caller)
+					let signal: AbortSignal | undefined
+					const dispatch = Promise.withResolvers<void>()
+					const headers = Promise.withResolvers<Response>()
+					const body = Promise.withResolvers<Uint8Array>()
+					let submitted = 0
+					const api: ApiBinding["Service"] = {
+						fetch: async (input, init) => {
+							const request = new Request(input, init)
+							if (new URL(request.url).pathname === CREDENTIAL_CHECK_PATH) {
+								return Response.json({ type: "authentication_verified" })
+							}
+							signal = request.signal
+							submitted++
+							dispatch.resolve()
+							return headers.promise
+						},
+					}
+					const context = Context.make(ApiBinding, api).pipe(Context.add(Clock.Clock, clock))
+					const client = new Client(
+						{ name: "checkfu-test", version: "1" },
+						{ versionNegotiation: { mode } },
+					)
+					yield* Effect.promise(() =>
+						client.connect(
+							new StreamableHTTPClientTransport(new URL(MCP_URL), {
+								requestInit: { headers: { authorization: `Bearer ${TEST_API_KEY}` } },
+								fetch: (input, init) =>
+									mcp.handler(new Request(input, { ...init, signal: callerSignal }), context),
+							}),
+						),
+					)
+					try {
+						const message = {
+							input: scenario === "invalid" ? "" : "Hello",
+							...(scenario === "no-wait" ? { wait: false } : {}),
+							...(timeout_ms === undefined ? {} : { timeout_ms }),
+						}
+						const result = client.callTool(
+							mode === "legacy"
+								? { name: "message", arguments: { agent_id: "agent_1", ...message } }
+								: {
+										name: "execute_write",
+										arguments: { endpoints: [endpoint], calls: [{ ...endpoint, body: message }] },
+									},
+						)
+						yield* Effect.promise(() => dispatch.promise)
+						if (typeof scenario === "string") {
+							if (scenario === "body") {
+								const reading = Promise.withResolvers<void>()
+								headers.resolve(
+									new Response(
+										new ReadableStream(
+											{
+												pull() {
+													reading.resolve()
+												},
+											},
+											{ highWaterMark: 0 },
+										),
+									),
+								)
+								yield* Effect.promise(() => reading.promise)
+							}
+							if (scenario === "abort") {
+								yield* Scope.close(caller, Exit.void)
+								yield* Effect.promise(() => result.catch(() => undefined))
+							} else {
+								yield* clock.adjust(
+									scenario === "body" || scenario === "headers" ? 181_000 : 61_000,
+								)
+								const failed = yield* Effect.promise(() => result)
+								expect(failed.isError).toBe(true)
+								expect(JSON.stringify(failed.content)).toContain("service_unavailable")
+							}
+							expect(submitted).toBe(1)
+							if (scenario !== "body") {
+								expect(signal?.aborted).toBe(true)
+							}
+							continue
+						}
+						yield* clock.adjust((timeout_ms ?? 60_000) + 1000)
+						headers.resolve(
+							new Response(
+								new ReadableStream<Uint8Array>({
+									async start(controller) {
+										controller.enqueue(await body.promise)
+										controller.close()
+									},
+								}),
+								{ headers: { "content-type": "application/json" } },
+							),
+						)
+						yield* clock.adjust(1000)
+						body.resolve(new TextEncoder().encode(JSON.stringify(receipt)))
+						const answer = yield* Effect.promise(() => result)
+						expect(submitted).toBe(1)
+						expect(answer.structuredContent).toMatchObject(
+							mode === "legacy" ? receipt : { results: [{ body: receipt }] },
+						)
+					} finally {
+						yield* Effect.promise(() => client.close())
+					}
+				}
+			}
+		}).pipe(Effect.scoped),
+	)
+
 	it.live("connects a legacy client and calls a tool without sticky sessions", () =>
 		Effect.gen(function* () {
 			const { fetchWeb } = yield* makeTestServer
