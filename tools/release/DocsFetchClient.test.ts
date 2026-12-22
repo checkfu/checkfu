@@ -49,3 +49,44 @@ it(
 		}
 	},
 )
+
+it("runs the nested resource examples on disposable data", { timeout: 25_000 }, async () => {
+	const guide = await readFile(
+		new URL("../../apps/docs/reference/typescript-sdk.mdx", import.meta.url),
+		"utf8",
+	)
+	const source = guide.split("```ts nested-resources.ts\n")[1]?.split("\n```")[0]
+	expect(source).toBeDefined()
+	const file = new URL("./.docs-nested-resources.mts", import.meta.url)
+	try {
+		await writeFile(
+			file,
+			`
+import Checkfu from "@checkfu/sdk"
+const storeId = "store_1", memoryId = "memory_2", credentialId = "credential_3", vaultId = "vault_4"
+await using client = new Checkfu({
+	baseURL: "https://fixture.invalid",
+	apiKey: "ck_fixture",
+	fetch: async (input, init) => {
+		const request = new Request(input, init)
+		console.log(request.method, new URL(request.url).pathname)
+		return Response.json(request.url.endsWith("/versions") ? { data: [], next_page: null } : {})
+	},
+})
+${source}
+`,
+		)
+		const { stdout } = await execute(process.execPath, [tsx, fileURLToPath(file)], {
+			timeout: 15_000,
+		})
+		const memory = "/v1/memory_stores/store_1/memories/memory_2"
+		expect(stdout.trim().split("\n")).toEqual([
+			"GET /v1/vaults/vault_4/credentials/credential_3",
+			`GET ${memory}`,
+			`GET ${memory}/versions`,
+			`DELETE ${memory}`,
+		])
+	} finally {
+		await rm(file, { force: true })
+	}
+})
