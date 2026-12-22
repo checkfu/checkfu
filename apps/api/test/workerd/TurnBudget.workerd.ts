@@ -373,7 +373,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 					const times = new Map<string, number>()
 					const turn = await runMeasuredTurnOn(
 						id,
-						'[call:bash {"command":"echo 10"}][reply:Done]',
+						'[call:bash {"command":"echo $((73*89))"}][reply:Done]',
 						"Done",
 						cursor,
 						AUTH_HEADERS,
@@ -387,6 +387,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 							}
 						},
 					)
+					expect(fakeOpenAI.requests.at(-1)?.toolOutputs.join("")).toContain("6497")
 					const first = provider[0]
 					const sent = times.get("send")
 					const tool = times.get("agent.tool_use")
