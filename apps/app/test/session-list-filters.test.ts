@@ -146,3 +146,24 @@ it("follows a newer cursor from a shared sparse page with its filters intact", a
 	)
 	expect(requests).toEqual([deep, oldest, deep, newer, newer])
 })
+
+it("explains a web page response and retries the Session list", async () => {
+	let attempts = 0
+	vi.stubGlobal("fetch", async (path: string) => {
+		if (path === "/auth/session") {
+			return Response.json({})
+		}
+		attempts++
+		return attempts === 1
+			? new Response("<!doctype html><title>Secret login</title>", {
+					headers: { "content-type": "text/html" },
+				})
+			: Response.json({ data: [], next_page: null })
+	})
+	const page = await mountRoute("/sessions")
+	await page.findByText(/web page/u, {}, { timeout: 10_000 })
+	expect(page.container.textContent).not.toMatch(/Secret|doctype|Unexpected token/u)
+	await click(page.getByRole("button", { name: "Try again" }))
+	await page.findByRole("heading", { name: "Start a session" })
+	expect(attempts).toBe(2)
+})

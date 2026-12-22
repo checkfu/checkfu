@@ -132,3 +132,33 @@ it("reads a window from the address, 7 days when it names none, and starts it at
 		"2 h 3 min",
 	])
 })
+
+it("recovers Usage when a web page is replaced by API data", async () => {
+	let ready = false
+	vi.stubGlobal("fetch", async (path: string) => {
+		if (!ready) {
+			return new Response("<!DOCTYPE html><title>Secret login</title>", {
+				headers: { "content-type": "text/html" },
+			})
+		}
+		const summary = {
+			workspace_id: "wrk_1",
+			totals: totals(1, 200, 1000),
+			machine: { duration_ms: 0 },
+			agent: { duration_ms: 0 },
+		}
+		return Response.json(
+			path.startsWith("/v1/usage/series?")
+				? { ...summary, granularity: "day", buckets: [] }
+				: { ...summary, groups: [], data: [], next_page: null },
+		)
+	})
+	const page = await mountView("/usage", (container) =>
+		BrowserHost.mountEffect(Usage, Effect.succeed({}), container),
+	)
+	await page.findByText(/web page/u, {}, { timeout: 10_000 })
+	expect(page.container.textContent).not.toMatch(/Secret|doctype|Unexpected token/u)
+	ready = true
+	await click(page.getByRole("button", { name: "Retry" }))
+	await page.findByText("Agent time", { selector: "dt" })
+})

@@ -1,15 +1,16 @@
+import { MAX_ISSUE_NOTE_LENGTH } from "@checkfu/sdk/Limits"
 import { issuesUpdate } from "@checkfu/sdk/fetch"
 import { Chip, DataTable, PageHeader } from "@checkfu/ui/collection"
 import type { Tone } from "@checkfu/ui/chip-styles"
-import { Button, Callout } from "@checkfu/ui/controls"
+import { Button, Callout, Textarea } from "@checkfu/ui/controls"
 import { shortId, timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
 import * as stylex from "@stylexjs/stylex"
 import { Command, Component, Head, UiSchema } from "effect/ui"
-import { Html } from "effect/ui/html"
-import { Effect, Schema } from "effect"
+import { Html, HtmlCommand } from "effect/ui/html"
+import { Effect, Record as Records, Schema } from "effect"
 import { apiRequest, errorMessage } from "../api.ts"
 import { actionLink, routeLink } from "../effect-ui/Collection.ts"
 import { IssuesChanged, ListIssues, RefreshIssues } from "../effect-ui/IssueReads.ts"
@@ -54,10 +55,18 @@ const moves: Record<IssueStatus, ReadonlyArray<readonly [IssueStatus, string]>> 
 type Search = typeof IssueSearch.Type
 const issuesPath = (search: Search) => hrefWith("/issues", search)
 
+const NoteInput = Html.ref("Issues.note", "textarea")
+const NoteButton = Html.ref("Issues.edit", "button")
+const Draft = Schema.Struct({ status: IssueStatus, original: Schema.String, text: Schema.String })
+const validEdit = (draft: typeof Draft.Type) =>
+	draft.text !== draft.original && draft.text.length <= MAX_ISSUE_NOTE_LENGTH
 const Message = UiSchema.TaggedEnum({
 	Navigate: { href: Schema.String },
 	Refresh: {},
 	More: {},
+	EditNote: { id: Schema.String },
+	SetNote: { id: Schema.String, text: Schema.String },
+	CancelNote: { id: Schema.String },
 	ClickedStatus: { id: Schema.String, status: IssueStatus },
 	Changed: {},
 	FailedChange: { message: Schema.String },
@@ -72,14 +81,18 @@ const Change = UiSchema.TaggedEnum({
 })
 
 class SetIssueStatus extends Command.Service<SetIssueStatus>()("dashboard/SetIssueStatus", {
-	args: { id: Schema.String, status: IssueStatus },
+	args: {
+		id: Schema.String,
+		status: IssueStatus,
+		resolution_note: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	},
 	success: Message,
 	invalidates: () => [IssuesChanged],
 }) {
-	static readonly layer = this.toLayer(({ id, status }) =>
+	static readonly layer = this.toLayer(({ id, ...body }) =>
 		Effect.promise(async (signal) => {
 			try {
-				await apiRequest(issuesUpdate, { path: { issue_id: id }, body: { status }, signal })
+				await apiRequest(issuesUpdate, { path: { issue_id: id }, body, signal })
 				return Message.Changed()
 			} catch (error) {
 				return Message.FailedChange({ message: errorMessage(error) })
@@ -91,7 +104,7 @@ class SetIssueStatus extends Command.Service<SetIssueStatus>()("dashboard/SetIss
 export const Issues = Html.component({
 	name: "Issues",
 	props: IssueSearch,
-	model: Schema.Struct({ change: Change }),
+	model: Schema.Struct({ change: Change, drafts: Schema.Record(Schema.String, Draft) }),
 	message: Message,
 	queries: {
 		issues: { query: ListIssues, args: ({ props }) => props, dropPrevious: true },
@@ -100,19 +113,64 @@ export const Issues = Html.component({
 })
 	.make({
 		head: () => [Head.title("Issues · Checkfu")],
-		init: () => ({ change: Change.Idle() }),
+		init: () => ({ change: Change.Idle(), drafts: {} }),
 		update: {
 			Navigate: ($, { href }) => $.run(Navigate.make({ href })),
 			Refresh: ($) => $.run(RefreshIssues.make({})),
 			More: ($) => $.loadMore("issues"),
-			ClickedStatus: ($, { id, status }) =>
+			EditNote: ($, { id }) => {
+				const issue = valueOf($.queries.issues)?.items.find((row) => row.id === id)
+				if (issue === undefined) {
+					return $.model
+				}
+				const original = issue.resolution_note ?? ""
+				return $.evolve({
+					drafts: { ...$.model.drafts, [id]: { status: issue.status, original, text: original } },
+				}).run(HtmlCommand.focus(NoteInput.at(id), () => Component.noop))
+			},
+			SetNote: ($, { id, text }) => {
+				const draft = $.model.drafts[id]
+				return draft === undefined
+					? $.model
+					: $.evolve({ drafts: { ...$.model.drafts, [id]: { ...draft, text } } })
+			},
+			CancelNote: ($, { id }) =>
 				$.model.change._tag === "Saving"
 					? $.model
-					: $.evolve({ change: Change.Saving({ id }) }).run(SetIssueStatus.make({ id, status })),
-			Changed: ($) => $.evolve({ change: Change.Idle() }),
+					: $.evolve({ drafts: Records.remove($.model.drafts, id), change: Change.Idle() }).run(
+							HtmlCommand.focus(NoteButton.at(id), () => Component.noop),
+						),
+			ClickedStatus: ($, { id, status }) => {
+				const draft = $.model.drafts[id]
+				const issue = valueOf($.queries.issues)?.items.find((row) => row.id === id)
+				if (
+					$.model.change._tag === "Saving" ||
+					issue === undefined ||
+					!moves[issue.status].some(([target]) => target === status) ||
+					(draft !== undefined && !validEdit(draft))
+				) {
+					return $.model
+				}
+				return $.evolve({ change: Change.Saving({ id }) }).run(
+					SetIssueStatus.make({
+						id,
+						status,
+						...(draft === undefined
+							? {}
+							: { resolution_note: draft.text === "" ? null : draft.text }),
+					}),
+				)
+			},
+			Changed: ($) => {
+				const { change, drafts } = $.model
+				return change._tag === "Saving"
+					? $.evolve({ change: Change.Idle(), drafts: Records.remove(drafts, change.id) })
+					: $.model
+			},
 			FailedChange: ($, { message }) => $.evolve({ change: Change.Failed({ message }) }),
 		},
-		view: (h, { change }) => {
+		view: (h, { change, drafts }) => {
+			const saving = change._tag === "Saving"
 			const search = h.props
 			const result = valueOf(h.queries.issues)
 			const error = errorOf(h.queries.issues)
@@ -255,24 +313,78 @@ export const Issues = Html.component({
 									key: "note",
 									heading: "Note",
 									style: [ui.muted, styles.wrap],
-									cell: (issue) => issue.resolution_note ?? "—",
+									cell: (issue) => {
+										const draft = drafts[issue.id]
+										if (draft === undefined) {
+											return issue.resolution_note ?? "—"
+										}
+										const tooLong = draft.text.length > MAX_ISSUE_NOTE_LENGTH
+										return h.div.attrs(sx(styles.page)).children(
+											Textarea(h, { invalid: tooLong })
+												.ref(NoteInput.at(issue.id))
+												.attr("aria-label", "Resolution note")
+												.disabled(saving)
+												.value(draft.text)
+												.on("input", ({ value }) => Message.SetNote({ id: issue.id, text: value })),
+											tooLong
+												? h.span
+														.attr("role", "alert")
+														.children(
+															`Use at most ${MAX_ISSUE_NOTE_LENGTH.toLocaleString()} characters.`,
+														)
+												: null,
+											draft.original !== (issue.resolution_note ?? "")
+												? h.span
+														.attr("role", "status")
+														.children(
+															issue.resolution_note === null
+																? "Someone cleared the note. Saving will add your draft."
+																: `Saving will replace the updated note “${issue.resolution_note}”`,
+														)
+												: null,
+											draft.status !== issue.status
+												? h.span
+														.attr("role", "status")
+														.children(`Status changed to ${issue.status}. Choose a new action.`)
+												: null,
+										)
+									},
 								},
 								{
 									key: "actions",
 									heading: "Actions",
-									cell: (issue) =>
-										h.div.attrs(sx(styles.actions)).children(
-											...moves[issue.status].map(([status, label]) =>
-												Button(h, { variant: "outline", size: "sm" })
-													.disabled(change._tag === "Saving")
-													.attr(
-														"aria-label",
-														`${label} ${issue.error_type} in version ${issue.agent_version}`,
-													)
-													.on("click", Message.ClickedStatus({ id: issue.id, status }))
-													.children(label),
-											),
-										),
+									cell: (issue) => {
+										const { id } = issue
+										const draft = drafts[id]
+										const editLabel = issue.resolution_note === null ? "Add note" : "Edit note"
+										const suffix = `${issue.error_type} in version ${issue.agent_version}`
+										return h.div.attrs(sx(styles.actions)).children(
+											...moves[issue.status].map(([status, label]) => {
+												const action =
+													draft === undefined
+														? label
+														: draft.original !== "" && draft.text === ""
+															? label + " and clear note"
+															: label + " and save note"
+												return Button(h, { variant: "outline", size: "sm" })
+													.disabled(saving || (draft !== undefined && !validEdit(draft)))
+													.attr("aria-label", action + " " + suffix)
+													.on("click", Message.ClickedStatus({ id, status }))
+													.children(action)
+											}),
+											draft === undefined
+												? Button(h, { variant: "outline", size: "sm" })
+														.ref(NoteButton.at(id))
+														.disabled(saving)
+														.attr("aria-label", `${editLabel} for ${suffix}`)
+														.on("click", Message.EditNote({ id }))
+														.children(editLabel)
+												: Button(h, { variant: "ghost", size: "sm" })
+														.disabled(saving)
+														.on("click", Message.CancelNote({ id }))
+														.children("Cancel"),
+										)
+									},
 								},
 							],
 						}),

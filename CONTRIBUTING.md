@@ -26,6 +26,8 @@ Run these from the repository root, in this order:
 
 A bug fix starts with a test that fails without the fix. Put it beside the code it covers.
 
+Run `bun run --cwd tools/release test:webhooks` to diagnose the installed CLI webhook lifecycle against a fresh local API. Only `bun run verify clients` runs the full client qualification and command coverage checks.
+
 ## Describe a change
 
 - A change people can see gets a release note: a new Markdown file in [`release-notes/`](release-notes). Read the latest few there for the form: a title, what changed and what it was before, and a `Config changes:` line.

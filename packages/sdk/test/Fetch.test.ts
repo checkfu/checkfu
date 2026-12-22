@@ -908,3 +908,33 @@ describe("the fetch client", () => {
 		}
 	})
 })
+
+it.each([
+	["text/html; charset=utf-8", "<!doctype html><title>Secret login</title>", /web page/u],
+	["text/plain", "  <html>Secret login</html>", /web page/u],
+	["application/json", "{Secret login}", /invalid JSON/u],
+] as const)(
+	"explains malformed %s responses without exposing their contents",
+	async (contentType, body, expected) => {
+		const fetch = createFetchClient({
+			fetch: async () => new Response(body, { headers: { "content-type": contentType } }),
+		})
+		const result = fetch(agentsList)
+		await expect(result).rejects.toThrow(expected)
+		await expect(result).rejects.not.toThrow(/Secret|<html|doctype|token/u)
+	},
+)
+
+it("accepts valid JSON without a content type and preserves response read failures", async () => {
+	const abort = new DOMException("Canceled", "AbortError")
+	const fetch = createFetchClient({
+		fetch: vi
+			.fn()
+			.mockResolvedValueOnce(new Response(new TextEncoder().encode('{"data":[]}')))
+			.mockResolvedValueOnce(
+				new Response(new ReadableStream({ start: (controller) => controller.error(abort) })),
+			),
+	})
+	await expect(fetch(agentsList)).resolves.toEqual({ data: [] })
+	await expect(fetch(agentsList)).rejects.toBe(abort)
+})
