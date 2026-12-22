@@ -1,6 +1,7 @@
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
 import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
 import * as Path from "effect/Path"
@@ -353,6 +354,52 @@ describe("checkfu apply with channel files", () => {
 			}).pipe(Effect.provide(layer)),
 		),
 	)
+	it.live(
+		"recovers a lost create reply and retains the managed credential until cleanup is confirmed",
+		() =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeTestServer()
+					const fake = fakeChannels()
+					const files = yield* project
+					const file = "./channels/support.yaml"
+					let failed = false
+					const apply = (args: ReadonlyArray<string>) =>
+						cli.run(["apply", "--lock-file", files.lockFile, "--yes", ...args, files.root], {
+							fileSystem: NodeFileSystem.layer,
+							env: env({ TELEGRAM_BOT_TOKEN: TOKEN }),
+							interceptFetch: async (next, request) => {
+								const path = new URL(request.url).pathname
+								const reply = await fake.intercept(next, request)
+								if (request.method === "POST" && path === "/v1/inbound_channels") {
+									return new Response("lost reply", { status: 502 })
+								}
+								if (request.method === "DELETE" && path.includes("/credentials/") && !failed) {
+									failed = true
+									return errorEnvelope("conflict_error", TOKEN, 409)
+								}
+								return reply
+							},
+						})
+					const created = yield* apply([])
+					expectNoSecrets(created.stdout, created.stderr)
+					expect(row(created, file)?.action).toBe("create")
+					const locked = (JSON.parse(yield* files.lock) as Lock).resources[file]
+					expect(locked?.id).toBeDefined()
+					expect(row(yield* apply([]), file)?.action).toBe("unchanged")
+					expect(fake.calls("POST", /inbound_channels$/u)).toHaveLength(1)
+					yield* files.remove("channels/support.yaml")
+					const refused = yield* apply(["--prune"])
+					expect(refused.exitCode).not.toBe(0)
+					expectNoSecrets(refused.stdout, refused.stderr, yield* files.lock)
+					expect(refused.stderr).toContain(locked?.credential.credential_id)
+					expect((JSON.parse(yield* files.lock) as Lock).resources[file]).toEqual(locked)
+					rows(yield* apply(["--prune"]))
+					expect((JSON.parse(yield* files.lock) as Lock).resources[file]).toBeUndefined()
+					expect(fake.calls("DELETE", /\/credentials\/[^/]+$/u)).toHaveLength(2)
+				}).pipe(Effect.provide(layer)),
+			),
+	)
 	it.live("creates, keeps, updates, replaces and revokes a channel from its file", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
@@ -488,26 +535,85 @@ describe("checkfu apply with channel files", () => {
 		),
 	)
 
+	it.live("removes the unattached replacement when revocation is interrupted", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const fake = fakeChannels()
+				const files = yield* project
+				const revoking = Promise.withResolvers<void>()
+				const apply = (args: ReadonlyArray<string>) =>
+					cli.run(["apply", "--lock-file", files.lockFile, "--yes", ...args, files.root], {
+						fileSystem: NodeFileSystem.layer,
+						env: env({ TELEGRAM_BOT_TOKEN: TOKEN }),
+						interceptFetch: (next, req) => {
+							if (
+								req.method === "DELETE" &&
+								new URL(req.url).pathname.startsWith("/v1/inbound_channels/")
+							) {
+								revoking.resolve()
+								return new Promise<Response>((_, reject) => {
+									req.signal.addEventListener("abort", () => reject(req.signal.reason), {
+										once: true,
+									})
+								})
+							}
+							return fake.intercept(next, req)
+						},
+					})
+				rows(yield* apply([]))
+				const before = yield* files.lock
+				const rotating = yield* Effect.forkChild(apply(["--rotate-secrets"]))
+				yield* Effect.promise(() => revoking.promise)
+				yield* Fiber.interrupt(rotating)
+				expect(yield* files.lock).toBe(before)
+				expect(fake.calls("POST", /inbound_channels$/u)).toHaveLength(1)
+				expect(fake.calls("DELETE", /\/credentials\/[^/]+$/u)).toHaveLength(1)
+			}).pipe(Effect.provide(layer)),
+		),
+	)
 	it.live("replaces a channel only when asked to store its token again", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
 				const cli = yield* makeTestServer()
 				const fake = fakeChannels()
 				const files = yield* project
+				let refuseRevoke = true
 				const apply = (args: ReadonlyArray<string>) =>
 					cli.run(["apply", "--lock-file", files.lockFile, "--yes", ...args, files.root], {
 						fileSystem: NodeFileSystem.layer,
 						env: env({ TELEGRAM_BOT_TOKEN: TOKEN }),
-						interceptFetch: fake.intercept,
+						interceptFetch: (next, request) => {
+							if (
+								refuseRevoke &&
+								request.method === "DELETE" &&
+								new URL(request.url).pathname.startsWith("/v1/inbound_channels/")
+							) {
+								return Promise.resolve(errorEnvelope("conflict_error", "Channel is in use.", 409))
+							}
+							return fake.intercept(next, request)
+						},
 					})
 				const file = "./channels/support.yaml"
 				const first = row(yield* apply([]), file)
 				expect(row(yield* apply([]), file)).toMatchObject({ action: "unchanged" })
+				const before = yield* files.lock
+				const refused = yield* apply(["--rotate-secrets"])
+				expect(refused.exitCode).not.toBe(0)
+				expectNoSecrets(refused.stdout, refused.stderr, before)
+				expect(yield* files.lock).toBe(before)
+				expect(fake.channels.size).toBe(1)
+				const deletes = fake.calls("DELETE", /\/credentials\/[^/]+$/u)
+				expect(deletes).toHaveLength(1)
+				expect(deletes[0]?.path).not.toContain(
+					(JSON.parse(before) as Lock).resources[file]?.credential.credential_id,
+				)
+				refuseRevoke = false
 				const rotated = row(yield* apply(["--rotate-secrets"]), file)
 				expect(rotated?.action).toBe("create")
 				expect(rotated?.reason).toContain("--rotate-secrets")
 				expect(rotated?.id).not.toBe(first?.id)
-				expect(fake.calls("POST", /catalog_credentials$/u)).toHaveLength(2)
+				expect(fake.calls("POST", /catalog_credentials$/u)).toHaveLength(3)
 			}).pipe(Effect.provide(layer)),
 		),
 	)
