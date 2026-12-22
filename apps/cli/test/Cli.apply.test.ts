@@ -99,6 +99,33 @@ describe("YAML projects", () => {
 			),
 		))
 
+	it("rejects blank models before validating or applying an agent", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const file = path.join(root, "agent.yaml")
+					const run = (...args: Array<string>) =>
+						cli.run([...args, file], { fileSystem: NodeFileSystem.layer, env: {} })
+					for (const id of ["   ", "\t", ""]) {
+						yield* fs.writeFileString(file, `name: Bob\nmodel: ${JSON.stringify(id)}\n`)
+						for (const result of [
+							yield* run("agent", "validate"),
+							yield* run("apply", "--yes", "--lock-file", path.join(root, "checkfu-lock.json")),
+						]) {
+							expect(result.exitCode).toBe(USAGE_EXIT_CODE)
+							expect(result.stderr).toContain("model")
+						}
+					}
+					yield* fs.writeFileString(file, "name: Bob\nmodel: o3\n")
+					expect((yield* run("agent", "validate")).exitCode).toBe(0)
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		))
+
 	it("previews, applies and reconciles the four starter agents", () =>
 		Effect.runPromise(
 			Effect.scoped(
