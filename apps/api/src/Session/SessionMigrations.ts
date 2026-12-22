@@ -154,4 +154,12 @@ export const SESSION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE INDEX events_message_owner_idx ON events (turn, automation_id) WHERE type = 'user.message'",
 		],
 	},
+	{
+		version: 22,
+		name: "unpriced_ack",
+		statements: [
+			"ALTER TABLE session_meta ADD COLUMN unpriced_acks INTEGER NOT NULL DEFAULT 0",
+			"CREATE TRIGGER acknowledge_unpriced AFTER DELETE ON tenant_outbox WHEN OLD.kind='usage_settlement' AND json_type(OLD.payload_json,'$.costMicroUsd')='null' BEGIN UPDATE session_meta SET unpriced_acks=unpriced_acks+1 WHERE id=1; END",
+		],
+	},
 ]

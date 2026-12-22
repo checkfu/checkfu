@@ -1065,7 +1065,7 @@ describe("Spend hard guards on a running in-DO turn", () => {
 						const asked = tenant.workspaceBudgetAdmission(input)
 						return current === undefined
 							? asked
-							: Effect.andThen(Effect.andThen(current.entered.open, current.release.await), asked)
+							: Effect.tap(asked, () => Effect.andThen(current.entered.open, current.release.await))
 					},
 				}
 			},
@@ -1379,6 +1379,41 @@ describe("Spend hard guards on a running in-DO turn", () => {
 		)
 	})
 
+	it("refuses a stale budget read and admits a fresh call after delivery and a raise", async () => {
+		const sessionId = SessionId.make("sesn_spend_race_unpriced")
+		await runWithHeldTurns(
+			sessionId,
+			({ runner, controller, tenants, createBudget, startTurn, finishTurn, holdNextTenantCall }) =>
+				Effect.gen(function* () {
+					expect(createBudget(1000)).toBe(true)
+					const turn = yield* startTurn("race a budget check")
+					yield* runner.beginModelUsage(request(sessionId, "req_unknown", turn))
+					const held = yield* holdNextTenantCall
+					const racing = yield* Effect.forkChild(
+						runner.beginModelUsage(request(sessionId, "req_stale", turn)),
+					)
+					yield* held.entered.await
+					yield* runner.settleModelUsage(settlement(sessionId, "req_unknown", null))
+					const tenant = tenants.forTenant(WORKSPACE_ID)
+					expect((yield* tenant.updateWorkspaceBudget({ ...workspaceBudget(2000) })).ok).toBe(true)
+					expect(yield* runner.beginModelUsage(request(sessionId, "req_pending", turn))).toEqual({
+						allowed: false,
+						reason: "budget_unavailable",
+					})
+					yield* controller.flushTenantOutbox()
+					yield* held.release.open
+					expect(yield* Fiber.join(racing)).toEqual({
+						allowed: false,
+						reason: "budget_unavailable",
+					})
+					expect(yield* runner.beginModelUsage(request(sessionId, "req_fresh", turn))).toEqual({
+						allowed: true,
+					})
+					yield* runner.settleModelUsage(settlement(sessionId, "req_fresh", 0))
+					yield* finishTurn
+				}),
+		)
+	})
 	it("refuses a new call after an unpriced request while only a workspace budget applies", async () => {
 		const sessionId = SessionId.make("sesn_spend_guard_unpriced")
 		await runWithHeldTurns(

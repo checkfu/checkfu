@@ -1,3 +1,4 @@
+import { MAX_SETTLEMENT_BUDGETS } from "@checkfu/domain/Usage"
 import type { PlatformPage } from "./PlatformDispatch.ts"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import {
@@ -2077,6 +2078,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				Effect.gen(function* () {
 					const input_tokens = usage?.input_tokens ?? 0
 					const output_tokens = usage?.output_tokens ?? 0
+					const now_ms = yield* Clock.currentTimeMillis
 					yield* rootStub.recordModelUsage(
 						{
 							id,
@@ -2090,7 +2092,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							output_tokens,
 							total_tokens: input_tokens + output_tokens,
 							cost_micro_usd: usage?.cost_micro_usd ?? 0,
-							occurred_at_ms: yield* Clock.currentTimeMillis,
+							occurred_at_ms: now_ms,
 						},
 						priced,
 					)
@@ -2100,7 +2102,17 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					if (!priced) {
 						yield* tenants
 							.forTenant(params.workspaceId)
-							.markWorkspaceBudgetsUnpriced(workspaceBudgets)
+							.settleWorkspaceBudgets({
+								...workspaceBudgets,
+								request_id: id,
+								now_ms,
+								priced: false,
+								record_spend: false,
+								check_runaway: false,
+								total_tokens: input_tokens + output_tokens,
+								cost_micro_usd: 0,
+								max_count: MAX_SETTLEMENT_BUDGETS,
+							})
 							.pipe(Effect.catchDefect(() => Effect.void))
 					}
 					const runaway = yield* tenants

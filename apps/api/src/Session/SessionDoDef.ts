@@ -436,6 +436,7 @@ export type SessionObjectShape = {
 		readonly model: string
 		readonly pricing_json?: string
 		readonly workspace_budget?: "open" | "guarded"
+		readonly unpriced_acks?: number
 		readonly max_cost_micro_usd?: number
 		/** What the session's subagent sessions have settled, counted against its own model spend limit. */
 		readonly subagents_spent_micro_usd?: number

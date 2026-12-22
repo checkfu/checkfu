@@ -370,8 +370,6 @@ const makeTenantClientLayer = <E, R>(
 						call("isRunawayOverWorkspaceBudget", (s) => s.isRunawayOverWorkspaceBudget(input)),
 					settleWorkspaceBudgets: (input) =>
 						call("settleWorkspaceBudgets", (s) => s.settleWorkspaceBudgets(input)),
-					markWorkspaceBudgetsUnpriced: (input) =>
-						call("markWorkspaceBudgetsUnpriced", (s) => s.markWorkspaceBudgetsUnpriced(input)),
 					readTurnContext: (input) => call("readTurnContext", (s) => s.readTurnContext(input)),
 					releaseRunningClaim: (input) =>
 						call("releaseRunningClaim", (s) => s.releaseRunningClaim(input)),
@@ -818,10 +816,6 @@ export const makeTenantClientFromStores = (
 					}),
 				),
 			settleWorkspaceBudgets: (input) => Effect.sync(() => s().settleWorkspaceBudgets(input)),
-			markWorkspaceBudgetsUnpriced: (input) =>
-				Effect.map(Clock.currentTimeMillis, (nowMs) =>
-					s().markWorkspaceBudgetsUnpriced({ ...input, now_ms: nowMs }),
-				),
 			readTurnContext: (input) =>
 				Effect.map(Clock.currentTimeMillis, (nowMs) =>
 					s().readTurnContext({

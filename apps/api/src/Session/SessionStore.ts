@@ -701,6 +701,7 @@ export interface InitSessionResult {
 
 /** Combined meta, reducer state, and runtime details read in a single SessionDO RPC. */
 export interface SessionSnapshot {
+	readonly unpricedAcks?: number
 	readonly meta: SessionMeta
 	readonly state: SessionCoreState
 	readonly details: SessionDetailsRecord
@@ -936,7 +937,7 @@ const decodeJoinedDetails = (row: SqlRow): SessionDetailsRecord =>
 			}
 
 const SNAPSHOT_SELECT_SQL =
-	"SELECT m.session_id, m.tenant_id, m.agent_id, m.agent_version, m.environment_id, m.harness, m.model, m.lineage_id, m.ref_name, m.harness_home_ref, m.parent_session_id, m.state_json, m.created_at, m.updated_at, d.id AS details_present, d.title, d.metadata_json, d.overrides_json, d.resources_json, d.system_context_json, d.runtime_json, d.archived, d.archived_at, d.deleted, d.initial_messages_remaining, d.model_spend_limit_json, d.open_model_request_id, d.model_requests_started, d.awaiting_ids_json, d.paused, d.asked_calls, d.interrupted FROM session_meta m LEFT JOIN session_details d ON d.id = m.id WHERE m.id = 1"
+	"SELECT m.unpriced_acks, m.session_id, m.tenant_id, m.agent_id, m.agent_version, m.environment_id, m.harness, m.model, m.lineage_id, m.ref_name, m.harness_home_ref, m.parent_session_id, m.state_json, m.created_at, m.updated_at, d.id AS details_present, d.title, d.metadata_json, d.overrides_json, d.resources_json, d.system_context_json, d.runtime_json, d.archived, d.archived_at, d.deleted, d.initial_messages_remaining, d.model_spend_limit_json, d.open_model_request_id, d.model_requests_started, d.awaiting_ids_json, d.paused, d.asked_calls, d.interrupted FROM session_meta m LEFT JOIN session_details d ON d.id = m.id WHERE m.id = 1"
 
 /** Creates the authoritative SQLite store for a single `SessionDO` instance. */
 export const makeSessionStore = (
@@ -2895,6 +2896,9 @@ FROM session_meta WHERE id=1`,
 		}
 		return {
 			meta: decodeMeta(row),
+			...(rowNumber(row, "unpriced_acks") === 0
+				? {}
+				: { unpricedAcks: rowNumber(row, "unpriced_acks") }),
 			state: decodeSessionCoreState(rowString(row, "state_json")),
 			details: decodeJoinedDetails(row),
 		}
@@ -3567,6 +3571,7 @@ FROM session_meta WHERE id=1`,
 			readonly model: string
 			readonly pricing_json?: string
 			readonly workspace_budget?: "open" | "guarded"
+			readonly unpriced_acks?: number
 			readonly max_cost_micro_usd?: number
 			readonly subagents_spent_micro_usd?: number
 		},
@@ -3589,13 +3594,21 @@ FROM session_meta WHERE id=1`,
 					? { allowed: true }
 					: { allowed: false, reason: "turn_ended" }
 			}
+			// A delivery is either still pending or has advanced the acknowledgment count since the Tenant read.
+			const stale =
+				input.workspace_budget === "guarded" &&
+				sqlOne(
+					sql,
+					"SELECT 1 FROM session_meta WHERE id=1 AND (unpriced_acks != ? OR EXISTS (SELECT 1 FROM tenant_outbox WHERE kind='usage_settlement' AND json_type(payload_json,'$.costMicroUsd')='null'))",
+					input.unpriced_acks ?? 0,
+				) !== undefined
 			const runLimit = runSpendLimitInTx(input.turn)
 			const admission =
 				runLimit === undefined
-					? checkSpendAdmission(spend, input.workspace_budget)
+					? checkSpendAdmission(spend, stale)
 					: checkRunSpendAdmission(
 							spend,
-							input.workspace_budget,
+							stale,
 							runLimit,
 							runtimeStore.turnModelSpend(input.turn),
 							input.max_cost_micro_usd,

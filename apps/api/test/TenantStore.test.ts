@@ -2157,3 +2157,71 @@ it.each([100, 101, 201])(
 		}
 	},
 )
+
+it("replays unpriced usage once without rolling back a newer block or undoing a reset", () => {
+	const { sql, close } = makeTestDoSql()
+	const now = Date.UTC(2026, 11, 12)
+	const scope = { workspace_id: "ws_price", agent_id: "agent", session_id: "A" }
+	const budget = {
+		id: "bdg_price",
+		workspace_id: scope.workspace_id,
+		name: "Spend",
+		scope_kind: "workspace" as const,
+		scope_resource_id: "",
+		metric: "total_spend_micro_usd" as const,
+		window_kind: "daily" as const,
+		soft_limit: 0,
+		hard_limit: 100,
+		action: "block" as const,
+		period_key: "2026-12-11",
+		now_ms: now - 100,
+	}
+	try {
+		let store = makeTenantStore(sql, () => now)
+		expect(store.createWorkspaceBudget(budget).ok).toBe(true)
+		const deliver = (id: string, at = now, unpriced = true, cost = 0) =>
+			store.recordUsageSettlement({
+				...scope,
+				id,
+				actor: null,
+				model: "model",
+				input_tokens: 1,
+				output_tokens: 1,
+				total_tokens: 2,
+				cost_micro_usd: cost,
+				unpriced,
+				occurred_at_ms: at,
+			})
+		const admission = (session_id: string, now_ms = now) =>
+			store.workspaceBudgetAdmission({ ...scope, session_id, now_ms })
+		deliver("one")
+		deliver("one")
+		expect(store.listUsageLedgerRows({ workspace_id: scope.workspace_id }).totals).toMatchObject({
+			requests: 1,
+			unpriced_requests: 1,
+		})
+		expect(admission("B")).toBe("unpriced")
+		deliver("late", now - 1)
+		expect(admission("A")).toBe("unpriced")
+		expect(admission("B", now + 86_400_000)).toBe("guarded")
+		expect(store.updateWorkspaceBudget({ ...budget, hard_limit: 200, now_ms: now }).ok).toBe(true)
+		store = makeTenantStore(sql, () => now)
+		deliver("one")
+		deliver("delayed", now - 2)
+		deliver("zero", now, false)
+		deliver("money", now - 1, false, 5)
+		expect(store.getWorkspaceBudget(budget.id)?.spent_units).toBe(5)
+		expect(admission("B")).toBe("guarded")
+		deliver("two")
+		expect(admission("B")).toBe("unpriced")
+		store.pauseWorkspaceBudget(budget.id, scope.workspace_id, now)
+		expect(admission("A")).toBe("open")
+		store.resumeWorkspaceBudget(budget.id, scope.workspace_id, now)
+		deliver("two")
+		expect(admission("B")).toBe("guarded")
+		deliver("three")
+		expect(admission("A")).toBe("unpriced")
+	} finally {
+		close()
+	}
+})
