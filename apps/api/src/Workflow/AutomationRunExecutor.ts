@@ -4350,7 +4350,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				}
 			}
 			const scheduledAt = input.scheduled_at
-			const admission = yield* autoStub.admitRun({
+			const attempt =
+				input.trigger_type === "platform" && input.slot_id !== null && input.slot_id !== undefined
+					? yield* nextUuid()
+					: undefined
+			const admit = autoStub.admitRun({
+				...(attempt === undefined ? {} : { platformAttempt: attempt }),
 				...(input.run_id === undefined ? {} : { runId: input.run_id }),
 				slotId:
 					scheduledAt === undefined
@@ -4358,6 +4363,10 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						: deterministicScheduleSlotId(input.automation_id, scheduledAt),
 				...(allowPaused ? { allowPaused: true } : {}),
 			})
+			// A lost response can only reclaim this attempt’s own admission.
+			const admission = yield* attempt === undefined
+				? admit
+				: admit.pipe(Effect.catchDefect(() => admit))
 			if (!admission.admitted) {
 				if (admission.reason === "paused") {
 					return { status: "paused" as const }
@@ -5560,14 +5569,21 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					if (already !== null) {
 						continue
 					}
-					yield* autoStub.setPollingCursor(receiptKey, "1")
-					yield* startRunInternal({
+					const started = yield* startRunInternal({
+						slot_id: receiptKey,
 						automation_id: targetId,
 						workspace_id: event.workspaceId,
 						trigger_type: "platform",
 						delivery,
 						platform_origin: nextOrigin,
 					})
+					if (started.status === "at_capacity") {
+						yield* Effect.logWarning("Platform delivery pending capacity", {
+							targetId,
+							eventId: event.eventId,
+							retry_at_ms: started.retry_at_ms,
+						})
+					}
 				}
 				if (rows.length < 100) {
 					break

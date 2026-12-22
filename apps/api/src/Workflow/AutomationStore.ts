@@ -9,7 +9,7 @@ import {
 	sqlAll,
 	sqlOne,
 } from "../Sqlite/SqlStorage.ts"
-import { automationRunId } from "@checkfu/domain/Automation"
+import { automationRunId, automationRunPosition } from "@checkfu/domain/Automation"
 import { MAX_AUTOMATION_INFLIGHT_RUNS } from "@checkfu/sdk/Schemas"
 import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
 import { drainSqlOutbox } from "../Sqlite/Outbox.ts"
@@ -277,60 +277,87 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 	const admitRun = (input: {
 		readonly runId?: string
 		readonly slotId?: string | null
+		readonly platformAttempt?: string
 		readonly allowPaused?: boolean
-	}): AdmitRunResult => {
-		const config = getConfig()
-		if (
-			config === null ||
-			config.status === "archived" ||
-			(config.status === "paused" && input.allowPaused !== true)
-		) {
-			return { admitted: false, reason: "paused", activeCount: activeRunCount() }
-		}
-		if (input.runId !== undefined) {
-			const existing = sqlOne(
-				sql,
-				"SELECT run_id FROM admission_runs WHERE run_id = ?",
-				input.runId,
-			)
-			if (existing !== undefined) {
-				return { admitted: true, activeCount: activeRunCount(), runId: input.runId }
+	}): AdmitRunResult =>
+		sql.transaction((): AdmitRunResult => {
+			const config = getConfig()
+			if (
+				config === null ||
+				config.status === "archived" ||
+				(config.status === "paused" && input.allowPaused !== true)
+			) {
+				return { admitted: false, reason: "paused", activeCount: activeRunCount() }
 			}
-		}
-		if (input.slotId !== undefined && input.slotId !== null) {
-			const first = sqlOne(
-				sql,
-				"SELECT run_id FROM admission_runs WHERE slot_id = ? ORDER BY admitted_at ASC LIMIT 1",
-				input.slotId,
-			)
-			if (first !== undefined) {
-				return { admitted: false, reason: "duplicate", runId: rowString(first, "run_id") }
+			if (input.runId !== undefined) {
+				const existing = sqlOne(
+					sql,
+					"SELECT run_id FROM admission_runs WHERE run_id = ?",
+					input.runId,
+				)
+				if (existing !== undefined) {
+					return { admitted: true, activeCount: activeRunCount(), runId: input.runId }
+				}
 			}
-		}
-		const currentActive = activeRunCount()
-		if (currentActive >= config.maxConcurrency) {
-			return { admitted: false, reason: "at_capacity", activeCount: currentActive }
-		}
-		let runId = input.runId
-		let runNumber: number | undefined
-		if (runId === undefined) {
-			runNumber = runtimeStore.getDetails().runs_count + 1
-			runId = automationRunId(config.automationId, runNumber)
-			runtimeStore.patchDetails({ runs_count: runNumber })
-		}
-		sql.exec(
-			"INSERT INTO admission_runs (run_id, slot_id, status, admitted_at, finished_at) VALUES (?, ?, 'running', ?, NULL)",
-			runId,
-			input.slotId ?? null,
-			now(),
-		)
-		return {
-			admitted: true,
-			activeCount: currentActive + 1,
-			runId,
-			...(runNumber === undefined ? {} : { runNumber }),
-		}
-	}
+			if (input.slotId !== undefined && input.slotId !== null) {
+				const first = sqlOne(
+					sql,
+					"SELECT run_id FROM admission_runs WHERE slot_id = ? ORDER BY admitted_at ASC LIMIT 1",
+					input.slotId,
+				)
+				if (first !== undefined) {
+					const runId = rowString(first, "run_id")
+					if (
+						input.platformAttempt !== undefined &&
+						getPollingCursor(input.slotId) === input.platformAttempt
+					) {
+						const position = automationRunPosition(runId)
+						if (position !== undefined) {
+							return {
+								admitted: true,
+								activeCount: activeRunCount(),
+								runId,
+								runNumber: position.run,
+							}
+						}
+					}
+					return { admitted: false, reason: "duplicate", runId }
+				}
+			}
+			const currentActive = activeRunCount()
+			if (currentActive >= config.maxConcurrency) {
+				return { admitted: false, reason: "at_capacity", activeCount: currentActive }
+			}
+			let runId = input.runId
+			let runNumber: number | undefined
+			if (runId === undefined) {
+				runNumber = runtimeStore.getDetails().runs_count + 1
+				runId = automationRunId(config.automationId, runNumber)
+				sql.exec(
+					"INSERT INTO automation_details (id, runs_count) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET runs_count = excluded.runs_count",
+					runNumber,
+				)
+			}
+			sql.exec(
+				"INSERT INTO admission_runs (run_id, slot_id, status, admitted_at, finished_at) VALUES (?, ?, 'running', ?, NULL)",
+				runId,
+				input.slotId ?? null,
+				now(),
+			)
+			if (
+				input.platformAttempt !== undefined &&
+				input.slotId !== undefined &&
+				input.slotId !== null
+			) {
+				setPollingCursor(input.slotId, input.platformAttempt)
+			}
+			return {
+				admitted: true,
+				activeCount: currentActive + 1,
+				runId,
+				...(runNumber === undefined ? {} : { runNumber }),
+			}
+		})
 
 	const releaseRun = (runId: string, status: "completed" | "failed" | "cancelled"): void => {
 		sql.exec(
