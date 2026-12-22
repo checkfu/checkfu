@@ -1424,3 +1424,31 @@ describe("agent drafts, for any agent", () => {
 		)
 	})
 })
+
+it("merges Agent settings independently with structural conflicts and no implicit clears", () => {
+	const settings = {
+		skills: [{ type: "skill", artifact_id: "art_skill", version: 1 }],
+		subagents: { max_concurrent: 2 },
+		memory_stores: [{ type: "default" }],
+		handoff_tools: ["transfer"],
+		turn_timeout_seconds: 60,
+	} as const
+	const base = { ...agent(1, {}), ...settings }
+	const latest = { ...agent(2, { description: "New" }), ...structuredClone(settings) }
+	const local = { ...draftOf(base), name: "Renamed" }
+	expect(changesFrom(latest, rebase(base, local, latest).draft)).toEqual({ name: "Renamed" })
+	const empty = agent(1, {})
+	expect(changesFrom(latest, rebase(empty, draftOf(empty), latest).draft)).toEqual({})
+	expect(changesFrom(empty, rebase(base, local, empty).draft)).toEqual({ name: "Renamed" })
+	const mine = { ...local, turn_timeout_seconds: 70, handoff_tools: ["other"] }
+	const equal = { ...latest, turn_timeout_seconds: 70, handoff_tools: ["other"] }
+	expect(rebase(base, mine, equal).overlapping).toEqual([])
+	const theirs = { ...latest, turn_timeout_seconds: 80, handoff_tools: ["third"] }
+	const review = rebase(base, mine, theirs)
+	expect(review.overlapping).toEqual(expect.arrayContaining(["turn timeout", "handoff tools"]))
+	expect(changesFrom(theirs, review.draft)).toEqual({
+		name: "Renamed",
+		turn_timeout_seconds: 70,
+		handoff_tools: ["other"],
+	})
+})

@@ -99,6 +99,46 @@ export const ResourceMetadata = Schema.Record(Schema.String, Schema.String)
 export const ResourceWarnings = Schema.Array(
 	Schema.Struct({ type: Schema.Literal("browser_disabled"), message: Schema.String }),
 )
+export const Skills = Schema.Array(
+	Schema.Struct({
+		type: Schema.Literal("skill"),
+		artifact_id: Schema.String,
+		version: Schema.optionalKey(Schema.Finite),
+	}),
+)
+export const Subagents = Schema.Struct({
+	max_concurrent: Schema.Finite,
+	agents: Schema.optionalKey(
+		Schema.Array(
+			Schema.Struct({ agent_id: Schema.String, version: Schema.optionalKey(Schema.Finite) }),
+		),
+	),
+})
+
+const memory = {
+	access: Schema.optionalKey(Schema.Literals(["read_only", "read_write"])),
+	instructions: Schema.optionalKey(Schema.NullOr(Schema.String)),
+}
+export const AgentSettings = {
+	default_model_spend_limit_micro_usd: Schema.optionalKey(Schema.Finite),
+	turn_timeout_seconds: Schema.optionalKey(Schema.Finite),
+	stream_idle_timeout_seconds: Schema.optionalKey(Schema.Finite),
+	requires_action_timeout_seconds: Schema.optionalKey(Schema.Finite),
+	max_identical_tool_calls: Schema.optionalKey(Schema.Finite),
+	memory_stores: Schema.optionalKey(
+		Schema.Array(
+			Schema.Union([
+				Schema.Struct({ type: Schema.Literal("default"), access: memory.access }),
+				Schema.Struct({
+					type: Schema.Literal("memory_store"),
+					memory_store_id: Schema.String,
+					...memory,
+				}),
+			]),
+		),
+	),
+	handoff_tools: Schema.optionalKey(Schema.Array(Schema.String)),
+}
 export const Agent = Schema.Struct({
 	id: Schema.String,
 	type: Schema.Literal("agent"),
@@ -117,23 +157,10 @@ export const Agent = Schema.Struct({
 		Schema.Struct({ type: Schema.Literal("url"), name: Schema.String, url: Schema.String }),
 	),
 	tools: Schema.Array(ApiAgentTool),
-	skills: Schema.Array(
-		Schema.Struct({
-			type: Schema.Literal("skill"),
-			artifact_id: Schema.String,
-			version: Schema.optionalKey(Schema.Finite),
-		}),
-	),
-	subagents: Schema.NullOr(
-		Schema.Struct({
-			max_concurrent: Schema.Finite,
-			agents: Schema.optionalKey(
-				Schema.Array(
-					Schema.Struct({ agent_id: Schema.String, version: Schema.optionalKey(Schema.Finite) }),
-				),
-			),
-		}),
-	),
+	...AgentSettings,
+	git_identity: Schema.optionalKey(Schema.Struct({ name: Schema.String, email: Schema.String })),
+	skills: Skills,
+	subagents: Schema.NullOr(Subagents),
 	metadata: ResourceMetadata,
 	draft: Schema.NullOr(ApiAgentDraft),
 	created_at: Schema.String,

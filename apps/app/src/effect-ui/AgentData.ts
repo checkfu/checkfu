@@ -9,6 +9,9 @@ import { CollectionError, collectionError } from "./Collection.ts"
 // SDK and existing definition parsers, including OpenAPI document imports.
 import {
 	AgentToolset,
+	AgentSettings,
+	Skills,
+	Subagents,
 	McpToolset,
 	CustomTool,
 	OpenApiOperation,
@@ -84,6 +87,9 @@ export const Draft = Schema.Struct({
 	description: Schema.NullOr(Schema.String),
 	gitIdentity: Schema.optional(Schema.Struct({ name: Schema.String, email: Schema.String })),
 	metadata: Schema.optional(ResourceMetadata),
+	...AgentSettings,
+	skills: Schema.optionalKey(Skills),
+	subagents: Schema.optionalKey(Schema.NullOr(Subagents)),
 	servers: Schema.Array(ServerDraft),
 	customTools: Schema.Array(CustomToolDraft),
 	apis: Schema.optionalKey(Schema.Array(OpenApiInput)),

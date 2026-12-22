@@ -12,6 +12,7 @@ import {
 	customToolFieldsOf,
 	draftOf,
 	gitIdentityOf,
+	settingKeys,
 } from "./agent-draft.ts"
 import type { AgentDraft, CustomToolDraft, ServerDraft } from "./agent-draft.ts"
 
@@ -25,6 +26,7 @@ const FIELDS = [
 	"gitIdentity",
 	"repliesOnly",
 	"builtins",
+	...settingKeys,
 ] as const
 
 const FIELD_LABELS: Record<(typeof FIELDS)[number], string> = {
@@ -37,6 +39,15 @@ const FIELD_LABELS: Record<(typeof FIELDS)[number], string> = {
 	gitIdentity: "commit author",
 	repliesOnly: "replies-only mode",
 	builtins: "workspace tool policies",
+	default_model_spend_limit_micro_usd: "default model spend limit",
+	turn_timeout_seconds: "turn timeout",
+	stream_idle_timeout_seconds: "stream idle timeout",
+	requires_action_timeout_seconds: "action timeout",
+	max_identical_tool_calls: "identical tool call limit",
+	memory_stores: "memory stores",
+	handoff_tools: "handoff tools",
+	skills: "skills",
+	subagents: "subagents",
 }
 
 const rebaseMetadata = (
@@ -190,14 +201,12 @@ const sameField = (a: AgentDraft, b: AgentDraft, field: (typeof FIELDS)[number])
 				exactOrTrimmed(a.model, a.savedModel) === exactOrTrimmed(b.model, b.savedModel) &&
 				(a.modelCredential ?? null) === (b.modelCredential ?? null)
 			)
-		case "builtins":
-			return same(a.builtins, b.builtins)
 		case "gitIdentity":
 			return same(gitIdentityOf(a), gitIdentityOf(b))
 		case "modelEffort":
 			return (a.modelEffort ?? null) === (b.modelEffort ?? null)
 		default:
-			return a[field] === b[field]
+			return same(a[field], b[field])
 	}
 }
 
@@ -479,6 +488,12 @@ export const rebase = (base: JsonAgent, draft: AgentDraft, latest: JsonAgent): R
 	const builtins = changedDraft("builtins").builtins
 	return {
 		draft: {
+			...Object.fromEntries(
+				settingKeys.flatMap((key) => {
+					const value = changedDraft(key)[key]
+					return value === undefined ? [] : [[key, value] as const]
+				}),
+			),
 			name: changedDraft("name").name,
 			harness: changedDraft("harness").harness,
 			repliesOnly: changedDraft("repliesOnly").repliesOnly,

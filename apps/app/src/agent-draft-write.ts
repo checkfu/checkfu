@@ -8,6 +8,8 @@ import {
 	exactOrTrimmed,
 	gitIdentityOf,
 	same,
+	settingKeys,
+	settingsOfAgent,
 	serverOf,
 	toolKey,
 	toolsetOf,
@@ -71,8 +73,7 @@ export const bodyOf = (draft: AgentDraft) => ({
 	...(draft.metadata === undefined ? {} : { metadata: draft.metadata }),
 	mcp_servers: serversOf(draft, false),
 	tools: toolsOf(draft, false),
-	...(draft.skills === undefined ? {} : { skills: draft.skills }),
-	...(draft.subagents === undefined ? {} : { subagents: draft.subagents }),
+	...settingsOfAgent(draft),
 })
 
 export const editSourceBody = (draft: AgentDraft) =>
@@ -89,8 +90,7 @@ export const editSourceBody = (draft: AgentDraft) =>
 		...(draft.metadata === undefined ? {} : { metadata: draft.metadata }),
 		mcp_servers: serversOf(draft, true),
 		tools: toolsOf(draft, true),
-		...(draft.skills === undefined ? {} : { skills: draft.skills }),
-		...(draft.subagents === undefined ? {} : { subagents: draft.subagents }),
+		...settingsOfAgent(draft),
 	}) satisfies CreateAgentBody
 
 export const changesFrom = (base: JsonAgent, draft: AgentDraft) =>
@@ -115,8 +115,12 @@ export const changesFromSource = (from: JsonAgent, source: CreateAgentBody) => {
 	const body = normalizeAgentCreateBody(source)
 	const servers = body.mcp_servers ?? []
 	const tools = body.tools ?? []
-	const skills = body.skills ?? []
-	const subagents = body.subagents ?? null
+	// YAML is a complete definition. Removing a key resets its value.
+	const settings = settingKeys.flatMap((key) => {
+		const empty = key === "skills" || key === "memory_stores" || key === "handoff_tools" ? [] : null
+		const value = source[key] ?? empty
+		return same(from[key] ?? empty, value) ? [] : [[key, value] as const]
+	})
 	const metadata = metadataEdits(from.metadata, body.metadata)
 	const repliesOnly = body.replies_only === true
 	return {
@@ -144,7 +148,6 @@ export const changesFromSource = (from: JsonAgent, source: CreateAgentBody) => {
 		...(same(servers, from.mcp_servers) && same(tools, from.tools)
 			? {}
 			: { mcp_servers: servers, tools }),
-		...(same(skills, from.skills) ? {} : { skills }),
-		...(same(subagents, from.subagents) ? {} : { subagents }),
+		...Object.fromEntries(settings),
 	}
 }
