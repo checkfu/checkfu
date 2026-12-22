@@ -1,7 +1,7 @@
 import { DEPLOY_CONFIG_REQUIREMENTS } from "@checkfu/pi/config-manifest"
 import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import { RELEASE_VERSION } from "@checkfu/sdk/Api"
-import type { AgentHarness, AgentId, EnvironmentId, SessionId } from "@checkfu/sdk/Schemas"
+import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
 import * as Clock from "effect/Clock"
@@ -13,7 +13,13 @@ import * as Result from "effect/Result"
 import * as Schedule from "effect/Schedule"
 import { readServerHealth, resolveApiKey, resolveBaseUrl, verifyApiKey } from "../Client.ts"
 import type { CheckfuClient } from "../Client.ts"
-import { failure, formatClientError, usageError } from "../Errors.ts"
+import {
+	failure,
+	formatClientError,
+	usageError,
+	isApiErrorEnvelope,
+	apiErrorStatus,
+} from "../Errors.ts"
 import { COMMAND } from "../Invocation.ts"
 import { RootCommand, getClient, renderOutput } from "../RootCommand.ts"
 import { activeConnection } from "../SavedConnection.ts"
@@ -81,72 +87,78 @@ const probeHarness = (
 	Effect.gen(function* () {
 		const startedAt = yield* Clock.currentTimeMillis
 		const stamp = String(startedAt)
-		let environmentId: EnvironmentId | undefined
-		let agentId: AgentId | undefined
-		let sessionId: SessionId | undefined
-
-		const cleanup = Effect.gen(function* () {
-			if (sessionId !== undefined) {
-				yield* client.api.sessions.delete({ params: { session_id: sessionId } }).pipe(Effect.ignore)
-			}
-			if (agentId !== undefined) {
-				yield* client.api.agents
-					.archive({ params: { agent_id: agentId }, query: {} })
-					.pipe(Effect.ignore)
-			}
-			if (environmentId !== undefined) {
-				yield* client.api.environments
-					.delete({ params: { environment_id: environmentId } })
-					.pipe(Effect.ignore)
-			}
-		})
-
-		return yield* Effect.ensuring(
+		const outstanding: Array<string> = []
+		const cleanup = <A, E>(resource: string, release: Effect.Effect<A, E>) =>
 			Effect.gen(function* () {
-				const env = yield* client.api.environments
-					.create({
-						headers: {},
-						payload: { name: `doctor-probe-${harness}-${stamp}` },
-					})
-					.pipe(Effect.mapError(formatClientError))
-				environmentId = env.id
+				const result = yield* release.pipe(Effect.timeout("2 seconds"), Effect.result)
+				if (
+					Result.isFailure(result) &&
+					!(isApiErrorEnvelope(result.failure) && apiErrorStatus(result.failure) === 404)
+				) {
+					outstanding.push(resource)
+				}
+			})
+		const report = yield* Effect.scoped(
+			Effect.gen(function* () {
+				const env = yield* Effect.acquireRelease(
+					client.api.environments
+						.create({
+							headers: {},
+							payload: { name: `doctor-probe-${harness}-${stamp}` },
+						})
+						.pipe(Effect.mapError(formatClientError)),
+					({ id }) =>
+						cleanup(
+							"environment " + id,
+							client.api.environments.delete({ params: { environment_id: id } }),
+						),
+				)
 
-				const agent = yield* client.api.agents
-					.create({
-						headers: {},
-						payload: {
-							name: `doctor-probe-${harness}-${stamp}`,
-							harness,
-							model,
-						},
-					})
-					.pipe(Effect.mapError(formatClientError))
-				agentId = agent.id
+				const agent = yield* Effect.acquireRelease(
+					client.api.agents
+						.create({
+							headers: {},
+							payload: {
+								name: `doctor-probe-${harness}-${stamp}`,
+								harness,
+								model,
+							},
+						})
+						.pipe(Effect.mapError(formatClientError)),
+					({ id }) =>
+						cleanup(
+							"agent " + id,
+							client.api.agents.archive({ params: { agent_id: id }, query: {} }),
+						),
+				)
 
-				const session = yield* client.api.sessions
-					.create({
-						headers: {},
-						payload: {
-							agent: agent.id,
-							environment_id: env.id,
-							title: `Doctor probe (${harness})`,
-							initial_events: [
-								{
-									type: "user.message",
-									content: [
-										{
-											type: "text",
-											text: workspace
-												? `Run \`echo ok > ${PROBE_FILE}\` in the workspace, then reply with OK.`
-												: "Reply with OK.",
-										},
-									],
-								},
-							],
-						},
-					})
-					.pipe(Effect.mapError(formatClientError))
-				sessionId = session.id
+				const session = yield* Effect.acquireRelease(
+					client.api.sessions
+						.create({
+							headers: {},
+							payload: {
+								agent: agent.id,
+								environment_id: env.id,
+								title: `Doctor probe (${harness})`,
+								initial_events: [
+									{
+										type: "user.message",
+										content: [
+											{
+												type: "text",
+												text: workspace
+													? `Run \`echo ok > ${PROBE_FILE}\` in the workspace, then reply with OK.`
+													: "Reply with OK.",
+											},
+										],
+									},
+								],
+							},
+						})
+						.pipe(Effect.mapError(formatClientError)),
+					({ id }) =>
+						cleanup("session " + id, client.api.sessions.delete({ params: { session_id: id } })),
+				)
 
 				const settled = yield* client.api.sessions.get({ params: { session_id: session.id } }).pipe(
 					Effect.mapError(formatClientError),
@@ -231,8 +243,17 @@ const probeHarness = (
 					})),
 				),
 			),
-			cleanup,
 		)
+		if (outstanding.length === 0) {
+			return report
+		}
+		const warning = `Cleanup incomplete for ${outstanding.join(", ")}.`
+		return {
+			...report,
+			status: report.status === "ok" ? ("failed" as const) : report.status,
+			error_message:
+				report.error_message === undefined ? warning : `${report.error_message} ${warning}`,
+		}
 	})
 
 export const doctorCommand = Command.make("doctor", doctorFlags, (input) =>
