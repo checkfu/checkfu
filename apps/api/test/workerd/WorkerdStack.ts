@@ -617,9 +617,12 @@ const startAlchemyDevOnce = async (
 	const alchemyBin = join(REPO_ROOT, "node_modules", ".bin", "alchemy")
 	let child: ChildProcess
 	try {
+		// Bun loads the checkout's .env before Alchemy reads its explicit fixture file.
 		child = spawn(
-			alchemyBin,
+			"bun",
 			[
+				"--no-env-file",
+				alchemyBin,
 				"dev",
 				"--stage",
 				stage,
