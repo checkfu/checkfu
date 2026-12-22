@@ -42,6 +42,17 @@ it(
 			})
 			const body = { agent: agent.id, environment_id: environment.id }
 			const active = await createResource("/v1/sessions", body)
+			const replay = await apiJson<{
+				cursor: number
+				drained: Array<number>
+				buffered: Array<number>
+				resumed: Array<number>
+			}>("/_fixture/replay/" + active.id, { method: "POST" })
+			expect(replay.status).toBe(200)
+			const { cursor, drained, buffered, resumed } = replay.body
+			expect(drained).toEqual(Array.from({ length: 32 }, (_, i) => cursor + i + 1))
+			expect(buffered.length).toBeLessThan(drained.length)
+			expect([...buffered, ...resumed]).toEqual([...drained, cursor + 33])
 			const archived = await createResource("/v1/sessions", body)
 			expect((await api(`/v1/sessions/${archived.id}/archive`, { method: "POST" })).status).toBe(
 				200,

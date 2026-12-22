@@ -93,3 +93,28 @@ describe("SessionEventBus bounds", () => {
 		}
 	})
 })
+
+it("bounds live UTF-8 bytes during replay and keeps a draining reader current", async () => {
+	const bus = makeSessionEventBus({ maxQueueBytes: 1024, maxSubscribers: 2 })
+	await Effect.runPromise(
+		Effect.gen(function* () {
+			const slow = yield* bus.open("replay")
+			const live = yield* bus.open("replay")
+			const healthy = yield* Effect.forkChild(Stream.runCollect(Stream.take(live.stream, 4)))
+			for (let seq = 1; seq <= 3; seq += 1) {
+				yield* bus.publish("replay", { ...row(seq), payloadJson: "雪".repeat(180) })
+				yield* Effect.yieldNow
+			}
+			expect(yield* Stream.runCollect(slow.stream).pipe(Effect.timeout("1 second"))).toEqual([])
+			const replacement = yield* bus.open("replay")
+			yield* bus.publish("replay", { ...row(4), bytes: 10_000_000, spilloverR2Key: "object/4" })
+			expect((yield* Fiber.join(healthy)).map((event) => event.seq)).toEqual([1, 2, 3, 4])
+			expect((yield* Stream.runCollect(Stream.take(replacement.stream, 1)))[0]?.seq).toBe(4)
+			const oversized = yield* bus.open("replay")
+			yield* bus.publish("replay", { ...row(5), payloadJson: "a".repeat(1024) })
+			expect(yield* Stream.runCollect(oversized.stream).pipe(Effect.timeout("1 second"))).toEqual(
+				[],
+			)
+		}),
+	)
+})
