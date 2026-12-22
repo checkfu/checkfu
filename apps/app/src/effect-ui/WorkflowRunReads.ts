@@ -1,3 +1,4 @@
+import { automationRunOutcome } from "@checkfu/sdk/AutomationRuns"
 import { automationRunsList } from "@checkfu/sdk/fetch"
 import { Command, Query } from "effect/ui"
 import { Effect, Option, Schema } from "effect"
@@ -27,12 +28,16 @@ export class ListWorkspaceWorkflowRuns extends Query.InfiniteService<ListWorkspa
 		staleTime: 0,
 	},
 ) {
-	static readonly layer = this.toLayer((filters, cursor) =>
+	static readonly layer = this.toLayer(({ status, ...filters }, cursor) =>
 		Effect.tryPromise({
 			try: async (signal) => {
 				const page = Option.getOrUndefined(cursor)
 				const response = await apiRequest(automationRunsList, {
-					query: { ...filters, ...(page === undefined ? {} : { page }) },
+					query: {
+						...filters,
+						...(status === undefined ? {} : { outcome: automationRunOutcome({ status }) }),
+						...(page === undefined ? {} : { page }),
+					},
 					signal,
 				})
 				return { rows: response.data, cursor: page ?? null, next: response.next_page }
