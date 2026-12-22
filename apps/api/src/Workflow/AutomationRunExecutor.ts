@@ -5502,12 +5502,18 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				if (Option.isNone(context)) {
 					return []
 				}
-				producer = context.value.automation_run
+				const run = context.value.automation_run
+				if (run) {
+					producer = { automation_id: AutomationId.make(run.automation_id), run_id: run.run_id }
+				}
 			} else if (event.resourceType === "automation_run") {
 				if (event.automationId === undefined) {
 					return []
 				}
-				producer = { automation_id: event.automationId, run_id: event.resourceId }
+				producer = {
+					automation_id: AutomationId.make(event.automationId),
+					run_id: event.resourceId,
+				}
 			}
 
 			let sourceTrigger: StoredRunTrigger | null = null
