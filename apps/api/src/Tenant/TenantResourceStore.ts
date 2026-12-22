@@ -13,6 +13,7 @@ import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
 
 // ─── Shared Pagination & Helpers ─────────────────────────────────────────────
 
+/** Selects the storage owner for a durable byte purge. */
 export type ByteKind = "file" | "artifact"
 
 const purgeJobId = (kind: ByteKind, id: string) => `byte_purge:${kind}:${id}`

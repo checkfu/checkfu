@@ -1175,6 +1175,7 @@ export type TenantObjectShape = {
 /** Durable Object binding for tenant metadata, resources, vaults, budgets, API keys, and audit trails. */
 export class TenantDO extends Cloudflare.DurableObject<TenantDO, TenantObjectShape>()("TenantDO") {}
 
+/** Lets Tenant alarms ask the byte owner to purge a tombstoned resource and confirm completion. */
 export const TenantBytePurge = Context.Reference<(kind: ByteKind, id: string) => Promise<void>>(
 	"@checkfu/api/TenantBytePurge",
 	{ defaultValue: () => () => Promise.reject(new Error("No byte owner binding")) },
