@@ -82,6 +82,7 @@ export const applyMigrations = (
 	sql: DoSql,
 	migrations: ReadonlyArray<DoMigration>,
 	nowMs: number = Date.now(),
+	initialSchema?: Pick<DoMigration, "version" | "statements">,
 ): MigrationReport => {
 	assertMonotonicMigrations(migrations)
 	const latest = migrations.length
@@ -98,13 +99,28 @@ export const applyMigrations = (
 	if (previousVersion === latest) {
 		return { previousVersion, currentVersion: latest, applied: [] }
 	}
+	// An empty database can install a known schema in one transaction. Later upgrades
+	// and any database already part way through the sequence still run step by step.
+	const initial =
+		previousVersion === 0 &&
+		initialSchema !== undefined &&
+		migrations[initialSchema.version - 1] !== undefined &&
+		!migrations.some((step) => step.version <= initialSchema.version && step.floor !== undefined)
+			? initialSchema
+			: undefined
 	const applied: Array<number> = []
 	for (const migration of migrations) {
 		if (migration.version <= previousVersion) {
 			continue
 		}
+		applied.push(migration.version)
+		if (initial && migration.version < initial.version) {
+			continue
+		}
+		const statements =
+			initial?.version === migration.version ? initial.statements : migration.statements
 		sql.transaction(() => {
-			for (const statement of migration.statements) {
+			for (const statement of statements) {
 				sql.exec(statement)
 			}
 			sql.exec(
@@ -120,7 +136,6 @@ export const applyMigrations = (
 				)
 			}
 		})
-		applied.push(migration.version)
 	}
 	return { previousVersion, currentVersion: latest, applied }
 }

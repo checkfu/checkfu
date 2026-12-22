@@ -15,7 +15,7 @@ import * as Exit from "effect/Exit"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { describe, expect, it } from "vitest"
-import { assertMonotonicMigrations } from "../src/Sqlite/Migrations.ts"
+import { applyMigrations, assertMonotonicMigrations } from "../src/Sqlite/Migrations.ts"
 import {
 	RECOVERY_STRIKE_WINDOW_MS,
 	recordWindowedRecoveryStrike,
@@ -33,6 +33,49 @@ import {
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
 describe("AutomationDO and AutomationRunDO", () => {
+	it("creates the same Automation run schema on first open and upgrade, preserving pending usage", () => {
+		const fresh = makeTestDoSql()
+		const legacy = makeTestDoSql()
+		try {
+			const initial = makeAutomationRunStore(fresh.sql)
+			applyMigrations(legacy.sql, AUTOMATION_RUN_MIGRATIONS.slice(0, 7))
+			legacy.sql.exec(
+				"INSERT INTO run_model_requests(request_id,payload_json,cost_micro_usd,priced,queued_at) VALUES('req','{}',0,0,12)",
+			)
+			const upgraded = makeAutomationRunStore(legacy.sql)
+			expect(upgraded.migrationReport.previousVersion).toBe(7)
+			expect(upgraded.migrationReport.currentVersion).toBe(initial.migrationReport.currentVersion)
+			const schema = "SELECT name,sql FROM sqlite_schema ORDER BY name"
+			expect(fresh.db.prepare(schema).all()).toEqual(legacy.db.prepare(schema).all())
+			expect(legacy.db.prepare("SELECT request_id,claim_id FROM run_model_requests").all()).toEqual(
+				[{ request_id: "req", claim_id: null }],
+			)
+			expect(makeAutomationRunStore(fresh.sql).migrationReport.applied).toEqual([])
+		} finally {
+			fresh.close()
+			legacy.close()
+		}
+	})
+	it("retries a failed first Automation run open without a partial schema", () => {
+		const { db, sql, close } = makeTestDoSql()
+		try {
+			expect(() =>
+				makeAutomationRunStore({
+					...sql,
+					exec: (query, ...bindings) => {
+						if (query.includes("CREATE TABLE IF NOT EXISTS run_batch_items")) {
+							throw new Error("interrupted")
+						}
+						return sql.exec(query, ...bindings)
+					},
+				}),
+			).toThrow("interrupted")
+			expect(db.prepare("SELECT name FROM sqlite_schema WHERE name LIKE 'run_%'").all()).toEqual([])
+			expect(makeAutomationRunStore(sql).migrationReport.previousVersion).toBe(0)
+		} finally {
+			close()
+		}
+	})
 	it("reconciles the same platform admission after losing the response and reopening SQLite", () => {
 		const { sql, close } = makeTestDoSql()
 		try {

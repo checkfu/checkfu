@@ -64,7 +64,7 @@ export const AUTOMATION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 	},
 ]
 
-export const AUTOMATION_RUN_MIGRATIONS: ReadonlyArray<DoMigration> = [
+const runSchemaThroughBatchItems = (withClaim: boolean): ReadonlyArray<DoMigration> => [
 	{
 		version: 1,
 		name: "initial_automation_run_do_schema",
@@ -109,7 +109,7 @@ export const AUTOMATION_RUN_MIGRATIONS: ReadonlyArray<DoMigration> = [
 		version: 6,
 		name: "run_model_requests",
 		statements: [
-			"CREATE TABLE IF NOT EXISTS run_model_requests (request_id TEXT PRIMARY KEY, payload_json TEXT NOT NULL, cost_micro_usd INTEGER NOT NULL, priced INTEGER NOT NULL, queued_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_attempt_at INTEGER, last_error TEXT) WITHOUT ROWID",
+			`CREATE TABLE IF NOT EXISTS run_model_requests (request_id TEXT PRIMARY KEY, payload_json TEXT NOT NULL, cost_micro_usd INTEGER NOT NULL, priced INTEGER NOT NULL, queued_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_attempt_at INTEGER, last_error TEXT${withClaim ? ", claim_id TEXT" : ""}) WITHOUT ROWID`,
 			"CREATE TABLE IF NOT EXISTS run_spend_stop (id INTEGER PRIMARY KEY CHECK (id = 1))",
 		],
 	},
@@ -121,9 +121,19 @@ export const AUTOMATION_RUN_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE INDEX IF NOT EXISTS run_batch_items_status_idx ON run_batch_items (node_id, visit, status, idx)",
 		],
 	},
+]
+
+export const AUTOMATION_RUN_MIGRATIONS: ReadonlyArray<DoMigration> = [
+	...runSchemaThroughBatchItems(false),
 	{
 		version: 8,
 		name: "outbox_claim_identity",
 		statements: ["ALTER TABLE run_model_requests ADD COLUMN claim_id TEXT"],
 	},
 ]
+
+// ALTER TABLE reads the schema for every new run. Create the final table directly.
+export const INITIAL_RUN_SCHEMA = {
+	version: 8,
+	statements: runSchemaThroughBatchItems(true).flatMap((step) => step.statements),
+}
