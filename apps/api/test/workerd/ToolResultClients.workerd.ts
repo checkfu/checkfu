@@ -171,6 +171,79 @@ it(
 )
 
 it(
+	"leaves a busy turn's tool to its owner while following the queued prompt over SSE",
+	{ tags: ["acceptance", "coding-sdk-mcp"], timeout: 180_000 },
+	async ({ signal }) => {
+		const fixture = await startToolPauseFixture(signal)
+		const client = new Checkfu({ baseURL: fixture.baseUrl, apiKey: TEST_API_KEY })
+		try {
+			const { id } = await fixture.createSession()
+			const events = async () =>
+				(await client.sessions.events.list(id, { order: "asc", limit: 100 })).data
+			await client.sessions.events.send(id, {
+				events: [
+					{ type: "user.message", content: [{ type: "text", text: toolPauseExample.task }] },
+				],
+			})
+			await expect.poll(() => fixture.calls.length, { timeout: 20_000 }).toBe(1)
+			const execute = vi.fn(() => toolPauseExample.result)
+			const answerEarlierCall = async () => {
+				await expect
+					.poll(
+						async () => (await events()).filter((event) => event.type === "user.message").length,
+						{ timeout: 20_000 },
+					)
+					.toBe(2)
+				fixture.requestTool()
+				await expect
+					.poll(
+						async () => (await events()).find((event) => event.type === "session.status_idle"),
+						{ timeout: 20_000 },
+					)
+					.toMatchObject({ turn: 1, stop_reason: { type: "requires_action" } })
+				const pending = (await events()).find((event) => event.type === "agent.custom_tool_use")
+				if (pending?.type !== "agent.custom_tool_use") {
+					throw new Error("Missing first turn's tool call")
+				}
+				await client.sessions.events.send(id, {
+					events: [
+						{
+							type: "user.custom_tool_result",
+							custom_tool_use_id: pending.tool_use_id,
+							content: [{ type: "text", text: toolPauseExample.result }],
+						},
+					],
+				})
+				fixture.finishReply()
+			}
+			const [result] = await Promise.all([
+				runWithLocalTools(client, {
+					sessionId: id,
+					tools: [
+						defineTool({
+							name: toolPauseExample.call.name,
+							description: "Read",
+							inputSchema: { type: "object" },
+							execute,
+						}),
+					],
+					prompt: toolPauseExample.setup,
+					transport: "sse",
+					signal: AbortSignal.timeout(60_000),
+				}),
+				answerEarlierCall(),
+			])
+			expect(execute).not.toHaveBeenCalled()
+			expect(result.text).toBe(toolPauseExample.setupReply)
+			expect(result.events.at(-1)).toMatchObject({ type: "session.status_idle", turn: 2 })
+		} finally {
+			await client.close()
+			await fixture.close()
+		}
+	},
+)
+
+it(
 	"answers a paused local tool over the session socket",
 	{ tags: ["acceptance", "coding-sdk-mcp"], timeout: 180_000 },
 	async ({ signal }) => {
@@ -203,6 +276,8 @@ it(
 				signal: AbortSignal.timeout(30_000),
 			})
 			expect(result.text).toBe(toolPauseExample.reply)
+			expect(result.toolRuns).toHaveLength(1)
+			expect(result.events.at(-1)).toMatchObject({ type: "session.status_idle", turn: 1 })
 			expect(methods).toEqual(["GET", "POST"])
 			const unauthorized = new Checkfu({ baseURL: fixture.baseUrl, apiKey: "ck_invalid" })
 			try {

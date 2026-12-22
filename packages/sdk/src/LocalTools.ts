@@ -92,13 +92,15 @@ export interface LocalToolContentBlock {
 export interface LocalToolEvent {
 	readonly id?: string
 	readonly seq?: number
+	readonly turn?: number
+	readonly cancelled_event_id?: string
 	readonly type: string
 	readonly name?: string
 	readonly input?: LocalToolJsonValue
 	readonly tool_use_id?: string
 	readonly custom_tool_use_id?: string
 	readonly content?: ReadonlyArray<LocalToolContentBlock>
-	readonly stop_reason?: { readonly type: string }
+	readonly stop_reason?: { readonly type: string; readonly event_ids?: ReadonlyArray<string> }
 }
 
 export type LocalToolOutgoingEvent =
@@ -117,6 +119,8 @@ export interface StreamedSessionEvent {
 	readonly type?: unknown
 	readonly id?: unknown
 	readonly seq?: unknown
+	readonly turn?: unknown
+	readonly cancelled_event_id?: unknown
 	readonly name?: unknown
 	readonly input?: unknown
 	readonly tool_use_id?: unknown
@@ -223,6 +227,33 @@ const readContent = (value: unknown): ReadonlyArray<LocalToolContentBlock> | und
 			)
 		: undefined
 
+const readMessageReceipt = (response: unknown) => {
+	if (typeof response !== "object" || response === null || Array.isArray(response)) {
+		throw new Error("Missing user.message receipt for local tools.")
+	}
+	if (Object.keys(response).length === 0) {
+		return undefined
+	}
+	if ("data" in response && Array.isArray(response.data)) {
+		const items: ReadonlyArray<unknown> = response.data
+		for (const item of items) {
+			if (
+				typeof item === "object" &&
+				item !== null &&
+				"type" in item &&
+				item.type === "user.message" &&
+				"turn" in item &&
+				typeof item.turn === "number" &&
+				Number.isSafeInteger(item.turn) &&
+				item.turn > 0
+			) {
+				return { turn: item.turn, id: "id" in item ? textOf(item.id) : undefined }
+			}
+		}
+	}
+	throw new Error("Missing or invalid user.message receipt for local tools.")
+}
+
 const readEvent = (event: StreamedSessionEvent): LocalToolEvent | undefined => {
 	const type = textOf(event.type)
 	if (type === undefined) {
@@ -231,6 +262,14 @@ const readEvent = (event: StreamedSessionEvent): LocalToolEvent | undefined => {
 	const stop = event.stop_reason
 	const stopType =
 		typeof stop === "object" && stop !== null && "type" in stop ? textOf(stop.type) : undefined
+	const eventIds =
+		typeof stop === "object" &&
+		stop !== null &&
+		"event_ids" in stop &&
+		Array.isArray(stop.event_ids) &&
+		stop.event_ids.every((id: unknown) => typeof id === "string")
+			? stop.event_ids
+			: undefined
 	const id = textOf(event.id)
 	const name = textOf(event.name)
 	const toolUseId = textOf(event.tool_use_id)
@@ -240,12 +279,23 @@ const readEvent = (event: StreamedSessionEvent): LocalToolEvent | undefined => {
 		type,
 		...(id === undefined ? {} : { id }),
 		...(typeof event.seq === "number" ? { seq: event.seq } : {}),
+		...(typeof event.turn === "number" ? { turn: event.turn } : {}),
+		...(typeof event.cancelled_event_id === "string"
+			? { cancelled_event_id: event.cancelled_event_id }
+			: {}),
 		...(name === undefined ? {} : { name }),
 		...(isJsonValue(event.input) ? { input: event.input } : {}),
 		...(toolUseId === undefined ? {} : { tool_use_id: toolUseId }),
 		...(customToolUseId === undefined ? {} : { custom_tool_use_id: customToolUseId }),
 		...(content === undefined ? {} : { content }),
-		...(stopType === undefined ? {} : { stop_reason: { type: stopType } }),
+		...(stopType === undefined
+			? {}
+			: {
+					stop_reason: {
+						type: stopType,
+						...(eventIds === undefined ? {} : { event_ids: eventIds }),
+					},
+				}),
 	}
 }
 
@@ -284,12 +334,25 @@ export const runWithLocalTools = async (
 	const newest = latest.data[0] === undefined ? undefined : readEvent(latest.data[0])
 	let lastSeq = newest?.seq
 
-	await events.send(options.sessionId, {
-		events: [{ type: "user.message", content: [{ type: "text", text: options.prompt }] }],
-	})
+	const receipt = readMessageReceipt(
+		await events.send(options.sessionId, {
+			events: [{ type: "user.message", content: [{ type: "text", text: options.prompt }] }],
+		}),
+	)
+	let activeTurn: number | undefined
 
-	const answer = async () => {
+	const answer = async (outstanding: ReadonlyArray<string> | undefined) => {
+		if (receipt !== undefined && outstanding === undefined) {
+			throw new Error("Missing outstanding tool IDs for the submitted turn.")
+		}
 		for (const call of pendingCalls.splice(0)) {
+			if (
+				outstanding !== undefined &&
+				!outstanding.includes(call.callId) &&
+				(call.eventId === undefined || !outstanding.includes(call.eventId))
+			) {
+				continue
+			}
 			if (
 				answeredCallIds.has(call.callId) ||
 				(call.eventId !== undefined && answeredCallIds.has(call.eventId))
@@ -370,6 +433,29 @@ export const runWithLocalTools = async (
 				}
 				lastSeq = event.seq
 			}
+			if (receipt !== undefined) {
+				if (
+					event.type === "user.message_cancelled" &&
+					receipt.id !== undefined &&
+					event.cancelled_event_id === receipt.id
+				) {
+					throw new Error("The submitted message was cancelled before its turn started.")
+				}
+				// Text and tool events inherit the turn from the running status on the wire.
+				if (event.type === "session.status_running" || event.type === "session.status_idle") {
+					activeTurn = event.turn
+					if (activeTurn !== undefined && activeTurn > receipt.turn) {
+						throw new Error("The session advanced past the submitted turn.")
+					}
+				}
+				if (
+					event.type !== "session.status_terminated" &&
+					event.type !== "session.archived" &&
+					(event.turn ?? activeTurn) !== receipt.turn
+				) {
+					continue
+				}
+			}
 			const dedupeKey = eventDedupeKey(event)
 			if (dedupeKey !== undefined) {
 				if (seenIds.has(dedupeKey)) {
@@ -412,7 +498,7 @@ export const runWithLocalTools = async (
 				if (stopReason !== "requires_action") {
 					return settled(stopReason)
 				}
-				await answer()
+				await answer(event.stop_reason?.event_ids)
 			} else if (event.type === "session.status_terminated") {
 				return settled(event.stop_reason?.type ?? "terminated")
 			} else if (event.type === "session.archived") {
