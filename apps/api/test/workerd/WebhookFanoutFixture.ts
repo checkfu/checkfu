@@ -1,3 +1,5 @@
+import { makeDatabaseSampler } from "../../src/Sqlite/DatabasePressure.ts"
+import { instrumentDurableObjectSql } from "../../src/Sqlite/TurnTelemetry.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type { WebhookEventPublication } from "@checkfu/domain/Webhook"
 import { DEFAULT_WORKSPACE_ID, WebhookId, WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -38,6 +40,8 @@ import type {
 	TenantWebhookMutationResult,
 } from "../../src/Tenant/TenantStore.ts"
 import { UsageStore } from "../../src/Usage/UsageStore.ts"
+import { WorkspaceDeletionDriver } from "../../src/Workspaces/WorkspaceDeletion.ts"
+import { WorkspaceStopDriver } from "../../src/Workspaces/WorkspaceStop.ts"
 import { webhookFanoutObject } from "../../src/Webhooks/WebhookFanout.ts"
 import {
 	WebhookDeliveryStore,
@@ -87,6 +91,14 @@ export interface DedupInspection {
 }
 
 export interface RetentionInspection {
+	readonly storageProbe: {
+		readonly raw: number
+		readonly wrapped: number | undefined
+		readonly reads: number
+		readonly statements: number
+		readonly level: string | undefined
+	}
+
 	readonly schemaVersion: number
 	readonly indexes: ReadonlyArray<string>
 	readonly queryPlans: {
@@ -307,6 +319,10 @@ const FixtureLive = FanoutFixture.make(
 				purge: () => Effect.die(new Error("Unexpected delivery purge in fan-out fixture")),
 			}
 			const object = yield* webhookFanoutObject.pipe(
+				Effect.provide([
+					Layer.mock(WorkspaceDeletionDriver, {}),
+					Layer.mock(WorkspaceStopDriver, {}),
+				]),
 				Effect.provideService(TenantClient, tenants),
 				Effect.provideService(WebhookDeliveryStore, store),
 			)
@@ -784,7 +800,22 @@ const FixtureLive = FanoutFixture.make(
 								"wh_wd_live",
 								Number.MAX_SAFE_INTEGER,
 							)
+							let reads = 0
+							let statements = 0
+							const wrapped = wrapDurableObjectSql(
+								instrumentDurableObjectSql("TenantDO", state.raw.storage, {
+									recordSql: (_, read, _written, count) => {
+										reads += read
+										statements += count
+									},
+									recordRpc: () => {},
+									recordKv: () => {},
+								}),
+							)
+							const raw = state.raw.storage.sql.databaseSize
+							const level = makeDatabaseSampler("TenantDO", wrapped, raw)(0)?.blobs?.[2]
 							return {
+								storageProbe: { raw, wrapped: wrapped.databaseSize, reads, statements, level },
 								schemaVersion: tenantStore.migrationReport.currentVersion,
 								indexes,
 								queryPlans: {

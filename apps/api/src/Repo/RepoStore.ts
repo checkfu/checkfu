@@ -840,10 +840,11 @@ export const makeRepoStore = (
 					queuedAt: rowNumber(row, "queued_at"),
 					attempts: rowNumber(row, "attempts"),
 				})),
-			claimRow: (item, claimUntilMs) => {
+			claimRow: (item, claimUntilMs, claimId) => {
 				sql.exec(
-					"UPDATE r2_outbox SET next_attempt_at = ? WHERE sha256 = ?",
+					"UPDATE r2_outbox SET next_attempt_at = ?, claim_id = ? WHERE sha256 = ?",
 					claimUntilMs,
+					claimId,
 					item.sha256,
 				)
 			},
@@ -858,23 +859,30 @@ export const makeRepoStore = (
 				)
 				uploadedShas.add(item.sha256)
 			},
-			deleteRow: (item) => {
+			deleteRow: (item, claimId) =>
 				sql.transaction(() => {
-					if (uploadedShas.has(item.sha256)) {
+					const removed =
+						sqlOne(
+							sql,
+							"DELETE FROM r2_outbox WHERE sha256 = ? AND claim_id = ? RETURNING 1",
+							item.sha256,
+							claimId,
+						) !== undefined
+					if (removed && uploadedShas.has(item.sha256)) {
 						sql.exec("UPDATE blobs_index SET r2_synced = 1 WHERE sha256 = ?", item.sha256)
 					}
-					sql.exec("DELETE FROM r2_outbox WHERE sha256 = ?", item.sha256)
-				})
-			},
-			recordFailure: (item, failure) => {
-				sql.exec(
-					"UPDATE r2_outbox SET attempts = ?, next_attempt_at = ?, last_error = ? WHERE sha256 = ?",
+					return removed
+				}),
+			recordFailure: (item, failure, claimId) =>
+				sqlOne(
+					sql,
+					"UPDATE r2_outbox SET attempts = ?, next_attempt_at = ?, last_error = ?, claim_id = NULL WHERE sha256 = ? AND claim_id = ? RETURNING 1",
 					failure.attempts,
 					failure.nextAttemptAt,
 					failure.lastError,
 					item.sha256,
-				)
-			},
+					claimId,
+				) !== undefined,
 			countRemaining: () => {
 				const remainingRow = sqlOne(sql, "SELECT COUNT(*) AS count FROM r2_outbox")
 				return remainingRow === undefined ? 0 : rowNumber(remainingRow, "count")

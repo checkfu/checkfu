@@ -161,7 +161,7 @@ const makeStubHarness = (onDiscardWorkspace?: (sessionId: string) => void): Harn
 describe("Durable session deletion", () => {
 	it("upgrades v2 SQLite databases cleanly to v3 with durable deletion marker helpers", () => {
 		expect(() => assertMonotonicMigrations(SESSION_MIGRATIONS)).not.toThrow()
-		expect(SESSION_SCHEMA_VERSION).toBe(19)
+		expect(SESSION_SCHEMA_VERSION).toBe(20)
 		expect(SESSION_MIGRATIONS).toHaveLength(SESSION_SCHEMA_VERSION)
 
 		const db = new DatabaseSync(":memory:")
@@ -173,9 +173,9 @@ describe("Durable session deletion", () => {
 
 			const store = makeSessionStore(sql, { now: () => 1_700_000_001_000 })
 			expect(store.migrationReport.previousVersion).toBe(2)
-			expect(store.migrationReport.currentVersion).toBe(19)
+			expect(store.migrationReport.currentVersion).toBe(20)
 			expect(store.migrationReport.applied).toEqual([
-				3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+				3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
 			])
 			expect(
 				db
@@ -959,101 +959,160 @@ describe("Durable session deletion", () => {
 		}
 	})
 
-	it("delivers the usage a session queued to the workspace before its deletion erases it, retrying while the workspace refuses", async () => {
-		let clockMs = 1_700_400_000_000
-		const tenantMem = makeTenantClientMemory(() => clockMs)
-		const repoMem = makeRepoClientMemory(() => clockMs)
-		let refusals = 1
-		const refusingOnce: TenantClientService = {
-			...tenantMem.service,
-			forTenant: (workspaceId) => {
-				const inner = tenantMem.service.forTenant(workspaceId)
-				return {
-					...inner,
-					recordUsageSettlement: (entry) =>
-						refusals-- > 0
-							? Effect.die(new Error("The workspace is unavailable."))
-							: inner.recordUsageSettlement(entry),
-				}
-			},
-		}
-		const sessionMem = makeSessionClientMemory(() => clockMs, {
-			tenants: refusingOnce,
-			repos: repoMem.service,
-			teardown: {
-				interrupt: () => Effect.void,
-				eraseSession: () => Effect.void,
-				discardWorkspace: () => Effect.void,
-			},
-		})
-		const sessionId = SessionId.make("sesn_usage_1")
+	it.each([
+		"machine_usage",
+		"time_usage",
+		"run_summary",
+		"from_the_next_release",
+		"usage_settlement",
+	])("keeps %s after the stuck alert alongside an exhausted export", (kind) => {
+		const memory = makeSessionClientMemory()
 		try {
-			await Effect.runPromise(
-				Effect.gen(function* () {
-					const scope = yield* Scope.make()
-					const services = yield* Layer.buildWithScope(
-						SessionRunnerLive.pipe(
-							Layer.provide([
-								sessionMem.layer,
-								tenantMem.layer,
-								repoMem.layer,
-								SessionEventBusLive,
-								Layer.succeed(Harness, makeStubHarness()),
-							]),
-						),
-						scope,
-					)
-					const runner = yield* SessionRunner.pipe(Effect.provide(services))
-					try {
-						yield* runner.openSession({
-							session_id: sessionId,
-							workspace_id: WORKSPACE_ID,
-							agent_id: "agnt_1",
-							agent_version: 1,
-							environment_id: "env_1",
-							harness: "pi",
-							agent_default_model_spend_limit_micro_usd: null,
-							model: "openai/gpt-4o-mini",
-							title: "Usage before delete",
-							metadata_json: "{}",
-							resources: [],
-							mcp_server_credentials: [],
-							machine_credentials: [],
-							vault_ids: [],
-						})
-						sessionMem.storeFor(sessionId).enqueueUsageSettlement({
-							requestId: "req_last",
-							model: "openai/gpt-4o-mini",
-							inputTokens: 10,
-							outputTokens: 5,
-							costMicroUsd: 42,
-							settledAt: clockMs,
-						})
-						expect(yield* runner.deleteSession(sessionId, WORKSPACE_ID)).toBe(true)
-						expect(sessionMem.storeFor(sessionId).getDeletionMarker()).not.toBeNull()
-						clockMs += 60_000
-						expect(yield* sessionMem.service.forSession(sessionId).driveDeletionCleanup()).toBe(
-							true,
-						)
-						const ledger = yield* tenantMem.service
-							.forTenant(WORKSPACE_ID)
-							.listUsageLedgerRows({ workspace_id: WORKSPACE_ID, session_id: sessionId })
-						expect(ledger.totals).toMatchObject({
-							requests: 1,
-							input_tokens: 10,
-							output_tokens: 5,
-							cost_micro_usd: 42,
-						})
-						expect(sessionMem.storeFor(sessionId).getDeletionMarker()).toBeNull()
-					} finally {
-						yield* Scope.close(scope, Exit.void)
-					}
-				}),
-			)
+			const store = memory.storeFor("sesn_pending")
+			const sql = wrapNodeSqlite(memory.dbFor("sesn_pending"))
+			const queue = (name: string) => {
+				sql.exec(
+					"INSERT INTO tenant_outbox (kind,payload_json,queued_at,attempts,next_attempt_at) VALUES (?, '{}',0,12,0)",
+					name,
+				)
+			}
+			queue("trace_export")
+			expect(store.blocksErasure()).toBe(false)
+			queue(kind)
+			expect(store.blocksErasure()).toBe(true)
 		} finally {
-			sessionMem.close()
+			memory.close()
 		}
 	})
+
+	it.each([1, 11, 12, 13])(
+		"retains settlement through %i refusals, restart and a lost acknowledgement",
+		async (refused) => {
+			let clockMs = 1_700_400_000_000
+			const tenantMem = makeTenantClientMemory(() => clockMs)
+			const repoMem = makeRepoClientMemory(() => clockMs)
+			const ids: Array<string> = []
+			const unstable: TenantClientService = {
+				...tenantMem.service,
+				forTenant: (workspaceId) => {
+					const inner = tenantMem.service.forTenant(workspaceId)
+					return {
+						...inner,
+						recordUsageSettlement: (entry) => {
+							ids.push(entry.id)
+							if (ids.length <= refused) {
+								return Effect.die(new Error("The workspace is unavailable."))
+							}
+							const write = inner.recordUsageSettlement(entry)
+							return ids.length === refused + 1
+								? Effect.andThen(write, Effect.die(new Error("Lost acknowledgement")))
+								: write
+						},
+					}
+				},
+			}
+			const sessionMem = makeSessionClientMemory(() => clockMs, {
+				tenants: unstable,
+				repos: repoMem.service,
+				teardown: {
+					interrupt: () => Effect.void,
+					eraseSession: () => Effect.void,
+					discardWorkspace: () => Effect.void,
+				},
+			})
+			const sessionId = SessionId.make("sesn_usage_1")
+			try {
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const scope = yield* Scope.make()
+						const services = yield* Layer.buildWithScope(
+							SessionRunnerLive.pipe(
+								Layer.provide([
+									sessionMem.layer,
+									tenantMem.layer,
+									repoMem.layer,
+									SessionEventBusLive,
+									Layer.succeed(Harness, makeStubHarness()),
+								]),
+							),
+							scope,
+						)
+						const runner = yield* SessionRunner.pipe(Effect.provide(services))
+						try {
+							yield* runner.openSession({
+								session_id: sessionId,
+								workspace_id: WORKSPACE_ID,
+								agent_id: "agnt_1",
+								agent_version: 1,
+								environment_id: "env_1",
+								harness: "pi",
+								agent_default_model_spend_limit_micro_usd: null,
+								model: "openai/gpt-4o-mini",
+								title: "Usage before delete",
+								metadata_json: "{}",
+								resources: [],
+								mcp_server_credentials: [],
+								machine_credentials: [],
+								vault_ids: [],
+							})
+							sessionMem.storeFor(sessionId).enqueueUsageSettlement({
+								requestId: "req_last",
+								model: "openai/gpt-4o-mini",
+								inputTokens: 10,
+								outputTokens: 5,
+								costMicroUsd: 42,
+								settledAt: clockMs,
+							})
+							expect(yield* runner.deleteSession(sessionId, WORKSPACE_ID)).toBe(true)
+							const sql = wrapNodeSqlite(sessionMem.dbFor(sessionId))
+							const restart = () =>
+								makeSessionObjectController({
+									sql,
+									alarmPlatform: { setAlarm: () => {} },
+									now: () => clockMs,
+									tenants: unstable,
+									repos: repoMem.service,
+								})
+							for (let attempt = 1; attempt <= refused + 1; attempt += 1) {
+								const fresh = restart()
+								expect(fresh.store.getDeletionMarker()).not.toBeNull()
+								expect(fresh.store.countPendingOutbox()).toBe(1)
+								expect(ids).toHaveLength(attempt)
+								clockMs += 3_600_001
+								if (attempt === refused + 1) {
+									sql.exec(
+										"INSERT INTO tenant_outbox (kind,payload_json,queued_at,attempts,next_attempt_at) VALUES ('trace_export','{}',?,12,?)",
+										clockMs,
+										clockMs + 1000,
+									)
+								}
+								const result = yield* Effect.exit(fresh.driveDeletionCleanup())
+								expect(Exit.isSuccess(result)).toBe(attempt === refused + 1)
+							}
+							expect(new Set(ids)).toEqual(new Set(["req_last"]))
+							expect(ids).toHaveLength(refused + 2)
+							const ledger = yield* tenantMem.service
+								.forTenant(WORKSPACE_ID)
+								.listUsageLedgerRows({ workspace_id: WORKSPACE_ID, session_id: sessionId })
+							expect(ledger.totals).toMatchObject({
+								requests: 1,
+								input_tokens: 10,
+								output_tokens: 5,
+								cost_micro_usd: 42,
+							})
+							expect(sessionMem.storeFor(sessionId).getDeletionMarker()).toBeNull()
+						} finally {
+							yield* Scope.close(scope, Exit.void)
+						}
+					}),
+				)
+			} finally {
+				sessionMem.close()
+				tenantMem.close()
+				repoMem.close()
+			}
+		},
+	)
 
 	it("SessionRunner.deleteSession succeeds when immediate cleanup hits a transient RepoLineageDO failure and alarm completes cleanup", async () => {
 		let clockMs = 1_700_400_000_000

@@ -640,7 +640,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 		string,
 		{ readonly fiber: Fiber.Fiber<void, never>; readonly startedAt: number }
 	>()
-	const activeOutputSaves = new Map<string, Fiber.Fiber<void, never>>()
+	const activeOutputSaves = new Map<SessionId, Set<Fiber.Fiber<void>>>()
 	const activeInterruptRetries = new Map<string, Fiber.Fiber<void, never>>()
 	const activeTurnInputs = new Map<string, ReadonlyArray<QueuedTurnMessage>>()
 	const eventArchiveAfterTurns = new Map<string, number | null>()
@@ -1365,32 +1365,33 @@ export const makeSessionRunner = Effect.gen(function* () {
 			),
 		)
 
-	const saveTurnOutputs = (sessionId: SessionId, turn: number, repliesOnly?: true) =>
+	const startOutputSave = (sessionId: SessionId, turn: number, repliesOnly?: true) =>
 		Effect.gen(function* () {
 			const saver = Option.getOrUndefined(outputsSaverOpt)
 			if (saver === undefined) {
-				return
+				return undefined
 			}
-			const saveFiber = yield* forkBackground(
+			const fiber = yield* forkBackground(
 				saver
 					.save({
 						session_id: sessionId,
 						turn,
 						...(repliesOnly === true ? { replies_only: true as const } : {}),
 					})
-					.pipe(
-						Effect.ignore,
-						Effect.ensuring(
-							Effect.sync(() => {
-								activeOutputSaves.delete(sessionId)
-							}),
-						),
-					),
+					.pipe(Effect.ignore),
 				scope,
 			)
-			activeOutputSaves.set(sessionId, saveFiber)
-			yield* Fiber.await(saveFiber).pipe(Effect.ignore)
-		})
+			const group = activeOutputSaves.get(sessionId) ?? new Set<Fiber.Fiber<void>>()
+			group.add(fiber)
+			activeOutputSaves.set(sessionId, group)
+			fiber.addObserver(() => {
+				group.delete(fiber)
+				if (group.size === 0 && activeOutputSaves.get(sessionId) === group) {
+					activeOutputSaves.delete(sessionId)
+				}
+			})
+			return fiber
+		}).pipe(Effect.uninterruptible)
 
 	const settleTurnSuccess = (
 		sessionId: SessionId,
@@ -1559,13 +1560,18 @@ export const makeSessionRunner = Effect.gen(function* () {
 					}))
 					yield* publishSessionWebhook(workspaceId, sessionId, idleRow, "session.status_idled")
 					activeTurnInputs.delete(`${sessionId}:${turn}`)
-					return { stopReason }
+					return {
+						stopReason,
+						outputSave: yield* startOutputSave(sessionId, turn, reply.replies_only),
+					}
 				}),
 			)
 			if (settled === null) {
 				return
 			}
-			yield* saveTurnOutputs(sessionId, turn, reply.replies_only)
+			if (settled.outputSave !== undefined) {
+				yield* Fiber.await(settled.outputSave)
+			}
 			yield* maybeDrainPendingQueue(sessionId, workspaceId, settled.stopReason)
 		})
 
@@ -1658,14 +1664,19 @@ export const makeSessionRunner = Effect.gen(function* () {
 					}))
 					yield* publishSessionWebhook(workspaceId, sessionId, idleRow, "session.status_idled")
 					activeTurnInputs.delete(`${sessionId}:${turn}`)
-					return { stopReason }
+					return {
+						stopReason,
+						outputSave: savesOutputs(stopReason)
+							? yield* startOutputSave(sessionId, turn)
+							: undefined,
+					}
 				}),
 			)
 			if (settled === null) {
 				return
 			}
-			if (savesOutputs(settled.stopReason)) {
-				yield* saveTurnOutputs(sessionId, turn)
+			if (settled.outputSave !== undefined) {
+				yield* Fiber.await(settled.outputSave)
 			}
 			yield* maybeDrainPendingQueue(sessionId, workspaceId, settled.stopReason)
 		})
@@ -1811,6 +1822,10 @@ export const makeSessionRunner = Effect.gen(function* () {
 					activeTurnInputs.delete(`${sessionId}:${turn}`)
 					return {
 						stopReason,
+						outputSave:
+							!terminal && savesOutputs(stopReason)
+								? yield* startOutputSave(sessionId, turn)
+								: undefined,
 						runtime: decodeSessionRuntimeJson(details.runtime_json),
 					}
 				}),
@@ -1821,8 +1836,8 @@ export const makeSessionRunner = Effect.gen(function* () {
 			if (abandoned) {
 				yield* retryHarnessInterrupt(sessionId, turn, settled.runtime)
 			}
-			if (!terminal && savesOutputs(settled.stopReason)) {
-				yield* saveTurnOutputs(sessionId, turn)
+			if (settled.outputSave !== undefined) {
+				yield* Fiber.await(settled.outputSave)
 			}
 			if (!terminal) {
 				yield* maybeDrainPendingQueue(sessionId, workspaceId, settled.stopReason)
@@ -3400,17 +3415,17 @@ export const makeSessionRunner = Effect.gen(function* () {
 				return null
 			}
 			if (archived.justArchived && teardown) {
-				const outputSaveFiber = activeOutputSaves.get(sessionId)
+				const outputSaves = activeOutputSaves.get(sessionId)
 				// A failure stays queued as the session's archive teardown alarm, which retries it.
 				const teardownNow = sessions
 					.forSession(sessionId)
 					.driveArchiveTeardown()
 					.pipe(Effect.catchDefect(() => Effect.succeed(false)))
-				if (outputSaveFiber === undefined) {
+				if (outputSaves === undefined) {
 					yield* teardownNow
 				} else {
 					const afterSave = yield* forkBackground(
-						Fiber.await(outputSaveFiber).pipe(Effect.andThen(teardownNow), Effect.asVoid),
+						Fiber.awaitAll(outputSaves).pipe(Effect.andThen(teardownNow), Effect.asVoid),
 						scope,
 					)
 					yield* Fiber.await(afterSave).pipe(Effect.timeoutOption(ARCHIVE_ANSWER_WAIT))

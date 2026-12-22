@@ -23,6 +23,7 @@ export const WorkspaceRunHistorySearch = Schema.Struct({
 export const RunIndexSearch = Schema.Struct({
 	status: Schema.optionalKey(Schema.Literals(["completed", "failed", "stopped"])),
 	agent_id: optionalTextKey,
+	agent_version: optionalTextKey,
 	error_type: optionalTextKey,
 })
 export const IssueSearch = Schema.Struct({

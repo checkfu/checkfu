@@ -683,12 +683,14 @@ for (const cause of ["recovery_strike", "abandon_interrupted_turn"] as const) {
 			expect(
 				db.prepare("SELECT count(*) AS n FROM tenant_outbox WHERE kind = 'run_summary'").get(),
 			).toMatchObject({ n: 1 })
+			expect(reopened.blocksErasure()).toBe(true)
 			const fresh = controller()
 			try {
 				await fresh.fireAlarm(1000 + RECOVERY_TICK_INTERVAL_MS)
 				await fresh.fireAlarm(6000 + RECOVERY_TICK_INTERVAL_MS)
 				await fresh.fireAlarm(12_000 + RECOVERY_TICK_INTERVAL_MS)
 				expect(published).toEqual(["evt_session_sess_1_" + rows.at(-1)?.seq])
+				expect(reopened.blocksErasure()).toBe(false)
 			} finally {
 				tenant.close()
 			}

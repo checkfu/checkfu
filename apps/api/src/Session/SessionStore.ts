@@ -251,6 +251,7 @@ export interface TurnFailureFence {
 	readonly openRequestId: string | null
 }
 
+const TRACE_EXPORT_ATTEMPTS_BEFORE_ERASURE = 12
 const OUTBOX_KINDS = [
 	"idle_webhook",
 	"status_sync",
@@ -2664,14 +2665,14 @@ export const makeSessionStore = (
 		return row === undefined ? 0 : rowNumber(row, "count")
 	}
 
-	const countDeliverableOutbox = (stuckAttempts: number): number => {
-		const row = sqlOne(
+	// Trace export is optional. Every other kind, including one from a newer release,
+	// requires acknowledgement before the only copy can be erased.
+	const blocksErasure = () =>
+		sqlOne(
 			sql,
-			"SELECT COUNT(*) AS count FROM tenant_outbox WHERE attempts < ?",
-			stuckAttempts,
-		)
-		return row === undefined ? 0 : rowNumber(row, "count")
-	}
+			"SELECT 1 FROM tenant_outbox WHERE kind != 'trace_export' OR attempts < ? LIMIT 1",
+			TRACE_EXPORT_ATTEMPTS_BEFORE_ERASURE,
+		) !== undefined
 
 	const flushTenantOutbox = (
 		deliver: (item: SessionOutboxItem) => Promise<void>,
@@ -2700,26 +2701,32 @@ export const makeSessionStore = (
 						attempts: rowNumber(row, "attempts"),
 					}
 				}),
-			claimRow: (item, claimUntilMs) => {
+			claimRow: (item, claimUntilMs, claimId) => {
 				sql.exec(
-					"UPDATE tenant_outbox SET next_attempt_at = ? WHERE seq = ?",
+					"UPDATE tenant_outbox SET next_attempt_at = ?, claim_id = ? WHERE seq = ?",
 					claimUntilMs,
+					claimId,
 					item.seq,
 				)
 			},
 			deliver,
-			deleteRow: (item) => {
-				sql.exec("DELETE FROM tenant_outbox WHERE seq = ?", item.seq)
-			},
-			recordFailure: (item, failure) => {
-				sql.exec(
-					"UPDATE tenant_outbox SET attempts = ?, next_attempt_at = ?, last_error = ? WHERE seq = ?",
+			deleteRow: (item, claimId) =>
+				sqlOne(
+					sql,
+					"DELETE FROM tenant_outbox WHERE seq = ? AND claim_id = ? RETURNING 1",
+					item.seq,
+					claimId,
+				) !== undefined,
+			recordFailure: (item, failure, claimId) =>
+				sqlOne(
+					sql,
+					"UPDATE tenant_outbox SET attempts = ?, next_attempt_at = ?, last_error = ?, claim_id = NULL WHERE seq = ? AND claim_id = ? RETURNING 1",
 					failure.attempts,
 					failure.nextAttemptAt,
 					failure.lastError,
 					item.seq,
-				)
-			},
+					claimId,
+				) !== undefined,
 			countRemaining: () => {
 				const remRow = sqlOne(sql, "SELECT COUNT(*) AS count FROM tenant_outbox")
 				return remRow === undefined ? 0 : rowNumber(remRow, "count")
@@ -3453,7 +3460,7 @@ export const makeSessionStore = (
 		enqueueTrace: (workspace: string, sessionId: string, turn: number, id: string) =>
 			enqueueOutbox("trace_export", { workspace, sessionId, turn, id }),
 		flushTenantOutbox,
-		countDeliverableOutbox,
+		blocksErasure,
 		countDeliverableTimeUsage,
 		getDeletionMarker,
 		recordDeletionMarker,

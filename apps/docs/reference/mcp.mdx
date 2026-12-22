@@ -141,7 +141,7 @@ Replace both placeholders, including braces, with the returned IDs. See [Message
 
 | Tool            | Arguments                                                                                                                         | Behavior                                                                                                                                                                                                                                                         |
 | :-------------- | :-------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `search`        | `query?`, `method?`, `path_prefix?`, `limit?` (`1`–`25`, default `10`)                                                            | An endpoint can match just one search term. For example, changing `agents` to `agents list webhooks` can bring in webhook operations and reorder results. Use `method` and `path_prefix` to narrow the search. Returns the `total` and ranked `endpoints` array. |
+| `search`        | `query?`, `method?`, `path_prefix?`, `offset?`, `limit?` (`1`–`25`, default `10`)                                                 | An endpoint can match just one search term. For example, changing `agents` to `agents list webhooks` can bring in webhook operations and reorder results. Use `method` and `path_prefix` to narrow the search. Returns the `total` and ranked `endpoints` array. |
 | `execute_read`  | `calls`: `1`–`20` items of `{ method, path, query? }`                                                                             | Accepts `GET` only so clients can auto-approve reads safely. Any write method fails before any call runs.                                                                                                                                                        |
 | `execute_write` | `endpoints`: `1`–`20` items of `{ method, path }`; `calls`: `1`–`20` items of `{ method, path, query?, body?, idempotency_key? }` | Validates every call against `endpoints` **before executing anything**. Marked `destructiveHint: true`, since it can delete. Clients display `endpoints` for approval; undeclared calls fail immediately.                                                        |
 
@@ -151,6 +151,10 @@ Replace both placeholders, including braces, with the returned IDs. See [Message
 - A batch stops at the first call that fails. The error still carries `results` for the calls before it, `failed_call: { index, method, path }`, and `not_run` for the calls after it, so a write the API accepted is never hidden.
 - Unknown argument keys are rejected.
 - A failed call returns `isError: true` with the [API error envelope](/reference/errors). Responses larger than `200,000` characters fail with `invalid_request_error` on reads or `response_too_large` on writes (the write itself was accepted—read the resource before retrying).
+
+### Page through search results
+
+Start with `{"path_prefix":"/v1/sessions","limit":25}`. If `search` returns `next_offset`, repeat the search with the same filters and that value as `offset`. Stop when `next_offset` is absent. The `total` counts all matches across pages.
 
 ### Example: Create an Agent with `execute_write`
 

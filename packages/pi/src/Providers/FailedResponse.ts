@@ -31,24 +31,60 @@ const bodyErrorType = (body: string): string | undefined => {
 	}
 }
 
-/**
- * Reads a failed response from a clone of it, so the caller's own copy stays unread. Never throws:
- * a body that cannot be read leaves the status and the request id.
- */
+const MAX_DIAGNOSTIC_BYTES = 16 * 1024
+const DIAGNOSTIC_TIMEOUT_MS = 500
+
+const diagnosticBody = async (body: ReadableStream<Uint8Array> | null) => {
+	if (body === null) {
+		return ""
+	}
+	const reader = body.getReader()
+	const bytes = new Uint8Array(MAX_DIAGNOSTIC_BYTES)
+	let length = 0
+	let expired = false
+	// Cancellation of one branch may wait for the provider SDK to finish its own copy.
+	const cancel = () => {
+		void reader.cancel().catch(() => undefined)
+	}
+	const timer = setTimeout(() => {
+		expired = true
+		cancel()
+	}, DIAGNOSTIC_TIMEOUT_MS)
+	try {
+		for (;;) {
+			const { done, value } = await reader.read()
+			if (expired) {
+				return undefined
+			}
+			if (done) {
+				return new TextDecoder().decode(bytes.subarray(0, length))
+			}
+			if (value.byteLength > bytes.length - length) {
+				cancel()
+				return undefined
+			}
+			bytes.set(value, length)
+			length += value.byteLength
+		}
+	} finally {
+		clearTimeout(timer)
+		reader.releaseLock()
+	}
+}
+
+/** Read only the diagnostic clone. Partial bodies cannot be safely redacted. */
 export const readFailedResponse = async (clone: Response): Promise<FailedResponse> => {
 	const requestId =
 		token(clone.headers.get("request-id")) ?? token(clone.headers.get("x-request-id"))
-	let body = ""
-	try {
-		body = await clone.text()
-	} catch {
-		/* The status and the request id are still known. */
+	const body = await diagnosticBody(clone.body).catch(() => undefined)
+	const details = { status: clone.status, ...(requestId === undefined ? {} : { requestId }) }
+	if (body === undefined) {
+		return { ...details, message: "Provider error body unavailable." }
 	}
 	const errorType = bodyErrorType(body)
 	return {
-		status: clone.status,
+		...details,
 		...(errorType === undefined ? {} : { errorType }),
 		message: redactProviderErrorText(body),
-		...(requestId === undefined ? {} : { requestId }),
 	}
 }

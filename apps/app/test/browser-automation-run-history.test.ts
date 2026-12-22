@@ -908,6 +908,8 @@ it.skipIf(!required && !chrome)(
 							return session.status === "idle" && session.turn === 1
 						}, "the first run's saved idle Session")
 						const sessionReads: Array<string> = []
+						let signedOutProbe = false
+						const pendingStatus = Promise.withResolvers<void>()
 						await owner.agents.archive(agent.id)
 						const failed = await run(automation.id)
 						expect(failed).toMatchObject({
@@ -977,9 +979,17 @@ it.skipIf(!required && !chrome)(
 								url.searchParams.getAll("types").includes("session.status_running")
 							) {
 								sessionReads.push(url.pathname)
+								if (sessionReads.length === 3) {
+									await pendingStatus.promise
+									return new Response(null, { status: 503 })
+								}
 								if (sessionReads.length === 1) {
 									return new Response(null, { status: 503 })
 								}
+							}
+							if (signedOutProbe && url.pathname === "/v1/sessions/" + firstSessionId) {
+								signedOutProbe = false
+								return new Response(null, { status: 401 })
 							}
 							if (request.method === "POST" && url.pathname === endpoint + "/run") {
 								runKeys.push(request.headers.get("idempotency-key"))
@@ -1146,9 +1156,59 @@ it.skipIf(!required && !chrome)(
 										"the linked Session status " + text,
 									)
 								await seeLinkedStatus("Status unavailable")
+								await evaluate(`(() => {
+									window.runSources = []
+									window.EventSource = class extends EventSource {
+									 constructor(url, options) {
+									  super(url, options)
+									  window.runSources.push(this)
+									 }
+									}
+								})()`)
 								await click("Refresh status")
 								await seeLinkedStatus("Idle")
 								expect(sessionReads).toHaveLength(2)
+								await until(
+									() => evaluate<boolean>("window.runSources.length === 1"),
+									"the first live observer",
+								)
+								signedOutProbe = true
+								await evaluate(
+									`(()=>{const source=window.runSources[0];source.close();source.dispatchEvent(new Event("error"))})()`,
+								)
+								await seeLinkedStatus("Status unavailable")
+								await click("Refresh status")
+								try {
+									await until(() => sessionReads.length === 3, "a held refresh after sign out")
+									expect(await evaluate("window.runSources.length")).toBe(1)
+								} finally {
+									pendingStatus.resolve()
+								}
+								await until(
+									() =>
+										evaluate<boolean>(
+											`[...document.querySelectorAll("button")].some(button=>button.textContent.trim()==="Refresh status"&&!button.disabled)`,
+										),
+									"a failed refresh to settle",
+								)
+								await seeLinkedStatus("Status unavailable")
+								expect(await evaluate("window.runSources.length")).toBe(1)
+								await click("Refresh status")
+								await seeLinkedStatus("Idle")
+								await until(
+									() => evaluate<boolean>("window.runSources.length === 2"),
+									"the resumed live observer",
+								)
+								await evaluate(`(() => {
+									const [old, current] = window.runSources
+									const after = Number(new URL(current.url).searchParams.get("after"))
+									const emit = (source, type, seq) =>
+									 source.dispatchEvent(new MessageEvent(type, { data: JSON.stringify({ type, seq }) }))
+									emit(old, "session.status_terminated", after + 2)
+									emit(current, "session.status_running", after + 1)
+								})()`)
+								await seeLinkedStatus("Running")
+								expect(await evaluate("window.runSources.length")).toBe(2)
 								await returnToRunHistory(historyPath)
 								await seeRuns(newest.run)
 								expect(await evaluate<string>("document.title")).toBe(
@@ -1174,7 +1234,7 @@ it.skipIf(!required && !chrome)(
 								expect(
 									await evaluate(`document.querySelector('[aria-label="Session status"]')`),
 								).toBeNull()
-								expect(sessionReads).toHaveLength(2)
+								expect(sessionReads).toHaveLength(4)
 								await evaluate("history.back()")
 								await seeFilter("failed", historyPath + runSearch("failed"))
 								await seeRuns(failed.run)

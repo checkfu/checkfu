@@ -1055,6 +1055,62 @@ describe("A session's outputs", () => {
 				}),
 		))
 
+	it.each([1, 2])(
+		"keeps the workspace when turn %i saves first and the other save is pending",
+		(first) =>
+			withSessions(
+				(
+					apiFetch,
+					{
+						workspaceFiles,
+						setBeforeOutputsRead,
+						discardedWorkspaces,
+						onTurn,
+						createSession,
+						savedTurns,
+					},
+				) =>
+					Effect.gen(function* () {
+						const session = yield* createSession
+						const releases: Array<() => void> = []
+						setBeforeOutputsRead(
+							() =>
+								new Promise<void>((resolve) => {
+									releases.push(resolve)
+								}),
+						)
+						try {
+							for (const turn of [1, 2]) {
+								onTurn(
+									() => void workspaceFiles(session.id).set(`${OUTPUTS}/a.txt`, `turn ${turn}`),
+								)
+								yield* sendAndSettle(apiFetch, session.id, ["Write it."], turn)
+								while (releases.length < turn) {
+									yield* Effect.sleep("5 millis")
+								}
+							}
+							releases[first - 1]?.()
+							while (!savedTurns.includes(`${session.id}:${first}`)) {
+								yield* Effect.sleep("5 millis")
+							}
+							expect(savedTurns).toEqual([`${session.id}:${first}`])
+							expect(
+								(yield* request(apiFetch, "POST", `/v1/sessions/${session.id}/archive`)).status,
+							).toBe(200)
+							expect(discardedWorkspaces).not.toContain(session.id)
+						} finally {
+							for (const release of releases) {
+								release()
+							}
+						}
+						while (!discardedWorkspaces.includes(session.id)) {
+							yield* Effect.sleep("5 millis")
+						}
+						expect(savedTurns).toEqual([`${session.id}:${first}`, `${session.id}:${3 - first}`])
+					}),
+			),
+	)
+
 	it("answers an archive while the last turn's outputs are still being saved, and discards the workspace after that save", () =>
 		withSessions(
 			(

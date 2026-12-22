@@ -1,3 +1,5 @@
+import { MetricWriter } from "../MetricWriter.ts"
+import { observeDatabase } from "../Sqlite/DatabasePressure.ts"
 import type { ExperimentChange } from "./TenantExperiments.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type { WorkspaceRequestsPerMinute } from "@checkfu/sdk/Limits"
@@ -1176,8 +1178,9 @@ export const TenantDOLive = TenantDO.make(
 		Effect.all({
 			state: Cloudflare.DurableObjectState,
 			telemetry: readTurnTelemetryReporter,
+			writer: MetricWriter,
 		}),
-		({ state, telemetry }) => {
+		({ state, telemetry, writer }) => {
 			const { storage } = state.raw
 			const sql = wrapDurableObjectSql(
 				instrumentDurableObjectSql("TenantDO", storage, telemetry, (p) => state.raw.waitUntil(p)),
@@ -1225,6 +1228,7 @@ export const TenantDOLive = TenantDO.make(
 					}),
 				)
 
+			const observe = observeDatabase("TenantDO", sql, writer)
 			const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
 				Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
 					Effect.promise(async () => {
@@ -1236,7 +1240,7 @@ export const TenantDOLive = TenantDO.make(
 							},
 						})
 					}),
-				)
+				).pipe(Effect.ensuring(observe))
 
 			return Effect.succeed<TenantObjectShape & Cloudflare.DurableObjectShape>({
 				alarm,

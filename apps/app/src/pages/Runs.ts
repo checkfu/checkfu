@@ -13,7 +13,12 @@ import { actionLink, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { RunIndexSearch } from "../effect-ui/routes.ts"
-import { ListRunFailures, ListRunIndex, RefreshRunIndex } from "../effect-ui/RunIndexReads.ts"
+import {
+	agentQuery,
+	ListRunFailures,
+	ListRunIndex,
+	RefreshRunIndex,
+} from "../effect-ui/RunIndexReads.ts"
 import type { RunFailureGroup, RunIndexRow } from "../effect-ui/RunIndexReads.ts"
 import { runCost } from "../session-usage-format.ts"
 import { sessionPath } from "../session-navigation.ts"
@@ -71,6 +76,11 @@ export const Runs = Html.component({
 		},
 		view: (h) => {
 			const search = h.props
+			const { agent_id, agent_version } = agentQuery(search)
+			const agent = {
+				...(agent_id === undefined ? {} : { agent_id }),
+				...(agent_version === undefined ? {} : { agent_version: String(agent_version) }),
+			}
 			const result = valueOf(h.queries.runs)
 			const error = errorOf(h.queries.runs)
 			const failures = valueOf(h.queries.failures)
@@ -96,7 +106,7 @@ export const Runs = Html.component({
 					...filters.map(([label, status]) => {
 						const { href, message } = filtered({
 							...(status === undefined ? {} : { status }),
-							...(search.agent_id === undefined ? {} : { agent_id: search.agent_id }),
+							...agent,
 						})
 						const active = status === search.status && search.error_type === undefined
 						return actionLink(h, href, message, active ? "default" : "outline")
@@ -111,7 +121,11 @@ export const Runs = Html.component({
 							.children(
 								search.agent_id === undefined
 									? null
-									: Chip(h, `Agent ${shortId(search.agent_id)}`, "neutral"),
+									: Chip(
+											h,
+											`Agent ${shortId(search.agent_id)}${agent_version === undefined ? "" : ` v${agent_version}`}`,
+											"neutral",
+										),
 								search.error_type === undefined ? null : Chip(h, search.error_type, "red"),
 								actionLink(h, "/runs", link("/runs"), "outline").children("Clear filters"),
 							),
@@ -135,7 +149,7 @@ export const Runs = Html.component({
 										cell: ({ key }) => {
 											const { href, message } = filtered({
 												status: "failed",
-												...(search.agent_id === undefined ? {} : { agent_id: search.agent_id }),
+												...agent,
 												...(key === null ? {} : { error_type: key }),
 											})
 											return routeLink(h, href, message)

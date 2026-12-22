@@ -123,11 +123,7 @@ import { readRetainedWebhookRows } from "./Webhooks/RetainedWebhookSql.ts"
 import { makeWebhookDeliveryStoreObjects } from "./Webhooks/WebhookDeliverer.ts"
 import { WebhookEventsLive } from "./Webhooks/WebhookEventsLive.ts"
 import { WebhookFanoutContinuationObjects } from "./Webhooks/WebhookFanout.ts"
-import {
-	WorkspaceDeletionDriver,
-	runWorkspaceDeletionStep,
-} from "./Workspaces/WorkspaceDeletion.ts"
-import { WorkspaceStopDriver, runWorkspaceStopStep } from "./Workspaces/WorkspaceStop.ts"
+import { withRuntimeDrivers, workspaceDrivers } from "./RuntimeDrivers.ts"
 import { WebhookSigningMasterKeyLive } from "./Webhooks/WebhookSigning.ts"
 
 const ArtifactStoreLive = ArtifactStoreR2.pipe(
@@ -176,32 +172,7 @@ const WebhookDeliveriesLive = makeWebhookDeliveryStoreObjects(
 	Layer.provide(PlacedObjectHost),
 )
 
-// The object that carries a stop is built before the session runner, so it runs each page here.
-let workspaceStopStep: WorkspaceStopDriver["Service"]["step"] | undefined
-
-const WorkspaceStopDriverLive = Layer.succeed(WorkspaceStopDriver, {
-	step: (step) =>
-		Effect.suspend(() =>
-			workspaceStopStep === undefined
-				? Effect.die(new Error("Workspace stops are not initialized yet."))
-				: workspaceStopStep(step),
-		),
-})
-
-let workspaceDeletionStep: WorkspaceDeletionDriver["Service"]["step"] | undefined
-
-const WorkspaceDeletionDriverLive = Layer.succeed(WorkspaceDeletionDriver, {
-	step: (step) =>
-		Effect.suspend(() =>
-			workspaceDeletionStep === undefined
-				? Effect.die(new Error("Workspace deletions are not initialized yet."))
-				: workspaceDeletionStep(step),
-		),
-})
-
 const WebhookFanoutRuntimeLive = WebhookFanoutContinuationObjects.pipe(
-	Layer.provide(WorkspaceStopDriverLive),
-	Layer.provide(WorkspaceDeletionDriverLive),
 	Layer.provide(TenantClientLive),
 	Layer.provide(WebhookDeliveriesLive),
 	Layer.provide(Digest.layerWebCrypto),
@@ -492,7 +463,7 @@ export const apiWorkerEnvProps = Effect.gen(function* () {
 	}
 })
 
-export const ApiWorkerLive = Layer.mergeAll(
+const apiWorkerGraph = Layer.mergeAll(
 	EvalSettlementLive,
 	RepoClientLive,
 	SessionEventBusRuntimeLive,
@@ -591,6 +562,8 @@ export const ApiWorkerLive = Layer.mergeAll(
 	Layer.provideMerge(SecureRandom.layerWebCrypto),
 )
 
+export const ApiWorkerLive = withRuntimeDrivers(apiWorkerGraph, workspaceDrivers)
+
 const schedulePriceRefresh = (runtime: RuntimeContext["Service"]) =>
 	Effect.gen(function* () {
 		if ((yield* Effect.orDie(priceRefreshSource)) === "off") {
@@ -615,8 +588,6 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 	}
 	const services = yield* Layer.buildWithScope(ApiWorkerLive, scope)
 	automationRunDriverExecutor = yield* AutomationRunExecutor.pipe(Effect.provide(services))
-	workspaceStopStep = (step) => runWorkspaceStopStep(step).pipe(Effect.provide(services))
-	workspaceDeletionStep = (step) => runWorkspaceDeletionStep(step).pipe(Effect.provide(services))
 	mcpEventRecoveryRunner = yield* McpEventRunner.pipe(Effect.provide(services))
 	const runtime = yield* Cloudflare.Worker
 	yield* schedulePriceRefresh(runtime)

@@ -764,7 +764,7 @@ it.skipIf(!required && !chrome)(
 									await until(
 										() =>
 											evaluate<boolean>(`(() => {
-											const input = document.querySelector('[aria-label="Search saved Files"]');
+											const input = document.querySelector('#file-library-search, [aria-label="Search saved Files"]');
 											if (!input) return false;
 											input.focus();
 											return true;
@@ -802,7 +802,7 @@ it.skipIf(!required && !chrome)(
 									await send("Input.dispatchKeyEvent", { ...enter, type: "keyUp" })
 									await until(
 										() =>
-											evaluate<boolean>(`document.activeElement?.matches('[aria-label="Search saved Files"]') === true &&
+											evaluate<boolean>(`document.activeElement?.matches('#file-library-search, [aria-label="Search saved Files"]') === true &&
 											document.activeElement.value === ''`),
 										"focus returned to the cleared filename search",
 									)
@@ -964,6 +964,18 @@ it.skipIf(!required && !chrome)(
 									deviceScaleFactor: 1,
 									mobile: false,
 								})
+								const expectFilenameSearch = async () => {
+									expect(await send("Accessibility.getFullAXTree")).toMatchObject({
+										nodes: expect.arrayContaining([
+											expect.objectContaining({
+												ignored: false,
+												role: expect.objectContaining({ value: "searchbox" }),
+												name: expect.objectContaining({ value: "Filename" }),
+											}),
+										]),
+									})
+								}
+								await expectFilenameSearch()
 								const wide = await previewPlacement()
 								expect(wide.detailsLeft).toBeGreaterThanOrEqual(wide.tableRight)
 								await send("Emulation.setDeviceMetricsOverride", {
@@ -972,6 +984,7 @@ it.skipIf(!required && !chrome)(
 									deviceScaleFactor: 1,
 									mobile: false,
 								})
+								await expectFilenameSearch()
 								const narrow = await previewPlacement()
 								expect(narrow.detailsBottom).toBeLessThanOrEqual(narrow.tableTop)
 								await send("Emulation.clearDeviceMetricsOverride")

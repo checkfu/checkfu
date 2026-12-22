@@ -26,7 +26,7 @@ interface TestOutboxRow {
 
 const createOutboxTable = (sql: DoSql): void => {
 	sql.exec(
-		"CREATE TABLE test_outbox (id TEXT PRIMARY KEY, queued_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_attempt_at INTEGER NOT NULL, last_error TEXT)",
+		"CREATE TABLE test_outbox (id TEXT PRIMARY KEY, queued_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_attempt_at INTEGER NOT NULL, last_error TEXT, claim_id TEXT)",
 	)
 }
 
@@ -85,22 +85,32 @@ const drainTestOutbox = (
 				queuedAt: rowNumber(row, "queued_at"),
 				attempts: rowNumber(row, "attempts"),
 			})),
-		claimRow: (item, claimUntilMs) => {
-			sql.exec("UPDATE test_outbox SET next_attempt_at = ? WHERE id = ?", claimUntilMs, item.id)
+		claimRow: (item, claimUntilMs, claimId) => {
+			sql.exec(
+				"UPDATE test_outbox SET next_attempt_at = ?, claim_id = ? WHERE id = ?",
+				claimUntilMs,
+				claimId,
+				item.id,
+			)
 		},
 		deliver: options.deliver,
-		deleteRow: (item) => {
-			sql.exec("DELETE FROM test_outbox WHERE id = ?", item.id)
-		},
-		recordFailure: (item, failure) => {
-			sql.exec(
-				"UPDATE test_outbox SET attempts = ?, next_attempt_at = ?, last_error = ? WHERE id = ?",
+		deleteRow: (item, claimId) =>
+			sqlOne(
+				sql,
+				"DELETE FROM test_outbox WHERE id = ? AND claim_id = ? RETURNING 1",
+				item.id,
+				claimId,
+			) !== undefined,
+		recordFailure: (item, failure, claimId) =>
+			sqlOne(
+				sql,
+				"UPDATE test_outbox SET attempts = ?, next_attempt_at = ?, last_error = ?, claim_id = NULL WHERE id = ? AND claim_id = ? RETURNING 1",
 				failure.attempts,
 				failure.nextAttemptAt,
 				failure.lastError,
 				item.id,
-			)
-		},
+				claimId,
+			) !== undefined,
 		countRemaining: () => {
 			const row = sqlOne(sql, "SELECT COUNT(*) AS count FROM test_outbox")
 			return row === undefined ? 0 : rowNumber(row, "count")
@@ -311,4 +321,34 @@ describe("drainSqlOutbox", () => {
 			close()
 		}
 	})
+})
+
+it("does not count or alert a stuck attempt after ownership changes", async () => {
+	const { sql, close } = makeTestDoSql()
+	try {
+		createOutboxTable(sql)
+		enqueueRow(sql, "delivery", 0)
+		const first = Promise.withResolvers<void>()
+		const second = Promise.withResolvers<void>()
+		let alerts = 0
+		const stale = drainTestOutbox(sql, {
+			nowMs: 0,
+			stuckAttempts: 1,
+			deliver: () => first.promise,
+			onStuck: () => {
+				alerts += 1
+			},
+		})
+		const active = drainTestOutbox(sql, {
+			nowMs: OUTBOX_CLAIM_WINDOW_MS,
+			deliver: () => second.promise,
+		})
+		first.reject(new Error("late"))
+		expect(await stale).toMatchObject({ attempted: 1, failed: 0, stuck: 0 })
+		expect(alerts).toBe(0)
+		second.resolve()
+		expect(await active).toMatchObject({ attempted: 1, flushed: 1 })
+	} finally {
+		close()
+	}
 })
