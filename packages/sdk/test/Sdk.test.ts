@@ -5767,8 +5767,95 @@ describe("@checkfu/sdk", () => {
 			}),
 		)
 
-		it("excludes empty chunks from Promise stream idle byte activity", async () => {
+		it.each([0, 40])(
+			"counts split UTF-8 bytes but excludes a slow consumer with idleTimeoutMs %i",
+			async (idleTimeoutMs) => {
+				const first = controlledEventBody(4)
+				const controller = await first.opened
+				const client = new Checkfu({
+					apiKey: "ck_test_key",
+					fetch: async () => eventStreamResponse(first.body),
+				})
+				const signal = new AbortController()
+				vi.useFakeTimers()
+				try {
+					const stream = await client.sessions.events.stream("sess_idle", undefined, {
+						signal: signal.signal,
+						idleTimeoutMs,
+						maxReconnectAttempts: 0,
+					})
+					const events = stream[Symbol.asyncIterator]()
+					const reading = events.next()
+					const bytes = new TextEncoder().encode(sseFrame(sampleUserMessageEvent(1, "🌊")))
+					const start = bytes.indexOf(0xf0)
+					await first.read[0]
+					controller.enqueue(bytes.subarray(0, start))
+					await first.read[1]
+					await vi.advanceTimersByTimeAsync(30)
+					controller.enqueue(bytes.subarray(start, start + 1))
+					await first.read[2]
+					await vi.advanceTimersByTimeAsync(idleTimeoutMs === 0 ? 1000 : 30)
+					controller.enqueue(bytes.subarray(start + 1))
+					expect(await reading).toMatchObject({ value: { seq: 1, content: [{ text: "🌊" }] } })
+					await vi.advanceTimersByTimeAsync(1000)
+					const pending = events.next().catch((error: unknown) => error)
+					await first.read[3]
+					expect(first.cancellations()).toBe(0)
+					signal.abort()
+					expect(await pending).toMatchObject({ _tag: "APIUserAbortError" })
+					expect(first.cancellations()).toBe(1)
+					expect(first.body.locked).toBe(false)
+					expect(vi.getTimerCount()).toBe(0)
+				} finally {
+					signal.abort()
+					await client.close()
+					vi.useRealTimers()
+				}
+			},
+		)
+
+		it("cleans up the previous idle timer and resumes from the cursor on reconnect", async () => {
 			const first = controlledEventBody(2)
+			const controller = await first.opened
+			const cursors: Array<string | null> = []
+			const client = new Checkfu({
+				apiKey: "ck_test_key",
+				fetch: async (input, init) => {
+					cursors.push(toWebRequest(input, init).headers.get("last-event-id"))
+					return eventStreamResponse(
+						cursors.length === 1 ? first.body : sseFrame(sampleArchivedEvent(2)),
+					)
+				},
+			})
+			vi.useFakeTimers()
+			try {
+				const stream = await client.sessions.events.stream("sess_idle", undefined, {
+					idleTimeoutMs: 40,
+					baseReconnectDelayMs: 1,
+					maxReconnectAttempts: 1,
+				})
+				const events = stream[Symbol.asyncIterator]()
+				const reading = events.next()
+				await first.read[0]
+				controller.enqueue(new TextEncoder().encode(sseFrame(sampleUserMessageEvent(1))))
+				expect(await reading).toMatchObject({ value: { seq: 1 } })
+				const terminal = events.next()
+				await first.read[1]
+				await vi.advanceTimersByTimeAsync(50)
+				expect(await terminal).toMatchObject({ value: { seq: 2, type: "session.archived" } })
+				expect((await events.next()).done).toBe(true)
+				expect(cursors).toEqual([null, "1"])
+				expect(first.cancellations()).toBe(1)
+				expect(first.body.locked).toBe(false)
+				expect(vi.getTimerCount()).toBe(0)
+			} finally {
+				await client.close()
+				vi.useRealTimers()
+			}
+		})
+
+		it("excludes empty chunks from Promise stream idle byte activity", async () => {
+			const first = controlledEventBody(36)
 			const controller = await first.opened
 			const client = new Checkfu({
 				apiKey: "ck_test_key",
@@ -5787,8 +5874,14 @@ describe("@checkfu/sdk", () => {
 				try {
 					await first.read[0]
 					await vi.advanceTimersByTimeAsync(30)
-					controller.enqueue(new Uint8Array())
+					controller.enqueue(new TextEncoder().encode(": keepalive\n\n"))
 					await first.read[1]
+					await vi.advanceTimersByTimeAsync(30)
+					for (let index = 2; index < first.read.length; index++) {
+						controller.enqueue(new Uint8Array())
+						await first.read[index]
+					}
+
 					await vi.advanceTimersByTimeAsync(9)
 					expect(first.cancellations()).toBe(0)
 					await vi.advanceTimersByTimeAsync(1)
