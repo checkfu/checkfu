@@ -82,6 +82,13 @@ it("reruns a leg with the command and step limit ci.yml gives it", () => {
 	expect(named("test (cli)")?.command).not.toContain("--filter=@checkfu/release")
 	expect(named("test (release)")?.command).toContain("--filter=@checkfu/release")
 	expect(named("test (release)")?.command).not.toContain("--filter=@checkfu/cli")
+	const provider = named("test (rest)")?.command ?? ""
+	expect(provider).toContain("export GOTOOLCHAIN='go1.26.5'")
+	expect(provider).toContain("terraform_1.14.8_linux_amd64.zip")
+	expect(provider).toContain("sha256sum -c")
+	expect(provider).toContain(
+		"CHECKFU_TEST_PROVIDER=1 bun run --cwd tools/release test Provider.test.ts",
+	)
 	const fixed = named("static")?.command ?? ""
 	expect(fixed).toContain("export GOMEMLIMIT='6GiB'\nbun run lint")
 	expect(fixed).not.toContain("CheckPrPolicy")
