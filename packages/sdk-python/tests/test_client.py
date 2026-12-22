@@ -78,17 +78,29 @@ class Configuration(unittest.TestCase):
                         transport.assert_not_called()
 
     def test_explicit_settings_override_environment_unless_none(self):
-        env = {"CHECKFU_BASE_URL": "https://server.test", "CHECKFU_API_KEY": "ambient"}
+        env = {"CHECKFU_BASE_URL": "https://server.test", "CHECKFU_API_KEY": " ambient "}
         for client in (Checkfu, AsyncCheckfu):
             with patch.dict("os.environ", env, clear=True), patch.object(client, "_transport") as transport:
                 client(base_url=None, api_key=None)
                 transport.assert_called_once_with(
                     base_url="https://server.test", headers={"Authorization": "Bearer ambient"}, timeout=60
                 )
-                client(base_url="http://localhost", api_key="explicit", timeout=10)
+                client(base_url="http://localhost", api_key="\texplicit ", timeout=10)
                 transport.assert_called_with(
                     base_url="http://localhost", headers={"Authorization": "Bearer explicit"}, timeout=10
                 )
+
+    def test_invalid_api_key_never_reaches_transport(self):
+        for client in (Checkfu, AsyncCheckfu):
+            for key in ("fixture-secret\r\ninvalid", "fixture-secret\x7f", "fixture-secreté"):
+                with patch.dict("os.environ", {"CHECKFU_API_KEY": key}, clear=True), patch.object(
+                    client, "_transport"
+                ) as transport:
+                    for value in (key, None):
+                        with self.assertRaisesRegex(ValueError, "api_key") as exc:
+                            client(base_url="http://localhost", api_key=value)
+                        self.assertNotIn("fixture-secret", str(exc.exception))
+                    transport.assert_not_called()
 
     def test_invalid_workspace_never_falls_back_to_default(self):
         for client in (Checkfu, AsyncCheckfu):
