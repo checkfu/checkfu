@@ -107,6 +107,13 @@ def _request(route, *ids, body=None, params=None, idempotency_key=None):
     return dict(method=method, url=path, params=params, json=body, headers=headers)
 
 
+def _check_stream(response):
+    _check(response)
+    media = response.headers.get("content-type", "").partition(";")[0].strip()
+    if media.lower() != "text/event-stream":
+        raise ValueError(f"Expected text/event-stream, got {media or 'missing Content-Type'}")
+
+
 class _Events:
     def __init__(self):
         self.data = []
@@ -162,7 +169,9 @@ class Checkfu(_Client):
         with self._http.stream(**_request(*args, **kwargs)) as response:
             if not response.is_success:
                 response.read()
-                _check(response)
+            if response.status_code == 204:
+                return
+            _check_stream(response)
             events = _Events()
             for line in response.iter_lines():
                 event = events.feed(line)
@@ -189,7 +198,9 @@ class AsyncCheckfu(_Client):
         async with self._http.stream(**_request(*args, **kwargs)) as response:
             if not response.is_success:
                 await response.aread()
-                _check(response)
+            if response.status_code == 204:
+                return
+            _check_stream(response)
             events = _Events()
             async for line in response.aiter_lines():
                 event = events.feed(line)

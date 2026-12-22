@@ -1,9 +1,12 @@
 import base64
 import hmac
 import unittest
+from functools import partial
 from unittest.mock import patch
 
-from checkfu import Checkfu, WebhookVerificationError, verify_webhook
+import httpx
+
+from checkfu import AsyncCheckfu, AuthenticationError, Checkfu, WebhookVerificationError, verify_webhook
 
 BODY = b'{"type":"event","id":"evt_test","data":{"type":"future.test"}}'
 KEY = b"fixture-signing-key"
@@ -46,3 +49,42 @@ class Client(unittest.TestCase):
     def test_refuses_remote_cleartext_credentials(self):
         with self.assertRaises(ValueError):
             Checkfu(base_url="http://example.test", api_key="test")
+
+
+class Streams(unittest.IsolatedAsyncioTestCase):
+    async def test_stream_responses(self):
+        def respond(request):
+            return httpx.Response(status, headers=headers, content=body)
+
+        config = dict(base_url="https://example.test", api_key="test")
+        transport = httpx.MockTransport(respond)
+        with patch.object(Checkfu, "_transport", partial(httpx.Client, transport=transport)):
+            sync = Checkfu(**config)
+            self.addCleanup(sync.close)
+        with patch.object(AsyncCheckfu, "_transport", partial(httpx.AsyncClient, transport=transport)):
+            client = AsyncCheckfu(**config)
+            self.addAsyncCleanup(client.aclose)
+
+        async def read_sync():
+            return list(sync.sessions.events.stream("test"))
+
+        async def read_async():
+            return [event async for event in client.sessions.events.stream("test")]
+
+        for read in (read_sync, read_async):
+            with self.subTest(reader=read.__name__):
+                status, body = 200, b"<html>Sign in</html>"
+                for media in ("text/html", None):
+                    headers = {"Content-Type": media} if media else {}
+                    with self.assertRaisesRegex(ValueError, media or "missing") as exc:
+                        await read()
+                    self.assertNotIn("Sign in", str(exc.exception))
+                headers = {"Content-Type": "Text/Event-Stream ; charset=utf-8"}
+                body = b'data: {"id":1}\n\n'
+                self.assertEqual(await read(), [{"id": 1}])
+                status, headers, body = 204, {}, b""
+                self.assertEqual(await read(), [])
+                status, body = 401, b'{"error":"expired"}'
+                with self.assertRaises(AuthenticationError) as exc:
+                    await read()
+                self.assertEqual(exc.exception.body, {"error": "expired"})

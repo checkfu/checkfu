@@ -1,12 +1,12 @@
 ---
 title: "MCP server"
 sidebarTitle: "MCP"
-description: "Connect an MCP client to your Checkfu deployment using its 3-tool Code Mode server."
+description: "Connect an MCP client to your Checkfu deployment to message Agents and call the API."
 ---
 
 import McpExcludedOperations from "/snippets/generated/mcp-excluded-operations.mdx"
 
-Every Checkfu deployment runs a Streamable HTTP MCP server at `/mcp` that exposes the HTTP API through three Code Mode tools: `search`, `execute_read`, and `execute_write`. Instead of loading dozens of per-endpoint schemas into your model's context, clients discover routes with `search` and execute validated batches against `ApiWorker`.
+Every Checkfu deployment runs a Streamable HTTP MCP server at `/mcp`. Use `message` to talk directly to an Agent. Three Code Mode tools expose the HTTP API — `search`, `execute_read`, and `execute_write`. Instead of loading dozens of per-endpoint schemas into your model's context, clients discover routes with `search` and execute validated batches against `ApiWorker`.
 
 ```mermaid
 sequenceDiagram
@@ -114,6 +114,29 @@ The 2025 revisions use `initialize`. Send the agreed revision in `MCP-Protocol-V
 
 Missing or invalid credentials return `401`; if `ApiWorker` cannot verify the key within five seconds, `McpWorker` returns `503`.
 
+## Message an Agent
+
+With write access, send a `tools/call` request using the Agent ID in place of `<id>`.
+
+```json
+{
+	"jsonrpc": "2.0",
+	"id": 1,
+	"method": "tools/call",
+	"params": { "name": "message", "arguments": { "agent_id": "<id>", "input": "Hello" } }
+}
+```
+
+Each call starts a new Session unless you include a `key` in `arguments`. Use the same key from the first message onward to continue that conversation. Sending the same input twice with that key submits two messages.
+
+Save `session_id` and `run_id` from `structuredContent`. When `status` is `completed`, read the reply in `text`. If the run is still `queued` or `running`, check it with `execute_read` using the arguments below. If it `requires_action`, read the same run to find the confirmation or tool result the Agent needs.
+
+```json
+{ "calls": [{ "method": "GET", "path": "/v1/sessions/{session_id}/runs/{run_id}" }] }
+```
+
+Replace both placeholders, including braces, with the returned IDs. See [Message an Agent](/concepts/agents#message-an-agent).
+
 ## Code Mode tools
 
 | Tool            | Arguments                                                                                                                         | Behavior                                                                                                                                                                                                                                                         |
@@ -122,7 +145,6 @@ Missing or invalid credentials return `401`; if `ApiWorker` cannot verify the ke
 | `execute_read`  | `calls`: `1`–`20` items of `{ method, path, query? }`                                                                             | Accepts `GET` and `HEAD` only so clients can auto-approve reads safely. Any write method fails before any call runs.                                                                                                                                             |
 | `execute_write` | `endpoints`: `1`–`20` items of `{ method, path }`; `calls`: `1`–`20` items of `{ method, path, query?, body?, idempotency_key? }` | Validates every call against `endpoints` **before executing anything**. Marked `destructiveHint: true`, since it can delete. Clients display `endpoints` for approval; undeclared calls fail immediately.                                                        |
 
-- To talk to an agent, `search` for `agents_message`, then call `POST /v1/agents/{agent_id}/message` with `execute_write`. It answers with the agent's reply (see [Message an agent](/concepts/agents#message-an-agent)).
 - Paths must be canonical concrete paths starting with `/v1/` (for example `/v1/sessions/sess_123/runs`), with no `..`, duplicate slashes, or query strings embedded in `path`.
 - Calls run sequentially in array order and return `structuredContent: { results: [{ method, path, status, body }, ...] }`.
 - A batch stops at the first call that fails. The error still carries `results` for the calls before it, `failed_call: { index, method, path }`, and `not_run` for the calls after it, so a write the API accepted is never hidden.
