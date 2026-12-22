@@ -111,7 +111,22 @@ export const inferContentType = (body: Uploadable): string | undefined =>
 const readBlob = (blob: Blob): Promise<ArrayBuffer> =>
 	typeof blob.arrayBuffer === "function" ? blob.arrayBuffer() : new Response(blob).arrayBuffer()
 
-const snapshotBlob = async (body: Blob): Promise<Uint8Array<ArrayBuffer>> => {
+const readPending = async <A>(read: () => Promise<A>, signal?: AbortSignal): Promise<A> => {
+	if (signal === undefined) {
+		return read()
+	}
+	signal.throwIfAborted()
+	const interrupted = Promise.withResolvers<never>()
+	const abort = () => interrupted.reject(signal.reason)
+	signal.addEventListener("abort", abort, { once: true })
+	try {
+		return await Promise.race([read(), interrupted.promise])
+	} finally {
+		signal.removeEventListener("abort", abort)
+	}
+}
+
+const snapshotBlob = async (body: Blob, signal?: AbortSignal): Promise<Uint8Array<ArrayBuffer>> => {
 	if (typeof body.size !== "number" || !Number.isSafeInteger(body.size) || body.size < 0) {
 		throw unreadable()
 	}
@@ -120,7 +135,7 @@ const snapshotBlob = async (body: Blob): Promise<Uint8Array<ArrayBuffer>> => {
 	}
 	let source: ArrayBuffer
 	try {
-		source = await readBlob(body)
+		source = await readPending(() => readBlob(body), signal)
 	} catch (error) {
 		throw unreadable(error)
 	}
@@ -163,12 +178,30 @@ const collectCapped = async (chunks: AsyncIterable<unknown>): Promise<Uint8Array
 	return bytes
 }
 
-async function* readStream(stream: ReadableStream<Uint8Array>): AsyncGenerator<Uint8Array> {
-	const reader = stream.getReader()
+async function* readChunks(
+	body: ReadableStream<Uint8Array> | AsyncIterable<Uint8Array | ArrayBuffer>,
+	signal?: AbortSignal,
+): AsyncGenerator<Uint8Array | ArrayBuffer> {
+	const source = isReadableStream(body) ? body.getReader() : body[Symbol.asyncIterator]()
+	const cancel = () => {
+		if ("next" in source) {
+			void source.return?.().catch(() => undefined)
+		} else {
+			void source.cancel().catch(() => undefined)
+			source.releaseLock()
+		}
+	}
+	signal?.addEventListener("abort", cancel, { once: true })
 	let finished = false
 	try {
+		if (signal?.aborted) {
+			cancel()
+			signal.throwIfAborted()
+		}
 		for (;;) {
-			const next = await reader.read()
+			const next =
+				"next" in source ? await readPending(() => source.next(), signal) : await source.read()
+			signal?.throwIfAborted()
 			if (next.done) {
 				finished = true
 				return
@@ -176,28 +209,39 @@ async function* readStream(stream: ReadableStream<Uint8Array>): AsyncGenerator<U
 			yield next.value
 		}
 	} finally {
-		if (!finished) {
-			await reader.cancel().catch(() => undefined)
+		signal?.removeEventListener("abort", cancel)
+		if (!signal?.aborted) {
+			if (!finished) {
+				cancel()
+			} else if ("releaseLock" in source) {
+				source.releaseLock()
+			}
 		}
-		reader.releaseLock()
 	}
 }
 
-const snapshotResponse = async (body: Response): Promise<Uint8Array<ArrayBuffer>> => {
+const snapshotResponse = async (
+	body: Response,
+	signal?: AbortSignal,
+): Promise<Uint8Array<ArrayBuffer>> => {
 	const declared = Number(body.headers.get("content-length") ?? "0")
 	if (Number.isFinite(declared) && declared > MAX_PART_UPLOAD_FILE_BYTES) {
-		await (body.body?.cancel().catch(() => undefined) ?? Promise.resolve())
+		void body.body?.cancel().catch(() => undefined)
 		throw fileTooLarge()
 	}
 	if (body.bodyUsed) {
 		throw unreadable()
 	}
 	const stream = body.body
-	return stream === null ? new Uint8Array(0) : collectCapped(readStream(stream))
+	return stream === null ? new Uint8Array(0) : collectCapped(readChunks(stream, signal))
 }
 
 /** Read an upload body into memory, failing closed past the file size limit. */
-export const snapshotUploadBytes = async (body: Uploadable): Promise<Uint8Array<ArrayBuffer>> => {
+export const snapshotUploadBytes = async (
+	body: Uploadable,
+	signal?: AbortSignal,
+): Promise<Uint8Array<ArrayBuffer>> => {
+	signal?.throwIfAborted()
 	if (ArrayBuffer.isView(body) || isArrayBuffer(body)) {
 		if (body.byteLength > MAX_PART_UPLOAD_FILE_BYTES) {
 			throw fileTooLarge()
@@ -205,16 +249,13 @@ export const snapshotUploadBytes = async (body: Uploadable): Promise<Uint8Array<
 		return new Uint8Array(ArrayBuffer.isView(body) ? body : new Uint8Array(body))
 	}
 	if (isBlob(body)) {
-		return snapshotBlob(body)
+		return snapshotBlob(body, signal)
 	}
 	if (isResponse(body)) {
-		return snapshotResponse(body)
+		return snapshotResponse(body, signal)
 	}
-	if (isReadableStream(body)) {
-		return collectCapped(readStream(body))
-	}
-	if (typeof body[Symbol.asyncIterator] === "function") {
-		return collectCapped(body)
+	if (isReadableStream(body) || typeof body[Symbol.asyncIterator] === "function") {
+		return collectCapped(readChunks(body, signal))
 	}
 	throw unreadable()
 }

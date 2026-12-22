@@ -23,7 +23,9 @@ import {
 } from "./PromiseRuntime.ts"
 import type { PromiseRequestOptions, PromiseSdkRuntime, WithRequestId } from "./PromiseRuntime.ts"
 import {
+	abortedError,
 	forbidIdempotencyKey,
+	linkSignals,
 	readBodyText,
 	resolveCallIdempotencyKey,
 	withKeyHeader,
@@ -226,7 +228,15 @@ export class Files extends FilesResource {
 					throw missingFilename()
 				}
 				const content_type = params.content_type ?? inferContentType(body)
-				const bytes = await snapshotUploadBytes(body)
+				const { controller, release } = linkSignals([options?.signal, runtime.lifecycle])
+				let bytes: Uint8Array<ArrayBuffer>
+				try {
+					bytes = await snapshotUploadBytes(body, controller.signal)
+				} catch (error) {
+					throw controller.signal.aborted ? abortedError() : error
+				} finally {
+					release()
+				}
 				if (!uploadsInParts(bytes.byteLength)) {
 					return readOperation(
 						runtime,
