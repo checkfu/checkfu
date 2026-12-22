@@ -57,6 +57,36 @@ describe("Failure issues", () => {
 		},
 	)
 
+	it.each([
+		[40, 1, 2, 3],
+		[1, 2, 3, 40],
+		[40, 3, 1, 2],
+	])("keeps the newest outlier when %i is delivered first", (...order) => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			const tenant = makeTenantStore(sql, () => 0)
+			const list = () => tenant.listFailureIssues({ workspace_id: "ws_1" }, null, 10).data
+			const deliver = () => {
+				for (const n of order) {
+					tenant.recordRunIndex(failed("r" + n, n * hour), 41 * hour)
+				}
+			}
+			deliver()
+			const issues = list()
+			expect(issues).toMatchObject([
+				{
+					first_seen_at: hour,
+					last_seen_at: 40 * hour,
+					occurrences: 4,
+					examples: [{ run_id: "r40" }, { run_id: "r3" }, { run_id: "r2" }, { run_id: "r1" }],
+				},
+			])
+			deliver()
+			expect(list()).toEqual(issues)
+		} finally {
+			close()
+		}
+	})
 	it("counts ties by ID but excludes the exact day boundary", () => {
 		const { sql, close } = makeTestDoSql()
 		try {

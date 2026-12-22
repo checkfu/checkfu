@@ -67,7 +67,8 @@ export type FailureIssueUpdate =
 
 /** Issues for a workspace's failed runs, one per agent version and error type, kept from its run index. */
 export const makeTenantFailureIssues = (sql: DoSql) => {
-	const failedRuns = `FROM runs_index WHERE workspace_id = ? AND agent_id = ? AND agent_version = ? AND error_type = ? AND status = 'failed'`
+	const groupKey = "workspace_id=? AND agent_id=? AND agent_version=? AND error_type=?"
+	const failedRuns = `FROM runs_index WHERE ${groupKey} AND status='failed'`
 
 	const decode = (row: SqlRow): TenantFailureIssue => {
 		const key = [
@@ -109,56 +110,46 @@ export const makeTenantFailureIssues = (sql: DoSql) => {
 			return
 		}
 		const key = [run.workspace_id, run.agent_id, run.agent_version, run.error_type] as const
-		const existing = sqlOne(
+		const reopens = "status = 'resolved' AND coalesce(status_changed_at,0) < ?"
+		const updated = sqlOne(
 			sql,
-			"SELECT id, status, status_changed_at FROM failure_issues WHERE workspace_id = ? AND agent_id = ? AND agent_version = ? AND error_type = ?",
+			`UPDATE failure_issues SET last_seen_at=max(last_seen_at,?),
+status=iif(${reopens},'open',status),
+status_changed_at=iif(${reopens},?,status_changed_at)
+WHERE ${groupKey} RETURNING id`,
+			run.finished_at,
+			run.finished_at,
+			run.finished_at,
+			nowMs,
 			...key,
 		)
-		if (existing === undefined) {
-			// Every new qualifying window contains this run, so only its nearest neighbors matter.
-			const neighbors = (before: boolean) =>
-				sqlAll(
-					sql,
-					`SELECT finished_at ${failedRuns} AND (finished_at, id) ${before ? "<" : ">"} (?, ?)
-ORDER BY ${before ? "finished_at DESC, id DESC" : "finished_at ASC, id ASC"} LIMIT ?`,
-					...key,
-					run.finished_at,
-					run.id,
-					FAILURE_ISSUE_THRESHOLD - 1,
-				).map((row) => rowNumber(row, "finished_at"))
-			const times = [...neighbors(true).reverse(), run.finished_at, ...neighbors(false)]
-			const first = times.find((time, index) => {
-				const last = times[index + FAILURE_ISSUE_THRESHOLD - 1]
-				return last !== undefined && last - time < DAY_MS
-			})
-			if (first === undefined) {
-				return
-			}
-			const newest = sqlOne(
-				sql,
-				`SELECT finished_at ${failedRuns} ORDER BY finished_at DESC, id DESC LIMIT 1`,
-				...key,
-			)
-			sql.exec(
-				`INSERT INTO failure_issues (id, workspace_id, agent_id, agent_version, error_type, status, resolution_note, first_seen_at, last_seen_at, status_changed_at, created_at)
-				VALUES ('iss_' || lower(hex(randomblob(12))), ?, ?, ?, ?, 'open', NULL, ?, ?, NULL, ?)
-				ON CONFLICT (workspace_id, agent_id, agent_version, error_type) DO NOTHING`,
-				...key,
-				first,
-				newest === undefined ? run.finished_at : rowNumber(newest, "finished_at"),
-				nowMs,
-			)
+		if (updated !== undefined) {
 			return
 		}
-		const reopens =
-			rowString(existing, "status") === "resolved" &&
-			run.finished_at > (rowNullableNumber(existing, "status_changed_at") ?? 0)
-		sql.exec(
-			`UPDATE failure_issues SET last_seen_at = MAX(last_seen_at, ?)${reopens ? ", status = 'open', status_changed_at = ?" : ""} WHERE id = ?`,
-			run.finished_at,
-			...(reopens ? [nowMs] : []),
-			rowString(existing, "id"),
-		)
+		// Every new qualifying window contains this timestamp. Include ties on the earlier side only.
+		const neighbors = (before: boolean) =>
+			sqlAll(
+				sql,
+				`SELECT finished_at ${failedRuns} AND finished_at ${before ? "<=" : ">"} ? ORDER BY finished_at ${before ? "DESC" : "ASC"} LIMIT ?`,
+				...key,
+				run.finished_at,
+				before ? FAILURE_ISSUE_THRESHOLD : FAILURE_ISSUE_THRESHOLD - 1,
+			).map((row) => rowNumber(row, "finished_at"))
+		const times = [...neighbors(true).reverse(), ...neighbors(false)]
+		const first = times.find((time, index) => {
+			const last = times[index + FAILURE_ISSUE_THRESHOLD - 1]
+			return last !== undefined && last - time < DAY_MS
+		})
+		if (first !== undefined) {
+			sql.exec(
+				`INSERT INTO failure_issues (id,workspace_id,agent_id,agent_version,error_type,status,first_seen_at,last_seen_at,created_at)
+SELECT 'iss_'||lower(hex(randomblob(12))),?,?,?,?,'open',?,max(finished_at),? ${failedRuns}`,
+				...key,
+				first,
+				nowMs,
+				...key,
+			)
+		}
 	}
 
 	const listIssues = (
