@@ -16,20 +16,19 @@ Built on Cloudflare Workers, SQLite Durable Objects, [Pi Durable](https://github
 
 ## Quickstart
 
-Requires Node.js 22.18+ (or Node 24 / 26+), a Cloudflare Workers Paid account with R2 enabled, and a model provider API key.
+You need Node.js 22.18+ (or Node 24 / 26+), a Cloudflare Workers Paid account with R2 enabled, and a model provider API key. Set `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `OPENROUTER_API_KEY` in your shell before deploying.
 
 ```sh
 npm install -g checkfu
 checkfu deploy
+checkfu run "Reply with just the word hello."
 ```
 
-`checkfu deploy` signs in to Cloudflare, deploys the stack, prints your API, MCP, and Dashboard URLs, and saves your CLI connection in `~/.config/checkfu`. Export `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `OPENROUTER_API_KEY` before deploying, or add a model provider key under **Vaults** in the Dashboard afterward.
+`checkfu deploy` signs you in to Cloudflare, prints the API, MCP, and Dashboard URLs, and saves the API URL and generated key in your local `config.json`.
 
-Run your first prompt from the terminal:
+Look for `hello` in your terminal. When you pipe the output, the CLI writes JSON with the reply in `text`. On a fresh workspace, `run` selects a model and creates an Agent named `default`. Run the command again to reuse that Agent in a new Session. To continue a conversation, pass `--session` with its Session ID.
 
-```sh
-checkfu run "Draft a weekly briefing and save it to /mnt/session/outputs/briefing.md"
-```
+If the provider reports missing credentials, set its API key in your shell and rerun `checkfu deploy`. If the selected model uses a different provider, choose one you have access to, for example `checkfu run --model openai/gpt-5.4 "Reply with just the word hello."` with an OpenAI key.
 
 ## Build an agent in TypeScript
 
