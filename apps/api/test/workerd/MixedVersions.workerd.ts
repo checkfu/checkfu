@@ -138,9 +138,12 @@ it(
 						throw new Error("The turn did not pause for its tool result.")
 					}
 					expect(await probe("updating")).toEqual({ request_id, updating: true })
-					const settled = await probe("settle")
-					expect(settled).toMatchObject({ request_id, entries: [] })
-					expect(settled.pending).toBeGreaterThan(0)
+					// Let the pause and provider accounting finish. Otherwise their already-due
+					// alarm can drain the new settlement before the process is killed.
+					await expect
+						.poll(() => probe("status"), { timeout: 30_000 })
+						.toMatchObject({ request_id, pending: 0, entries: [] })
+					expect(await probe("settle")).toMatchObject({ request_id, pending: 1, entries: [] })
 					await fixture.restart(second.config)
 					process.stdout.write(`Restarted Worker revisions ${JSON.stringify(second.roles)}\n`)
 					await expect
