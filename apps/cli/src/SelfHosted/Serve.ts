@@ -7,7 +7,13 @@ import * as Base64 from "effect/encoding/Base64"
 import * as Fiber from "effect/Fiber"
 import * as Result from "effect/Result"
 import * as Schedule from "effect/Schedule"
-import { AUTH_EXIT_CODE, NOT_FOUND_EXIT_CODE, RETRY_EXIT_CODE, networkFailure } from "../Errors.ts"
+import {
+	AUTH_EXIT_CODE,
+	NOT_FOUND_EXIT_CODE,
+	RETRY_EXIT_CODE,
+	failure,
+	networkFailure,
+} from "../Errors.ts"
 import type { CliFailure } from "../Errors.ts"
 import type { Machines, Ran } from "./Machines.ts"
 import type { SessionAllowlists } from "./SessionAllowlists.ts"
@@ -17,7 +23,7 @@ export const INLINE_WORK_BYTES = 1024 * 1024
 const STDERR_KEPT_BYTES = 256 * 1024
 const LEASE_WAIT_SECONDS = 25
 const REPORT_TIMEOUT = Duration.seconds(10)
-const CLEANUP_TIMEOUT = Duration.seconds(60)
+const REMOVAL_TIMEOUT = Duration.seconds(50)
 
 export const STOPPED = "The runner stopped before the work finished."
 
@@ -63,6 +69,7 @@ export const machineFailure = (result: RunnerWorkResult): string | undefined => 
 export const serve = (options: ServeOptions): Effect.Effect<void, CliFailure> =>
 	Effect.gen(function* () {
 		const { work, machines, log } = options
+		const jobs = yield* Effect.scope
 		const running = new Map<string, Fiber.Fiber<void> | null>()
 		let stopping = false
 		let freed = Deferred.makeUnsafe<void>()
@@ -178,7 +185,7 @@ export const serve = (options: ServeOptions): Effect.Effect<void, CliFailure> =>
 				delay = initial
 				for (const item of leased.success) {
 					running.set(item.id, null)
-					const fiber = yield* Effect.forkDetach(handle(item))
+					const fiber = yield* Effect.forkIn(handle(item), jobs)
 					if (running.has(item.id)) {
 						running.set(item.id, fiber)
 					}
@@ -187,14 +194,7 @@ export const serve = (options: ServeOptions): Effect.Effect<void, CliFailure> =>
 		})
 
 		const stopItems = (ids: ReadonlyArray<string>) =>
-			Effect.forEach(
-				ids,
-				(id) => {
-					const fiber = running.get(id)
-					return fiber === null || fiber === undefined ? Effect.void : Fiber.interrupt(fiber)
-				},
-				{ discard: true },
-			)
+			Fiber.interruptAll(ids.flatMap((id) => running.get(id) ?? []))
 
 		const heartbeatLoop = Effect.forever(
 			Effect.gen(function* () {
@@ -226,11 +226,17 @@ export const serve = (options: ServeOptions): Effect.Effect<void, CliFailure> =>
 			stopping = true
 			yield* stopItems([...running.keys()])
 			yield* machines.removeAll.pipe(
-				Effect.catch((error) => log(`Could not remove this runner's machines: ${error.message}`)),
+				Effect.mapError((error) =>
+					failure(`Could not remove this runner's machines: ${error.message}`),
+				),
+				Effect.timeoutOrElse({
+					duration: REMOVAL_TIMEOUT,
+					orElse: () => Effect.fail(failure("Removing this runner's machines timed out.")),
+				}),
 			)
-		}).pipe(Effect.timeout(CLEANUP_TIMEOUT), Effect.ignore)
+		})
 
 		yield* Effect.raceFirst(Effect.raceFirst(leaseLoop, heartbeatLoop), options.stop).pipe(
-			Effect.ensuring(cleanup),
+			Effect.onExit(() => cleanup),
 		)
-	})
+	}).pipe(Effect.scoped)
