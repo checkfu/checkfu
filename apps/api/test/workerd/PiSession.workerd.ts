@@ -1158,6 +1158,16 @@ describe("PiSession real Durable Object under workerd", () => {
 					body: { status: "resolved", resolution_note: "Raised the rate limit." },
 				})
 				expect(resolved.body.status).toBe("resolved")
+				const unchanged = await apiJson<Issue>(`/v1/issues/${opened?.id}`, {
+					method: "POST",
+					body: { status: "resolved" },
+				})
+				expect(unchanged.body).toMatchObject({ resolution_note: "Raised the rate limit." })
+				const cleared = await apiJson<Issue>(`/v1/issues/${opened?.id}`, {
+					method: "POST",
+					body: { status: "resolved", resolution_note: null },
+				})
+				expect(cleared.body).toMatchObject({ resolution_note: null })
 				await fail(4)
 				await expect
 					.poll(
