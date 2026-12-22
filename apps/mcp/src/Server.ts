@@ -69,6 +69,7 @@ const SearchInputSchema = Schema.Struct({
 	method: Schema.optionalKey(Schema.Literals(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"])),
 	path_prefix: Schema.optionalKey(Schema.String),
 	limit: Schema.optionalKey(Schema.Int),
+	offset: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
 })
 
 const ReadCallSchema = Schema.Struct({
@@ -379,6 +380,7 @@ const makeCodeMode = (
 					const terms = queryTerms(args.query ?? "")
 					const methodFilter = args.method?.toUpperCase()
 					const prefix = args.path_prefix
+					const offset = args.offset ?? 0
 					const limit = Math.max(1, Math.min(25, Math.floor(args.limit ?? 10)))
 					const scored = searchableCatalog.flatMap((tool, index) =>
 						(methodFilter !== undefined && tool.method.toUpperCase() !== methodFilter) ||
@@ -404,15 +406,22 @@ const makeCodeMode = (
 								a.index - b.index,
 						)
 						.map(({ tool }) => tool)
-					const endpoints: Array<Schema.JsonObject> = ranked.slice(0, limit).map((tool) => ({
-						name: tool.name,
-						method: tool.method,
-						path: tool.path,
-						title: tool.title,
-						description: tool.description,
-						readOnly: tool.readOnly,
-					}))
-					return { total: matches.length, endpoints }
+					const endpoints: Array<Schema.JsonObject> = ranked
+						.slice(offset, offset + limit)
+						.map((tool) => ({
+							name: tool.name,
+							method: tool.method,
+							path: tool.path,
+							title: tool.title,
+							description: tool.description,
+							readOnly: tool.readOnly,
+						}))
+					const next = offset + endpoints.length
+					return {
+						total: matches.length,
+						endpoints,
+						...(next < matches.length ? { next_offset: next } : {}),
+					}
 				}),
 
 			execute_read: (input: unknown): Effect.Effect<Schema.JsonObject, Schema.Json> =>

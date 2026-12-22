@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { CODE_MODE_TOOLS, findMatchingOperation, normalizeApiPath } from "../src/CodeMode.ts"
+import { GENERATED_TOOLS } from "../src/generated/Tools.ts"
 import { callServedTool } from "./helpers/ServedTools.ts"
 
 const errorText = (result: Awaited<ReturnType<typeof callServedTool>>["result"]) =>
@@ -30,6 +31,43 @@ describe("Code Mode MCP (search, execute_read, execute_write, message)", () => {
 
 		const bytes = new TextEncoder().encode(JSON.stringify(CODE_MODE_TOOLS)).byteLength
 		expect(bytes).toBeLessThan(6 * 1024)
+	})
+
+	it("pages through every matching endpoint in stable order", async () => {
+		const path_prefix = "/v1/sessions"
+		const expected = GENERATED_TOOLS.filter((tool) => tool.path.startsWith(path_prefix)).map(
+			(tool) => tool.name,
+		)
+		const collect = async (limit: number) => {
+			const names: Array<string> = []
+			let offset: number | undefined
+			do {
+				const { result } = await callServedTool("search", {
+					path_prefix,
+					limit,
+					...(offset === undefined ? {} : { offset }),
+				})
+				const page = result.structuredContent as {
+					total: number
+					endpoints: Array<{ name: string }>
+					next_offset?: number
+				}
+				expect(page.total).toBe(expected.length)
+				expect(page.endpoints.length).toBeLessThanOrEqual(limit)
+				names.push(...page.endpoints.map((endpoint) => endpoint.name))
+				offset = page.next_offset
+				if (offset !== undefined) {
+					expect(offset).toBe(names.length)
+					expect(offset).toBeLessThan(page.total)
+					expect(page.endpoints.length).toBeGreaterThan(0)
+				}
+			} while (offset !== undefined)
+			return names
+		}
+		const names = await collect(25)
+		expect(names.toSorted()).toEqual(expected.toSorted())
+		expect(await collect(10)).toEqual(names)
+		expect((await callServedTool("search", { offset: -1 })).result.isError).toBe(true)
 	})
 
 	it("searches Forge-generated OpenAPI endpoints and returns compact descriptors", async () => {

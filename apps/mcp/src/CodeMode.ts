@@ -31,6 +31,11 @@ export const CODE_MODE_TOOLS: ReadonlyArray<CodeModeToolDefinition> = [
 				method: { type: "string", enum: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"] },
 				path_prefix: { type: "string", description: "Optional path prefix such as /v1/sessions." },
 				limit: { type: "integer", minimum: 1, maximum: 25, default: 10 },
+				offset: {
+					type: "integer",
+					minimum: 0,
+					description: "Pass next_offset from the previous search with the same filters.",
+				},
 			},
 		},
 	},

@@ -129,6 +129,10 @@ Missing or invalid credentials return `401`; if `ApiWorker` cannot verify the ke
 - Unknown argument keys are rejected.
 - A failed call returns `isError: true` with the [API error envelope](/reference/errors). Responses larger than `200,000` characters fail with `invalid_request_error` on reads or `response_too_large` on writes (the write itself was accepted—read the resource before retrying).
 
+### Page through search results
+
+Start with `{"path_prefix":"/v1/sessions","limit":25}`. If `search` returns `next_offset`, repeat the search with the same filters and that value as `offset`. Stop when `next_offset` is absent. The `total` counts all matches across pages.
+
 ### Example: Create an Agent with `execute_write`
 
 To create an Agent, call `execute_write` with the route declared in `endpoints`:
