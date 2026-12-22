@@ -65,6 +65,7 @@ const withFiles = <A>(
 	run: (world: {
 		readonly open: (path: string, headers?: Record<string, string>) => Effect.Effect<Response>
 		readonly store: World["fileStore"]
+		readonly retryDeletes: (at: number) => Effect.Effect<void>
 		readonly call: (
 			method: string,
 			path: string,
@@ -88,7 +89,7 @@ const withFiles = <A>(
 	now?: () => number,
 	beforePurge?: (id: string) => Effect.Effect<void, FileStoreError>,
 ) => {
-	const { layer, closeAll, fileStore } = makePiDurableTestLayer(async (model) =>
+	const { layer, closeAll, fileStore, tenantClient } = makePiDurableTestLayer(async (model) =>
 		makeAssistantReply(model, null, "ok", 1, 1),
 	)
 	const withClock = <B, E, R>(effect: Effect.Effect<B, E, R>): Effect.Effect<B, E, R> =>
@@ -110,16 +111,18 @@ const withFiles = <A>(
 			Effect.gen(function* () {
 				const storage = yield* FileStore
 				const transfers: Array<{ readonly range: ByteRange | undefined; size: number }> = []
+				const runPurge = Effect.runPromiseWith(yield* Effect.context<never>())
+				const purge = (id: string) =>
+					beforePurge === undefined
+						? storage.purge(id)
+						: Effect.andThen(beforePurge(id), storage.purge(id))
 				const { fetch: apiFetch } = yield* makeApiHandler.pipe(
 					Effect.provideService(SessionTokenSigningSecret, "test-file-links"),
 					Effect.provideService(FileStore, {
 						...storage,
 						put: (id, reservation, body, size) =>
 							Effect.andThen(beforePut(reservation), storage.put(id, reservation, body, size)),
-						purge: (id) =>
-							beforePurge === undefined
-								? storage.purge(id)
-								: Effect.andThen(beforePurge(id), storage.purge(id)),
+						purge,
 						content: (id, range) =>
 							Effect.gen(function* () {
 								const transfer = { range, size: 0 }
@@ -140,6 +143,12 @@ const withFiles = <A>(
 				return yield* run({
 					open: (path, headers = {}) => sendRequest(apiFetch, { method: "GET", path, headers }),
 					store: fileStore,
+					retryDeletes: (at) =>
+						Effect.promise(() =>
+							tenantClient.runAlarms(DEFAULT_WORKSPACE_ID, at, {
+								purge: (_, id) => runPurge(purge(id)),
+							}),
+						).pipe(Effect.asVoid),
 					transfers,
 					call: (method, path, headers) =>
 						sendRequest(apiFetch, { method, path, headers: { ...AUTH_HEADERS, ...headers } }),
@@ -1008,18 +1017,19 @@ describe("Files API", () => {
 		}
 	})
 
-	it("retries a transient FileStoreError in the background when deleting a file", () => {
+	it("retries a transient FileStoreError from the persisted alarm when deleting a file", () => {
 		let purgeAttempts = 0
 		return withFiles(
-			({ call, upload, store }) =>
+			({ call, upload, store, retryDeletes }) =>
 				Effect.gen(function* () {
 					const file = yield* json<FileBody>(yield* upload("filename=retry.bin", bytesOf(64)))
 					expect(store.objects.size).toBe(1)
 					const deleted = yield* call("DELETE", `/v1/files/${file.id}`)
 					expect(deleted.status).toBe(200)
-					for (let wait = 0; wait < 100 && store.objects.size > 0; wait += 1) {
-						yield* Effect.sleep("20 millis")
-					}
+					const at = (yield* Clock.currentTimeMillis) + 60_000
+					yield* retryDeletes(at)
+					expect(store.objects.size).toBe(1)
+					yield* retryDeletes(at + 60_000)
 					expect(purgeAttempts).toBeGreaterThanOrEqual(3)
 					expect(store.objects.size).toBe(0)
 				}),

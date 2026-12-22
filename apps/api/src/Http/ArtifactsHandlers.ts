@@ -14,11 +14,9 @@ import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
-import * as Fiber from "effect/Fiber"
 import * as Base64 from "effect/encoding/Base64"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as Option from "effect/Option"
-import * as Schedule from "effect/Schedule"
 import * as Stream from "effect/Stream"
 import { MAX_INLINE_FILE_BYTES, buildArtifactVersion } from "../Artifacts/ArtifactFiles.ts"
 import type {
@@ -28,7 +26,6 @@ import type {
 	BuiltArtifactVersion,
 } from "../Artifacts/ArtifactFiles.ts"
 import { ArtifactStore, ArtifactStoreError } from "../Artifacts/ArtifactStore.ts"
-import { retainInWorkerContext } from "../CloudflareWaitUntil.ts"
 import { FileStore } from "../Files/FileStore.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantObjectShape } from "../Tenant/Tenant.do.ts"
@@ -520,31 +517,6 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 					})
 				}
 			})
-		const scheduleBackgroundPurge = (workspaceId: WorkspaceId, id: ArtifactId) => {
-			const retryLoop = Effect.gen(function* () {
-				const current = yield* tenants
-					.forTenant(workspaceId)
-					.getArtifactV2(id)
-					.pipe(Effect.catchDefect(() => Effect.succeed(null)))
-				if (current === null || current.status !== "deleted") {
-					return
-				}
-				yield* store
-					.purge(id)
-					.pipe(
-						Effect.retry(
-							Schedule.recurs(200).pipe(
-								Schedule.addDelay(() => Effect.succeed("20 millis" as const)),
-							),
-						),
-						Effect.ignore,
-					)
-			}).pipe(Effect.ignore)
-			return Effect.gen(function* () {
-				const fiber = yield* Effect.forkDetach(retryLoop)
-				yield* retainInWorkerContext(Fiber.await(fiber).pipe(Effect.asVoid))
-			})
-		}
 		const { requireActive, missingBytes, loadManifest, retrieve } = yield* artifactReads
 
 		const { build, fromFiles, copyIn, stage, keptIn } = yield* artifactWrites
@@ -856,34 +828,21 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 								{ resource_id: id },
 							)
 						}
-					}
-					let deleteAttempted = state.status === "deleted"
-					let purged = false
-					return yield* Effect.gen(function* () {
-						if (state.status !== "deleted") {
-							deleteAttempted = true
-							const deleted = yield* tenant.deleteArtifactV2(id)
-							if (deleted !== null) {
-								yield* tenant.recordListingRows([artifactListingRow(deleted, DELETED)], [])
-								yield* publishArtifactEvent({
-									event_id: `evt_artifact_deleted_${id}_${deleted.updated_at}`,
-									event_type: "artifact.deleted",
-									resource_id: id,
-									workspace_id: workspaceId,
-									occurred_at: deleted.updated_at,
-								})
-							}
+						const deleted = yield* tenant.deleteArtifactV2(id)
+						if (deleted !== null) {
+							yield* tenant.recordListingRows([artifactListingRow(deleted, DELETED)], [])
+							yield* publishArtifactEvent({
+								event_id: `evt_artifact_deleted_${id}_${deleted.updated_at}`,
+								event_type: "artifact.deleted",
+								resource_id: id,
+								workspace_id: workspaceId,
+								occurred_at: deleted.updated_at,
+							})
 						}
-						yield* stored(store.purge(id))
-						purged = true
-						return { id, type: "artifact_deleted" as const }
-					}).pipe(
-						Effect.ensuring(
-							Effect.suspend(() =>
-								deleteAttempted && !purged ? scheduleBackgroundPurge(workspaceId, id) : Effect.void,
-							),
-						),
-					)
+					}
+					yield* stored(store.purge(id))
+					yield* tenant.confirmBytePurge("artifact", id)
+					return { id, type: "artifact_deleted" as const }
 				}).pipe(handled),
 			)
 			.handle("createVersion", ({ params, payload }) =>

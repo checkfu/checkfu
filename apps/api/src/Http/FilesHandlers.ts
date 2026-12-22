@@ -16,17 +16,14 @@ import * as DateTime from "effect/DateTime"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
-import * as Fiber from "effect/Fiber"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import type * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Mime from "effect/http/Mime"
 import * as Multipart from "effect/http/Multipart"
 import * as Option from "effect/Option"
-import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
-import { retainInWorkerContext } from "../CloudflareWaitUntil.ts"
 import { FileCleanup } from "../Files/FileBytesLive.ts"
 import { FileStore, FileStoreError, partBytes, partCount } from "../Files/FileStore.ts"
 import type { PartUpload } from "../Files/FileStore.ts"
@@ -230,68 +227,26 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 				}
 			})
 
-		const scheduleBackgroundPurge = (workspaceId: WorkspaceId, id: string) => {
-			const retryLoop = Effect.gen(function* () {
-				const current = yield* tenants
-					.forTenant(workspaceId)
-					.getFile(id)
-					.pipe(Effect.catchDefect(() => Effect.succeed(null)))
-				if (current === null || current.status !== "deleted") {
-					return
+		const deleteFile = (tenant: TenantStub, record: TenantFileRecord, workspaceId: WorkspaceId) =>
+			Effect.gen(function* () {
+				if (record.status !== "deleted") {
+					const deleted = yield* tenant.deleteFile(record.id)
+					const deletedAt = deleted?.updated_at ?? record.updated_at
+					if (!record.internal) {
+						yield* tenant.recordListingRows(
+							[fileDeletedListingRow(record.id, workspaceId, deletedAt)],
+							[],
+						)
+						yield* publishDeleted(record.id, workspaceId, deletedAt)
+					}
 				}
-				yield* FileCleanup.purge(store, id).pipe(
-					Effect.retry(
-						Schedule.recurs(200).pipe(
-							Schedule.addDelay(() => Effect.succeed("20 millis" as const)),
-						),
-					),
+				yield* FileCleanup.purge(store, record.id).pipe(
+					Effect.andThen(() => tenant.confirmBytePurge("file", record.id)),
 					Effect.catchTag("FileStoreError", (error) =>
-						Effect.logError("File bytes purge failed after retries", { file_id: id, error }),
+						Effect.logError("File bytes purge pending", { file_id: record.id, error }),
 					),
 				)
-			}).pipe(Effect.ignore)
-			return Effect.gen(function* () {
-				const fiber = yield* Effect.forkDetach(retryLoop)
-				yield* retainInWorkerContext(Fiber.await(fiber).pipe(Effect.asVoid))
 			})
-		}
-
-		const purgeWithRetry = (workspaceId: WorkspaceId, id: string) =>
-			FileCleanup.purge(store, id).pipe(
-				Effect.catchTag("FileStoreError", (error) =>
-					Effect.andThen(
-						Effect.logError("File bytes purge failed; scheduling retry", { file_id: id, error }),
-						scheduleBackgroundPurge(workspaceId, id),
-					),
-				),
-			)
-
-		const expireFile = (tenant: TenantStub, record: TenantFileRecord, workspaceId: WorkspaceId) => {
-			let deleteAttempted = false
-			let purgeHandled = false
-			return Effect.gen(function* () {
-				deleteAttempted = true
-				const deleted = yield* tenant.deleteFile(record.id)
-				const deletedAt = deleted?.updated_at ?? record.updated_at
-				if (!record.internal) {
-					yield* tenant.recordListingRows(
-						[fileDeletedListingRow(record.id, workspaceId, deletedAt)],
-						[],
-					)
-					yield* publishDeleted(record.id, workspaceId, deletedAt)
-				}
-				yield* purgeWithRetry(workspaceId, record.id)
-				purgeHandled = true
-			}).pipe(
-				Effect.ensuring(
-					Effect.suspend(() =>
-						deleteAttempted && !purgeHandled
-							? scheduleBackgroundPurge(workspaceId, record.id)
-							: Effect.void,
-					),
-				),
-			)
-		}
 
 		const requireReady = (id: FileId, workspaceId: WorkspaceId) =>
 			Effect.gen(function* () {
@@ -308,7 +263,7 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 				if (state.expires_at !== null) {
 					const now = yield* Clock.currentTimeMillis
 					if (state.expires_at <= now) {
-						yield* expireFile(tenant, state, workspaceId)
+						yield* deleteFile(tenant, state, workspaceId)
 						return yield* reject(404, `File ${id} not found.`, { resource_id: id })
 					}
 				}
@@ -536,7 +491,7 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 					const expired = yield* tenant.listExpiredFiles(100)
 					for (const item of expired) {
 						if (item.workspace_id === workspaceId) {
-							yield* expireFile(tenant, item, workspaceId)
+							yield* deleteFile(tenant, item, workspaceId)
 						}
 					}
 					const filename = query.filename?.trim() ?? ""
@@ -604,31 +559,8 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 					) {
 						return yield* reject(404, `File ${id} not found.`, { resource_id: id })
 					}
-					let deleteAttempted = state.status === "deleted"
-					let purgeHandled = false
-					return yield* Effect.gen(function* () {
-						if (state.status !== "deleted") {
-							deleteAttempted = true
-							const deleted = yield* tenant.deleteFile(id)
-							const deletedAt = deleted?.updated_at ?? state.updated_at
-							yield* tenant.recordListingRows(
-								[fileDeletedListingRow(id, workspaceId, deletedAt)],
-								[],
-							)
-							yield* publishDeleted(id, workspaceId, deletedAt)
-						}
-						yield* purgeWithRetry(workspaceId, id)
-						purgeHandled = true
-						return { id, type: "file_deleted" as const }
-					}).pipe(
-						Effect.ensuring(
-							Effect.suspend(() =>
-								deleteAttempted && !purgeHandled
-									? scheduleBackgroundPurge(workspaceId, id)
-									: Effect.void,
-							),
-						),
-					)
+					yield* deleteFile(tenant, state, workspaceId)
+					return { id, type: "file_deleted" as const }
 				}).pipe(handled),
 			)
 	}),

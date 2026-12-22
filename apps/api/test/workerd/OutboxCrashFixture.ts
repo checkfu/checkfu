@@ -1,3 +1,9 @@
+import { ArtifactObjectsLive } from "../../src/Artifacts/ArtifactObjects.do.ts"
+import { artifactPrefix } from "../../src/Artifacts/ArtifactStore.ts"
+import { FileObjectsLive } from "../../src/Files/FileObjects.do.ts"
+import { fileContentKey } from "../../src/Files/FileStore.ts"
+import { FileObjects, ArtifactObjects, bindBytePurge } from "../../src/Files/ByteObjects.ts"
+import { storageScope } from "../../src/Placement.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { SessionId } from "@checkfu/domain/Session"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -15,7 +21,7 @@ import { SessionDO, SessionDOLive } from "../../src/Session/Session.do.ts"
 import { SessionClient, SessionClientLive } from "../../src/Session/SessionClient.ts"
 import { makeSessionRunnerRemote } from "../../src/Session/SessionRunner.ts"
 import { MAX_INLINE_TOOL_RESULT_BYTES } from "../../src/Session/SessionStore.ts"
-import { TenantDO, TenantDOLive } from "../../src/Tenant/Tenant.do.ts"
+import { TenantDO, TenantDOLive, TenantBytePurge } from "../../src/Tenant/Tenant.do.ts"
 import { TenantClient, TenantClientLocalLive } from "../../src/Tenant/TenantClient.ts"
 
 const WORKSPACE_ID = "ws_outbox_crash"
@@ -31,7 +37,16 @@ export class OutboxCrashWorker extends Cloudflare.Worker<OutboxCrashWorker, Reco
 	"OutboxCrashWorker",
 ) {}
 
-const TenantDoLayer = TenantDOLive.pipe(Layer.provide(PlacedObjectHost))
+const PurgeLive = Layer.effect(
+	TenantBytePurge,
+	Effect.gen(function* () {
+		return yield* bindBytePurge(yield* FileObjects, yield* ArtifactObjects)
+	}),
+).pipe(
+	Layer.provide([FileObjectsLive, ArtifactObjectsLive]),
+	Layer.provide(Cloudflare.R2.ReadWriteBucketBinding),
+)
+const TenantDoLayer = TenantDOLive.pipe(Layer.provide([PlacedObjectHost, PurgeLive]))
 const TenantLocalRuntimeLive = TenantClientLocalLive.pipe(Layer.provideMerge(TenantDoLayer))
 
 const RepoDoLayer = RepoLineageDOLive.pipe(
@@ -74,6 +89,63 @@ export default OutboxCrashWorker.make(
 
 				if (url.pathname === "/health") {
 					return HttpServerResponse.text("ok")
+				}
+
+				if (url.pathname.startsWith("/bytes/")) {
+					const tenant = tenants.forTenant(WORKSPACE_ID)
+					const file = { id: "file_crash", workspace_id: WORKSPACE_ID }
+					const artifact = { id: "art_crash", workspace_id: WORKSPACE_ID }
+					const scope = yield* Effect.orDie(storageScope)
+					const keys = [
+						fileContentKey(scope, file.id),
+						`${artifactPrefix(scope, artifact.id)}blobs/one`,
+						`${artifactPrefix(scope, artifact.id)}manifests/one.json`,
+					]
+					if (url.pathname === "/bytes/commit") {
+						const f = yield* tenant.reserveFile(file)
+						const a = yield* tenant.reserveArtifactV2(artifact)
+						if (f.status !== "reserved" || a.status !== "reserved") {
+							return HttpServerResponse.empty({ status: 409 })
+						}
+						for (const key of keys) {
+							yield* bucket.put(key, "x")
+						}
+						yield* tenant.createFile({
+							...file,
+							reservation: f.reservation,
+							filename: "a",
+							content_type: "text/plain",
+							size: 1,
+							sha256: "0".repeat(64),
+							origin_session_id: "",
+							origin_turn: 0,
+							origin_path: "",
+							expires_in_seconds: 0,
+							internal: false,
+						})
+						yield* tenant.createArtifactV2({
+							...artifact,
+							reservation: a.reservation,
+							name: "A",
+							manifest: "{}",
+							capabilities: "{}",
+							made_from: "{}",
+							creation_request: "",
+							file_count: 1,
+							total_bytes: 1,
+						})
+						yield* tenant.deleteFile(file.id)
+						yield* tenant.deleteArtifactV2(artifact.id)
+					}
+					if (url.pathname === "/bytes/wake") {
+						const f = yield* tenant.getFile(file.id)
+						const a = yield* tenant.getArtifactV2(artifact.id)
+						return HttpServerResponse.jsonUnsafe([f?.status, a?.status])
+					}
+					const present = yield* Effect.forEach(keys, (key) =>
+						Effect.map(bucket.get(key), (obj) => obj !== null),
+					)
+					return HttpServerResponse.jsonUnsafe(present)
 				}
 
 				if (url.pathname === "/session/commit" && request.method === "POST") {

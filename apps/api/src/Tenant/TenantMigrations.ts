@@ -585,4 +585,11 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE INDEX oauth_session ON oauth_grants(session)",
 		],
 	},
+	{
+		version: 60,
+		name: "pending_workspace_byte_purges",
+		statements: [
+			"CREATE INDEX pending_workspace_byte_purges ON alarm_jobs(payload_json,job_id) WHERE kind = 'byte_purge'",
+		],
+	},
 ]

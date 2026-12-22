@@ -1,3 +1,4 @@
+import { FileObjects } from "../Files/ByteObjects.ts"
 import { initialOwnerMarks } from "@checkfu/domain/Bytes"
 import type { OwnerMarks } from "@checkfu/domain/Bytes"
 import * as Cloudflare from "@alchemy.run/cloudflare"
@@ -116,7 +117,7 @@ const measure = (body: ReadableStream<Uint8Array>) =>
 
 type PutOutcome = StoredBytes | "purged" | "stale" | { readonly received: number }
 
-interface FileObjectsShape {
+export interface FileObjectsShape {
 	readonly put: (
 		fileId: string,
 		reservation: number,
@@ -147,10 +148,6 @@ interface FileObjectsShape {
 	>
 	readonly joinParts: (fileId: string) => Effect.Effect<PartsJoined, FileStoreError, RuntimeContext>
 }
-
-export class FileObjects extends Cloudflare.DurableObject<FileObjects, FileObjectsShape>()(
-	"FileObjects",
-) {}
 
 const overWire = <A, R>(effect: Effect.Effect<A, FileStoreError, R>) =>
 	Effect.mapError(effect, (error) => storeError(String(error.cause)))

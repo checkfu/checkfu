@@ -1,3 +1,4 @@
+import * as Context from "effect/Context"
 import { MetricWriter } from "../MetricWriter.ts"
 import { observeDatabase } from "../Sqlite/DatabasePressure.ts"
 import type { ExperimentChange } from "./TenantExperiments.ts"
@@ -65,6 +66,7 @@ import type {
 	TenantEnvironmentRecord,
 	TenantFileCreateResult,
 	TenantFilePage,
+	ByteKind,
 	TenantFileRecord,
 	TenantFileReserveResult,
 	TenantListingEntry,
@@ -857,6 +859,7 @@ export type TenantObjectShape = {
 		readonly expires_in_seconds: number
 		readonly internal: boolean
 	}) => Effect.Effect<TenantFileCreateResult>
+	readonly confirmBytePurge: (kind: ByteKind, id: string) => Effect.Effect<void>
 	readonly deleteFile: (id: string) => Effect.Effect<TenantFileRecord | null>
 	readonly listFiles: (options: {
 		readonly workspace_id: string
@@ -1172,6 +1175,11 @@ export type TenantObjectShape = {
 /** Durable Object binding for tenant metadata, resources, vaults, budgets, API keys, and audit trails. */
 export class TenantDO extends Cloudflare.DurableObject<TenantDO, TenantObjectShape>()("TenantDO") {}
 
+export const TenantBytePurge = Context.Reference<(kind: ByteKind, id: string) => Promise<void>>(
+	"@checkfu/api/TenantBytePurge",
+	{ defaultValue: () => () => Promise.reject(new Error("No byte owner binding")) },
+)
+
 /** Live `TenantDO` Durable Object implementation backed by SQLite storage and scheduled alarms. */
 export const TenantDOLive = TenantDO.make(
 	Effect.map(
@@ -1179,8 +1187,9 @@ export const TenantDOLive = TenantDO.make(
 			state: Cloudflare.DurableObjectState,
 			telemetry: readTurnTelemetryReporter,
 			writer: MetricWriter,
+			purge: TenantBytePurge,
 		}),
-		({ state, telemetry, writer }) => {
+		({ state, telemetry, writer, purge }) => {
 			const { storage } = state.raw
 			const sql = wrapDurableObjectSql(
 				instrumentDurableObjectSql("TenantDO", storage, telemetry, (p) => state.raw.waitUntil(p)),
@@ -1228,6 +1237,15 @@ export const TenantDOLive = TenantDO.make(
 					}),
 				)
 
+			const withPurgeAlarm = <A>(remove: (now: number) => A): Effect.Effect<A> =>
+				Effect.flatMap(Clock.currentTimeMillis, (now) =>
+					Effect.promise(async () => {
+						const removed = remove(now)
+						await alarms().syncPlatformAlarm()
+						return removed
+					}),
+				)
+
 			const observe = observeDatabase("TenantDO", sql, writer)
 			const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
 				Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
@@ -1235,6 +1253,22 @@ export const TenantDOLive = TenantDO.make(
 						const currentStore = store()
 						const currentAlarms = alarms()
 						await runTenantAlarmJobs(currentStore, currentAlarms, nowMs, {
+							purge,
+							observePurge: (kind, overdue, age, success) =>
+								state.raw.waitUntil(
+									Effect.runPromise(
+										writer({
+											indexes: ["delivery_observed"],
+											blobs: [
+												"delivery_observed",
+												`${kind}_purge`,
+												success ? "delivered" : "delayed",
+												success ? "none" : "recipient",
+											],
+											doubles: [overdue, age],
+										}),
+									),
+								),
 							onRetentionArmedChange: (armed) => {
 								retentionAlarmArmed = armed
 							},
@@ -1723,8 +1757,8 @@ export const TenantDOLive = TenantDO.make(
 					),
 				createFile: (input) =>
 					withStorageCount((nowMs) => store().createFile({ ...input, now_ms: nowMs })),
-				deleteFile: (id) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) => store().deleteFile(id, nowMs)),
+				confirmBytePurge: (kind, id) => Effect.sync(() => store().confirmBytePurge(kind, id)),
+				deleteFile: (id) => withPurgeAlarm((nowMs) => store().deleteFile(id, nowMs)),
 				listFiles: (options) => Effect.sync(() => store().listFiles(options)),
 				listExpiredFiles: (limit) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) => store().listExpiredFiles(nowMs, limit)),
@@ -1789,8 +1823,7 @@ export const TenantDOLive = TenantDO.make(
 					),
 				unpublishArtifactV2: (id) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) => store().unpublishArtifactV2(id, nowMs)),
-				deleteArtifactV2: (id) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) => store().deleteArtifactV2(id, nowMs)),
+				deleteArtifactV2: (id) => withPurgeAlarm((nowMs) => store().deleteArtifactV2(id, nowMs)),
 				listArtifactsV2: (options) => Effect.sync(() => store().listArtifactsV2(options)),
 				listArtifactVersionsV2: (options) =>
 					Effect.sync(() => store().listArtifactVersionsV2(options)),

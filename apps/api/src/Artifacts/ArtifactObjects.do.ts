@@ -1,3 +1,4 @@
+import { ArtifactObjects } from "../Files/ByteObjects.ts"
 import { initialOwnerMarks } from "@checkfu/domain/Bytes"
 import type { OwnerMarks } from "@checkfu/domain/Bytes"
 import * as Cloudflare from "@alchemy.run/cloudflare"
@@ -97,7 +98,7 @@ const makeWriter = (
 		}),
 })
 
-interface ArtifactObjectsShape {
+export interface ArtifactObjectsShape {
 	readonly stage: (
 		artifactId: string,
 		built: BuiltArtifactVersion | null,
@@ -116,11 +117,6 @@ interface ArtifactObjectsShape {
 	) => Effect.Effect<void, ArtifactStoreError, RuntimeContext>
 	readonly purge: (artifactId: string) => Effect.Effect<void, ArtifactStoreError, RuntimeContext>
 }
-
-export class ArtifactObjects extends Cloudflare.DurableObject<
-	ArtifactObjects,
-	ArtifactObjectsShape
->()("ArtifactObjects") {}
 
 export const ArtifactObjectsLive = ArtifactObjects.make(
 	Effect.map(

@@ -1,3 +1,4 @@
+import { saveAlarmJob } from "../Sqlite/AlarmJobs.ts"
 import type { ExperimentChange } from "./TenantExperiments.ts"
 import { admitPublication } from "./TenantExperiments.ts"
 import {
@@ -11,6 +12,10 @@ import {
 import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
 
 // ─── Shared Pagination & Helpers ─────────────────────────────────────────────
+
+export type ByteKind = "file" | "artifact"
+
+const purgeJobId = (kind: ByteKind, id: string) => `byte_purge:${kind}:${id}`
 
 const normalizeSearch = (raw: string): string =>
 	raw.trim().toWellFormed().replaceAll("\0", "\uFFFD").normalize().toLowerCase()
@@ -869,6 +874,23 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			return { status: "created" as const, file }
 		})
 
+	const queueBytePurge = (
+		kind: ByteKind,
+		resource: TenantFileRecord | TenantArtifactRecord,
+		at: number,
+	) =>
+		saveAlarmJob(sql, {
+			jobId: purgeJobId(kind, resource.id),
+			kind: "byte_purge",
+			dueAt: at + 1000,
+			payload: resource.workspace_id,
+			policy: "retry",
+		})
+
+	const confirmBytePurge = (kind: ByteKind, id: string) => {
+		sql.exec("DELETE FROM alarm_jobs WHERE job_id = ?", purgeJobId(kind, id))
+	}
+
 	const deleteFile = (id: string, nowMs?: number): TenantFileRecord | null =>
 		sql.transaction(() => {
 			const existing = getFile(id)
@@ -880,6 +902,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			}
 			const ts = nowMs ?? now()
 			sql.exec("UPDATE files_v2 SET status = 'deleted', updated_at = ? WHERE id = ?", ts, id)
+			queueBytePurge("file", existing, ts)
 			return getFile(id)
 		})
 
@@ -1897,6 +1920,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				ts,
 				id,
 			)
+			queueBytePurge("artifact", existing, ts)
 			return getArtifactV2(id)
 		})
 
@@ -2588,6 +2612,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		expireFileReservation,
 		createFile,
 		deleteFile,
+		confirmBytePurge,
 		listFiles,
 		listExpiredFiles,
 		// Environments
