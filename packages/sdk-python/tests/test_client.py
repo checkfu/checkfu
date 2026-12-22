@@ -58,10 +58,10 @@ class Streams(unittest.IsolatedAsyncioTestCase):
 
         config = dict(base_url="https://example.test", api_key="test")
         transport = httpx.MockTransport(respond)
-        with patch.object(Checkfu, "_transport", partial(httpx.Client, transport=transport)):
+        with patch.object(Checkfu, "_transport", staticmethod(partial(httpx.Client, transport=transport))):
             sync = Checkfu(**config)
             self.addCleanup(sync.close)
-        with patch.object(AsyncCheckfu, "_transport", partial(httpx.AsyncClient, transport=transport)):
+        with patch.object(AsyncCheckfu, "_transport", staticmethod(partial(httpx.AsyncClient, transport=transport))):
             client = AsyncCheckfu(**config)
             self.addAsyncCleanup(client.aclose)
 
@@ -100,7 +100,7 @@ class Idempotency(unittest.IsolatedAsyncioTestCase):
 
         config = dict(base_url="https://example.test", api_key="test")
         transport = httpx.MockTransport(respond)
-        with patch.object(Checkfu, "_transport", partial(httpx.Client, transport=transport)):
+        with patch.object(Checkfu, "_transport", staticmethod(partial(httpx.Client, transport=transport))):
             with Checkfu(**config) as client:
                 with self.subTest(client="sync"), self.assertRaisesRegex(TypeError, "idempotency_key"):
                     client.api_keys.create(body={}, idempotency_key="unsafe")
@@ -110,7 +110,7 @@ class Idempotency(unittest.IsolatedAsyncioTestCase):
                 client.agents.list()
                 self.assertEqual(sent, [["create"], ["run"], []])
         sent.clear()
-        with patch.object(AsyncCheckfu, "_transport", partial(httpx.AsyncClient, transport=transport)):
+        with patch.object(AsyncCheckfu, "_transport", staticmethod(partial(httpx.AsyncClient, transport=transport))):
             async with AsyncCheckfu(**config) as api:
                 with self.subTest(client="async"), self.assertRaisesRegex(TypeError, "idempotency_key"):
                     await api.api_keys.create(body={}, idempotency_key="unsafe")
