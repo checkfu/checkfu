@@ -1,10 +1,70 @@
-import type * as Schema from "effect/Schema"
+import { MessageAgentBody } from "@checkfu/sdk/Api"
+import { MessageText } from "@checkfu/sdk/Schemas"
+import * as Schema from "effect/Schema"
 import type { GeneratedToolDescriptor } from "./GeneratedRuntime.ts"
 
-export const MCP_METHODS = ["GET", "POST", "PUT", "DELETE"] as const
+const MCP_METHODS = ["GET", "POST", "PUT", "DELETE"] as const
+
+const QueryPrimitiveSchema = Schema.Union([Schema.String, Schema.Finite, Schema.Boolean])
+const QueryMapSchema = Schema.Record(
+	Schema.String,
+	Schema.Union([QueryPrimitiveSchema, Schema.Array(QueryPrimitiveSchema)]),
+)
+
+const method = Schema.Literals(MCP_METHODS)
+const path = Schema.String.check(Schema.isPattern(/^\/v1\//u))
+const query = Schema.optionalKey(QueryMapSchema)
+const endpoint = Schema.Struct({ method, path })
+const batch = <S extends Schema.Top>(item: S) =>
+	Schema.Array(item).check(Schema.isBetweenLength(1, 20))
+
+export const inputs = {
+	search: Schema.Struct({
+		query: Schema.optionalKey(Schema.String),
+		method: Schema.optionalKey(method),
+		path_prefix: Schema.optionalKey(Schema.String),
+		limit: Schema.optionalKey(
+			Schema.Int.annotate({ default: 10, description: "Clamped to 1 through 25." }),
+		),
+		offset: Schema.optionalKey(
+			Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+				description: "Pass next_offset from the previous search with the same filters.",
+			}),
+		),
+	}),
+	execute_read: Schema.Struct({
+		calls: batch(
+			Schema.Struct({
+				method: Schema.Literal("GET").annotate({
+					message:
+						"execute_read refuses non-read methods. Use GET or declare a write with execute_write.",
+				}),
+				path,
+				query,
+			}),
+		),
+	}),
+	execute_write: Schema.Struct({
+		endpoints: batch(endpoint),
+		calls: batch(
+			Schema.Struct({
+				...endpoint.fields,
+				query,
+				body: Schema.optionalKey(Schema.Json),
+				idempotency_key: Schema.optionalKey(Schema.String),
+			}),
+		),
+	}),
+	message: Schema.Struct({
+		agent_id: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,128}$/u)),
+		input: MessageText.check(Schema.isPattern(/\S/u)),
+		key: MessageAgentBody.fields.key,
+		timeout_ms: MessageAgentBody.fields.timeout_ms,
+	}),
+}
 
 export interface CodeModeToolDefinition {
-	readonly name: "search" | "execute_read" | "execute_write" | "message"
+	readonly name: keyof typeof inputs
 	readonly title: string
 	readonly description: string
 	readonly readOnly: boolean
@@ -13,7 +73,7 @@ export interface CodeModeToolDefinition {
 	readonly inputSchema: Schema.JsonObject
 }
 
-export const CODE_MODE_TOOLS: ReadonlyArray<CodeModeToolDefinition> = [
+const definitions: ReadonlyArray<Omit<CodeModeToolDefinition, "inputSchema">> = [
 	{
 		name: "search",
 		title: "Search Checkfu API endpoints",
@@ -22,24 +82,6 @@ export const CODE_MODE_TOOLS: ReadonlyArray<CodeModeToolDefinition> = [
 		readOnly: true,
 		idempotent: true,
 		destructive: false,
-		inputSchema: {
-			type: "object",
-			additionalProperties: false,
-			properties: {
-				query: {
-					type: "string",
-					description: "Keyword(s) matching tool name, path, or description.",
-				},
-				method: { type: "string", enum: [...MCP_METHODS] },
-				path_prefix: { type: "string", description: "Optional path prefix such as /v1/sessions." },
-				limit: { type: "integer", minimum: 1, maximum: 25, default: 10 },
-				offset: {
-					type: "integer",
-					minimum: 0,
-					description: "Pass next_offset from the previous search with the same filters.",
-				},
-			},
-		},
 	},
 	{
 		name: "execute_read",
@@ -49,31 +91,6 @@ export const CODE_MODE_TOOLS: ReadonlyArray<CodeModeToolDefinition> = [
 		readOnly: true,
 		idempotent: true,
 		destructive: false,
-		inputSchema: {
-			type: "object",
-			additionalProperties: false,
-			required: ["calls"],
-			properties: {
-				calls: {
-					type: "array",
-					minItems: 1,
-					maxItems: 20,
-					items: {
-						type: "object",
-						additionalProperties: false,
-						required: ["method", "path"],
-						properties: {
-							method: { type: "string", enum: ["GET"] },
-							path: { type: "string", pattern: "^/v1/" },
-							query: {
-								type: "object",
-								additionalProperties: { type: ["string", "number", "boolean"] },
-							},
-						},
-					},
-				},
-			},
-		},
 	},
 	{
 		name: "execute_write",
@@ -83,49 +100,6 @@ export const CODE_MODE_TOOLS: ReadonlyArray<CodeModeToolDefinition> = [
 		readOnly: false,
 		idempotent: false,
 		destructive: true,
-		inputSchema: {
-			type: "object",
-			additionalProperties: false,
-			required: ["endpoints", "calls"],
-			properties: {
-				endpoints: {
-					type: "array",
-					minItems: 1,
-					maxItems: 20,
-					description:
-						"Explicit manifest of every { method, path } this call is allowed to invoke.",
-					items: {
-						type: "object",
-						additionalProperties: false,
-						required: ["method", "path"],
-						properties: {
-							method: { type: "string", enum: [...MCP_METHODS] },
-							path: { type: "string", pattern: "^/v1/" },
-						},
-					},
-				},
-				calls: {
-					type: "array",
-					minItems: 1,
-					maxItems: 20,
-					items: {
-						type: "object",
-						additionalProperties: false,
-						required: ["method", "path"],
-						properties: {
-							method: { type: "string", enum: [...MCP_METHODS] },
-							path: { type: "string", pattern: "^/v1/" },
-							query: {
-								type: "object",
-								additionalProperties: { type: ["string", "number", "boolean"] },
-							},
-							body: {},
-							idempotency_key: { type: "string" },
-						},
-					},
-				},
-			},
-		},
 	},
 	{
 		name: "message",
@@ -135,19 +109,21 @@ export const CODE_MODE_TOOLS: ReadonlyArray<CodeModeToolDefinition> = [
 		readOnly: false,
 		idempotent: false,
 		destructive: false,
-		inputSchema: {
-			type: "object",
-			additionalProperties: false,
-			required: ["agent_id", "input"],
-			properties: {
-				agent_id: { type: "string" },
-				input: { type: "string", minLength: 1 },
-				key: { type: "string", description: "Your name for the conversation, to continue it." },
-				timeout_ms: { type: "integer", minimum: 100, maximum: 120_000 },
-			},
-		},
 	},
 ]
+
+export const CODE_MODE_TOOLS: ReadonlyArray<CodeModeToolDefinition> = definitions.map((tool) => {
+	const { schema, definitions } = Schema.toJsonSchemaDocument(inputs[tool.name], {
+		onExcessProperty: "error",
+	})
+	return {
+		...tool,
+		inputSchema: Schema.decodeUnknownSync(Schema.JsonObject)({
+			...schema,
+			...(Object.keys(definitions).length > 0 ? { $defs: definitions } : {}),
+		}),
+	}
+})
 
 const CANONICAL_API_ORIGIN = "https://api.checkfu.internal"
 const UNSAFE_API_PATH = /[\\;]|%(?:2f|5c|2e|3b|[01][0-9a-f]|7f)/iu

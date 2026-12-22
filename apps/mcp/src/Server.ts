@@ -21,12 +21,7 @@ import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { legacyRequest } from "./LegacyTransport.ts"
-import {
-	CODE_MODE_TOOLS,
-	MCP_METHODS,
-	findMatchingOperation,
-	normalizeApiPath,
-} from "./CodeMode.ts"
+import { CODE_MODE_TOOLS, inputs, findMatchingOperation, normalizeApiPath } from "./CodeMode.ts"
 import type { CodeModeToolDefinition } from "./CodeMode.ts"
 import { GENERATED_API_VERSION, GENERATED_TOOLS } from "./generated/Tools.ts"
 import {
@@ -65,65 +60,11 @@ const toCodeModeTool = (descriptor: CodeModeToolDefinition) =>
 		.annotate(Tool.Destructive, descriptor.destructive)
 		.annotate(Tool.Idempotent, descriptor.idempotent)
 
-const QueryPrimitiveSchema = Schema.Union([Schema.String, Schema.Finite, Schema.Boolean])
-const QueryMapSchema = Schema.Record(
-	Schema.String,
-	Schema.Union([QueryPrimitiveSchema, Schema.Array(QueryPrimitiveSchema)]),
-)
-
-const SearchInputSchema = Schema.Struct({
-	query: Schema.optionalKey(Schema.String),
-	method: Schema.optionalKey(Schema.Literals(MCP_METHODS)),
-	path_prefix: Schema.optionalKey(Schema.String),
-	limit: Schema.optionalKey(Schema.Int),
-	offset: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
-})
-
-const ReadCallSchema = Schema.Struct({
-	method: Schema.String,
-	path: Schema.String,
-	query: Schema.optionalKey(QueryMapSchema),
-})
-
-const ExecuteReadInputSchema = Schema.Struct({
-	calls: Schema.Array(ReadCallSchema),
-})
-
-const EndpointManifestEntrySchema = Schema.Struct({
-	method: Schema.String,
-	path: Schema.String,
-})
-
-const WriteCallSchema = Schema.Struct({
-	method: Schema.String,
-	path: Schema.String,
-	query: Schema.optionalKey(QueryMapSchema),
-	body: Schema.optionalKey(Schema.Json),
-	idempotency_key: Schema.optionalKey(Schema.String),
-})
-
-const ExecuteWriteInputSchema = Schema.Struct({
-	endpoints: Schema.Array(EndpointManifestEntrySchema),
-	calls: Schema.Array(WriteCallSchema),
-})
-
-const MessageInputSchema = Schema.Struct({
-	agent_id: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,128}$/u)),
-	input: Schema.String.check(Schema.isMinLength(1)),
-	key: Schema.optionalKey(Schema.String),
-	timeout_ms: Schema.optionalKey(Schema.Int),
-})
-
-const decodeMessageInput = Schema.decodeUnknownEffect(MessageInputSchema)
 const isJsonObject = Schema.is(Schema.JsonObject)
-const decodeSearchInput = Schema.decodeUnknownEffect(SearchInputSchema)
-const decodeExecuteReadInput = Schema.decodeUnknownEffect(ExecuteReadInputSchema)
-const decodeExecuteWriteInput = Schema.decodeUnknownEffect(ExecuteWriteInputSchema)
-
-const parseHttpMethod = (raw: string) => {
-	const method = raw.toUpperCase()
-	return MCP_METHODS.find((candidate) => candidate === method)
-}
+const decodeSearchInput = Schema.decodeUnknownEffect(inputs.search)
+const decodeExecuteReadInput = Schema.decodeUnknownEffect(inputs.execute_read)
+const decodeExecuteWriteInput = Schema.decodeUnknownEffect(inputs.execute_write)
+const decodeMessageInput = Schema.decodeUnknownEffect(inputs.message)
 
 const parseCanonicalApiPath = (raw: string) =>
 	Effect.try({
@@ -444,11 +385,6 @@ const makeCodeMode = (
 					const args = yield* decodeExecuteReadInput(input, {
 						onExcessProperty: "error",
 					}).pipe(Effect.mapError((error) => toolError("invalid_request_error", error.message)))
-					if (args.calls.length === 0 || args.calls.length > 20) {
-						return yield* Effect.fail(
-							toolError("invalid_request_error", "execute_read requires between 1 and 20 calls."),
-						)
-					}
 					const validated: Array<{
 						readonly method: HttpMethod.HttpMethod
 						readonly operation: GeneratedToolDescriptor
@@ -456,15 +392,7 @@ const makeCodeMode = (
 						readonly query?: (typeof args.calls)[number]["query"]
 					}> = []
 					for (const call of args.calls) {
-						const method = parseHttpMethod(call.method)
-						if (method !== "GET") {
-							return yield* Effect.fail(
-								toolError(
-									"invalid_request_error",
-									`execute_read refuses non-read method "${call.method}" on ${call.path}. Use execute_write with an explicit endpoints manifest.`,
-								),
-							)
-						}
+						const method = call.method
 						const normalizedPath = yield* parseCanonicalApiPath(call.path)
 						const operation = yield* resolveOperation(method, normalizedPath)
 						validated.push({
@@ -509,30 +437,9 @@ const makeCodeMode = (
 					const args = yield* decodeExecuteWriteInput(input, {
 						onExcessProperty: "error",
 					}).pipe(Effect.mapError((error) => toolError("invalid_request_error", error.message)))
-					if (
-						args.endpoints.length === 0 ||
-						args.endpoints.length > 20 ||
-						args.calls.length === 0 ||
-						args.calls.length > 20
-					) {
-						return yield* Effect.fail(
-							toolError(
-								"invalid_request_error",
-								"execute_write requires 1..20 endpoints in the manifest and 1..20 calls.",
-							),
-						)
-					}
 					const declared = new Set<string>()
 					for (const entry of args.endpoints) {
-						const method = parseHttpMethod(entry.method)
-						if (method === undefined) {
-							return yield* Effect.fail(
-								toolError(
-									"invalid_request_error",
-									`Unsupported HTTP method in endpoints manifest: ${entry.method}`,
-								),
-							)
-						}
+						const method = entry.method
 						const normalizedEntryPath = yield* parseCanonicalApiPath(entry.path)
 						declared.add(`${method} ${normalizedEntryPath}`)
 					}
@@ -545,12 +452,7 @@ const makeCodeMode = (
 						readonly idempotencyKey?: string
 					}> = []
 					for (const call of args.calls) {
-						const method = parseHttpMethod(call.method)
-						if (method === undefined) {
-							return yield* Effect.fail(
-								toolError("invalid_request_error", `Unsupported HTTP method: ${call.method}`),
-							)
-						}
+						const method = call.method
 						const normalizedPath = yield* parseCanonicalApiPath(call.path)
 						const manifestKey = `${method} ${normalizedPath}`
 						if (!declared.has(manifestKey)) {

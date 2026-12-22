@@ -9,7 +9,7 @@ import {
 	drainSqlOutbox,
 	outboxBackoffMs,
 } from "../src/Sqlite/Outbox.ts"
-import type { SqlOutboxDrainResult } from "../src/Sqlite/Outbox.ts"
+import type { SqlOutboxDrainResult, DeliverySample } from "../src/Sqlite/Outbox.ts"
 import {
 	rowNullableString,
 	rowNumber,
@@ -23,6 +23,7 @@ import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 interface TestOutboxRow {
 	readonly id: string
 	readonly queuedAt: number
+	readonly dueAt: number
 	readonly attempts: number
 }
 
@@ -66,6 +67,7 @@ const drainTestOutbox = (
 		readonly claimWindowMs?: number
 		readonly stuckAttempts?: number
 		readonly deliver: (item: TestOutboxRow) => Promise<void>
+		readonly observe?: (item: TestOutboxRow, sample: DeliverySample) => void
 		readonly onStuck?: (item: TestOutboxRow, error: unknown, attempts: number) => void
 	},
 ): Promise<SqlOutboxDrainResult> =>
@@ -79,12 +81,13 @@ const drainTestOutbox = (
 		selectDue: (dueBeforeMs, limit) =>
 			sqlAll(
 				sql,
-				"SELECT id, queued_at, attempts FROM test_outbox WHERE next_attempt_at <= ? ORDER BY next_attempt_at ASC, id ASC LIMIT ?",
+				"SELECT id, queued_at, attempts, next_attempt_at FROM test_outbox WHERE next_attempt_at <= ? ORDER BY next_attempt_at ASC, id ASC LIMIT ?",
 				dueBeforeMs,
 				limit,
 			).map((row) => ({
 				id: rowString(row, "id"),
 				queuedAt: rowNumber(row, "queued_at"),
+				dueAt: rowNumber(row, "next_attempt_at"),
 				attempts: rowNumber(row, "attempts"),
 			})),
 		claimRow: (item, claimUntilMs, claimId) => {
@@ -117,6 +120,7 @@ const drainTestOutbox = (
 			const row = sqlOne(sql, "SELECT COUNT(*) AS count FROM test_outbox")
 			return row === undefined ? 0 : rowNumber(row, "count")
 		},
+		...(options.observe === undefined ? {} : { observe: options.observe }),
 		...(options.onStuck === undefined ? {} : { onStuck: options.onStuck }),
 	})
 
@@ -382,6 +386,29 @@ it("does not count or alert a stuck attempt after ownership changes", async () =
 		expect(alerts).toBe(0)
 		second.resolve()
 		expect(await active).toMatchObject({ attempted: 1, flushed: 1 })
+	} finally {
+		close()
+	}
+})
+
+it("distinguishes acknowledgement failure from remote rejection and keeps the original due time", async () => {
+	const { sql, close } = makeTestDoSql()
+	try {
+		createOutboxTable(sql)
+		enqueueRow(sql, "one", 10, 1000)
+		sql.exec(
+			"CREATE TRIGGER stop_ack BEFORE DELETE ON test_outbox BEGIN SELECT RAISE(ABORT,'lost ack'); END",
+		)
+		const samples: Array<DeliverySample> = []
+		const report = await drainTestOutbox(sql, {
+			nowMs: 1025,
+			deliver: () => Promise.resolve(),
+			observe: (_, sample) => samples.push(sample),
+		})
+		expect(report).toMatchObject({ failed: 1, flushed: 0, remaining: 1 })
+		expect(samples).toEqual([
+			{ state: "delayed", failure: "acknowledgement", ageMs: 1015, overdueMs: 25 },
+		])
 	} finally {
 		close()
 	}

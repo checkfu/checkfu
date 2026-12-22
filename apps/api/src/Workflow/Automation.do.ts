@@ -10,7 +10,9 @@ import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
 import type { AlarmJobRecord } from "../Sqlite/AlarmJobs.ts"
 import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import { instrumentDurableObjectSql, readTurnTelemetryReporter } from "../Sqlite/TurnTelemetry.ts"
-import { makeAutomationStore } from "./AutomationStore.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
+import { reconcileArchive } from "./AutomationArchive.ts"
+import { ARCHIVE_JOB, makeAutomationStore } from "./AutomationStore.ts"
 import type {
 	AdmitRunResult,
 	AutomationConfigRecord,
@@ -91,6 +93,9 @@ export type AutomationObjectShape = {
 		readonly reuseKey?: string | null
 		readonly scheduleCron?: string | null
 	}) => Effect.Effect<AutomationConfigRecord>
+	readonly archive: (
+		input: Parameters<AutomationStore["archive"]>[0],
+	) => Effect.Effect<ReturnType<AutomationStore["archive"]>>
 	readonly getConfig: () => Effect.Effect<AutomationConfigRecord | null>
 	readonly armNextSchedule: (nextDueAtMs: number) => Effect.Effect<void>
 	readonly armMcpEventRecovery: (input: {
@@ -170,8 +175,9 @@ const automationObjectInit = Effect.gen(function* () {
 	const driver = Option.getOrUndefined(yield* Effect.serviceOption(AutomationScheduleDriver))
 	const mcpEvents = Option.getOrUndefined(yield* Effect.serviceOption(McpEventRecoveryDriver))
 	const poller = Option.getOrUndefined(yield* Effect.serviceOption(AutomationPollDriver))
+	const tenants = Option.getOrUndefined(yield* Effect.serviceOption(TenantClient))
 	const telemetry = yield* readTurnTelemetryReporter
-	return { state, driver, mcpEvents, poller, telemetry }
+	return { state, driver, mcpEvents, poller, telemetry, tenants }
 })
 
 // An Automation whose schedule has no upcoming firing and nothing else to fire it pauses.
@@ -191,7 +197,7 @@ const exhaustSchedule = (current: AutomationStore) => {
 }
 
 export const AutomationDOLive = AutomationDO.make(
-	Effect.map(automationObjectInit, ({ state, driver, mcpEvents, poller, telemetry }) => {
+	Effect.map(automationObjectInit, ({ state, driver, mcpEvents, poller, telemetry, tenants }) => {
 		const { storage } = state.raw
 		const sql = wrapDurableObjectSql(
 			instrumentDurableObjectSql("AutomationDO", storage, telemetry, (p) => state.raw.waitUntil(p)),
@@ -330,6 +336,10 @@ export const AutomationDOLive = AutomationDO.make(
 			await armPoll(rearm.dueAt)
 		}
 
+		const reconcile = () =>
+			tenants === undefined
+				? Effect.die(new Error("Missing TenantClient"))
+				: reconcileArchive(store(), tenants)
 		const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
 			Effect.flatMap(
 				Effect.all([Clock.currentTimeMillis, Effect.context<never>()]),
@@ -337,6 +347,7 @@ export const AutomationDOLive = AutomationDO.make(
 					Effect.promise(async () => {
 						store()
 						await alarms().runDue(nowMs, {
+							[ARCHIVE_JOB]: () => Effect.runPromiseWith(context)(reconcile()),
 							[SCHEDULE_TICK_JOB_KIND]: (job) => fireSchedule(job, Effect.runPromiseWith(context)),
 							[MCP_EVENT_RECOVERY_JOB_KIND]: (job) =>
 								recoverMcpEvent(job, Effect.runPromiseWith(context)),
@@ -347,6 +358,18 @@ export const AutomationDOLive = AutomationDO.make(
 
 		return Effect.succeed<AutomationObjectShape & Cloudflare.DurableObjectShape>({
 			alarm,
+			archive: (input) =>
+				Effect.gen(function* () {
+					const result = store().archive(input)
+					if (result.kind === "archived") {
+						yield* Effect.promise(() => alarms().syncPlatformAlarm())
+						yield* reconcile().pipe(
+							Effect.andThen(() => Effect.promise(() => alarms().cancel(ARCHIVE_JOB))),
+							Effect.catchCause((cause) => Effect.logWarning("Archive projection pending", cause)),
+						)
+					}
+					return result
+				}),
 			upsertConfig: (input) => Effect.sync(() => store().upsertConfig(input)),
 			getConfig: () => Effect.sync(() => store().getConfig()),
 			armNextSchedule: (nextDueAtMs) =>

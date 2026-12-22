@@ -29,6 +29,8 @@ import type {
 	RunModelSpend,
 	RunModelUsage,
 	RunStepRecord,
+	RunStepInput,
+	RunDetailsPatch,
 	RunWaitRecord,
 } from "./AutomationStore.ts"
 
@@ -149,14 +151,7 @@ export type AutomationRunObjectShape = {
 	 * driver for pieces, and the caller drives the run itself.
 	 */
 	readonly armDrive: (delayMs: number) => Effect.Effect<boolean>
-	readonly recordStep: (input: {
-		readonly nodeId: string
-		readonly status: "running" | "completed" | "failed"
-		readonly inputJson: string
-		readonly outputJson?: string | null
-		readonly error?: string | null
-		readonly stepSchemaVersion?: number
-	}) => Effect.Effect<RunStepRecord>
+	readonly recordStep: (input: RunStepInput) => Effect.Effect<RunStepRecord>
 	readonly listSteps: (limit?: number) => Effect.Effect<ReadonlyArray<RunStepRecord>>
 	readonly getWait: (waitId: string) => Effect.Effect<RunWaitRecord | null>
 	readonly openWait: (input: {
@@ -202,9 +197,7 @@ export type AutomationRunObjectShape = {
 		error?: string | null,
 	) => Effect.Effect<void>
 	readonly getDetails: () => Effect.Effect<AutomationRunDetailsRecord>
-	readonly patchDetails: (
-		patch: Partial<AutomationRunDetailsRecord>,
-	) => Effect.Effect<AutomationRunDetailsRecord>
+	readonly patchDetails: (patch: RunDetailsPatch) => Effect.Effect<AutomationRunDetailsRecord>
 	readonly erase: () => Effect.Effect<void>
 }
 

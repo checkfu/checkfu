@@ -4,9 +4,9 @@ import type { RuntimeContext } from "alchemy/RuntimeContext"
 import type * as HttpServerRequest from "effect/http/HttpServerRequest"
 import type * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Schedule from "effect/Schedule"
-import { MAX_AGENT_SYSTEM_LENGTH } from "@checkfu/sdk/Schemas"
+import { MAX_AGENT_SYSTEM_LENGTH, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import { apiError, RequestId } from "@checkfu/sdk/Api"
-import { ARCHIVED } from "@checkfu/domain/Listing"
+import { ARCHIVED, LISTED, LIST_PAGE_MAX } from "@checkfu/domain/Listing"
 import { LIST_PAGE_BYTES, makeLister, pageBytesWith } from "../src/Http/Listing.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
@@ -300,6 +300,97 @@ describe("List endpoints", () => {
 				expect(rest.body).toMatchObject({ next_page: null })
 			}),
 		))
+
+	it(
+		"walks sparse Session pages past tied stale rows without gaps in either order",
+		{ timeout: 30_000 },
+		() =>
+			run((apiFetch, recordListing) =>
+				Effect.gen(function* () {
+					const agent = yield* create(apiFetch, "/v1/agents", {
+						name: "Reporter",
+						model: "gpt-4o-mini",
+					})
+					const environment_id = yield* create(apiFetch, "/v1/environments", { name: "Cloud" })
+					const session = (team: string) =>
+						create(apiFetch, "/v1/sessions", { agent, environment_id, metadata: { team } })
+					const first = yield* session("one")
+					yield* session("two")
+					const archived = yield* session("one")
+					expect((yield* call(apiFetch, "POST", `/v1/sessions/${archived}/archive`)).status).toBe(
+						200,
+					)
+					const last = yield* session("one")
+					const firstTime = Date.parse(
+						(yield* call<{ created_at: string }>(apiFetch, "GET", `/v1/sessions/${first}`)).body
+							.created_at,
+					)
+					const budget = LIST_PAGE_MAX * 4
+					yield* recordListing(
+						Array.from({ length: budget + 1 }, (_, i) => ({
+							kind: "session" as const,
+							id: `ses_stale_${String(i).padStart(3, "0")}`,
+							created_at: 1,
+							agent_id: agent,
+							status: LISTED,
+						})),
+					)
+					const read = (order: "asc" | "desc", page: string | null) =>
+						call<SessionListBody>(
+							apiFetch,
+							"GET",
+							`/v1/sessions?metadata=team%3Done&order=${order}&limit=1` +
+								(page === null ? "" : `&page=${encodeURIComponent(page)}`),
+						)
+					const cursorBefore = `${firstTime}:~asc-next~${first}`
+					const workspace = yield* call<Resource>(
+						apiFetch,
+						"POST",
+						"/v1/workspaces",
+						{ name: "Other" },
+						{ "idempotency-key": "other-workspace" },
+					)
+					expect(workspace.status).toBe(201)
+					const isolated = yield* call<SessionListBody>(
+						apiFetch,
+						"GET",
+						`/v1/sessions?metadata=team%3Done&page=${encodeURIComponent(cursorBefore)}`,
+						undefined,
+						{ [WORKSPACE_HEADER]: workspace.body.id },
+					)
+					expect(isolated.status).toBe(200)
+					expect(isolated.body).toEqual({ data: [], next_page: null, prev_page: null })
+					const replay = yield* read("asc", cursorBefore)
+					expect(idsOf(replay)).toEqual([last])
+					for (const order of ["asc", "desc"] as const) {
+						const expected = order === "asc" ? [first, last] : [last, first]
+						const ids: Array<string> = []
+						let cursor: string | null = null
+						let empty = false
+						let back: string | null = null
+						do {
+							const page: typeof replay = yield* read(order, cursor)
+							expect(page.status).toBe(200)
+							ids.push(...idsOf(page))
+							if (page.body.data.length === 0) {
+								empty = true
+								if (order === "asc") {
+									expect(page.body.next_page).toBe("1:~asc-next~ses_stale_399")
+								}
+							}
+							if (ids.length === 2 && page.body.data.length > 0) {
+								back = page.body.prev_page
+							}
+							cursor = page.body.next_page
+						} while (cursor !== null)
+						expect(empty).toBe(true)
+						expect(ids).toEqual(expected)
+						expect(back).not.toBeNull()
+						expect(idsOf(yield* read(order, back))).toEqual([expected[0]])
+					}
+				}),
+			),
+	)
 
 	it("keeps navigation when a stale indexed status leaves an empty page", () =>
 		run((apiFetch, recordListing) =>

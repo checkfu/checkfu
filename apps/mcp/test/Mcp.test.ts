@@ -5,6 +5,11 @@ import * as Exit from "effect/Exit"
 import * as Scope from "effect/Scope"
 import * as Clock from "effect/Clock"
 import * as TestClock from "effect/testing/TestClock"
+
+import * as Option from "effect/Option"
+import * as JsonSchema from "effect/JsonSchema"
+import * as Schema from "effect/Schema"
+import * as SchemaRepresentation from "effect/SchemaRepresentation"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import { GENERATED_API_VERSION, GENERATED_TOOLS } from "../src/generated/Tools.ts"
@@ -380,6 +385,137 @@ describe("Checkfu Code Mode MCP server", () => {
 					}
 				})
 			}).pipe(Effect.scoped),
+	)
+
+	it.live("matches advertised inputs and forwards repeated query values on both transports", () =>
+		Effect.gen(function* () {
+			const urls: Array<URL> = []
+			const api: ApiBinding["Service"] = {
+				fetch: async (input, init) => {
+					const url = new URL(new Request(input, init).url)
+					if (url.pathname === CREDENTIAL_CHECK_PATH) {
+						return Response.json({ type: "authentication_verified" })
+					}
+					urls.push(url)
+					return Response.json({ data: [] })
+				},
+			}
+			const mcp = makeMcpWebHandler()
+			yield* Effect.addFinalizer(() => Effect.promise(() => mcp.dispose()))
+			yield* Effect.promise(async () => {
+				for (const mode of ["legacy", "auto"] as const) {
+					const client = new Client(
+						{ name: "checkfu-test", version: "1" },
+						{ versionNegotiation: { mode } },
+					)
+					try {
+						await client.connect(
+							new StreamableHTTPClientTransport(new URL(MCP_URL), {
+								requestInit: { headers: { authorization: `Bearer ${TEST_API_KEY}` } },
+								fetch: (input, init) =>
+									mcp.handler(new Request(input, init), Context.make(ApiBinding, api)),
+							}),
+						)
+						const { tools } = await client.listTools()
+						expect(tools).toHaveLength(4)
+						const inputs = new Map(
+							tools.map((tool) => {
+								const schema = SchemaRepresentation.fromJsonSchemaDocument(
+									JsonSchema.fromSchemaDraft2020_12(tool.inputSchema),
+									{ patterns: "apply" },
+								)
+								const decode = Schema.decodeUnknownOption(Schema.toType(schema), {
+									onExcessProperty: "error",
+								})
+								return [tool.name, (args: unknown) => Option.isSome(decode(args))] as const
+							}),
+						)
+						const message = { agent_id: "agent_1", input: "Hello" }
+						const endpoint = { method: "GET", path: "/v1/sessions" }
+						for (const [name, args] of [
+							["message", { ...message, agent_id: "bad/id" }],
+							["message", { ...message, input: " " }],
+							["message", { ...message, timeout_ms: 10 }],
+							["message", { ...message, timeout_ms: 120_001 }],
+							["message", { ...message, extra: true }],
+							["search", { extra: true }],
+							["execute_read", { calls: [] }],
+							["execute_read", { calls: Array.from({ length: 21 }, () => endpoint) }],
+							["execute_read", { calls: [{ ...endpoint, method: "POST" }] }],
+							["execute_read", { calls: [{ ...endpoint, path: "/agents" }] }],
+							["execute_read", { calls: [{ ...endpoint, extra: true }] }],
+							["execute_write", { endpoints: [endpoint], calls: [] }],
+							["execute_write", { endpoints: [{ ...endpoint, extra: true }], calls: [endpoint] }],
+						] as const) {
+							expect(inputs.get(name)?.(args), name).toBe(false)
+							const result = await client.callTool({ name, arguments: args })
+							expect(result.isError).toBe(true)
+							expect(JSON.stringify(result.content)).toContain("invalid_request_error")
+						}
+						expect(urls).toEqual([])
+						for (const timeout_ms of [100, 120_000]) {
+							const args = { ...message, timeout_ms }
+							expect(inputs.get("message")?.(args)).toBe(true)
+							expect(
+								(await client.callTool({ name: "message", arguments: args })).isError,
+							).not.toBe(true)
+							expect(urls.shift()?.pathname).toBe("/v1/agents/agent_1/message")
+						}
+						for (const [args, count] of [
+							[{}, 10],
+							[{ limit: 0 }, 1],
+							[{ limit: 26 }, 25],
+						] as const) {
+							expect(inputs.get("search")?.(args)).toBe(true)
+							const result = await client.callTool({ name: "search", arguments: args })
+							expect(result.structuredContent).toHaveProperty("endpoints.length", count)
+						}
+						for (const tool of tools.filter(
+							({ name }) => name === "execute_read" || name === "execute_write",
+						)) {
+							const valid = inputs.get(tool.name)!
+							for (const [path, query] of [
+								[
+									"/v1/sessions",
+									{ statuses: ["idle", "running"], metadata: ["team=one", "note=a=b"], limit: 5 },
+								],
+								[
+									"/v1/sessions/sess_1/events",
+									{ types: ["user.message", "agent.message"], order: "desc" },
+								],
+							] as const) {
+								const endpoint = { method: "GET", path }
+								const args = (query: unknown) => ({
+									calls: [{ ...endpoint, query }],
+									...(tool.name === "execute_write" ? { endpoints: [endpoint] } : {}),
+								})
+								expect(valid(args(query))).toBe(true)
+								expect(valid(args({ a: true, b: [1, false, "value"] }))).toBe(true)
+								const result = await client.callTool({ name: tool.name, arguments: args(query) })
+								expect(result.isError).not.toBe(true)
+								const url = urls.shift()
+								expect(url?.pathname).toBe(path)
+								for (const [key, value] of Object.entries(query)) {
+									expect(url?.searchParams.getAll(key)).toEqual(
+										Array.isArray(value) ? value : [String(value)],
+									)
+								}
+								for (const invalid of [null, {}, [["idle"]]]) {
+									const bad = args({ statuses: invalid })
+									expect(valid(bad)).toBe(false)
+									expect((await client.callTool({ name: tool.name, arguments: bad })).isError).toBe(
+										true,
+									)
+								}
+								expect(urls).toEqual([])
+							}
+						}
+					} finally {
+						await client.close()
+					}
+				}
+			})
+		}).pipe(Effect.scoped),
 	)
 
 	it.live(

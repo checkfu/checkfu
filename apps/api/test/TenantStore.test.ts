@@ -1933,3 +1933,44 @@ describe("TenantDO SQLite store", () => {
 		}
 	})
 })
+
+it("attributes replayed machine and agent receipts to their submitting automation", () => {
+	const { sql, close } = makeTestDoSql()
+	const at = Date.UTC(2026, 11, 11, 12)
+	try {
+		const store = makeTenantStore(sql, () => at)
+		const scope = { workspace_id: "ws_1", agent_id: "agnt_1", session_id: "sesn_1" }
+		const a = { ...scope, automation_id: "auto_a" }
+		const b = { ...scope, automation_id: "auto_b" }
+		for (const [owner, id, machine, agent] of [
+			[b, "b", 50, 300],
+			[a, "a", 1004, 3000],
+			[scope, "manual", 6, 100],
+		] as const) {
+			for (const meter of ["agent", "machine"] as const) {
+				const receipt = {
+					...owner,
+					id: id + meter,
+					meter,
+					duration_ms: meter === "machine" ? machine : agent,
+					occurred_at_ms: at,
+				}
+				store.recordTimeUsage(receipt)
+				store.recordTimeUsage(receipt)
+			}
+		}
+		for (const [filter, machine_ms, agent_ms] of [
+			[a, 1004, 3000],
+			[b, 50, 300],
+			[scope, 1060, 3400],
+			[{ workspace_id: "ws_1" }, 1060, 3400],
+		] as const) {
+			expect(store.listUsageLedgerRows(filter)).toMatchObject({ machine_ms, agent_ms })
+			expect(store.aggregateUsageLedgerSeries(filter, "hour").buckets).toMatchObject([
+				{ bucket_start_ms: at, machine_ms, agent_ms },
+			])
+		}
+	} finally {
+		close()
+	}
+})

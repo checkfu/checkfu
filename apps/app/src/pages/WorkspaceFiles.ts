@@ -7,10 +7,10 @@ import { Button, Callout, Field, Select } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Subscription, UiSchema } from "effect/ui"
+import { Command, Component, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
-import { Effect, Schema, Stream } from "effect"
+import { Effect, Schema } from "effect"
 import { errorMessage, isSignedOut, newIdempotencyKey } from "../api.ts"
 import { SavedFilesChanged } from "../effect-ui/Collection.ts"
 import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
@@ -128,40 +128,39 @@ class RefreshSavedFiles extends Command.Service<RefreshSavedFiles>()(
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 
-// A File is needed to retry the same upload. It stays outside the serializable
-// model and is released on completion, cancellation, or component exit.
-const attempts = new Map<string, File>()
 class Upload extends Command.Service<Upload>()("dashboard/UploadWorkspaceFile", {
 	args: { attempt: Attempt, file: Schema.optionalKey(FileRef) },
 	success: Message,
 	mode: "switch",
 	invalidates: () => [SavedFilesChanged],
 }) {
-	static readonly layer = this.toLayer(({ attempt, file }) =>
-		Effect.promise(async (signal) => {
-			try {
-				const chosen = file ?? attempts.get(attempt.key)
-				if (chosen === undefined) {
+	static forAttempt() {
+		let selected: File | undefined
+		return this.toLayer(({ attempt, file }) =>
+			Effect.promise(async (signal) => {
+				try {
+					const chosen = file ?? selected
+					if (chosen === undefined) {
+						return Message.Failed({
+							key: attempt.key,
+							error: { message: "Choose the File again before retrying.", signedOut: false },
+						})
+					}
+					selected = chosen
+					const { uploadFile } = await import("../file-upload-api.ts")
+					const saved = await uploadFile(chosen, attempt.key, signal, attempt.lifetime ?? undefined)
+					selected = undefined
+					return Message.Uploaded({ key: attempt.key, id: saved.id })
+				} catch (error) {
 					return Message.Failed({
 						key: attempt.key,
-						error: { message: "Choose the File again before retrying.", signedOut: false },
+						error: { message: errorMessage(error), signedOut: isSignedOut(error) },
 					})
 				}
-				attempts.set(attempt.key, chosen)
-				const { uploadFile } = await import("../file-upload-api.ts")
-				const saved = await uploadFile(chosen, attempt.key, signal, attempt.lifetime ?? undefined)
-				attempts.delete(attempt.key)
-				return Message.Uploaded({ key: attempt.key, id: saved.id })
-			} catch (error) {
-				return Message.Failed({
-					key: attempt.key,
-					error: { message: errorMessage(error), signedOut: isSignedOut(error) },
-				})
-			}
-		}),
-	)
+			}),
+		)
+	}
 }
-
 export const WorkspaceFileUpload = Html.component({
 	name: "WorkspaceFileUpload",
 	props: UploadProps,
@@ -179,26 +178,6 @@ export const WorkspaceFileUpload = Html.component({
 })
 	.make({
 		init: () => idle,
-		subscriptions: ({ model }) =>
-			model.attempt === null
-				? []
-				: [
-						Subscription.make("workspace-upload", model.attempt.key, () => {
-							const key = model.attempt?.key
-							return Stream.fromEffect(
-								Effect.acquireUseRelease(
-									Effect.void,
-									() => Effect.never,
-									() =>
-										Effect.sync(() => {
-											if (key !== undefined) {
-												attempts.delete(key)
-											}
-										}),
-								),
-							)
-						}),
-					],
 		update: {
 			Picked: ($, { file }) => {
 				if ($.model.pending) {
@@ -237,10 +216,7 @@ export const WorkspaceFileUpload = Html.component({
 							HtmlCommand.focus(RetryUpload, () => Component.noop),
 						)
 					: $.model,
-			Cancel: ($) =>
-				$.evolve(idle)
-					.run(Command.interrupt(Upload))
-					.emit(UploadEvents.Blocked({ blocked: false })),
+			Cancel: ($) => $.evolve(idle).emit(UploadEvents.Blocked({ blocked: false })),
 			Uploaded: ($, { key, id }) =>
 				$.model.attempt?.key !== key ? $.model : $.evolve(idle).emit(UploadEvents.Uploaded({ id })),
 			Failed: ($, { key, error }) => {
@@ -378,7 +354,16 @@ export const WorkspaceFileUpload = Html.component({
 				)
 		},
 	})
-	.pipe(Component.provide([Upload.layer, RefreshSavedFiles.layer]))
+	.pipe(
+		Component.provide(RefreshSavedFiles.layer),
+		Component.provide({
+			key: (
+				_props: typeof UploadProps.Type,
+				model: { readonly attempt: typeof Attempt.Type | null },
+			) => model.attempt?.key,
+			layer: () => Upload.forAttempt(),
+		}),
+	)
 
 export const WorkspaceSavedFiles = Component.lazy("WorkspaceSavedFiles", () =>
 	import("./WorkspaceSavedFiles.ts").then(({ WorkspaceSavedFiles }) => WorkspaceSavedFiles),

@@ -36,6 +36,7 @@ import type {
 } from "./SessionState.ts"
 import type {
 	BeginDeletionResult,
+	ForkIdentity,
 	DrainPendingInputsResult,
 	ImportForkEventsOptions,
 	OutboxFlushResult,
@@ -60,6 +61,7 @@ import type {
 	SessionModelRequestRecord,
 	SessionOutputRecord,
 	SessionSnapshot,
+	TurnFailureFence,
 	SessionStore,
 	SessionToolConfirmationRecord,
 	SessionUsageSummaryRecord,
@@ -275,6 +277,7 @@ export type SessionObjectShape = {
 	readonly getState: () => Effect.Effect<SessionCoreState>
 	readonly getSnapshot: () => Effect.Effect<SessionSnapshot | null>
 	readonly slot: () => Effect.Effect<SessionSlot>
+	readonly failInterruptedTurn: (fence: TurnFailureFence) => Effect.Effect<boolean>
 	readonly applyAction: (action: SessionAction) => Effect.Effect<SessionTransitionResult>
 	readonly submitUserInput: (input: SubmitUserInputRequest) => Effect.Effect<SubmitUserInputResult>
 	readonly listPendingInputs: () => Effect.Effect<ReadonlyArray<PendingInputRow>>
@@ -301,6 +304,7 @@ export type SessionObjectShape = {
 	readonly heartbeatRun: (runId: string) => Effect.Effect<boolean>
 	readonly appendEvent: (input: {
 		readonly eventId: string
+		readonly automationId?: string
 		readonly turn: number
 		readonly type: string
 		readonly payload: unknown
@@ -338,7 +342,10 @@ export type SessionObjectShape = {
 	readonly getRunForEvent: (eventId: string) => Effect.Effect<SessionRunRecord | null>
 	/** The actor the turn's first message named, or null. */
 	readonly getTurnActor: (turn: number) => Effect.Effect<string | null>
-	readonly readTurnEvents: (turn: number) => Effect.Effect<ReadonlyArray<SessionEventRow>>
+	readonly readTurnEvents: (
+		turn: number,
+		payloadTypes?: ReadonlyArray<string>,
+	) => Effect.Effect<ReadonlyArray<SessionEventRow>>
 	readonly getRunCommits: (turn: number) => Effect.Effect<SessionRunCommits>
 	readonly listRuns: (options?: {
 		readonly afterTurn?: number
@@ -452,6 +459,9 @@ export type SessionObjectShape = {
 		readonly next_cursor: string | null
 	}>
 	readonly getUsageSummary: () => Effect.Effect<SessionUsageSummaryRecord>
+	readonly forkAttempt: (
+		identity: ForkIdentity,
+	) => Effect.Effect<"completed" | "pending" | "conflict">
 	readonly claimIdempotency: (input: {
 		readonly key_hash: string
 		readonly fingerprint: string
@@ -471,7 +481,7 @@ export type SessionObjectShape = {
 	 * Writes a job that lists the session and records its directory entry, which the alarm retries
 	 * unless `finishPublish` follows. Returns false for a session that is missing or being deleted.
 	 */
-	readonly beginPublish: () => Effect.Effect<boolean>
+	readonly beginPublish: (fork?: ForkIdentity) => Effect.Effect<boolean>
 	/** Drops the publishing job once the caller has listed the session itself. */
 	readonly finishPublish: () => Effect.Effect<void>
 	/** Undoes a fork whose events never all arrived; its alarm retries what fails. */

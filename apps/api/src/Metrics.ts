@@ -1,4 +1,6 @@
 import { MetricWriter, MetricWriterLive } from "./MetricWriter.ts"
+import type { DeliverySample } from "./Sqlite/Outbox.ts"
+import type { SessionOutboxItem } from "./Session/SessionStore.ts"
 import type { DataPoint } from "@alchemy.run/cloudflare/AnalyticsEngine"
 import { toolCallsOf } from "@checkfu/domain/Session"
 import type { ToolCall, ToolEvent } from "@checkfu/domain/Session"
@@ -48,15 +50,44 @@ export interface MetricsService {
 		readonly aggregate: RejectionAggregate
 		readonly rejection: RejectionName
 	}) => Effect.Effect<void>
+	readonly deliveryObserved: (
+		kind: SessionOutboxItem["kind"] | "session" | "webhook",
+		sample: DeliverySample,
+	) => Effect.Effect<void>
 	readonly outboxDeliveryStuck: (stuck: {
 		readonly object: string
 		readonly item: string
 	}) => Effect.Effect<void>
 }
 
+export const deliveryObservations = () => {
+	type Kind = Parameters<MetricsService["deliveryObserved"]>[0]
+	const groups = new Map<string, DeliverySample & { kind: Kind }>()
+	return {
+		add: (kind: Kind, sample: DeliverySample) => {
+			const key = `${kind}/${sample.state}/${sample.failure}`
+			const current = groups.get(key)
+			if (current === undefined) {
+				groups.set(key, { kind, ...sample })
+			} else {
+				groups.set(key, {
+					kind,
+					...sample,
+					ageMs: Math.max(current.ageMs, sample.ageMs),
+					overdueMs: Math.max(current.overdueMs, sample.overdueMs),
+				})
+			}
+		},
+		write: (metrics: MetricsService) =>
+			Effect.forEach(groups.values(), (sample) => metrics.deliveryObserved(sample.kind, sample), {
+				discard: true,
+			}),
+	}
+}
+
 export const makeMetrics = <E>(write: (point: DataPoint) => Effect.Effect<void, E>) => {
-	const record = (name: string, tags: ReadonlyArray<string>, value: number) =>
-		write({ indexes: [name], blobs: [name, ...tags], doubles: [value] }).pipe(
+	const record = (name: string, tags: ReadonlyArray<string>, ...values: Array<number>) =>
+		write({ indexes: [name], blobs: [name, ...tags], doubles: values }).pipe(
 			Effect.catchCause((cause) =>
 				Cause.hasInterruptsOnly(cause)
 					? Effect.interrupt
@@ -72,6 +103,13 @@ export const makeMetrics = <E>(write: (point: DataPoint) => Effect.Effect<void, 
 		toolCallFailed: ({ tool, reason }) => record("tool_call_failed", [tool, reason], 1),
 		commandRejected: ({ aggregate, rejection }) =>
 			record("command_rejected", [aggregate, rejection], 1),
+		deliveryObserved: (kind, sample) =>
+			record(
+				"delivery_observed",
+				[kind, sample.state, sample.failure],
+				sample.overdueMs,
+				sample.ageMs,
+			),
 		outboxDeliveryStuck: ({ object, item }) => record("outbox_delivery_stuck", [object, item], 1),
 	} satisfies MetricsService
 }

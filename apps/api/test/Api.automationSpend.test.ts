@@ -1,3 +1,6 @@
+import { TenantUsageStore } from "../src/Tenant/TenantDataStores.ts"
+import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
+import { makeSessionClientMemory } from "../src/Session/SessionClientMemory.ts"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import type { AutomationRunStep } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
@@ -377,3 +380,159 @@ it("delivers a run's model usage again from its alarm when the workspace did not
 		db.close()
 	}
 })
+
+it("delivers delayed time receipts for distinct automation and manual turns of one Session", async () => {
+	let now = Date.UTC(2026, 11, 11, 12)
+	const tenants = makeTenantClientMemory(() => now)
+	const sessions = makeSessionClientMemory(() => now, { tenants: tenants.service })
+	const id = "sesn_shared"
+	const session = sessions.controllerFor(id)
+	try {
+		session.store.initSession({
+			sessionId: id,
+			tenantId: DEFAULT_WORKSPACE_ID,
+			agentId: "agnt_shared",
+			agentVersion: 1,
+			environmentId: "env_1",
+			harness: "pi",
+			model: "openai/gpt-4o-mini",
+		})
+		for (const [turn, automationId] of [
+			[1, "auto_a"],
+			[2, "auto_b"],
+			[3, undefined],
+			[4, "auto_a"],
+		] as const) {
+			const event = (type: string, payload: unknown = {}) =>
+				session.store.appendEvent({ eventId: type + turn, turn, type, payload })
+			const submit = (inputId: string, owner?: string) =>
+				session.store.submitUserInput({
+					inputId,
+					runId: "run_" + turn,
+					text: inputId,
+					images: [],
+					maxPending: 8,
+					eventPayload: { type: "user.message", content: [{ type: "text", text: inputId }] },
+					awaitingAdmission: turn === 2 || turn === 4,
+					...(owner === undefined ? {} : { automationId: owner }),
+				})
+			const submitted = await submit("msg" + turn, automationId)
+			if (turn === 4) {
+				await submit("manual")
+			}
+			if (submitted.status === "queued") {
+				session.store.drainPendingInputs({ runId: "run_" + turn })
+			}
+			expect(session.store.getState().turn).toBe(turn)
+			await event("session.status_running")
+			await event("agent.tool_result", { machine: { duration_ms: turn * 100, setup_ms: 4 } })
+			now += turn * 1000
+			session.store.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+			await event("session.status_idle")
+		}
+		await Effect.runPromise(session.flushTenantOutbox())
+		const store = tenants.storeFor(DEFAULT_WORKSPACE_ID)
+		const scope = { workspace_id: DEFAULT_WORKSPACE_ID, session_id: id }
+		expect(store.listUsageLedgerRows({ ...scope, automation_id: "auto_a" })).toMatchObject({
+			agent_ms: 1000,
+			machine_ms: 104,
+		})
+		expect(store.listUsageLedgerRows({ ...scope, automation_id: "auto_b" })).toMatchObject({
+			agent_ms: 2000,
+			machine_ms: 204,
+		})
+		expect(store.listUsageLedgerRows(scope)).toMatchObject({ agent_ms: 10_000, machine_ms: 1016 })
+	} finally {
+		sessions.close()
+		tenants.close()
+	}
+})
+
+it(
+	"attributes time from a workflow Agent node through the usage API",
+	{ timeout: 60_000 },
+	async () => {
+		const { layer, closeAll, sessionClient, tenantClient } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					let keys = 0
+					const request = <A>(method: string, path: string, body?: unknown) =>
+						Effect.gen(function* () {
+							const response = yield* sendRequest(fetch, {
+								method,
+								path,
+								headers: { ...AUTH_HEADERS, "idempotency-key": "time-" + ++keys },
+								...(body === undefined ? {} : { body }),
+							})
+							const data = yield* Effect.promise(() => response.json())
+							expect(response.ok, JSON.stringify(data)).toBe(true)
+							return data as A
+						})
+					const agent = yield* request<{ id: string }>("POST", "/v1/agents", {
+						name: "Reporter",
+						model: "gpt-4o-mini",
+					})
+					const environment = yield* request<{ id: string }>("POST", "/v1/environments", {
+						name: "Default",
+					})
+					const owner = yield* request<{ id: string }>("POST", "/v1/automations", {
+						name: "Review",
+						start: "review",
+						nodes: {
+							finish: { type: "end", result: "reviewed" },
+							review: {
+								type: "agent",
+								agent: { type: "agent", id: agent.id, version: 1 },
+								environment_id: environment.id,
+								prompt: "Review.",
+								then: { done: "finish", needs_action: null, error: null },
+							},
+						},
+					})
+					const run = yield* request<RunBody>("POST", "/v1/automations/" + owner.id + "/run")
+					const result = yield* request<RunBody>("GET", "/v1/automation_runs/" + run.id).pipe(
+						Effect.repeat({
+							while: (r) =>
+								r.status === "queued" || r.status === "running" || r.status === "started",
+							schedule: Schedule.spaced("50 millis"),
+							times: 80,
+						}),
+					)
+					expect(result.status).toBe("succeeded")
+					const sessionId = result.steps?.[0]?.session_id
+					if (!sessionId) {
+						throw new Error("Missing Agent Session")
+					}
+					const controller = sessionClient.controllerFor(sessionId)
+					yield* controller.appendEvent({
+						type: "agent.tool_result",
+						turn: 1,
+						eventId: "tool_time",
+						payload: { machine: { duration_ms: 1004 } },
+					})
+					yield* controller.flushTenantOutbox()
+					type Time = { machine: { duration_ms: number }; agent: { duration_ms: number } }
+					const usage = yield* request<Time>("GET", "/v1/usage?automation_id=" + owner.id)
+					expect(usage.machine.duration_ms).toBe(1004)
+					expect(usage.agent.duration_ms).toBeGreaterThan(0)
+					const series = yield* request<{ buckets: ReadonlyArray<Time> }>(
+						"GET",
+						"/v1/usage/series?granularity=hour&automation_id=" + owner.id,
+					)
+					expect(series.buckets).toMatchObject([{ machine: usage.machine, agent: usage.agent }])
+				}).pipe(
+					Effect.scoped,
+					Effect.provide(
+						Layer.merge(layer, TenantUsageStore.pipe(Layer.provide(tenantClient.layer))),
+					),
+				),
+			)
+		} finally {
+			await closeAll()
+		}
+	},
+)

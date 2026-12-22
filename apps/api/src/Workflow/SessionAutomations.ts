@@ -1,3 +1,4 @@
+import { makeAutomationListingRow } from "./AutomationArchive.ts"
 import {
 	AutomationId,
 	AutomationName,
@@ -11,7 +12,7 @@ import {
 	sessionAutomationGraphProblems,
 	upcomingOccurrences,
 } from "@checkfu/domain/Automation"
-import { ARCHIVED, LISTED } from "@checkfu/domain/Listing"
+import { LISTED } from "@checkfu/domain/Listing"
 import {
 	decodeSessionOverrides,
 	sessionToolConfiguration,
@@ -44,7 +45,6 @@ import {
 import { AutomationClient } from "./AutomationClient.ts"
 import {
 	encodeAutomationScheduleJson,
-	makeAutomationListingRow,
 	parseAutomationScheduleJson,
 } from "./AutomationRunExecutor.ts"
 import { isSessionAutomationConnector } from "./SessionAutomationConnector.ts"
@@ -318,38 +318,11 @@ export const makeSessionAutomations = Effect.gen(function* () {
 				const { automation_id } = yield* Schema.decodeUnknownEffect(FollowUpId)(input).pipe(
 					Effect.mapError(invalid),
 				)
-				const { config, details } = yield* ownedAutomation(sessionId, workspaceId, automation_id)
-				if (config.status !== "archived") {
-					const nowMs = yield* Clock.currentTimeMillis
-					const stub = automations.forAutomation(automation_id)
-					yield* stub.upsertConfig({
-						automationId: config.automationId,
-						tenantId: config.tenantId,
-						name: config.name,
-						status: "archived",
-						graphJson: config.graphJson,
-						maxConcurrency: config.maxConcurrency,
-						reuseKey: config.reuseKey,
-						scheduleCron: config.scheduleCron,
-					})
-					yield* stub.patchDetails({ archived_at: nowMs })
-					yield* tenant
-						.recordListingRows(
-							[
-								makeAutomationListingRow({
-									id: automation_id,
-									workspace_id: workspaceId,
-									created_at: config.createdAt,
-									name: config.name,
-									revision: details.revision,
-									agent_id: details.agent_id === "" ? null : details.agent_id,
-									status: ARCHIVED,
-									parent_session_id: sessionId,
-								}),
-							],
-							[],
-						)
-						.pipe(Effect.ignore)
+				const result = yield* automations
+					.forAutomation(automation_id)
+					.archive({ workspaceId, parentSessionId: sessionId })
+				if (result.kind !== "archived") {
+					return yield* refused("This Session did not create that follow-up.")
 				}
 				return { id: automation_id, status: "archived" }
 			}

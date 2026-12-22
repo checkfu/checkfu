@@ -1638,6 +1638,7 @@ export interface AutomationEffects<R> {
 		position: number,
 		startedAt: number,
 		step: AutomationRunStep,
+		afterWait?: { readonly node: string; readonly visit: number },
 	) => Effect.Effect<AutomationRunStep, never, R>
 	/** Spreads items over Sessions; parked while some still run, and driven again from this step. */
 	readonly batch?: (
@@ -2585,7 +2586,7 @@ export const walkGraph = <R>(
 				repeats.set(step.node, Math.max(repeats.get(step.node) ?? 0, step.repeat.attempt))
 			}
 		}
-		const append = (step: AutomationRunStep, hydrated?: Json) =>
+		const append = (step: AutomationRunStep, hydrated?: Json, afterWait?: string | null) =>
 			Effect.gen(function* () {
 				const calls =
 					effects?.recordToolCalls === true
@@ -2599,7 +2600,14 @@ export const walkGraph = <R>(
 				const recorded =
 					effects === undefined
 						? traced
-						: yield* effects.finishStep(positionOffset + steps.length + 1, startedAt, traced)
+						: yield* effects.finishStep(
+								positionOffset + steps.length + 1,
+								startedAt,
+								traced,
+								afterWait === undefined || afterWait === null
+									? undefined
+									: { node: afterWait, visit: (visits.get(afterWait) ?? 0) + 1 },
+							)
 				steps.push(recorded)
 				const { stored_output: _reference, ...input } = recorded
 				inputs.push(hydrated === undefined ? input : { ...input, output: hydrated })
@@ -2947,12 +2955,12 @@ export const walkGraph = <R>(
 				}
 				if (node.type === "wait") {
 					const exit = "until" in node && result !== "received" ? "timed_out" : "out"
-					yield* append({ node: id, type: "wait", exit })
 					at = exit === "timed_out" && "until" in node ? node.then.timed_out : node.then.out
+					yield* append({ node: id, type: "wait", exit }, undefined, at)
 				} else {
 					const exit = result === "elapsed" || result === "received" ? "timed_out" : result
-					yield* append({ node: id, type: "approve", exit })
 					at = node.then[exit]
+					yield* append({ node: id, type: "approve", exit }, undefined, at)
 				}
 				continue
 			}

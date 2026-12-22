@@ -856,7 +856,14 @@ describe("PR 7 turn-path TenantDO & SessionDO read folding", () => {
 		let clockMs = Date.UTC(2026, 11, 12, 12, 0, 0)
 		const wsId = WorkspaceId.make("wksp_budget_outbox")
 		const sid = SessionId.make("sesn_budget_outbox_1")
-		const points: Array<ReadonlyArray<unknown>> = []
+		const points: Array<ReadonlyArray<string>> = []
+		const alerts = () => points.filter(([signal]) => signal !== "delivery_observed")
+		const settlementOutcomes = () =>
+			points.flatMap(([signal, kind, state, failure]) =>
+				signal === "delivery_observed" && kind === "usage_settlement" && state !== "due"
+					? [[state, failure]]
+					: [],
+			)
 		const metrics = makeMetrics((point) =>
 			Effect.sync(() => {
 				points.push(point.blobs ?? [])
@@ -929,14 +936,20 @@ describe("PR 7 turn-path TenantDO & SessionDO read folding", () => {
 					counted.loseNext("recordUsageSettlement", 12)
 					expect(yield* request("req_stuck_3")).toEqual({ ok: true, abortRunaway: false })
 					for (let attempt = 1; attempt <= 12; attempt += 1) {
-						expect(points).toEqual([])
+						expect(alerts()).toEqual([])
 						yield* c.flushTenantOutbox()
 						clockMs += 3_600_000
 					}
-					expect(points).toEqual([["outbox_delivery_stuck", "SessionDO", "usage_settlement"]])
+					expect(alerts()).toEqual([["outbox_delivery_stuck", "SessionDO", "usage_settlement"]])
+					expect(settlementOutcomes()).toEqual([
+						["delivered", "none"],
+						["delivered", "none"],
+						...Array.from({ length: 12 }, () => ["delayed", "recipient"]),
+					])
 					expect(spent()).toBe(400)
 					yield* c.flushTenantOutbox()
 					expect(spent()).toBe(600)
+					expect(settlementOutcomes().at(-1)).toEqual(["delivered", "none"])
 				}),
 		)
 	})
@@ -1280,7 +1293,7 @@ describe("PR 7 turn-path TenantDO & SessionDO read folding", () => {
 			await Effect.runPromise(
 				Effect.gen(function* () {
 					const sessions = yield* SessionClient
-					const capped = makeSessionEventBus({ maxSubscribers: 1 })
+					const capped = makeSessionEventBus({ maxSubscribers: 1, maxQueueBytes: 512 })
 					let failLatestSeq = false
 					const wrappedSessions: SessionClientService = {
 						forSession: (sessionId) => {
@@ -1361,6 +1374,22 @@ describe("PR 7 turn-path TenantDO & SessionDO read folding", () => {
 					expect(reopened.status).toBe(200)
 					yield* Effect.promise(() => reopened.body?.cancel() ?? Promise.resolve())
 					expect([opens, closes]).toEqual([3, 3])
+					const stalled = yield* getSse()
+					const large = yield* sessions.forSession(session.id).appendEvent({
+						type: "agent.message",
+						eventId: "sevt_large",
+						turn: 1,
+						payload: { type: "agent.message", content: [{ type: "text", text: "雪".repeat(300) }] },
+					})
+					yield* capped.publish(session.id, large)
+					const resumed = yield* getSse()
+					expect(resumed.status).toBe(200)
+					const frames = yield* Effect.promise(() =>
+						readSseUntil(resumed, (event) => event.type === "agent.message"),
+					)
+					expect(frames.map((frame) => frame.id)).toEqual([String(large.seq)])
+					yield* Effect.promise(() => stalled.body?.cancel() ?? Promise.resolve())
+					expect([opens, closes]).toEqual([5, 5])
 					expect(
 						(yield* sendRequest(apiFetch, {
 							method: "POST",
@@ -1369,7 +1398,7 @@ describe("PR 7 turn-path TenantDO & SessionDO read folding", () => {
 						})).status,
 					).toBe(200)
 					expect((yield* head("?after=9999")).status).toBe(204)
-					expect([opens, closes]).toEqual([3, 3])
+					expect([opens, closes]).toEqual([5, 5])
 				}).pipe(Effect.scoped, Effect.provide(base.layer)),
 			)
 		} finally {

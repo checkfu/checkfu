@@ -1,5 +1,8 @@
 import { extractLastUserText } from "@checkfu/pi/testing/pi"
 import { expect, it } from "@effect/vitest"
+import * as Deferred from "effect/Deferred"
+import * as Fiber from "effect/Fiber"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import * as Effect from "effect/Effect"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
@@ -39,7 +42,28 @@ it.live(
 			return makeAssistantReply(model, null, `Done: ${text}`, 10, 2)
 		})
 		return Effect.gen(function* () {
-			const { fetch: apiFetch } = yield* makeApiHandler
+			const tenants = yield* TenantClient
+			const entered = yield* Deferred.make<void>()
+			const resume = yield* Deferred.make<void>()
+			const { fetch: apiFetch } = yield* makeApiHandler.pipe(
+				Effect.provideService(TenantClient, {
+					...tenants,
+					forTenant: (workspace) => {
+						const tenant = tenants.forTenant(workspace)
+						return {
+							...tenant,
+							updateFailureIssue: (workspaceId, id, change) =>
+								Effect.gen(function* () {
+									if (change.status === "ignored") {
+										yield* Deferred.succeed(entered, undefined)
+										yield* Deferred.await(resume)
+									}
+									return yield* tenant.updateFailureIssue(workspaceId, id, change)
+								}),
+						}
+					},
+				}),
+			)
 			const call = <A>(method: string, path: string, body?: unknown) =>
 				Effect.gen(function* () {
 					const response = yield* sendRequest(apiFetch, {
@@ -135,7 +159,13 @@ it.live(
 				occurrences: 4,
 			})
 
-			yield* call("POST", `/v1/issues/${id}`, { status: "ignored" })
+			const ignoring = yield* Effect.forkChild(
+				call<Issue>("POST", `/v1/issues/${id}`, { status: "ignored" }),
+			)
+			yield* Deferred.await(entered)
+			yield* call("POST", `/v1/issues/${id}`, { status: "open", resolution_note: "Newer edit" })
+			yield* Deferred.succeed(resume, undefined)
+			expect((yield* Fiber.join(ignoring)).body.resolution_note).toBe("Newer edit")
 			yield* say(desk, "break five")
 			expect((yield* call<Issue>("GET", `/v1/issues/${id}`)).body).toMatchObject({
 				status: "ignored",

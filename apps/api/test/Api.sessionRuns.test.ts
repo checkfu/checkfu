@@ -1,3 +1,9 @@
+import * as Clock from "effect/Clock"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
+import type { SessionTurnTrace } from "@checkfu/sdk/Traces"
+import * as Digest from "effect/crypto/Digest"
+import { vi } from "vitest"
+import { deliverTrace } from "../src/Session/TraceOutbox.ts"
 import type { AssistantMessage, Api, Model, TranscriptContext } from "@earendil-works/pi-ai"
 import { createPiTestRegistry, extractLastUserText } from "@checkfu/pi/testing/pi"
 import { describe, expect, it } from "@effect/vitest"
@@ -110,6 +116,158 @@ const toolResultCount = (context: TranscriptContext): number =>
 	context.messages.filter((message) => message.role === "toolResult").length
 
 describe("Session runs", () => {
+	it("exports the same paged archived trace as GET on delivery and retry", async () => {
+		const { layer, closeAll, sessionClient, tenantClient } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const { id } = yield* createIdleSession(apiFetch)
+					const store = sessionClient.storeFor(id)
+					const tenant = tenantClient.storeFor(DEFAULT_WORKSPACE_ID)
+					const traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+					yield* Effect.promise(async () => {
+						for (const turn of [1, 2]) {
+							await store.submitUserInput({
+								runId: `run_${turn}`,
+								inputId: `in_${turn}`,
+								text: "ask",
+								images: [],
+								maxPending: 8,
+								eventPayload: {
+									type: "user.message",
+									traceparent,
+									content: [{ type: "text", text: "ask" }],
+								},
+							})
+							if (store.getState().turn !== turn) {
+								store.drainPendingInputs({ runId: `run_${turn}` })
+							}
+							const append = (type: string, fields: Record<string, string> = {}) =>
+								store.appendEvent({
+									eventId: `${type}_${turn}`,
+									turn,
+									type,
+									payload: { type, turn, ...fields },
+								})
+							await append("session.status_running")
+							await append("agent.thinking", { thinking: "private" })
+							if (turn === 1) {
+								for (let i = 0; i < 201; i++) {
+									const request_id = `req_${i}`
+									store.beginModelRequest({
+										request_id,
+										turn,
+										provider: "openai",
+										model: "openai/gpt-4o-mini",
+									})
+									store.settleModelRequest({
+										request_id,
+										status: "settled",
+										input_tokens: i,
+										output_tokens: 5,
+										total_tokens: i + 5,
+										cost_micro_usd: 10,
+										priced: true,
+									})
+								}
+								await append("agent.tool_use", { tool_use_id: "call", name: "bash" })
+								await append("agent.tool_result", { tool_use_id: "call" })
+							}
+							store.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+							await store.appendEvent({
+								eventId: `idle_${turn}`,
+								turn,
+								type: "session.status_idle",
+								payload: { type: "session.status_idle", turn, stop_reason: { type: "end_turn" } },
+							})
+						}
+						expect(await store.archiveTurns(0)).toBe(4)
+						for (;;) {
+							const batch = await store.flushTenantOutbox(() => Promise.resolve())
+							if (batch.attempted === 0) {
+								break
+							}
+						}
+					})
+					const reads = vi.spyOn(sessionClient.spilloverObjects, "get")
+					const read = (turn: number) =>
+						getJson<SessionTurnTrace>(apiFetch, `/v1/sessions/${id}/turns/${turn}/trace`)
+					const { body, status } = yield* read(1)
+					expect(status).toBe(200)
+					const spans = body.resourceSpans[0]?.scopeSpans[0]?.spans
+					expect(spans).toHaveLength(203)
+					expect(spans?.[0]).toMatchObject({
+						traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+						parentSpanId: "00f067aa0ba902b7",
+					})
+					expect(spans?.[201]?.attributes).toContainEqual({
+						key: "gen_ai.usage.input_tokens",
+						value: { intValue: "200" },
+					})
+					expect(reads).toHaveBeenCalledTimes(1)
+					reads.mockClear()
+					expect((yield* read(2)).status).toBe(200)
+					expect(reads).not.toHaveBeenCalled()
+					reads.mockClear()
+					const replay = yield* Effect.promise(() => store.readTurnEvents(2))
+					expect(replay.find((event) => event.type === "agent.thinking")?.payloadJson).toContain(
+						"private",
+					)
+					expect(reads).toHaveBeenCalledTimes(1)
+					reads.mockClear()
+					tenant.createExporter(
+						DEFAULT_WORKSPACE_ID,
+						"collector",
+						{
+							name: "Collector",
+							protocol: "otlp_http_json",
+							endpoint: "https://collector.example.test",
+							enabled: true,
+							sample_rate: 1,
+						},
+						"ciphertext",
+						1,
+					)
+					store.enqueueTrace(DEFAULT_WORKSPACE_ID, id, 1, "collector")
+					const run = Effect.runPromiseWith(yield* Effect.context<never>())
+					const deliveries: Array<unknown> = []
+					const flush = (now: number) =>
+						Effect.promise(() =>
+							store.flushTenantOutbox(async (item) => {
+								if (item.kind !== "trace_export") {
+									return
+								}
+								const done = await run(
+									deliverTrace(
+										tenantClient.service,
+										store,
+										item,
+										(_workspace, _id, _endpoint, _sealed, json) => {
+											deliveries.push(JSON.parse(json))
+											return Effect.succeed(deliveries.length === 1 ? 503 : 200)
+										},
+									).pipe(Effect.provide(Digest.layerWebCrypto)),
+								)
+								if (!done) {
+									throw new Error("retry")
+								}
+							}, now),
+						)
+					const now = (yield* Clock.currentTimeMillis) + 1000
+					expect((yield* flush(now)).remaining).toBe(1)
+					expect((yield* flush(now + 10_000)).remaining).toBe(0)
+					expect(deliveries).toEqual([body, body])
+					expect(reads).toHaveBeenCalledTimes(2)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	it("returns the settled run from a waiting create, and the same record by ID and in the list", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(
 			(model, context) =>
