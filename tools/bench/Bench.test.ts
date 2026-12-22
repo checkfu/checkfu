@@ -4,7 +4,8 @@ import * as Schema from "effect/Schema"
 import { describe, expect, it } from "vitest"
 import { checkCodebaseMetricsAgainstBaseline, collectCodebaseMetrics } from "./CodebaseMetrics.ts"
 import { benchmarkFanInSettlement, benchmarkStatWalk } from "./Run.ts"
-import { BenchmarkBaselineJson } from "./Schema.ts"
+import { benchmarkRepoGc } from "./RepoGc.ts"
+import { BenchmarkBaselineJson, RepoGcSample } from "./Schema.ts"
 
 describe("Checkfu benchmark suite", () => {
 	it("walks files while skipping dependency caches and detects single-file edits", () => {
@@ -78,3 +79,23 @@ describe("Checkfu benchmark suite", () => {
 		expect(violations).toHaveLength(6)
 	})
 })
+
+it.each(["reopened", "warm"] as const)(
+	"protects fork and grant uploads on a %s SQLite connection after a failed collection",
+	async (mode) => {
+		const trial = Schema.decodeSync(RepoGcSample)(await benchmarkRepoGc(16, mode, true))
+		expect(trial).toMatchObject({
+			live_refs: 2,
+			live_commits: 17,
+			deleted_commits: 4,
+			deleted_blobs: 4,
+			pending_before: 6,
+			pending_after: 2,
+			fake_r2_batches: 1,
+			fake_r2_keys: 4,
+		})
+		expect(trial.sqlite_bytes).toBeGreaterThan(0)
+		expect(trial.rows_returned).toBeGreaterThan(17)
+		expect(trial.lock_hold_ms).toBeGreaterThanOrEqual(trial.mark_scan_ms)
+	},
+)
