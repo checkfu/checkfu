@@ -464,7 +464,7 @@ it("validates the entire image selection before reading bytes in order", async (
 it("allows retry after an image read fails", async () => {
 	const file = new File(["sample"], "retry.png", { type: "image/png" })
 	vi.spyOn(file, "stream").mockReturnValueOnce(
-		new ReadableStream<Uint8Array>({
+		new ReadableStream<Uint8Array<ArrayBuffer>>({
 			start(controller) {
 				controller.error(new Error("unavailable"))
 			},
@@ -489,7 +489,7 @@ it("cancels the active image read when leaving the Session", async () => {
 	const file = new File(["sample"], "pending.png", { type: "image/png" })
 	const stream = vi
 		.spyOn(file, "stream")
-		.mockReturnValue(new ReadableStream<Uint8Array>({ cancel: cancelled }))
+		.mockReturnValue(new ReadableStream<Uint8Array<ArrayBuffer>>({ cancel: cancelled }))
 	const page = await open(settled)
 	try {
 		button(page.container, "Attach images").click()
@@ -510,7 +510,9 @@ it("can send the retained image after sign-in interrupts another file read", asy
 	const second = new File([bytes], "interrupted.png", { type: "image/png" })
 	const third = new File([bytes], "later.png", { type: "image/png" })
 	const later = vi.spyOn(third, "stream")
-	vi.spyOn(second, "stream").mockReturnValue(new ReadableStream<Uint8Array>({ cancel: cancelled }))
+	vi.spyOn(second, "stream").mockReturnValue(
+		new ReadableStream<Uint8Array<ArrayBuffer>>({ cancel: cancelled }),
+	)
 	const page = await open(settled, undefined, {
 		reply: ({ method, path }) => {
 			if (path === "/auth/sign-in" && method === "POST") {
