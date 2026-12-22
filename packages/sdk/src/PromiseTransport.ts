@@ -167,8 +167,10 @@ export const resolveMaxRetries = (value: number | undefined, fallback: number): 
 
 /** Node and browsers store single timer delays as signed 32-bit milliseconds. */
 export const timerDelay = (millis: number): number => {
-	if (Number.isFinite(millis) && millis > 2_147_483_647) {
-		throw new CheckfuConfigError({ message: "Timeout must not exceed 2147483647 milliseconds." })
+	if (!Number.isFinite(millis) || millis > 2_147_483_647) {
+		throw new CheckfuConfigError({
+			message: "Timer delay must be finite and at most 2147483647 milliseconds.",
+		})
 	}
 	return millis
 }

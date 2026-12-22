@@ -1027,6 +1027,11 @@ describe("@checkfu/sdk", () => {
 						client.sessions.events.stream("sess_1", undefined, { [field]: maximum + 1 }),
 					).rejects.toBeInstanceOf(CheckfuConfigError)
 				}
+				for (const errorBodyTimeoutMs of [Infinity, Number.NaN]) {
+					await expect(
+						client.sessions.events.stream("sess_1", undefined, { errorBodyTimeoutMs }),
+					).rejects.toBeInstanceOf(CheckfuConfigError)
+				}
 				expect(fetch).not.toHaveBeenCalled()
 				expect(timer).not.toHaveBeenCalled()
 				for (const timeout of [0, -1]) {
@@ -1037,6 +1042,14 @@ describe("@checkfu/sdk", () => {
 				}
 				for (const timeout of [null, Infinity]) {
 					await client.get("/v1/agents", { timeout })
+				}
+				for (const timeout of [Infinity, 0, -1]) {
+					fetch.mockResolvedValueOnce(new Response(null, { status: 204 }))
+					const stream = await client.sessions.events.stream("sess_1", undefined, {
+						openTimeoutMs: timeout,
+						idleTimeoutMs: timeout,
+					})
+					expect((await stream[Symbol.asyncIterator]().next()).done).toBe(true)
 				}
 				expect(timer).not.toHaveBeenCalled()
 				expect(await client.get("/v1/agents")).toEqual({ ok: true })
