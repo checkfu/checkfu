@@ -294,6 +294,7 @@ export const piSessionHelpers = (at: {
 export const PI_WORKER_STARTUP_TIMEOUT_MS = 600_000
 
 export const startPiSessionStack = async (options?: {
+	readonly waitForApply?: boolean
 	readonly webhookEgressUrl?: string
 	readonly signal?: AbortSignal
 	readonly logs?: Array<string>

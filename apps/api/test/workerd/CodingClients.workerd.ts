@@ -50,7 +50,7 @@ describe("coding through real clients and native Workers", () => {
 		const abort = () => startup.abort(signal.reason)
 		signal.addEventListener("abort", abort, { once: true })
 		try {
-			starting = startPiSessionStack({ signal: startup.signal })
+			starting = startPiSessionStack({ signal: startup.signal, waitForApply: true })
 			const started = await starting
 			startup.signal.throwIfAborted()
 			stack = started
