@@ -90,3 +90,24 @@ export const BenchmarkBaseline = Schema.Struct({
 
 export type BenchmarkBaseline = typeof BenchmarkBaseline.Type
 export const BenchmarkBaselineJson = Schema.fromJsonString(BenchmarkBaseline, { space: "\t" })
+
+export const RepoGcSample = Schema.Struct({
+	page_cache: Schema.Literals(["reopened", "warm"]),
+	history: NonNegativeInt,
+	live_refs: NonNegativeInt,
+	live_commits: NonNegativeInt,
+	deleted_commits: NonNegativeInt,
+	deleted_blobs: NonNegativeInt,
+	sqlite_bytes: NonNegativeInt,
+	sqlite_free_bytes_after: NonNegativeInt,
+	sql_statements: NonNegativeInt,
+	rows_returned: NonNegativeInt,
+	pending_before: NonNegativeInt,
+	pending_after: NonNegativeInt,
+	fake_r2_batches: NonNegativeInt,
+	fake_r2_keys: NonNegativeInt,
+	lock_wait_ms: NonNegativeNumber,
+	lock_hold_ms: NonNegativeNumber,
+	mark_scan_ms: NonNegativeNumber,
+})
+export type RepoGcSample = typeof RepoGcSample.Type
