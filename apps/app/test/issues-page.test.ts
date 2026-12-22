@@ -59,7 +59,9 @@ it("lists failure issues, filters them to one agent version, and resolves one", 
 		within(table)
 			.getByRole("link", { name: "Failed runs with model_overloaded_error" })
 			.getAttribute("href"),
-	).toBe("/runs?status=failed&agent_id=agnt_support&error_type=model_overloaded_error")
+	).toBe(
+		"/runs?status=failed&agent_id=agnt_support&agent_version=2&error_type=model_overloaded_error",
+	)
 
 	await click(within(table).getByRole("link", { name: "Filter to agent agnt_support version 2" }))
 	await waitFor(() => {
