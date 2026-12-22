@@ -1,5 +1,6 @@
 .githooks/pre-commit text eol=lf
 packages/sdk/src/generated/** linguist-generated=true
+apps/app/src/generated/** linguist-generated=true
 apps/cli/src/generated/** linguist-generated=true
 apps/mcp/src/generated/** linguist-generated=true
 openapi.json linguist-generated=true

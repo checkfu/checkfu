@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs"
+import { starterDraft } from "../src/agent-starters.ts"
+import { starterDefinitions } from "../src/generated/AgentStarters.ts"
 import { bodyOf, changesFromSource, editSourceBody } from "../src/agent-draft-write.ts"
 import { normalizeAgentCreateBody } from "@checkfu/sdk/AgentInput"
 import * as codec from "@checkfu/authoring/document"
@@ -273,3 +276,16 @@ describe("dashboard agent definitions", () => {
 		})
 	})
 })
+
+it.each(Object.entries(starterDefinitions))(
+	"saves the %s example with the selected Dashboard model",
+	(id, starter) => {
+		const file = new URL(`../../../examples/${id}/agents/agent.yaml`, import.meta.url)
+		const example = codec.parseAgentDefinition(readFileSync(file, "utf8"))
+		const model = "chosen-dashboard-model"
+		expect(normalizeAgentCreateBody(example).model.id).toBe("o3")
+		expect(normalizeAgentCreateBody(bodyOf(starterDraft(starter, model)))).toEqual(
+			normalizeAgentCreateBody({ ...example, model }),
+		)
+	},
+)
