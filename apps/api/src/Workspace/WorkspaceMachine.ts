@@ -302,6 +302,7 @@ interface ActiveCommand {
 const SLEEP_FAILURES = "machine-sleep-failures"
 /** The commit the workspace agent last saved: once there is one, the machine starts from it. */
 export const AGENT_COMMIT = "machine-agent-commit"
+const ARCHIVE_BASE = "machine-archive-base"
 const AGENT_COMMIT_FAILURES = "machine-agent-commit-failures"
 /** The machine, by incarnation, whose image runs no workspace agent: it saves archives. */
 const AGENT_ABSENT = "machine-agent-absent"
@@ -468,6 +469,31 @@ export const makeWorkspaceMachine = (options: {
 	readonly reopenDelaysMs?: ReadonlyArray<number>
 	readonly agentProbeDelaysMs?: ReadonlyArray<number>
 }) => {
+	// Publication can outlive the caller or be followed by a failed garbage collection.
+	const reconcileArchive = () => {
+		const base = options.store.get<string | null>(ARCHIVE_BASE)
+		if (base === undefined) {
+			return
+		}
+		if (options.disk.headCommitId() !== base) {
+			options.store.delete(AGENT_COMMIT)
+		}
+		options.store.delete(ARCHIVE_BASE)
+	}
+	reconcileArchive()
+
+	const saveArchive = async (archive: Archive) => {
+		if (options.store.get<string>(AGENT_COMMIT) === undefined) {
+			return options.disk.replace(archive)
+		}
+		options.store.put(ARCHIVE_BASE, options.disk.headCommitId())
+		try {
+			await options.disk.replace(archive)
+		} finally {
+			reconcileArchive()
+		}
+	}
+
 	const extraDirectories = options.extraDirectories ?? []
 	// The workspace agent saves the workspace and the extra directories, such as the session's
 	// outputs, in one tree.
@@ -610,10 +636,13 @@ export const makeWorkspaceMachine = (options: {
 				const agent = agentFor(sandbox)
 				// A workspace saved before the agent saved it starts from that save; the agent saves it next.
 				const fromAgent =
-					agent !== undefined &&
-					options.store.get<string>(AGENT_COMMIT) !== undefined &&
-					options.localAhead?.() !== true
-				if (agent !== undefined && fromAgent) {
+					options.store.get<string>(AGENT_COMMIT) !== undefined && options.localAhead?.() !== true
+				if (fromAgent) {
+					if (agent === undefined) {
+						throw new Error(
+							"The workspace agent is required to restore the last save. Retry with an agent-enabled image.",
+						)
+					}
 					const client = agent.client(sandbox)
 					const hydrated = await client.hydrate({ ref: agent.refName, roots: savedDirectories })
 					bytes = hydrated.bytes_downloaded
@@ -862,7 +891,6 @@ export const makeWorkspaceMachine = (options: {
 						: await commitThroughAgent(agent, sandbox, `workspace ${mode}`).catch(
 								(error: unknown) => {
 									signal?.throwIfAborted()
-									options.store.delete(AGENT_COMMIT)
 									emit({
 										level: "warning",
 										event: "workspace.save.failed",
@@ -895,7 +923,7 @@ export const makeWorkspaceMachine = (options: {
 							})
 					}
 				} else {
-					await options.disk.replace({
+					await saveArchive({
 						chunks: counted(
 							archiveOf(sandbox, options.directory, extraDirectories, mode, signal),
 							(n) => {

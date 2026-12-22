@@ -1,5 +1,7 @@
+import { makeTestDoSql } from "./helpers/DoSqlite.ts"
+import { makeRepoWorkspaceDisk } from "../src/Workspace/RepoWorkspaceDisk.ts"
 import * as Effect from "effect/Effect"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import type { ExecResult, Sandbox } from "../src/Sandbox/Sandboxes.ts"
 import { machineTime, noteMachineTime, withCallSignal } from "../src/Workspace/CallSignal.ts"
 import { SETUP_DRIVER, SETUP_STATE } from "../src/Workspace/MachineSetup.ts"
@@ -226,6 +228,7 @@ const makeMachine = (
 		fail: false,
 		hold: Promise.resolve(),
 		started: 0,
+		version: 0,
 	}
 	const collect = async (archive: Archive): Promise<Kept> => {
 		const bytes: Array<Uint8Array> = []
@@ -235,6 +238,7 @@ const makeMachine = (
 		return { bytes, compressed: archive.compressed }
 	}
 	const disk: WorkspaceCheckpointStore = {
+		headCommitId: () => (saved.archive === undefined ? null : String(saved.version)),
 		read: () =>
 			saved.archive === undefined
 				? undefined
@@ -252,6 +256,7 @@ const makeMachine = (
 				throw new Error("no room to save")
 			}
 			saved.archive = next
+			saved.version++
 		},
 	}
 	let touches = 0
@@ -287,6 +292,7 @@ const makeMachine = (
 		)
 	return {
 		...platform,
+		kept,
 		tree,
 		saved,
 		touches: () => touches,
@@ -2087,3 +2093,126 @@ describe("machine time", () => {
 		])
 	})
 })
+it.each(["checkpoint", "sleep", "published", "cleanup", "crash", "absent", "unavailable"])(
+	"restores the last published workspace after %s",
+	async (scenario) => {
+		const sql = makeTestDoSql()
+		try {
+			const open = () => makeRepoWorkspaceDisk(sql.sql)
+			let disk = open()
+			let available = false
+			let fail = false
+			let committed = ""
+			const client = makeWorkspaceAgentClient({
+				request: async ({ path }) => {
+					if (path === "/commit") {
+						if (fail) {
+							return { status: 502, body: "unavailable" }
+						}
+						committed = state.disk!.content
+						return {
+							status: 200,
+							body: JSON.stringify({
+								commit_id: "c1",
+								ref: "refs/heads/main",
+								changed_files: 1,
+								deleted_files: 0,
+								uploaded_blobs: 1,
+								hashed_files: 1,
+								total_files: 1,
+								scan_ms: 1,
+								commit_ms: 1,
+							}),
+						}
+					}
+					if (path === "/hydrate") {
+						state.disk!.content = committed
+						return {
+							status: 200,
+							body: JSON.stringify({
+								commit_id: "c1",
+								ref: "refs/heads/main",
+								target_dir: "/workspace",
+								total_files: 1,
+								downloaded_files: 1,
+								skipped_files: 0,
+								removed_files: 0,
+								bytes_downloaded: 1,
+								duration_ms: 1,
+							}),
+						}
+					}
+					throw new Error(path)
+				},
+			})
+			const { machine, state, content, again, kill, kept } = makeMachine(undefined, {
+				workspaceAgent: () =>
+					available ? { client: () => client, refName: "refs/heads/main" } : undefined,
+				disk: {
+					headCommitId: () => disk.headCommitId(),
+					read: () => disk.read(),
+					replace: (archive) => disk.replace(archive),
+				},
+			})
+			await content(machine)
+			state.disk!.content = "older archive"
+			await machine.checkpoint()
+			available = true
+			state.disk!.content = "A"
+			await machine.checkpoint()
+			expect(committed).toBe("A")
+			state.disk!.content = "B"
+			fail = true
+			if (scenario === "absent") {
+				available = false
+			}
+			let atPublication: Map<string, unknown> | undefined
+			if (scenario === "crash") {
+				vi.spyOn(disk.repo, "collectGarbage").mockImplementationOnce(async () => {
+					atPublication = new Map(kept)
+					throw new Error("crash")
+				})
+				await expect(machine.checkpoint()).rejects.toThrow("crash")
+				kept.clear()
+				for (const [key, value] of atPublication!) {
+					kept.set(key, value)
+				}
+			} else if (scenario === "cleanup") {
+				vi.spyOn(disk.repo, "collectGarbage").mockRejectedValueOnce(new Error("cleanup"))
+				await expect(machine.checkpoint()).rejects.toThrow("cleanup")
+			} else if (scenario === "published" || scenario === "absent") {
+				await machine.sleep()
+			} else {
+				vi.spyOn(disk.repo, "putBlob").mockRejectedValue(new Error("no room"))
+				if (scenario === "sleep") {
+					for (let i = 0; i < 3; i++) {
+						await expect(machine.sleep()).rejects.toThrow("no room")
+					}
+					expect(await machine.sleep()).toBe(true)
+				} else {
+					await expect(machine.checkpoint()).rejects.toThrow("no room")
+				}
+			}
+			kill()
+			disk = open()
+			available = scenario !== "unavailable"
+			const restarted = again()
+			if (!available) {
+				await expect(content(restarted)).rejects.toThrow(/agent/u)
+				available = true
+			}
+			if (scenario !== "published" && scenario !== "absent") {
+				await expect(content(restarted)).rejects.toThrow(/replaced|went away/u)
+			}
+			expect(await content(restarted)).toBe(
+				["published", "absent", "cleanup", "crash"].includes(scenario) ? "B" : "A",
+			)
+			fail = false
+			state.disk!.content = "C"
+			await restarted.sleep()
+			expect(await content(again())).toBe("C")
+		} finally {
+			sql.close()
+		}
+	},
+)

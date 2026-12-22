@@ -992,6 +992,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						},
 					},
 					disk: {
+						headCommitId: () => disk().headCommitId(),
 						read: () => disk().read(),
 						replace: (archive) => disk().replace(archive),
 					},
