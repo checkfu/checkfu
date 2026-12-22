@@ -1,3 +1,4 @@
+import type { ListRunIndexResponse } from "@checkfu/sdk/Api"
 import { MAX_ARTIFACT_PATH_LENGTH, MAX_SESSION_INITIAL_MESSAGES_BYTES } from "@checkfu/sdk/Limits"
 import { Schema } from "effect"
 import { crc32, deflateSync } from "node:zlib"
@@ -1142,6 +1143,13 @@ describe("PiSession real Durable Object under workerd", () => {
 						},
 					)
 					.toEqual([["open", 3]])
+				const grouped = await apiJson<ListRunIndexResponse>(
+					`/v1/runs?agent_id=${agent.id}&group_by=agent`,
+				)
+				expect(grouped.body.groups).toMatchObject([{ key: agent.id, runs: 3, failed: 3 }])
+				const group = grouped.body.groups?.[0]
+				expect(group?.p50_duration_ms).toBeTypeOf("number")
+				expect(group?.p90_duration_ms).toBeTypeOf("number")
 				const [opened] = await issues()
 				expect(opened).toMatchObject({ agent_version: 1 })
 				expect(opened?.example_runs.every(({ session_id }) => session_id === session.id)).toBe(true)
