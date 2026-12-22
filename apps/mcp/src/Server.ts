@@ -376,6 +376,7 @@ const makeCodeMode = (
 							title: tool.title,
 							description: tool.description,
 							readOnly: tool.readOnly,
+							...(tool.idempotencyKey === undefined ? {} : { idempotencyKey: tool.idempotencyKey }),
 						}))
 					const next = offset + endpoints.length
 					return {

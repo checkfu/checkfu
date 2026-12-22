@@ -70,6 +70,17 @@ describe("Code Mode MCP (search, execute_read, execute_write, message)", () => {
 		expect((await callServedTool("search", { offset: -1 })).result.isError).toBe(true)
 	})
 
+	it("advertises key support for creating agents and omits it for archiving", async () => {
+		const endpoint = async (name: string) => {
+			const { result } = await callServedTool("search", { query: name, limit: 1 })
+			const data = result.structuredContent as { endpoints: Array<{ name: string }> }
+			expect(data.endpoints[0]?.name).toBe(name)
+			return data.endpoints[0]
+		}
+		expect(await endpoint("agents_createAgent")).toHaveProperty("idempotencyKey", "optional")
+		expect(await endpoint("agents_archiveAgent")).not.toHaveProperty("idempotencyKey")
+	})
+
 	it("searches Forge-generated OpenAPI endpoints and returns compact descriptors", async () => {
 		const { result } = await callServedTool("search", {
 			query: "session",
