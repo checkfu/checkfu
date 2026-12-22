@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import { RELEASE_VERSION } from "@checkfu/sdk/Api"
 import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
 import { FAILURE_EXIT_CODE, USAGE_EXIT_CODE } from "../src/Errors.ts"
 import { TEST_API_KEY, makeTestServer } from "./helpers/CliHarness.ts"
 
@@ -90,6 +91,130 @@ describe("checkfu doctor", () => {
 			const envs = yield* cli.run(["--format", "json", "environments", "list"], { env })
 			expect(envs.exitCode).toBe(0)
 			expect(JSON.parse(envs.stdout).data).toEqual([])
+		}),
+	)
+
+	for (const scenario of ["environment", "session", "acquisition", "missing"] as const) {
+		it.live(`accounts for ${scenario} during probe cleanup`, () =>
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const env = { CHECKFU_API_KEY: TEST_API_KEY }
+				const attempts: Array<string> = []
+				const unavailable = (message: string) =>
+					Response.json(
+						{
+							type: "error",
+							error: { type: "service_unavailable", message },
+							request_id: "req_doctor",
+						},
+						{ status: 503 },
+					)
+				const result = yield* cli.run(
+					[
+						"--format",
+						scenario === "acquisition" ? "pretty" : "json",
+						"doctor",
+						"--probe",
+						"--harness",
+						"pi",
+						"--model",
+						"gpt-4o-mini",
+					],
+					{
+						env,
+						interceptFetch: async (next, request) => {
+							const path = new URL(request.url).pathname
+							if (
+								scenario === "acquisition" &&
+								path === "/v1/agents" &&
+								request.method === "POST"
+							) {
+								return unavailable("Probe setup failed")
+							}
+							if (request.method === "DELETE" || path.endsWith("/archive")) {
+								attempts.push(path)
+								if (scenario === "session" && path.includes("/sessions/")) {
+									return Promise.withResolvers<Response>().promise
+								}
+								if (path.includes("/environments/")) {
+									if (scenario === "missing") {
+										await next(request)
+										return Response.json(
+											{
+												type: "error",
+												error: { type: "not_found_error", message: "already deleted" },
+												request_id: "req_missing",
+											},
+											{ status: 404 },
+										)
+									}
+									return unavailable("private cleanup details")
+								}
+							}
+							return next(request)
+						},
+					},
+				)
+				expect(attempts.map((path) => path.split("/")[2])).toEqual(
+					scenario === "acquisition" ? ["environments"] : ["sessions", "agents", "environments"],
+				)
+				if (scenario === "missing") {
+					expect(result.exitCode).toBe(0)
+					return
+				}
+				expect(result.exitCode).toBe(FAILURE_EXIT_CODE)
+				const output = result.stdout + result.errorMessage
+				expect(output).not.toContain("private cleanup details")
+				const envId = attempts.at(-1)?.split("/")[3]
+				expect(output).toContain(`environment ${envId}`)
+				if (scenario === "acquisition") {
+					expect(output).toContain("Probe setup failed")
+				} else {
+					expect(JSON.parse(result.stdout)).toMatchObject({
+						harnesses: [
+							{
+								status: "failed",
+								probe: {
+									status: "failed",
+									error_message: expect.stringContaining(`environment ${envId}`),
+								},
+							},
+						],
+					})
+				}
+				if (scenario === "session") {
+					expect(output).toContain(`session ${attempts[0]?.split("/")[3]}`)
+				}
+				const list = yield* cli.run(["--format", "json", "environments", "list"], { env })
+				expect(JSON.parse(list.stdout)).toMatchObject({ data: [{ id: envId }] })
+			}),
+		)
+	}
+
+	it.live("releases acquired probe resources on interruption", () =>
+		Effect.gen(function* () {
+			const cli = yield* makeTestServer()
+			const polling = Promise.withResolvers<void>()
+			const released: Array<string> = []
+			const probe = yield* cli
+				.run(["doctor", "--probe", "--harness", "pi", "--model", "gpt-4o-mini"], {
+					env: { CHECKFU_API_KEY: TEST_API_KEY },
+					interceptFetch: async (next, request) => {
+						const path = new URL(request.url).pathname
+						if (request.method === "GET" && path.startsWith("/v1/sessions/")) {
+							polling.resolve()
+							return Promise.withResolvers<Response>().promise
+						}
+						if (request.method === "DELETE" || path.endsWith("/archive")) {
+							released.push(path.split("/")[2] ?? "")
+						}
+						return next(request)
+					},
+				})
+				.pipe(Effect.forkChild)
+			yield* Effect.promise(() => polling.promise)
+			yield* Fiber.interrupt(probe)
+			expect(released).toEqual(["sessions", "agents", "environments"])
 		}),
 	)
 
