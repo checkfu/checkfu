@@ -2,6 +2,7 @@ import { IsSupportedAgentModel } from "@checkfu/api/Http/AgentsHandlers"
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
 import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
 import * as Path from "effect/Path"
@@ -264,3 +265,131 @@ describe("checkfu export (KIR-876)", () => {
 			),
 		))
 })
+
+it("refuses a late export before writing YAML if another export finished during listing", () =>
+	Effect.runPromise(
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeProjectTestServer
+				const fs = yield* FileSystem.FileSystem
+				const path = yield* Path.Path
+				const target = yield* fs.makeTempDirectoryScoped()
+				const options = { fileSystem: NodeFileSystem.layer }
+				const lock = path.join(target, "checkfu-lock.json")
+				const agent = yield* cli.run([
+					"agents",
+					"create",
+					"--name",
+					"Agent",
+					"--model",
+					"fixture-model",
+				])
+				expect(agent.exitCode, agent.stderr).toBe(0)
+				const environment = yield* cli.run(["environments", "create", "--name", "Base"])
+				expect(environment.exitCode, environment.stderr).toBe(0)
+				const listing = Promise.withResolvers<void>()
+				const release = Promise.withResolvers<void>()
+				const delayed = yield* Effect.forkScoped(
+					cli.run(["export", "--path", target, "--include", "agents"], {
+						...options,
+						interceptFetch: async (next, request) => {
+							listing.resolve()
+							await release.promise
+							return next(request)
+						},
+					}),
+				)
+				try {
+					yield* Effect.promise(() => listing.promise)
+					rows(yield* cli.run(["export", "--path", target, "--include", "environments"], options))
+					const before = yield* fs.readFileString(lock)
+					release.resolve()
+					const refused = yield* Fiber.join(delayed)
+					expect(refused.exitCode, refused.stderr).toBe(USAGE_EXIT_CODE)
+					expect(refused.stderr).toContain("already exists")
+					expect(yield* fs.readFileString(lock)).toBe(before)
+					expect(yield* fs.exists(path.join(target, "agents"))).toBe(false)
+					const preview = rows(
+						yield* cli.run(["apply", "--lock-file", lock, "--dry-run", target], options),
+					)
+					expect(preview.map(({ action }) => action)).toEqual(["unchanged"])
+					expect(yield* fs.readDirectory(path.join(target, ".checkfu-apply-locks"))).toEqual([])
+				} finally {
+					release.resolve()
+					yield* Fiber.join(delayed)
+				}
+			}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+		),
+	))
+
+it.each(["apply", "export"])(
+	"protects the project when %s owns the lock through a directory alias",
+	(holder) =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const target = path.join(yield* fs.realPath(root), "project")
+					const alias = path.join(root, "alias")
+					yield* fs.makeDirectory(target)
+					yield* fs.symlink(target, alias)
+					const source = path.join(target, "new.yaml")
+					yield* fs.writeFileString(source, "type: agent\nname: New\nmodel: fixture-model\n")
+					const created = yield* cli.run(["environments", "create", "--name", "Base"])
+					expect(created.exitCode, created.stderr).toBe(0)
+					const apply = [
+						"apply",
+						"--yes",
+						"--lock-file",
+						path.join(target, "checkfu-lock.json"),
+						source,
+					]
+					const exportArgs = ["export", "--path", alias, "--include", "environments"]
+					const entered = Promise.withResolvers<void>()
+					const release = Promise.withResolvers<void>()
+					const block = () => {
+						entered.resolve()
+						return release.promise
+					}
+					const owner = yield* Effect.forkScoped(
+						cli
+							.run(holder === "apply" ? apply : exportArgs, {
+								fileSystem: Layer.succeed(FileSystem.FileSystem, {
+									...fs,
+									writeFileString: (file, contents, options) => {
+										const write = fs.writeFileString(file, contents, options)
+										if (
+											holder === "apply" &&
+											file.endsWith("/.checkfu-apply-locks/checkfu-lock.json")
+										) {
+											return Effect.tap(write, () => Effect.promise(block))
+										}
+										return holder === "export" && file.endsWith(".yaml")
+											? Effect.andThen(Effect.promise(block), write)
+											: write
+									},
+								}),
+							})
+							.pipe(Effect.ensuring(Effect.sync(() => entered.resolve()))),
+					)
+					try {
+						yield* Effect.promise(() => entered.promise)
+						const refused = yield* cli.run(holder === "apply" ? exportArgs : apply, {
+							fileSystem: NodeFileSystem.layer,
+						})
+						expect(refused.exitCode, refused.stderr).toBe(USAGE_EXIT_CODE)
+						expect(refused.stderr).toContain("Another apply or export holds")
+						expect(yield* fs.exists(path.join(target, "checkfu-lock.json"))).toBe(false)
+						expect(yield* fs.exists(path.join(target, "environments/base.yaml"))).toBe(false)
+					} finally {
+						release.resolve()
+						rows(yield* Fiber.join(owner))
+					}
+					expect(yield* fs.readDirectory(path.join(target, ".checkfu-apply-locks"))).toEqual([])
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		),
+)

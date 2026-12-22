@@ -15,7 +15,7 @@ import { listAll } from "../ChannelSetup.ts"
 import type { CheckfuClient } from "../Client.ts"
 import { formatClientError, isApiErrorEnvelope, usageError } from "../Errors.ts"
 import { channelHash, channelRequirements } from "../Project/Channels.ts"
-import { writeLockfile } from "../Project/Lockfile.ts"
+import { withProjectLock, writeLockfile } from "../Project/Lockfile.ts"
 import { hashOf } from "../Project/Plan.ts"
 import { remoteBody } from "../Project/Resources.ts"
 import type { Resource } from "../Project/Resources.ts"
@@ -183,17 +183,22 @@ const withFileReferences = (
 
 const toJsonObject = Schema.decodeUnknownSync(Schema.JsonObject)
 
-const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
+const requireNewProject = (lockFile: string) =>
 	Effect.gen(function* () {
-		const path = yield* Path.Path
-		const fs = yield* FileSystem.FileSystem
-		const root = path.resolve(options.path)
-		const lockFile = path.join(root, projectLockfileName)
 		if ((yield* fileType(lockFile)) !== undefined) {
 			return yield* usageError(
 				`${lockFile} already exists. Export into a folder that has no project yet.`,
 			)
 		}
+	})
+
+const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
+	Effect.gen(function* () {
+		const path = yield* Path.Path
+		const fs = yield* FileSystem.FileSystem
+
+		const lockFile = path.resolve(options.path, projectLockfileName)
+		yield* requireNewProject(lockFile)
 		const named = Option.match(options.include, {
 			onNone: () => exportable,
 			onSome: (list) =>
@@ -213,12 +218,6 @@ const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
 		const { api, baseUrl } = client
 		const files = new Map<string, Exported>()
 		const taken = new Set<string>()
-		const written: Array<{
-			readonly file: string
-			readonly kind: LockEntry["kind"]
-			readonly id: string
-		}> = []
-		const lock: Record<string, LockEntry> = {}
 		const resources: Array<{
 			readonly file: string
 			readonly kind: ResourceKind
@@ -329,28 +328,43 @@ const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
 				})
 			}
 		}
-		for (const { file } of planned) {
-			const target = path.join(root, file)
-			if ((yield* fileType(target)) !== undefined) {
-				return yield* usageError(`${target} already exists. Export into an empty folder.`)
-			}
-		}
-		for (const { file, contents, entry } of planned) {
-			const target = path.join(root, file)
-			yield* fs
-				.makeDirectory(path.dirname(target), { recursive: true })
-				.pipe(
-					Effect.mapError((error) =>
-						usageError(`Could not create ${path.dirname(target)}: ${error.message}`),
-					),
-				)
-			yield* fs
-				.writeFileString(target, contents, { flag: "wx" })
-				.pipe(Effect.mapError((error) => usageError(`Could not write ${target}: ${error.message}`)))
-			lock[`./${file}`] = entry
-			written.push({ file: `./${file}`, kind: entry.kind, id: entry.id })
-		}
-		yield* writeLockfile(lockFile, { version: 1, base_url: baseUrl, resources: lock })
+		const written = yield* withProjectLock(lockFile, (physicalFile) =>
+			Effect.gen(function* () {
+				yield* requireNewProject(physicalFile)
+				const root = path.dirname(physicalFile)
+				const rows: Array<{
+					readonly file: string
+					readonly kind: LockEntry["kind"]
+					readonly id: string
+				}> = []
+				const lock: Record<string, LockEntry> = {}
+				for (const { file } of planned) {
+					const target = path.join(root, file)
+					if ((yield* fileType(target)) !== undefined) {
+						return yield* usageError(`${target} already exists. Export into an empty folder.`)
+					}
+				}
+				for (const { file, contents, entry } of planned) {
+					const target = path.join(root, file)
+					yield* fs
+						.makeDirectory(path.dirname(target), { recursive: true })
+						.pipe(
+							Effect.mapError((error) =>
+								usageError(`Could not create ${path.dirname(target)}: ${error.message}`),
+							),
+						)
+					yield* fs
+						.writeFileString(target, contents, { flag: "wx" })
+						.pipe(
+							Effect.mapError((error) => usageError(`Could not write ${target}: ${error.message}`)),
+						)
+					lock[`./${file}`] = entry
+					rows.push({ file: `./${file}`, kind: entry.kind, id: entry.id })
+				}
+				yield* writeLockfile(physicalFile, { version: 1, base_url: baseUrl, resources: lock })
+				return rows
+			}),
+		)
 		return yield* renderOutput(written)
 	})
 

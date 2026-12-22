@@ -511,7 +511,7 @@ it("uses one exclusive mutex for a long project lock reached through a directory
 					)
 					expect(contested).toMatchObject({
 						_tag: "Failure",
-						failure: { message: expect.stringContaining("Another apply holds") },
+						failure: { message: expect.stringContaining("Another apply or export holds") },
 					})
 					if (yield* fs.exists(file(filename.toLowerCase()))) {
 						const caseAlias = yield* Effect.result(
