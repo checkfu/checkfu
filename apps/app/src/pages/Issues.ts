@@ -191,6 +191,7 @@ export const Issues = Html.component({
 										const href = hrefWith("/runs", {
 											status: "failed",
 											agent_id: issue.agent_id,
+											agent_version: String(issue.agent_version),
 											error_type: issue.error_type,
 										})
 										return routeLink(h, href, link(href))
