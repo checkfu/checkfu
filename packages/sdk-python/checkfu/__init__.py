@@ -89,7 +89,7 @@ def _decode(response):
 
 
 def _request(route, *ids, body=None, params=None, idempotency_key=None):
-    method, path, kind = route
+    method, path, kind, supports_key = route
     if body is not None and kind != "body":
         raise TypeError("This operation does not accept a body")
     names = re.findall(r"\{(\w+)\}", path)
@@ -101,6 +101,8 @@ def _request(route, *ids, body=None, params=None, idempotency_key=None):
         path = path.replace("{" + name + "}", quote(str(value), safe=""))
     headers = {}
     if idempotency_key is not None:
+        if not supports_key:
+            raise TypeError("This operation does not accept idempotency_key")
         headers["Idempotency-Key"] = idempotency_key
     if kind == "stream":
         headers["Accept"] = "text/event-stream"

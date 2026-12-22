@@ -98,10 +98,10 @@ class Streams(unittest.IsolatedAsyncioTestCase):
 
         config = dict(base_url="https://example.test", api_key="test")
         transport = httpx.MockTransport(respond)
-        with patch.object(Checkfu, "_transport", partial(httpx.Client, transport=transport)):
+        with patch.object(Checkfu, "_transport", staticmethod(partial(httpx.Client, transport=transport))):
             sync = Checkfu(**config)
             self.addCleanup(sync.close)
-        with patch.object(AsyncCheckfu, "_transport", partial(httpx.AsyncClient, transport=transport)):
+        with patch.object(AsyncCheckfu, "_transport", staticmethod(partial(httpx.AsyncClient, transport=transport))):
             client = AsyncCheckfu(**config)
             self.addAsyncCleanup(client.aclose)
 
@@ -128,3 +128,34 @@ class Streams(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(AuthenticationError) as exc:
                     await read()
                 self.assertEqual(exc.exception.body, {"error": "expired"})
+
+
+class Idempotency(unittest.IsolatedAsyncioTestCase):
+    async def test_key_support(self):
+        sent = []
+
+        def respond(request):
+            sent.append(request.headers.get_list("Idempotency-Key"))
+            return httpx.Response(204)
+
+        config = dict(base_url="https://example.test", api_key="test")
+        transport = httpx.MockTransport(respond)
+        with patch.object(Checkfu, "_transport", staticmethod(partial(httpx.Client, transport=transport))):
+            with Checkfu(**config) as client:
+                with self.subTest(client="sync"), self.assertRaisesRegex(TypeError, "idempotency_key"):
+                    client.api_keys.create(body={}, idempotency_key="unsafe")
+                self.assertEqual(sent, [])
+                client.agents.create(body={}, idempotency_key="create")
+                client.automations.run("auto", idempotency_key="run")
+                client.agents.list()
+                self.assertEqual(sent, [["create"], ["run"], []])
+        sent.clear()
+        with patch.object(AsyncCheckfu, "_transport", staticmethod(partial(httpx.AsyncClient, transport=transport))):
+            async with AsyncCheckfu(**config) as api:
+                with self.subTest(client="async"), self.assertRaisesRegex(TypeError, "idempotency_key"):
+                    await api.api_keys.create(body={}, idempotency_key="unsafe")
+                self.assertEqual(sent, [])
+                await api.agents.create(body={}, idempotency_key="create")
+                await api.automations.run("auto", idempotency_key="run")
+                await api.agents.list()
+                self.assertEqual(sent, [["create"], ["run"], []])

@@ -25,7 +25,7 @@ with Checkfu() as client:
                 break
 ```
 
-Methods use snake case. Pass path values in URL order, a JSON request as `body=`, query parameters as `params=` and an optional `idempotency_key=` on supported writes. A list call returns one page. Pass its `next_page` as `params={"page": token}` to continue. The generated [route table](https://github.com/checkfu/checkfu/blob/main/packages/sdk-python/checkfu/routes.json) maps methods to paths. Binary uploads and downloads use the HTTP API directly.
+Methods use snake case. Pass path values in URL order, a JSON request as `body=`, query parameters as `params=` and an optional `idempotency_key=` on supported writes. If the operation does not declare an `Idempotency-Key` header, passing a key raises `TypeError` before any request is sent. A list call returns one page. Pass its `next_page` as `params={"page": token}` to continue. The generated [route table](https://github.com/checkfu/checkfu/blob/main/packages/sdk-python/checkfu/routes.json) maps methods to paths. Binary uploads and downloads use the HTTP API directly.
 
 ## Async calls
 
