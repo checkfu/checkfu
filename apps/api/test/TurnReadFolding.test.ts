@@ -856,7 +856,14 @@ describe("PR 7 turn-path TenantDO & SessionDO read folding", () => {
 		let clockMs = Date.UTC(2026, 11, 12, 12, 0, 0)
 		const wsId = WorkspaceId.make("wksp_budget_outbox")
 		const sid = SessionId.make("sesn_budget_outbox_1")
-		const points: Array<ReadonlyArray<unknown>> = []
+		const points: Array<ReadonlyArray<string>> = []
+		const alerts = () => points.filter(([signal]) => signal !== "delivery_observed")
+		const settlementOutcomes = () =>
+			points.flatMap(([signal, kind, state, failure]) =>
+				signal === "delivery_observed" && kind === "usage_settlement" && state !== "due"
+					? [[state, failure]]
+					: [],
+			)
 		const metrics = makeMetrics((point) =>
 			Effect.sync(() => {
 				points.push(point.blobs ?? [])
@@ -929,14 +936,20 @@ describe("PR 7 turn-path TenantDO & SessionDO read folding", () => {
 					counted.loseNext("recordUsageSettlement", 12)
 					expect(yield* request("req_stuck_3")).toEqual({ ok: true, abortRunaway: false })
 					for (let attempt = 1; attempt <= 12; attempt += 1) {
-						expect(points).toEqual([])
+						expect(alerts()).toEqual([])
 						yield* c.flushTenantOutbox()
 						clockMs += 3_600_000
 					}
-					expect(points).toEqual([["outbox_delivery_stuck", "SessionDO", "usage_settlement"]])
+					expect(alerts()).toEqual([["outbox_delivery_stuck", "SessionDO", "usage_settlement"]])
+					expect(settlementOutcomes()).toEqual([
+						["delivered", "none"],
+						["delivered", "none"],
+						...Array.from({ length: 12 }, () => ["delayed", "recipient"]),
+					])
 					expect(spent()).toBe(400)
 					yield* c.flushTenantOutbox()
 					expect(spent()).toBe(600)
+					expect(settlementOutcomes().at(-1)).toEqual(["delivered", "none"])
 				}),
 		)
 	})
