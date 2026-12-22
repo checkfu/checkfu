@@ -17,6 +17,12 @@ export interface AutomationDraft {
 	readonly context: AutomationContext
 }
 
+export const agentSelector = ({ id, version, profile }: NonNullable<Automation["agent"]>) => ({
+	type: "agent" as const,
+	id,
+	...(profile === undefined ? { version } : { profile }),
+})
+
 export const scheduleOf = (draft: AutomationDraft): Automation["schedule"] => {
 	const at = draft.onceAt?.trim()
 	if (at !== undefined && at !== "") {

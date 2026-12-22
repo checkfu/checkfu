@@ -3,7 +3,7 @@ import { Checkfu } from "@checkfu/sdk"
 import { Effect } from "effect"
 import { expect, it } from "vitest"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
-import { enterDashboardKey, withChrome } from "./helpers/Chrome.ts"
+import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
 import { connectionControls } from "./helpers/ConnectionControls.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
@@ -74,6 +74,96 @@ it.skipIf(!required && !chrome)(
 						})
 					} finally {
 						await client.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
+	"saves, reopens and publishes a workflow that follows a named Agent profile",
+	{ timeout: 90_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const owner = new Checkfu({
+						dangerouslyAllowBrowser: true,
+						baseURL: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const agent = await owner.agents.create({ name: "Reports", model: "gpt-4o-mini" })
+						const environment = await owner.environments.create({ name: "Review" })
+						await owner.agents.createProfile(agent.id, { name: "stable", version: 1 })
+						const selector = { type: "agent", id: agent.id, profile: "stable" } as const
+						const automation = await owner.automations.create({
+							name: "Reports workflow",
+							agent: selector,
+							environment_id: environment.id,
+							start: "done",
+							nodes: { done: { type: "end", result: "Original" } },
+						})
+						const saves: Array<unknown> = []
+						const dashboardFetch: typeof fetch = async (input, init) => {
+							const req = new Request(input, init)
+							if (
+								req.method === "PUT" &&
+								new URL(req.url).pathname === `/v1/automations/${automation.id}/draft`
+							) {
+								const body = await req.clone().json()
+								const res = await apiFetch(req)
+								saves.push({ body, status: res.status })
+								return res
+							}
+							return apiFetch(req)
+						}
+						await withDashboard(dashboardFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { click, fill, text } = connectionControls(browser)
+								const url = `${origin}/automations/${automation.id}`
+								await browser.send("Page.navigate", { url })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await click("Draft workflow")
+								await click("Create draft")
+								await click("Edit workflow YAML")
+								await fill(
+									"#workflow-yaml",
+									JSON.stringify({
+										start: "done",
+										nodes: { done: { type: "end", result: "Reviewed" } },
+									}),
+								)
+								await click("Save draft")
+								await until(() => Promise.resolve(saves.length === 1), "the draft response")
+								expect(saves).toEqual([
+									{
+										status: 200,
+										body: expect.objectContaining({
+											definition: expect.objectContaining({ agent: selector }),
+										}),
+									},
+								])
+								await text("Draft based on version 1.")
+								await browser.send("Page.navigate", { url })
+								await click("Draft workflow")
+								await text("Draft based on version 1.")
+								await click("Publish draft")
+								await text("Published version 2.")
+							}),
+						)
+						expect(await owner.automations.retrieve(automation.id)).toMatchObject({
+							revision: 2,
+							agent: { id: agent.id, profile: "stable", version: 1 },
+							nodes: { done: { result: "Reviewed" } },
+						})
+					} finally {
+						await owner.close()
 					}
 				})
 			}).pipe(Effect.scoped),

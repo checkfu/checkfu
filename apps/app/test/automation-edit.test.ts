@@ -559,6 +559,34 @@ it("preserves both Automation upload IDs while correcting overlapping paths", as
 	}
 })
 
+it("preserves profile selection when reviewing an Environment change across a conflict", async () => {
+	const initial = { ...automation, agent: { ...automation.agent, profile: "stable" } }
+	const page = await editor({ initial, paginateChoices: true, latestAgentVersion: 3 })
+	try {
+		const screen = within(page.container)
+		const environments = screen.getByRole<HTMLSelectElement>("combobox", { name: "Environment" })
+		await click(await screen.findByRole("button", { name: "Load more agents" }))
+		await click(await screen.findByRole("button", { name: "Load more environments" }))
+		const peer = await within(environments).findByRole<HTMLOptionElement>("option", {
+			name: "Cloud · env_peer",
+		})
+		fireEvent.change(environments, { target: { value: peer.value } })
+		await settle()
+		await waitFor(() => expect(button(page.container, "Save").disabled).toBe(false))
+		page.advance({ agent: { ...automation.agent, profile: "preview" } })
+		await submit(page.container.querySelector("form"))
+		await waitFor(() =>
+			expect(page.writes()).toEqual([
+				{ revision: 1, environment_id: "env_peer" },
+				{ revision: 2, environment_id: "env_peer" },
+			]),
+		)
+		expect(page.current().agent?.profile).toBe("preview")
+	} finally {
+		await page.unmount()
+	}
+})
+
 it("keeps the saved Agent pin and stable selection when namesakes load during editing", async () => {
 	const page = await editor({ paginateChoices: true, latestAgentVersion: 3 })
 	try {

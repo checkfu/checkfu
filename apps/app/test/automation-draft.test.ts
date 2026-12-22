@@ -197,6 +197,15 @@ describe("editing an automation", () => {
 })
 
 describe("editing against the snapshot the editor opened", () => {
+	it("compares Agent selectors even when two profiles resolve to the same version", () => {
+		const base = { ...automation, agent: { ...automation.agent, profile: "stable" } }
+		const peer = { ...automation, agent: { ...automation.agent, profile: "preview" } }
+		const local = { agent: { type: "agent", id: automation.agent.id, version: 3 } } as const
+		expect(conflictsOf(base, peer, local)).toEqual([
+			{ label: "Agent", value: "agent_1 (profile preview)" },
+		])
+		expect(conflictsOf(base, { ...base, agent: { ...base.agent, version: 3 } }, local)).toEqual([])
+	})
 	it("compares each edited field with the newest snapshot, including the effective agent pin", () => {
 		const latest = {
 			...automation,
