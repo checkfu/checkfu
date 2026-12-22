@@ -149,8 +149,13 @@ class _Client:
         if workspace is None:
             workspace = os.getenv("CHECKFU_WORKSPACE")
         if workspace is not None:
-            workspace = workspace.strip()
-            if workspace in (".", "..") or not re.fullmatch(r"[^/\\\r\n]{1,128}", workspace):
+            workspace = workspace.strip(" ")
+            if (
+                workspace in (".", "..")
+                or not workspace.isascii()
+                or not workspace.isprintable()
+                or not re.fullmatch(r"[^/\\]{1,128}", workspace)
+            ):
                 raise ValueError("Invalid workspace or CHECKFU_WORKSPACE")
             headers["X-Checkfu-Workspace"] = workspace
         self._http = self._transport(base_url=base, headers=headers, timeout=timeout)

@@ -92,8 +92,13 @@ class Configuration(unittest.TestCase):
 
     def test_invalid_workspace_never_falls_back_to_default(self):
         for client in (Checkfu, AsyncCheckfu):
-            for workspace in (" ", ".", "..", "a/b", "a\\b", "a\rb", "x" * 129):
-                with self.subTest(client=client, workspace=workspace), self.assertRaisesRegex(ValueError, "workspace"):
+            for workspace in (
+                " ", ".", "..", "a/b", "a\\b", "a\rb", "x" * 129,
+                "ws_é", "a\tb", "a\x00b", "z\x7f", "ab\n",
+            ):
+                with self.subTest(client=client, workspace=workspace), self.assertRaisesRegex(
+                    ValueError, "workspace"
+                ):
                     client(base_url="https://server.test", api_key="test", workspace=workspace)
 
 
