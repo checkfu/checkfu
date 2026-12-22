@@ -70,7 +70,10 @@ describe("YAML projects", () => {
 						path.join(root, "environment.yaml"),
 						"name: Cloud\n---\nname: Other\n",
 					)
-					const preview = yield* cli.run(["apply", "--dry-run", root], { fileSystem })
+					const preview = yield* cli.run(
+						["apply", "--lock-file", path.join(root, "checkfu-lock.json"), "--dry-run", root],
+						{ fileSystem },
+					)
 					expect(preview.exitCode).toBe(USAGE_EXIT_CODE)
 					expect(preview.stderr).toContain("one definition per file")
 				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),

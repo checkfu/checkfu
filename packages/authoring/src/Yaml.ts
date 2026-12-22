@@ -11,7 +11,7 @@ export const parseYamlMapping = (source: string): Schema.JsonObject => {
 			const start = diagnostic.linePos?.[0]
 			const location = start ? ` at line ${start.line}, column ${start.col}` : ""
 			throw new Error(
-				`YAML error${location}. Expected one definition per file. Move the document after --- to a separate file.`,
+				`Found multiple documents${location}. Expected one definition per file. Move the document after --- to a separate file.`,
 			)
 		}
 		throw diagnostic
