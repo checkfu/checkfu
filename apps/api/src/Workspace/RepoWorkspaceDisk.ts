@@ -9,6 +9,7 @@ export interface Archive {
 }
 
 export interface WorkspaceCheckpointStore {
+	readonly headCommitId: () => string | null
 	readonly read: () => Archive | undefined
 	readonly replace: (archive: Archive) => Promise<void>
 }
@@ -65,7 +66,6 @@ const makeLocalOnlyR2 = (): RepoR2Port => ({
 
 export interface RepoWorkspaceDisk extends WorkspaceCheckpointStore {
 	readonly repo: RepoStore
-	readonly headCommitId: () => string | null
 }
 
 /**
