@@ -254,7 +254,7 @@ export interface TenantUsageLedgerFilter {
 /** Paging and grouping options of a usage ledger read. */
 export interface TenantUsageListOptions {
 	readonly limit?: number
-	readonly page?: string
+	readonly page?: Pick<TenantUsageLedgerRow, "occurred_at_ms" | "id">
 	readonly group_by?: TenantUsageGroupBy
 }
 
@@ -438,21 +438,6 @@ export interface TenantUsageListResult {
 }
 
 const escapeLikeContains = (text: string): string => `%${text.replaceAll(/[!%_]/gu, "!$&")}%`
-
-const parseUsageLedgerCursor = (
-	page: string,
-): { readonly occurred_at_ms: number; readonly id: string } | null => {
-	const sep = page.indexOf(":")
-	if (sep <= 0) {
-		return null
-	}
-	const occurred = Number(page.slice(0, sep))
-	const id = page.slice(sep + 1)
-	if (!Number.isSafeInteger(occurred) || id.length === 0) {
-		return null
-	}
-	return { occurred_at_ms: occurred, id }
-}
 
 const formatUsageLedgerCursor = (row: TenantUsageLedgerRow): string =>
 	`${row.occurred_at_ms}:${row.id}`
@@ -1296,11 +1281,11 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 						...groupSource.bindings,
 						MAX_USAGE_GROUPS,
 					).map((row) => ({ key: rowString(row, "group_key"), ...decodeUsageTotals(row) }))
-		const cursor = options?.page === undefined ? null : parseUsageLedgerCursor(options.page)
+		const cursor = options?.page
 		const limit = Math.max(1, Math.min(options?.limit ?? 50, 100))
 		const pageClauses = [...base.clauses]
 		const pageBindings = [...base.bindings]
-		if (cursor !== null) {
+		if (cursor !== undefined) {
 			pageClauses.push("(occurred_at_ms < ? OR (occurred_at_ms = ? AND id < ?))")
 			pageBindings.push(cursor.occurred_at_ms, cursor.occurred_at_ms, cursor.id)
 		}
