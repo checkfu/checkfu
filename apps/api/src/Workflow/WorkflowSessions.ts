@@ -28,6 +28,12 @@ const decoder = new TextDecoder()
 
 type SessionsStep = Extract<AutomationResourceNode, { readonly type: "sessions" }>
 
+const isRetryableRpcFailure = Schema.is(
+	Schema.TaggedStruct("RpcCallError", {
+		cause: Schema.Struct({ retryable: Schema.Literal(true) }),
+	}),
+)
+
 const MessagePayload = Schema.fromJsonString(
 	Schema.Struct({
 		content: Schema.Array(Schema.Struct({ text: Schema.String })),
@@ -71,14 +77,16 @@ export const makeWorkflowSessions = Effect.gen(function* () {
 			return "gone" as const
 		}
 		const stub = sessions.forSession(id)
-		const meta = yield* stub.getMeta().pipe(Effect.catchDefect(() => Effect.succeed(null)))
-		if (meta === null || meta.tenantId !== workspace || meta.agentId !== query.agent_id) {
+		const snapshot = yield* stub.getSnapshot()
+		if (
+			snapshot === null ||
+			snapshot.meta.tenantId !== workspace ||
+			snapshot.meta.agentId !== query.agent_id ||
+			snapshot.details.deleted
+		) {
 			return "gone" as const
 		}
-		const [state, details] = yield* Effect.all([stub.getState(), stub.getDetails()])
-		if (details.deleted) {
-			return "gone" as const
-		}
+		const { meta, state, details } = snapshot
 		const status =
 			details.archived || state.status === "terminated"
 				? "terminated"
@@ -128,7 +136,18 @@ export const makeWorkflowSessions = Effect.gen(function* () {
 		const pending = new Set(previous?.pending)
 		let after = previous?.after ?? null
 		const add = Effect.fnUntraced(function* (id: string) {
-			const found = yield* summarize(id, workspace, query)
+			const found = yield* summarize(id, workspace, query).pipe(
+				Effect.catchDefect((defect) =>
+					isRetryableRpcFailure(defect)
+						? Effect.fail(
+								refuseWorkflowResource(
+									"workflow_sessions_unavailable",
+									"Session data is temporarily unavailable.",
+								),
+							)
+						: Effect.die(defect),
+				),
+			)
 			if (found === "pending") {
 				pending.add(id)
 			} else {
