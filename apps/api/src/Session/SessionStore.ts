@@ -221,6 +221,7 @@ const EventMachineTime = Schema.Struct({
 })
 const decodeEventMachineTime = Schema.decodeUnknownOption(EventMachineTime)
 
+const TRACE_EXPORT_ATTEMPTS_BEFORE_ERASURE = 12
 const OUTBOX_KINDS = [
 	"status_sync",
 	"usage_settlement",
@@ -2621,14 +2622,14 @@ export const makeSessionStore = (
 		return row === undefined ? 0 : rowNumber(row, "count")
 	}
 
-	const countDeliverableOutbox = (stuckAttempts: number): number => {
-		const row = sqlOne(
+	// Trace export is optional. Every other kind, including one from a newer release,
+	// requires acknowledgement before the only copy can be erased.
+	const blocksErasure = () =>
+		sqlOne(
 			sql,
-			"SELECT COUNT(*) AS count FROM tenant_outbox WHERE attempts < ?",
-			stuckAttempts,
-		)
-		return row === undefined ? 0 : rowNumber(row, "count")
-	}
+			"SELECT 1 FROM tenant_outbox WHERE kind != 'trace_export' OR attempts < ? LIMIT 1",
+			TRACE_EXPORT_ATTEMPTS_BEFORE_ERASURE,
+		) !== undefined
 
 	const flushTenantOutbox = (
 		deliver: (item: SessionOutboxItem) => Promise<void>,
@@ -3301,7 +3302,7 @@ export const makeSessionStore = (
 		enqueueTrace: (workspace: string, sessionId: string, turn: number, id: string) =>
 			enqueueOutbox("trace_export", { workspace, sessionId, turn, id }),
 		flushTenantOutbox,
-		countDeliverableOutbox,
+		blocksErasure,
 		countDeliverableTimeUsage,
 		getDeletionMarker,
 		recordDeletionMarker,
