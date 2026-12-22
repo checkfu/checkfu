@@ -8,6 +8,15 @@ const TimeoutMinutes = Schema.Int.check(Schema.isGreaterThan(0))
 
 const Ci = Schema.Struct({
 	jobs: Schema.Struct({
+		"test-packages": Schema.Struct({
+			steps: Schema.Array(
+				Schema.Struct({
+					if: Schema.optionalKey(Schema.String),
+					run: Schema.optionalKey(Schema.String),
+				}),
+			),
+		}),
+		test: Schema.Struct({ needs: Schema.Array(Schema.String) }),
 		"workerd-tests": Schema.Struct({
 			strategy: Schema.Struct({
 				matrix: Schema.Struct({
@@ -64,6 +73,19 @@ const workflow = <A, I>(name: string, schema: Schema.Codec<A, I>): A =>
 	)
 
 const isWorkerd = (name: (typeof groupNames)[number]) => groups[name].script === "test:workerd"
+
+it("requires installed Python tests for every release leg, including unaffected JS packages", () => {
+	const jobs = workflow("ci.yml", Ci).jobs
+	expect(jobs.test.needs).toContain("test-packages")
+	const step = jobs["test-packages"].steps.find(({ run }) => run?.includes("CHECKFU_TEST_PYTHON"))
+	expect(step?.if).toBe("matrix.leg.name == 'release'")
+	expect(step?.run).toContain("python3 -m venv")
+	expect(step?.run).toContain("-m pip install")
+	expect(step?.run).toContain("-I -m unittest discover -s packages/sdk-python/tests")
+	expect(step?.run).toContain(
+		'CHECKFU_TEST_PYTHON="$py" bun run --cwd tools/release test Python.test.ts',
+	)
+})
 
 it("runs every Workerd group in exactly one CI leg after merge", () => {
 	const legs = workflow("ci.yml", Ci).jobs["workerd-tests"].strategy.matrix.leg
