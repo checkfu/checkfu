@@ -1,3 +1,4 @@
+import { errorBodyLimit } from "./ErrorBodyLimit.ts"
 import type { SessionTransportOptions } from "./SessionSocket.ts"
 import {
 	APIConnectionError,
@@ -843,6 +844,7 @@ const prepareOperation = (
 		contentType: body === undefined ? undefined : "application/json",
 		headers,
 		label: `checkfu.${spec.id}`,
+		errorBodyBytes: errorBodyLimit(spec.id),
 		safety,
 	}
 }

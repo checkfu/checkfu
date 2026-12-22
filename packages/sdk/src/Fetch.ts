@@ -3,7 +3,7 @@ import type { IsoDateTimes } from "./Boundary.ts"
 import { ERROR_CODES } from "./ErrorCodes.ts"
 import type { ErrorCode } from "./ErrorCodes.ts"
 import { idempotencyHeaderError } from "./IdempotencyKey.ts"
-import { MAX_EVENTS_BODY_BYTES } from "./Limits.ts"
+import { errorBodyLimit } from "./ErrorBodyLimit.ts"
 import { SdkFetchFlags } from "./generated/FetchBindings.ts"
 import type { SdkFetchRoute } from "./generated/FetchBindings.ts"
 import type { SDK_OPERATION_BINDINGS } from "./generated/OperationBindings.ts"
@@ -243,10 +243,6 @@ const checkedOptions = (operationId: string, input: RawInput, allowed: ReadonlyA
 }
 
 const ERROR_BODY_TIMEOUT_MS = 2000
-const MAX_ERROR_BODY_BYTES = 16 * 1024
-
-// Partial batch receipts echo accepted input and add event and error metadata.
-const MAX_BATCH_ERROR_BODY_BYTES = MAX_EVENTS_BODY_BYTES + 64 * 1024
 
 const readErrorEnvelope = async (body: Response["body"], byteLimit: number) => {
 	if (body === null || body.locked) {
@@ -353,9 +349,7 @@ export const createFetchClient = (options: FetchClientOptions = {}): FetchClient
 			...(fields.body === undefined ? {} : { body: JSON.stringify(fields.body) }),
 		})
 		if (!response.ok) {
-			const limit =
-				operationId === "sessions.events.send" ? MAX_BATCH_ERROR_BODY_BYTES : MAX_ERROR_BODY_BYTES
-			const envelope = (await readErrorEnvelope(response.body, limit)) ?? {}
+			const envelope = (await readErrorEnvelope(response.body, errorBodyLimit(operationId))) ?? {}
 			const error = envelope.error
 			const automationId = stringOr(error?.automation_id)
 			throw new CheckfuFetchError(
