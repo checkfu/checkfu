@@ -124,7 +124,7 @@ export const withProjectLock = <A, E, R>(
 					Effect.mapError((error) =>
 						error.reason._tag === "AlreadyExists"
 							? usageError(
-									`Another apply holds ${mutex}. If that process has exited, remove the empty lock file and retry.`,
+									`Another apply or export holds ${mutex}. If that process has exited, remove the empty lock file and retry.`,
 								)
 							: usageError(`Could not acquire ${mutex}: ${error.message}`),
 					),
