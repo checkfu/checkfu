@@ -89,8 +89,9 @@ const turnTrace = (
 				Digest.sha256,
 				utf8.encode(`trace:${input.sessionId}:${input.turn}`),
 			)).slice(0, 32)
+		const spanScope = parent === undefined ? traceId : `${traceId}:${input.sessionId}:${input.turn}`
 		const spanId = (key: string) =>
-			Effect.map(digest.digestHex(Digest.sha256, utf8.encode(`${traceId}:${key}`)), (hex) =>
+			Effect.map(digest.digestHex(Digest.sha256, utf8.encode(`${spanScope}:${key}`)), (hex) =>
 				hex.slice(0, 16),
 			)
 		const times = [
