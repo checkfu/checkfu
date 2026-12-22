@@ -927,116 +927,34 @@ export const makeSessionRunner = Effect.gen(function* () {
 		workspaceId: string,
 		turn: number,
 		segment: number,
-		expectedRequestId: string | null,
-		errorType: string,
-		message: string,
+		openRequestId: string | null,
+		runtime: SessionRuntime | undefined,
 	): Effect.Effect<void> =>
 		Effect.gen(function* () {
-			const result = yield* withSessionLock(
+			const abandoned = yield* withSessionLock(
 				sessionId,
 				Effect.gen(function* () {
-					const stub = sessions.forSession(sessionId)
-					const snapshot = yield* getSnapshotOrNull(stub)
-					if (snapshot === null) {
-						return null
-					}
-					const { state, details } = snapshot
 					if (
-						details.archived ||
-						details.deleted ||
-						details.paused ||
-						state.status !== "running" ||
-						state.turn !== turn
+						!(yield* sessions
+							.forSession(sessionId)
+							.failInterruptedTurn({ turn, segment, openRequestId }))
 					) {
-						return null
+						return false
 					}
-					const openRequestId = details.open_model_request_id
-					if (
-						expectedRequestId !== null &&
-						openRequestId !== null &&
-						openRequestId !== expectedRequestId
-					) {
-						return null
-					}
-					const runningEntry = activeTurnEntries.get(sessionId)
-					if (runningEntry !== undefined) {
-						yield* Fiber.interrupt(runningEntry.fiber).pipe(Effect.ignore)
+					const entry = activeTurnEntries.get(sessionId)
+					if (entry !== undefined) {
+						yield* Fiber.interrupt(entry.fiber).pipe(Effect.ignore)
 						activeTurnEntries.delete(sessionId)
 					}
-					const cancelledIds = yield* cancelPendingConfirmations(stub, turn)
-					if (openRequestId !== null) {
-						yield* appendAndPublish(sessionId, {
-							eventId: submittedSessionEventId(sessionId, `req-end:${turn}:${segment}`),
-							turn,
-							type: "span.model_request_end",
-							payload: {
-								type: "span.model_request_end",
-								turn,
-								request_seq: segment,
-								model_request_start_id: openRequestId,
-								model_usage: EMPTY_MODEL_USAGE,
-								is_error: true,
-							},
-						})
-					}
-					yield* appendAndPublish(sessionId, {
-						eventId: submittedSessionEventId(sessionId, `err:${turn}:${segment}`),
-						turn,
-						type: "session.error",
-						payload: {
-							type: "session.error",
-							turn,
-							error: {
-								type: errorType,
-								message,
-								retry_status: { type: "exhausted" },
-							},
-						},
-					})
-					const stopReason: StopReason = { type: "retries_exhausted" }
-					const preExt = decodeSessionExtendedContext(details.system_context_json)
-					yield* stub.patchDetails({
-						open_model_request_id: null,
-						interrupted: false,
-						paused: false,
-					})
-					yield* stub.applyAction({ type: "complete_turn", stopReason: "error" })
-					const idleRow = yield* appendAndPublish(sessionId, {
-						eventId: submittedSessionEventId(sessionId, `idle:${turn}:${segment}`),
-						turn,
-						type: "session.status_idle",
-						payload: {
-							type: "session.status_idle",
-							turn,
-							stop_reason: stopReason,
-							...(cancelledIds.length === 0 ? {} : { event_ids: cancelledIds }),
-							usage: preExt.turn_usage,
-						},
-					})
-					yield* updateExtendedContext(sessionId, (cur) => ({
-						...cur,
-						preview: {
-							...EMPTY_PREVIEW_STATE,
-							stopped_request_id: openRequestId ?? cur.preview.stopped_request_id,
-						},
-						turn_completed_at: {
-							...(cur.turn_completed_at ?? {}),
-							[String(turn)]: cur.turn_completed_at?.[String(turn)] ?? idleRow.createdAt,
-						},
-					}))
-					yield* publishSessionWebhook(workspaceId, sessionId, idleRow, "session.status_idled")
 					activeTurnInputs.delete(`${sessionId}:${turn}`)
-					return {
-						stopReason,
-						runtime: decodeSessionRuntimeJson(details.runtime_json),
-					}
+					return true
 				}),
 			)
-			if (result === null) {
+			if (!abandoned) {
 				return
 			}
-			yield* retryHarnessInterrupt(sessionId, turn, result.runtime)
-			yield* maybeDrainPendingQueue(sessionId, workspaceId, result.stopReason)
+			yield* retryHarnessInterrupt(sessionId, turn, runtime)
+			yield* maybeDrainPendingQueue(sessionId, workspaceId, { type: "retries_exhausted" })
 		})
 
 	const executeTurn = (
@@ -2986,7 +2904,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 							},
 						}
 					}
-					const segment = Math.max(1, details.model_requests_started)
+					const segment = details.model_requests_started
 					const openRequestId = details.open_model_request_id
 					yield* stub.patchDetails({ interrupted: true })
 					yield* updateExtendedContext(input.session_id, (cur) => ({
@@ -2995,7 +2913,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 							...EMPTY_PREVIEW_STATE,
 							stopped_request_id:
 								openRequestId ??
-								`${segmentKey(input.session_id, state.turn, segment)}:req:${segment}`,
+								`${segmentKey(input.session_id, state.turn, Math.max(1, segment))}:req:${Math.max(1, segment)}`,
 						},
 					}))
 					return {
@@ -3047,8 +2965,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 											turn,
 											segment,
 											openRequestId,
-											HARNESS_UNAVAILABLE,
-											HARNESS_UNAVAILABLE_MESSAGE,
+											runtime,
 										),
 									),
 									Effect.ignore,

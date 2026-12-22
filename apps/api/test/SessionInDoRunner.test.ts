@@ -133,6 +133,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				getSnapshot: w0("getSnapshot", c.getSnapshot),
 				slot: w0("slot", c.slot),
 				applyAction: w1("applyAction", c.applyAction),
+				failInterruptedTurn: w1("failInterruptedTurn", c.failInterruptedTurn),
 				submitUserInput: w1("submitUserInput", c.submitUserInput),
 				listPendingInputs: w0("listPendingInputs", c.listPendingInputs),
 				cancelPendingInput: w1("cancelPendingInput", c.cancelPendingInput),
