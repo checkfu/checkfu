@@ -1,5 +1,6 @@
 import { makeRpcStub } from "@alchemy.run/cloudflare/Workers/Rpc"
 import * as Effect from "effect/Effect"
+import { dashboardSessionData } from "../api/src/Http/DashboardSessionData.ts"
 import type { ApiShape } from "../api/src/Api.ts"
 interface SessionEnv {
 	readonly OWNER_API?: unknown
@@ -10,7 +11,9 @@ export const sessionCommand = (
 	action: Parameters<ApiShape["dashboardSession"]>[0],
 ) =>
 	Effect.runPromise(
-		makeRpcStub<Pick<ApiShape, "dashboardSession">>(env.OWNER_API).dashboardSession(action),
+		makeRpcStub<Pick<ApiShape, "dashboardSession">>(env.OWNER_API)
+			.dashboardSession(action)
+			.pipe(Effect.map(dashboardSessionData)),
 	)
 const COOKIE = "__Host-checkfu_session"
 export const SESSION_SECONDS = 60 * 60

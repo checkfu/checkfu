@@ -5,6 +5,9 @@ import { crc32, deflateSync } from "node:zlib"
 import { createHash } from "node:crypto"
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { request } from "node:http"
+import type { IncomingMessage } from "node:http"
+import { buffer, json } from "node:stream/consumers"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import {
 	WORKER_BUNDLE_SPECS,
@@ -173,6 +176,96 @@ describe("PiSession real Durable Object under workerd", () => {
 		await fakeOpenAI?.close()
 		await fakeGitHub?.close()
 	}, 30_000)
+
+	it("keeps Dashboard session reads and file streams independent after cancellation", async () => {
+		const loggedAt = workerLogs.length
+		const deadline = Date.now() + 30_000
+		let app: string | undefined
+		while (app === undefined && Date.now() < deadline) {
+			app = stripAnsi(workerLogs.join("")).match(/\[App\] ready at (http:\/\/[^\s]+)/u)?.[1]
+			if (app === undefined) {
+				await sleep(100)
+			}
+		}
+		if (app === undefined) {
+			throw new Error("The Dashboard Worker did not become ready")
+		}
+		const port = new URL(app).port
+		const host = `app-${port}.localhost:${port}`
+		const dashboard = (path: string, method: string, cookie = "", body = "") =>
+			new Promise<IncomingMessage>((resolve, reject) => {
+				request(
+					{
+						hostname: "localhost",
+						port,
+						path,
+						method,
+						headers: {
+							host,
+							origin: "http://" + host,
+							cookie,
+							"content-type": "application/x-www-form-urlencoded",
+						},
+					},
+					resolve,
+				)
+					.once("error", reject)
+					.end(body)
+			})
+		const opened = await dashboard(
+			"/auth/sign-in",
+			"POST",
+			"",
+			new URLSearchParams({ key: TEST_API_KEY }).toString(),
+		)
+		expect(opened.statusCode).toBe(204)
+		opened.resume()
+		const cookie = opened.headers["set-cookie"]?.[0]?.split(";")[0]
+		if (!cookie) {
+			throw new Error("Missing Dashboard session")
+		}
+		const get = (path: string) => dashboard(path, "GET", cookie)
+		const session = await createSession()
+		const path = "/v1/sessions/" + session.id
+		try {
+			for (let n = 0; n < 2; n++) {
+				const current = await get("/auth/sessions")
+				expect(current.statusCode).toBe(200)
+				expect(await json(current)).toHaveProperty("sessions", expect.any(Array))
+				const list = await get("/v1/sessions?limit=1")
+				expect(list.statusCode).toBe(200)
+				expect(await json(list)).toHaveProperty("data", expect.any(Array))
+				const detail = await get(path)
+				expect(await json(detail)).toMatchObject({ id: session.id })
+				const live = await get(path + "/events/stream")
+				expect(live.statusCode).toBe(200)
+				live.destroy()
+			}
+			const content = Uint8Array.from({ length: 128_000 }, (_, index) => index % 256)
+			const upload = await uploadFile("filename=download.bin", content)
+			expect(upload.status).toBe(201)
+			const { id } = (await upload.json()) as { id: string }
+			const filePath = "/v1/files/" + id + "/content"
+			const first = await get(filePath)
+			expect(first.statusCode).toBe(200)
+			first.destroy()
+			const second = await get(filePath)
+			expect(new Uint8Array(await buffer(second))).toEqual(content)
+			expect((await apiJson("/v1/files/" + id, { method: "DELETE" })).status).toBe(200)
+		} finally {
+			const archived = await dashboard(path + "/archive", "POST", cookie)
+			archived.resume()
+			expect([200, 202]).toContain(archived.statusCode)
+			const closed = await dashboard("/auth/sign-out", "POST", cookie)
+			closed.resume()
+			expect(closed.statusCode).toBe(204)
+		}
+		expect(
+			stripAnsi(workerLogs.slice(loggedAt).join("")).includes(
+				"An RPC result was not disposed properly",
+			),
+		).toBe(false)
+	}, 60_000)
 
 	it("fits a six MiB uploaded image to one turn and preserves its original bytes", async () => {
 		const png = largePng()

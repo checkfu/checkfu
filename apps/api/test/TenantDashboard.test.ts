@@ -1,3 +1,4 @@
+import { dashboardSessionData } from "../src/Http/DashboardSessionData.ts"
 import { expect, it } from "vitest"
 import { makeTenantStore } from "../src/Tenant/TenantStore.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
@@ -65,4 +66,23 @@ it("binds a single-use code to its proof and stops the whole grant on refresh re
 	} finally {
 		close()
 	}
+})
+
+it("copies Dashboard session data before releasing the directory result", () => {
+	const record = { id: "test", principal: "root", member: null, workspace: null }
+	const owned = Object.assign(record, {
+		[Symbol.dispose]() {
+			record.id = "released"
+		},
+	})
+	expect(dashboardSessionData(owned).id).toBe("test")
+	expect(record.id).toBe("released")
+	const row = { id: "test", created_at: 1, expires_at: 2 }
+	const sessions = Object.assign([row], {
+		[Symbol.dispose]() {
+			row.id = "released"
+		},
+	})
+	expect(dashboardSessionData(sessions)[0]?.id).toBe("test")
+	expect(row.id).toBe("released")
 })
