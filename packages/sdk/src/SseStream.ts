@@ -14,7 +14,13 @@ import { isJsonObject, parseJson } from "./JsonParse.ts"
 import type { JsonObject, JsonValue } from "./JsonParse.ts"
 import { MAX_QUERY_INTEGER } from "./Limits.ts"
 import { applyDefaults } from "./ResponseDefaults.ts"
-import { errorFromResponse, fetchOnce, isTransportFailure, sleep } from "./PromiseTransport.ts"
+import {
+	errorFromResponse,
+	fetchOnce,
+	isTransportFailure,
+	sleep,
+	timerDelay,
+} from "./PromiseTransport.ts"
 import type { PromiseSdkRuntime } from "./PromiseTransport.ts"
 import {
 	idempotencyKeyRefusal,
@@ -349,7 +355,8 @@ const retryDisconnectDelayMs = (
 	return base * 2 ** Math.min(attempt, 16)
 }
 
-const clampTimeout = (value: number): number => (Number.isFinite(value) ? Math.max(0, value) : 0)
+const clampTimeout = (value: number): number =>
+	Number.isFinite(value) ? timerDelay(Math.max(0, value)) : 0
 
 const encodeEventId = (id: string): string => {
 	// Fetch accepts a ByteString header value. Each code unit carries one UTF-8 byte.
@@ -438,9 +445,8 @@ export async function* streamSse<Event>(
 	const idleTimeoutMs = clampTimeout(options?.idleTimeoutMs ?? DEFAULT_SSE_IDLE_TIMEOUT_MS)
 	const maxReconnects = Math.max(0, options?.maxReconnectAttempts ?? DEFAULT_MAX_SSE_RECONNECTS)
 	const baseDelayMs = Math.max(0, options?.baseReconnectDelayMs ?? DEFAULT_SSE_RECONNECT_DELAY_MS)
-	const errorBodyTimeoutMs = Math.max(
-		1,
-		options?.errorBodyTimeoutMs ?? DEFAULT_SSE_ERROR_BODY_TIMEOUT_MS,
+	const errorBodyTimeoutMs = timerDelay(
+		Math.max(1, options?.errorBodyTimeoutMs ?? DEFAULT_SSE_ERROR_BODY_TIMEOUT_MS),
 	)
 	const healthyIdleDurationMs = Math.max(
 		0,

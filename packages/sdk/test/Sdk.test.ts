@@ -1008,6 +1008,46 @@ describe("@checkfu/sdk", () => {
 			),
 		)
 
+		it("rejects overflowing request and stream timers before dispatch", async () => {
+			const maximum = 2_147_483_647
+			const fetch = vi.fn(async () => jsonResponse({ ok: true }))
+			const config = { apiKey: "ck_test", fetch, maxRetries: 0 }
+			vi.useFakeTimers()
+			const timer = vi.spyOn(globalThis, "setTimeout")
+			const client = new Checkfu({ ...config, timeout: maximum })
+			try {
+				for (const timeout of [maximum + 1, "30 days"] as const) {
+					expect(() => new Checkfu({ ...config, timeout })).toThrow(CheckfuConfigError)
+					await expect(client.get("/v1/agents", { timeout })).rejects.toBeInstanceOf(
+						CheckfuConfigError,
+					)
+				}
+				for (const field of ["openTimeoutMs", "idleTimeoutMs", "errorBodyTimeoutMs"]) {
+					await expect(
+						client.sessions.events.stream("sess_1", undefined, { [field]: maximum + 1 }),
+					).rejects.toBeInstanceOf(CheckfuConfigError)
+				}
+				expect(fetch).not.toHaveBeenCalled()
+				expect(timer).not.toHaveBeenCalled()
+				for (const timeout of [0, -1]) {
+					expect(() => new Checkfu({ ...config, timeout })).toThrow(CheckfuConfigError)
+					await expect(client.get("/v1/agents", { timeout })).rejects.toBeInstanceOf(
+						CheckfuConfigError,
+					)
+				}
+				for (const timeout of [null, Infinity]) {
+					await client.get("/v1/agents", { timeout })
+				}
+				expect(timer).not.toHaveBeenCalled()
+				expect(await client.get("/v1/agents")).toEqual({ ok: true })
+				expect(timer).toHaveBeenCalledWith(expect.any(Function), maximum)
+			} finally {
+				timer.mockRestore()
+				vi.useRealTimers()
+				await client.close()
+			}
+		})
+
 		it("validates Checkfu constructor config eagerly and normalizes baseURL", () => {
 			expect(() => new Checkfu({ apiKey: "   " })).toThrow(CheckfuConfigError)
 			expect(() => new Checkfu({ apiKey: "ck_test", baseURL: "invalid" })).toThrow(
