@@ -1074,9 +1074,9 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 
 	const listAuditChainRows = (
 		workspaceId: string,
-		options?: { readonly action?: string; readonly limit?: number; readonly page?: string },
+		options?: { readonly action?: string; readonly limit?: number; readonly page?: number },
 	): TenantAuditChainPage => {
-		const cursorSeq = options?.page === undefined ? null : Number(options.page)
+		const cursorSeq = options?.page
 		const limit = Math.max(1, Math.min(options?.limit ?? 50, 100))
 		const clauses: Array<string> = ["workspace_id = ?"]
 		const bindings: Array<SqlBinding> = [workspaceId]
@@ -1084,7 +1084,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 			clauses.push("action = ?")
 			bindings.push(options.action)
 		}
-		if (cursorSeq !== null && Number.isSafeInteger(cursorSeq)) {
+		if (cursorSeq !== undefined) {
 			clauses.push("sequence < ?")
 			bindings.push(cursorSeq)
 		}

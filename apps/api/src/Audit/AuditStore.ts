@@ -44,7 +44,7 @@ export interface AuditStoreService {
 	readonly insert: (row: StoredAuditRow) => Effect.Effect<void>
 	readonly list: (
 		workspaceId: WorkspaceId,
-		options?: { readonly action?: string; readonly limit?: number; readonly page?: string },
+		options?: { readonly action?: string; readonly limit?: number; readonly page?: number },
 	) => Effect.Effect<{
 		readonly records: ReadonlyArray<StoredAuditRow>
 		readonly next_page: string | null
@@ -117,13 +117,13 @@ export const makeAuditStoreMemory = () => {
 			}),
 		list: (workspaceId, options) =>
 			Effect.sync(() => {
-				const cursorSeq = options?.page === undefined ? null : Number(options.page)
+				const cursorSeq = options?.page
 				const matching = [...rows.values()]
 					.filter(
 						(row) =>
 							row.workspace_id === workspaceId &&
 							(options?.action === undefined || row.action === options.action) &&
-							(cursorSeq === null || !Number.isSafeInteger(cursorSeq) || row.sequence < cursorSeq),
+							(cursorSeq === undefined || row.sequence < cursorSeq),
 					)
 					.toSorted((a, b) => b.sequence - a.sequence)
 				const limit = Math.max(1, Math.min(options?.limit ?? 50, 100))

@@ -14,7 +14,7 @@ import {
 import type { StoredAuditRow } from "../Audit/AuditStore.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { CheckfuApi } from "./Api.ts"
-import { handled } from "./HttpHelpers.ts"
+import { handled, reject } from "./HttpHelpers.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
 const decodeDetailJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject))
@@ -67,10 +67,20 @@ export const AuditLive = HttpApiBuilder.group(CheckfuApi, "audit", (handlers) =>
 				handled(
 					Effect.gen(function* () {
 						const workspaceId = yield* CurrentWorkspace
+						const page = query.page === undefined ? undefined : Number(query.page)
+						if (
+							page !== undefined &&
+							(!Number.isSafeInteger(page) || page < 1 || String(page) !== query.page)
+						) {
+							return yield* reject(
+								400,
+								"Invalid audit page. Use next_page from the previous response.",
+							)
+						}
 						const result = yield* store.list(workspaceId, {
 							...(query.action === undefined ? {} : { action: query.action }),
 							...(query.limit === undefined ? {} : { limit: query.limit }),
-							...(query.page === undefined ? {} : { page: query.page }),
+							...(page === undefined ? {} : { page }),
 						})
 						return {
 							data: result.records.map(toAuditRecord),
