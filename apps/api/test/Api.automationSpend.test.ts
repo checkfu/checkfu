@@ -38,10 +38,19 @@ const ends = {
 	refused: { type: "end", result: "refused" },
 }
 
-it(
-	"records an automation run's model calls as usage, debits budgets with them, alerts on their limits and refuses calls a budget rules out",
+it.each([
+	{
+		name: "alerts on thresholds and refuses calls over the limit",
+		malformed: false,
+	},
+	{
+		name: "charges an incomplete reply once and admits the next model call under budget",
+		malformed: true,
+	},
+])(
+	"records Automation model usage against a blocking workspace budget and $name",
 	{ timeout: 60_000 },
-	async () => {
+	async ({ malformed }) => {
 		const prompts: Array<string> = []
 		const alerts: Array<string> = []
 		const { layer, closeAll, tenantClient } = makePiDurableTestLayer(
@@ -61,7 +70,12 @@ it(
 						return {
 							status: 200,
 							text: JSON.stringify({
-								choices: [{ finish_reason: "stop", message: { content: "Summary" } }],
+								choices: [
+									{
+										finish_reason: "stop",
+										message: malformed && prompts.length === 1 ? {} : { content: "Summary" },
+									},
+								],
 								usage: {
 									prompt_tokens: 8,
 									completion_tokens: 3,
@@ -136,6 +150,43 @@ it(
 					)
 					expect(credential).toMatchObject({ status: 201 })
 					const model = (prompt: string, out: string) => modelNode(credential.body.id, prompt, out)
+					const single = yield* call<{ readonly id: string }>("POST", "/v1/automations", {
+						name: "Summarise",
+						start: "summarise",
+						nodes: { summarise: model("Summarise the day.", "done"), ...ends },
+					})
+					expect(single).toMatchObject({ status: 201 })
+
+					if (malformed) {
+						const cap = yield* budget(100_000)
+						expect(cap.status).toBe(201)
+						const run = yield* runOnce(single.body.id)
+						expect(run).toMatchObject({
+							result: "refused",
+							steps: [
+								{ node: "summarise", exit: "error", error: { type: "workflow_model_incomplete" } },
+								{},
+							],
+						})
+						yield* call("GET", `/v1/automation_runs/${run.id}`)
+						expect(ledger()).toMatchObject({
+							entries: [
+								{
+									automation_run_id: run.id,
+									input_tokens: 8,
+									output_tokens: 3,
+									total_tokens: 11,
+									cost_micro_usd: 2500,
+								},
+							],
+							totals: { requests: 1, unpriced_requests: 0, cost_micro_usd: 2500 },
+						})
+						expect(yield* spent(cap.body.id)).toBe(2500)
+						expect(yield* runOnce(single.body.id)).toMatchObject({ result: "answered" })
+						expect(yield* spent(cap.body.id)).toBe(5000)
+						expect(prompts).toHaveLength(2)
+						return
+					}
 					const hook = yield* call("POST", "/v1/webhooks", {
 						url: "https://hooks.example.com/budgets",
 						event_types: ["budget.threshold_reached", "budget.exceeded"],
@@ -151,13 +202,6 @@ it(
 						action: "alert",
 					})
 					expect(watch.status).toBe(201)
-
-					const single = yield* call<{ readonly id: string }>("POST", "/v1/automations", {
-						name: "Summarise",
-						start: "summarise",
-						nodes: { summarise: model("Summarise the day.", "done"), ...ends },
-					})
-					expect(single).toMatchObject({ status: 201 })
 
 					const first = yield* runOnce(single.body.id)
 					expect(first).toMatchObject({ status: "succeeded", result: "answered" })

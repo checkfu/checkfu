@@ -273,21 +273,18 @@ describe("AutomationDO and AutomationRunDO", () => {
 		const credentialId = Schema.decodeSync(ProviderCredentialId)(
 			"pcrd_00000000000000000000000000000001",
 		)
-		const complete = (
-			reply: { readonly content: string; readonly finish: string },
-			usage: Schema.JsonObject,
+		const dispatch = (
+			text: string,
 			listed_price?: { readonly input: number; readonly output: number },
+			output_schema?: Schema.JsonObject,
 		) =>
 			Effect.runPromiseExit(
 				makeAutomationModelService({
 					dispatch: () =>
 						Effect.succeed({
 							status: 200,
+							text,
 							...(listed_price === undefined ? {} : { listed_price }),
-							text: JSON.stringify({
-								choices: [{ finish_reason: reply.finish, message: { content: reply.content } }],
-								usage,
-							}),
 						}),
 				}).complete({
 					workspace_id: workspaceId,
@@ -295,9 +292,55 @@ describe("AutomationDO and AutomationRunDO", () => {
 						model: "openai/gpt-4.1-mini",
 						provider_credential_id: credentialId,
 						prompt: "Summarize status",
+						...(output_schema === undefined ? {} : { output_schema }),
 					},
 				}),
 			)
+		const complete = (
+			reply: { readonly content: string; readonly finish: string },
+			usage: Schema.JsonObject,
+			listed_price?: { readonly input: number; readonly output: number },
+		) =>
+			dispatch(
+				JSON.stringify({
+					choices: [{ finish_reason: reply.finish, message: { content: reply.content } }],
+					usage,
+				}),
+				listed_price,
+			)
+		const usage = { prompt_tokens: 10, completion_tokens: 4, cost: 0.002, is_byok: false }
+		const billed = { input_tokens: 10, output_tokens: 4, cost_micro_usd: 2000 }
+		const valid = { finish_reason: "stop", message: { content: "ok" } }
+		const refusal = (result: Awaited<ReturnType<typeof dispatch>>) =>
+			Exit.isFailure(result)
+				? Option.getOrUndefined(Cause.findErrorOption(result.cause))
+				: undefined
+		for (const choices of [
+			[{ finish_reason: "stop", message: { content: "" } }],
+			[{ finish_reason: "stop", message: {} }],
+			null,
+			[{ finish_reason: "error", error: { message: "Failed" } }],
+			[valid, {}],
+		]) {
+			expect(refusal(await dispatch(JSON.stringify({ choices, usage })))).toMatchObject({
+				error_type: "workflow_model_incomplete",
+				usage: billed,
+			})
+		}
+		expect(refusal(await dispatch("{"))).toMatchObject({
+			error_type: "workflow_model_incomplete",
+			usage: {},
+		})
+		expect(
+			refusal(
+				await dispatch(JSON.stringify({ choices: [valid], usage }), undefined, {
+					type: "object",
+					properties: {},
+					required: [],
+					additionalProperties: false,
+				}),
+			),
+		).toMatchObject({ error_type: "workflow_model_output_invalid", usage: billed })
 		const answered = { content: "All green", finish: "stop" }
 		expect(
 			await complete(answered, {
