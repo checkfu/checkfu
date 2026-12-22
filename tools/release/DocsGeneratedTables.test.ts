@@ -4,6 +4,7 @@ import { expect, it } from "vitest"
 const docs = new URL("../../apps/docs/", import.meta.url)
 
 it.each([
+	["concepts/sessions.mdx", "## List Sessions", "SessionListFilters", "session-list-filters.mdx"],
 	["reference/cli.mdx", "## Resource commands", "CliResourceCommands", "cli-resource-commands.mdx"],
 	["reference/typescript-sdk.mdx", "## Resources", "SdkResources", "sdk-resources.mdx"],
 	["reference/http-api.mdx", "## Idempotency", "IdempotencyKeys", "idempotency-keys.mdx"],

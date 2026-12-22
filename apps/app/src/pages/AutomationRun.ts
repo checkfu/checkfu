@@ -254,17 +254,21 @@ class AnswerRunApproval extends Command.Service<AnswerRunApproval>()(
 		invalidates: () => [AutomationRunsChanged],
 	},
 ) {
-	static readonly layer = this.toLayer(({ runId, node, visit, branchId, resolution }) =>
-		Effect.promise(async () => {
-			try {
-				const { workflowApi } = await import("../workflow-api.ts")
-				await workflowApi.resolveApproval(runId, node, resolution, visit, branchId)
-				return Message.ApprovalFinished({ runId, error: null })
-			} catch (error) {
-				return Message.ApprovalFinished({ runId, error: collectionError(error) })
-			}
-		}),
-	)
+	static readonly layer = this.toLayer(({ runId, node, visit, branchId, resolution }) => {
+		return Effect.tryPromise({
+			try: () => import("../workflow-api.ts"),
+			catch: (cause) => ({ cause }),
+		}).pipe(
+			Effect.flatMap(({ workflowApi }) =>
+				workflowApi.resolveApproval(runId, node, resolution, visit, branchId),
+			),
+			Effect.match({
+				onSuccess: () => Message.ApprovalFinished({ runId, error: null }),
+				onFailure: ({ cause: error }) =>
+					Message.ApprovalFinished({ runId, error: collectionError(error) }),
+			}),
+		)
+	})
 }
 
 export const AutomationRun = Html.component({

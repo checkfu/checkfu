@@ -1,3 +1,4 @@
+import { MessageAgentBody } from "@checkfu/sdk/Api"
 import { MAX_ARTIFACT_BODY_BYTES } from "@checkfu/sdk/Schemas"
 import * as McpProtocol from "effect/ai/McpProtocol"
 import * as McpServer from "effect/ai/McpServer"
@@ -139,10 +140,24 @@ const parseCanonicalApiPath = (raw: string) =>
 			toolError("invalid_request_error", error instanceof Error ? error.message : String(error)),
 	})
 
+const decodeMessageBody = Schema.decodeUnknownOption(MessageAgentBody)
+
+const responseBudget = (operation: GeneratedToolDescriptor, body: Schema.Json | undefined) => {
+	if (operation.name !== "agents_message") {
+		return TOOL_RESPONSE_TIMEOUT
+	}
+	const message = decodeMessageBody(body, { onExcessProperty: "error" })
+	if (Option.isNone(message) || message.value.wait === false) {
+		return TOOL_RESPONSE_TIMEOUT
+	}
+	return TOOL_RESPONSE_TIMEOUT + (message.value.timeout_ms ?? 60_000)
+}
+
 const executeOneCall = (
 	client: HttpClient.HttpClient,
 	call: {
 		readonly method: HttpMethod.HttpMethod
+		readonly operation: GeneratedToolDescriptor
 		readonly path: string
 		readonly query?:
 			| Readonly<
@@ -215,7 +230,7 @@ const executeOneCall = (
 		}).pipe(
 			Effect.scoped,
 			Effect.timeoutOrElse({
-				duration: TOOL_RESPONSE_TIMEOUT,
+				duration: responseBudget(call.operation, call.body),
 				orElse: () =>
 					Effect.fail(
 						successful && !readOnly
@@ -358,15 +373,24 @@ const makeCodeMode = (
 	const searchableCatalog =
 		includesOperation === undefined ? catalog : catalog.filter(includesOperation)
 
-	/** Why a call is refused, or undefined when this endpoint forwards it. The catalog is the whole of what MCP may call: an operation left out of it is excluded from MCP. */
-	const refusal = (method: HttpMethod.HttpMethod, path: string): string | undefined => {
+	const resolveOperation = (method: HttpMethod.HttpMethod, path: string) => {
 		const matched = findMatchingOperation(catalog, method, path)
 		if (matched === undefined) {
-			return `${method} ${path} is not available over MCP; use the dashboard, CLI or HTTP API.${path.endsWith("/events/stream") ? " Page GET /v1/sessions/{session_id}/events instead." : ""}`
+			return Effect.fail(
+				toolError(
+					"permission_error",
+					`${method} ${path} is not available over MCP; use the dashboard, CLI or HTTP API.${path.endsWith("/events/stream") ? " Page GET /v1/sessions/{session_id}/events instead." : ""}`,
+				),
+			)
 		}
 		return includesOperation === undefined || includesOperation(matched)
-			? undefined
-			: `Operation ${method} ${path} is not enabled on this MCP endpoint.`
+			? Effect.succeed(matched)
+			: Effect.fail(
+					toolError(
+						"permission_error",
+						`Operation ${method} ${path} is not enabled on this MCP endpoint.`,
+					),
+				)
 	}
 
 	const handlers = (client: HttpClient.HttpClient) => {
@@ -427,6 +451,7 @@ const makeCodeMode = (
 					}
 					const validated: Array<{
 						readonly method: HttpMethod.HttpMethod
+						readonly operation: GeneratedToolDescriptor
 						readonly path: string
 						readonly query?: (typeof args.calls)[number]["query"]
 					}> = []
@@ -441,11 +466,9 @@ const makeCodeMode = (
 							)
 						}
 						const normalizedPath = yield* parseCanonicalApiPath(call.path)
-						const refused = refusal(method, normalizedPath)
-						if (refused !== undefined) {
-							return yield* Effect.fail(toolError("permission_error", refused))
-						}
+						const operation = yield* resolveOperation(method, normalizedPath)
 						validated.push({
+							operation,
 							method,
 							path: normalizedPath,
 							...(call.query === undefined ? {} : { query: call.query }),
@@ -461,13 +484,11 @@ const makeCodeMode = (
 						Effect.mapError((error) => toolError("invalid_request_error", error.message)),
 					)
 					const path = `/v1/agents/${args.agent_id}/message`
-					const refused = refusal("POST", path)
-					if (refused !== undefined) {
-						return yield* Effect.fail(toolError("permission_error", refused))
-					}
+					const operation = yield* resolveOperation("POST", path)
 					const result = yield* executeOneCall(
 						client,
 						{
+							operation,
 							method: "POST",
 							path,
 							body: {
@@ -517,6 +538,7 @@ const makeCodeMode = (
 					}
 					const validated: Array<{
 						readonly method: HttpMethod.HttpMethod
+						readonly operation: GeneratedToolDescriptor
 						readonly path: string
 						readonly query?: (typeof args.calls)[number]["query"]
 						readonly body?: Schema.Json
@@ -539,11 +561,9 @@ const makeCodeMode = (
 								),
 							)
 						}
-						const refused = refusal(method, normalizedPath)
-						if (refused !== undefined) {
-							return yield* Effect.fail(toolError("permission_error", refused))
-						}
+						const operation = yield* resolveOperation(method, normalizedPath)
 						validated.push({
+							operation,
 							method,
 							path: normalizedPath,
 							...(call.query === undefined ? {} : { query: call.query }),

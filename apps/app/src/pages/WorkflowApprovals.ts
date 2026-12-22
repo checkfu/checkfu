@@ -58,17 +58,15 @@ class AnswerApproval extends Command.Service<AnswerApproval>()("dashboard/Answer
 	success: Message,
 	invalidates: () => [AutomationRunsChanged],
 }) {
-	static readonly layer = this.toLayer(({ runId, node, resolution, visit, branchId }) =>
-		Effect.promise(async () => {
-			const scopeId = branchId ?? runId
-			try {
-				await workflowApi.resolveApproval(runId, node, resolution, visit, branchId)
-				return Message.Answered({ scopeId, error: null })
-			} catch (error) {
-				return Message.Answered({ scopeId, error: errorMessage(error) })
-			}
-		}),
-	)
+	static readonly layer = this.toLayer(({ runId, node, resolution, visit, branchId }) => {
+		const scopeId = branchId ?? runId
+		return workflowApi.resolveApproval(runId, node, resolution, visit, branchId).pipe(
+			Effect.match({
+				onSuccess: () => Message.Answered({ scopeId, error: null }),
+				onFailure: ({ cause: error }) => Message.Answered({ scopeId, error: errorMessage(error) }),
+			}),
+		)
+	})
 }
 
 const FocusAnswer = Mount.make(

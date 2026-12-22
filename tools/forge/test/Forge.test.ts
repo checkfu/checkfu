@@ -25,7 +25,7 @@ import * as OpenApi from "effect/http-api/OpenApi"
 import * as Schema from "effect/Schema"
 import { generateApplySchemas } from "../src/ApplySchemas.ts"
 import { generateCliFiles } from "../src/CliTransformer.ts"
-import { generateDocsTables } from "../src/DocsTables.ts"
+import { generateDocsTables, sessionFilterTable } from "../src/DocsTables.ts"
 import { REPO_ROOT, runGenerate, runGenerateCommand } from "../src/Generate.ts"
 import { exportDeterministicOpenApiJson } from "../src/OpenApiExport.ts"
 import { generateSdkFiles } from "../src/SdkTransformer.ts"
@@ -1760,6 +1760,36 @@ describe("Cloudflare Forge pipeline", () => {
 			)?.content ?? ""
 		expect(commands).not.toContain('CommandWithDescription("Manage ')
 		expect(commands).toContain('CommandWithAlias("get")')
+	})
+
+	it("requires a reference decision for every Session query key", () => {
+		const names = [
+			"page",
+			"limit",
+			"order",
+			"include_archived",
+			"agent_id",
+			"agent_version",
+			"key",
+			"title",
+			"automation_id",
+			"memory_store_id",
+			"vault_id",
+			"statuses",
+			"requires_action",
+			"metadata",
+			"created_at[gt]",
+			"created_at[gte]",
+			"created_at[lt]",
+			"created_at[lte]",
+		]
+		expect(() => sessionFilterTable([...names, "extra"])).toThrow("extra")
+		for (const name of names) {
+			expect(() => sessionFilterTable(names.filter((item) => item !== name))).toThrow(name)
+		}
+		expect(() => sessionFilterTable(names.toSpliced(-1, 1, "created_at[typo]"))).toThrow(
+			"created_at[typo]",
+		)
 	})
 
 	it("writes the docs reference tables from the surface catalog, with hand-written CLI commands last", () => {

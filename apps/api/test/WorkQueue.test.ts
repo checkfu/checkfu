@@ -27,6 +27,36 @@ const counter = () => {
 }
 
 describe("EnvironmentWork queue", () => {
+	it.effect("checks the lease deadline before renewal regardless of the first observer", () =>
+		Effect.gen(function* () {
+			for (const elapsed of [29_999, 30_000, 30_001, 30_500]) {
+				for (const first of ["heartbeat", "leased", "result"]) {
+					const queue = yield* makeWorkQueue(undefined, counter())
+					const waiting = yield* Effect.forkChild(queue.submit(request("s1", "exec")))
+					yield* Effect.yieldNow
+					const [job] = yield* queue.lease("runner", 1, 0)
+					yield* TestClock.adjust(elapsed)
+					const expired = elapsed > 30_000
+					const beat = queue.heartbeat("runner", ["work_1"])
+					const read = queue.leased("work_1")
+					const report = queue.result("runner", "work_1", ok)
+					if (first === "leased") {
+						expect(yield* read).toEqual(expired ? null : job)
+					}
+					if (first === "result") {
+						expect((yield* report)._tag).toBe(expired ? "late" : "accepted")
+					}
+					expect(yield* beat).toEqual({ cancel: [], expired: expired ? ["work_1"] : [] })
+					expect(yield* read).toEqual(expired || first === "result" ? null : job)
+					expect((yield* report)._tag).toBe(expired ? "late" : "accepted")
+					expect(yield* Fiber.join(waiting)).toEqual(
+						expired ? { _tag: "failed", message: LEASE_LOST } : { _tag: "completed", result: ok },
+					)
+				}
+			}
+		}),
+	)
+
 	it.effect("leases pending work once and delivers the first result to the waiter", () =>
 		Effect.gen(function* () {
 			const queue = yield* makeWorkQueue(undefined, counter())

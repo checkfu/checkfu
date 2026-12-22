@@ -428,6 +428,67 @@ describe("checkfu run", () => {
 		),
 	)
 
+	it.live("requires a complete Agent search before choosing or creating an Agent", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const env = { CHECKFU_API_KEY: TEST_API_KEY }
+				const created = yield* cli.run(
+					["agents", "create", "--name", "default", "--model", "gpt-6.2-sol"],
+					{ env },
+				)
+				expect(created.exitCode, created.stderr).toBe(0)
+				const { id } = JSON.parse(created.stdout) as { id: string }
+				const agents = yield* waitUntilAgentListed(cli.run(["agents", "list"], { env }), "default")
+				const search = (name: string | undefined, end: number | null, explicitId = false) =>
+					Effect.gen(function* () {
+						let pages = 0
+						const writes: Array<string> = []
+						const result = yield* cli.run(
+							["run", ...(explicitId ? ["--agent", id] : []), "hello"],
+							{
+								env,
+								interceptFetch: (next, request) => {
+									const path = new URL(request.url).pathname
+									if (request.method === "GET" && path === "/v1/agents") {
+										pages++
+										return Promise.resolve(
+											Response.json({
+												type: "list",
+												data: pages === 1 && name !== undefined ? [{ ...agents[0], name }] : [],
+												next_page:
+													pages === end ? null : name === "DEFAULT" ? "1:same" : `${pages}:agent`,
+											}),
+										)
+									}
+									if (request.method === "POST") {
+										writes.push(path)
+									}
+									return next(request)
+								},
+							},
+						)
+						return { result, pages, writes }
+					})
+				for (const name of [undefined, "default", "DEFAULT"]) {
+					const { result, pages, writes } = yield* search(name, null)
+					expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
+					expect(result.stderr).toContain("--agent")
+					expect(writes).toEqual([])
+					expect(pages).toBeLessThanOrEqual(20)
+				}
+				for (const end of [2, 20]) {
+					const { result, pages } = yield* search("default", end)
+					expect(result.exitCode, result.stderr).toBe(0)
+					expect(pages).toBe(end)
+				}
+				const direct = yield* search(undefined, null, true)
+				expect(direct.pages).toBe(0)
+				expect(direct.result.exitCode).toBe(0)
+			}),
+		),
+	)
+
 	it.live("targets a specific agent by ID with --agent", () =>
 		Effect.scoped(
 			Effect.gen(function* () {

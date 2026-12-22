@@ -1,0 +1,16 @@
+| Parameter         | Filters by                                                                            |
+| :---------------- | :------------------------------------------------------------------------------------ |
+| `agent_id`        | Sessions created with this Agent.                                                     |
+| `agent_version`   | A specific version of the Agent named by `agent_id`.                                  |
+| `key`             | Exact Session key. Omit `page` and all other filters. You can use `include_archived`. |
+| `title`           | A substring of the Session title.                                                     |
+| `automation_id`   | Sessions owned by this Automation.                                                    |
+| `memory_store_id` | Sessions attached to this memory store.                                               |
+| `vault_id`        | Sessions attached to this vault.                                                      |
+| `statuses`        | Repeat for multiple statuses. A Session can match any of them.                        |
+| `requires_action` | Use `true` to find Sessions waiting for action.                                       |
+| `metadata`        | Repeat `metadata=key=value` to require every pair.                                    |
+| `created_at[gt]`  | Created after the timestamp.                                                          |
+| `created_at[gte]` | Created at or after the timestamp.                                                    |
+| `created_at[lt]`  | Created before the timestamp.                                                         |
+| `created_at[lte]` | Created at or before the timestamp.                                                   |
