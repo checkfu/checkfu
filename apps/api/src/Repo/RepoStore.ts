@@ -1234,7 +1234,7 @@ export const makeRepoStore = (
 
 	/**
 	 * Commits `changes` on `refName` to the tree of its head, which must be `parentCommitId`. With
-	 * `replace` the changes list the whole tree instead, and a null `parentCommitId` commits over
+	 * `replace` the changes list the whole tree instead, and a null `parentCommitId` without a local save receipt commits over
 	 * whatever the head is. Every entry put names a blob stored at its size that the head's tree
 	 * holds or that was sent for the ref.
 	 */
@@ -1244,11 +1244,14 @@ export const makeRepoStore = (
 		readonly message: string
 		readonly parentCommitId: string | null
 		readonly replace: boolean
+		readonly localSaveId?: string
 		readonly changes: AsyncIterable<TreeChange>
 	}) =>
 		withSharedLock(async () => {
+			const receipt =
+				input.localSaveId === undefined ? undefined : { localSaveId: input.localSaveId }
 			const expected =
-				input.replace && input.parentCommitId === null
+				input.replace && input.parentCommitId === null && receipt === undefined
 					? {}
 					: { expectedParentId: input.parentCommitId }
 			const head = verifyCommitPreconditions(
@@ -1303,6 +1306,7 @@ export const makeRepoStore = (
 					treeId,
 					author: input.author,
 					message: input.message,
+					metadata: receipt,
 					...expected,
 				},
 				true,

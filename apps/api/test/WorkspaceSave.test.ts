@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
 	MAX_PENDING_SAVE_ATTEMPTS,
+	checkpointSave,
 	boundedSave,
 	finishPendingSave,
 } from "../src/Workspace/WorkspaceSave.ts"
@@ -21,6 +22,21 @@ const slow = (ms: number) => (signal: AbortSignal) =>
 	})
 
 describe("workspace save", () => {
+	it("leaves ordinary checkpoint errors out of the pending queue", async () => {
+		const store = memoryStore()
+		await expect(
+			checkpointSave(
+				store,
+				2,
+				async () => {
+					throw new Error("repo unavailable")
+				},
+				new AbortController().signal,
+			),
+		).rejects.toThrow("repo unavailable")
+		expect(store.get()).toBeUndefined()
+	})
+
 	it("tells a save that ran out of time from one that finished or was stopped", async () => {
 		const open = new AbortController().signal
 		expect(await boundedSave(slow(1), 50, open)).toEqual({ _tag: "Saved" })
