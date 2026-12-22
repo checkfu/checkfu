@@ -162,6 +162,65 @@ describe("Code Mode MCP (search, execute_read, execute_write, message)", () => {
 		}
 	})
 
+	it("forwards separate scalar and repeated query values", async () => {
+		const read = await callServedTool("execute_read", {
+			calls: [{ method: "GET", path: "/v1/sessions", query: { status: ["idle", "running"] } }],
+		})
+		expect(read.queries).toEqual([
+			[
+				["status", "idle"],
+				["status", "running"],
+			],
+		])
+		const archive = { method: "POST", path: "/v1/agents/agnt_1/archive" }
+		const write = await callServedTool(
+			"execute_write",
+			{ endpoints: [archive], calls: [{ ...archive, query: { version: 7 } }] },
+			() => ({
+				status: 409,
+				body: { type: "error", error: { type: "conflict_error", message: "Stale version." } },
+			}),
+		)
+		expect(write.queries).toEqual([[["version", "7"]]])
+		expect(write.result.isError).toBe(true)
+		expect(errorText(write.result)).toContain("Stale version.")
+	})
+
+	it.each([
+		["?version=7", ""],
+		["", "?version=7"],
+		["?version=7", "?version=7"],
+		["", "#hidden"],
+		["?", ""],
+		["", "#"],
+	])(
+		"rejects malformed archive declaration %s or call %s before any write",
+		async (declaration, call) => {
+			const create = { method: "POST", path: "/v1/sessions" }
+			const archive = { method: "POST", path: "/v1/agents/agnt_1/archive" }
+			const refused = await callServedTool("execute_write", {
+				endpoints: [create, { ...archive, path: archive.path + declaration }],
+				calls: [create, { ...archive, path: archive.path + call, query: { version: 8 } }],
+			})
+			expect(refused.result.isError).toBe(true)
+			expect(errorText(refused.result)).toContain("non-canonical API path")
+			expect(errorText(refused.result)).toContain("query")
+			expect(errorText(refused.result)).not.toMatch(/version=7|hidden/)
+			expect(refused.calls).toEqual([])
+		},
+	)
+
+	it("blocks reads with embedded filters before any request", async () => {
+		const refused = await callServedTool("execute_read", {
+			calls: [
+				{ method: "GET", path: "/v1/agents" },
+				{ method: "GET", path: "/v1/sessions?limit=10" },
+			],
+		})
+		expect(refused.result.isError).toBe(true)
+		expect(refused.calls).toEqual([])
+	})
+
 	it("enforces declared { method, path }[] manifest at runtime on execute_write before issuing any call", async () => {
 		const created = await callServedTool(
 			"execute_write",
@@ -225,6 +284,10 @@ describe("Code Mode MCP (search, execute_read, execute_write, message)", () => {
 
 	it("rejects backslash traversal, encoded path delimiters/dots, semicolons, control characters, and non-canonical URLs", () => {
 		const badPaths = [
+			"/v1/agents?",
+			"/v1/agents#",
+			"/v1/agents?limit=10",
+			"/v1/agents#fragment",
 			String.raw`/v1/agents/x\..\..\sessions`,
 			String.raw`/v1/agents/x\..\..\..\internal`,
 			"/v1/agents/foo%2fbar",

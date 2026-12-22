@@ -26,10 +26,11 @@ export const callServedTool = async (
 	token = "cfk_served_tools_test",
 ) => {
 	const calls: Array<ApiCall> = []
+	const queries: Array<Array<[string, string]>> = []
 	const api: ApiBinding["Service"] = {
 		fetch: async (input, init) => {
 			const request = new Request(input, init)
-			const { pathname } = new URL(request.url)
+			const { pathname, searchParams } = new URL(request.url)
 			if (pathname === CREDENTIAL_CHECK_PATH) {
 				return Response.json({ type: "authentication_verified" })
 			}
@@ -40,6 +41,7 @@ export const callServedTool = async (
 				body: text === "" ? undefined : (JSON.parse(text) as Schema.Json),
 			}
 			calls.push(call)
+			queries.push([...searchParams])
 			const answer = respond(call)
 			return Response.json(answer.body, { status: answer.status })
 		},
@@ -61,7 +63,7 @@ export const callServedTool = async (
 			}),
 		)
 		const result = await client.callTool({ name, arguments: args })
-		return { result, calls }
+		return { result, calls, queries }
 	} finally {
 		await client.close()
 		await mcp.dispose()
