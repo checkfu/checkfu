@@ -581,3 +581,41 @@ it("forwards a valid checkfu_workspace cookie as X-Checkfu-Workspace unless alre
 	)
 	expect(seen[2]?.headers.get("x-checkfu-workspace")).toBeNull()
 })
+
+it("releases each session RPC result before handing off a streamed response", async () => {
+	const calls = fixtureSessions(KEY)
+	const acquired: Array<string> = []
+	const released: Array<string> = []
+	const { env } = makeEnv()
+	const owner = {
+		dashboardSession: async (command: Parameters<typeof calls>[0]) => {
+			const result = await calls(command)
+			if (result === null) {
+				return null
+			}
+			acquired.push(command.type)
+			return Object.assign(result, {
+				[Symbol.dispose]() {
+					released.push(command.type)
+				},
+			})
+		},
+	}
+	const bindings = { ...env, OWNER_API: owner, API: { fetch: async () => new Response("bytes") } }
+	const cookie = await sessionCookie(bindings)
+	expect(acquired).toEqual(["open"])
+	expect(released).toEqual(acquired)
+	for (let attempt = 0; attempt < 2; attempt++) {
+		const response = await worker.fetch(
+			new Request(ORIGIN + "/v1/files/test/content", { headers: { cookie } }),
+			bindings,
+		)
+		expect(released).toEqual(acquired)
+		if (attempt === 0) {
+			await response.body?.cancel()
+		} else {
+			expect(await response.text()).toBe("bytes")
+		}
+	}
+	expect(acquired).toEqual(["open", "inspect", "inspect"])
+})

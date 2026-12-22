@@ -1,3 +1,4 @@
+import { dashboardSessionData } from "./DashboardSessionData.ts"
 import type { ApiCalls } from "../ApiCalls.ts"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Base64Url from "effect/encoding/Base64Url"
@@ -166,7 +167,7 @@ const makeDashboardAccess = Effect.gen(function* () {
 			if (parent === null) {
 				return null
 			}
-			const session = yield* client.directory.getDashboard(parent)
+			const session = dashboardSessionData(yield* client.directory.getDashboard(parent))
 			if (session === null) {
 				return null
 			}
@@ -291,7 +292,10 @@ export const dashboardSession = (command: DashboardCall["args"]["Type"][0]) =>
 			case "inspect":
 				return { type: "active", id, workspace_id: workspace }
 			case "list":
-				return { type: "sessions", sessions: yield* directory.listDashboards(principal) }
+				return {
+					type: "sessions",
+					sessions: dashboardSessionData(yield* directory.listDashboards(principal)),
+				}
 			case "revoke":
 				return (yield* directory.revokeDashboard(principal, command.id))
 					? { type: "revoked" }

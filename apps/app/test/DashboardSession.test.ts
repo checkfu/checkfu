@@ -35,3 +35,22 @@ it("only resolves active tokens issued by this fixture before forwarding writes"
 	}
 	expect(writes).toEqual(["payload"])
 })
+
+it("releases the RPC result even if reading its data fails", async () => {
+	const { sessionCommand } = await import("../sessions.ts")
+	const released = vi.fn()
+	const owner = {
+		dashboardSession: async () => ({
+			type: "opened",
+			id: "test",
+			get token(): string {
+				throw new Error("Unusable session data")
+			},
+			[Symbol.dispose]: released,
+		}),
+	}
+	await expect(
+		sessionCommand({ OWNER_API: owner }, { type: "open", key: "fixture-key" }),
+	).rejects.toThrow("Unusable session data")
+	expect(released).toHaveBeenCalledOnce()
+})
