@@ -235,6 +235,7 @@ export type TenantAgentMutationResult =
 
 /** Validation result when claiming agent and environment references for an automation. */
 export type TenantAutomationResourceClaimResult =
+	| { readonly status: "stale" }
 	| { readonly status: "ok" }
 	| { readonly status: "agent_not_found"; readonly id: string }
 	| { readonly status: "agent_archived"; readonly id: string }
@@ -2599,9 +2600,23 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		readonly workspace_id: string
 		readonly agent_ids: ReadonlyArray<string>
 		readonly environment_ids: ReadonlyArray<string>
+		readonly epoch?: number
+		readonly reserve?: boolean
 		readonly allow_archived?: boolean
 	}): TenantAutomationResourceClaimResult =>
 		sql.transaction(() => {
+			if (
+				input.epoch !== undefined &&
+				!sqlOne(
+					sql,
+					"SELECT 1 FROM listing WHERE kind='automation' AND id=? AND workspace_id=? AND platform_epoch=? AND status=0",
+					input.automation_id,
+					input.workspace_id,
+					input.epoch,
+				)
+			) {
+				return { status: "stale" } as const
+			}
 			const agentIds = Array.from(new Set(input.agent_ids.filter((id) => id !== "")))
 			const envIds = Array.from(new Set(input.environment_ids.filter((id) => id !== "")))
 			for (const agentId of agentIds) {
@@ -2622,17 +2637,22 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 					return { status: "environment_archived" as const, id: envId }
 				}
 			}
-			sql.exec("DELETE FROM automation_resource_refs WHERE automation_id = ?", input.automation_id)
+			if (!input.reserve) {
+				sql.exec(
+					"DELETE FROM automation_resource_refs WHERE automation_id = ?",
+					input.automation_id,
+				)
+			}
 			for (const agentId of agentIds) {
 				sql.exec(
-					"INSERT INTO automation_resource_refs (automation_id, resource_kind, resource_id) VALUES (?, 'agent', ?)",
+					"INSERT OR IGNORE INTO automation_resource_refs (automation_id, resource_kind, resource_id) VALUES (?, 'agent', ?)",
 					input.automation_id,
 					agentId,
 				)
 			}
 			for (const envId of envIds) {
 				sql.exec(
-					"INSERT INTO automation_resource_refs (automation_id, resource_kind, resource_id) VALUES (?, 'environment', ?)",
+					"INSERT OR IGNORE INTO automation_resource_refs (automation_id, resource_kind, resource_id) VALUES (?, 'environment', ?)",
 					input.automation_id,
 					envId,
 				)
@@ -2641,6 +2661,10 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		})
 
 	const clearAutomationResourceRefs = (automationId: string): void => {
+		sql.exec(
+			"UPDATE listing SET platform_epoch=platform_epoch+1 WHERE kind='automation' AND id=?",
+			automationId,
+		)
 		sql.exec("DELETE FROM automation_resource_refs WHERE automation_id = ?", automationId)
 	}
 
