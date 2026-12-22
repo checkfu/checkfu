@@ -5551,6 +5551,17 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									Effect.catch(() => reject(400, "Cursor must be a non-negative integer.")),
 								)
 					const from = after ?? 0
+					const streamHeaders = {
+						"content-type": "text/event-stream; charset=utf-8",
+						"cache-control": "no-cache, no-store",
+					}
+					const terminal = headState.archived_at !== null || headState.status === "terminated"
+					if (request.method === "HEAD") {
+						if (terminal && (yield* sessions.forSession(id).getLatestSeq()) <= from) {
+							return HttpServerResponse.empty({ status: 204 })
+						}
+						return HttpServerResponse.empty({ status: 200, headers: streamHeaders })
+					}
 					// A stream opened with a session token ends when the token expires, as its requests do.
 					const grant = yield* SessionTokenGrant
 					const connectionLimit =
@@ -5585,10 +5596,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								Effect.gen(function* () {
 									const headCursor =
 										liveSub.latestSeq ?? (yield* sessions.forSession(id).getLatestSeq())
-									if (
-										(headState.archived_at !== null || headState.status === "terminated") &&
-										headCursor <= from
-									) {
+									if (terminal && headCursor <= from) {
 										return HttpServerResponse.empty({ status: 204 })
 									}
 									let cursor = Math.min(from, headCursor)
@@ -5662,7 +5670,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 										),
 										live,
 									).pipe(
-										Stream.ensuring(liveSub.close),
 										Stream.takeUntil((row) => row.type === "session.archived"),
 										Stream.filter((row) => row.seq > from),
 										Stream.mapEffect((row) =>
@@ -5766,10 +5773,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 										),
 										{
 											status: 200,
-											headers: {
-												"content-type": "text/event-stream; charset=utf-8",
-												"cache-control": "no-cache, no-store",
-											},
+											headers: streamHeaders,
 										},
 									)
 									transferredToStream = true
