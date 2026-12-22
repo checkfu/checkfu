@@ -301,6 +301,7 @@ export type SessionObjectShape = {
 	readonly heartbeatRun: (runId: string) => Effect.Effect<boolean>
 	readonly appendEvent: (input: {
 		readonly eventId: string
+		readonly automationId?: string
 		readonly turn: number
 		readonly type: string
 		readonly payload: unknown

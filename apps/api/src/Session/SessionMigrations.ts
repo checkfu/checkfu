@@ -146,4 +146,9 @@ export const SESSION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 		name: "outbox_claim_identity",
 		statements: ["ALTER TABLE tenant_outbox ADD COLUMN claim_id TEXT"],
 	},
+	{
+		version: 21,
+		name: "session_message_automation",
+		statements: ["ALTER TABLE events ADD COLUMN automation_id TEXT"],
+	},
 ]

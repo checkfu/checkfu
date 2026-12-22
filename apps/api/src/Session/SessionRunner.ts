@@ -236,6 +236,7 @@ export interface SessionRunnerService {
 	readonly sendInitialMessages: (input: {
 		readonly session_id: SessionId
 		readonly workspace_id: WorkspaceId
+		readonly automationId?: string
 		readonly messages: ReadonlyArray<{
 			readonly text: string
 			readonly blocks?: ReadonlyArray<TextBlock>
@@ -252,6 +253,7 @@ export interface SessionRunnerService {
 	readonly sendUserMessage: (input: {
 		readonly session_id: SessionId
 		readonly workspace_id: WorkspaceId
+		readonly automationId?: string
 		readonly text: string
 		readonly blocks?: ReadonlyArray<TextBlock>
 		readonly images?: ReadonlyArray<MessageImage>
@@ -840,6 +842,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 		sessionId: string,
 		input: {
 			readonly eventId: string
+			readonly automationId?: string
 			readonly turn: number
 			readonly type: string
 			readonly payload: unknown
@@ -2425,6 +2428,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					for (const [idx, msg] of input.messages.entries()) {
 						const eventId = submittedSessionEventId(input.session_id, `evt_initial_${idx}`)
 						yield* appendAndPublish(input.session_id, {
+							...(input.automationId === undefined ? {} : { automationId: input.automationId }),
 							eventId,
 							turn,
 							type: "user.message",
@@ -2627,6 +2631,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 						runId: yield* nextUuid(),
 						expectedTenantId: input.workspace_id,
 						inputId: eventId,
+						...(input.automationId === undefined ? {} : { automationId: input.automationId }),
 						text: input.text,
 						images: input.images ?? [],
 						maxPending: MAX_PENDING_USER_MESSAGES,

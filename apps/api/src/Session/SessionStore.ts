@@ -159,6 +159,7 @@ export const SessionTimeUsageOutboxPayload = Schema.Struct({
 	workspaceId: Schema.String,
 	sessionId: Schema.String,
 	agentId: Schema.String,
+	automationId: Schema.optionalKey(Schema.String),
 	meter: Schema.Literals(["machine", "agent"]).pipe(
 		Schema.withDecodingDefaultKey(Effect.succeed("machine" as const)),
 	),
@@ -332,6 +333,7 @@ export interface ActiveRunHeartbeat {
 export interface SubmitUserInputRequest {
 	readonly runId: string
 	readonly inputId: string
+	readonly automationId?: string
 	readonly text: string
 	readonly images: ReadonlyArray<typeof SessionPendingInputImageSchema.Type>
 	readonly maxPending: number
@@ -1578,6 +1580,7 @@ export const makeSessionStore = (
 
 	const appendEvent = async (input: {
 		readonly eventId: string
+		readonly automationId?: string
 		readonly turn: number
 		readonly type: string
 		readonly payload: unknown
@@ -1616,7 +1619,7 @@ export const makeSessionStore = (
 		const commitId = input.commitId ?? null
 		const inserted = sqlOne(
 			sql,
-			"INSERT INTO events (event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(event_id) DO NOTHING RETURNING seq",
+			"INSERT INTO events (event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at, automation_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(event_id) DO NOTHING RETURNING seq",
 			input.eventId,
 			input.turn,
 			input.type,
@@ -1625,6 +1628,7 @@ export const makeSessionStore = (
 			rawBytes.byteLength,
 			commitId,
 			ts,
+			input.automationId ?? null,
 		)
 		if (inserted !== undefined) {
 			if (
@@ -1638,9 +1642,14 @@ export const makeSessionStore = (
 			if (time !== undefined) {
 				const ids = sqlOne(
 					sql,
-					"SELECT session_id, tenant_id, agent_id FROM session_meta WHERE id = 1",
+					`SELECT session_id, tenant_id, agent_id,
+(SELECT CASE WHEN count(*)=count(automation_id) AND min(automation_id)=max(automation_id) THEN min(automation_id) END
+FROM events WHERE turn=? AND type='user.message') AS owner
+FROM session_meta WHERE id=1`,
+					input.turn,
 				)
 				if (ids !== undefined) {
+					const automationId = rowNullableString(ids, "owner")
 					enqueueOutbox(
 						"time_usage",
 						{
@@ -1648,6 +1657,7 @@ export const makeSessionStore = (
 							workspaceId: rowString(ids, "tenant_id"),
 							sessionId: rowString(ids, "session_id"),
 							agentId: rowString(ids, "agent_id"),
+							...(automationId === null ? {} : { automationId }),
 							meter: time.meter,
 							durationMs: time.durationMs,
 							occurredAt: ts,
@@ -2863,13 +2873,14 @@ export const makeSessionStore = (
 					}
 					const inserted = sqlOne(
 						sql,
-						"INSERT INTO events (event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at) VALUES (?, ?, 'user.message', ?, ?, ?, NULL, ?) RETURNING seq",
+						"INSERT INTO events (event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at, automation_id) VALUES (?, ?, 'user.message', ?, ?, ?, NULL, ?, ?) RETURNING seq",
 						input.inputId,
 						turn,
 						preparedEvent.payloadJson,
 						preparedEvent.spilloverR2Key,
 						preparedEvent.bytes,
 						ts,
+						input.automationId ?? null,
 					)
 					if (inserted === undefined) {
 						throw new Error(`Event ${input.inputId} missing after insert`)
