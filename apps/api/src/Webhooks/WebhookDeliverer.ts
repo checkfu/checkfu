@@ -1,3 +1,4 @@
+import { Metrics } from "../Metrics.ts"
 import type { WebhookEndpointState } from "@checkfu/domain/Webhook"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import type { WebhookDeliveryId, WebhookId } from "@checkfu/sdk/Schemas"
@@ -116,10 +117,11 @@ const webhookDelivererObject = Effect.map(
 		const masterKey = yield* WebhookSigningMasterKey
 		const requireProxy = yield* WebhookDeliveryRequiresProxy
 		const dispatchGuard = yield* WebhookDispatchGuard
+		const metrics = yield* Metrics
 		const sendAttempt = yield* WebhookAttemptSend
-		return { tenants, mac, random, masterKey, requireProxy, dispatchGuard, sendAttempt }
+		return { tenants, mac, random, masterKey, requireProxy, dispatchGuard, sendAttempt, metrics }
 	}),
-	({ tenants, mac, random, masterKey, requireProxy, dispatchGuard, sendAttempt }) =>
+	({ tenants, mac, random, masterKey, requireProxy, dispatchGuard, sendAttempt, metrics }) =>
 		Effect.gen(function* () {
 			const { storage } = yield* ObjectState
 			const readRetained = yield* RetainedQueue
@@ -179,6 +181,7 @@ const webhookDelivererObject = Effect.map(
 					const engine = yield* readyEngine(webhookId, () => Effect.void)
 					const result = yield* engine
 						.drainDue({
+							observe: (sample) => metrics.deliveryObserved("webhook", sample),
 							readEndpoint: Effect.map(tenants.getWebhookById(webhookId), toWebhookEndpointState),
 							recordOutcome: (input) =>
 								Effect.map(

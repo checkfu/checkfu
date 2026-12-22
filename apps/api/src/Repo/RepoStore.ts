@@ -823,6 +823,7 @@ export const makeRepoStore = (
 		const report = await drainSqlOutbox<{
 			readonly sha256: string
 			readonly queuedAt: number
+			readonly dueAt: number
 			readonly attempts: number
 		}>({
 			sql,
@@ -832,12 +833,13 @@ export const makeRepoStore = (
 			selectDue: (dueBeforeMs, limit) =>
 				sqlAll(
 					sql,
-					"SELECT sha256, queued_at, attempts FROM r2_outbox WHERE next_attempt_at <= ? ORDER BY next_attempt_at ASC, sha256 ASC LIMIT ?",
+					"SELECT sha256, queued_at, attempts, next_attempt_at FROM r2_outbox WHERE next_attempt_at <= ? ORDER BY next_attempt_at ASC, sha256 ASC LIMIT ?",
 					dueBeforeMs,
 					limit,
 				).map((row) => ({
 					sha256: rowString(row, "sha256"),
 					queuedAt: rowNumber(row, "queued_at"),
+					dueAt: rowNumber(row, "next_attempt_at"),
 					attempts: rowNumber(row, "attempts"),
 				})),
 			claimRow: (item, claimUntilMs, claimId) => {

@@ -1,10 +1,18 @@
+import { readFileSync } from "node:fs"
+import { DatabaseSync } from "node:sqlite"
 import type { DataPoint } from "@alchemy.run/cloudflare/AnalyticsEngine"
 import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { statusOf } from "../src/Http/Api.ts"
 import { handled } from "../src/Http/HttpHelpers.ts"
-import { Metrics, commandRejectionOf, makeMetrics, toolFailuresOf } from "../src/Metrics.ts"
+import {
+	Metrics,
+	deliveryObservations,
+	commandRejectionOf,
+	makeMetrics,
+	toolFailuresOf,
+} from "../src/Metrics.ts"
 
 const recordingSink = (points: Array<DataPoint>) =>
 	Layer.succeed(
@@ -128,5 +136,79 @@ it.effect("counts a rejection the HTTP layer maps to an error response", () =>
 				doubles: [1],
 			},
 		])
+	}),
+)
+
+it.effect("reports bounded delivery dimensions and never retries a broken metric sink", () =>
+	Effect.gen(function* () {
+		const writes: Array<DataPoint> = []
+		const metrics = makeMetrics((point) =>
+			Effect.sync(() => {
+				writes.push(point)
+			}).pipe(Effect.andThen(Effect.fail("unreachable"))),
+		)
+		yield* metrics.deliveryObserved("webhook", {
+			state: "terminal",
+			failure: "recipient",
+			overdueMs: 22,
+			ageMs: 100,
+		})
+		expect(writes).toEqual([
+			{
+				indexes: ["delivery_observed"],
+				blobs: ["delivery_observed", "webhook", "terminal", "recipient"],
+				doubles: [22, 100],
+			},
+		])
+	}),
+)
+
+it("keeps quiet, delayed, duplicated and missing samples distinct in the documented query", () => {
+	const docs = readFileSync(new URL("../DeliveryMetrics.md", import.meta.url), "utf8")
+	const query = docs.split("# `delivery_observed`")[1]?.split("```sql")[1]?.split("```")[0]
+	if (query === undefined) {
+		throw new Error("Missing outbox observation query")
+	}
+	using db = new DatabaseSync(":memory:")
+	db.function("toStartOfMinute", (value) => Math.floor(Number(value) / 60) * 60)
+	db.exec(`
+ CREATE TABLE checkfu_production_metrics (timestamp INTEGER,index1 TEXT,blob2 TEXT,blob3 TEXT,blob4 TEXT,double1 REAL,double2 REAL,_sample_interval INTEGER);
+ INSERT INTO checkfu_production_metrics VALUES
+ (610,'delivery_observed','session','empty','none',0,0,1),
+ (610,'delivery_observed','status_sync','delayed','none',0,550,1),
+ (610,'delivery_observed','usage_settlement','due','none',55,99,2),
+ (611,'delivery_observed','usage_settlement','due','none',55,99,2),
+ (100,'delivery_observed','webhook','terminal','recipient',100,200,1)
+ `)
+	const rows = db.prepare(query.replace("NOW() - INTERVAL '5' MINUTE", "620 - 300")).all()
+	expect(rows).toHaveLength(3)
+	expect(rows[0]).toMatchObject({
+		kind: "usage_settlement",
+		oldest_overdue_ms: 55,
+		observed: 600,
+		estimated_observations: 4,
+	})
+	expect(rows).toContainEqual(expect.objectContaining({ kind: "session", state: "empty" }))
+	expect(rows).toContainEqual(
+		expect.objectContaining({ kind: "status_sync", state: "delayed", oldest_overdue_ms: 0 }),
+	)
+})
+
+it.effect("bounds each drain by distinct delivery labels and retains both peaks", () =>
+	Effect.gen(function* () {
+		const batch = deliveryObservations()
+		for (let i = 0; i < 100; i++) {
+			batch.add("usage_settlement", { state: "due", failure: "none", overdueMs: i, ageMs: 300 - i })
+		}
+		const points: Array<DataPoint> = []
+		yield* batch.write(
+			makeMetrics((point) =>
+				Effect.sync(() => {
+					points.push(point)
+				}),
+			),
+		)
+		expect(points).toHaveLength(1)
+		expect(points[0]?.doubles).toEqual([99, 300])
 	}),
 )
