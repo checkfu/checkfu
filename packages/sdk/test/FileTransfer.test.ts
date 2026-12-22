@@ -312,7 +312,10 @@ describe("files.upload / files.content (hand-written: Forge skips byte bodies)",
 
 		it("sends a file over 16 MiB in parts, retries a failed part, and completes it with its SHA-256", async () => {
 			const partSize = FILE_PART_BYTES
-			const data = Uint8Array.from({ length: 2 * partSize + 5 }, (_, index) => (index * 13) % 256)
+			const data = new Uint8Array(2 * partSize + 5)
+			for (let index = 0; index < data.length; index++) {
+				data[index] = (index * 13) % 256
+			}
 			const digest = await sha256Hex(data)
 			const parts = new Map<number, Uint8Array>()
 			const seen: Array<string> = []
@@ -345,7 +348,10 @@ describe("files.upload / files.content (hand-written: Forge skips byte bodies)",
 				if (part !== null) {
 					if (part[1] === "2" && !failedOnce) {
 						failedOnce = true
-						return Response.json({ error: { type: "api_error", message: "busy" } }, { status: 503 })
+						return Response.json(
+							{ error: { type: "api_error", message: "busy" } },
+							{ status: 503, headers: { "retry-after-ms": "0" } },
+						)
 					}
 					parts.set(Number(part[1]), new Uint8Array(await request.arrayBuffer()))
 					return Response.json({ ...uploadBody, uploaded_parts: [...parts.keys()] })
