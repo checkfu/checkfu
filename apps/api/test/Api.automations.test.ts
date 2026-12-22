@@ -5,7 +5,11 @@ import {
 	SessionPlatformEvents,
 } from "../src/RuntimeDrivers.ts"
 
-import type { PlatformPage } from "../src/Workflow/PlatformDispatch.ts"
+import * as TestClock from "effect/testing/TestClock"
+import { makeTestDoSql } from "./helpers/DoSqlite.ts"
+import { makeAutomationStore } from "../src/Workflow/AutomationStore.ts"
+import { makeAlarmJobs } from "../src/Sqlite/AlarmJobs.ts"
+import { PlatformPage, PlatformDriver } from "../src/Workflow/PlatformDispatch.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { makeAutomationListingRow } from "../src/Workflow/AutomationArchive.ts"
 import { makeAutomationRunExecutor } from "../src/Workflow/AutomationRunExecutor.ts"
@@ -3329,10 +3333,259 @@ it(
 	},
 )
 
+it("retries an unavailable platform origin without starting a new chain", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const { agentId, environmentId } = yield* prerequisites(apiFetch)
+			const session = yield* call<{ id: string }>(apiFetch, "POST", "/v1/sessions", {
+				agent: agentId,
+				environment_id: environmentId,
+			})
+			const sid = session.body.id
+			const create = Effect.fnUntraced(function* (name: string) {
+				const automation = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name,
+					agent: agentId,
+					environment_id: environmentId,
+					initial_events: message("Observe."),
+					platform_triggers: [
+						"session.status_idled",
+						"automation_run.succeeded",
+						"file.created",
+						"artifact.created",
+					].map((event) => ({ event })),
+					start: "finish",
+					nodes: { finish: { type: "end", result: "{{trigger.body.automation_id}}" } },
+				})
+				expect(automation.status).toBe(201)
+				return automation.body.id
+			})
+			const a = yield* create("Ancestor")
+			const b = yield* create("Producer")
+			const c = yield* create("Independent")
+			const workspaceId = DEFAULT_WORKSPACE_ID
+			const sessions = yield* SessionClient
+			const clients = yield* AutomationClient
+			let unavailable = "session"
+			const runId = "arun_origin"
+			const context = JSON.stringify({ automation_run: { automation_id: b, run_id: runId } })
+			let triggerJson = JSON.stringify({
+				run: 1,
+				trigger_type: "platform",
+				platform_origin: { depth: 2, ancestors: [a] },
+			})
+			const executor = yield* makeAutomationRunExecutor.pipe(
+				Effect.provideService(SessionClient, {
+					forSession: (id) => {
+						const stub = sessions.forSession(id)
+						if (id !== sid) {
+							return stub
+						}
+						return {
+							...stub,
+							getSnapshot: () =>
+								unavailable === "session"
+									? Effect.die(new Error("offline"))
+									: stub.getSnapshot().pipe(
+											Effect.map(
+												(snapshot) =>
+													snapshot && {
+														...snapshot,
+														details: { ...snapshot.details, system_context_json: context },
+													},
+											),
+										),
+						}
+					},
+				}),
+				Effect.provideService(AutomationClient, {
+					...clients,
+					forRun: (id) => {
+						const stub = clients.forRun(id)
+						if (id !== runId) {
+							return stub
+						}
+						return {
+							...stub,
+							getRun: () =>
+								unavailable === "run"
+									? Effect.die(new Error("offline"))
+									: Effect.succeed({
+											runId,
+											automationId: b,
+											tenantId: workspaceId,
+											status: "completed" as const,
+											triggerJson,
+											graphJson: "",
+											outputsJson: "",
+											error: null,
+											strikeTimestamps: [],
+											createdAt: 1,
+											updatedAt: 1,
+											finishedAt: 1,
+										}),
+						}
+					},
+				}),
+			)
+			const event = {
+				workspaceId,
+				eventId: "origin",
+				eventType: "session.status_idled",
+				resourceType: "session",
+				resourceId: sid,
+				occurredAt: Date.parse(NOW),
+			}
+			const page = {
+				event,
+				attempt: "same",
+				after: "",
+				first: [a, b, c].map((id) => ({ id, epoch: null })),
+			}
+			const counts = () =>
+				Effect.forEach([a, b, c], (id) =>
+					clients
+						.forAutomation(id)
+						.getDetails()
+						.pipe(Effect.map((d) => d.runs_count)),
+				)
+			const failed = yield* Effect.exit(executor.dispatchPlatformPage(page))
+			expect(yield* counts()).toEqual([0, 0, 0])
+			expect(Exit.isFailure(failed)).toBe(true)
+			for (const id of [a, b, c]) {
+				expect(
+					yield* clients
+						.forAutomation(id)
+						.getPollingCursor("$internal:platform_event:session.status_idled:delivery:origin"),
+				).toBeNull()
+			}
+			unavailable = "run"
+			expect(Exit.isFailure(yield* Effect.exit(executor.dispatchPlatformPage(page)))).toBe(true)
+			expect(yield* counts()).toEqual([0, 0, 0])
+			unavailable = ""
+			yield* executor.dispatchPlatformPage(page)
+			yield* executor.dispatchPlatformPage(page)
+			expect(yield* counts()).toEqual([0, 0, 1])
+			const result = yield* readSettledRun(
+				call<RunBody>(apiFetch, "GET", `/v1/automations/${c}/runs/1`),
+			)
+			expect(result.body).toMatchObject({ status: "succeeded", result: b })
+			const fromRun = {
+				...event,
+				eventId: "direct",
+				eventType: "automation_run.succeeded",
+				resourceType: "automation_run",
+				resourceId: runId,
+				automationId: b,
+			}
+			const fromFile = {
+				...event,
+				eventId: "file",
+				eventType: "file.created",
+				resourceType: "file",
+				resourceId: "file_1",
+				originSessionId: sid,
+			}
+			const fromArtifact = {
+				...fromFile,
+				eventId: "artifact",
+				eventType: "artifact.created",
+				resourceType: "artifact",
+				resourceId: "art_1",
+			}
+			const durable = { event: fromRun, attempt: "later", after: b, retry: c }
+			const graph = Layer.mergeAll(
+				Layer.effect(PlatformDriver, PlatformDriver),
+				Layer.succeed(AutomationRunExecutor, executor),
+				Layer.mock(McpEventRunner, {}),
+			)
+			const { sql, close } = makeTestDoSql()
+			try {
+				makeAutomationStore(sql)
+				const reopen = () => makeAlarmJobs(sql, { setAlarm: () => {} })
+				const alarms = reopen()
+				yield* Effect.promise(() =>
+					alarms.schedule({
+						jobId: "platform:later:retry:" + c,
+						kind: "platform",
+						policy: "retry",
+						payload: durable,
+						dueAt: 1,
+					}),
+				)
+				const deliver = Effect.gen(function* () {
+					const driver = yield* PlatformDriver
+					const runtime = yield* Effect.context<never>()
+					return (now: number) =>
+						Effect.promise(() =>
+							reopen().runDue(now, {
+								platform: async (job) => {
+									const saved = Schema.decodeSync(Schema.fromJsonString(PlatformPage))(
+										job.payloadJson,
+									)
+									expect(saved).toEqual(durable)
+									await Effect.runPromiseWith(runtime)(driver(saved))
+								},
+							}),
+						)
+				})
+				yield* Effect.gen(function* () {
+					const fire = yield* deliver
+					unavailable = "run"
+					expect(yield* fire(1)).toMatchObject({ retried: 1 })
+					expect(yield* counts()).toEqual([0, 0, 1])
+					unavailable = ""
+					expect(yield* fire(5001)).toMatchObject({ succeeded: 1 })
+					expect(reopen().list()).toEqual([])
+				}).pipe(Effect.provide(withRuntimeDrivers(graph, automationDrivers)))
+				yield* executor.dispatchPlatformPage(durable)
+				expect(yield* counts()).toEqual([0, 0, 2])
+			} finally {
+				close()
+			}
+
+			const valid = triggerJson
+			for (const raw of [
+				"",
+				"invalid",
+				JSON.stringify({ run: 1, trigger_type: "platform" }),
+				JSON.stringify({
+					run: 1,
+					trigger_type: "platform",
+					platform_origin: { depth: 3, ancestors: [a] },
+				}),
+			]) {
+				triggerJson = raw
+				yield* executor.dispatchPlatformPage({ ...page, event: fromArtifact })
+			}
+			yield* executor.dispatchPlatformPage({
+				...page,
+				event: { ...fromFile, originSessionId: "missing" },
+			})
+			expect(yield* counts()).toEqual([0, 0, 2])
+			triggerJson = valid
+			yield* executor.dispatchPlatformPage({ ...page, event: fromArtifact })
+			expect(yield* counts()).toEqual([0, 0, 3])
+			yield* Effect.gen(function* () {
+				unavailable = "session"
+				yield* executor.dispatchPlatformEvent(fromFile)
+				unavailable = ""
+				yield* TestClock.adjust("4999 millis")
+				expect(yield* counts()).toEqual([0, 0, 3])
+				yield* TestClock.adjust("1 millis")
+				expect(yield* counts()).toEqual([0, 0, 4])
+			}).pipe(Effect.provide(TestClock.layer()))
+		}),
+	))
+
 it("starts one run when the same Session lifecycle delivery is replayed", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {
 			const { agentId, environmentId } = yield* prerequisites(apiFetch)
+			const session = yield* call<{ id: string }>(apiFetch, "POST", "/v1/sessions", {
+				agent: agentId,
+				environment_id: environmentId,
+			})
 			const automation = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
 				name: "Observe an idle Session",
 				agent: agentId,
@@ -3354,7 +3607,7 @@ it("starts one run when the same Session lifecycle delivery is replayed", () =>
 				event_type: "session.status_idled",
 				event_id: "evt_replay_1",
 				resource_type: "session",
-				resource_id: "sess_replay_1",
+				resource_id: session.body.id,
 				occurred_at: yield* Clock.currentTimeMillis,
 			} as const
 			const replay = Effect.gen(function* () {
