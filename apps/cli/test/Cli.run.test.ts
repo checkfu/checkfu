@@ -47,6 +47,30 @@ const waitUntilAgentListed = <E, R>(run: Effect.Effect<CliRunResult, E, R>, name
 	)
 
 describe("checkfu run", () => {
+	it.live("keeps agent_ values on the ID path even when a name matches", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const env = { CHECKFU_API_KEY: TEST_API_KEY }
+				const name = "agent_Product Support"
+				const created = yield* cli.run(["agents", "create", "--name", name, "--model", "o3"], {
+					env,
+				})
+				expect(created.exitCode, created.stderr).toBe(0)
+				const { id } = JSON.parse(created.stdout) as { id: string }
+				yield* waitUntilAgentListed(cli.run(["agents", "list", "--name", name], { env }), name)
+				for (const value of [name, "agent_missing"]) {
+					const result = yield* cli.run(["run", "--agent", value, "hello"], { env })
+					expect(result.exitCode).toBe(NOT_FOUND_EXIT_CODE)
+					expect(result.stderr).toContain("agents list --name")
+					expect(result.stderr).toContain("request_id")
+				}
+				const run = yield* cli.run(["run", "--agent", id, "hello"], { env })
+				expect(run.exitCode, run.stderr).toBe(0)
+			}),
+		),
+	)
+
 	it.live("compares requested models with the effective Session runtime", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
