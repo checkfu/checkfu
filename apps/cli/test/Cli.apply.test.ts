@@ -80,6 +80,41 @@ describe("YAML projects", () => {
 			),
 		))
 
+	it.each([
+		["name: &agent Review\ndescription: *agent", "alias"],
+		["name: Review\nmetadata:\n  2026: year", "Quote"],
+		['name: Review\nmetadata:\n  "2026": year', null],
+	] as const)("uses the same agent YAML policy for files and stdin: %s", (body, hint) =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const file = path.join(root, "agent.yaml")
+					const fileSystem = NodeFileSystem.layer
+					const source = `${body}\nmodel: fixture-model\n`
+					yield* fs.writeFileString(file, source)
+					const results = [
+						yield* cli.run(["agent", "validate", file], { fileSystem }),
+						yield* cli.run(
+							["apply", "--lock-file", path.join(root, "checkfu-lock.json"), "--dry-run", root],
+							{ fileSystem },
+						),
+						yield* cli.run(["agents", "create"], { stdin: source }),
+					]
+					for (const result of results) {
+						expect(result.exitCode, result.stderr).toBe(hint === null ? 0 : USAGE_EXIT_CODE)
+						if (hint !== null) {
+							expect(result.stderr.toLowerCase()).toContain(hint.toLowerCase())
+						}
+					}
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		),
+	)
+
 	it("preserves an agent profile through apply and export", () =>
 		Effect.runPromise(
 			Effect.scoped(
