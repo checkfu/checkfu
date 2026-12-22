@@ -1,4 +1,5 @@
 import { MessageAgentBody } from "@checkfu/sdk/Api"
+import { idempotencyHeaderError } from "@checkfu/sdk/IdempotencyKey"
 import { MAX_ARTIFACT_BODY_BYTES } from "@checkfu/sdk/Schemas"
 import * as McpProtocol from "effect/ai/McpProtocol"
 import * as McpServer from "effect/ai/McpServer"
@@ -159,6 +160,7 @@ const executeOneCall = (
 		readonly idempotencyKey?: string | undefined
 	},
 	readOnly: boolean,
+	index?: number,
 ): Effect.Effect<Schema.JsonObject, Schema.Json> =>
 	Effect.gen(function* () {
 		const scopedClient = HttpClient.withScope(client)
@@ -174,9 +176,14 @@ const executeOneCall = (
 				: HttpClientRequest.setHeader("idempotency-key", call.idempotencyKey),
 			call.body === undefined ? (self) => self : HttpClientRequest.bodyJsonUnsafe(call.body),
 		)
-		const hasRetryKey = call.idempotencyKey !== undefined
-		const unknownOutcome = () => noUsableReply(readOnly, hasRetryKey)
 		let successful = false
+		const unknownOutcome = () =>
+			noUsableReply(
+				readOnly,
+				call.operation.idempotencyKey !== undefined && call.idempotencyKey !== undefined,
+				successful,
+				index,
+			)
 		return yield* Effect.gen(function* () {
 			const response = yield* Effect.mapError(scopedClient.execute(request), unknownOutcome)
 			successful = response.status >= 200 && response.status < 300
@@ -222,15 +229,7 @@ const executeOneCall = (
 			Effect.scoped,
 			Effect.timeoutOrElse({
 				duration: responseBudget(call.operation, call.body),
-				orElse: () =>
-					Effect.fail(
-						successful && !readOnly
-							? toolError(
-									"service_unavailable",
-									`The Checkfu API accepted this call, but the response data did not arrive before the deadline. ${hasRetryKey ? "Retry this tool with the same arguments and idempotency_key." : "Read the resource to confirm the result before retrying."}`,
-								)
-							: unknownOutcome(),
-					),
+				orElse: () => Effect.fail(unknownOutcome()),
 			}),
 			Effect.interruptible,
 		)
@@ -248,7 +247,9 @@ const executeInOrder = (
 	Effect.gen(function* () {
 		const results: Array<Schema.JsonObject> = []
 		for (const [index, call] of calls.entries()) {
-			const outcome = yield* Effect.result(executeOneCall(client, call, readOnly))
+			const outcome = yield* Effect.result(
+				executeOneCall(client, call, readOnly, calls.length > 1 ? index : undefined),
+			)
 			if (Result.isFailure(outcome)) {
 				if (calls.length === 1) {
 					return yield* Effect.fail(outcome.failure)
@@ -561,6 +562,26 @@ const makeCodeMode = (
 							)
 						}
 						const operation = yield* resolveOperation(method, normalizedPath)
+						if (call.idempotency_key !== undefined) {
+							if (operation.idempotencyKey === undefined) {
+								return yield* Effect.fail(
+									toolError(
+										"invalid_request_error",
+										`${manifestKey} does not accept idempotency_key.`,
+									),
+								)
+							}
+							const invalid = idempotencyHeaderError(call.idempotency_key)
+							if (invalid !== undefined) {
+								return yield* Effect.fail(
+									toolError("invalid_request_error", `idempotency_key ${invalid}`),
+								)
+							}
+						} else if (operation.idempotencyKey === "required") {
+							return yield* Effect.fail(
+								toolError("invalid_request_error", `${manifestKey} requires idempotency_key.`),
+							)
+						}
 						validated.push({
 							operation,
 							method,

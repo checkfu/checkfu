@@ -481,6 +481,84 @@ describe("Checkfu Code Mode MCP server", () => {
 			}).pipe(Effect.scoped),
 	)
 
+	it.live("checks retry keys before writes and limits timeout advice to the failed call", () =>
+		Effect.gen(function* () {
+			const mcp = makeMcpWebHandler()
+			yield* Effect.addFinalizer(() => Effect.promise(() => mcp.dispose()))
+			const clock = yield* TestClock.make()
+			for (const mode of ["legacy", "auto"] as const) {
+				const sent: Array<string> = []
+				const dispatched = Promise.withResolvers<void>()
+				const api: ApiBinding["Service"] = {
+					fetch: async (input, init) => {
+						const request = new Request(input, init)
+						const path = new URL(request.url).pathname
+						if (path === CREDENTIAL_CHECK_PATH) {
+							return Response.json({ type: "authentication_verified" })
+						}
+						sent.push(path)
+						if (path === "/v1/coding_tasks") {
+							dispatched.resolve()
+							return new Promise<Response>(() => {})
+						}
+						return Response.json({ ok: true })
+					},
+				}
+				const context = Context.make(ApiBinding, api).pipe(Context.add(Clock.Clock, clock))
+				const client = new Client(
+					{ name: "checkfu-test", version: "1" },
+					{ versionNegotiation: { mode } },
+				)
+				yield* Effect.promise(() =>
+					client.connect(
+						new StreamableHTTPClientTransport(new URL(MCP_URL), {
+							requestInit: { headers: { authorization: `Bearer ${TEST_API_KEY}` } },
+							fetch: (input, init) => mcp.handler(new Request(input, init), context),
+						}),
+					),
+				)
+				try {
+					const first = { method: "POST", path: "/v1/decisions" }
+					const task = { method: "POST", path: "/v1/coding_tasks" }
+					const batch = (second: typeof first, idempotency_key: string) =>
+						client.callTool({
+							name: "execute_write",
+							arguments: {
+								endpoints: [first, task],
+								calls: [first, { ...second, idempotency_key }, first],
+							},
+						})
+					for (const [target, key] of [
+						[first, "unsupported"],
+						[task, " "],
+						[task, "bad\nkey"],
+					] as const) {
+						const result = yield* Effect.promise(() => batch(target, key))
+						expect(JSON.stringify(result.content)).toContain("invalid_request_error")
+						expect(sent).toEqual([])
+					}
+					const result = batch(task, "retry_task")
+					yield* Effect.promise(() => dispatched.promise)
+					yield* clock.adjust("61 seconds")
+					const answer = yield* Effect.promise(() => result)
+					const content = answer.content as ReadonlyArray<{ text: string }>
+					const error = JSON.parse(content[0]?.text ?? "{}") as { error: { message: string } }
+					expect(error).toMatchObject({
+						results: [{ ...first, status: 200 }],
+						failed_call: { ...task, index: 1 },
+						not_run: [first],
+					})
+					expect(error.error.message).toContain("Retry only calls[1]")
+					expect(error.error.message).toContain("same arguments and idempotency_key")
+					expect(error.error.message).not.toContain("Retry this tool")
+					expect(sent).toEqual([first.path, task.path])
+				} finally {
+					yield* Effect.promise(() => client.close())
+				}
+			}
+		}).pipe(Effect.scoped),
+	)
+
 	it.live("refuses every operation excluded from MCP before calling the API", () =>
 		Effect.gen(function* () {
 			const { fetchWeb, apiRequests } = yield* makeTestServer

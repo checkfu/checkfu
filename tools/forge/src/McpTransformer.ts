@@ -324,6 +324,13 @@ const projectOperation = (
 		method: toMcpHttpMethod(httpMethod, label),
 		path: method.path,
 		readOnly,
+		...(idempotencyHeader === undefined
+			? {}
+			: {
+					idempotencyKey: idempotencyHeader.required
+						? ("required" as const)
+						: ("optional" as const),
+				}),
 		idempotent: operation.retrySafety === "idempotent" || operation.requiresIdempotencyKey,
 		destructive: !readOnly && exposure.destructive !== false,
 	}
