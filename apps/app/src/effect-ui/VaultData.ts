@@ -94,12 +94,16 @@ export class ListVaultCredentials extends Query.InfiniteService<ListVaultCredent
 		args: VaultKey,
 		page: Schema.Struct({
 			data: Schema.Array(Credential),
+			cursor: Schema.NullOr(Schema.String),
 			next_page: Schema.NullOr(Schema.String),
 		}),
 		items: (page) => page.data,
 		key: (credential) => credential.id,
 		cursor: Schema.String,
-		next: (page) => Option.fromNullishOr(page.next_page),
+		next: ({ next_page: next }, pages) =>
+			next === null || next.trim() === "" || pages.some(({ cursor }) => cursor === next)
+				? Option.none()
+				: Option.some(next),
 		error: CollectionError,
 		staleTime: 0,
 	},
@@ -113,7 +117,11 @@ export class ListVaultCredentials extends Query.InfiniteService<ListVaultCredent
 					Option.getOrUndefined(cursor),
 					signal,
 				)
-				return { data: list.data.map(credentialView), next_page: list.next_page }
+				return {
+					data: list.data.map(credentialView),
+					cursor: Option.getOrNull(cursor),
+					next_page: list.next_page,
+				}
 			},
 			catch: collectionError,
 		}),

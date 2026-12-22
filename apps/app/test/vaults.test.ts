@@ -671,6 +671,44 @@ describe("vault pages", () => {
 		},
 	)
 
+	it.each([{ tokens: ["   "] }, { tokens: ["A", "A"] }, { tokens: ["A", "B", "A"] }])(
+		"stops an incomplete credential list at $tokens",
+		async ({ tokens }) => {
+			const cursors: Array<string | null> = []
+			const sent = stubApi(({ path }) => {
+				if (!path.startsWith(ownerPath + "/credentials?")) {
+					return { body: path === ownerPath ? vault : pageOf([]) }
+				}
+				cursors.push(new URL(path, "http://dashboard.test").searchParams.get("page"))
+				return {
+					body: {
+						data: cursors.length === 2 ? [] : [credential],
+						next_page: tokens[cursors.length - 1] ?? null,
+					},
+				}
+			})
+			const page = await openVault()
+			try {
+				for (let i = 1; i < tokens.length; i++) {
+					await click(button(page.container, "Load older credentials"))
+				}
+				expect(page.container.textContent).not.toContain("Load older credentials")
+				expect(page.container.textContent).toContain("Credential list may be incomplete")
+				expect(page.container.querySelectorAll("tbody tr")).toHaveLength(1)
+				expect(cursors).toEqual([null, ...tokens.slice(0, -1)])
+				await click(button(page.container, "Try again"))
+				await waitFor(() =>
+					expect(page.container.textContent).not.toContain("Credential list may be incomplete"),
+				)
+				expect(cursors.at(-1)).toBeNull()
+				expect(cursors).toHaveLength(tokens.length + 1)
+				expect(sent.every((request) => request.method === "GET")).toBe(true)
+			} finally {
+				await page.unmount()
+			}
+		},
+	)
+
 	it("reaches a credential older than the first page", async () => {
 		const older = { ...credential, id: "vcrd_old", display_name: "Older" }
 		const sent = stubApi((request) =>
