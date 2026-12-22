@@ -94,6 +94,7 @@ const ApprovalResponse = Schema.Struct({ error: Schema.NullOr(CollectionError) }
 const Model = Schema.Struct({
 	taskOpen: Schema.Boolean,
 	live: Schema.NullOr(SessionUpdate),
+	disconnected: Schema.NullOr(Schema.String),
 	approval: Schema.NullOr(
 		Schema.Struct({
 			answer: ApprovalAnswer,
@@ -113,6 +114,8 @@ const Message = UiSchema.TaggedEnum({
 	ApprovalFinished: { runId: Schema.String, ...ApprovalResponse.fields },
 	ToggleTask: { open: Schema.Boolean },
 	SessionUpdated: { update: SessionUpdate },
+	SessionDisconnected: SessionKey,
+	SessionRead: {},
 })
 const statusBadge = {
 	starting: ["Starting", "blue"],
@@ -183,10 +186,20 @@ const followRunSession = (sessionId: string, after: number) =>
 	Stream.unwrap(
 		Effect.promise(() =>
 			import("../session-event-stream.ts").then(({ watchSessionEvents }) =>
-				watchSessionEvents(sessionId, after, runSessionActivityOf),
+				watchSessionEvents<typeof Message.Type>(
+					sessionId,
+					after,
+					(event) => {
+						const activity = runSessionActivityOf(event)
+						return activity === undefined
+							? undefined
+							: Message.SessionUpdated({ update: { sessionId, activity } })
+					},
+					Message.SessionDisconnected({ sessionId }),
+				),
 			),
 		),
-	).pipe(Stream.map((activity) => Message.SessionUpdated({ update: { sessionId, activity } })))
+	)
 
 const latestActivity = (
 	sessionId: string | null | undefined,
@@ -279,6 +292,7 @@ export const AutomationRun = Html.component({
 		run: { query: GetAutomationRun, args: ({ props }) => target(props), dropPrevious: true },
 		sessionStatus: {
 			query: ReadRunSessionStatus,
+			onChange: () => Message.SessionRead(),
 			args: ({ queries }) => {
 				const run = valueOf(queries.run)
 				return run?.status === "started" && run.session_id !== null
@@ -310,11 +324,11 @@ export const AutomationRun = Html.component({
 				? []
 				: [Head.title(`${automation.name} · Run #${run.run} · Checkfu`)]
 		},
-		init: () => ({ taskOpen: false, live: null, approval: null }),
-		subscriptions: ({ queries }) => {
+		init: () => ({ taskOpen: false, live: null, disconnected: null, approval: null }),
+		subscriptions: ({ queries, model }) => {
 			const run = valueOf(queries.run)
 			const sessionId = run?.session_id ?? undefined
-			const snapshot = valueOf(queries.sessionStatus)
+			const snapshot = latestActivity(sessionId, valueOf(queries.sessionStatus), model.live)
 			const problem = errorOf(queries.run)
 			// The Session can advance between the Run read and attaching the event stream.
 			return [
@@ -329,20 +343,28 @@ export const AutomationRun = Html.component({
 						),
 					),
 				sessionId !== undefined &&
+					sessionId !== model.disconnected &&
 					snapshot !== undefined &&
+					snapshot.status !== "archived" &&
 					Subscription.make("run-session-status", sessionId, () =>
 						Stream.make(Message.SessionUpdated({ update: { sessionId, activity: snapshot } })).pipe(
-							Stream.concat(
-								snapshot.status === "archived"
-									? Stream.empty
-									: followRunSession(sessionId, snapshot.seq),
-							),
+							Stream.concat(followRunSession(sessionId, snapshot.seq)),
 						),
 					),
 			]
 		},
 		update: {
 			ToggleTask: ($, { open }) => $.evolve({ taskOpen: open }),
+			SessionDisconnected: ($, { sessionId }) =>
+				valueOf($.queries.run)?.session_id === sessionId
+					? $.evolve({ disconnected: sessionId })
+					: $.model,
+			SessionRead: ($) =>
+				$.model.disconnected !== null &&
+				AsyncResult.isSuccess($.queries.sessionStatus) &&
+				!$.queries.sessionStatus.waiting
+					? $.evolve({ disconnected: null })
+					: $.model,
 			SessionUpdated: ($, { update }) => {
 				const run = valueOf($.queries.run)
 				if (run?.session_id !== update.sessionId) {
@@ -416,7 +438,7 @@ export const AutomationRun = Html.component({
 					: $.run(ReloadRun.make({ id: run.automation_id, run: run.run }))
 			},
 		},
-		view: (h, { taskOpen, live, approval }) => {
+		view: (h, { taskOpen, live, approval, disconnected }) => {
 			const { id, runs, page } = h.props
 			const links = automationLinks(id, h.props.from)
 			const filter = readRunHistoryFilter(runs)
@@ -427,7 +449,9 @@ export const AutomationRun = Html.component({
 			const activity = latestActivity(run?.session_id, valueOf(h.queries.sessionStatus), live)
 			const issue = activity?.issue
 			const status = activity?.status
-			const statusError = errorOf(h.queries.sessionStatus)
+			const unavailable =
+				errorOf(h.queries.sessionStatus) !== undefined ||
+				(disconnected !== null && disconnected === run?.session_id)
 			const problem = errorOf(h.queries.run)
 			const toolOutcomeError = errorOf(h.queries.toolOutcome)
 			const history = links.detail(filter, page)
@@ -441,7 +465,7 @@ export const AutomationRun = Html.component({
 			const go = (href: string) => Message.Link({ href })
 			const link = (href: string, text: string) =>
 				routeLink(h, href, go(href)).attrs(sx(ui.underlined)).children(text)
-			const review = statusError === undefined ? activity?.review : undefined
+			const review = !unavailable ? activity?.review : undefined
 			const session =
 				run?.status === "started" && run.session_id !== null
 					? sessionPath(run.session_id, {
@@ -769,7 +793,7 @@ export const AutomationRun = Html.component({
 														h.span
 															.attr("role", "status")
 															.children(
-																statusError !== undefined
+																unavailable
 																	? "Status unavailable"
 																	: status === undefined
 																		? "Checking…"
@@ -780,7 +804,7 @@ export const AutomationRun = Html.component({
 															.on("click", Message.RefreshStatus())
 															.children("Refresh status"),
 													),
-												statusError === undefined && issue !== undefined && issueTurn !== undefined
+												!unavailable && issue !== undefined && issueTurn !== undefined
 													? h.p
 															.attrs({
 																role: "status",

@@ -1,6 +1,8 @@
 import type { JsonSessionEvent, SessionMessagePreview } from "@checkfu/sdk/client"
 import { SessionEventFields } from "@checkfu/sdk/Schemas"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { Effect, Fiber, Stream } from "effect"
+import { watchSessionEvents } from "../src/session-event-stream.ts"
 import { follow } from "../src/event-stream.ts"
 import type { Connection, RetryDecision, Source } from "../src/event-stream.ts"
 import { EventBatch } from "../src/event-tail.ts"
@@ -77,6 +79,46 @@ beforeEach(() => {
 
 afterEach(() => {
 	vi.useRealTimers()
+	vi.unstubAllGlobals()
+})
+
+it("ends the Run status stream after a signed-out probe and ignores late events", async () => {
+	const sources: Array<FakeSource> = []
+	vi.stubGlobal(
+		"EventSource",
+		class extends FakeSource {
+			constructor() {
+				super()
+				sources.push(this)
+			}
+		},
+	)
+	vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({}, { status: 401 })))
+	const values: Array<number | "signed-out"> = []
+	const fiber = Effect.runFork(
+		watchSessionEvents<number | "signed-out">("sess_1", 7, (event) => event.seq, "signed-out").pipe(
+			Stream.runForEach((value) =>
+				Effect.sync(() => {
+					values.push(value)
+				}),
+			),
+		),
+	)
+	try {
+		await vi.advanceTimersByTimeAsync(0)
+		const source = sources[0]!
+		const close = vi.spyOn(source, "close")
+		source.send(message(8))
+		source.failed()
+		await vi.advanceTimersByTimeAsync(1000)
+		source.send(message(9))
+		expect(values).toEqual([8, "signed-out"])
+		expect(fiber.pollUnsafe()).toBeDefined()
+		expect(close).toHaveBeenCalledOnce()
+		expect(sources).toHaveLength(1)
+	} finally {
+		await Effect.runPromise(Fiber.interrupt(fiber))
+	}
 })
 
 describe("following a session's events", () => {
@@ -280,6 +322,7 @@ it.each([
 		expect(received).toEqual([])
 		expect(open.mock.calls).toEqual([[3]])
 		vi.useRealTimers()
+		vi.unstubAllGlobals()
 		expect(await renderTranscript([], { preview: preview ?? null })).toContain("ABC")
 
 		start("evt_5")
