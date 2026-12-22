@@ -133,6 +133,12 @@ class Streams(unittest.IsolatedAsyncioTestCase):
                 headers = {"Content-Type": "Text/Event-Stream ; charset=utf-8"}
                 body = b'data: {"id":1}\n\n'
                 self.assertEqual(await read(), [{"id": 1}])
+                body = (
+                    '\ufeffdata: {"seq":1,"text":"hello\ufeffworld"}\n\n'
+                    'data: {"seq":2}\n\n'
+                    '\ufeffdata: {"seq":3}\n\n'
+                ).encode()
+                self.assertEqual(await read(), [{"seq": 1, "text": "hello\ufeffworld"}, {"seq": 2}])
                 status, headers, body = 204, {}, b""
                 self.assertEqual(await read(), [])
                 status, body = 401, b'{"error":"expired"}'
