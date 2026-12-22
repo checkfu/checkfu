@@ -1,9 +1,7 @@
-import { ConnectionLive } from "../src/Connection/Connection.do.ts"
-import { CustodyCipherLive } from "../src/Connection/CustodyCipherLive.ts"
-import * as Stream from "effect/Stream"
+import { RepoWorker } from "../src/Repo/RepoWorkerDef.ts"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { SessionWorkspace } from "../src/Workspace/SessionWorkspace.do.ts"
+import { makeSessionHost } from "../src/Harness/SessionHostWorker.ts"
 import { join } from "node:path"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { runPiSessionTurn } from "@checkfu/pi/pi"
@@ -24,7 +22,7 @@ import {
 	staticPiProviderRuntime,
 } from "../src/Pi/PiProviderRuntime.ts"
 import type { PiSessionProviders } from "../src/Pi/PiProviderRuntime.ts"
-import { PiSession, PiSessionLive, makePiHarnessBackend } from "../src/Pi/PiSession.do.ts"
+import { makePiHarnessBackend } from "../src/Pi/PiSession.do.ts"
 import { ApiWorker } from "../src/Api.ts"
 
 const makeTurnRequest = (turn: number, provider = "openai"): HarnessTurnRequest => ({
@@ -36,38 +34,6 @@ const makeTurnRequest = (turn: number, provider = "openai"): HarnessTurnRequest 
 	system: null,
 	text: "hello",
 })
-
-const planOnly = () => Effect.die(new Error("plan only"))
-
-const PlannedWorkspace = SessionWorkspace.make(
-	Effect.succeed(
-		Effect.succeed({
-			fetch: planOnly(),
-			enter: planOnly,
-			interrupt: planOnly,
-			checkpoint: planOnly,
-			verify: planOnly,
-			writeFile: planOnly,
-			restore: planOnly,
-			runTool: planOnly,
-			stopTask: planOnly,
-			listOutputs: planOnly,
-			readOutputs: planOnly,
-			writeScriptOutput: planOnly,
-			saveToolResultFiles: planOnly,
-			prewarm: planOnly,
-			sealTraceHeaders: planOnly,
-			sendTrace: planOnly,
-			serviceStatus: planOnly,
-			environmentBuild: planOnly,
-			prepare: planOnly,
-			storeRepositoryToken: planOnly,
-			configureStorage: planOnly,
-			rewrapRepositoryTokens: planOnly,
-			discard: planOnly,
-		}),
-	),
-)
 
 describe("PiProviderRuntime", () => {
 	it.effect("resolves static provider credentials and models without reading environment", () =>
@@ -190,8 +156,46 @@ describe("PiProviderRuntime", () => {
 		),
 	)
 
+	it.effect(
+		"plans a source entry with a deployment idle time, vault encryption and telemetry",
+		() =>
+			Effect.gen(function* () {
+				const source = { provider: "session-host-fixture", devMode: "bundle" } as const
+				const host = makeSessionHost({
+					source,
+					providers: "workspace-only",
+					machineIdle: Effect.succeed("3 minutes" as const),
+				})
+				const props = yield* host.props
+				expect(props).not.toHaveProperty("main")
+				expect(props).toMatchObject({
+					source,
+					workersDev: false,
+					dev: { port: 1339 },
+					env: {
+						CHECKFU_MACHINE_IDLE: "180000 millis",
+						CHECKFU_TURN_TELEMETRY_URL: "http://127.0.0.1:8001",
+					},
+				})
+				expect(props.env).toHaveProperty("CHECKFU_VAULT_ENCRYPTION_KEYS")
+				expect(props.env).not.toHaveProperty("AI")
+				expect(props.env).not.toHaveProperty("OPENAI_API_KEY")
+			}).pipe(
+				Effect.provide(
+					ConfigProvider.layer(
+						ConfigProvider.fromEnv({
+							env: {
+								OPENAI_API_KEY: "provider-key",
+								CHECKFU_VAULT_ENCRYPTION_KEYS: "vault-key",
+								CHECKFU_TURN_TELEMETRY_URL: "http://127.0.0.1:8001",
+							},
+						}),
+					),
+				),
+			),
+	)
 	it.live(
-		"plans PiSessionLive with env secrets by default and skips env secrets when PiProviderRuntime is injected",
+		"plans SessionHost with env provider secrets only when the policy allows them",
 		() =>
 			Effect.gen(function* () {
 				const scratch = yield* Effect.acquireRelease(
@@ -206,113 +210,9 @@ describe("PiProviderRuntime", () => {
 					() => Effect.sync(() => vi.unstubAllEnvs()),
 				)
 
-				const planWith = (stage: string, injectRuntime: boolean) => {
-					const sessionLayer = injectRuntime
-						? PiSessionLive.pipe(
-								Layer.provide(
-									Layer.succeed(PiProviderRuntime, staticPiProviderRuntime({ env: {} })),
-								),
-							)
-						: PiSessionLive
-					const providerLayer = Layer.provideMerge(sessionLayer, PlannedWorkspace)
-					const worker = SessionHostWorker.make(
-						{ main: import.meta.url },
-						Effect.gen(function* () {
-							yield* PiSession
-							return SessionHostWorker.of({
-								listProviderCredentials: () => Effect.succeed({ data: [], next_page: null }),
-								getProviderCredential: () => Effect.succeed(null),
-								createProviderCredential: () => Effect.succeed(null),
-								updateProviderCredential: () => Effect.succeed({ status: "missing" }),
-								listProviderModels: () => Effect.succeed([]),
-								deleteProviderCredential: () => Effect.succeed(false),
-								listOAuthClients: () => Effect.succeed({ data: [], next_page: null }),
-								getOAuthClient: () => Effect.succeed(null),
-								createOAuthClient: () => Effect.die(new Error("plan only")),
-								updateOAuthClient: () => Effect.succeed({ status: "missing" as const }),
-								deleteOAuthClient: () => Effect.succeed(false),
-								oauthClientForService: () => Effect.succeed(null),
-								beginConnectSignIn: () => Effect.succeed(false),
-								takeConnectSignIn: () => Effect.succeed(null),
-								dispatchJudgment: () => Effect.succeed({ status: 403, text: "" }),
-								dispatchWorkflowModel: () => Effect.succeed({ status: 403, text: "" }),
-								cloudflareDecisionAvailable: () => Effect.succeed(false),
-								dispatchCloudflareDecision: () => Effect.succeed(null),
-								watchPreviews: () => Stream.empty,
-								recoverTurn: () => Effect.succeed(null),
-								runTurn: () => Effect.die(new Error("plan only")),
-								modelAcceptsImages: planOnly,
-								steerTurn: () => Effect.succeed("idle" as const),
-								abortTurn: () => Effect.succeed(false),
-								eraseConversation: () => Effect.void,
-								forkConversation: () => Effect.succeed(false),
-								changeContext: () => Effect.succeed("no_context" as const),
-								browserLiveView: () => Effect.succeed({ tabs: [], expires_in_ms: 0 }),
-								sealTraceHeaders: planOnly,
-								sendTrace: planOnly,
-								serviceStatus: planOnly,
-								environmentBuild: planOnly,
-								prepareWorkspace: (_sessionId, _token, _repositories, config) =>
-									Effect.succeed({
-										ok: true,
-										environment_config: config,
-										machine_credentials: [],
-									}),
-								storeRepositoryToken: () => Effect.void,
-								interruptWorkspace: () => Effect.void,
-								checkpointWorkspace: () => Effect.void,
-								verifyWorkspace: () =>
-									Effect.succeed({
-										status: "error" as const,
-										exit_code: null,
-										duration_ms: 0,
-										output_excerpt: "",
-									}),
-								writeWorkspaceFile: () => Effect.undefined,
-								restoreWorkspace: () => Effect.succeed({ status: "unknown_commit" }),
-								listOutputs: () => Effect.succeed({ ok: true, files: [], skipped: [] }),
-								readOutputs: () => Effect.succeed([]),
-								discardWorkspace: () => Effect.void,
-								putSecret: () => Effect.die(new Error("plan only")),
-								putOAuthSecret: () => Effect.die(new Error("plan only")),
-								oauthSummary: () => Effect.succeed(null),
-								startMcpAuthorization: () => Effect.die(new Error("plan only")),
-								stageMcpAuthorization: () => Effect.die(new Error("plan only")),
-								confirmMcpAuthorization: () => Effect.die(new Error("plan only")),
-								mcpAuthorizationStatus: () => Effect.die(new Error("plan only")),
-								eraseSecret: () => Effect.void,
-								sealVault: () => Effect.void,
-								rewrapVaultSecrets: () => Effect.succeed({ updated: 0, skipped: 0, locked: 0 }),
-								rewrapWorkspaceTokens: () => Effect.succeed({ updated: 0, skipped: 0, locked: 0 }),
-								relayWorkspaceEgress: () => Effect.die("unused"),
-								callerPublicKeys: () => Effect.succeed([]),
-								callToolUrl: () => Effect.die("unused"),
-								pauseUsage: () => Effect.die(new Error("plan only")),
-								toolEvents: () => Effect.succeed([]),
-								answerCall: () => Effect.succeed("gone" as const),
-								customToolFaults: () => Effect.succeed([]),
-								gradeJsonReply: () => Effect.die(new Error("Unexpected JSON reply grade")),
-								importOpenApi: () => Effect.die(new Error("Unexpected OpenAPI import")),
-								toolAuthorization: () => Effect.succeed(null),
-								mcpList: () => Effect.die(new Error("Unexpected MCP discovery")),
-								publicMcpList: () => Effect.die(new Error("Unexpected public MCP discovery")),
-								mcpCall: () => Effect.die(new Error("Unexpected MCP call")),
-								mcpCancel: () => Effect.void,
-								apiCall: () => Effect.die(new Error("Unexpected OpenAPI call")),
-								downloadChannelFile: planOnly,
-								catalogPoll: () => Effect.die(new Error("Unexpected catalog poll")),
-								readSkill: () => Effect.die(new Error("plan only")),
-								leaseWork: () => Effect.die(new Error("plan only")),
-								heartbeatWork: () => Effect.die(new Error("plan only")),
-								leasedWork: () => Effect.die(new Error("plan only")),
-								reportWork: () => Effect.die(new Error("plan only")),
-							})
-						}).pipe(
-							Effect.provide(
-								providerLayer.pipe(Layer.provide(ConnectionLive), Layer.provide(CustodyCipherLive)),
-							),
-						),
-					)
+				const planWith = (stage: string, providers: "environment" | "workspace-only") => {
+					const host = makeSessionHost({ main: import.meta.url, providers })
+					const worker = SessionHostWorker.make(host.props, host.implementation)
 					const stack = Alchemy.Stack(
 						"PiProviderRuntimePlanTest",
 						{
@@ -321,6 +221,7 @@ describe("PiProviderRuntime", () => {
 						},
 						Effect.gen(function* () {
 							yield* Cloudflare.Worker(ApiWorker.LogicalId, { main: import.meta.url })
+							yield* Cloudflare.Worker(RepoWorker.LogicalId, { main: import.meta.url })
 							yield* SessionHostWorker
 						}).pipe(Effect.provide(worker)),
 					)
@@ -348,10 +249,10 @@ describe("PiProviderRuntime", () => {
 					)
 				}
 
-				const defaultEnvKeys = yield* planWith("default-env", false)
+				const defaultEnvKeys = yield* planWith("default-env", "environment")
 				expect(defaultEnvKeys).toContain("OPENAI_API_KEY")
 
-				const injectedEnvKeys = yield* planWith("injected-runtime", true)
+				const injectedEnvKeys = yield* planWith("injected-runtime", "workspace-only")
 				expect(injectedEnvKeys).not.toContain("OPENAI_API_KEY")
 			}),
 		60_000,

@@ -5,6 +5,10 @@ import { CALLER_SIGNING_KEYS } from "../Connection/CallerSigning.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Duration from "effect/Duration"
+import { PiProviderRuntime, staticPiProviderRuntime } from "../Pi/PiProviderRuntime.ts"
+import { MACHINE_IDLE_ENV } from "../Sandbox/Sandboxes.ts"
+import type { SessionHostOptions } from "./SessionHostWorker.ts"
 import { TRACE_SAMPLING_RATE } from "../Compatibility.ts"
 import { Connection, ConnectionLive, ConnectionNetwork } from "../Connection/Connection.do.ts"
 import { traceCustody } from "../Webhooks/TraceCustody.ts"
@@ -32,23 +36,32 @@ import {
 import { SessionWorkspace, SessionWorkspaceLive } from "../Workspace/SessionWorkspace.do.ts"
 import { SessionHostWorker } from "./SessionHost.ts"
 
-export const sessionHostWorkerEnvProps = Effect.gen(function* () {
-	const aiProps = yield* piHarnessAiBindingProps
-	const browserProps = yield* piBrowserBindingProps
-	return {
-		...aiProps,
-		env: {
-			...aiProps.env,
-			...browserProps.env,
-			...(yield* mcpLocalRuntimeEnv),
-			...(yield* turnTelemetryWorkerEnv),
-			...(yield* vaultEncryptionEnv),
-			...(yield* apiWorkerWebhookEgressProps).env,
-		},
-	}
-})
+type ProviderPolicy = SessionHostOptions["providers"]
 
-export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
+export const makeSessionHostEnvProps = (providers: ProviderPolicy, idle?: Duration.Input) =>
+	Effect.gen(function* () {
+		const aiProps = providers === "environment" ? yield* piHarnessAiBindingProps : { env: {} }
+		const browserProps = yield* piBrowserBindingProps
+		return {
+			...aiProps,
+			env: {
+				...aiProps.env,
+				...(idle === undefined ? {} : { [MACHINE_IDLE_ENV]: `${Duration.toMillis(idle)} millis` }),
+				...browserProps.env,
+				...(yield* mcpLocalRuntimeEnv),
+				...(yield* turnTelemetryWorkerEnv),
+				...(yield* vaultEncryptionEnv),
+				...(yield* apiWorkerWebhookEgressProps).env,
+			},
+		}
+	})
+
+export const sessionHostWorkerEnvProps = makeSessionHostEnvProps("environment")
+
+export const sessionHostRoutes = (
+	credentials?: ProviderCredentialAdminCalls,
+	providers: ProviderPolicy = "environment",
+) =>
 	Effect.gen(function* () {
 		const where = yield* placement
 		const telemetry = yield* readTurnTelemetryReporter
@@ -59,7 +72,10 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 		const cipher = yield* CustodyCipher
 		const network = yield* ConnectionNetwork
 		const allowLoopback = yield* allowLoopbackMcp
-		const decisionGateway = yield* makeCloudflareDecisionGateway(network)
+		const decisionGateway =
+			providers === "environment"
+				? yield* makeCloudflareDecisionGateway(network)
+				: { available: Effect.succeed(false), dispatch: () => Effect.succeed(null) }
 		const modelAcceptsImages = yield* makePiModelImageSupport
 		const providerCredentials = () => connection(PROVIDER_CREDENTIAL_REGISTRY)
 		const credentialAdmin: ProviderCredentialAdminCalls = credentials ?? {
@@ -390,14 +406,22 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 		})
 	})
 
-export const sessionHostImplementation = sessionHostRoutes().pipe(
-	Effect.provide(
-		Layer.mergeAll(
-			Layer.provideMerge(
-				PiSessionLive,
-				Layer.provide(SessionWorkspaceLive, [SandboxesCloudflare, SelfHostedSandboxesLive]),
-			),
-			Cloudflare.Telemetry({ headSamplingRate: TRACE_SAMPLING_RATE }),
-		).pipe(Layer.provideMerge(ConnectionLive), Layer.provideMerge(CustodyCipherLive)),
-	),
-)
+export const makeSessionHostImplementation = (providers: ProviderPolicy) =>
+	sessionHostRoutes(undefined, providers).pipe(
+		Effect.provide(
+			Layer.mergeAll(
+				Layer.provideMerge(
+					providers === "environment"
+						? PiSessionLive
+						: Layer.provide(
+								PiSessionLive,
+								Layer.succeed(PiProviderRuntime, staticPiProviderRuntime({ env: {} })),
+							),
+					Layer.provide(SessionWorkspaceLive, [SandboxesCloudflare, SelfHostedSandboxesLive]),
+				),
+				Cloudflare.Telemetry({ headSamplingRate: TRACE_SAMPLING_RATE }),
+			).pipe(Layer.provideMerge(ConnectionLive), Layer.provideMerge(CustodyCipherLive)),
+		),
+	)
+
+export const sessionHostImplementation = makeSessionHostImplementation("environment")
