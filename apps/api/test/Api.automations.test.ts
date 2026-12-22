@@ -3372,6 +3372,64 @@ it("stores platform trigger config and runs platform deliveries with typed metad
 		}),
 	))
 
+it("admits each platform trigger once after capacity returns", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const { agentId, environmentId } = yield* prerequisites(apiFetch)
+			const automation = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				name: "Observe a new memory store",
+				agent: agentId,
+				environment_id: environmentId,
+				initial_events: message("Observe."),
+				platform_triggers: [
+					{ event: "memory_store.created" },
+					{ event: "file.created", dedupe: "{{trigger.body.resource.id}}" },
+				],
+				start: "finish",
+				nodes: { finish: { type: "end", result: "{{trigger.body.id}}" } },
+			})
+			expect(automation.status).toBe(201)
+			const target = (yield* AutomationClient).forAutomation(automation.body.id)
+			const executor = yield* AutomationRunExecutor
+			const capacity = (yield* target.getConfig())?.maxConcurrency ?? 0
+			expect(capacity).toBeGreaterThan(0)
+			for (let i = 0; i < capacity; i++) {
+				expect((yield* target.admitRun({ runId: `held_${i}` })).admitted).toBe(true)
+			}
+			const dispatch = (eventId: string, resourceType = "memory_store") =>
+				executor.dispatchPlatformEvent({
+					workspaceId: DEFAULT_WORKSPACE_ID,
+					eventId,
+					eventType: `${resourceType}.created`,
+					resourceType,
+					resourceId: `${resourceType}_same`,
+					occurredAt: Date.parse(NOW),
+				})
+			yield* dispatch("full")
+			expect((yield* target.getDetails()).runs_count).toBe(0)
+			for (let i = 0; i < capacity; i++) {
+				yield* target.releaseRun(`held_${i}`, "completed")
+			}
+			yield* Effect.all([dispatch("full"), dispatch("full")], { concurrency: 2 })
+			expect((yield* target.getDetails()).runs_count).toBe(1)
+			yield* dispatch("new")
+			expect((yield* target.getDetails()).runs_count).toBe(2)
+			yield* target.setPollingCursor(
+				"$internal:platform_event:memory_store.created:delivery:older",
+				"1",
+			)
+			yield* dispatch("older")
+			expect((yield* target.getDetails()).runs_count).toBe(2)
+			yield* dispatch("first", "file")
+			yield* dispatch("second", "file")
+			expect((yield* target.getDetails()).runs_count).toBe(3)
+			const fired = yield* readSettledRun(
+				call<RunBody>(apiFetch, "GET", `/v1/automations/${automation.body.id}/runs/3`),
+			)
+			expect(fired.body).toMatchObject({ status: "succeeded", result: "first" })
+		}),
+	))
+
 it("queues a workflow run whose receipt names no session, as the run does", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {

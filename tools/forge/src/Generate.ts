@@ -9,6 +9,7 @@ import {
 	writeFileSync,
 } from "node:fs"
 import { dirname, join, posix, relative, resolve } from "node:path"
+import { parseAgentDefinition } from "@checkfu/authoring/document"
 import * as HarnessLimits from "@checkfu/pi/session-protocol"
 import { catalogByKind } from "@checkfu/integrations/catalog"
 import { channels } from "@checkfu/integrations/channels"
@@ -172,6 +173,17 @@ const sdkVersion = (): string => {
 	return `// Generated from packages/sdk/package.json.\nexport const VERSION = ${JSON.stringify(version)}\n`
 }
 
+const agentStarters = () => {
+	const definitions = Object.fromEntries(
+		["coding", "shell", "research", "plain"].map((id) => {
+			const file = join(REPO_ROOT, "examples", id, "agents", "agent.yaml")
+			const { model: _model, ...definition } = parseAgentDefinition(readFileSync(file, "utf8"))
+			return [id, definition]
+		}),
+	)
+	return `// Generated from examples/*/agents/agent.yaml. The Dashboard picks the model.\nexport const starterDefinitions = ${JSON.stringify(definitions)} as const\n`
+}
+
 const buildAllArtifacts = (): ReadonlyArray<EmittedArtifact> => {
 	const mismatch = sharedHarnessLimits.find((limit) => HarnessLimits[limit] !== SdkLimits[limit])
 	if (mismatch !== undefined) {
@@ -199,6 +211,7 @@ const buildAllArtifacts = (): ReadonlyArray<EmittedArtifact> => {
 			content: openApiJson,
 		},
 		...generateApplySchemas(),
+		{ relativePath: "apps/app/src/generated/AgentStarters.ts", content: agentStarters() },
 		terraformResources(openApiJson),
 		pythonClient(openApiJson),
 		{

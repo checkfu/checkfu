@@ -7,6 +7,7 @@ import { Schema } from "effect"
 import { Draft, ListModels } from "../effect-ui/AgentData.ts"
 import { valueOf } from "../effect-ui/query-result.ts"
 import { same, emptyDraft, modelArgs } from "../agent-draft.ts"
+import { starterDefinitions } from "../generated/AgentStarters.ts"
 import { starters, starterDraft } from "../agent-starters.ts"
 import { agentStyles as styles } from "../agent-styles.ts"
 
@@ -62,13 +63,13 @@ export const AgentStarters = Html.component({
 							h.p
 								.attrs(sx(ui.controlHint))
 								.children(
-									draft.name === "Coding"
+									draft.name === starterDefinitions.coding.name
 										? "File tools and bash. Mount your repository when you start a session."
-										: draft.name === "Shell"
+										: draft.name === starterDefinitions.shell.name
 											? "Bash only. Shell commands can read and change files."
-											: draft.name === "Research"
+											: draft.name === starterDefinitions.research.name
 												? "Search and read web pages. Search requires unrestricted networking."
-												: draft.name === "Plain assistant"
+												: draft.name === starterDefinitions.plain.name
 													? "Replies only. No tools."
 													: "Choose a starting point or fill in the form below. You can edit all fields.",
 								),
