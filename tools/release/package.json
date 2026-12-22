@@ -6,6 +6,7 @@
 	"scripts": {
 		"typecheck": "effect-tsgo tsc --noEmit",
 		"test": "vitest run --pool=threads --no-allowOnly",
+		"test:webhooks": "CHECKFU_CLI_WEBHOOKS=1 bun run test Package.test.ts -t 'diagnoses installed CLI webhooks'",
 		"test:docs": "vitest run --pool=threads --no-allowOnly Docs"
 	},
 	"devDependencies": {

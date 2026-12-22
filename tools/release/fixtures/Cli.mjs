@@ -5,7 +5,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { promisify } from "node:util"
 
-const [cli, baseUrl, apiKey, project] = process.argv.slice(2)
+const [cli, baseUrl, apiKey, project, group] = process.argv.slice(2)
 const execute = promisify(execFile)
 const covered = new Set()
 const raw = async (args, stdin = "") => {
@@ -70,6 +70,54 @@ const listed = async (args, id) => {
 		})
 	}
 	assert.fail(`${args.join(" ")} never listed ${id}`)
+}
+
+async function webhooks() {
+	const webhook = await run(["webhooks", "create"], {
+		url: "https://hooks.example.com/checkfu",
+		event_types: ["*"],
+		description: "CLI webhook",
+	})
+	const webhookId = ["--webhook-id", webhook.id]
+	assert.match(webhook.signing_secret, /^whsec_/)
+	await fails(
+		["webhooks", "update", ...webhookId, "--url", "http://events.example.org/reading"],
+		1,
+		/public HTTPS/i,
+	)
+	assert.equal((await get(`webhooks/${webhook.id}`)).url, webhook.url)
+	const movedWebhookUrl = "https://events.example.org/reading"
+	const move = await raw(["webhooks", "update", ...webhookId], `url: ${movedWebhookUrl}\n`)
+	assert.equal(JSON.parse(move.stdout).id, webhook.id)
+	await run(["webhooks", "update", ...webhookId, "--description", "Updated webhook"])
+	await listed(["webhooks", "list"], webhook.id)
+	const retrievedWebhook = await run(["webhooks", "retrieve", ...webhookId])
+	const persistedWebhook = await get(`webhooks/${webhook.id}`)
+	assert.deepEqual(retrievedWebhook, persistedWebhook)
+	assert.equal(persistedWebhook.url, movedWebhookUrl)
+	assert.deepEqual(persistedWebhook.event_types, ["*"])
+	assert.equal(persistedWebhook.secret_revision, webhook.secret_revision)
+	assert.equal(retrievedWebhook.description, "Updated webhook")
+	assert.equal("signing_secret" in retrievedWebhook, false)
+	assert.equal((await run(["webhooks", "pause", ...webhookId])).status, "paused")
+	assert.equal((await run(["webhooks", "resume", ...webhookId])).status, "active")
+	const rotated = await run(["webhooks", "rotate-secret", ...webhookId])
+	assert.notEqual(rotated.signing_secret, webhook.signing_secret)
+	const delivery = await run(["webhooks", "test", ...webhookId])
+	const deliveryId = [...webhookId, "--delivery-id", delivery.id]
+	await listed(["webhooks:deliveries", "list", ...webhookId], delivery.id)
+	assert.equal(
+		(await run(["webhooks:deliveries", "retrieve", ...deliveryId])).event_type,
+		"webhook.test",
+	)
+	const redelivered = await run(["webhooks:deliveries", "redeliver", ...deliveryId])
+	assert.equal(redelivered.webhook_id, webhook.id)
+	await run(["webhooks", "delete", ...webhookId])
+}
+
+if (group === "webhooks") {
+	await webhooks()
+	process.exit(0)
 }
 
 const modelPage = await run(["models", "list", "--limit", "1"])
@@ -1396,46 +1444,7 @@ assert.equal((await fetchResource(`automation_runs/${original.id}/delivery`)).st
 assert.equal((await fetchResource(`automation_runs/${replay.id}/delivery`)).status, 200)
 assert.equal((await get(`automations/${workflow.id}`)).run_count, 2)
 
-const webhook = await run(["webhooks", "create"], {
-	url: "https://hooks.example.com/checkfu",
-	event_types: ["*"],
-	description: "CLI webhook",
-})
-const webhookId = ["--webhook-id", webhook.id]
-assert.match(webhook.signing_secret, /^whsec_/)
-await fails(
-	["webhooks", "update", ...webhookId, "--url", "http://events.example.org/reading"],
-	1,
-	/public HTTPS/i,
-)
-assert.equal((await get(`webhooks/${webhook.id}`)).url, webhook.url)
-const movedWebhookUrl = "https://events.example.org/reading"
-const move = await raw(["webhooks", "update", ...webhookId], `url: ${movedWebhookUrl}\n`)
-assert.equal(JSON.parse(move.stdout).id, webhook.id)
-await run(["webhooks", "update", ...webhookId, "--description", "Updated webhook"])
-await listed(["webhooks", "list"], webhook.id)
-const retrievedWebhook = await run(["webhooks", "retrieve", ...webhookId])
-const persistedWebhook = await get(`webhooks/${webhook.id}`)
-assert.deepEqual(retrievedWebhook, persistedWebhook)
-assert.equal(persistedWebhook.url, movedWebhookUrl)
-assert.deepEqual(persistedWebhook.event_types, ["*"])
-assert.equal(persistedWebhook.secret_revision, webhook.secret_revision)
-assert.equal(retrievedWebhook.description, "Updated webhook")
-assert.equal("signing_secret" in retrievedWebhook, false)
-assert.equal((await run(["webhooks", "pause", ...webhookId])).status, "paused")
-assert.equal((await run(["webhooks", "resume", ...webhookId])).status, "active")
-const rotated = await run(["webhooks", "rotate-secret", ...webhookId])
-assert.notEqual(rotated.signing_secret, webhook.signing_secret)
-const delivery = await run(["webhooks", "test", ...webhookId])
-const deliveryId = [...webhookId, "--delivery-id", delivery.id]
-await listed(["webhooks:deliveries", "list", ...webhookId], delivery.id)
-assert.equal(
-	(await run(["webhooks:deliveries", "retrieve", ...deliveryId])).event_type,
-	"webhook.test",
-)
-const redelivered = await run(["webhooks:deliveries", "redeliver", ...deliveryId])
-assert.equal(redelivered.webhook_id, webhook.id)
-await run(["webhooks", "delete", ...webhookId])
+await webhooks()
 
 const uploadedBytes = Buffer.from(Array.from({ length: 200_000 }, (_, index) => (index * 31) % 251))
 const uploadPath = join(project, "upload.bin")
