@@ -348,6 +348,22 @@ describe("Checkfu Code Mode MCP server", () => {
 						expect(payloadBytes).toBeLessThan(6 * 1024)
 
 						const byName = new Map(tools.map((tool) => [tool.name, tool]))
+						const methods = [...new Set(GENERATED_TOOLS.map((tool) => tool.method))]
+						const advertised = byName.get("search")?.inputSchema.properties?.["method"]
+						expect(advertised).toEqual({ type: "string", enum: expect.arrayContaining(methods) })
+						expect(advertised).toHaveProperty("enum.length", methods.length)
+						expect(byName.get("execute_read")?.inputSchema).toMatchObject({
+							properties: { calls: { items: { properties: { method: { enum: ["GET"] } } } } },
+						})
+						for (const method of methods) {
+							const found = await client.callTool({ name: "search", arguments: { method } })
+							expect(found.structuredContent).toMatchObject({
+								total: GENERATED_TOOLS.filter((tool) => tool.method === method).length,
+							})
+						}
+						expect(
+							(await client.callTool({ name: "search", arguments: { method: "HEAD" } })).isError,
+						).toBe(true)
 						const hints = (name: string) => {
 							const annotations = byName.get(name)?.annotations
 							return {

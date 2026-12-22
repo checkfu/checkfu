@@ -20,7 +20,12 @@ import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { legacyRequest } from "./LegacyTransport.ts"
-import { CODE_MODE_TOOLS, findMatchingOperation, normalizeApiPath } from "./CodeMode.ts"
+import {
+	CODE_MODE_TOOLS,
+	MCP_METHODS,
+	findMatchingOperation,
+	normalizeApiPath,
+} from "./CodeMode.ts"
 import type { CodeModeToolDefinition } from "./CodeMode.ts"
 import { GENERATED_API_VERSION, GENERATED_TOOLS } from "./generated/Tools.ts"
 import {
@@ -44,7 +49,7 @@ import type { GeneratedToolDescriptor } from "./GeneratedRuntime.ts"
 export const MCP_PATH = "/mcp"
 
 const INSTRUCTIONS = [
-	"Discover Checkfu API endpoints with search, execute strictly read-only GET/HEAD calls with execute_read, and execute mutating calls with execute_write by declaring every { method, path } in the endpoints manifest.",
+	"Discover Checkfu API endpoints with search, execute strictly read-only GET calls with execute_read, and execute mutating calls with execute_write by declaring every { method, path } in the endpoints manifest.",
 	"Create an agent (environment_id is optional on sessions), send user.message events or use POST /v1/sessions/{session_id}/runs, and use Automations for scheduled or event-driven workflows.",
 ].join(" ")
 
@@ -67,7 +72,7 @@ const QueryMapSchema = Schema.Record(
 
 const SearchInputSchema = Schema.Struct({
 	query: Schema.optionalKey(Schema.String),
-	method: Schema.optionalKey(Schema.Literals(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"])),
+	method: Schema.optionalKey(Schema.Literals(MCP_METHODS)),
 	path_prefix: Schema.optionalKey(Schema.String),
 	limit: Schema.optionalKey(Schema.Int),
 })
@@ -113,24 +118,9 @@ const decodeSearchInput = Schema.decodeUnknownEffect(SearchInputSchema)
 const decodeExecuteReadInput = Schema.decodeUnknownEffect(ExecuteReadInputSchema)
 const decodeExecuteWriteInput = Schema.decodeUnknownEffect(ExecuteWriteInputSchema)
 
-const READ_METHODS = new Set(["GET", "HEAD"])
-const parseHttpMethod = (raw: string): HttpMethod.HttpMethod | undefined => {
-	switch (raw.toUpperCase()) {
-		case "GET":
-			return "GET"
-		case "HEAD":
-			return "HEAD"
-		case "POST":
-			return "POST"
-		case "PUT":
-			return "PUT"
-		case "PATCH":
-			return "PATCH"
-		case "DELETE":
-			return "DELETE"
-		default:
-			return undefined
-	}
+const parseHttpMethod = (raw: string) => {
+	const method = raw.toUpperCase()
+	return MCP_METHODS.find((candidate) => candidate === method)
 }
 
 const parseCanonicalApiPath = (raw: string) =>
@@ -457,7 +447,7 @@ const makeCodeMode = (
 					}> = []
 					for (const call of args.calls) {
 						const method = parseHttpMethod(call.method)
-						if (method === undefined || !READ_METHODS.has(method)) {
+						if (method !== "GET") {
 							return yield* Effect.fail(
 								toolError(
 									"invalid_request_error",

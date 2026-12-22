@@ -86,7 +86,7 @@ describe("Code Mode MCP (search, execute_read, execute_write, message)", () => {
 		expect(await names("schedule a message for later")).toContain("sessions_sendSessionEvents")
 	})
 
-	it("permits GET/HEAD on execute_read and strictly rejects writes", async () => {
+	it("permits GET on execute_read and strictly rejects writes", async () => {
 		const ok = await callServedTool(
 			"execute_read",
 			{ calls: [{ method: "GET", path: "/v1/sessions", query: { limit: 10 } }] },
@@ -95,7 +95,7 @@ describe("Code Mode MCP (search, execute_read, execute_write, message)", () => {
 		expect(ok.result.structuredContent).toEqual({
 			results: [{ method: "GET", path: "/v1/sessions", status: 200, body: { ok: true } }],
 		})
-		for (const writeMethod of ["POST", "PUT", "PATCH", "DELETE"]) {
+		for (const writeMethod of ["POST", "PUT", "PATCH", "DELETE", "HEAD"]) {
 			const refused = await callServedTool("execute_read", {
 				calls: [{ method: writeMethod, path: "/v1/sessions" }],
 			})
