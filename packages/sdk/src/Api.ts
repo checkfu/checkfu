@@ -31,7 +31,7 @@ import {
 	LinearWebhookEvents,
 	NotionWebhookEvents,
 } from "./InboundSources.ts"
-import { ERROR_CODES, ERROR_TYPES, HANDLER_ERROR_TYPES } from "./ErrorCodes.ts"
+import { ERROR_TYPES, HANDLER_ERROR_TYPES } from "./ErrorCodes.ts"
 import type { ErrorCode } from "./ErrorCodes.ts"
 import { CLIENT_EVENT_ID_MAX_LENGTH } from "./IdempotencyKey.ts"
 import {
@@ -45,7 +45,25 @@ import { secretText } from "./Secret.ts"
 import * as Struct from "effect/Struct"
 import { ModelPricingSnapshot, ModelRequestUsage, SessionUsage } from "./ModelUsageLedger.ts"
 export { ModelRequestUsage, SessionUsage } from "./ModelUsageLedger.ts"
-import { ExporterConfig, ExportResult, ExportHeaders, SessionTurnTrace } from "./Traces.ts"
+import { SessionTurnTrace } from "./Traces.ts"
+import { ExporterApi } from "./ExporterApi.ts"
+import {
+	RequestId as RequestIdSchema,
+	ERRORS,
+	BodyErrors,
+	HandlerErrors,
+	GuardedArchiveErrors,
+	ErrorAccepted,
+	ErrorCodeSchema,
+	ErrorIndex,
+} from "./ApiErrorSchemas.ts"
+import type { ErrorStatus } from "./ApiErrorSchemas.ts"
+/** Schema for a branded non-empty API request identifier. */
+export const RequestId = RequestIdSchema
+/** Branded string type representing an API request identifier. */
+export type RequestId = typeof RequestId.Type
+export { ERRORS, ErrorCodeField } from "./ApiErrorSchemas.ts"
+export type { ErrorStatus } from "./ApiErrorSchemas.ts"
 export { SessionTurnTrace } from "./Traces.ts"
 import {
 	MAX_MODEL_USAGE_PAGE_SIZE,
@@ -333,19 +351,10 @@ import type { SessionEventType } from "./Schemas.ts"
 /** HTTP header name carrying the server-generated request identifier. */
 export const REQUEST_ID_HEADER = "request-id"
 
-/** Schema for a branded non-empty API request identifier. */
-export const RequestId = NonEmptyString.pipe(Schema.brand("RequestId"))
-/** Branded string type representing an API request identifier. */
-export type RequestId = typeof RequestId.Type
-
-const ErrorAccepted = Schema.Array(Schema.Unknown)
-const ErrorIndex = Schema.Finite
 const isErrorIndex = Schema.is(ErrorIndex)
 
 /** Union of HTTP status codes returned by endpoint handlers. */
 export type HandlerErrorStatus = keyof typeof HANDLER_ERROR_TYPES
-/** Union of all HTTP error status codes returned by the API. */
-export type ErrorStatus = keyof typeof ERROR_TYPES
 /** Union of API error type strings produced by endpoint handlers. */
 export type HandlerErrorType = (typeof HANDLER_ERROR_TYPES)[HandlerErrorStatus]
 /** Union of all API error type strings across every HTTP error status. */
@@ -353,57 +362,6 @@ export type ApiErrorType = (typeof ERROR_TYPES)[ErrorStatus]
 
 export { ERROR_CODES, ERROR_TYPES, HANDLER_ERROR_TYPES } from "./ErrorCodes.ts"
 export type { ErrorCode } from "./ErrorCodes.ts"
-
-const ErrorCodeSchema: Schema.Literals<ReadonlyArray<ErrorCode>> = Schema.Literals(
-	Object.values(ERROR_CODES),
-).annotate({
-	identifier: "ErrorCode",
-})
-
-/** Optional machine-readable error code schema field that ignores unknown codes on decode. */
-export const ErrorCodeField = Schema.optionalKey(ErrorCodeSchema).pipe(
-	Schema.catchDecoding(() => Effect.succeedNone),
-)
-
-/** The ID of the resource a not-found or archived answer is about, when the request named one. */
-const ResourceIdField = Schema.optionalKey(
-	Schema.String.annotate({
-		description: "ID of the resource the error is about, when the request named one.",
-	}),
-)
-
-const errorEnvelope = <const S extends ErrorStatus, const Details extends Schema.Struct.Fields>(
-	status: S,
-	details: Details,
-) =>
-	Schema.Struct({
-		type: Schema.Literal("error"),
-		error: Schema.Struct({
-			type: Schema.Literal(ERROR_TYPES[status]),
-			message: Schema.String,
-			code: ErrorCodeField,
-			...details,
-		}),
-		request_id: RequestId,
-		accepted: Schema.optionalKey(ErrorAccepted),
-		failed_index: Schema.optionalKey(ErrorIndex),
-		unconfirmed_index: Schema.optionalKey(ErrorIndex),
-	}).pipe(HttpApiSchema.status(status))
-
-/** Map of HTTP error status codes to their API error envelope schemas. */
-export const ERRORS = {
-	400: errorEnvelope(400, {}),
-	401: errorEnvelope(401, {}),
-	403: errorEnvelope(403, {}),
-	404: errorEnvelope(404, { resource_id: ResourceIdField }),
-	406: errorEnvelope(406, {}),
-	409: errorEnvelope(409, { resource_id: ResourceIdField }),
-	413: errorEnvelope(413, {}),
-	415: errorEnvelope(415, {}),
-	429: errorEnvelope(429, {}),
-	500: errorEnvelope(500, {}),
-	503: errorEnvelope(503, {}),
-} as const
 
 /** Union of decoded API error envelope payloads across all HTTP error statuses. */
 export type ApiError = (typeof ERRORS)[ErrorStatus]["Type"]
@@ -602,16 +560,6 @@ export const redactApiErrorEnvelope = (error: unknown): LoggableApiFailure | nul
 	}
 }
 
-const handlerErrors = <Conflict extends Schema.Constraint>(conflict: Conflict) => [
-	ERRORS[400],
-	ERRORS[404],
-	conflict,
-	ERRORS[429],
-	ERRORS[500],
-	ERRORS[503],
-]
-const HandlerErrors = handlerErrors(ERRORS[409])
-
 /** A download's answers: the whole file, one requested byte range, or 304 for a matching validator. */
 const RANGED_DOWNLOAD = [
 	HttpApiSchema.StreamUint8Array().annotate({ description: "Complete file" }),
@@ -643,14 +591,6 @@ const withRangeNotSatisfiable = <O extends { readonly responses?: unknown }>(ope
 		},
 	}
 }
-const GuardedArchiveErrors = handlerErrors(
-	errorEnvelope(409, {
-		resource_id: ResourceIdField,
-		automation_id: Schema.optionalKey(AutomationId),
-	}),
-)
-const BodyErrors = [...HandlerErrors, ERRORS[413], ERRORS[415]]
-
 /** Effect service tag identifying whether the caller used the root key, a named key or a session token. */
 export class ApiCaller extends Context.Service<ApiCaller, "root" | "named" | "session">()(
 	"@checkfu/api/ApiCaller",
@@ -11746,123 +11686,8 @@ const Vaults = HttpApiGroup.make("vaults")
 	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
-const ExporterId = Schema.String.check(
-	Schema.isPattern(/^otel_[0-9a-f]{24}$/u, { expected: "an exporter ID" }),
-)
-const exporterParams = {
-	exporter_id: ExporterId.annotate({ description: "The trace exporter ID." }),
-}
-const ExporterResource = Schema.Struct({
-	...ExporterConfig.fields,
-	id: ExporterId,
-	created_at: Schema.DateTimeUtc,
-	last_delivery: Schema.NullOr(ExportResult),
-})
-const Exporters = HttpApiGroup.make("otel_exporters")
-	.add(
-		HttpApiEndpoint.post("create", "/v1/otel_exporters", {
-			payload: Schema.Struct({
-				...ExporterConfig.fields,
-				headers: Schema.optionalKey(
-					ExportHeaders.annotate({
-						"x-forge-sensitive": true,
-						description: "Collector headers, sealed on creation and never returned.",
-					}),
-				),
-			}),
-			success: ExporterResource.pipe(HttpApiSchema.status(201)),
-			error: BodyErrors,
-		})
-			.annotate(OpenApi.Summary, "Create a trace exporter")
-			.annotate(
-				OpenApi.Description,
-				"Create a trace exporter for this workspace. Delivery credentials are never returned.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "otelExporters",
-				"x-forge-method-name": "create",
-				"x-checkfu-endpoint": { group: "otel_exporters", endpoint: "create" },
-				"x-checkfu-mcp": false,
-				"x-checkfu-cli": { groupDescription: "Export completed turn traces to a collector" },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.delete("delete", "/v1/otel_exporters/:exporter_id", {
-			params: exporterParams,
-			success: Schema.Struct({ id: ExporterId, deleted: Schema.Boolean }),
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "Delete a trace exporter")
-			.annotate(
-				OpenApi.Description,
-				"Delete a trace exporter for this workspace. Delivery credentials are never returned.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "otelExporters",
-				"x-forge-method-name": "delete",
-				"x-checkfu-endpoint": { group: "otel_exporters", endpoint: "delete" },
-				"x-checkfu-mcp": false,
-				"x-checkfu-cli": { groupDescription: "Export completed turn traces to a collector" },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.get("list", "/v1/otel_exporters", {
-			success: Schema.Struct({ data: Schema.Array(ExporterResource) }),
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "List trace exporters")
-			.annotate(
-				OpenApi.Description,
-				"List trace exporters for this workspace. Delivery credentials are never returned.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "otelExporters",
-				"x-forge-method-name": "list",
-				"x-checkfu-endpoint": { group: "otel_exporters", endpoint: "list" },
-				"x-checkfu-mcp": false,
-				"x-checkfu-cli": { groupDescription: "Export completed turn traces to a collector" },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.get("retrieve", "/v1/otel_exporters/:exporter_id", {
-			params: exporterParams,
-			success: ExporterResource,
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "Retrieve a trace exporter")
-			.annotate(
-				OpenApi.Description,
-				"Retrieve a trace exporter for this workspace. Delivery credentials are never returned.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "otelExporters",
-				"x-forge-method-name": "retrieve",
-				"x-checkfu-endpoint": { group: "otel_exporters", endpoint: "retrieve" },
-				"x-checkfu-mcp": false,
-				"x-checkfu-cli": { groupDescription: "Export completed turn traces to a collector" },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.post("test", "/v1/otel_exporters/:exporter_id/test", {
-			params: exporterParams,
-			success: ExportResult,
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "Send a single test span")
-			.annotate(
-				OpenApi.Description,
-				"Send a single test span for this workspace. Delivery credentials are never returned.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "otelExporters",
-				"x-forge-method-name": "test",
-				"x-checkfu-endpoint": { group: "otel_exporters", endpoint: "test" },
-				"x-checkfu-mcp": false,
-				"x-checkfu-cli": { groupDescription: "Export completed turn traces to a collector" },
-			}),
-	)
-	.middleware(WorkspaceScope)
-	.middleware(Authentication)
+const Exporters = ExporterApi.middleware(WorkspaceScope).middleware(Authentication)
+
 const GoalId = Schema.String.check(
 	Schema.isPattern(/^goal_[0-9a-f]{24}$/u, { expected: "a goal ID returned by goals create" }),
 )
