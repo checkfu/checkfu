@@ -154,12 +154,18 @@ const { data: events, requestId } = await client.sessions.events
 
 Exponential backoff from `500 ms` to `8 s` with jitter, honoring `Retry-After-Ms` and `Retry-After` up to `60 s`:
 
-| Request                                                                                    | Retried on                                    |
-| :----------------------------------------------------------------------------------------- | :-------------------------------------------- |
-| Reads, idempotent writes (`DELETE`, `PUT`, `archive`, `pause`, `resume`), and keyed writes | `408`, `429`, `5xx`, timeouts, network errors |
-| Non-idempotent writes without an idempotency key                                           | `429` only                                    |
+The Promise client decides whether to retry each operation individually. A method name such as `delete` or `pause` alone cannot tell you whether a retry is safe.
 
-`416 Range Not Satisfiable` is never retried. `x-should-retry: true` overrides status-based eligibility on retry-safe requests; `x-should-retry: false` always suppresses retries. With `autoIdempotencyKey: true`, one generated key is reused across retries within a single call; pass your own `idempotencyKey` to recover safely across process restarts.
+| Request                                                                                                                                  | Retried on                                                                                   |
+| ---------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Reads, writes classified as idempotent (including `files.delete` and `webhooks.pause`), and writes sent with a supported idempotency key | `408`, `429`, `5xx`, timeouts and retryable connection errors                                |
+| Other writes, including `memoryStores.memories.delete`, `sessions.resources.delete`, `automations.pause` and `automationRuns.resume`     | Only a `429` with a valid Checkfu error envelope, no accepted items and no unconfirmed index |
+
+An empty `429` from a proxy is insufficient for the second row. The four named methods in that row do not support idempotency keys. After an uncertain response, retrieve the resource or run and check whether the change took effect before submitting it again.
+
+`416 Range Not Satisfiable` is never retried. The response header `x-should-retry: false` suppresses retries. A value of `true` overrides status eligibility only for the first row.
+
+For operations that support keys, `autoIdempotencyKey: true` reuses a generated key across retries within one call. Supply your own `idempotencyKey` to recover across process restarts.
 
 ## Local tools and crash-safe recovery
 
