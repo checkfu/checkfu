@@ -108,6 +108,7 @@ import {
 	randomId,
 	recordedAt,
 	reject,
+	requireEmptyBody,
 	reusedKey,
 	rejectArchived,
 } from "./HttpHelpers.ts"
@@ -1520,8 +1521,12 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					)
 				}).pipe(handled),
 			)
-			.handle("archive", ({ params, query }) =>
+			.handle("archive", ({ params, query, request }) =>
 				Effect.gen(function* () {
+					yield* requireEmptyBody(
+						request,
+						"Agent archive takes no body. Pass version in the query string.",
+					)
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.agent_id
 					const version = query.version
