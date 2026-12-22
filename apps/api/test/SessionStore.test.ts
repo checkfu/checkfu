@@ -7,7 +7,7 @@ import {
 	WORKSPACE_COMMIT_STEP,
 	makeSessionStore,
 } from "../src/Session/SessionStore.ts"
-import { assertMonotonicMigrations } from "../src/Sqlite/Migrations.ts"
+import { applyMigrations, assertMonotonicMigrations } from "../src/Sqlite/Migrations.ts"
 import { sqlAll } from "../src/Sqlite/SqlStorage.ts"
 import { makeTenantStore } from "../src/Tenant/TenantStore.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
@@ -1199,3 +1199,44 @@ describe("SessionDO SQLite store", () => {
 		}
 	})
 })
+
+it.each(["success", "failure"] as const)(
+	"ignores a late outbox %s after another isolate has reclaimed delivery",
+	async (result) => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			applyMigrations(sql, SESSION_MIGRATIONS.slice(0, 19), 1)
+			sql.exec(
+				"INSERT INTO tenant_outbox (kind,payload_json,queued_at,attempts,next_attempt_at) VALUES ('status_sync','{}',1000,0,1000)",
+			)
+			const first = makeSessionStore(sql)
+			let releaseFirst!: () => void
+			let releaseSecond!: () => void
+			const a = first.flushTenantOutbox(async () => {
+				await new Promise<void>((resolve) => {
+					releaseFirst = resolve
+				})
+				if (result === "failure") {
+					throw new Error("lost response")
+				}
+			}, 1000)
+			const fresh = makeSessionStore(sql)
+			const b = fresh.flushTenantOutbox(
+				() =>
+					new Promise<void>((resolve) => {
+						releaseSecond = resolve
+					}),
+				61_001,
+			)
+			releaseFirst()
+			const stale = await a
+			const c = await fresh.flushTenantOutbox(async () => {}, 61_002)
+			releaseSecond()
+			expect(stale).toMatchObject({ attempted: 1, failed: 0, flushed: 0, remaining: 1, stuck: 0 })
+			expect(c.attempted).toBe(0)
+			expect(await b).toMatchObject({ flushed: 1, failed: 0, remaining: 0 })
+		} finally {
+			close()
+		}
+	},
+)

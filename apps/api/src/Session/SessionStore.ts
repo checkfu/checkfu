@@ -2657,26 +2657,32 @@ export const makeSessionStore = (
 						attempts: rowNumber(row, "attempts"),
 					}
 				}),
-			claimRow: (item, claimUntilMs) => {
+			claimRow: (item, claimUntilMs, claimId) => {
 				sql.exec(
-					"UPDATE tenant_outbox SET next_attempt_at = ? WHERE seq = ?",
+					"UPDATE tenant_outbox SET next_attempt_at = ?, claim_id = ? WHERE seq = ?",
 					claimUntilMs,
+					claimId,
 					item.seq,
 				)
 			},
 			deliver,
-			deleteRow: (item) => {
-				sql.exec("DELETE FROM tenant_outbox WHERE seq = ?", item.seq)
-			},
-			recordFailure: (item, failure) => {
-				sql.exec(
-					"UPDATE tenant_outbox SET attempts = ?, next_attempt_at = ?, last_error = ? WHERE seq = ?",
+			deleteRow: (item, claimId) =>
+				sqlOne(
+					sql,
+					"DELETE FROM tenant_outbox WHERE seq = ? AND claim_id = ? RETURNING 1",
+					item.seq,
+					claimId,
+				) !== undefined,
+			recordFailure: (item, failure, claimId) =>
+				sqlOne(
+					sql,
+					"UPDATE tenant_outbox SET attempts = ?, next_attempt_at = ?, last_error = ?, claim_id = NULL WHERE seq = ? AND claim_id = ? RETURNING 1",
 					failure.attempts,
 					failure.nextAttemptAt,
 					failure.lastError,
 					item.seq,
-				)
-			},
+					claimId,
+				) !== undefined,
 			countRemaining: () => {
 				const remRow = sqlOne(sql, "SELECT COUNT(*) AS count FROM tenant_outbox")
 				return remRow === undefined ? 0 : rowNumber(remRow, "count")

@@ -41,10 +41,10 @@ export interface SqlOutboxDrainOptions<TItem extends SqlOutboxItem> {
 	readonly claimWindowMs?: number
 	readonly stuckAttempts?: number
 	readonly selectDue: (nowMs: number, limit: number) => ReadonlyArray<TItem>
-	readonly claimRow: (item: TItem, claimUntilMs: number) => void
+	readonly claimRow: (item: TItem, claimUntilMs: number, claimId: string) => void
 	readonly deliver: (item: TItem) => Promise<void>
-	readonly deleteRow: (item: TItem) => void
-	readonly recordFailure: (item: TItem, failure: SqlOutboxFailureUpdate) => void
+	readonly deleteRow: (item: TItem, claimId: string) => boolean
+	readonly recordFailure: (item: TItem, failure: SqlOutboxFailureUpdate, claimId: string) => boolean
 	readonly countRemaining: () => number
 	readonly onStuck?: (item: TItem, error: unknown, attempts: number) => void
 }
@@ -70,10 +70,11 @@ export const drainSqlOutbox = async <TItem extends SqlOutboxItem>(
 	const stuckAttempts = Math.max(1, Math.floor(options.stuckAttempts ?? OUTBOX_STUCK_ATTEMPTS))
 	const claimUntilMs = Math.floor(nowMs + claimWindowMs)
 
+	const claimId = crypto.randomUUID()
 	const claimed = options.sql.transaction(() => {
 		const rows = options.selectDue(nowMs, batchSize)
 		for (const item of rows) {
-			options.claimRow(item, claimUntilMs)
+			options.claimRow(item, claimUntilMs, claimId)
 		}
 		return rows
 	})
@@ -100,17 +101,25 @@ export const drainSqlOutbox = async <TItem extends SqlOutboxItem>(
 				}
 				try {
 					await options.deliver(item)
-					options.deleteRow(item)
-					flushed += 1
+					if (options.deleteRow(item, claimId)) {
+						flushed += 1
+					}
 				} catch (error) {
 					const nextAttempts = item.attempts + 1
 					const nextAttemptAt = Math.floor(nowMs + outboxBackoffMs(nextAttempts))
 					const message = error instanceof Error ? error.message : String(error)
-					options.recordFailure(item, {
-						attempts: nextAttempts,
-						nextAttemptAt,
-						lastError: message.slice(0, MAX_OUTBOX_ERROR_LENGTH),
-					})
+					const updated = options.recordFailure(
+						item,
+						{
+							attempts: nextAttempts,
+							nextAttemptAt,
+							lastError: message.slice(0, MAX_OUTBOX_ERROR_LENGTH),
+						},
+						claimId,
+					)
+					if (!updated) {
+						continue
+					}
 					failed += 1
 					if (nextAttempts >= stuckAttempts) {
 						stuck += 1

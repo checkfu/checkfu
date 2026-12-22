@@ -121,4 +121,9 @@ export const AUTOMATION_RUN_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE INDEX IF NOT EXISTS run_batch_items_status_idx ON run_batch_items (node_id, visit, status, idx)",
 		],
 	},
+	{
+		version: 8,
+		name: "outbox_claim_identity",
+		statements: ["ALTER TABLE run_model_requests ADD COLUMN claim_id TEXT"],
+	},
 ]
