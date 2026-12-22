@@ -353,6 +353,7 @@ export interface SessionRunnerService {
 		sessionId: SessionId,
 		workspaceId: WorkspaceId,
 	) => Effect.Effect<SessionViewSnapshot | null>
+	readonly finishDeletion: (id: SessionId) => Effect.Effect<boolean>
 	readonly deleteSession: (sessionId: SessionId, workspaceId: WorkspaceId) => Effect.Effect<boolean>
 	readonly forkSession: (input: ForkSessionInput) => Effect.Effect<ForkSessionResult>
 	readonly waitForTurnSettlement: (
@@ -576,7 +577,11 @@ const sessionReads = (sessions: SessionClientService) => {
 			.forSession(sessionId)
 			.listPendingInputs()
 			.pipe(Effect.map((rows) => rows.map((row) => row.payload)))
-	return { getSession, getQueuedMessages }
+	return {
+		getSession,
+		getQueuedMessages,
+		finishDeletion: (id: SessionId) => sessions.forSession(id).driveDeletionCleanup(),
+	}
 }
 
 /** Coordinates Session and Tenant state with the execution harnesses. */
@@ -857,7 +862,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 			return row
 		})
 
-	const { getSession: readSnapshot, getQueuedMessages } = sessionReads(sessions)
+	const { getSession: readSnapshot, getQueuedMessages, finishDeletion } = sessionReads(sessions)
 
 	const updateExtendedContext = (
 		sessionId: string,
@@ -3680,6 +3685,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 		answerToolConfirmation,
 		returnCustomToolResult,
 		archiveSession,
+		finishDeletion,
 		deleteSession,
 		forkSession,
 		waitForTurnSettlement,

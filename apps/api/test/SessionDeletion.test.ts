@@ -992,8 +992,10 @@ describe("Durable session deletion", () => {
 			}
 			queue("trace_export")
 			expect(store.blocksErasure()).toBe(false)
+			expect(store.deletionComplete()).toBe(true)
 			queue(kind)
 			expect(store.blocksErasure()).toBe(true)
+			expect(store.deletionComplete()).toBe(false)
 		} finally {
 			memory.close()
 		}

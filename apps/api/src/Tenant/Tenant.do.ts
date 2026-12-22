@@ -868,6 +868,8 @@ export type TenantObjectShape = {
 		readonly expires_in_seconds: number
 		readonly internal: boolean
 	}) => Effect.Effect<TenantFileCreateResult>
+	readonly pendingSessionCleanup: (workspace: string) => Effect.Effect<ReadonlyArray<string>>
+	readonly confirmSessionCleanup: (workspace: string, id: string) => Effect.Effect<void>
 	readonly eraseWorkspaceBytePage: (
 		workspaceId: string,
 	) => Effect.Effect<ReturnType<TenantStore["eraseWorkspaceBytePage"]>>
@@ -1773,6 +1775,10 @@ export const TenantDOLive = TenantDO.make(
 					),
 				createFile: (input) =>
 					withStorageCount((nowMs) => store().createFile({ ...input, now_ms: nowMs })),
+				pendingSessionCleanup: (workspace) =>
+					Effect.sync(() => store().pendingSessionCleanup(workspace)),
+				confirmSessionCleanup: (workspace, id) =>
+					Effect.sync(() => store().confirmSessionCleanup(workspace, id)),
 				eraseWorkspaceBytePage: (workspaceId) =>
 					withPurgeAlarm((now) => store().eraseWorkspaceBytePage(workspaceId, now)),
 				confirmBytePurge: (kind, id) => Effect.sync(() => store().confirmBytePurge(kind, id)),

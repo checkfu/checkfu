@@ -620,4 +620,15 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE INDEX eval_runs_by_suggestion ON eval_runs(workspace_id,eval_set_id,eval_set_version,agent_id,agent_version,system_override,created_at,id)",
 		],
 	},
+	{
+		version: 64,
+		name: "session_settlement_fence",
+		statements: [
+			"ALTER TABLE workspace_byte_erasure ADD COLUMN usage_erased INTEGER NOT NULL DEFAULT 0",
+			"ALTER TABLE listing ADD COLUMN cleanup_done INTEGER NOT NULL DEFAULT 0",
+			"CREATE INDEX pending_sessions ON listing(workspace_id,id) WHERE kind='session' AND status=2 AND cleanup_done=0",
+			"CREATE TABLE retired_sessions (workspace_id TEXT NOT NULL,id TEXT NOT NULL,PRIMARY KEY(workspace_id,id))",
+			"CREATE TRIGGER retain_session_cleanup BEFORE DELETE ON listing WHEN OLD.kind='session' AND OLD.status=2 AND OLD.cleanup_done=0 BEGIN INSERT OR IGNORE INTO retired_sessions VALUES(OLD.workspace_id,OLD.id); END",
+		],
+	},
 ]

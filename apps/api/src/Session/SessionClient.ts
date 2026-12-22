@@ -323,6 +323,9 @@ export const makeSessionClientFromStores = (
 				Effect.sync(() => {
 					const store = s()
 					if (store.getDeletionMarker() === null) {
+						return store.deletionComplete()
+					}
+					if (store.blocksErasure()) {
 						return false
 					}
 					store.eraseAll()

@@ -498,7 +498,7 @@ export const makeSessionObjectController = (
 		const currentStore = store()
 		const marker = currentStore.getDeletionMarker()
 		if (marker === null) {
-			return false
+			return currentStore.deletionComplete()
 		}
 		const sessionId = SessionId.make(marker.session_id)
 		let progress = marker.progress
@@ -647,6 +647,13 @@ export const makeSessionObjectController = (
 		currentStore.eraseAll()
 		if (options.alarmPlatform.deleteAlarm !== undefined) {
 			await options.alarmPlatform.deleteAlarm()
+		}
+		if (options.tenants) {
+			await runTeardown(
+				options.tenants
+					.forTenant(marker.workspace_id)
+					.confirmSessionCleanup(marker.workspace_id, marker.session_id),
+			)
 		}
 		return true
 	}
