@@ -17,6 +17,42 @@ const code = (values: Iterable<string>): string =>
 const table = (header: ReadonlyArray<string>, rows: Iterable<ReadonlyArray<string>>): string =>
 	[header, header.map(() => ":---"), ...rows].map((cells) => `| ${cells.join(" | ")} |\n`).join("")
 
+const sessionControls = ["page", "limit", "order", "include_archived"]
+const sessionFilters = new Map([
+	["agent_id", "Sessions created with this Agent."],
+	["agent_version", "A specific version of the Agent named by `agent_id`."],
+	["key", "Exact Session key. Omit `page` and all other filters. You can use `include_archived`."],
+	["title", "A substring of the Session title."],
+	["automation_id", "Sessions owned by this Automation."],
+	["memory_store_id", "Sessions attached to this memory store."],
+	["vault_id", "Sessions attached to this vault."],
+	["statuses", "Repeat for multiple statuses. A Session can match any of them."],
+	["requires_action", "Use `true` to find Sessions waiting for action."],
+	["metadata", "Repeat `metadata=key=value` to require every pair."],
+	["created_at[gt]", "Created after the timestamp."],
+	["created_at[gte]", "Created at or after the timestamp."],
+	["created_at[lt]", "Created before the timestamp."],
+	["created_at[lte]", "Created at or before the timestamp."],
+])
+
+export const sessionFilterTable = (names: ReadonlyArray<string>): string => {
+	const expected = new Set([...sessionControls, ...sessionFilters.keys()])
+	const rows: Array<ReadonlyArray<string>> = []
+	for (const name of names) {
+		if (!expected.delete(name)) {
+			throw new Error(`Unexpected GET /v1/sessions parameter: ${name}`)
+		}
+		const description = sessionFilters.get(name)
+		if (description !== undefined) {
+			rows.push([code([name]), description])
+		}
+	}
+	if (expected.size > 0) {
+		throw new Error(`Missing GET /v1/sessions parameters: ${[...expected].join(", ")}`)
+	}
+	return table(["Parameter", "Filters by"], rows)
+}
+
 const OpenApiPaths = Schema.fromJsonString(
 	Schema.Struct({
 		paths: Schema.Record(
@@ -98,6 +134,14 @@ export const generateDocsTables = (
 			content: table(
 				["Property", "Subresources"],
 				Array.from(resources, ([root, nested]) => [code([root]), code(nested)] as const),
+			),
+		},
+		{
+			path: "session-list-filters.mdx",
+			content: sessionFilterTable(
+				(openApi.paths["/v1/sessions"]?.["get"]?.parameters ?? [])
+					.filter((parameter) => parameter.in === "query")
+					.map((parameter) => parameter.name),
 			),
 		},
 		{

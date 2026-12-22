@@ -520,6 +520,17 @@ describe("List endpoints", () => {
 					`/v1/sessions?created_at[gte]=${middleTime}&created_at[lte]=${middleTime}`,
 				)
 				expect(idsOf(timeRange)).toEqual([ids[1]])
+				for (const [bound, expected] of [
+					["gte", [ids[2], ids[1]]],
+					["lte", [ids[1], ids[0]]],
+				] as const) {
+					const inclusive = yield* call<ListBody>(
+						apiFetch,
+						"GET",
+						`/v1/sessions?created_at[${bound}]=${middleTime}`,
+					)
+					expect(idsOf(inclusive)).toEqual(expected)
+				}
 				const strictlyOlder = yield* call<ListBody>(
 					apiFetch,
 					"GET",

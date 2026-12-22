@@ -10,7 +10,9 @@ const decodeSpec = Schema.decodeSync(
 				Schema.Record(
 					Schema.String,
 					Schema.Struct({
-						parameters: Schema.optionalKey(Schema.Array(Schema.Struct({ name: Schema.String }))),
+						parameters: Schema.optionalKey(
+							Schema.Array(Schema.Struct({ name: Schema.String, in: Schema.String })),
+						),
 					}),
 				),
 			),
@@ -18,31 +20,21 @@ const decodeSpec = Schema.decodeSync(
 	),
 )
 
-it("names only query parameters GET /v1/sessions takes in the Sessions guide's filter table", async () => {
-	const guide = await readFile(
-		new URL("../../apps/docs/concepts/sessions.mdx", import.meta.url),
+it("covers every Session filter separately from the four list controls", async () => {
+	const snippet = await readFile(
+		new URL("../../apps/docs/snippets/generated/session-list-filters.mdx", import.meta.url),
 		"utf8",
 	)
 	const spec = decodeSpec(await readFile(new URL("../../openapi.json", import.meta.url), "utf8"))
-	const taken = new Set((spec.paths["/v1/sessions"]?.get?.parameters ?? []).map(({ name }) => name))
-	const table = guide.split("| Parameter ")[1]?.split("\n\n")[0]
-	if (table === undefined) {
-		throw new Error("Expected the Sessions guide's list filter table.")
+	const controls = new Set(["page", "limit", "order", "include_archived"])
+	const query = (spec.paths["/v1/sessions"]?.get?.parameters ?? [])
+		.filter((p) => p.in === "query")
+		.map((p) => p.name)
+	expect(new Set(query.filter((name) => controls.has(name)))).toEqual(controls)
+	for (const name of query.filter((name) => !controls.has(name))) {
+		expect(snippet).toContain(`| \`${name}\``)
 	}
-	const named = table
-		.split("\n")
-		.slice(2)
-		.flatMap((row) =>
-			[...(row.split("|")[1] ?? "").matchAll(/`([^`]+)`/gu)].map(([, name]) => name),
-		)
-		.flatMap((name) =>
-			name === undefined
-				? []
-				: name.includes("[")
-					? ["gt", "gte", "lt", "lte"].map((bound) => `${name.split("[")[0]}[${bound}]`)
-					: [name],
-		)
-
-	expect(named.length).toBeGreaterThan(5)
-	expect(named.filter((name) => !taken.has(name))).toEqual([])
+	for (const name of controls) {
+		expect(snippet).not.toContain(`| \`${name}\``)
+	}
 })
