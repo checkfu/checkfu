@@ -369,7 +369,7 @@ describe("List endpoints", () => {
 						let empty = false
 						let back: string | null = null
 						do {
-							const page = yield* read(order, cursor)
+							const page: typeof replay = yield* read(order, cursor)
 							expect(page.status).toBe(200)
 							ids.push(...idsOf(page))
 							if (page.body.data.length === 0) {
