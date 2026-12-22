@@ -2083,3 +2083,157 @@ describe("Tenant outbox wakes", () => {
 		}
 	})
 })
+it.each([
+	"staggered",
+	"reverse",
+	"equal",
+	"untimed",
+	"indefinite",
+	"next turn",
+	"next segment",
+	"interrupted",
+])("keeps the next tool deadline across restarts (%s)", async (scenario) => {
+	using db = new DatabaseSync(":memory:")
+	const start = 1_700_800_000_000
+	let clockMs = start
+	let wake: number | null = null
+	const tenants = makeTenantClientMemory(() => clockMs)
+	const repos = makeRepoClientMemory(() => clockMs)
+	const sessionId = SessionId.make("sesn_deadlines")
+	const segmentTurns: Array<number> = []
+	let controller: ReturnType<typeof makeSessionObjectController>
+	const open = () =>
+		makeSessionObjectController({
+			sql: wrapNodeSqlite(db),
+			now: () => clockMs,
+			alarmPlatform: {
+				getAlarm: () => wake,
+				setAlarm: (at) => {
+					wake = at
+				},
+				deleteAlarm: () => {
+					wake = null
+				},
+			},
+			tenants: tenants.service,
+			repos: repos.service,
+			harness: {
+				...makeStubHarness(() => Effect.succeed(makeReply("unused"))),
+				runTurn: (args) =>
+					Effect.gen(function* () {
+						segmentTurns.push(args.turn)
+						const put = (id: string, delay: number | null) =>
+							controller.putToolConfirmation({
+								id: toolConfirmationId(sessionId, id),
+								turn: args.turn,
+								tool_use_id: id,
+								tool_name: "deploy",
+								input_json: "{}",
+								kind: id === "first" ? "confirmation" : "custom_tool",
+								...(delay === null ? {} : { expires_at: clockMs + delay }),
+							})
+						if (args.segment === 1 && args.turn === 1) {
+							if (scenario === "reverse") {
+								yield* put("second", 61_000)
+							}
+							yield* put("first", scenario === "indefinite" ? null : 60_000)
+							if (["staggered", "equal", "untimed", "interrupted"].includes(scenario)) {
+								yield* put(
+									"second",
+									scenario === "untimed" ? null : scenario === "equal" ? 60_000 : 61_000,
+								)
+							}
+						} else if (
+							(args.turn === 2 && args.segment === 1) ||
+							(scenario === "next segment" && args.segment === 2)
+						) {
+							yield* put("second", 60_000)
+						} else {
+							return makeReply("done")
+						}
+						return yield* Effect.fail({
+							_tag: "TurnPaused" as const,
+							model_usage: { input_tokens: 0, output_tokens: 0 },
+						})
+					}),
+			},
+		})
+	controller = open()
+	const deadlines = () =>
+		db
+			.prepare("SELECT due_at FROM alarm_jobs WHERE job_id = 'session:action-expiry'")
+			.all()
+			.map((row) => row.due_at)
+	const fire = (offset: number) =>
+		Effect.promise(async () => {
+			clockMs = start + offset
+			controller = open()
+			await controller.resume(clockMs)
+			await controller.fireAlarm(clockMs)
+		})
+	const status = (id: string) =>
+		controller.store.getToolConfirmation(toolConfirmationId(sessionId, id))?.status
+	try {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const rpc = makeSimulatedDoRpcClient(() => controller)
+					const runner = yield* buildRemoteRunner(rpc.layer, repos.layer, yield* Effect.scope)
+					const target = { session_id: sessionId, workspace_id: WORKSPACE_ID }
+					const send = (turn: number) =>
+						Effect.gen(function* () {
+							yield* runner.sendUserMessage({ ...target, text: "deploy" })
+							yield* runner.waitForTurnSettlement(sessionId, turn, "2 seconds")
+						})
+					yield* runner.openSession(makeOpenSessionInput(sessionId))
+					yield* send(1)
+					if (scenario === "next turn") {
+						clockMs += 15_000
+						yield* runner.answerToolConfirmation({ ...target, tool_use_id: "first", allow: true })
+						yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
+						yield* send(2)
+					}
+					if (scenario === "interrupted") {
+						yield* controller.patchDetails({ interrupted: true })
+					}
+					expect(deadlines()).toEqual(scenario === "indefinite" ? [] : [start + 60_000])
+					yield* fire(60_000)
+					const turn = scenario === "next turn" ? 2 : 1
+					yield* runner.waitForTurnSettlement(sessionId, turn, "2 seconds")
+					const next =
+						scenario === "next turn" ? 75_000 : scenario === "next segment" ? 120_000 : 61_000
+					if (["staggered", "reverse", "next turn", "next segment"].includes(scenario)) {
+						expect(status("second")).toBe("pending")
+						expect(deadlines()).toEqual([start + next])
+						const scheduled = (): number | null => wake
+						const earlier = scheduled()
+						if (earlier !== null && earlier < start + next) {
+							yield* fire(earlier - start)
+						}
+						expect(wake).toBe(start + next)
+						yield* fire(next)
+						yield* runner.waitForTurnSettlement(sessionId, turn, "2 seconds")
+					}
+					yield* fire(next + 1)
+					expect(deadlines()).toEqual([])
+					if (["untimed", "indefinite", "interrupted"].includes(scenario)) {
+						expect(segmentTurns).toEqual([1])
+						expect(status(scenario === "untimed" ? "second" : "first")).toBe("pending")
+					} else {
+						expect(status("second")).toBe("expired")
+						expect(segmentTurns).toEqual(
+							scenario === "next turn"
+								? [1, 1, 2, 2]
+								: scenario === "next segment"
+									? [1, 1, 1]
+									: [1, 1],
+						)
+					}
+				}),
+			),
+		)
+	} finally {
+		tenants.close()
+		repos.close()
+	}
+})

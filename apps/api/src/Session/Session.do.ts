@@ -755,6 +755,14 @@ export const makeSessionObjectController = (
 		recoveryAlarmArmed = true
 	}
 
+	const replaceActionExpiry = (dueAt: number) =>
+		alarms().schedule({
+			jobId: ACTION_EXPIRY_JOB_ID,
+			kind: ACTION_EXPIRY_JOB_KIND,
+			dueAt,
+			policy: "retry",
+		})
+
 	const scheduleActionExpiry = async (dueAt: number) => {
 		const armed = alarms()
 			.list()
@@ -762,12 +770,7 @@ export const makeSessionObjectController = (
 		if (armed !== undefined && armed.dueAt <= dueAt) {
 			return
 		}
-		await alarms().schedule({
-			jobId: ACTION_EXPIRY_JOB_ID,
-			kind: ACTION_EXPIRY_JOB_KIND,
-			dueAt,
-			policy: "retry",
-		})
+		await replaceActionExpiry(dueAt)
 	}
 
 	// The session waits in its workspace's admission queue exactly while this job is armed.
@@ -834,11 +837,25 @@ export const makeSessionObjectController = (
 				),
 			),
 		)
+		const snapshot = currentStore.getSnapshot()
+		if (snapshot === null || currentStore.getDeletionMarker() !== null) {
+			return
+		}
+		const { state, details } = snapshot
+		if (
+			details.deleted ||
+			details.archived ||
+			details.interrupted ||
+			(state.status !== "running" && state.status !== "paused")
+		) {
+			return
+		}
 		const next = currentStore
-			.listPendingToolConfirmations()
+			.listPendingToolConfirmations(state.turn)
 			.flatMap((call) => (call.expires_at === null ? [] : [call.expires_at]))
 		if (next.length > 0) {
-			await scheduleActionExpiry(Math.max(nowMs + 1, Math.min(...next)))
+			// The queue removes the firing generation after this handler returns.
+			await replaceActionExpiry(Math.max(nowMs + 1, Math.min(...next)))
 		}
 	}
 
