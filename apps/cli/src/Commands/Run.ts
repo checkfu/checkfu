@@ -147,6 +147,7 @@ const findAgentsByName = (client: CheckfuClient, name: string) =>
 		const target = name.trim().toLowerCase()
 		const exact: Array<NamedAgent> = []
 		const loose: Array<NamedAgent> = []
+		const seen = new Set<string>()
 		let page: string | undefined
 		for (let i = 0; i < MAX_AGENT_LIST_PAGES; i++) {
 			const response = yield* client.api.agents
@@ -167,11 +168,17 @@ const findAgentsByName = (client: CheckfuClient, name: string) =>
 				}
 			}
 			if (response.next_page === null) {
+				return exact.length > 0 ? exact : loose
+			}
+			if (seen.has(response.next_page)) {
 				break
 			}
 			page = response.next_page
+			seen.add(page)
 		}
-		return exact.length > 0 ? exact : loose
+		return yield* usageError(
+			`Could not finish searching for agents named ${name}. Pass --agent with the Agent ID.`,
+		)
 	})
 
 /** A named agent must exist and be the only one of that name; only the default agent is created when missing. */
