@@ -165,6 +165,16 @@ export const resolveMaxRetries = (value: number | undefined, fallback: number): 
 	return resolved
 }
 
+/** Node and browsers store single timer delays as signed 32-bit milliseconds. */
+export const timerDelay = (millis: number): number => {
+	if (!Number.isFinite(millis) || millis > 2_147_483_647) {
+		throw new CheckfuConfigError({
+			message: "Timer delay must be finite and at most 2147483647 milliseconds.",
+		})
+	}
+	return millis
+}
+
 /** The per-attempt timeout in milliseconds (null for none), or the configuration error for an invalid one. */
 export const resolveTimeoutMs = (
 	override: DurationInput | null | typeof INVALID_TIMEOUT | undefined,
@@ -186,7 +196,7 @@ export const resolveTimeoutMs = (
 	if (!(millis > 0)) {
 		throw new CheckfuConfigError({ message: "Timeout must be a positive duration or null." })
 	}
-	return millis
+	return timerDelay(millis)
 }
 
 const invalidRequest = (message: string) =>

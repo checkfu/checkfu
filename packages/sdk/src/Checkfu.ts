@@ -51,7 +51,7 @@ import type {
 	PromiseWithResponse,
 	RequestQuery,
 } from "./PromiseRuntime.ts"
-import { makePromiseSdkRuntime } from "./PromiseTransport.ts"
+import { makePromiseSdkRuntime, timerDelay } from "./PromiseTransport.ts"
 import type { PromiseSdkRuntime } from "./PromiseTransport.ts"
 import { secret } from "./SecretValue.ts"
 import { durationMillis } from "./TimeoutInput.ts"
@@ -234,7 +234,7 @@ const resolveConstructorOptions = (
 				message: "Timeout must be a positive duration or null.",
 			})
 		}
-		timeout = Number.isFinite(millis) ? millis : null
+		timeout = Number.isFinite(millis) ? timerDelay(millis) : null
 	}
 
 	const workspace = orThrow(checkWorkspaceId(options?.workspace ?? readEnvVar("CHECKFU_WORKSPACE")))
