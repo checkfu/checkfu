@@ -71,6 +71,8 @@ const allowedCeiling = (baseline: number): number =>
 	baseline === 0 ? 0 : Math.ceil(baseline * 1.1) + 4
 
 describe("real turn SQLite row and object-to-object call budget under workerd", () => {
+	const profile = process.env["CHECKFU_TURN_PROFILE"] === "1"
+	const provider: Array<{ received: number; finished: number }> = []
 	let collector: TurnTelemetryCollector
 	let fakeOpenAI: FakeOpenAIResponsesServer
 	let fakeGitHub: FakeGitHubServer
@@ -87,7 +89,14 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 
 	beforeAll(async () => {
 		collector = await startTurnTelemetryCollector()
-		fakeOpenAI = await startFakeOpenAIResponsesServer(makeScriptedOpenAIHandler())
+		fakeOpenAI = await startFakeOpenAIResponsesServer(
+			makeScriptedOpenAIHandler(),
+			profile
+				? (received, finished) => {
+						provider.push({ received, finished })
+					}
+				: undefined,
+		)
 		fakeGitHub = await startFakeGitHubServer([
 			{ name: "acme/api", files: { "README.md": "# Acme\n" }, token: TEST_GITHUB_TOKEN },
 		])
@@ -119,13 +128,17 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 
 	const startWorker = async (stage: string | undefined) => {
 		worker = await startAlchemyDev(fakeOpenAI.baseUrl, fakeGitHub.baseUrl, stage, {
-			turnTelemetryUrl: collector.url,
+			turnTelemetryUrl: profile ? collector.url + "?profile=1" : collector.url,
 			waitForApply: true,
-			fixture: {
-				config: "apps/api/test/workerd/TurnBudgetFixture.stack.ts",
-				stack: "TurnBudgetFixture",
-				worker: "ApiWorker",
-			},
+			...(profile
+				? {}
+				: {
+						fixture: {
+							config: "apps/api/test/workerd/TurnBudgetFixture.stack.ts",
+							stack: "TurnBudgetFixture",
+							worker: "ApiWorker",
+						},
+					}),
 		})
 		baseUrl = worker.baseUrl
 	}
@@ -135,8 +148,15 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 		prompt: string,
 		expectedReply: string,
 		afterEventId?: string,
-		headers: Readonly<Record<string, string>> = AUTH_HEADERS,
-		sibling?: () => Promise<number>,
+		{
+			headers = AUTH_HEADERS,
+			sibling,
+			observe,
+		}: {
+			readonly headers?: Readonly<Record<string, string>>
+			readonly sibling?: () => Promise<number>
+			readonly observe?: (event: string) => void
+		} = {},
 	): Promise<{
 		readonly elapsed: number
 		readonly siblingReads: number
@@ -177,6 +197,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 		let reply = ""
 		let lastEventId: string | undefined
 		try {
+			observe?.("send")
 			const sent = await apiJson(`/v1/sessions/${sessionId}/events`, {
 				method: "POST",
 				headers,
@@ -205,6 +226,9 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 						.filter((line) => line.startsWith("data: "))
 						.map((line) => line.slice("data: ".length))
 						.join("\n")
+					if (event) {
+						observe?.(event)
+					}
 					if (event === "agent.message" && data.length > 0) {
 						const decoded = decodeAgentMessageData(data)
 						reply += decoded.content.map((part) => part.text ?? "").join("")
@@ -319,8 +343,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 					"[reply:Directory probe]",
 					"Directory probe",
 					undefined,
-					primary.headers,
-					busy ? other.read : undefined,
+					{ headers: primary.headers, ...(busy ? { sibling: other.read } : {}) },
 				)
 				const turnCalls = turn.snapshot.rpcCalls.filter((call) => call.tenant !== undefined)
 				expect(turnCalls.some((call) => call.tenant?.role === "directory")).toBe(true)
@@ -342,6 +365,108 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 			}
 		},
 	)
+	if (profile) {
+		it(
+			"measures first observed turn phases with one controlled command",
+			{ timeout: 1_200_000, tags: ["acceptance"] },
+			async () => {
+				let completed = 0
+				const sample = async (mode: string, id: string, cursor?: string) => {
+					const start = worker?.logs.length ?? 0
+					provider.length = 0
+					let setup: ReturnType<TurnTelemetryCollector["takeActivations"]> = []
+					const times = new Map<string, number>()
+					const turn = await runMeasuredTurnOn(
+						id,
+						'[call:bash {"command":"echo $((73*89))"}][reply:Done]',
+						"Done",
+						cursor,
+						{
+							observe: (event) => {
+								if (event === "send") {
+									setup = collector.takeActivations()
+								}
+								if (!times.has(event)) {
+									times.set(event, performance.now())
+								}
+							},
+						},
+					)
+					expect(fakeOpenAI.requests.at(-1)?.toolOutputs.join("")).toContain("6497")
+					const first = provider[0]
+					const sent = times.get("send")
+					const tool = times.get("agent.tool_use")
+					const result = times.get("agent.tool_result")
+					if (!first || provider.length !== 2 || !sent || !tool || !result) {
+						throw new Error("Incomplete timing sample for " + mode)
+					}
+					const logs = worker?.logs.slice(start).join("") ?? ""
+					const machine = logs.includes("workspace.machine.started")
+						? "started"
+						: logs.includes("workspace.machine.restored")
+							? "restored"
+							: "no start observed"
+					const trace = {
+						mode,
+						machine,
+						setup,
+						activations: collector.takeActivations(),
+						modelMs: first.received - sent,
+						providerMs: first.finished - first.received,
+						toolMs: tool - sent,
+						resultMs: result - sent,
+						rpc: turn.snapshot.rpcByEdge,
+						tenantCalls: turn.snapshot.rpcCalls.filter((call) => call.tenant !== undefined),
+					}
+					completed++
+					process.stdout.write("TURN_PROFILE=" + JSON.stringify(trace) + "\n")
+					return turn.lastEventId
+				}
+				const sessions: Array<{ id: string; cursor: string | undefined }> = []
+				let windowStart = worker?.logs.length ?? 0
+				for (let i = 0; i < 3; i++) {
+					const { id } = await createSession()
+					const first = await sample("fresh", id)
+					sessions.push({ id, cursor: await sample("warm", id, first) })
+				}
+				for (const restart of [false, true, true]) {
+					// A process restart while a machine is awake produces a replacement notice instead of running the command.
+					await expect
+						.poll(
+							() => {
+								const lines = worker?.logs.slice(windowStart).join("").split("\n") ?? []
+								return sessions.every(({ id }) =>
+									lines.some((line) => line.includes("Machine asleep") && line.includes(id)),
+								)
+							},
+							{ timeout: 180_000, interval: 250 },
+						)
+						.toBe(true)
+					if (!restart) {
+						windowStart = worker?.logs.length ?? 0
+						for (const session of sessions) {
+							session.cursor = await sample("asleep", session.id, session.cursor)
+						}
+						continue
+					}
+					windowStart = 0
+					const stage = worker?.stage
+					await worker?.halt()
+					const started = performance.now()
+					await startWorker(stage)
+					process.stdout.write("STACK_READY_MS=" + String(performance.now() - started) + "\n")
+					for (const [i, session] of sessions.entries()) {
+						session.cursor = await sample(
+							i === 0 ? "first after restart" : "evicted",
+							session.id,
+							session.cursor,
+						)
+					}
+				}
+				expect(completed).toBe(15)
+			},
+		)
+	}
 	const runMeasuredScenario = async (
 		prompt: string,
 		expectedReply: string,
