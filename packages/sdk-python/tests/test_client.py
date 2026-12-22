@@ -51,6 +51,46 @@ class Client(unittest.TestCase):
             Checkfu(base_url="http://example.test", api_key="test")
 
 
+class Configuration(unittest.TestCase):
+    def test_rejects_missing_or_blank_settings_before_transport(self):
+        settings = {"base_url": "https://server.test", "api_key": "fixture-secret"}
+        for client in (Checkfu, AsyncCheckfu):
+            for name in settings:
+                variable = "CHECKFU_" + name.upper()
+                env = {"CHECKFU_" + k.upper(): v for k, v in settings.items()}
+                missing = env.copy()
+                del missing[variable]
+                cases = [
+                    (missing, {}),
+                    (missing, {name: None}),
+                    (env, {name: ""}),
+                    (env, {name: " \t "}),
+                    ({**env, variable: ""}, {}),
+                    ({**env, variable: " \t "}, {}),
+                ]
+                for index, (source, args) in enumerate(cases):
+                    with self.subTest(client=client, name=name, case=index), patch.dict(
+                        "os.environ", source, clear=True
+                    ), patch.object(client, "_transport") as transport:
+                        with self.assertRaisesRegex(ValueError, f"{name}.*{variable}") as exc:
+                            client(**args)
+                        self.assertNotIn("fixture-secret", str(exc.exception))
+                        transport.assert_not_called()
+
+    def test_explicit_settings_override_environment_unless_none(self):
+        env = {"CHECKFU_BASE_URL": "https://server.test", "CHECKFU_API_KEY": "ambient"}
+        for client in (Checkfu, AsyncCheckfu):
+            with patch.dict("os.environ", env, clear=True), patch.object(client, "_transport") as transport:
+                client(base_url=None, api_key=None)
+                transport.assert_called_once_with(
+                    base_url="https://server.test", headers={"Authorization": "Bearer ambient"}, timeout=60
+                )
+                client(base_url="http://localhost", api_key="explicit", timeout=10)
+                transport.assert_called_with(
+                    base_url="http://localhost", headers={"Authorization": "Bearer explicit"}, timeout=10
+                )
+
+
 class Streams(unittest.IsolatedAsyncioTestCase):
     async def test_stream_responses(self):
         def respond(request):
