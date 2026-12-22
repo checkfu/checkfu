@@ -219,7 +219,33 @@ it.each([
 						},
 					])
 
+					const store = tenantClient.storeFor(DEFAULT_WORKSPACE_ID)
+					for (let i = 0; i < 99; i++) {
+						expect(
+							store.createWorkspaceBudget({
+								id: "bdg_time_" + i,
+								workspace_id: DEFAULT_WORKSPACE_ID,
+								name: "Time " + i,
+								scope_kind: "workspace",
+								scope_resource_id: "",
+								metric: "machine_ms",
+								window_kind: "lifetime",
+								soft_limit: 0,
+								hard_limit: 1_000_000,
+								action: "alert",
+								period_key: "lifetime",
+								now_ms: 1,
+							}).ok,
+						).toBe(true)
+					}
 					const cap = yield* budget(4000)
+					expect(
+						store.listWorkspaceBudgets({
+							workspace_id: DEFAULT_WORKSPACE_ID,
+							order: "asc",
+							limit: 101,
+						}).data[100]?.id,
+					).toBe(cap.body.id)
 					expect(cap.status).toBe(201)
 					expect(yield* runOnce(single.body.id)).toMatchObject({ result: "answered" })
 					expect(yield* spent(cap.body.id)).toBe(2500)

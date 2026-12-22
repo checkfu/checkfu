@@ -2075,3 +2075,85 @@ it("attributes replayed machine and agent receipts to their submitting automatio
 		close()
 	}
 })
+
+it.each([100, 101, 201])(
+	"settles a matching budget at position %i across tied pages",
+	(position) => {
+		const { sql, close } = makeTestDoSql()
+		const at = Date.UTC(2026, 11, 12)
+		const scope = { workspace_id: "ws_pages", session_id: "session", agent_id: "agent" }
+		try {
+			const store = makeTenantStore(sql, () => at)
+			const budget = {
+				workspace_id: scope.workspace_id,
+				name: "Spend",
+				scope_kind: "workspace" as const,
+				scope_resource_id: "",
+				metric: "total_spend_micro_usd" as const,
+				window_kind: "lifetime" as const,
+				soft_limit: 0,
+				hard_limit: 100,
+				action: "alert" as const,
+				period_key: "lifetime",
+				now_ms: at,
+			}
+			for (let i = 1; i < position; i++) {
+				expect(
+					store.createWorkspaceBudget({
+						...budget,
+						id: "bdg_" + String(i).padStart(3, "0"),
+						metric: "machine_ms",
+					}).ok,
+				).toBe(true)
+			}
+			store.createWorkspaceBudget({ ...budget, id: "bdg_paused" })
+			store.pauseWorkspaceBudget("bdg_paused", scope.workspace_id)
+			store.createWorkspaceBudget({ ...budget, id: "bdg_z", action: "block" })
+			store.createWorkspaceBudget({ ...budget, id: "bdg_zz" })
+			store.createWorkspaceBudget({ ...budget, id: "bdg_zzz", metric: "machine_ms" })
+			const input = {
+				...scope,
+				now_ms: at,
+				request_id: "one",
+				total_tokens: 1,
+				cost_micro_usd: 200,
+				record_spend: true,
+				check_runaway: true,
+				max_count: 100,
+			}
+			const result = store.settleWorkspaceBudgets(input)
+			expect(result.recorded_budget_ids).toEqual(["bdg_z", "bdg_zz"])
+			expect(result.runaway).toBe(true)
+			expect(result.alerts.map((a) => a.budget_id)).toEqual(["bdg_z", "bdg_zz"])
+			expect(store.workspaceBudgetAdmission(scope)).toBe("blocked")
+			expect(
+				store.settleWorkspaceBudgets({ ...input, record_spend: false, max_count: 2 }).runaway,
+			).toBe(true)
+			expect(
+				store.recordUsageSettlement({
+					...scope,
+					id: "one",
+					model: "model",
+					input_tokens: 1,
+					output_tokens: 0,
+					total_tokens: 1,
+					cost_micro_usd: 200,
+					occurred_at_ms: at,
+				}),
+			).toMatchObject({ recorded_budget_ids: [], alerts: result.alerts })
+			expect(store.getWorkspaceBudget("bdg_z")?.spent_units).toBe(200)
+			const time = {
+				...scope,
+				id: "time",
+				meter: "machine" as const,
+				duration_ms: 5,
+				occurred_at_ms: at,
+			}
+			expect(store.recordTimeUsage(time).recorded_budget_ids).toHaveLength(position)
+			expect(store.recordTimeUsage(time).recorded_budget_ids).toEqual([])
+			expect(store.getWorkspaceBudget("bdg_zzz")?.spent_units).toBe(5)
+		} finally {
+			close()
+		}
+	},
+)

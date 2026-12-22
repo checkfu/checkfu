@@ -1663,6 +1663,34 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		}
 	}
 
+	function* matchingBudgets(input: TenantSettleWorkspaceBudgetsInput) {
+		const maxCount = clampPageLimit(input.max_count, 100, 200)
+		let cursor: { createdAt: number; id: string } | undefined
+		for (;;) {
+			const rows: Array<SqlRow> = sqlAll(
+				sql,
+				`SELECT id, workspace_id, status, name, scope_kind, scope_resource_id, metric, window_kind,
+				        soft_limit, hard_limit, action, period_key, period_order, spent_units, created_at, updated_at, archived_at,
+				        active_since, unpriced_period_key
+				 FROM workspace_budgets
+				 WHERE workspace_id = ? AND status = 'active' ${APPLIES_TO_SCOPE}
+				 ${cursor === undefined ? "" : "AND (created_at, id) > (?, ?)"}
+				 ORDER BY created_at ASC, id ASC LIMIT ?`,
+				input.workspace_id,
+				input.agent_id,
+				input.session_id,
+				...(cursor === undefined ? [] : [cursor.createdAt, cursor.id]),
+				maxCount,
+			)
+			yield* rows
+			const last = rows.at(-1)
+			if (rows.length < maxCount || last === undefined) {
+				return
+			}
+			cursor = { createdAt: rowNumber(last, "created_at"), id: rowString(last, "id") }
+		}
+	}
+
 	const settleWorkspaceBudgets = (
 		input: TenantSettleWorkspaceBudgetsInput,
 	): TenantSettleWorkspaceBudgetsResult => {
@@ -1672,25 +1700,11 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		if (!input.record_spend && !input.check_runaway) {
 			return { recorded_budget_ids: [], runaway: false, alerts: [] }
 		}
-		const maxCount = clampPageLimit(input.max_count, 100, 200)
 		const ts = input.now_ms
 		return sql.transaction(() => {
-			const rows = sqlAll(
-				sql,
-				`SELECT id, workspace_id, status, name, scope_kind, scope_resource_id, metric, window_kind,
-				        soft_limit, hard_limit, action, period_key, period_order, spent_units, created_at, updated_at, archived_at,
-				        active_since, unpriced_period_key
-				 FROM workspace_budgets
-				 WHERE workspace_id = ? AND status = 'active' ${APPLIES_TO_SCOPE}
-				 ORDER BY created_at ASC, id ASC LIMIT ?`,
-				input.workspace_id,
-				input.agent_id,
-				input.session_id,
-				maxCount,
-			)
 			const recordedIds: Array<string> = []
 			let runaway = false
-			for (const row of rows) {
+			for (const row of matchingBudgets(input)) {
 				const budget = decodeWorkspaceBudget(row)
 				const currentPeriod = computeBudgetPeriodKey(budget.window_kind, ts)
 				let currentPeriodKey = budget.period_key
