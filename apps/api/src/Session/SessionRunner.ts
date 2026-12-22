@@ -578,6 +578,7 @@ const sessionReads = (sessions: SessionClientService) => {
 	return { getSession, getQueuedMessages }
 }
 
+/** Coordinates Session and Tenant state with the execution harnesses. */
 export const makeSessionRunner = Effect.gen(function* () {
 	const sessions = yield* SessionClient
 	const tenants = yield* TenantClient
