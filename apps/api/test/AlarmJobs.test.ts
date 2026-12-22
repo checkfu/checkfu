@@ -264,3 +264,45 @@ describe("AlarmJobs retry policies", () => {
 		}
 	})
 })
+
+it("preserves healthy alarms and awaits a missing wake before returning from recovery", async () => {
+	const { sql, close } = initAlarmJobs()
+	const armed: Array<number> = []
+	let platform: number | null = null
+	const gate = Promise.withResolvers<void>()
+	const jobs = makeAlarmJobs(sql, {
+		getAlarm: () => platform,
+		setAlarm: async (at) => {
+			armed.push(at)
+			await gate.promise
+			platform = at
+		},
+	})
+	try {
+		await jobs.resume(0)
+		expect(armed).toEqual([])
+		let ready = false
+		const pending = jobs
+			.resume(0, { jobId: "flush", kind: "flush", dueAt: 3000, policy: "retry" })
+			.then(() => {
+				ready = true
+			})
+		await Promise.resolve()
+		expect(armed).toEqual([3000])
+		expect(ready).toBe(false)
+		gate.resolve()
+		await pending
+		await jobs.resume(1000)
+		platform = 2000
+		await jobs.resume(1000)
+		expect(armed).toEqual([3000])
+		platform = 5000
+		await jobs.resume(1000)
+		expect(armed).toEqual([3000, 3000])
+		platform = null
+		await jobs.resume(4000)
+		expect(armed).toEqual([3000, 3000, 4000])
+	} finally {
+		close()
+	}
+})

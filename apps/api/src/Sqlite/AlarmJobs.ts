@@ -44,6 +44,7 @@ export interface ScheduleAlarmJobInput {
 
 /** Durable Object platform alarm port used by `makeAlarmJobs`. */
 export interface AlarmPlatformPort {
+	readonly getAlarm?: () => Promise<number | null> | number | null
 	readonly setAlarm: (atMs: number) => Promise<void> | void
 	readonly deleteAlarm?: () => Promise<void> | void
 }
@@ -135,16 +136,23 @@ export const makeAlarmJobs = (sql: DoSql, platform: AlarmPlatformPort) => {
 		return syncPlatformAlarm()
 	}
 
-	// A platform alarm can be lost while its jobs stay in SQLite, as when the process is killed
-	// around the write. An object that wakes with an overdue job arms the alarm again at `nowMs`,
-	// a value the platform never held, so the write cannot be skipped as unchanged.
-	const resumeOverdue = async (nowMs: number): Promise<boolean> => {
-		const next = nextDueAt()
-		if (next === null || next > nowMs) {
-			return false
+	// Both the job and the platform wake can be lost independently during a restart.
+	const resume = async (nowMs: number, missing?: ScheduleAlarmJobInput) => {
+		if (
+			missing !== undefined &&
+			sqlOne(sql, "SELECT job_id FROM alarm_jobs WHERE job_id = ?", missing.jobId) === undefined
+		) {
+			saveAlarmJob(sql, missing)
 		}
-		await syncPlatformAlarm({ minAlarmAtMs: nowMs })
-		return true
+		const next = nextDueAt()
+		if (next === null) {
+			return
+		}
+		const armed = await platform.getAlarm?.()
+		if (armed !== null && armed !== undefined && armed >= nowMs && armed <= next) {
+			return
+		}
+		await platform.setAlarm(Math.max(next, Math.floor(nowMs)))
 	}
 
 	const cancel = async (jobId: string): Promise<boolean> => {
@@ -251,7 +259,7 @@ export const makeAlarmJobs = (sql: DoSql, platform: AlarmPlatformPort) => {
 	return {
 		syncPlatformAlarm,
 		schedule,
-		resumeOverdue,
+		resume,
 		cancel,
 		cancelByKind,
 		list,
