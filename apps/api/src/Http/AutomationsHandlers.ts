@@ -393,7 +393,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			Effect.gen(function* () {
 				const ws = workspaceId ?? (yield* CurrentWorkspace)
 				const stub = automations.forAutomation(id)
-				const config = yield* stub.getConfig()
+				const { config, details } = yield* stub.getDefinition()
 				if (config === null || config.tenantId !== ws) {
 					return yield* reject(404, `Automation ${id} not found.`, { resource_id: id })
 				}
@@ -401,7 +401,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				if (awaitingReceipt === "1") {
 					return yield* reject(404, `Automation ${id} not found.`, { resource_id: id })
 				}
-				const [details, stats] = yield* Effect.all([stub.getDetails(), readAutomationStats(stub)])
+				const stats = yield* readAutomationStats(stub)
 				return { config, details, stats }
 			})
 

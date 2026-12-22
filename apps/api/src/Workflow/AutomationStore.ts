@@ -473,6 +473,7 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 		migrationReport,
 		upsertConfig,
 		getConfig,
+		getDefinition: () => ({ config: getConfig(), details: runtimeStore.getDetails() }),
 		claimScheduledSlot,
 		getPollingCursor,
 		setPollingCursor,

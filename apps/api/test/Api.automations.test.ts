@@ -8384,7 +8384,7 @@ describe("Automations API", () => {
 	)
 })
 
-it.each(["save", "publish", "discard", "restore", "edit", "archive", "unguarded"])(
+it.each(["save", "publish", "discard", "restore", "edit", "archive", "unguarded", "mid-read"])(
 	"keeps the winning Automation revision when a stale %s resumes",
 	{ timeout: 30_000 },
 	(mode) =>
@@ -8405,7 +8405,8 @@ it.each(["save", "publish", "discard", "restore", "edit", "archive", "unguarded"
 					definition: { ...original, name },
 				})
 				const publishing = mode === "publish" || mode === "discard"
-				const direct = mode === "edit" || mode === "archive" || mode === "unguarded"
+				const merge = mode === "unguarded" || mode === "mid-read"
+				const direct = mode === "edit" || mode === "archive" || merge
 				if (publishing) {
 					expect((yield* call(apiFetch, "PUT", draft, save(0, "Older"))).status).toBe(200)
 				}
@@ -8435,6 +8436,10 @@ it.each(["save", "publish", "discard", "restore", "edit", "archive", "unguarded"
 							}
 							return {
 								...stub,
+								getPollingCursor: (key) =>
+									mode === "mid-read"
+										? Effect.andThen(barrier, stub.getPollingCursor(key))
+										: stub.getPollingCursor(key),
 								getDraft: () =>
 									direct ? stub.getDraft() : Effect.tap(stub.getDraft(), () => barrier),
 								publishRevision: (input) =>
@@ -8450,7 +8455,7 @@ it.each(["save", "publish", "discard", "restore", "edit", "archive", "unguarded"
 							slow.fetch,
 							"POST",
 							path,
-							mode === "unguarded"
+							merge
 								? { description: "Merged" }
 								: {
 										revision: 1,
@@ -8489,7 +8494,7 @@ it.each(["save", "publish", "discard", "restore", "edit", "archive", "unguarded"
 					yield* Deferred.succeed(release, undefined)
 				}
 				const stale = yield* Fiber.join(fiber).pipe(Effect.timeout("5 seconds"), Effect.orDie)
-				expect(stale.status, JSON.stringify(stale.body)).toBe(mode === "unguarded" ? 200 : 409)
+				expect(stale.status, JSON.stringify(stale.body)).toBe(merge ? 200 : 409)
 				const current = yield* call(apiFetch, "GET", path)
 				if (mode === "archive") {
 					expect(current.body).toMatchObject({ status: "archived" })
@@ -8499,7 +8504,7 @@ it.each(["save", "publish", "discard", "restore", "edit", "archive", "unguarded"
 					expect(current.body).toMatchObject({
 						name: "Newer",
 						agent: { id: fastAgent.agentId },
-						...(mode === "unguarded" ? { description: "Merged", revision: 3 } : { revision: 2 }),
+						...(merge ? { description: "Merged", revision: 3 } : { revision: 2 }),
 					})
 					expect((yield* call(apiFetch, "GET", path + "/versions/2")).body).toMatchObject({
 						name: "Newer",

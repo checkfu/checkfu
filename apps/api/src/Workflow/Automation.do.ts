@@ -124,6 +124,7 @@ export type AutomationObjectShape = {
 		input: Parameters<AutomationStore["archive"]>[0],
 	) => Effect.Effect<ReturnType<AutomationStore["archive"]>>
 	readonly getConfig: () => Effect.Effect<AutomationConfigRecord | null>
+	readonly getDefinition: () => Effect.Effect<ReturnType<AutomationStore["getDefinition"]>>
 	readonly armNextSchedule: (nextDueAtMs: number) => Effect.Effect<void>
 	readonly armMcpEventRecovery: (input: {
 		readonly workspaceId: string
@@ -437,6 +438,7 @@ export const AutomationDOLive = AutomationDO.make(
 				),
 			upsertConfig: (input) => Effect.sync(() => store().upsertConfig(input)),
 			getConfig: () => Effect.sync(() => store().getConfig()),
+			getDefinition: () => Effect.sync(() => store().getDefinition()),
 			armNextSchedule: (nextDueAtMs) =>
 				Effect.promise(async () => {
 					store()
