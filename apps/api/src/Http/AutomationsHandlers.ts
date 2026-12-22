@@ -739,8 +739,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			return { position, meta, details }
 		})
 
-		const findRunById = Effect.fnUntraced(function* (raw: string, workspaceId?: WorkspaceId) {
-			const { meta, details } = yield* loadRunRecord(raw, workspaceId)
+		type RunRecord = Effect.Success<ReturnType<typeof loadRunRecord>>
+		const expandRun = Effect.fnUntraced(function* ({ meta, details }: RunRecord) {
 			const pos = parseRunPosition(details.position_json)
 			const branchWaits =
 				meta.status === "running" || meta.status === "waiting"
@@ -754,6 +754,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			return base
 		})
 
+		const findRunById = (raw: string, workspaceId?: WorkspaceId) =>
+			Effect.flatMap(loadRunRecord(raw, workspaceId), expandRun)
 		const withOutputPreviews = Effect.fnUntraced(function* (run: AutomationRun) {
 			if (outputs === undefined || !run.steps.some((step) => step.stored_output !== undefined)) {
 				return run
@@ -785,10 +787,10 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 
 		const readBranchSteps = Effect.fnUntraced(function* (
 			runId: string,
+			rootDetails: RunRecord["details"],
 			branchId: string,
 			workspaceId: WorkspaceId,
 		): Effect.fn.Return<ReadonlyArray<AutomationRun["steps"][number]>, HandlerError> {
-			const rootDetails = yield* automations.forRun(runId).getDetails()
 			const rootProgress = parseRunProgress(rootDetails.progress_json)
 			if (
 				rootProgress.branch_steps !== undefined &&
@@ -876,10 +878,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 
 		const withRecoveryCandidate = Effect.fnUntraced(function* (
 			run: AutomationRun,
-			meta: NonNullable<
-				Effect.Success<ReturnType<ReturnType<typeof automations.forRun>["getRun"]>>
-			>,
-			details: Effect.Success<ReturnType<ReturnType<typeof automations.forRun>["getDetails"]>>,
+			meta: RunRecord["meta"],
+			details: RunRecord["details"],
 		) {
 			if (
 				run.status !== "failed" ||
@@ -937,8 +937,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			raw: string,
 			branch_id: string | undefined,
 		) {
-			const { meta, details } = yield* awaitSessionOpening(raw)
-			const base = yield* findRunById(raw)
+			const record = yield* awaitSessionOpening(raw)
+			const { meta, details } = record
+			const base = yield* expandRun(record)
 			const withRec = yield* withRecoveryCandidate(base, meta, details)
 			const run = yield* withOutputPreviews(withRec)
 			if (branch_id === undefined) {
@@ -949,7 +950,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						outcome?.stored_outputs === true)
 				return hasStored ? { ...run, stored_outputs_available: !details.delivery_erased } : run
 			}
-			const steps = yield* readBranchSteps(raw, branch_id, yield* CurrentWorkspace)
+			const steps = yield* readBranchSteps(raw, details, branch_id, yield* CurrentWorkspace)
 			const detail = yield* withOutputPreviews({ ...run, steps })
 			return { ...run, branch_steps: { branch_id, steps: detail.steps } }
 		})
@@ -960,9 +961,12 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			branch: string | undefined,
 		) {
 			const workspace_id = yield* CurrentWorkspace
-			const run = yield* findRunById(raw, workspace_id)
+			const record = yield* loadRunRecord(raw, workspace_id)
+			const run = yield* expandRun(record)
 			const steps =
-				branch === undefined ? run.steps : yield* readBranchSteps(raw, branch, workspace_id)
+				branch === undefined
+					? run.steps
+					: yield* readBranchSteps(raw, record.details, branch, workspace_id)
 			const step = steps[position - 1]
 			if (step?.output !== undefined) {
 				return { output: step.output }
@@ -995,8 +999,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		})
 
 		const eraseDelivery = Effect.fnUntraced(function* (raw: string) {
-			const { position, meta, details } = yield* loadRunRecord(raw)
-			const run = yield* findRunById(raw)
+			const record = yield* loadRunRecord(raw)
+			const { position, meta, details } = record
+			const run = yield* expandRun(record)
 			const trigger = parseRunTrigger(meta.triggerJson)
 			const outcome = parseRunOutcome(meta.outputsJson)
 			const progress = parseRunProgress(details.progress_json)
@@ -1112,11 +1117,12 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		})
 
 		const decisionObservation = Effect.fnUntraced(function* (raw: string, node: string) {
-			const { position, meta, details } = yield* loadRunRecord(raw)
+			const record = yield* loadRunRecord(raw)
+			const { position, meta, details } = record
 			const trigger = parseRunTrigger(meta.triggerJson)
 			const graph = graphOfSnapshot(meta.graphJson === "" ? undefined : meta.graphJson)
 			const decision = graph.nodes[node]
-			const run = yield* findRunById(raw)
+			const run = yield* expandRun(record)
 			const index = run.steps.findLastIndex((step) => step.node === node && step.type === "decide")
 			const step = run.steps[index]
 			if (

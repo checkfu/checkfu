@@ -86,7 +86,9 @@ const pollUntil = <A>(
 	)
 
 const run = async <A>(
-	body: (api: ReturnType<typeof makeClient>) => Effect.Effect<A, never, Hosted | Scope.Scope>,
+	body: (
+		api: ReturnType<typeof makeClient> & { reads: { id: string; meta: number; details: number } },
+	) => Effect.Effect<A, never, Hosted | Scope.Scope>,
 ): Promise<A> => {
 	const { layer, closeAll } = makePiDurableTestLayer(async (model, context) =>
 		makeAssistantReply(model, null, `Done: ${extractLastUserText(context)}`, 4, 2),
@@ -94,8 +96,34 @@ const run = async <A>(
 	try {
 		return await Effect.runPromise(
 			Effect.gen(function* () {
-				const { fetch: apiFetch } = yield* makeApiHandler
-				return yield* body(makeClient(apiFetch))
+				const client = yield* AutomationClient
+				const reads = { id: "", meta: 0, details: 0 }
+				const { fetch: apiFetch } = yield* makeApiHandler.pipe(
+					Effect.provideService(AutomationClient, {
+						...client,
+						forRun: (id) => {
+							const stub = client.forRun(id)
+							return {
+								...stub,
+								getRun: () =>
+									Effect.suspend(() => {
+										if (id === reads.id) {
+											reads.meta++
+										}
+										return stub.getRun()
+									}),
+								getDetails: () =>
+									Effect.suspend(() => {
+										if (id === reads.id) {
+											reads.details++
+										}
+										return stub.getDetails()
+									}),
+							}
+						},
+					}),
+				)
+				return yield* body({ ...makeClient(apiFetch), reads })
 			}).pipe(Effect.scoped, Effect.provide(layer)),
 		)
 	} finally {
@@ -233,6 +261,14 @@ describe("Automation branch access and top-level run node validation", () => {
 						return
 					}
 
+					const readOnce = Effect.fnUntraced(function* (path: string) {
+						Object.assign(api.reads, { id: runAStart.body.id, meta: 0, details: 0 })
+						const response = yield* api.get<RunBody>(path)
+						expect(api.reads).toMatchObject({ meta: 1, details: 1 })
+						return response
+					})
+					const alias = `/v1/automations/${wsANestedAuto.body.id}/runs/1`
+					expect(yield* readOnce(alias)).toEqual(yield* readOnce(runAPath))
 					const wsAUnrelated = yield* api.post<{ readonly id: string }>(
 						"/v1/automations",
 						transformWorkflow("Tenant A unrelated workflow"),
@@ -299,6 +335,7 @@ describe("Automation branch access and top-level run node validation", () => {
 						api.get<RunBody>(runAPath),
 						({ status, body }) => status === 200 && body.status === "succeeded",
 					)
+					expect(yield* readOnce(alias)).toEqual(settledRunA)
 					const outerLeftId = settledRunA.body.steps?.[0]?.branch_runs?.["left"]
 					expect(outerLeftId).toBeDefined()
 					if (outerLeftId !== undefined) {
@@ -307,7 +344,7 @@ describe("Automation branch access and top-level run node validation", () => {
 								.status,
 						).toBe(200)
 					}
-					expect(yield* api.get<RunBody>(`${runAPath}?${liveQ}`)).toMatchObject({
+					expect(yield* readOnce(`${runAPath}?${liveQ}`)).toMatchObject({
 						status: 200,
 						body: { branch_steps: { branch_id: nestedBranchId } },
 					})
