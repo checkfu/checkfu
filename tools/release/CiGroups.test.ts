@@ -137,3 +137,32 @@ it("names a fixed runner image in every workflow", () => {
 	)
 	expect(floating).toEqual([])
 })
+
+it("requires native and real Terraform tests on every event", () => {
+	const summary = Schema.Struct({ needs: Schema.Array(Schema.String) })
+	const { jobs } = workflow(
+		"ci.yml",
+		Schema.Struct({
+			jobs: Schema.Struct({
+				test: summary,
+				"main-result": summary,
+				"test-packages": Schema.Struct({
+					steps: Schema.Array(
+						Schema.Struct({
+							if: Schema.optionalKey(Schema.String),
+							run: Schema.optionalKey(Schema.String),
+						}),
+					),
+				}),
+			}),
+		}),
+	)
+	expect(jobs.test.needs).toContain("test-packages")
+	expect(jobs["main-result"].needs).toContain("test-packages")
+	const step = jobs["test-packages"].steps.find(({ run }) => run?.includes("CHECKFU_TEST_PROVIDER"))
+	expect(step?.if).toBe("matrix.leg.name == 'rest'")
+	expect(step?.run).toContain("go -C tools/terraform test -count=1 ./...")
+	expect(step?.run).toContain(
+		"CHECKFU_TEST_PROVIDER=1 bun run --cwd tools/release test Provider.test.ts",
+	)
+})
