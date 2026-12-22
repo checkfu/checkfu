@@ -23,13 +23,16 @@ import { SessionHostWorker } from "../Harness/SessionHost.ts"
 const responseOf = Schema.decodeUnknownOption(
 	Schema.fromJsonString(
 		Schema.Struct({
-			choices: Schema.Array(
-				Schema.Struct({
-					finish_reason: Schema.String,
-					message: Schema.Struct({ content: Schema.NullOr(Schema.String) }),
-				}),
-			),
+			choices: Schema.optionalKey(Schema.Unknown),
 			usage: Schema.optionalKey(Schema.Unknown),
+		}),
+	),
+)
+const choicesOf = Schema.decodeUnknownOption(
+	Schema.Array(
+		Schema.Struct({
+			finish_reason: Schema.String,
+			message: Schema.Struct({ content: Schema.NullOr(Schema.String) }),
 		}),
 	),
 )
@@ -127,7 +130,7 @@ export const makeAutomationModelService = (deps: WorkflowModelDispatch): Workflo
 			const usage = usageOf(answer?.usage, response.listed_price)
 			const refuseBilled = (error_type: string, message: string) =>
 				Effect.fail(WorkflowModelRefused.make({ ...refuse(error_type, message), usage }))
-			const choice = answer?.choices[0]
+			const choice = Option.getOrUndefined(choicesOf(answer?.choices))?.[0]
 			if (
 				choice?.finish_reason !== "stop" ||
 				choice.message.content === null ||
