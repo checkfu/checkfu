@@ -114,8 +114,6 @@ export const AutomationRunHistoryRows = Html.component({
 			empty,
 		} = h.props
 		const links = automationLinks(automation, from)
-		const link = (href: string, title: string) =>
-			routeLink(h, href, Event.Link({ href })).attrs(sx(ui.link)).children(title)
 
 		type RunRow = AutomationRunRow
 		const triggerLabel = (run: RunRow) =>
@@ -136,27 +134,35 @@ export const AutomationRunHistoryRows = Html.component({
 			pages.find(({ rows }) => rows.some((row) => row.run === run))?.cursor ?? undefined
 		const runDetails = ({ id, run, session_id, error, status, steps, result }: RunRow) => {
 			const bypass = status === "skipped" ? replayAgent : undefined
+			const rerun = bypass === undefined ? "Rerun" : "Run anyway"
+			const href =
+				session_id === null ? null : links.session(session_id, run, filter, pageForRun(run))
 			const detail =
 				result ?? error?.message ?? (status === "skipped" ? skipReason(steps?.at(-1)) : undefined)
 			return h.div.attrs(sx(styles.row)).children(
-				session_id === null
+				href === null
 					? detail === undefined
 						? null
 						: h.span
 								.attrs(sx(ui.muted, result === undefined ? null : styles.runResultPreview))
 								.children(detail)
-					: link(links.session(session_id, run, filter, pageForRun(run)), "Open session"),
+					: routeLink(h, href, Event.Link({ href }))
+							.attrs(sx(ui.link))
+							.attr("aria-label", `Open session for run #${run}`)
+							.children("Open session"),
 				archived || runIsInProgress(status) || status === "waiting"
 					? null
 					: Button(h, { size: "sm", variant: "outline" })
+							.attr("aria-label", `${rerun} #${run}`)
 							.disabled(controlsBlocked || runPending)
 							.on("click", Event.Rerun({ runId: id, start: bypass ?? start }))
-							.children(bypass === undefined ? "Rerun" : "Run anyway"),
+							.children(rerun),
 			)
 		}
 		const waitingControls = ({ id, run, wait, status }: RunRow) => {
 			const decide = (resolution: typeof WaitResolution.Type, label: string) =>
 				Button(h, { size: "sm", variant: "outline" })
+					.attr("aria-label", `${label}${resolution === "cancelled" ? "" : " run"} #${run}`)
 					.disabled(controlsBlocked)
 					.on(
 						"click",
