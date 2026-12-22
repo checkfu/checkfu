@@ -7,6 +7,7 @@ import { fireEvent, waitFor, within } from "@testing-library/dom"
 import { Effect, Exit, Layer, Scheduler, Scope } from "effect"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { JsonSessionOutputs } from "../src/api.ts"
+import { readSessionImages } from "../src/effect-ui/ReadSessionImages.ts"
 import { Navigate } from "../src/effect-ui/Navigation.ts"
 import { DashboardRoute } from "../src/effect-ui/routes.ts"
 import { SessionDetail } from "../src/pages/SessionDetail.ts"
@@ -441,13 +442,77 @@ it("keeps the session transcript usable when the server returns a malformed file
 	}
 })
 
+it("validates the entire image selection before reading bytes in order", async () => {
+	const first = new File(["one"], "one.png", { type: "image/png" })
+	const second = new File(["two"], "two.webp", { type: "image/webp" })
+	const read = vi.spyOn(first, "stream")
+	const invalid = await Effect.runPromise(
+		readSessionImages([first, new File(["text"], "text.txt")], "", []),
+	)
+	expect(invalid.images).toEqual([])
+	expect(invalid.error).toContain("Choose a PNG")
+	expect(read).not.toHaveBeenCalled()
+	expect(await Effect.runPromise(readSessionImages([first, second], "", []))).toEqual({
+		images: [
+			{ name: "one.png", mediaType: "image/png", data: "b25l" },
+			{ name: "two.webp", mediaType: "image/webp", data: "dHdv" },
+		],
+		error: null,
+	})
+})
+
+it("allows retry after an image read fails", async () => {
+	const file = new File(["sample"], "retry.png", { type: "image/png" })
+	vi.spyOn(file, "stream").mockReturnValueOnce(
+		new ReadableStream<Uint8Array<ArrayBuffer>>({
+			start(controller) {
+				controller.error(new Error("unavailable"))
+			},
+		}),
+	)
+	const page = await open(settled)
+	try {
+		const view = within(page.container)
+		button(page.container, "Attach images").click()
+		const picker = await view.findByLabelText("Choose image files")
+		fireEvent.change(picker, { target: { files: [file] } })
+		await view.findByText("Could not read the images. Choose them again.")
+		fireEvent.change(picker, { target: { files: [file] } })
+		await view.findByRole("button", { name: "Remove retry.png" })
+	} finally {
+		await page.unmount()
+	}
+})
+
+it("cancels the active image read when leaving the Session", async () => {
+	const cancelled = vi.fn()
+	const file = new File(["sample"], "pending.png", { type: "image/png" })
+	const stream = vi
+		.spyOn(file, "stream")
+		.mockReturnValue(new ReadableStream<Uint8Array<ArrayBuffer>>({ cancel: cancelled }))
+	const page = await open(settled)
+	try {
+		button(page.container, "Attach images").click()
+		const picker = await within(page.container).findByLabelText("Choose image files")
+		fireEvent.change(picker, { target: { files: [file] } })
+		await waitFor(() => expect(stream).toHaveBeenCalledOnce())
+	} finally {
+		await page.unmount()
+	}
+	expect(cancelled).toHaveBeenCalledOnce()
+})
+
 it("can send the retained image after sign-in interrupts another file read", async () => {
 	let expired = false
 	const bytes = new TextEncoder().encode("fixture")
-	const held = Promise.withResolvers<ArrayBuffer>()
+	const cancelled = vi.fn()
 	const first = new File([bytes], "kept.png", { type: "image/png" })
 	const second = new File([bytes], "interrupted.png", { type: "image/png" })
-	vi.spyOn(second, "arrayBuffer").mockReturnValue(held.promise)
+	const third = new File([bytes], "later.png", { type: "image/png" })
+	const later = vi.spyOn(third, "stream")
+	vi.spyOn(second, "stream").mockReturnValue(
+		new ReadableStream<Uint8Array<ArrayBuffer>>({ cancel: cancelled }),
+	)
 	const page = await open(settled, undefined, {
 		reply: ({ method, path }) => {
 			if (path === "/auth/sign-in" && method === "POST") {
@@ -466,7 +531,7 @@ it("can send the retained image after sign-in interrupts another file read", asy
 		const picker = await view.findByLabelText("Choose image files")
 		fireEvent.change(picker, { target: { files: [first] } })
 		await view.findByRole("button", { name: "Remove kept.png" })
-		fireEvent.change(picker, { target: { files: [second] } })
+		fireEvent.change(picker, { target: { files: [second, third] } })
 		await view.findByText("Reading images…")
 		expired = true
 		await page.expireStream()
@@ -474,7 +539,8 @@ it("can send the retained image after sign-in interrupts another file read", asy
 		fireEvent.input(key, { target: { value: "fixture-key" } })
 		button(page.container, "Sign in").click()
 		await view.findByRole("button", { name: "Remove kept.png" })
-		held.resolve(bytes.buffer)
+		expect(cancelled).toHaveBeenCalledOnce()
+		expect(later).not.toHaveBeenCalled()
 		await waitFor(() => expect(button(page.container, "Send").disabled).toBe(false))
 		expect(view.queryByRole("button", { name: "Remove interrupted.png" })).toBeNull()
 		button(page.container, "Send").click()
@@ -495,7 +561,6 @@ it("can send the retained image after sign-in interrupts another file read", asy
 			})
 		})
 	} finally {
-		held.resolve(bytes.buffer)
 		await page.unmount()
 	}
 })
