@@ -107,10 +107,20 @@ const client = new Checkfu({
 
 ## Resources
 
-Methods mirror the HTTP API: path parameters first, then body/query params, then request options. Nested resources take their own ID first and their parent's ID inside the params object:
+Check each method’s signature for the order of nested IDs. Retrieving a credential or memory takes the child ID first and the parent ID in a parameter object. Listing memory versions and deleting a memory take the store ID first, then the memory ID.
+
+Use a disposable test memory for this example. The last call deletes it.
+
+```ts nested-resources.ts
+const credential = await client.vaults.credentials.retrieve(credentialId, { vault_id: vaultId })
+const memory = await client.memoryStores.memories.retrieve(memoryId, { memory_store_id: storeId })
+const versions = await client.memoryStores.memories.versions.list(storeId, memoryId)
+await client.memoryStores.memories.delete(storeId, memoryId)
+```
+
+When archiving an Agent, pass the expected version in the request body.
 
 ```ts
-const credential = await client.vaults.credentials.retrieve(credentialId, { vault_id: vaultId })
 await client.agents.archive(agentId, { version: 2 })
 ```
 
