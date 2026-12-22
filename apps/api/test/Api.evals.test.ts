@@ -1,3 +1,6 @@
+import * as Deferred from "effect/Deferred"
+import * as Fiber from "effect/Fiber"
+import { MAX_EVAL_SET_BYTES } from "@checkfu/sdk/Limits"
 import { describe, expect, it } from "@effect/vitest"
 import * as DateTime from "effect/DateTime"
 import * as Clock from "effect/Clock"
@@ -75,6 +78,145 @@ const addingModel = (system: string, prompt: string): string => {
 	const n = Number(/What is (\d+) plus \1\?/.exec(prompt)?.[1] ?? "0")
 	return system.includes("Add carefully.") || n % 2 === 0 ? `${n + n}` : `${n + n + 1}`
 }
+
+describe("Eval set updates", () => {
+	const cases = [{ id: "a", input: "First" }]
+	const graders = [{ type: "contains" }]
+	const largeCases = Array.from({ length: 64 }, (_, i) => ({
+		id: String(i),
+		input: "é".repeat(8170),
+	}))
+	const code = (spaces: number) => [{ type: "code", script: "return true" + " ".repeat(spaces) }]
+	const bytes = (padding: number) =>
+		new TextEncoder().encode(JSON.stringify([largeCases, code(padding)])).length
+	const room = MAX_EVAL_SET_BYTES - bytes(0)
+	const oversized = code(room + 1)
+
+	it.each([
+		{
+			label: "cases",
+			first: { cases: [{ id: "b", input: "Second" }] },
+			second: { graders: [{ type: "exact_match" }] },
+			status: 200,
+		},
+		{
+			label: "graders",
+			first: { graders: [{ type: "exact_match" }] },
+			second: { cases: [{ id: "b", input: "Second" }] },
+			status: 200,
+		},
+		{
+			label: "cases that exceed the merged limit",
+			first: { cases: largeCases },
+			second: { graders: oversized },
+			status: 400,
+		},
+	] as const)(
+		"merges against the current set after a concurrent edit to $label",
+		async ({ first, second, status }) => {
+			const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+				makeAssistantReply(model, null, "unused", 1, 1),
+			)
+			try {
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const tenants = yield* TenantClient
+						const entered = yield* Deferred.make<void>()
+						const resume = yield* Deferred.make<void>()
+						const { fetch } = yield* makeApiHandler.pipe(
+							Effect.provideService(TenantClient, {
+								...tenants,
+								forTenant: (workspace) => {
+									const tenant = tenants.forTenant(workspace)
+									return {
+										...tenant,
+										getEvalSet: (...args) =>
+											Effect.gen(function* () {
+												const row = yield* tenant.getEvalSet(...args)
+												if (yield* Deferred.succeed(entered, undefined)) {
+													yield* Deferred.await(resume)
+												}
+												return row
+											}),
+									}
+								},
+							}),
+						)
+						const initial = { name: "Original", cases, graders }
+						const created = yield* call<{ id: string }>(fetch, "POST", "/v1/eval_sets", initial)
+						const path = "/v1/eval_sets/" + created.body.id
+						const pending = yield* Effect.forkChild(call(fetch, "POST", path, second))
+						const edit = { name: "Renamed", ...first }
+						yield* Effect.gen(function* () {
+							yield* Deferred.await(entered).pipe(Effect.timeout("3 seconds"), Effect.orDie)
+							expect((yield* call(fetch, "POST", path, edit)).status).toBe(200)
+						}).pipe(Effect.ensuring(Deferred.succeed(resume, undefined)))
+						expect((yield* Fiber.join(pending)).status).toBe(status)
+						const head = yield* call(fetch, "GET", path)
+						const v2 = { ...initial, ...edit, version: 2 }
+						expect(head.body).toMatchObject(status === 400 ? v2 : { ...v2, ...second, version: 3 })
+						expect((yield* call(fetch, "GET", path + "?version=1")).body).toMatchObject({
+							cases,
+							graders,
+							version: 1,
+						})
+						expect((yield* call(fetch, "GET", path + "?version=2")).body).toMatchObject(v2)
+						expect((yield* call(fetch, "GET", path + "?version=3")).status).toBe(
+							status === 400 ? 404 : 200,
+						)
+					}).pipe(Effect.scoped, Effect.provide(layer)),
+				)
+			} finally {
+				await closeAll()
+			}
+		},
+	)
+
+	it("enforces the combined UTF-8 limit on either partial update before changing the name or version", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "unused", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					expect(bytes(room)).toBe(MAX_EVAL_SET_BYTES)
+					expect(
+						(yield* call(fetch, "POST", "/v1/eval_sets", {
+							name: "Too big",
+							cases: largeCases,
+							graders: oversized,
+						})).status,
+					).toBe(400)
+					for (const [initial, patch] of [
+						[{ cases: largeCases, graders }, { graders: oversized }],
+						[{ cases, graders: oversized }, { cases: largeCases }],
+					] as const) {
+						const created = yield* call<{ id: string }>(fetch, "POST", "/v1/eval_sets", {
+							name: "Original",
+							...initial,
+						})
+						expect(created.status).toBe(201)
+						const path = "/v1/eval_sets/" + created.body.id
+						expect((yield* call(fetch, "POST", path, { name: "Changed", ...patch })).status).toBe(
+							400,
+						)
+						expect((yield* call(fetch, "GET", path)).body).toEqual(created.body)
+						expect((yield* call(fetch, "GET", path + "?version=2")).status).toBe(404)
+						const valid = yield* call(fetch, "POST", path, {
+							cases: largeCases,
+							graders: code(room),
+						})
+						expect(valid.status).toBe(200)
+						expect(valid.body).toMatchObject({ version: 2, name: "Original" })
+					}
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+})
 
 describe("Evals", () => {
 	it("completes on the last case's idle before anyone reads the eval", async () => {
