@@ -10,7 +10,9 @@ import { once } from "node:events"
 import { expect, it } from "vitest"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { PI_WORKER_STARTUP_TIMEOUT_MS, piSessionHelpers } from "./PiSessionStack.ts"
-import { startAlchemyDev } from "./WorkerdStack.ts"
+import dashboard from "../../../app/worker.ts"
+import { dashboardSecret, fixtureApi } from "../../../app/test/helpers/DashboardSession.ts"
+import { TEST_API_KEY, startAlchemyDev } from "./WorkerdStack.ts"
 
 const sign = (body: string, secret: string) =>
 	`sha256=${createHmac("sha256", secret).update(body).digest("hex")}`
@@ -176,9 +178,35 @@ it(
 				input,
 			)
 			expect(requests).toEqual([])
-			const details = await api.apiFetch(`/v1/inbound_channels/${binding.id}`, { signal })
+			const app = "https://dashboard.example"
+			const proxy = fixtureApi(TEST_API_KEY, fetch)
+			const env = {
+				CHECKFU_DASHBOARD_SECRET: dashboardSecret,
+				CHECKFU_PUBLIC_API_URL: baseUrl,
+				OWNER_API: proxy,
+				API: proxy,
+				ASSETS: { fetch: async () => new Response(null, { status: 404 }) },
+			}
+			const login = await dashboard.fetch(
+				new Request(app + "/auth/sign-in", {
+					method: "POST",
+					headers: { origin: app },
+					body: new URLSearchParams({ key: TEST_API_KEY }),
+				}),
+				env,
+			)
+			const cookie = login.headers.get("set-cookie")?.split(";")[0] ?? ""
+			const details = await dashboard.fetch(
+				new Request(app + `/v1/inbound_channels/${binding.id}`, { headers: { cookie }, signal }),
+				env,
+			)
 			expect(details.ok).toBe(true)
 			const readback = await details.text()
+			const { receiver_url } = JSON.parse(readback) as { receiver_url: string }
+			expect(receiver_url).toBe(baseUrl + binding.path)
+			expect(
+				(await dashboard.fetch(new Request(app + binding.path, { method: "POST" }), env)).status,
+			).toBe(403)
 			expect(readback).not.toContain(signingSecret)
 			expect(readback).not.toContain(vaultToken)
 
@@ -190,7 +218,7 @@ it(
 					author: "fixture-author",
 					text: "Custom message",
 				})
-				return fetch(baseUrl + binding.path, {
+				return fetch(receiver_url, {
 					method: "POST",
 					headers: {
 						"content-type": "application/json",

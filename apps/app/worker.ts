@@ -277,7 +277,11 @@ const proxy = async (request: Request, url: URL, env: Env, now: number): Promise
 			headers.set(WORKSPACE_HEADER, session.workspace)
 		}
 	}
-	const response = await env.API.fetch(new Request(request, { headers }))
+	const upstream = new URL(env.CHECKFU_PUBLIC_API_URL || url.origin)
+	upstream.pathname = url.pathname
+	upstream.search = url.search
+	headers.delete("host")
+	const response = await env.API.fetch(new Request(upstream, new Request(request, { headers })))
 	if (scopedRead && authenticated && response.ok) {
 		const scoped = new Response(response.body, response)
 		scoped.headers.set(
