@@ -1,3 +1,4 @@
+import type { TenantClientService } from "../Tenant/TenantClient.ts"
 import { DatabaseSync } from "node:sqlite"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
@@ -39,6 +40,7 @@ const wrapNodeSqlite = (db: DatabaseSync): DoSql => ({
 
 export interface AutomationClientMemoryOptions {
 	readonly autoFireAlarms?: boolean
+	readonly tenants?: TenantClientService
 	readonly driver?: AutomationRunDriverService
 }
 
@@ -169,7 +171,12 @@ export const makeAutomationClientMemory = (
 
 	const runStoreFor = (runId: string): AutomationRunStore => runControllerFor(runId).store
 
-	const baseService = makeAutomationClientFromStores(automationStoreFor, runStoreFor, runSync)
+	const baseService = makeAutomationClientFromStores(
+		automationStoreFor,
+		runStoreFor,
+		runSync,
+		options?.tenants,
+	)
 
 	const service: AutomationClientService = {
 		forAutomation: baseService.forAutomation,

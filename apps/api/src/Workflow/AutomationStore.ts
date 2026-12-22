@@ -1,3 +1,4 @@
+import { saveAlarmJob } from "../Sqlite/AlarmJobs.ts"
 import * as Schema from "effect/Schema"
 import { applyMigrations } from "../Sqlite/Migrations.ts"
 import {
@@ -187,6 +188,42 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 		}
 	}
 
+	const archive = (input: {
+		readonly workspaceId: string
+		readonly parentSessionId?: string
+		readonly expectedRevision?: number | undefined
+	}) =>
+		sql.transaction(() => {
+			const config = getConfig()
+			const details = runtimeStore.getDetails()
+			if (
+				config === null ||
+				config.tenantId !== input.workspaceId ||
+				(input.parentSessionId !== undefined && details.parent_session_id !== input.parentSessionId)
+			) {
+				return { kind: "not_found" } as const
+			}
+			if (input.expectedRevision !== undefined && input.expectedRevision !== details.revision) {
+				return { kind: "conflict", revision: details.revision } as const
+			}
+			const changed = config.status !== "archived"
+			const archived = changed ? upsertConfig({ ...config, status: "archived" }) : config
+			const ts = now()
+			if (details.archived_at === null) {
+				sql.exec(
+					"INSERT INTO automation_details (id, archived_at) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET archived_at = excluded.archived_at",
+					ts,
+				)
+			}
+			saveAlarmJob(sql, { jobId: ARCHIVE_JOB, kind: ARCHIVE_JOB, dueAt: ts, policy: "retry" })
+			return {
+				kind: "archived",
+				config: archived,
+				details: { ...details, archived_at: details.archived_at ?? ts },
+				changed,
+			} as const
+		})
+
 	const claimScheduledSlot = (input: {
 		readonly scheduledForMs: number
 		readonly runId: string
@@ -322,6 +359,7 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 
 	return {
 		...runtimeStore,
+		archive,
 		migrationReport,
 		upsertConfig,
 		getConfig,
@@ -966,3 +1004,6 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 }
 
 export type AutomationRunStore = ReturnType<typeof makeAutomationRunStore>
+
+/** Durable retry for the Tenant projection of an archived Automation. */
+export const ARCHIVE_JOB = "automation_archive"
