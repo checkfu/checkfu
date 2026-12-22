@@ -10,6 +10,7 @@ import * as Deferred from "effect/Deferred"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
+import * as PlatformError from "effect/PlatformError"
 import * as Stream from "effect/Stream"
 import * as YAML from "yaml"
 import { makeSigintController } from "../src/Signals.ts"
@@ -69,6 +70,70 @@ import {
 } from "../src/Errors.ts"
 
 describe("CLI sessions:events and sessions connect", () => {
+	it.live("reports a renderer defect and stops terminal input", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer({
+					generate: () => Effect.never,
+					interrupt: () => Effect.void,
+				})
+				const id = yield* createReadySession(cli)
+				let interrupted = false
+				const result = yield* cli
+					.run(["--format", "jsonl", "sessions", "connect", "--session-id", id], {
+						stdinIsTerminal: true,
+						terminalReads: [
+							Effect.succeed("render this"),
+							Effect.never.pipe(
+								Effect.onInterrupt(() =>
+									Effect.sync(() => {
+										interrupted = true
+									}),
+								),
+							),
+						],
+						onStdoutChunk: (chunk) =>
+							chunk.includes("session.status_running")
+								? Effect.die(new Error("render failed"))
+								: Effect.void,
+					})
+					.pipe(Effect.timeout("3 seconds"))
+				expect(result.exitCode).toBe(FAILURE_EXIT_CODE)
+				expect(result.stderr).toContain("Unexpected error: render failed")
+				expect(interrupted).toBe(true)
+			}),
+		),
+	)
+
+	for (const kind of ["defect", "failure"] as const) {
+		it.live(`reports a piped stdin ${kind} without waiting for EOF`, () =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeTestServer()
+					const id = yield* createReadySession(cli)
+					const stdin =
+						kind === "defect"
+							? Stream.die(new Error("broken input"))
+							: Stream.fail(
+									PlatformError.systemError({
+										_tag: "PermissionDenied",
+										module: "FileSystem",
+										method: "read",
+										pathOrDescriptor: 0,
+									}),
+								)
+					const result = yield* cli
+						.run(["sessions", "connect", "--session-id", id], { stdin })
+						.pipe(Effect.timeout("3 seconds"))
+					expect(result.exitCode).toBe(kind === "defect" ? FAILURE_EXIT_CODE : USAGE_EXIT_CODE)
+					expect(result.stderr).toContain(
+						kind === "defect" ? "Unexpected error: broken input" : "stdin",
+					)
+				}),
+			),
+		)
+	}
+
 	it.live("selects a harness and model for the next Session turn", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
