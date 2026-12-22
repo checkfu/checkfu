@@ -156,6 +156,15 @@ export const enqueueWebhookSubscriber = (
 		const current = decodeDeliveryFilters(endpoint.filters)
 		const historical = decodeDeliveryFilters(subscription.filters)
 		if (Result.isFailure(current) || Result.isFailure(historical)) {
+			if (
+				![current, historical].some(
+					(result) => Result.isFailure(result) && result.failure === "malformed",
+				)
+			) {
+				return yield* new WebhookDeliveryStoreError({
+					cause: "Unsupported webhook subscription restriction",
+				})
+			}
 			return yield* Effect.logWarning(
 				"Skipped webhook delivery because subscription filters could not be read",
 				{ webhookId },

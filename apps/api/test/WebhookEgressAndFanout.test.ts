@@ -14,6 +14,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientResponse from "effect/http/HttpClientResponse"
 import * as Layer from "effect/Layer"
+import * as Logger from "effect/Logger"
 import * as Redacted from "effect/Redacted"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
@@ -445,6 +446,7 @@ describe("WebhookEventsLive isolation, event-time bounds, and resumable batched 
 
 	it.live("withholds delivery for unreadable current or historical restrictions", () => {
 		const { layer, tenantClient } = makeWebhooksTestSupport(undefined, { autoDrain: false })
+		const logs: Array<unknown> = []
 		return Effect.gen(function* () {
 			const tenants = yield* TenantClient
 			const deliveries = yield* WebhookDeliveryStore
@@ -455,7 +457,7 @@ describe("WebhookEventsLive isolation, event-time bounds, and resumable batched 
 			let index = 0
 			for (const [restriction, allowed] of [
 				["{invalid", false],
-				['{"future_ids":["unknown"]}', false],
+				['{"agent_ids":["agt_1"],"future_ids":["private-value"]}', false],
 				['{"agent_ids":["other"]}', false],
 				['{"agent_ids":[]}', true],
 				["", true],
@@ -482,17 +484,58 @@ describe("WebhookEventsLive isolation, event-time bounds, and resumable batched 
 						reactivate: false,
 						now_ms: event.occurred_at + 1,
 					})
-					yield* enqueueWebhookSubscriber(event, id, buildWebhookEventEnvelopeJson(event), {
-						tenants,
-						deliveries,
-						digest,
+					const deps = { tenants, deliveries, digest }
+					const healthy = WebhookId.make("whe_ok_" + index)
+					yield* tenant.createWebhookEndpoint({
+						...endpoint,
+						id: healthy,
+						filters: "",
+						secret_salt: "0123456789abcdef0123456789abcdef",
+						now_ms: event.occurred_at - 1,
 					})
+					yield* tenants.directory.registerWebhookDirectory(healthy, workspace_id)
+					const result = yield* fanoutWebhookPage(
+						event,
+						[id, healthy].map((id) => ({ id, created_at: event.occurred_at - 1 })),
+						deps,
+					)
+					expect((yield* deliveries.listDeliveries(healthy, { limit: 10 })).data).toHaveLength(1)
+					const future = restriction.includes("future_ids")
+					expect(result.failedWebhookIds).toEqual(future ? [id] : [])
 					expect((yield* deliveries.listDeliveries(id, { limit: 10 })).data).toHaveLength(
 						allowed ? 1 : 0,
 					)
+					if (future && !historical) {
+						yield* tenant.updateWebhookEndpoint({
+							...endpoint,
+							filters: "",
+							reactivate: false,
+							now_ms: event.occurred_at + 2,
+						})
+						yield* enqueueWebhookSubscriber(event, id, buildWebhookEventEnvelopeJson(event), deps)
+						expect((yield* deliveries.listDeliveries(id, { limit: 10 })).data).toHaveLength(1)
+					}
 				}
 			}
+			const diagnostic = JSON.stringify(logs)
+			expect(diagnostic).toContain("Skipped webhook delivery")
+			expect(diagnostic).toContain("scheduling isolated retry")
+			for (const sensitive of [
+				"private-value",
+				"{invalid",
+				"0123456789abcdef",
+				buildWebhookEventEnvelopeJson(event),
+			]) {
+				expect(diagnostic).not.toContain(sensitive)
+			}
 		}).pipe(
+			Effect.provide(
+				Logger.layer([
+					Logger.make(({ message, cause }) => {
+						logs.push(message, String(cause))
+					}),
+				]),
+			),
 			Effect.ensuring(Effect.sync(() => tenantClient?.close())),
 			Effect.provide([layer, Digest.layerWebCrypto, SecureRandom.layerWebCrypto]),
 		)

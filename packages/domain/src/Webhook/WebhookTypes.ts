@@ -125,12 +125,30 @@ export const decodeWebhookFilters = (encoded: string): WebhookFilters =>
 const matchesIds = (ids: ReadonlyArray<string> | undefined, subject: string | undefined) =>
 	ids === undefined || ids.length === 0 || (subject !== undefined && ids.includes(subject))
 
-const decodeRestrictions = Schema.decodeUnknownResult(Schema.fromJsonString(WebhookFilters), {
-	onExcessProperty: "error",
-})
+const decodeFilterObject = Schema.decodeUnknownOption(
+	Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+)
+const knownFilters = Schema.decodeUnknownOption(WebhookFilters)
 
-export const decodeDeliveryFilters = (encoded: string) =>
-	encoded === "" ? Result.succeed<WebhookFilters>({}) : decodeRestrictions(encoded)
+export const decodeDeliveryFilters = (
+	encoded: string,
+): Result.Result<WebhookFilters, "malformed" | "unsupported"> => {
+	if (encoded === "") {
+		return Result.succeed({})
+	}
+	const parsed = decodeFilterObject(encoded)
+	if (Option.isNone(parsed)) {
+		return Result.fail("malformed")
+	}
+	const known = knownFilters(parsed.value)
+	if (Option.isNone(known)) {
+		return Result.fail("malformed")
+	}
+	if (Object.keys(parsed.value).some((key) => !Object.hasOwn(WebhookFilters.fields, key))) {
+		return Result.fail("unsupported")
+	}
+	return Result.succeed(known.value)
+}
 
 export const matchesWebhookFilters = (
 	filters: WebhookFilters,

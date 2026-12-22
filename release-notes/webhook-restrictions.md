@@ -1,5 +1,5 @@
-# Skip webhook deliveries with unreadable filters
+# Withhold webhook deliveries with unreadable filters
 
-If the current or event-time filters contain malformed or unsupported restrictions, Checkfu skips delivery to that endpoint and logs a warning. Endpoints with no restrictions continue to receive matching events.
+Checkfu logs a warning and skips a recipient with malformed filters. A restriction from a newer release triggers an isolated retry for that recipient within the existing 14-day event retention window. Other matching endpoints continue to receive the event.
 
 Config changes: none
