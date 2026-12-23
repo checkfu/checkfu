@@ -80,6 +80,7 @@ import {
 	nodeVisitKey,
 	parseAutomationScheduleJson,
 	parseRunOutcome,
+	openWaitOf,
 	parseRunPosition,
 	parseRunProgress,
 	parseRunRecovery,
@@ -680,15 +681,16 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					continue
 				}
 				const pos = parseRunPosition(details.position_json)
-				if (pos.active_wait !== undefined && pos.active_wait !== null) {
+				const wait = openWaitOf(meta, pos)
+				if (wait !== null) {
 					waits.push({
 						branch_id: branchId,
-						node: pos.active_wait.node,
-						kind: pos.active_wait.kind,
-						message: pos.active_wait.message,
-						...(pos.active_wait.visit === undefined ? {} : { visit: pos.active_wait.visit }),
+						node: wait.node,
+						kind: wait.kind,
+						message: wait.message,
+						...(wait.visit === undefined ? {} : { visit: wait.visit }),
 						expires_at: DateTime.makeUnsafe(
-							automationWaitDeadline(pos.active_wait.deadline_at, pos.execution_deadline),
+							automationWaitDeadline(wait.deadline_at, pos.execution_deadline),
 						),
 					})
 				}
@@ -2368,11 +2370,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		const signalToken = Effect.fnUntraced(function* (raw: string, branch: string | undefined) {
 			const { meta, details } = yield* waitingTarget(raw, branch)
 			const pos = parseRunPosition(details.position_json)
-			const wait = pos.active_wait
+			const wait = openWaitOf(meta, pos)
 			const now = yield* Clock.currentTimeMillis
 			if (
-				meta.status !== "waiting" ||
-				wait === undefined ||
 				wait === null ||
 				wait.kind !== "signal" ||
 				wait.token === undefined ||
@@ -2422,11 +2422,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		) {
 			const { targetRunId, meta, details } = yield* waitingTarget(raw, branch)
 			const pos = parseRunPosition(details.position_json)
-			const wait = pos.active_wait
+			const wait = openWaitOf(meta, pos)
 			const expectedKind = resolution === "received" ? "signal" : "approval"
 			if (
-				meta.status !== "waiting" ||
-				wait === undefined ||
 				wait === null ||
 				wait.node !== node ||
 				(wait.visit ?? 1) !== (visit ?? 1) ||
@@ -2435,7 +2433,6 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				// Until the run waits again, repeating the saved answer succeeds, so a client can retry a lost reply.
 				if (
 					meta.status !== "waiting" &&
-					(wait === undefined || wait === null) &&
 					(yield* answeredAlready(targetRunId, node, resolution, visit))
 				) {
 					return { run_id: raw, resolution }

@@ -21,6 +21,7 @@ import { Inbound } from "../Incoming/Inbound.ts"
 import {
 	parseAutomationScheduleJson,
 	parseRunOutcome,
+	openWaitOf,
 	parseRunPosition,
 	parseRunProgress,
 	parseRunTrigger,
@@ -223,8 +224,7 @@ export const presentAutomationRun = (
 	const runNumber = trigger?.run ?? 1
 	const isTerminal =
 		meta.status === "completed" || meta.status === "failed" || meta.status === "cancelled"
-	const activeWait =
-		!isTerminal && !details.cancel_requested ? (position.active_wait ?? null) : null
+	const activeWait = details.cancel_requested ? null : openWaitOf(meta, position)
 	const branchWaits = options?.branchWaits ?? []
 
 	const status: AutomationRun["status"] = isTerminal

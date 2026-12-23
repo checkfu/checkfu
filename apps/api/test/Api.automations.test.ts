@@ -4645,6 +4645,8 @@ it("expires the entire run while it is waiting for a signal", { timeout: 60_000 
 
 it("honors approval and cancellation for guarded requests", { timeout: 60_000 }, () => {
 	const targets: Array<string> = []
+	const sent = Promise.withResolvers<void>()
+	const release = Promise.withResolvers<void>()
 	const judge: typeof fetch = async (_input, init) => {
 		const state = typeof init?.body === "string" ? init.body : ""
 		const probabilities = state.includes("denied")
@@ -4657,6 +4659,8 @@ it("honors approval and cancellation for guarded requests", { timeout: 60_000 },
 	}
 	const send: typeof fetch = async (target) => {
 		targets.push(String(target))
+		sent.resolve()
+		await release.promise
 		return Response.json({ received: true })
 	}
 	return run(
@@ -4713,11 +4717,19 @@ it("honors approval and cancellation for guarded requests", { timeout: 60_000 },
 					wait: { kind: "approval", node: "send" },
 				})
 				expect(targets).toEqual([])
-				const approved = yield* call(apiFetch, "POST", `${path}/approval`, {
+				const approve = call(apiFetch, "POST", `${path}/approval`, {
 					node: "send",
 					resolution: "approved",
 				})
-				expect(approved.status).toBe(200)
+				expect((yield* approve).status).toBe(200)
+				yield* Effect.promise(() => sent.promise)
+				const sending = yield* call<RunBody>(apiFetch, "GET", path)
+				expect(sending.body).toMatchObject({ status: "running", steps: [] })
+				expect(sending.body).not.toHaveProperty("wait")
+				const inbox = yield* call(apiFetch, "GET", "/v1/automation_runs?wait_kind=approval")
+				expect(inbox.body).toMatchObject({ data: [] })
+				expect((yield* approve).status).toBe(200)
+				release.resolve()
 				const finished = yield* readSettledRun(call<RunBody>(apiFetch, "GET", path))
 				expect(finished.body).toMatchObject({
 					status: "succeeded",

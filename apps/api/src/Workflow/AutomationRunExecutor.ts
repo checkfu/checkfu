@@ -749,6 +749,12 @@ export const parseRunPosition = (raw: string): StoredRunPosition => {
 	return decodeRunPositionJson(raw)
 }
 
+/** An answered wait stays in the position until its step is saved, so a crashed run can resume it. */
+export const openWaitOf = (
+	meta: Pick<AutomationRunMeta, "status">,
+	position: StoredRunPosition,
+): StoredActiveWait | null => (meta.status === "waiting" ? (position.active_wait ?? null) : null)
+
 export const parseRunProgress = (raw: string): StoredRunProgress => {
 	if (raw === "") {
 		return { steps: [] }

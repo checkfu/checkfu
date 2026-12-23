@@ -352,6 +352,9 @@ const Model = Schema.Struct({
 	archiveError: Schema.NullOr(Schema.String),
 })
 
+const acceptsReply = (session: { readonly archived_at: string | null; readonly status: string }) =>
+	session.archived_at === null && session.status !== "terminated"
+
 const hasReply = (model: typeof Model.Type) =>
 	model.draft.trim() !== "" ||
 	model.images.length > 0 ||
@@ -440,10 +443,12 @@ export const SessionDetail = Html.component({
 			archiveError: null,
 		}),
 		subscriptions: ({ props: { sessionId }, queries, model }) => {
+			const session = valueOf(queries.session)
 			const history = valueOf(queries.history)
 			const archived = history?.items.some((event) => event.type === "session.archived") === true
 			return [
-				model.navigation !== "leaving" &&
+				(session === undefined || acceptsReply(session)) &&
+					model.navigation !== "leaving" &&
 					hasReply(model) &&
 					blockDraftNavigation("session-reply", (attempt) => Message.ReviewNavigation({ attempt })),
 				!model.signInRequired &&
@@ -486,11 +491,7 @@ export const SessionDetail = Html.component({
 			const { fold, waiting, unseen } = sessionCallsOf(events)
 			const endedIn = (tail: typeof model.tail) =>
 				tail.some(({ type }) => type === "session.status_terminated" || type === "session.archived")
-			const open =
-				session !== undefined &&
-				session.archived_at === null &&
-				session.status !== "terminated" &&
-				!endedIn(model.tail)
+			const open = session !== undefined && acceptsReply(session) && !endedIn(model.tail)
 			const refresh = RefreshSession.make({ sessionId })
 			const write = (action: SessionWrite) =>
 				Command.map(WriteSession.make({ sessionId, action }), (receipt) =>
@@ -1046,7 +1047,7 @@ export const SessionDetail = Html.component({
 			const titleError =
 				rename === null ? undefined : lengthError(rename.title.trim(), MAX_TITLE_LENGTH)
 			const reviewingArchive = model.archive === "review" || model.archive === "pending"
-			const open = !archived && session.status !== "terminated"
+			const open = acceptsReply(session)
 			const historyError = errorOf(h.queries.history)
 			const more = history?.more
 			const olderError = more?._tag === "Failed" ? more.error.message : null

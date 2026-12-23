@@ -88,7 +88,7 @@ const SaveAction = Schema.Literals(["save", "test", "draft", "publish"])
 export type AgentSaveAction = typeof SaveAction.Type
 const Editable = Schema.Literals(["name", "model", "description", "system"])
 const Harness = Schema.Literals(AGENT_HARNESSES)
-const EditState = { dirty: Schema.Boolean, pending: Schema.Boolean }
+const EditState = { dirty: Schema.Boolean, pending: Schema.Boolean, signedOut: Schema.Boolean }
 const Message = UiSchema.TaggedEnum({
 	OpenedCreateDraft: {
 		ticket: Schema.NullOr(Schema.Int),
@@ -464,7 +464,7 @@ export const AgentForm = Html.component({
 			return openingDraft ? $.set(initial).run(OpenCreateDraft.make()) : initial
 		},
 		subscriptions: ({ model }) => {
-			const { base, pending, saved } = model
+			const { base, pending, saved, signInRequired } = model
 			if (base === null) {
 				return []
 			}
@@ -473,8 +473,11 @@ export const AgentForm = Html.component({
 				!saved &&
 					(dirty || pending) &&
 					blockDraftNavigation(base.id, (attempt) => Message.ReviewNavigation({ attempt })),
-				Subscription.make("agent-editor-changes", [dirty, pending] as const, ([dirty, pending]) =>
-					Stream.succeed(Message.ChangedEdit({ dirty, pending })),
+				Subscription.make(
+					"agent-editor-changes",
+					[dirty, pending, signInRequired] as const,
+					([dirty, pending, signedOut]) =>
+						Stream.succeed(Message.ChangedEdit({ dirty, pending, signedOut })),
 				),
 			]
 		},
@@ -632,8 +635,8 @@ export const AgentForm = Html.component({
 					? $.loadMore("models")
 					: $.run(RefreshModels.make(modelArgs($.model))),
 			RefreshModelKeys: ($) => $.run(RefreshModelKeys.make()),
-			ChangedEdit: ($, { dirty, pending }) =>
-				$.emit(AgentEditorEvents.ChangedEdit({ dirty, pending })),
+			ChangedEdit: ($, { dirty, pending, signedOut }) =>
+				$.emit(AgentEditorEvents.ChangedEdit({ dirty, pending, signedOut })),
 			ReviewNavigation: ($, { attempt }) => $.emit(AgentEditorEvents.ReviewNavigation({ attempt })),
 			Cancel: ($) => $.emit(AgentEditorEvents.Cancelled()),
 			ChangedTestAccount: ($, { row, account }) => {
