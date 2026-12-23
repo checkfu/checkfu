@@ -11,6 +11,7 @@ import type { AsyncResult } from "effect/reactivity"
 import { checkfu } from "../api.ts"
 import { catalogOrigin } from "../catalog-navigation.ts"
 import { actionLink, CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
+import { loadFailure } from "../effect-ui/LoadFailure.ts"
 import { hrefWith, Navigate, withAnchor } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
@@ -472,13 +473,16 @@ export const VaultDetail = Html.component({
 			if (vault === undefined) {
 				return readError === undefined
 					? h.p.attr("role", "status").children("Loading vault…")
-					: Callout(h, "error", [
-							readError.message,
-							" ",
-							Button(h, { variant: "outline", size: "sm" })
-								.on("click", Message.Refresh())
-								.children("Try again"),
-						])
+					: loadFailure(h, {
+							resource: "Vault",
+							error: readError,
+							list: {
+								href: vaultsPath,
+								label: "Vaults",
+								open: Message.Navigate({ href: vaultsPath }),
+							},
+							retry: Message.Refresh(),
+						})
 			}
 			if (removed !== null) {
 				return h.div

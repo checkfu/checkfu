@@ -22,6 +22,7 @@ import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { apiRequest, checkfu, withSignal } from "../api.ts"
 import { actionLink, CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
+import { loadFailure } from "../effect-ui/LoadFailure.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import { draftDiscardDialog } from "../effect-ui/DraftDiscardDialog.ts"
 import {
@@ -689,13 +690,16 @@ const Memory = Html.component({
 					reviewExit,
 					readError === undefined
 						? h.p.attr("role", "status").children("Loading memory…")
-						: Callout(h, "error", [
-								readError.message,
-								" ",
-								Button(h, { size: "sm", variant: "outline" })
-									.on("click", MemoryMessage.ClickedRetryRead())
-									.children("Try again"),
-							]),
+						: loadFailure(h, {
+								resource: "Memory store",
+								error: readError,
+								list: {
+									href: "/memory-stores",
+									label: "Memory",
+									open: MemoryMessage.ClickedLink({ href: "/memory-stores" }),
+								},
+								retry: MemoryMessage.ClickedRetryRead(),
+							}),
 				)
 			}
 			if (memory === undefined) {
