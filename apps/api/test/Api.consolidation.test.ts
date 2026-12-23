@@ -310,6 +310,18 @@ it(
 					])
 					expect(notesNow.read()).toContain("- by hand: two")
 					expect(notesNow.read()).toContain("- fact again")
+
+					const memories = `/v1/memory_stores/${store.body.id}/memories`
+					const listed = yield* call<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
+						"GET",
+						memories,
+					)
+					const versions = yield* call<{
+						readonly data: ReadonlyArray<{ readonly author: string }>
+					}>("GET", `${memories}/${listed.body.data[0]?.id}/versions`)
+					expect(versions.body.data.map(({ author }) => author)).toEqual(
+						[seventh, fifth, fourth, second, first].map(({ id }) => `automation_run:${id}`),
+					)
 				}).pipe(
 					Effect.scoped,
 					Effect.provide(

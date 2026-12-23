@@ -23,6 +23,7 @@ import { keyedSessionId } from "../src/Session/SessionKey.ts"
 import { SessionRunnerLive } from "../src/Session/SessionRunner.ts"
 import { RECOVERY_TICK_INTERVAL_MS } from "../src/Session/SessionState.ts"
 import type { DoSql, SqlBinding, SqlRow } from "../src/Sqlite/SqlStorage.ts"
+import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
 import { AutomationClient } from "../src/Workflow/AutomationClient.ts"
 import type { AutomationClientService } from "../src/Workflow/AutomationClient.ts"
@@ -323,6 +324,7 @@ const makeIsolatedExecutor = (
 			Layer.provide([
 				automationClientLayer,
 				tenantMem.layer,
+				makeRepoClientMemory().layer,
 				sessionMem.layer,
 				sessionRunnerLayer,
 				...(harness === undefined ? [SessionInputsUnresolved] : []),

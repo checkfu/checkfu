@@ -185,6 +185,7 @@ export const makeTestServer = Effect.gen(function* () {
 	const AutomationResourcesRuntimeLive = AutomationResourcesLive.pipe(
 		Layer.provide([
 			tenantClient.layer,
+			repoClient.layer,
 			sessionClient.layer,
 			SessionRunnerRuntimeLive,
 			fileStore.layer,
@@ -200,6 +201,7 @@ export const makeTestServer = Effect.gen(function* () {
 		Layer.provide([
 			automationClient.layer,
 			tenantClient.layer,
+			repoClient.layer,
 			sessionClient.layer,
 			SessionRunnerRuntimeLive,
 			SessionInputsRuntimeLive,

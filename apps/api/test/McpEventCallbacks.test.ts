@@ -55,6 +55,7 @@ const makeCallbackTestLayer = (now: () => number = () => 1) => {
 		Layer.provide([
 			automationClient.layer,
 			tenantClient.layer,
+			repoClient.layer,
 			sessionClient.layer,
 			sessionRunnerLayer,
 			SessionInputsUnresolved,

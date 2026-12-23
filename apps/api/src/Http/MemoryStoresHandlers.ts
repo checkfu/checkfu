@@ -546,7 +546,7 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 							storeId: params.memory_store_id,
 							memoryId: params.memory_id,
 							expected_content_sha256: query.expected_content_sha256 ?? null,
-							sessionId: null,
+							author: "api",
 							workspaceId,
 						})
 						.pipe(

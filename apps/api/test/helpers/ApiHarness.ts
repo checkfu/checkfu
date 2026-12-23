@@ -382,6 +382,7 @@ export const checkfuWithHarness = <E, R>(
 		Layer.provide([
 			automationClient.layer,
 			tenantClient.layer,
+			repoClient.layer,
 			sessionClient.layer,
 			sessionRunnerLayer,
 			SessionInputsUnresolved,
@@ -1307,6 +1308,7 @@ export const makePiDurableTestLayer = (
 			tenantClient.layer,
 			sessionClientLayer,
 			SessionRunnerRuntimeLive,
+			repoClient.layer,
 			fileStore.layer,
 			artifactStore.layer,
 			listingStore,
@@ -1321,6 +1323,7 @@ export const makePiDurableTestLayer = (
 		Layer.provide([
 			automationClient.layer,
 			tenantClient.layer,
+			repoClient.layer,
 			sessionClientLayer,
 			SessionRunnerRuntimeLive,
 			SessionInputsRuntimeLive,

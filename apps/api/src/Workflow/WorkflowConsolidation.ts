@@ -13,6 +13,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { mergeThreeWay } from "../Memory/ThreeWayMerge.ts"
+import { MemoryVersions, automationRunAuthor } from "../MemoryAccess.ts"
 import { measureContent, memoryIdOf } from "../MemoryIdentity.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
@@ -127,17 +128,19 @@ const mergePrompt = (base: string, ours: string, theirs: string) =>
 export const makeWorkflowConsolidation = Effect.gen(function* () {
 	const tenants = yield* TenantClient
 	const sessions = yield* SessionClient
+	const versionsOf = yield* MemoryVersions
 	// Optional, so an executor without it refuses the step instead of needing it to start.
 	const digestOpt = yield* Effect.serviceOption(Digest.Digest)
 
 	return Effect.fnUntraced(function* (args: {
 		readonly workspace_id: WorkspaceId
+		readonly run_id: string
 		readonly node: ConsolidateNode
 		readonly complete: (
 			prompt: string,
 		) => Effect.Effect<ConsolidationReply, WorkflowModelRefused | WorkflowResourceRefused>
 	}) {
-		const { workspace_id, node, complete } = args
+		const { workspace_id, run_id, node, complete } = args
 		if (Option.isNone(digestOpt)) {
 			return yield* Effect.fail(unavailable)
 		}
@@ -267,6 +270,17 @@ export const makeWorkflowConsolidation = Effect.gen(function* () {
 					current === null
 						? { type: "if_not_exists" }
 						: { type: "content_sha256", content_sha256: current.content_sha256 }
+				const live = yield* tenant.getMemoryByPathV2(storeId, node.path)
+				if (live?.content_sha256 !== current?.content_sha256) {
+					return "changed" as const
+				}
+				const version = yield* (
+					versionsOf(store)?.writeMemory({
+						path: node.path,
+						content: text,
+						author: automationRunAuthor(run_id),
+					}) ?? Effect.succeed(null)
+				)
 				const committed = yield* tenant.commitConsolidation({
 					memory_store_id: storeId,
 					path: node.path,
@@ -280,6 +294,7 @@ export const makeWorkflowConsolidation = Effect.gen(function* () {
 						content_size_bytes: measured.content_size_bytes,
 						precondition,
 						max_memories: MAX_MEMORIES_PER_STORE,
+						commit_id: version?.commitId ?? null,
 						session_id: null,
 					},
 					marks,

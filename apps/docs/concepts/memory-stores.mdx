@@ -62,7 +62,7 @@ try {
 
 ## Version history and redaction
 
-Every write to a memory saves a version. `GET /v1/memory_stores/{memory_store_id}/memories/{memory_id}/versions` lists them newest first, with who saved each (`api`, or `session:<id>` for a Session) and when, and `.../versions/{version_id}` reads one with the content it had then. A deleted memory has no versions endpoint. The CLI is `checkfu memory-stores:memories:versions list` and `retrieve`.
+Every write to a memory saves a version. `GET /v1/memory_stores/{memory_store_id}/memories/{memory_id}/versions` lists them newest first, with who saved each (`api`, `session:<id>` for a Session, or `automation_run:<id>` for a workflow step) and when, and `.../versions/{version_id}` reads one with the content it had then. A deleted memory has no versions endpoint. The CLI is `checkfu memory-stores:memories:versions list` and `retrieve`.
 
 To hide a value that should not have been saved, redact it: `POST /v1/memory_stores/{memory_store_id}/memories/{memory_id}/redact` with a `reason` (CLI `checkfu memory-stores:memories redact`). With no `version_id` the latest version is redacted and the memory's live content becomes `[redacted: <reason>]`, so Sessions stop reading the value; with a `version_id` an older version is hidden in the history only. A redacted version reads with `redacted: true`, its `redaction_reason` and no content.
 
