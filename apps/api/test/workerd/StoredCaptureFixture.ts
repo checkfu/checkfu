@@ -215,7 +215,7 @@ const memoryRange = async (
 			readRange: async (_name, path, range) => {
 				ownerRequests.push({ path, range })
 				if (path !== "/large.md") {
-					return path === "/busy.md" ? "busy" : null
+					return null
 				}
 				const offset = Math.min(range.offset, size)
 				return {
@@ -256,7 +256,6 @@ const memoryRange = async (
 	const zero = await read("large.md", 3, 0)
 	const past = await read("large.md", size + 1, 1)
 	const missing = await read("missing.md", size + 1, 1)
-	const busy = await read("busy.md", size + 1, 1)
 
 	const emitted = await mount.readFile("notes/large.md", {
 		range: { offset: size - 1, length: 1 },
@@ -268,7 +267,6 @@ const memoryRange = async (
 		zero,
 		past,
 		missing,
-		busy,
 		emitted:
 			emitted === null
 				? null

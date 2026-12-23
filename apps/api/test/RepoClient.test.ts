@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest"
 import {
 	MemoryVersionNotFound,
 	makeVersionedMemoryStoreFromStub,
-	resolveZeroCopyOutputsFromStub,
 } from "../src/Memory/VersionedMemoryStore.ts"
 import { RepoClient } from "../src/Repo/RepoClient.ts"
 import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
@@ -311,24 +310,6 @@ describe("RepoClient + RepoClientMemory + VersionedMemoryStore", () => {
 						}),
 					)
 
-					// Zero-copy outputs resolver via RepoStub.
-					yield* stub.applyFileChanges({
-						refName: "refs/heads/sess_out",
-						author: "agent",
-						message: "emit outputs",
-						writes: [
-							{
-								path: "mnt/session/outputs/summary.md",
-								bytes: encoder.encode("# Summary"),
-							},
-						],
-					})
-					const outputs = yield* resolveZeroCopyOutputsFromStub(
-						stub,
-						"mem_store_1",
-						"refs/heads/sess_out",
-					)
-
 					return {
 						c1,
 						c2,
@@ -345,7 +326,6 @@ describe("RepoClient + RepoClientMemory + VersionedMemoryStore", () => {
 						readV2AfterDelete,
 						readV1AfterDelete,
 						missingError,
-						outputs,
 					}
 				}).pipe(Effect.provide(repoMemory.layer)),
 			)
@@ -384,14 +364,6 @@ describe("RepoClient + RepoClientMemory + VersionedMemoryStore", () => {
 			expect(result.readV1AfterDelete).toEqual({ content: "[REDACTED]", redacted: true })
 			expect(result.missingError).toBeInstanceOf(MemoryVersionNotFound)
 			expect(result.missingError._tag).toBe("MemoryVersionNotFound")
-
-			expect(result.outputs).toHaveLength(1)
-			expect(result.outputs[0]).toMatchObject({
-				lineageId: "mem_store_1",
-				refName: "refs/heads/sess_out",
-				path: "summary.md",
-				size: 9,
-			})
 		} finally {
 			repoMemory.close()
 		}

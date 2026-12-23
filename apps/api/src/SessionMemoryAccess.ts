@@ -84,7 +84,6 @@ type MemoryRejection =
 	| "MemoryPathConflict"
 	| "MemoryNotFound"
 	| "MemoryAlreadyExists"
-	| "MemoryViewLagging"
 	| "MemoryLayoutChanged"
 	| "MemoryPreconditionFailed"
 
@@ -106,7 +105,6 @@ const rejection = (tag: MemoryRejection, name: string, path: string): MemoryOutc
 				"EEXIST",
 				`${path} was created by someone else after this session read the store, so this change was not saved. Read it again.`,
 			)
-		case "MemoryViewLagging":
 		case "MemoryLayoutChanged":
 			return refused("EIO", MEMORY_BUSY_MESSAGE)
 		case "MemoryPreconditionFailed":
@@ -246,7 +244,7 @@ export const SessionMemoryAccess = Effect.gen(function* () {
 					size: entry.content_size_bytes,
 					updated_at: DateTime.toEpochMillis(entry.updated_at),
 				}))
-			}).pipe(Effect.catchTag("MemoryViewLagging", () => Effect.succeed("busy" as const))),
+			}),
 		memoryStat: (sessionId: string, name: string, path: string) =>
 			Effect.map(mountedMemory(sessionId, name, path), (found) =>
 				found === null
@@ -255,7 +253,7 @@ export const SessionMemoryAccess = Effect.gen(function* () {
 							size: found.content_size_bytes,
 							updated_at: DateTime.toEpochMillis(found.updated_at),
 						},
-			).pipe(Effect.catchTag("MemoryViewLagging", () => Effect.succeed("busy" as const))),
+			),
 		memoryRead: (sessionId: string, name: string, path: string) =>
 			Effect.map(mountedMemory(sessionId, name, path), (found) =>
 				found === null
@@ -265,7 +263,7 @@ export const SessionMemoryAccess = Effect.gen(function* () {
 							content_sha256: found.content_sha256,
 							updated_at: DateTime.toEpochMillis(found.updated_at),
 						},
-			).pipe(Effect.catchTag("MemoryViewLagging", () => Effect.succeed("busy" as const))),
+			),
 		memoryReadRange: (sessionId: string, name: string, path: string, range: MemoryByteRange) =>
 			Effect.map(mountedMemory(sessionId, name, path), (found) => {
 				if (found === null) {
@@ -282,7 +280,7 @@ export const SessionMemoryAccess = Effect.gen(function* () {
 					size,
 					updated_at: DateTime.toEpochMillis(found.updated_at),
 				}
-			}).pipe(Effect.catchTag("MemoryViewLagging", () => Effect.succeed("busy" as const))),
+			}),
 		memoryWrite: (
 			sessionId: string,
 			name: string,

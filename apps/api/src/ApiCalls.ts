@@ -13,12 +13,6 @@ import { ConnectionRequestCalls } from "./Workspace/ConnectionRequestTool.ts"
 import { SessionMemoryCalls } from "./Workspace/SessionMemory.ts"
 import { WorkspaceStorageTarget } from "./Workspace/WorkspaceStorageProxy.ts"
 
-/** Tagged error raised when an artifact version has not yet become readable. */
-export class ArtifactVersionNotReady extends Schema.TaggedError<
-	ArtifactVersionNotReady,
-	{ readonly brand: unique symbol }
->()("ArtifactVersionNotReady", { artifactId: Schema.String, version: Schema.Int }) {}
-
 /** Access state of a vaulted credential checked before execution. */
 export const CredentialAccess = Schema.Literals(["held", "empty", "ended"])
 /** Type of a vaulted credential access check outcome. */

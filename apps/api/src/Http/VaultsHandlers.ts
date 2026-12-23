@@ -45,7 +45,6 @@ import * as DateTime from "effect/DateTime"
 import * as Redacted from "effect/Redacted"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
-import type * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
@@ -81,11 +80,6 @@ import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 export const CatalogCredentialNetwork = Context.Reference<typeof fetch>(
 	"@checkfu/api/CatalogCredentialNetwork",
 	{ defaultValue: () => (input, init) => fetch(input, init) },
-)
-
-export const VaultReadWaitTimeout = Context.Reference<Duration.Input>(
-	"@checkfu/api/VaultReadWaitTimeout",
-	{ defaultValue: () => "5 seconds" },
 )
 
 const vaultResource = (record: TenantVaultRecord) => ({

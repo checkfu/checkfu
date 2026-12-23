@@ -628,7 +628,7 @@ describe("Memory stores", () => {
 						expect(encoder.encode(JSON.stringify(stat)).length).toBeLessThan(80)
 					}
 					const stat = yield* access.memoryStat(session.id, mount.name, "/large.md")
-					if (stat === null || stat === "busy") {
+					if (stat === null) {
 						throw new Error("Expected the mounted Memory stat")
 					}
 					contentBytes.length = 0
@@ -640,7 +640,7 @@ describe("Memory stores", () => {
 						size: MAX_MEMORY_CONTENT_BYTES,
 						updated_at: stat.updated_at,
 					})
-					expect(range && range !== "busy" ? range.bytes.buffer.byteLength : null).toBe(1)
+					expect(range?.bytes.buffer.byteLength).toBe(1)
 					expect(contentBytes).toEqual([MAX_MEMORY_CONTENT_BYTES])
 					expect(ownerReads).toBe(1)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
@@ -1635,8 +1635,7 @@ describe("Memory stores in a session", () => {
 				expect(stale).toMatchObject({ ok: false, code: "EEXIST" })
 
 				const read = yield* access.memoryRead(session.id, "team-notes", "/doc.md")
-				expect(read).not.toBe("busy")
-				expect(read !== "busy" && read?.content).toBe("v2")
+				expect(read?.content).toBe("v2")
 			}),
 		))
 

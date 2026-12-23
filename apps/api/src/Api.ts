@@ -3,10 +3,10 @@ import type { FileObjects, ArtifactObjects } from "./Files/ByteObjects.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
 import * as Struct from "effect/Struct"
-import type { ApiCalls, ArtifactVersionNotReady, CredentialAccess } from "./ApiCalls.ts"
+import type { ApiCalls, CredentialAccess } from "./ApiCalls.ts"
 import type { SessionDO } from "./Session/SessionDoDef.ts"
 
-export type { ArtifactVersionNotReady, CredentialAccess }
+export type { CredentialAccess }
 
 type Calls = typeof ApiCalls
 

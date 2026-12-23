@@ -8,10 +8,8 @@ import {
 import { memoryStoreProjectDefinition } from "@checkfu/sdk/ResourceConfiguration"
 import { MAX_MEMORY_CONTENT_BYTES, MemoryId, MemoryPath, MemoryStoreId } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId, WritePrecondition } from "@checkfu/sdk/Schemas"
-import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
-import type * as Duration from "effect/Duration"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Base64Url from "effect/encoding/Base64Url"
@@ -39,11 +37,6 @@ import { listPage } from "./Listing.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
-
-export const MemoryReadWaitTimeout = Context.Reference<Duration.Input>(
-	"@checkfu/api/MemoryReadWaitTimeout",
-	{ defaultValue: () => "5 seconds" },
-)
 
 const memoryPageCursor = Schema.decodeUnknownOption(
 	Schema.fromJsonString(Schema.Struct({ scope: Schema.String, after: MemoryPath })),
@@ -166,7 +159,6 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 									409,
 									`Memory path ${path} conflicts with ${conflicts_with}: a path cannot be both a memory and a directory of memories.`,
 								),
-							MemoryViewLagging: () => reject(503, "Timed out waiting for view consistency."),
 						}),
 					)
 				return outcome.memory
@@ -175,13 +167,7 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 		const existingMemory = (storeId: MemoryStoreId, memoryId: MemoryId, workspaceId: WorkspaceId) =>
 			Effect.gen(function* () {
 				yield* requireStore(storeId, workspaceId)
-				const found = yield* access
-					.read(storeId, memoryId, workspaceId)
-					.pipe(
-						Effect.catchTag("MemoryViewLagging", () =>
-							reject(503, "Timed out waiting for view consistency."),
-						),
-					)
+				const found = yield* access.read(storeId, memoryId, workspaceId)
 				return found ?? (yield* reject(404, `Memory ${memoryId} not found in store ${storeId}.`))
 			})
 
