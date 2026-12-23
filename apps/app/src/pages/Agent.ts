@@ -100,7 +100,7 @@ const Message = UiSchema.TaggedEnum({
 	Authenticated: {},
 	CancelEdit: { confirmed: Schema.Boolean },
 	SavedEdit: { testHref: Schema.optionalKey(Schema.String) },
-	ChangedDraft: { dirty: Schema.Boolean, pending: Schema.Boolean },
+	ChangedDraft: { dirty: Schema.Boolean, pending: Schema.Boolean, signedOut: Schema.Boolean },
 	ReviewNavigation: { attempt: Router.Attempt },
 	KeepEditing: {},
 	ResumeNavigation: { attempt: Router.Attempt },
@@ -249,6 +249,8 @@ const model = Schema.Struct({
 	editing: Schema.Boolean,
 	editDirty: Schema.Boolean,
 	editPending: Schema.Boolean,
+	/** The form asks for the key itself after a rejected save, so the page does not ask again. */
+	editSignedOut: Schema.Boolean,
 	discard: DraftDiscard,
 	resumeNavigation: Schema.NullOr(Router.Attempt),
 	editAccess: Schema.NullOr(Schema.Literals(["sign-in", "checking", "retry"])),
@@ -313,6 +315,7 @@ const AgentDetail = Html.component({
 			editing: props.connection !== undefined && props.version === undefined,
 			editDirty: false,
 			editPending: false,
+			editSignedOut: false,
 			discard: null,
 			resumeNavigation: null,
 			editAccess: null,
@@ -336,7 +339,7 @@ const AgentDetail = Html.component({
 			QueryChanged: ($, { status }) => {
 				if (status === "signed-out") {
 					if ($.model.editing) {
-						return $.evolve({ editAccess: "sign-in" })
+						return $.model.editSignedOut ? $.model : $.evolve({ editAccess: "sign-in" })
 					}
 					return $.run(
 						Navigate.make({
@@ -373,8 +376,23 @@ const AgentDetail = Html.component({
 				$.evolve({ editAccess: "checking" })
 					.emit(Events.ChangedEdit({ pending: true, refresh: true }))
 					.run(RefreshAgent.make(agentKey($.props))),
-			ChangedDraft: ($, { dirty, pending }) =>
-				$.model.editing ? $.evolve({ editDirty: dirty, editPending: pending }) : $.model,
+			ChangedDraft: ($, { dirty, pending, signedOut }) => {
+				const { editing, editAccess, editSignedOut } = $.model
+				if (!editing) {
+					return $.model
+				}
+				const changed = $.evolve({
+					editDirty: dirty,
+					editPending: pending,
+					editSignedOut: signedOut,
+					editAccess: signedOut ? null : editAccess,
+				})
+				return editSignedOut && !signedOut
+					? changed
+							.emit(Events.ChangedEdit({ pending: true, refresh: true }))
+							.run(RefreshAgent.make(agentKey($.props)))
+					: changed
+			},
 			ReviewNavigation: ($, { attempt }) => $.evolve({ discard: attempt }),
 			KeepEditing: ($) => $.evolve({ discard: null }),
 			CancelEdit: ($, { confirmed }) => {
@@ -389,6 +407,7 @@ const AgentDetail = Html.component({
 					editing: false,
 					editAccess: null,
 					editDirty: false,
+					editSignedOut: false,
 					discard: null,
 				}).emit(Events.ChangedEdit({ pending: false }))
 				if (discard !== null && discard !== "close") {
@@ -414,6 +433,7 @@ const AgentDetail = Html.component({
 					editing: false,
 					editAccess: null,
 					editDirty: false,
+					editSignedOut: false,
 					editPending: false,
 					discard: null,
 				})
