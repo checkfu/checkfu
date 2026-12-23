@@ -41,6 +41,9 @@ it("shows failures by error type and lists the runs one of them names", async ()
 		if (url.pathname === "/auth/session") {
 			return { body: {} }
 		}
+		if (url.pathname === "/v1/agents") {
+			return { body: { data: [{ id: "agnt_support", name: "Support" }], next_page: null } }
+		}
 		if (url.pathname !== "/v1/runs") {
 			throw new Error(`Unexpected request ${path}`)
 		}
@@ -91,6 +94,7 @@ it("shows failures by error type and lists the runs one of them names", async ()
 	const runs = await page.findByRole("table", { name: "Runs" })
 	await within(runs).findByText("Completed")
 	expect(within(runs).getByText("0.4 s")).toBeDefined()
+	await within(runs).findByText("Support v2")
 
 	await click(within(failures).getByRole("link", { name: "model_overloaded_error" }))
 	await waitFor(() => {

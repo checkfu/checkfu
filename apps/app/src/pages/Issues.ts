@@ -1,3 +1,4 @@
+import { AgentNames } from "../effect-ui/AgentNames.ts"
 import { MAX_ISSUE_NOTE_LENGTH } from "@checkfu/sdk/Limits"
 import { issuesUpdate } from "@checkfu/sdk/fetch"
 import { Chip, DataTable, PageHeader } from "@checkfu/ui/collection"
@@ -107,6 +108,16 @@ export const Issues = Html.component({
 	model: Schema.Struct({ change: Change, drafts: Schema.Record(Schema.String, Draft) }),
 	message: Message,
 	queries: {
+		names: {
+			query: AgentNames,
+			args: ({ props, queries }) => {
+				const ids = new Set(valueOf(queries.issues)?.items.map((row) => row.agent_id))
+				if (props.agent_id !== undefined) {
+					ids.add(props.agent_id)
+				}
+				return ids.size === 0 ? undefined : { ids: [...ids] }
+			},
+		},
 		issues: { query: ListIssues, args: ({ props }) => props, dropPrevious: true },
 	},
 	restore: false,
@@ -174,6 +185,7 @@ export const Issues = Html.component({
 			const search = h.props
 			const result = valueOf(h.queries.issues)
 			const error = errorOf(h.queries.issues)
+			const agentName = (id: string) => valueOf(h.queries.names)?.[id] ?? shortId(id)
 			const link = (href: string) => Message.Navigate({ href })
 			const filtered = (next: Search) => {
 				const href = issuesPath(next)
@@ -222,8 +234,8 @@ export const Issues = Html.component({
 								Chip(
 									h,
 									search.agent_version === undefined
-										? `Agent ${shortId(search.agent_id)}`
-										: `Agent ${shortId(search.agent_id)} v${search.agent_version}`,
+										? `Agent ${agentName(search.agent_id)}`
+										: `Agent ${agentName(search.agent_id)} v${search.agent_version}`,
 									"neutral",
 								),
 								actionLink(h, "/issues", link("/issues"), "outline").children("Clear filters"),
@@ -271,9 +283,9 @@ export const Issues = Html.component({
 											.attrs(sx(ui.underlined))
 											.attr(
 												"aria-label",
-												`Filter to agent ${issue.agent_id} version ${issue.agent_version}`,
+												`Filter to agent ${agentName(issue.agent_id)} version ${issue.agent_version}`,
 											)
-											.children(`${shortId(issue.agent_id)} v${issue.agent_version}`)
+											.children(`${agentName(issue.agent_id)} v${issue.agent_version}`)
 									},
 								},
 								{
@@ -400,4 +412,11 @@ export const Issues = Html.component({
 			)
 		},
 	})
-	.pipe(Component.provide([ListIssues.layer, RefreshIssues.layer, SetIssueStatus.layer]))
+	.pipe(
+		Component.provide([
+			AgentNames.layer,
+			ListIssues.layer,
+			RefreshIssues.layer,
+			SetIssueStatus.layer,
+		]),
+	)
