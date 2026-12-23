@@ -77,6 +77,10 @@ const atField = (path: ReadonlyArray<PropertyKey>, describe: (key: string) => st
 		: formatIssue(new SchemaIssue.Pointer(path, new SchemaIssue.InvalidValue({ message })))
 }
 
+const messageAt = (issue: SchemaIssue.Issue, path: ReadonlyArray<PropertyKey>): string =>
+	fieldMessage(issue, path) ??
+	formatIssue(path.length === 0 ? issue : new SchemaIssue.Pointer(path, issue))
+
 const fieldMessage = (
 	issue: SchemaIssue.Issue,
 	path: ReadonlyArray<PropertyKey>,
@@ -96,18 +100,24 @@ const fieldMessage = (
 					? message
 					: formatIssue(new SchemaIssue.Pointer(path, new SchemaIssue.InvalidValue({ message })))
 			}
-			const [only] = issue.issues
-			return only !== undefined && issue.issues.length === 1 ? fieldMessage(only, path) : undefined
+			const [first, ...others] = issue.issues
+			if (first === undefined) {
+				return undefined
+			}
+			if (others.length === 0) {
+				return fieldMessage(first, path)
+			}
+			const message = messageAt(first, path)
+			return others.every((other) => messageAt(other, path) === message) ? message : undefined
 		}
 		case "MissingKey":
 			return issue.annotations?.messageMissingKey === undefined
 				? atField(path, (key) => `Missing field ${JSON.stringify(key)}.`)
 				: undefined
 		case "UnexpectedKey":
-			return atField(
-				path,
-				(key) => `Unknown field ${JSON.stringify(key)}.${hintFor(issue.ast, key)}`,
-			)
+			return issue.ast.annotations?.messageUnexpectedKey === undefined
+				? atField(path, (key) => `Unknown field ${JSON.stringify(key)}.${hintFor(issue.ast, key)}`)
+				: undefined
 		default:
 			return undefined
 	}

@@ -3704,7 +3704,10 @@ const AutomationChildNode = Schema.Struct({
 
 const AutomationParallelBranch = Schema.Union([
 	Schema.Struct({ type: Schema.Literal("inline"), start: AutomationNodeId }),
-	AutomationChildBranch,
+	AutomationChildBranch.annotate({
+		messageUnexpectedKey:
+			"A parallel branch takes type: inline and start, or automation_id with an optional input and timeout",
+	}),
 ])
 
 export const AutomationParallelNode = Schema.Struct({
