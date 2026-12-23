@@ -40,6 +40,30 @@ const hintFor = (ast: SchemaAST.AST, key: string) => {
 		: ""
 }
 
+/** The one field whose literal value tells a union's object members apart. */
+const discriminator = (ast: SchemaAST.AST) => {
+	if (!SchemaAST.isUnion(ast) || ast.annotations?.message !== undefined) {
+		return undefined
+	}
+	const members = ast.types.map((type) =>
+		SchemaAST.isObjects(type)
+			? new Map(
+					type.propertySignatures.flatMap(({ name, type: value }) =>
+						typeof name === "string" && SchemaAST.isLiteral(value)
+							? [[name, value.literal] as const]
+							: [],
+					),
+				)
+			: new Map<string, SchemaAST.LiteralValue>(),
+	)
+	const [name, ...others] = [...(members[0]?.keys() ?? [])].filter((key) =>
+		members.every((member) => member.has(key)),
+	)
+	return name === undefined || others.length > 0
+		? undefined
+		: { name, values: new Set(members.map((member) => member.get(name))) }
+}
+
 const formatIssue = SchemaIssue.makeFormatterDefault()
 
 const atField = (path: ReadonlyArray<PropertyKey>, describe: (key: string) => string) => {
@@ -53,6 +77,10 @@ const atField = (path: ReadonlyArray<PropertyKey>, describe: (key: string) => st
 		: formatIssue(new SchemaIssue.Pointer(path, new SchemaIssue.InvalidValue({ message })))
 }
 
+const messageAt = (issue: SchemaIssue.Issue, path: ReadonlyArray<PropertyKey>): string =>
+	fieldMessage(issue, path) ??
+	formatIssue(path.length === 0 ? issue : new SchemaIssue.Pointer(path, issue))
+
 const fieldMessage = (
 	issue: SchemaIssue.Issue,
 	path: ReadonlyArray<PropertyKey>,
@@ -64,23 +92,37 @@ const fieldMessage = (
 			return fieldMessage(issue.issue, [...path, ...issue.path])
 		case "Composite":
 		case "AnyOf": {
-			const [only] = issue.issues
-			return only !== undefined && issue.issues.length === 1 ? fieldMessage(only, path) : undefined
+			const tag =
+				issue._tag === "AnyOf" && issue.issues.length === 0 ? discriminator(issue.ast) : undefined
+			if (tag !== undefined) {
+				const message = `Expected ${JSON.stringify(tag.name)} to be one of ${[...tag.values].map((value) => JSON.stringify(value)).join(", ")}.`
+				return path.length === 0
+					? message
+					: formatIssue(new SchemaIssue.Pointer(path, new SchemaIssue.InvalidValue({ message })))
+			}
+			const [first, ...others] = issue.issues
+			if (first === undefined) {
+				return undefined
+			}
+			if (others.length === 0) {
+				return fieldMessage(first, path)
+			}
+			const message = messageAt(first, path)
+			return others.every((other) => messageAt(other, path) === message) ? message : undefined
 		}
 		case "MissingKey":
 			return issue.annotations?.messageMissingKey === undefined
 				? atField(path, (key) => `Missing field ${JSON.stringify(key)}.`)
 				: undefined
 		case "UnexpectedKey":
-			return atField(
-				path,
-				(key) => `Unknown field ${JSON.stringify(key)}.${hintFor(issue.ast, key)}`,
-			)
+			return issue.ast.annotations?.messageUnexpectedKey === undefined
+				? atField(path, (key) => `Unknown field ${JSON.stringify(key)}.${hintFor(issue.ast, key)}`)
+				: undefined
 		default:
 			return undefined
 	}
 }
 
-/** Describe a missing or unexpected request field using its declared siblings and path. */
+/** Describe a missing, unexpected or unrecognized request field using its declared siblings and path. */
 export const requestSchemaMessage = (error: Schema.SchemaError) =>
 	fieldMessage(error.issue, []) ?? error.message

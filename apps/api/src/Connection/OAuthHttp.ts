@@ -22,8 +22,7 @@ export const oauthEndpoint = (value: string): URL => {
 		value.includes("#") ||
 		isLocalOrPrivateHost(hostname) ||
 		hostname.startsWith("[") ||
-		/^\d+(?:\.\d+){3}$/u.test(hostname) ||
-		hostname.endsWith(".localdomain")
+		/^\d+(?:\.\d+){3}$/u.test(hostname)
 	) {
 		throw new Error("OAuth requires an HTTPS server hostname.")
 	}

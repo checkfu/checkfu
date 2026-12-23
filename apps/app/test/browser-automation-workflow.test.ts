@@ -441,6 +441,14 @@ it.skipIf(!required && !chrome)(
 									),
 								"disabling trigger-field choices until the sample is valid JSON",
 							)
+							await click("Test workflow")
+							await until(
+								() =>
+									evaluate<boolean>(
+										`document.getElementById("workflow-sample-error")?.textContent === "Enter valid JSON."`,
+									),
+								"saying which field is not valid JSON",
+							)
 							await fill("workflow-sample", '"opened"')
 							await chooseField("workflow-if_1-field", "trigger.body")
 							expect(

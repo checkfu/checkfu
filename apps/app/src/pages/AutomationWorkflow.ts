@@ -44,7 +44,7 @@ import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, Router, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
-import { Effect, Schema } from "effect"
+import { Effect, Option, Schema } from "effect"
 import { ApiError, errorMessage, isSignedOut } from "../api.ts"
 import { messageOf } from "../automation-labels.ts"
 import { attemptAutomationWrite, automationScopeChanged } from "../automation-write-scope.ts"
@@ -845,9 +845,7 @@ const sampleFieldsAt = (
 const isSampleList = (value: Schema.Json): value is ReadonlyArray<Schema.Json> =>
 	Array.isArray(value)
 
-const decodeSample = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))
 const stepSampleText = Schema.fromJsonString(AutomationStepSamples)
-const decodeStepSamples = Schema.decodeUnknownSync(stepSampleText)
 const parseStepSamples = Schema.decodeUnknownOption(stepSampleText)
 const parseSample = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
 const samplePath = (field: string | WorkflowSampleField): string =>
@@ -1810,6 +1808,7 @@ const WorkflowEditorModel = Schema.Struct({
 	removalReview: Schema.NullOr(RemovalReview),
 	sample: Schema.String,
 	stepSamples: Schema.String,
+	samplesChecked: Schema.Boolean,
 	sampleRun: Schema.NullOr(Schema.String),
 	sampleMeta: Sample,
 	preview: Schema.NullOr(WorkflowPreview),
@@ -1900,6 +1899,7 @@ const AutomationWorkflow = Html.component({
 				removalReview: null,
 				sample: "{}",
 				stepSamples: "{}",
+				samplesChecked: false,
 				sampleRun: null,
 				sampleMeta: { body: null },
 				preview: null,
@@ -2611,54 +2611,59 @@ const AutomationWorkflow = Html.component({
 						}).run(HtmlCommand.focus(StepHeading.at(id), () => Component.noop))
 					}
 				}
-				try {
-					const trigger =
-						action === "test" || action === "testStep"
-							? { ...$.model.sampleMeta, body: decodeSample($.model.sample) }
-							: $.model.sampleMeta
-					const previous =
-						action === "testStep" && $.model.selected !== $.model.graph.start
-							? new Set(workflowInputsBefore($.model.graph, $.model.selected))
-							: undefined
-					const step =
-						action === "testStep"
-							? {
-									node: $.model.selected,
-									...(item === undefined ? {} : { item }),
-									...(previous === undefined
-										? {}
-										: {
-												samples: Object.fromEntries(
-													Object.entries(decodeStepSamples($.model.stepSamples)).filter(([node]) =>
-														previous.has(node),
-													),
-												),
-											}),
-								}
-							: undefined
-					return $.evolve({
-						busy: true,
-						error: null,
-						...(action === "testTools" ? { toolCheck: null } : {}),
-					}).run(
-						Submit.make({
-							action,
-							id: $.props.id,
-							revision: $.model.saveReview?.revision ?? $.model.baseRevision,
-							graph: $.model.graph,
-							yaml: $.model.source,
-							prompt: $.model.prompt,
-							savedPrompt: $.model.basePrompt,
-							savedGraph: $.model.baseGraph,
-							saveScope: $.model.saveScope,
-							trigger,
-							...(step === undefined ? {} : { step }),
-							...($.props.draft === undefined ? {} : { draft: $.props.draft }),
-						}),
-					)
-				} catch (error) {
-					return $.evolve({ error: errorMessage(error) })
+				const testing = action === "test" || action === "testStep"
+				const body = parseSample($.model.sample)
+				const previous =
+					action === "testStep" && $.model.selected !== $.model.graph.start
+						? new Set(workflowInputsBefore($.model.graph, $.model.selected))
+						: undefined
+				const stepSamples = parseStepSamples($.model.stepSamples)
+				if (
+					(testing && Option.isNone(body)) ||
+					(previous !== undefined && Option.isNone(stepSamples))
+				) {
+					return $.evolve({ error: null, samplesChecked: true })
 				}
+				const trigger =
+					testing && Option.isSome(body)
+						? { ...$.model.sampleMeta, body: body.value }
+						: $.model.sampleMeta
+				const step =
+					action === "testStep"
+						? {
+								node: $.model.selected,
+								...(item === undefined ? {} : { item }),
+								...(previous === undefined
+									? {}
+									: {
+											samples: Object.fromEntries(
+												Object.entries(Option.getOrElse(stepSamples, () => ({}))).filter(([node]) =>
+													previous.has(node),
+												),
+											),
+										}),
+							}
+						: undefined
+				return $.evolve({
+					busy: true,
+					error: null,
+					...(action === "testTools" ? { toolCheck: null } : {}),
+				}).run(
+					Submit.make({
+						action,
+						id: $.props.id,
+						revision: $.model.saveReview?.revision ?? $.model.baseRevision,
+						graph: $.model.graph,
+						yaml: $.model.source,
+						prompt: $.model.prompt,
+						savedPrompt: $.model.basePrompt,
+						savedGraph: $.model.baseGraph,
+						saveScope: $.model.saveScope,
+						trigger,
+						...(step === undefined ? {} : { step }),
+						...($.props.draft === undefined ? {} : { draft: $.props.draft }),
+					}),
+				)
 			},
 			Tested: ($, { preview }) => $.evolve({ busy: false, preview }),
 			ToolsChecked: ($, { result }) => $.evolve({ busy: false, toolCheck: result }),
@@ -3439,8 +3444,9 @@ const AutomationWorkflow = Html.component({
 				onInput: (value: string) => Message,
 				rows: string,
 				source = false,
+				error?: string,
 			) =>
-				Field(h, { id, label }, (attrs) => [
+				Field(h, { id, label, ...(error === undefined ? {} : { error }) }, (attrs) => [
 					Textarea(h, source ? { style: styles.source } : {})
 						.attrs({ ...attrs, rows })
 						.value(value)
@@ -3777,6 +3783,9 @@ const AutomationWorkflow = Html.component({
 							(text) => Message.Sample({ text }),
 							"5",
 							true,
+							model.samplesChecked && Option.isNone(parseSample(model.sample))
+								? "Enter valid JSON."
+								: undefined,
 						),
 						SamplePin(h, {
 							key: h.props.id,
@@ -3799,6 +3808,9 @@ const AutomationWorkflow = Html.component({
 									(text) => Message.StepSamples({ text }),
 									"4",
 									true,
+									model.samplesChecked && Option.isNone(parseStepSamples(model.stepSamples))
+										? "Enter a JSON object with a sample for each step."
+										: undefined,
 								)
 							: null,
 						h.div.attrs(sx(styles.row)).children(

@@ -1,3 +1,4 @@
+import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import {
 	inboundChannelsCreate,
 	inboundChannelsRetrieve,
@@ -22,7 +23,7 @@ import { color, radius, space } from "@checkfu/ui/tokens.stylex"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Redacted, Schema } from "effect"
 import { Command, Component, Query, Router, UiSchema } from "effect/ui"
-import { Html } from "effect/ui/html"
+import { Html, HtmlCommand } from "effect/ui/html"
 import { apiRequest, errorMessage } from "../api.ts"
 import { CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
 import { ReadEndpointUrl } from "../effect-ui/InboundData.ts"
@@ -319,6 +320,8 @@ const options = (
 	}> = [],
 ) => rows.flatMap(({ id, name, archived }) => (archived ? [] : [[id, name] as const]))
 
+const RevokeTrigger = Html.ref("CatalogChannelSetup.revokeTrigger", "button")
+
 export const CatalogChannelSetup = Html.component({
 	name: "CatalogChannelSetup",
 	props: Schema.Struct({
@@ -449,7 +452,8 @@ export const CatalogChannelSetup = Html.component({
 			},
 			Created: ($, { id }) => $.run(patchBinding(id)),
 			ConfirmRevoke: ($) => $.evolve({ confirm: true }),
-			CancelRevoke: ($) => $.evolve({ confirm: false }),
+			CancelRevoke: ($) =>
+				$.evolve({ confirm: false }).run(HtmlCommand.focus(RevokeTrigger, () => Component.noop)),
 			Revoke: ($) =>
 				$.props.binding === undefined || $.model.busy || !$.model.confirm
 					? $.model
@@ -520,21 +524,22 @@ export const CatalogChannelSetup = Html.component({
 												props: { value: callback, label: "Copy callback URL" },
 											})
 										: null,
-									model.confirm
-										? [
-												Button(h, { type: "button", variant: "outline" })
-													.disabled(model.busy)
-													.on("click", Message.CancelRevoke())
-													.children("Keep channel"),
-												Button(h, { type: "button" })
-													.disabled(model.busy)
-													.on("click", Message.Revoke())
-													.children(model.busy ? "Revoking…" : "Confirm revoke"),
-											]
-										: Button(h, { type: "button", variant: "outline" })
-												.on("click", Message.ConfirmRevoke())
-												.children("Revoke channel"),
+									Button(h, { type: "button", variant: "outline" })
+										.ref(RevokeTrigger)
+										.disabled(model.busy || model.confirm)
+										.on("click", Message.ConfirmRevoke())
+										.children("Revoke"),
 								),
+								model.confirm
+									? ConfirmAction(h, {
+											id: "channel-setup-revoke",
+											label: model.busy ? "Revoking…" : "Revoke channel",
+											description: "Revoke this channel? The Agent stops answering on it.",
+											pending: model.busy,
+											confirm: Message.Revoke(),
+											cancel: Message.CancelRevoke(),
+										})
+									: null,
 							),
 				)
 			}
