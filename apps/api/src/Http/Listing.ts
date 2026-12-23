@@ -183,12 +183,6 @@ const scanListingPage = <A extends object, E, R>(
 		}
 	})
 
-export const hydrateListingPage = <A extends object, E, R>(
-	page: PageResult<ListingEntry>,
-	input: Pick<ListQuery, "include_archived" | "agent_id">,
-	retrieve: (id: string) => Effect.Effect<A, E, R>,
-) => Effect.map(scanListingPage(page, input, retrieve), ({ page }) => page)
-
 const listWith = <RP>(pageOf: PageOf<RP>, ownedBy: OwnedBy = ownedByAgent) => {
 	const scan = <A extends object, E, R>(
 		kind: ListingKind,

@@ -1,21 +1,11 @@
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { SessionAgentOverrides } from "@checkfu/sdk/Schemas"
-import type { SessionRuntime } from "@checkfu/sdk/Schemas"
 export {
 	SessionAgentOverrides,
 	SessionRuntime,
 	SessionRuntimeSelection,
 } from "@checkfu/sdk/Schemas"
-
-export const sameSessionRuntime = (
-	left: SessionRuntime | undefined,
-	right: SessionRuntime | undefined,
-) =>
-	left === right ||
-	(left?.generation === right?.generation &&
-		left?.harness === right?.harness &&
-		left?.model.id === right?.model.id)
 
 export const SessionOverridesText = Schema.String
 

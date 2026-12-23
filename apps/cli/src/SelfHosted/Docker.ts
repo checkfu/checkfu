@@ -145,9 +145,6 @@ const missing = (ran: Ran) => ran.exitCode !== 0 && MISSING.test(text.decode(ran
 
 const safeName = (value: string) => value.replaceAll(/[^a-zA-Z0-9_.-]/gu, "-")
 
-export const WORKSPACE_AGENT_UID = 1002
-export const WORKSPACE_AGENT_CONTROL_DIR = "/run/checkfu-workspace-agent"
-
 /** The Docker network a session's container joins: one the operator named, or one made for that session. */
 export type ContainerNetwork =
 	| { readonly type: "shared"; readonly name: string }

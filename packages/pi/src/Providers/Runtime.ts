@@ -7,7 +7,6 @@ export {
 export { synthesizeProviderModel } from "./ModelMaterialization.ts"
 export { modelPriceEvidence } from "./Pricing.ts"
 export type { ModelPriceEvidence } from "./Pricing.ts"
-export { resolveChatCompletionsDispatch, resolveProviderDispatch } from "./ProviderDispatch.ts"
 export {
 	buildPiProvider,
 	createProviderModels,

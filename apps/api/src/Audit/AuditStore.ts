@@ -420,6 +420,3 @@ export const makeWorkspaceAuditVerifier = Effect.gen(function* () {
 			}
 		})
 })
-
-export const verifyWorkspaceAuditChain = (workspaceId: WorkspaceId) =>
-	Effect.flatMap(makeWorkspaceAuditVerifier, (verify) => verify(workspaceId))

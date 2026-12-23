@@ -119,6 +119,3 @@ export const runSubagentTool = async (
 	const reply = await ask(body)
 	return { content: [{ type: "text", text: reply.text }], isError: reply.is_error }
 }
-
-/** Whether `name` is one of the subagent session tools. */
-export const isSubagentSessionTool = isSubagentTool

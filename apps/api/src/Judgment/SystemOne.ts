@@ -91,9 +91,6 @@ const criteriaOf = (question: AutomationQuestion) => {
 			}
 }
 
-export const systemOneRequest = (model: string, state: string, question: AutomationQuestion) =>
-	JSON.stringify({ model, state, questions: { [ANSWER]: criteriaOf(question) } })
-
 const aligned = (names: ReadonlyArray<string>, given: Readonly<Record<string, number>>) => {
 	const probabilities = names.map((name) => given[name])
 	const total = probabilities.reduce<number>((sum, value) => sum + (value ?? 0), 0)

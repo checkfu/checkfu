@@ -500,35 +500,4 @@ const authenticationLayer = <R>(
 		}),
 	)
 
-export const makeApiKeyWorkspaceVerifier = Effect.gen(function* () {
-	const mac = yield* Mac.Mac
-	const fallback = yield* loadNamedCaller
-	const secret = yield* optionalSecret("CHECKFU_API_KEY").pipe(Effect.orDie)
-	const root =
-		secret === null
-			? null
-			: yield* Effect.gen(function* () {
-					const key = yield* mac.generateKey(Mac.hmacSha256)
-					const tag = yield* mac.sign(key, utf8.encode(Redacted.value(secret)))
-					return { key, tag }
-				}).pipe(Effect.orDie)
-	return (presented: string, workspaceId: WorkspaceId): Effect.Effect<boolean> =>
-		Effect.gen(function* () {
-			if (root === null || presented.length === 0) {
-				return false
-			}
-			const isRoot = yield* mac
-				.verify(root.key, root.tag, utf8.encode(presented))
-				.pipe(Effect.orDie)
-			if (isRoot) {
-				return true
-			}
-			const named = yield* fallback(presented)
-			if (named.caller !== "named") {
-				return false
-			}
-			return named.workspaceId === null || named.workspaceId === workspaceId
-		})
-})
-
 export const AuthenticationLive = authenticationLayer(loadNamedCaller)

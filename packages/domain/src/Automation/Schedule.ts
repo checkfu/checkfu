@@ -1,4 +1,3 @@
-import * as Boolean from "effect/Boolean"
 import * as Cron from "effect/Cron"
 import * as DateTime from "effect/DateTime"
 import * as Option from "effect/Option"
@@ -126,41 +125,6 @@ const parseInZone = (
 	return reading._tag === "Usable" ? Option.some([reading.cron, reading.zone]) : Option.none()
 }
 
-export const automationScheduleFields = (schedule: AutomationSchedule | null) => ({
-	schedule_expression: schedule?.type === "cron" ? schedule.expression : "",
-	schedule_timezone: schedule?.type === "cron" ? schedule.timezone : "",
-	schedule_once_at: schedule?.type === "once" ? schedule.at : 0,
-})
-
-export const changesSchedule = (
-	schedule: AutomationSchedule | null,
-	current: {
-		readonly schedule_expression: string
-		readonly schedule_timezone: string
-		readonly schedule_once_at: number
-	},
-): boolean =>
-	differsFromScheduleFields(
-		schedule,
-		current.schedule_expression,
-		current.schedule_timezone,
-		current.schedule_once_at,
-	)
-
-export const differsFromScheduleFields = (
-	schedule: AutomationSchedule | null,
-	expression: string,
-	timezone: string,
-	onceAt: number,
-): boolean => {
-	const fields = automationScheduleFields(schedule)
-	return Boolean.some([
-		fields.schedule_expression !== expression,
-		fields.schedule_timezone !== timezone,
-		fields.schedule_once_at !== onceAt,
-	])
-}
-
 const workflowCanFireEveryMinute = (text: string | undefined): boolean =>
 	Option.exists(decodeGraph(text), (graph) => {
 		const first = graph.nodes[graph.start]
@@ -177,9 +141,6 @@ const cronProblem = (expression: string, timezone: string, graph?: string): stri
 	}
 	return reading.cron.minutes.size === 1 || workflowCanFireEveryMinute(graph) ? null : AGENT_HOURLY
 }
-
-export const isUsableSchedule = (expression: string, timezone: string, graph?: string): boolean =>
-	cronProblem(expression, timezone, graph) === null
 
 /**
  * Why a schedule cannot be used, naming the part to fix, or null when it can. Given `nowMs`, the
@@ -221,9 +182,3 @@ export const upcomingOccurrences = (
 
 export const firingsAhead = (upcoming: ReadonlyArray<number>, now: number): ReadonlyArray<number> =>
 	upcoming.filter((at, index) => index === 0 || at > Math.max(upcoming[0] ?? at, now))
-
-export const nextOccurrence = (
-	expression: string,
-	timezone: string,
-	after: number,
-): number | null => upcomingOccurrences(expression, timezone, after, 1)[0] ?? null
