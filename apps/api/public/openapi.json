@@ -205657,7 +205657,7 @@
 													},
 													"author": {
 														"type": "string",
-														"description": "Who saved this version: \"api\" for a call to the API, or \"session:<id>\" for a session."
+														"description": "Who saved this version: \"api\" for a call to the API, \"session:<id>\" for a session, or \"automation_run:<id>\" for a workflow step."
 													},
 													"created_at": {
 														"type": "string"
@@ -206212,7 +206212,7 @@
 										},
 										"author": {
 											"type": "string",
-											"description": "Who saved this version: \"api\" for a call to the API, or \"session:<id>\" for a session."
+											"description": "Who saved this version: \"api\" for a call to the API, \"session:<id>\" for a session, or \"automation_run:<id>\" for a workflow step."
 										},
 										"created_at": {
 											"type": "string"
@@ -206743,7 +206743,7 @@
 										},
 										"author": {
 											"type": "string",
-											"description": "Who saved this version: \"api\" for a call to the API, or \"session:<id>\" for a session."
+											"description": "Who saved this version: \"api\" for a call to the API, \"session:<id>\" for a session, or \"automation_run:<id>\" for a workflow step."
 										},
 										"created_at": {
 											"type": "string"
