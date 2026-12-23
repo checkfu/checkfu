@@ -10,11 +10,7 @@ import { promisify } from "node:util"
 import { describe, expect, it } from "vitest"
 import { makeMemoryR2 } from "../src/Repo/RepoClientMemory.ts"
 import { MAX_CACHED_BLOB_BYTES, makeRepoStore } from "../src/Repo/RepoStore.ts"
-import { makeSessionStore } from "../src/Session/SessionStore.ts"
-import {
-	commitWorkspaceBeforeStep,
-	makeWorkspaceAgentClient,
-} from "../src/Workspace/WorkspaceAgentBridge.ts"
+import { makeWorkspaceAgentClient } from "../src/Workspace/WorkspaceAgentBridge.ts"
 import type { WorkspaceAgentTransport } from "../src/Workspace/WorkspaceAgentBridge.ts"
 import { resolveWorkspaceStorageScope } from "../src/Workspace/SessionWorkspace.do.ts"
 import {
@@ -84,7 +80,7 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 		expect(Buffer.byteLength(fullest)).toBeLessThanOrEqual(MAX_BLOBS_CHECK_BODY_BYTES)
 	})
 
-	it("hydrates, commits before step journaling, saves/restores per-session dep cache, and enforces seed trust boundary without credentials", async () => {
+	it("hydrates, commits, saves/restores per-session dep cache, and enforces seed trust boundary without credentials", async () => {
 		const tempRoot = mkdtempSync(join(tmpdir(), "checkfu-ws-agent-e2e-"))
 		const controlDir = join(tempRoot, "control")
 		const socketPath = join(controlDir, "control.sock")
@@ -94,7 +90,6 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 		mkdirSync(workspaceDir, { mode: 0o755 })
 
 		const repoSql = makeTestDoSql()
-		const sessionSql = makeTestDoSql()
 		const r2Blobs = new Map<string, Uint8Array>()
 		const depCacheObjects = new Map<string, Uint8Array>()
 
@@ -109,19 +104,6 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 				{ path: "README.txt", bytes: new TextEncoder().encode("hello checkfu\n") },
 				{ path: "src/app.ts", bytes: new TextEncoder().encode("export const v = 1\n") },
 			],
-		})
-
-		const session = makeSessionStore(sessionSql.sql)
-		session.initSession({
-			sessionId: "sess_e2e",
-			tenantId: "ten_e2e",
-			agentId: "agent_1",
-			agentVersion: 1,
-			environmentId: "env_1",
-			harness: "pi",
-			model: "claude-sonnet-4-6",
-			lineageId: "lin_e2e",
-			refName: "refs/heads/main",
 		})
 
 		const storageProxy = makeWorkspaceStorageProxy({
@@ -233,28 +215,14 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 			writeFileSync(join(workspaceDir, "data/model.bin"), largeFile)
 			writeFileSync(join(workspaceDir, "node_modules/fake-pkg/native.node"), largeDependency)
 
-			// 3. Enforce Commit-Before-Step ordering
-			const eventsOrder: Array<string> = []
-			const committed = await commitWorkspaceBeforeStep({
-				agent,
+			// 3. Commit the workspace's changes
+			const committed = await agent.commit({
 				ref: "refs/heads/main",
 				parentCommitId: initial.commit.commitId,
 				message: "turn 1 edits",
-				recordStep: (commitId) => {
-					expect(repo.getCommit(commitId)).not.toBeNull()
-					eventsOrder.push(`step:${commitId}`)
-					return session.recordStep({
-						runId: "run_1",
-						turn: 1,
-						kind: "tool_result",
-						commitId,
-						payload: { ok: true },
-					})
-				},
 			})
-			expect(committed.commit.commit_id).not.toBe(initial.commit.commitId)
-			expect(committed.step.commitId).toBe(committed.commit.commit_id)
-			expect(eventsOrder).toEqual([`step:${committed.commit.commit_id}`])
+			expect(committed.commit_id).not.toBe(initial.commit.commitId)
+			expect(repo.getCommit(committed.commit_id)).not.toBeNull()
 
 			const repoEntries = repo.entriesOfRef("refs/heads/main")
 			expect(repoEntries.map((entry) => entry.path).toSorted()).toEqual([
@@ -293,7 +261,7 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 			const rehydrated = await agent.hydrate({
 				ref: "refs/heads/main",
 			})
-			expect(rehydrated.commit_id).toBe(committed.commit.commit_id)
+			expect(rehydrated.commit_id).toBe(committed.commit_id)
 			expect(readFileSync(join(workspaceDir, "src/app.ts"), "utf8")).toBe("export const v = 2\n")
 			expect(readFileSync(join(workspaceDir, "src/new.ts"), "utf8")).toBe(
 				"export const added = true\n",
@@ -317,7 +285,6 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 				httpServer.close(() => resolve())
 			})
 			repoSql.close()
-			sessionSql.close()
 			rmSync(tempRoot, { recursive: true, force: true })
 		}
 	}, 120_000)

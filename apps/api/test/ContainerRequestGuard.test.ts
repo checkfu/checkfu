@@ -104,11 +104,6 @@ describe("hosted container request capability guard", () => {
 				anchor: "export interface WorkspaceAgentClient",
 			},
 			{
-				label: "WorkspaceAgentBridge.commitWorkspaceBeforeStep",
-				source: bridgeSource,
-				anchor: "export const commitWorkspaceBeforeStep = async (input:",
-			},
-			{
 				label: "WorkspaceMachine.WorkspaceAgentSyncConfig",
 				source: machineSource,
 				anchor: "export interface WorkspaceAgentSyncConfig",

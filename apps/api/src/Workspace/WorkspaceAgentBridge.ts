@@ -1,7 +1,6 @@
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import type { Sandbox } from "../Sandbox/Sandboxes.ts"
-import type { JournalStepSummary } from "../Session/SessionState.ts"
 
 export const WORKSPACE_AGENT_UNIX_USER = "workspace-agent"
 export const WORKSPACE_AGENT_UID = 1002
@@ -245,33 +244,4 @@ export const makeWorkspaceAgentClient = (
 			return decodeDepSave(await call("POST", "/dep-cache/save", payload))
 		},
 	}
-}
-
-export interface CommitBeforeStepResult {
-	readonly commit: WorkspaceAgentCommitResult
-	readonly step: JournalStepSummary
-}
-
-/**
- * Enforces Architecture Invariant 1 (Commit-Before-Step ordering):
- * 1. Commits container workspace changes into RepoLineageDO via the UID-1002 workspace-agent.
- * 2. Only after RepoLineageDO returns a durable `commit_id`, journals the step in SessionDO
- *    pointing at `commit_id`. If the commit fails, the step is never journaled.
- */
-export const commitWorkspaceBeforeStep = async (input: {
-	readonly agent: WorkspaceAgentClient
-	readonly ref: string
-	readonly parentCommitId?: string
-	readonly targetDir?: string
-	readonly message?: string
-	readonly recordStep: (commitId: string) => Promise<JournalStepSummary> | JournalStepSummary
-}): Promise<CommitBeforeStepResult> => {
-	const commit = await input.agent.commit({
-		ref: input.ref,
-		...(input.parentCommitId === undefined ? {} : { parentCommitId: input.parentCommitId }),
-		...(input.targetDir === undefined ? {} : { targetDir: input.targetDir }),
-		...(input.message === undefined ? {} : { message: input.message }),
-	})
-	const step = await input.recordStep(commit.commit_id)
-	return { commit, step }
 }
