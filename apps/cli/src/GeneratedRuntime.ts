@@ -1,3 +1,4 @@
+import { requestSchemaMessage } from "@checkfu/sdk/RequestFields"
 import { CheckfuApi } from "@checkfu/sdk/Api"
 import type { ApiError } from "@checkfu/sdk/Api"
 import { APIConnectionError } from "@checkfu/sdk/Errors"
@@ -101,7 +102,7 @@ const decodeWithTop = (
 	Schema.decodeUnknownEffect(schema as Schema.Codec<unknown, unknown, never, unknown>)(
 		raw,
 		options,
-	).pipe(Effect.mapError((err) => usageError(`Invalid ${label}: ${err.message}`)))
+	).pipe(Effect.mapError((err) => usageError(`Invalid ${label}: ${requestSchemaMessage(err)}`)))
 
 const parseTextOrObjectFlag = (
 	raw: string,

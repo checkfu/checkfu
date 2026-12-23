@@ -1,3 +1,4 @@
+import { requestSchemaMessage } from "@checkfu/sdk/RequestFields"
 import {
 	formatProjectLockfile,
 	projectLockfileName,
@@ -74,7 +75,9 @@ export const readLockfile = (file: string) =>
 			onExcessProperty: "error",
 		}).pipe(
 			Effect.mapError((error) =>
-				usageError(`${file}: invalid lockfile for this version of Checkfu. ${error.message}`),
+				usageError(
+					`${file}: invalid lockfile for this version of Checkfu. ${requestSchemaMessage(error)}`,
+				),
 			),
 		)
 	})

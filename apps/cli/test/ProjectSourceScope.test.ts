@@ -90,3 +90,24 @@ it.effect(
 		}).pipe(Effect.provide(Path.layer)),
 	60_000,
 )
+
+it.effect("names a misspelled field and a file from another project", () =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const path = yield* Path.Path
+		const parent = yield* fs.makeTempDirectoryScoped()
+		const root = path.join(parent, "project")
+		const lock = path.join(root, "checkfu-lock.json")
+		const typo = path.join(root, "reporter.yaml")
+		const outside = path.join(parent, "agent.yaml")
+		yield* fs.makeDirectory(root)
+		yield* fs.writeFileString(typo, "type: agent\nname: Reporter\nmodle: fixture-model\n")
+		yield* fs.writeFileString(outside, `type: agent\n${source}`)
+		const failure = (file: string) =>
+			loadProject(root, lock, [file], new Map(), false).pipe(Effect.flip)
+		expect((yield* failure(typo)).message).toContain(
+			'reporter.yaml: Unknown field "modle". Did you mean "model"?',
+		)
+		expect((yield* failure(outside)).message).toContain(`is outside the project at ${root}.`)
+	}).pipe(Effect.provide([filesystem, Path.layer]), Effect.scoped),
+)
