@@ -11,7 +11,7 @@ import * as Schedule from "effect/Schedule"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Stream from "effect/Stream"
-import { AgentVersionWaitTimeout, makeApiHandler } from "../src/Http/Router.ts"
+import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	TEST_API_KEY,
 	TEST_RUNTIME,
@@ -458,9 +458,7 @@ describe("@checkfu/sdk live API integration", () => {
 					)
 
 					yield* Effect.gen(function* () {
-						const { fetch: apiFetch } = yield* makeApiHandler.pipe(
-							Effect.provideService(AgentVersionWaitTimeout, "0 millis"),
-						)
+						const { fetch: apiFetch } = yield* makeApiHandler
 						const services = yield* Effect.context<never>()
 						const runEffect = Effect.runPromiseWith(services)
 						const bridgeFetch = makeFetchBridge(runEffect, apiFetch)

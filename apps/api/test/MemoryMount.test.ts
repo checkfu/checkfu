@@ -821,29 +821,23 @@ describe("session memory", () => {
 		expect(reads).toBe(2)
 	})
 
-	it("preserves missing results and transport errors while reporting projection lag to file tools", async () => {
+	it("preserves missing results and transport errors", async () => {
 		const failure = new Error("transport disconnected")
-		let busy = true
+		const answer = (path: string) =>
+			path === "/offline" ? Promise.reject(failure) : Promise.resolve(null)
 		const memory = makeSessionMemory(
 			{
 				...fakeMemory(new Map()),
-				read: (_, path) =>
-					path === "/offline" ? Promise.reject(failure) : Promise.resolve(busy ? "busy" : null),
-				readRange: (_, path) =>
-					path === "/offline" ? Promise.reject(failure) : Promise.resolve(busy ? "busy" : null),
-				stat: () => Promise.resolve(busy ? "busy" : null),
+				read: (_, path) => answer(path),
+				readRange: (_, path) => answer(path),
+				stat: (_, path) => answer(path),
 			},
 			heldIn(),
 		)
-		const expected = { code: "EIO", message: "The memory store is busy. Try again." }
 		const mount = makeMemoryMount(memory)
 		const range = { offset: MAX_MEMORY_CONTENT_BYTES + 1, length: 1 }
-		await expect(mount.readFile("notes/m", { range })).rejects.toMatchObject(expected)
 		await expect(mount.readFile("notes/offline", { range })).rejects.toBe(failure)
-		await expect(memory.read("notes", "/m")).rejects.toMatchObject(expected)
-		await expect(memory.stat("notes", "/m")).rejects.toMatchObject(expected)
 		await expect(memory.read("notes", "/offline")).rejects.toBe(failure)
-		busy = false
 		expect(await mount.readFile("notes/m", { range })).toBeNull()
 		expect(await memory.read("notes", "/m")).toBeNull()
 		expect(await memory.stat("notes", "/m")).toBeNull()
@@ -851,7 +845,7 @@ describe("session memory", () => {
 
 	it("asks each listing for the writes it was acknowledged for, until a listing has shown them", async () => {
 		const asked: Array<ReadonlyArray<MemoryReceipt>> = []
-		let lagging = false
+		let failing = false
 		let version = 0
 		const memory = makeSessionMemory(
 			{
@@ -862,7 +856,7 @@ describe("session memory", () => {
 				remove: () => Promise.resolve({ ok: true, content_sha256: "", receipt: null }),
 				list: (_, after) => {
 					asked.push(after)
-					return Promise.resolve(lagging ? ("busy" as const) : [])
+					return failing ? Promise.reject(new Error("offline")) : Promise.resolve([])
 				},
 				write: (_, path) => {
 					version += 1
@@ -880,12 +874,9 @@ describe("session memory", () => {
 		await memory.write("notes", "/a.md", "two", false)
 		await memory.write("notes", "/b.md", "one", false)
 		await memory.write("other", "/c.md", "one", false)
-		lagging = true
-		await expect(memory.list("notes")).rejects.toMatchObject({
-			code: "EIO",
-			message: "The memory store is busy. Try again.",
-		})
-		lagging = false
+		failing = true
+		await expect(memory.list("notes")).rejects.toThrow("offline")
+		failing = false
 		await memory.list("notes")
 		await memory.remove("notes", "/b.md", null)
 		await memory.list("notes")

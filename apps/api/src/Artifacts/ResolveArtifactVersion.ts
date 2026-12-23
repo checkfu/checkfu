@@ -1,6 +1,5 @@
 import type { ArtifactId } from "@checkfu/domain/Artifact"
 import * as Effect from "effect/Effect"
-import type { ArtifactVersionNotReady } from "../Api.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 
 export interface ArtifactVersionState {
@@ -25,7 +24,7 @@ export const ArtifactVersionAt = Effect.gen(function* () {
 		id: ArtifactId,
 		state: ArtifactVersionState | null,
 		version: number,
-	): Effect.Effect<VersionAt | null, ArtifactVersionNotReady> =>
+	): Effect.Effect<VersionAt | null> =>
 		Effect.gen(function* () {
 			if (!has(state, version)) {
 				return null

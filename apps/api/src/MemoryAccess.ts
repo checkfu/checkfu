@@ -28,11 +28,6 @@ export class MemoryPathConflict extends Schema.TaggedError<
 	{ readonly brand: unique symbol }
 >()("MemoryPathConflict", { path: Schema.String, conflicts_with: Schema.String }) {}
 
-export class MemoryViewLagging extends Schema.TaggedError<
-	MemoryViewLagging,
-	{ readonly brand: unique symbol }
->()("MemoryViewLagging", {}) {}
-
 class MemoryStoreNotFoundError extends Schema.TaggedError<
 	MemoryStoreNotFoundError,
 	{ readonly brand: unique symbol }
@@ -173,10 +168,10 @@ export const MemoryAccess = Effect.gen(function* () {
 		storeId: MemoryStoreId,
 		_after?: ReadonlyArray<{ readonly stream: string; readonly version: number }>,
 		workspaceId?: WorkspaceId,
-	): Effect.Effect<
-		{ readonly entries: ReadonlyArray<MemoryIndexEntry>; readonly layout_version: number },
-		MemoryViewLagging
-	> =>
+	): Effect.Effect<{
+		readonly entries: ReadonlyArray<MemoryIndexEntry>
+		readonly layout_version: number
+	}> =>
 		Effect.gen(function* () {
 			const store = yield* resolveStore(storeId, workspaceId)
 			if (store === null || store.status === "deleted") {
@@ -193,7 +188,7 @@ export const MemoryAccess = Effect.gen(function* () {
 		storeId: MemoryStoreId,
 		memoryId: MemoryId,
 		workspaceId?: WorkspaceId,
-	): Effect.Effect<MemorySnapshot | null, MemoryViewLagging> =>
+	): Effect.Effect<MemorySnapshot | null> =>
 		Effect.gen(function* () {
 			const store = yield* resolveStore(storeId, workspaceId)
 			if (store === null || store.status === "deleted") {
@@ -217,7 +212,6 @@ export const MemoryAccess = Effect.gen(function* () {
 		| MemoryNotFoundError
 		| MemoryPreconditionFailedError
 		| MemoryPathConflict
-		| MemoryViewLagging
 	> =>
 		Effect.gen(function* () {
 			const store = yield* resolveStore(request.storeId, request.workspaceId)

@@ -197,7 +197,7 @@ export default ApiRoleCaller.make(
 						...(length === null ? {} : { length: Number(length) }),
 					})
 					return HttpServerResponse.jsonUnsafe(
-						result === null || result === "busy"
+						result === null
 							? result
 							: {
 									...result,

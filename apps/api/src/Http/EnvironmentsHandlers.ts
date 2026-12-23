@@ -14,10 +14,8 @@ import { environmentMetadata, materializeEnvironmentConfig } from "@checkfu/sdk/
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { AutomationId, EnvironmentConfig, EnvironmentConfigInput } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
-import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
-import type * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as Option from "effect/Option"
@@ -68,11 +66,6 @@ const refuseUnsupportedConfig = (config: EnvironmentConfig) => {
 				setupNetworkingProblem(config))
 	return problem === undefined ? Effect.void : reject(400, problem)
 }
-
-export const EnvironmentReadWaitTimeout = Context.Reference<Duration.Input>(
-	"@checkfu/api/EnvironmentReadWaitTimeout",
-	{ defaultValue: () => "5 seconds" },
-)
 
 const environmentListingRow = (
 	record: TenantEnvironmentRecord,

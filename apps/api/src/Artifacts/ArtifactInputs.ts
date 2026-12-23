@@ -57,11 +57,7 @@ export const makeArtifactInputs = Effect.gen(function* () {
 				`Artifact ${wanted.artifact_id} has no version ${version}.`,
 			)
 		}
-		const manifest = yield* manifestAt(wanted.artifact_id, artifact, version).pipe(
-			Effect.catchTag("ArtifactVersionNotReady", () =>
-				refuseInput("unavailable", "Timed out waiting for view consistency."),
-			),
-		)
+		const manifest = yield* manifestAt(wanted.artifact_id, artifact, version)
 		if (manifest === null) {
 			return yield* refuseInput("missing", `Artifact ${wanted.artifact_id} not found.`, {
 				resource_id: wanted.artifact_id,

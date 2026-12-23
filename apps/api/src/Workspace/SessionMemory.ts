@@ -58,15 +58,6 @@ export const MemoryOutcome = Schema.Union([
 export type MemoryOutcome = typeof MemoryOutcome.Type
 
 export const MEMORY_BUSY_MESSAGE = "The memory store is busy. Try again."
-const Busy = Schema.Literal("busy")
-type ReadResult<A> = A | typeof Busy.Type
-
-const readValue = <A>(value: ReadResult<A>): A => {
-	if (value === "busy") {
-		throw Object.assign(new Error(MEMORY_BUSY_MESSAGE), { code: "EIO" })
-	}
-	return value
-}
 
 const Session = Schema.String
 const StoreName = Schema.String
@@ -76,19 +67,19 @@ export const SessionMemoryCalls = {
 	memoryMounts: { args: Schema.Tuple([Session]), result: Schema.Array(MemoryMountInfo) },
 	memoryList: {
 		args: Schema.Tuple([Session, StoreName, Schema.Array(MemoryReceipt)]),
-		result: Schema.Union([Schema.Array(MemoryFileInfo), Busy]),
+		result: Schema.Array(MemoryFileInfo),
 	},
 	memoryStat: {
 		args: Schema.Tuple([Session, StoreName, Path]),
-		result: Schema.Union([Schema.NullOr(MemoryStat), Busy]),
+		result: Schema.NullOr(MemoryStat),
 	},
 	memoryRead: {
 		args: Schema.Tuple([Session, StoreName, Path]),
-		result: Schema.Union([Schema.NullOr(MemoryContent), Busy]),
+		result: Schema.NullOr(MemoryContent),
 	},
 	memoryReadRange: {
 		args: Schema.Tuple([Session, StoreName, Path, MemoryByteRange]),
-		result: Schema.Union([Schema.NullOr(MemoryRangeContent), Busy]),
+		result: Schema.NullOr(MemoryRangeContent),
 	},
 	memoryWrite: {
 		args: Schema.Tuple([Session, StoreName, Path, Schema.String, Schema.Boolean]),
@@ -131,17 +122,17 @@ export interface SessionMemory {
 
 export interface SessionMemoryCalls {
 	readonly mounts: () => ReturnType<SessionMemory["mounts"]>
-	readonly stat: (name: string, path: string) => Promise<ReadResult<MemoryStat | null>>
+	readonly stat: (name: string, path: string) => Promise<MemoryStat | null>
 	readonly list: (
 		name: string,
 		after: ReadonlyArray<MemoryReceipt>,
-	) => Promise<ReadResult<ReadonlyArray<MemoryFileInfo>>>
-	readonly read: (name: string, path: string) => Promise<ReadResult<MemoryContent | null>>
+	) => Promise<ReadonlyArray<MemoryFileInfo>>
+	readonly read: (name: string, path: string) => Promise<MemoryContent | null>
 	readonly readRange: (
 		name: string,
 		path: string,
 		range: MemoryByteRange,
-	) => Promise<ReadResult<MemoryRangeContent | null>>
+	) => Promise<MemoryRangeContent | null>
 	readonly write: SessionMemory["write"]
 	readonly replace?: NonNullable<SessionMemory["replace"]>
 	readonly remove: SessionMemory["remove"]
@@ -207,16 +198,16 @@ export const makeSessionMemory = (
 	const replaceCall = calls.replace
 	return {
 		mounts,
-		stat: async (name, path) => readValue(await calls.stat(name, path)),
-		read: async (name, path) => readValue(await calls.read(name, path)),
-		readRange: async (name, path, range) => readValue(await calls.readRange(name, path, range)),
+		stat: (name, path) => calls.stat(name, path),
+		read: (name, path) => calls.read(name, path),
+		readRange: (name, path, range) => calls.readRange(name, path, range),
 		remove: (name, path, expected) => {
 			throwIfCallStopped()
 			return calls.remove(name, path, expected)
 		},
 		list: async (name) => {
 			const asked = pendingFor(name)
-			const listed = readValue(await calls.list(name, asked))
+			const listed = await calls.list(name, asked)
 			const held = pendingFor(name)
 			const covered = new Map<string, number>()
 			for (const { stream, version } of asked) {

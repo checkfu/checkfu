@@ -1,0 +1,34 @@
+import { expect, it } from "vitest"
+import {
+	SESSION_TOKEN_PREFIX,
+	mintSessionToken,
+	verifySessionToken,
+} from "../src/Session/SessionToken.ts"
+
+it("mints and verifies browser-safe ses_tok_ session-scoped tokens and rejects tampering or expiry", async () => {
+	const secret = "test-signing-secret-32-bytes-long!"
+	const token = await mintSessionToken(
+		{
+			tenantId: "t_acme",
+			sessionId: "sess_browser",
+			scopes: ["events:read", "actions:respond"],
+			iat: 1000,
+			exp: 2000,
+		},
+		secret,
+	)
+	expect(token.startsWith(SESSION_TOKEN_PREFIX)).toBe(true)
+	expect(await verifySessionToken(token, secret, 1500)).toEqual({
+		tenantId: "t_acme",
+		sessionId: "sess_browser",
+		scopes: ["events:read", "actions:respond"],
+		iat: 1000,
+		exp: 2000,
+	})
+	// Expired
+	expect(await verifySessionToken(token, secret, 2001)).toBeNull()
+	// Wrong secret
+	expect(await verifySessionToken(token, "wrong-secret", 1500)).toBeNull()
+	// Tampered signature
+	expect(await verifySessionToken(`${token.slice(0, -2)}AA`, secret, 1500)).toBeNull()
+})

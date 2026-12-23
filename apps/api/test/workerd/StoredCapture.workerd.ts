@@ -76,7 +76,6 @@ it("passes only the requested Memory bytes through the native Workspace", async 
 				{ path: "/large.md", range: { offset: 3, length: 0 } },
 				{ path: "/large.md", range: { offset: size + 1, length: 1 } },
 				{ path: "/missing.md", range: { offset: size + 1, length: 1 } },
-				{ path: "/busy.md", range: { offset: size + 1, length: 1 } },
 				{ path: "/large.md", range: { offset: size - 1, length: 1 } },
 			],
 			tail: [0xa9],
@@ -84,7 +83,6 @@ it("passes only the requested Memory bytes through the native Workspace", async 
 			zero: [],
 			past: [],
 			missing: "ENOENT",
-			busy: "EIO",
 			emitted: { offset: size - 1, size, mtime: 42, bytes: [0xa9] },
 		})
 	} finally {

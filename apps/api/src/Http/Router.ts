@@ -90,11 +90,10 @@ import { InvitesLive, InvitePageLive, InvitationLive } from "./InvitesHandlers.t
 import { MembersLive } from "./MembersHandlers.ts"
 import { WorkspacesLive } from "./WorkspacesHandlers.ts"
 
-export { AgentVersionWaitTimeout, IsSupportedAgentModel } from "./AgentsHandlers.ts"
+export { IsSupportedAgentModel } from "./AgentsHandlers.ts"
 
 export {
 	SSE_CATCHUP_PAGE_SIZE,
-	SessionReadWaitTimeout,
 	SseKeepaliveInterval,
 	SseMaxConnectionDuration,
 } from "./SessionsHandlers.ts"

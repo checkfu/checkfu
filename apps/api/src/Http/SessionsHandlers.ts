@@ -310,11 +310,6 @@ const historyDataBytes =
 
 const decodeCursor = Schema.decodeEffect(CursorFromString)
 
-export const SessionReadWaitTimeout = Context.Reference<Duration.Input>(
-	"@checkfu/api/SessionReadWaitTimeout",
-	{ defaultValue: () => "5 seconds" },
-)
-
 const SSE_KEEPALIVE_FRAME = ": keepalive\n\n"
 const reusedEventId = reject(409, "Event id was already used for a different event.")
 const rejectFirstTurnLimited = (workspaceId: string, sessionId: string, limit: number) =>

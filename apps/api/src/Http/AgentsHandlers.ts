@@ -61,7 +61,6 @@ import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
-import type * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as Option from "effect/Option"
@@ -147,11 +146,6 @@ const refuseUnknownHandoffTools = (
 const NO_AGENT_SKILLS = "[]"
 const NO_SKILL_HISTORY = "[]"
 const utf8 = new TextEncoder()
-
-export const AgentVersionWaitTimeout = Context.Reference<Duration.Input>(
-	"@checkfu/api/AgentVersionWaitTimeout",
-	{ defaultValue: () => "5 seconds" },
-)
 
 const defaultIsSupportedModel = (modelId: string) => resolveCatalogModel(modelId) !== null
 
