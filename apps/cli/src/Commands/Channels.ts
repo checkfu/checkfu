@@ -34,7 +34,7 @@ import {
 	interrupted,
 	usageError,
 } from "../Errors.ts"
-import { decodePayload } from "../Input.ts"
+import { decodePayload, optionalTrimmed } from "../Input.ts"
 import { COMMAND } from "../Invocation.ts"
 import { RootCommand, getClient, renderOutput } from "../RootCommand.ts"
 import {
@@ -242,15 +242,6 @@ const readStdinSecret = Effect.gen(function* () {
 	const text = new TextDecoder().decode(bytes).trim()
 	return text.length === 0 ? Option.none() : Option.some(Redacted.make(text))
 })
-
-const optionalTrimmed = (value: Option.Option<string>, flag: string) =>
-	Option.match(value, {
-		onNone: () => Effect.succeed<string | undefined>(undefined),
-		onSome: (raw) =>
-			raw.trim().length === 0
-				? Effect.fail(usageError(`${flag} must not be empty.`))
-				: Effect.succeed<string | undefined>(raw.trim()),
-	})
 
 const createRefusalStep = (message: string) =>
 	message.includes("public API origin")

@@ -26,6 +26,22 @@ export const inheritedLockfileNote = (
 		? undefined
 		: `Using ${file}, the project lockfile of a folder above this one. Pass --lock-file to use another.`
 
+/** The one directory argument that is a project of its own, or the current folder. */
+export const projectFolder = (paths: ReadonlyArray<string>) =>
+	Effect.gen(function* () {
+		const path = yield* Path.Path
+		const cwd = path.resolve(".")
+		const [only, ...others] = paths
+		if (only === undefined || others.length > 0) {
+			return cwd
+		}
+		const folder = path.resolve(only)
+		return (yield* fileType(folder)) === "Directory" &&
+			(yield* fileType(path.join(folder, projectLockfileName))) !== undefined
+			? folder
+			: cwd
+	})
+
 export const locateLockfile = (override: Option.Option<string>, from?: string) =>
 	Effect.gen(function* () {
 		const path = yield* Path.Path

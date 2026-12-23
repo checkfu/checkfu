@@ -114,7 +114,7 @@ describe("checkfu export (KIR-876)", () => {
 
 					const target = yield* fs.makeTempDirectoryScoped()
 					const requests: Array<string> = []
-					const result = yield* cli.run(["export", "--path", target], {
+					const result = yield* cli.run(["export", target], {
 						...options,
 						interceptFetch: (next, request) => {
 							const url = new URL(request.url)
@@ -143,9 +143,7 @@ describe("checkfu export (KIR-876)", () => {
 					expect(nightly).toContain("environment_id: ../environments/base.yaml")
 
 					const lockFile = path.join(target, "checkfu-lock.json")
-					const again = rows(
-						yield* cli.run(["apply", "--lock-file", lockFile, "--dry-run", target], options),
-					)
+					const again = rows(yield* cli.run(["apply", "--dry-run", target], options))
 					expect(again.map(({ file, action }) => `${action} ${file}`).sort()).toEqual(
 						exported.map(({ file }) => `unchanged ${file}`).sort(),
 					)

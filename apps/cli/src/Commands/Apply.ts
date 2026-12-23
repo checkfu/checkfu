@@ -14,6 +14,7 @@ import { executePlan } from "../Project/Execute.ts"
 import {
 	inheritedLockfileNote,
 	locateLockfile,
+	projectFolder,
 	readLockfile,
 	withProjectLock,
 } from "../Project/Lockfile.ts"
@@ -29,7 +30,9 @@ import {
 const flags = {
 	paths: Argument.String("path").pipe(
 		Argument.variadic(),
-		Argument.withDescription("Resource files or directories"),
+		Argument.withDescription(
+			"Resource files or directories. One directory with its own lockfile is applied as that project",
+		),
 	),
 	lockFile: Flag.String("lock-file").pipe(
 		Flag.optional,
@@ -166,11 +169,12 @@ const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof
 
 export const applyCommand = Command.make("apply", flags, (options) =>
 	Effect.gen(function* () {
-		const lockFile = yield* locateLockfile(options.lockFile)
 		const path = yield* Path.Path
+		const from = yield* projectFolder(options.paths)
+		const lockFile = yield* locateLockfile(options.lockFile, from)
 		const note = Option.isSome(options.lockFile)
 			? undefined
-			: inheritedLockfileNote(lockFile, path.resolve("."), path.dirname)
+			: inheritedLockfileNote(lockFile, from, path.dirname)
 		if (note !== undefined) {
 			yield* writeStderrLine(note)
 		}

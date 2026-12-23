@@ -147,7 +147,7 @@ Open the Environment and look under **Setup build**. Choose **Rebuild** to try t
 
 ```bash
 checkfu environments rebuild --environment-id "$ENVIRONMENT_ID"
-checkfu environments get --environment-id "$ENVIRONMENT_ID"
+checkfu environments retrieve --environment-id "$ENVIRONMENT_ID"
 ```
 
 For cloud Environments with setup, the retrieved `build.state` is `never_built`, `pending`, `ready`, or `failed`. A failed build includes the failing step in `error_code` and up to 4 KiB of output in `log_tail`. Keep secrets out of setup output. Save any corrections before rebuilding.

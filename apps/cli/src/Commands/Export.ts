@@ -3,6 +3,7 @@ import { projectLockfileName } from "@checkfu/authoring/lockfile"
 import type { LockEntry } from "@checkfu/authoring/lockfile"
 import { resourceKinds } from "@checkfu/authoring/project"
 import type { ResourceKind } from "@checkfu/authoring/project"
+import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
 import * as Effect from "effect/Effect"
@@ -26,10 +27,13 @@ import { writeStderrLine } from "../TerminalOutput.ts"
 const exportable = [...resourceKinds.map((kind) => directories[kind]), "channels"]
 
 const flags = {
-	path: Flag.String("path").pipe(
-		Flag.withDefault("."),
-		Flag.withDescription("The folder to write the project into; it must not have a lockfile yet"),
+	folder: Argument.String("folder").pipe(
+		Argument.optional,
+		Argument.withDescription(
+			"The folder to write the project into; it must not have a lockfile yet",
+		),
 	),
+	path: Flag.String("path").pipe(Flag.optional, Flag.withDescription("The same folder, as a flag")),
 	include: Flag.String("include").pipe(
 		Flag.optional,
 		Flag.withDescription(`Only these, comma separated: ${exportable.join(", ")}`),
@@ -201,7 +205,14 @@ const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
 		const path = yield* Path.Path
 		const fs = yield* FileSystem.FileSystem
 
-		const lockFile = path.resolve(options.path, projectLockfileName)
+		if (Option.isSome(options.folder) && Option.isSome(options.path)) {
+			return yield* usageError("Give the folder once, as an argument or with --path.")
+		}
+		const folder = Option.getOrElse(
+			Option.orElse(options.folder, () => options.path),
+			() => ".",
+		)
+		const lockFile = path.resolve(folder, projectLockfileName)
 		yield* requireNewProject(lockFile)
 		const named = Option.match(options.include, {
 			onNone: () => exportable,
