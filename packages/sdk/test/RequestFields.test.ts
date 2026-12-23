@@ -2,6 +2,7 @@ import { expect, it } from "vitest"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { requestSchemaMessage } from "../src/RequestFields.ts"
+import { AutomationNode } from "../src/Schemas.ts"
 
 it("lists the fields when no single correction fits, without exposing the value", () => {
 	const decode = Schema.decodeUnknownEffect(
@@ -27,4 +28,38 @@ it("names a missing field, with its path only when it is nested", () => {
 		requestSchemaMessage(Effect.runSync(Effect.flip(decode(input))))
 	expect(message({ model: { id: "m" } })).toBe('Missing field "name".')
 	expect(message({ name: "n", model: {} })).toBe('Missing field "id".\n  at ["model"]["id"]')
+})
+
+it("lists the values that select a union member when none matches", () => {
+	const decode = Schema.decodeUnknownEffect(
+		Schema.Struct({
+			graders: Schema.Array(
+				Schema.Union([
+					Schema.Struct({ type: Schema.Literal("contains"), case_sensitive: Schema.Boolean }),
+					Schema.Struct({ type: Schema.Literal("rubric"), prompt: Schema.String }),
+				]),
+			),
+		}),
+	)
+	const message = (grader: unknown) =>
+		requestSchemaMessage(Effect.runSync(Effect.flip(decode({ graders: [grader] }))))
+	for (const grader of [{ kind: "contains" }, { type: "containz" }]) {
+		expect(message(grader)).toBe(
+			'Expected "type" to be one of "contains", "rubric".\n  at ["graders"][0]',
+		)
+	}
+	expect(message({ type: "rubric" })).toBe('Missing field "prompt".\n  at ["graders"][0]["prompt"]')
+})
+
+it("lists each step type once when a workflow action has none of them", () => {
+	const decode = Schema.decodeUnknownEffect(AutomationNode)
+	const each = { type: "each", items: "{{trigger.body.items}}", then: { out: null, error: null } }
+	const message = requestSchemaMessage(
+		Effect.runSync(Effect.flip(decode({ ...each, do: { type: "agent", prompt: "Hi" } }))),
+	)
+	expect(message).toMatch(/^Expected "type" to be one of "http", "tool", .*\.\n {2}at \["do"\]$/)
+	expect(message.match(/"memory"/g)).toHaveLength(1)
+	expect(requestSchemaMessage(Effect.runSync(Effect.flip(decode({ type: "agnt" }))))).toContain(
+		"Expected a workflow node whose type is one of",
+	)
 })
