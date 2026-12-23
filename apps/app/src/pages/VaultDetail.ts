@@ -14,7 +14,7 @@ import { actionLink, CollectionError, collectionError, routeLink } from "../effe
 import { loadFailure } from "../effect-ui/LoadFailure.ts"
 import { hrefWith, Navigate, withAnchor } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
-import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
+import { ConfirmAction, Erasure } from "../effect-ui/ConfirmAction.ts"
 import { styles } from "../effect-ui/VaultControls.ts"
 import { VaultCredentialActions } from "../effect-ui/VaultCredentialActions.ts"
 import {
@@ -49,6 +49,7 @@ const VaultCredentialForm = Component.lazy("VaultCredentialForm", () =>
 )
 
 const Pending = Schema.Literals(["ArchiveVault", "DeleteVault"])
+const ArchiveTrigger = Html.ref("VaultDetail.archiveTrigger", "button")
 const DeleteTrigger = Html.ref("VaultDetail.deleteTrigger", "button")
 const CheckTrigger = Html.ref("VaultDetail.checkTrigger", "button")
 const AgentTrigger = Html.ref("VaultDetail.agentTrigger", "button")
@@ -70,10 +71,9 @@ const Message = UiSchema.TaggedEnum({
 	Inspect: Inspection.fields,
 	InspectTarget: { target: Schema.String },
 	CloseInspection: {},
-	Archive: {},
-	AskDelete: {},
-	CancelDelete: {},
-	Delete: {},
+	Ask: { action: Erasure },
+	Cancel: {},
+	Confirm: {},
 	Written: { result: Outcome },
 })
 type Message = typeof Message.Type
@@ -259,7 +259,7 @@ export const VaultDetail = Html.component({
 		watch: Schema.NullOr(Watch),
 		before: Schema.String,
 		pending: Schema.NullOr(Pending),
-		confirming: Schema.Boolean,
+		confirming: Schema.NullOr(Erasure),
 		removed: Schema.NullOr(Vault),
 		error: Schema.NullOr(Schema.String),
 		inspection: Schema.NullOr(Inspection),
@@ -306,7 +306,7 @@ export const VaultDetail = Html.component({
 			watch: null,
 			before: "",
 			pending: null,
-			confirming: false,
+			confirming: null,
 			removed: null,
 			error: null,
 			inspection: null,
@@ -411,24 +411,26 @@ export const VaultDetail = Html.component({
 						HtmlCommand.focus(trigger.at(inspection.id), () => Component.noop),
 					)
 				}
-				case "Archive":
-					return vault === undefined || vault.archived_at !== null || pending !== null
+				case "Ask":
+					return pending === null ? $.evolve({ confirming: message.action }) : $.model
+				case "Cancel":
+					return pending !== null || confirming === null
 						? $.model
-						: $.evolve({ pending: "ArchiveVault", error: null, before: vault.updated_at }).run(
-								write("ArchiveVault"),
+						: $.evolve({ confirming: null }).run(
+								HtmlCommand.focus(
+									confirming === "archive" ? ArchiveTrigger : DeleteTrigger,
+									() => Component.noop,
+								),
 							)
-				case "AskDelete":
-					return pending === null ? $.evolve({ confirming: true }) : $.model
-				case "CancelDelete":
-					return pending !== null || !confirming
-						? $.model
-						: $.evolve({ confirming: false }).run(
-								HtmlCommand.focus(DeleteTrigger, () => Component.noop),
-							)
-				case "Delete":
-					return vault === undefined || !confirming || pending !== null
-						? $.model
-						: $.evolve({ pending: "DeleteVault", error: null }).run(write("DeleteVault"))
+				case "Confirm": {
+					if (vault === undefined || confirming === null || pending !== null) {
+						return $.model
+					}
+					const action = confirming === "archive" ? "ArchiveVault" : "DeleteVault"
+					return $.evolve({ pending: action, error: null, before: vault.updated_at }).run(
+						write(action),
+					)
+				}
 				case "Written": {
 					const { result } = message
 					switch (result._tag) {
@@ -440,6 +442,7 @@ export const VaultDetail = Html.component({
 						case "Completed":
 							return $.evolve({
 								pending: null,
+								confirming: null,
 								watch: result.custody === "erasing" ? withErasure(watch, before, 0) : watch,
 							}).run(refresh)
 						case "Failed":
@@ -830,35 +833,36 @@ export const VaultDetail = Html.component({
 									...Description(h, "Created", [timeAgo(vault.created_at)]),
 									...Description(h, "Updated", [timeAgo(vault.updated_at)]),
 								]),
-								h.div
-									.attrs(sx(styles.actions))
-									.children(
-										writable
-											? Button(h, { variant: "outline", size: "sm" })
-													.disabled(blocked)
-													.on("click", Message.Archive())
-													.children("Archive")
-											: null,
-										confirming
-											? null
-											: Button(h, { variant: "destructive", size: "sm" })
-													.ref(DeleteTrigger)
-													.disabled(blocked)
-													.on("click", Message.AskDelete())
-													.children("Delete"),
-									),
+								h.div.attrs(sx(styles.actions)).children(
+									writable && confirming !== "archive"
+										? Button(h, { variant: "outline", size: "sm" })
+												.ref(ArchiveTrigger)
+												.disabled(blocked)
+												.on("click", Message.Ask({ action: "archive" }))
+												.children("Archive")
+										: null,
+									confirming === "delete"
+										? null
+										: Button(h, { variant: "destructive", size: "sm" })
+												.ref(DeleteTrigger)
+												.disabled(blocked)
+												.on("click", Message.Ask({ action: "delete" }))
+												.children("Delete"),
+								),
 								error === null ? null : Callout(h, "error", [error]),
-								confirming
-									? ConfirmAction(h, {
-											id: "vault-delete-description",
-											label: "Delete vault",
+								confirming === null
+									? null
+									: ConfirmAction(h, {
+											id: `vault-${confirming}-description`,
+											label: confirming === "archive" ? "Archive vault" : "Delete vault",
 											description:
-												"Delete this vault? Every credential in it is erased. This cannot be undone.",
+												confirming === "archive"
+													? "Archive this vault? Every secret in it is erased and its records are kept. This cannot be undone."
+													: "Delete this vault? Every credential in it is erased. This cannot be undone.",
 											pending: blocked,
-											confirm: Message.Delete(),
-											cancel: Message.CancelDelete(),
-										})
-									: null,
+											confirm: Message.Confirm(),
+											cancel: Message.Cancel(),
+										}),
 							),
 			)
 		},

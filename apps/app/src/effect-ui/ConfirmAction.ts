@@ -12,6 +12,9 @@ const styles = stylex.create({
 	actions: { display: "flex", flexWrap: "wrap", gap: space.md },
 })
 
+/** The irreversible action a vault or credential is asking about. */
+export const Erasure = Schema.Literals(["archive", "delete"])
+
 export const ConfirmAction = <M>(
 	h: Html.H<M>,
 	options: {

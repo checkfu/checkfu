@@ -17,6 +17,7 @@ import { Command, Component, Query, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { apiRequest, errorMessage, newIdempotencyKey } from "../api.ts"
 import { CollectionError, collectionError } from "../effect-ui/Collection.ts"
+import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import { ListVaultCredentials } from "../effect-ui/VaultData.ts"
 import type { Credential } from "../effect-ui/VaultData.ts"
 import { ListWorkspaceItems } from "../effect-ui/WorkspaceData.ts"
@@ -118,6 +119,8 @@ const Message = UiSchema.TaggedEnum({
 	Created: { subscription: Subscription },
 	RefreshSubscription: { id: Schema.String },
 	Refreshed: { subscription: Subscription },
+	AskRevoke: { id: Schema.String },
+	CancelRevoke: {},
 	RevokeSubscription: { id: Schema.String },
 	Revoked: { subscription: Subscription },
 	Failed: { message: Schema.String },
@@ -394,7 +397,10 @@ export const McpEventTriggers = Html.component({
 		args: ArgValues,
 		submitting: Schema.Boolean,
 		submitKey: Schema.NullOr(Schema.String),
-		busyId: Schema.NullOr(Schema.String),
+		busy: Schema.NullOr(
+			Schema.Struct({ id: Schema.String, action: Schema.Literals(["refresh", "revoke"]) }),
+		),
+		revoking: Schema.NullOr(Schema.String),
 		error: Schema.NullOr(Schema.String),
 		overrides: Schema.Record(Schema.String, Subscription),
 	}),
@@ -430,7 +436,8 @@ export const McpEventTriggers = Html.component({
 			args: {},
 			submitting: false,
 			submitKey: null,
-			busyId: null,
+			busy: null,
+			revoking: null,
 			error: null,
 			overrides: {},
 		}),
@@ -537,26 +544,29 @@ export const McpEventTriggers = Html.component({
 					overrides: { ...$.model.overrides, [subscription.id]: subscription },
 				}),
 			RefreshSubscription: ($, { id }) =>
-				$.model.busyId !== null
+				$.model.busy !== null
 					? $.model
-					: $.evolve({ busyId: id, error: null }).run(
+					: $.evolve({ busy: { id, action: "refresh" }, error: null }).run(
 							RefreshSubscription.make({ automationId: $.props.automationId, id }),
 						),
 			Refreshed: ($, { subscription }) =>
 				$.evolve({
-					busyId: null,
+					busy: null,
 					error: null,
 					overrides: { ...$.model.overrides, [subscription.id]: subscription },
 				}),
+			AskRevoke: ($, { id }) => ($.model.busy === null ? $.evolve({ revoking: id }) : $.model),
+			CancelRevoke: ($) => ($.model.busy === null ? $.evolve({ revoking: null }) : $.model),
 			RevokeSubscription: ($, { id }) =>
-				$.model.busyId !== null
+				$.model.busy !== null
 					? $.model
-					: $.evolve({ busyId: id, error: null }).run(
+					: $.evolve({ busy: { id, action: "revoke" }, error: null }).run(
 							RevokeSubscription.make({ automationId: $.props.automationId, id }),
 						),
 			Revoked: ($, { subscription }) =>
 				$.evolve({
-					busyId: null,
+					busy: null,
+					revoking: null,
 					error: null,
 					overrides: { ...$.model.overrides, [subscription.id]: subscription },
 				}),
@@ -564,17 +574,16 @@ export const McpEventTriggers = Html.component({
 				$.evolve({
 					discovering: false,
 					submitting: false,
-					busyId: null,
+					busy: null,
 					error: message,
 				}),
 		},
 		view: (h, model) => {
 			const { props, queries } = h
-			const profiles = valueOf(queries.profiles) ?? []
-			const subscriptions = mergeSubscriptions(
-				valueOf(queries.subscriptions) ?? [],
-				model.overrides,
-			)
+			const approved = valueOf(queries.profiles)
+			const profiles = approved ?? []
+			const loaded = valueOf(queries.subscriptions)
+			const subscriptions = mergeSubscriptions(loaded ?? [], model.overrides)
 			const vaults = valueOf(queries.vaults)
 			const credentials = valueOf(queries.credentials)
 			const selectedProfile = profiles.find((entry) => entry.mcp_server_url === model.profileUrl)
@@ -617,12 +626,16 @@ export const McpEventTriggers = Html.component({
 						"Subscribe to webhook-capable events from an approved MCP server through a workspace Vault. Signing material stays in Vault custody.",
 					),
 				subscriptions.length === 0
-					? h.p.attrs(sx(ui.hint)).children("No MCP event subscriptions are configured.")
+					? loaded === undefined
+						? queryError === undefined
+							? h.p.attrs({ role: "status", ...sx(ui.hint) }).children("Loading MCP events…")
+							: null
+						: h.p.attrs(sx(ui.hint)).children("No MCP event subscriptions are configured.")
 					: h.div.attrs(sx(styles.stack)).children(
 							subscriptions.map((sub) => {
 								const cleanup = cleanupLabel(sub.cleanup)
-								const busy = model.busyId === sub.id
-								const locked = model.busyId !== null
+								const busy = model.busy?.id === sub.id ? model.busy.action : null
+								const locked = model.busy !== null
 								return h.div
 									.key(sub.id)
 									.attrs(sx(styles.card))
@@ -645,14 +658,25 @@ export const McpEventTriggers = Html.component({
 											Button(h, { size: "sm", variant: "outline" })
 												.disabled(locked)
 												.on("click", Message.RefreshSubscription({ id: sub.id }))
-												.children(busy ? "Refreshing…" : "Refresh status"),
-											sub.status === "revoked"
+												.children(busy === "refresh" ? "Refreshing…" : "Refresh status"),
+											sub.status === "revoked" || model.revoking === sub.id
 												? null
 												: Button(h, { size: "sm", variant: "outline" })
 														.disabled(locked)
-														.on("click", Message.RevokeSubscription({ id: sub.id }))
-														.children(busy ? "Revoking…" : "Revoke MCP subscription"),
+														.on("click", Message.AskRevoke({ id: sub.id }))
+														.children("Revoke"),
 										),
+										model.revoking === sub.id
+											? ConfirmAction(h, {
+													id: `revoke-${sub.id}`,
+													label: busy === "revoke" ? "Revoking…" : "Revoke MCP subscription",
+													description:
+														"Revoke this subscription? Its events stop starting this Automation. This cannot be undone.",
+													pending: locked,
+													confirm: Message.RevokeSubscription({ id: sub.id }),
+													cancel: Message.CancelRevoke(),
+												})
+											: null,
 									)
 							}),
 						),
@@ -660,15 +684,17 @@ export const McpEventTriggers = Html.component({
 				props.archived
 					? null
 					: !model.open
-						? profiles.length === 0
-							? h.p
-									.attrs(sx(ui.hint))
-									.children("No approved MCP event profiles are configured on this deployment.")
-							: h.div.children(
-									Button(h, { variant: "outline", size: "sm" })
-										.on("click", Message.Open())
-										.children("Add MCP event trigger"),
-								)
+						? approved === undefined
+							? null
+							: profiles.length === 0
+								? h.p
+										.attrs(sx(ui.hint))
+										.children("No approved MCP event profiles are configured on this deployment.")
+								: h.div.children(
+										Button(h, { variant: "outline", size: "sm" })
+											.on("click", Message.Open())
+											.children("Add MCP event trigger"),
+									)
 						: h.form
 								.attrs({ "aria-label": "Add MCP event trigger", ...sx(styles.form) })
 								.on("submit", () => Message.Submit())

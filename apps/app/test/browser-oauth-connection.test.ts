@@ -506,6 +506,7 @@ it.skipIf(!required && !chrome)(
 							expect(fixture.mcp.calls.map(({ tool }) => tool)).toEqual(expectedTools)
 							progress("archive the credential from Chrome")
 							await click("Archive", "button", row)
+							await click("Archive credential", "button", row)
 							await visible("Archived")
 							await until(async () => {
 								const details = await api.apiJson<{ readonly archived_at: string | null }>(
