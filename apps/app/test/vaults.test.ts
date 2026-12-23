@@ -932,6 +932,7 @@ describe("vault pages", () => {
 		const page = await openVault(vault, [credential])
 		const row = page.container.querySelector<HTMLElement>("tbody tr")
 		await click(button(row ?? page.container, "Archive"))
+		await click(button(row ?? page.container, "Archive credential"))
 		await settle()
 		const reads = sent.filter(
 			(request) =>
@@ -943,27 +944,29 @@ describe("vault pages", () => {
 		await page.unmount()
 	})
 
-	it.each(["vault", "credential"] as const)(
-		"can cancel %s deletion before any request is sent",
-		async (kind) => {
-			const sent = stubApi(() => ({ body: pageOf([credential]) }))
-			const page = await openVault(vault, [credential])
-			try {
-				const controls =
-					kind === "vault"
-						? within(page.container).getByRole("region", { name: "Vault details" })
-						: page.container.querySelector<HTMLElement>("tbody tr")
-				await click(button(controls ?? page.container, "Delete"))
-				expect(sent.filter(({ method }) => method === "DELETE")).toEqual([])
-				expect(button(page.container, `Delete ${kind}`)).toBeDefined()
-				await click(button(page.container, "Cancel"))
-				expect(sent.filter(({ method }) => method === "DELETE")).toEqual([])
-				expect(button(controls ?? page.container, "Delete")).toBeDefined()
-			} finally {
-				await page.unmount()
-			}
-		},
-	)
+	it.each([
+		["vault", "Archive"],
+		["vault", "Delete"],
+		["credential", "Archive"],
+		["credential", "Delete"],
+	] as const)("asks before erasing: %s %s sends nothing until confirmed", async (kind, action) => {
+		const sent = stubApi(() => ({ body: pageOf([credential]) }))
+		const page = await openVault(vault, [credential])
+		try {
+			const controls =
+				kind === "vault"
+					? within(page.container).getByRole("region", { name: "Vault details" })
+					: page.container.querySelector<HTMLElement>("tbody tr")
+			await click(button(controls ?? page.container, action))
+			expect(sent.filter(({ method }) => method !== "GET")).toEqual([])
+			expect(button(page.container, `${action} ${kind}`)).toBeDefined()
+			await click(button(page.container, "Cancel"))
+			expect(sent.filter(({ method }) => method !== "GET")).toEqual([])
+			expect(document.activeElement).toBe(button(controls ?? page.container, action))
+		} finally {
+			await page.unmount()
+		}
+	})
 
 	it("deletes a credential and lists the vault's credentials again", async () => {
 		const sent = stubApi((request) =>

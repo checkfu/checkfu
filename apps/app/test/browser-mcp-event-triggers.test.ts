@@ -340,6 +340,7 @@ it.skipIf(!required && !chrome)(
 						}, "Uncertain subscription status")
 
 						// 7. Revoke the active subscription through Chrome and verify cleanup & callback refusal
+						await until(() => clickIn("first.changed", "Revoke"), "Revoke")
 						await until(
 							() => clickIn("first.changed", "Revoke MCP subscription"),
 							"Revoke MCP subscription",

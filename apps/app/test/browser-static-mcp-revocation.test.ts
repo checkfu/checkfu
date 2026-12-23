@@ -200,6 +200,7 @@ it.skipIf(!required && !chrome)(
 						await page.vaultStatus("Active")
 						// Each credential row has its own Archive button; this one archives the vault.
 						await page.click("Archive", 'section[aria-labelledby="vault-details-title"] button')
+						await page.click("Archive vault")
 						const status = await until(archiveStatus, "the Vault Archive HTTP response")
 						assert.ok(status === 200 || status === 202, `Vault Archive returned HTTP ${status}.`)
 						await page.vaultStatus("Archived")

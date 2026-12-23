@@ -3,21 +3,21 @@ import { sx } from "@checkfu/ui/sx"
 import { Command, Component, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import { Redacted, Schema } from "effect"
-import { ConfirmAction } from "./ConfirmAction.ts"
+import { ConfirmAction, Erasure } from "./ConfirmAction.ts"
 import { SecretField, styles } from "./VaultControls.ts"
 import { Credential, Custody, Outcome, WriteVault } from "./VaultData.ts"
 
 const tokenField = (id: string) => `vault-credential-${id}-token`
+const ArchiveTrigger = Html.ref("VaultCredentialActions.archiveTrigger", "button")
 const DeleteTrigger = Html.ref("VaultCredentialActions.deleteTrigger", "button")
 
 const Message = UiSchema.TaggedEnum({
 	ToggledRotate: {},
 	EditedToken: { filled: Schema.Boolean },
 	SubmittedToken: { token: Schema.Redacted(Schema.String) },
-	ClickedArchive: {},
-	AskDelete: {},
-	CancelDelete: {},
-	ConfirmDelete: {},
+	Ask: { action: Erasure },
+	Cancel: {},
+	Confirm: {},
 	Updated: { result: Outcome },
 })
 const Events = UiSchema.TaggedEnum({
@@ -35,7 +35,7 @@ export const VaultCredentialActions = Html.component({
 	model: Schema.Struct({
 		busy: Schema.Boolean,
 		rotating: Schema.Boolean,
-		confirming: Schema.Boolean,
+		confirming: Schema.NullOr(Erasure),
 		filled: Schema.Boolean,
 		error: Schema.NullOr(Schema.String),
 		before: Schema.String,
@@ -48,7 +48,7 @@ export const VaultCredentialActions = Html.component({
 		init: ({ props }) => ({
 			busy: false,
 			rotating: false,
-			confirming: false,
+			confirming: null,
 			filled: false,
 			error: null,
 			before: props.vaultUpdatedAt,
@@ -83,25 +83,27 @@ export const VaultCredentialActions = Html.component({
 								}),
 							)
 						: $.model
-				case "ClickedArchive":
-					return active && !busy
-						? $.evolve({ busy: true, error: null, before: vaultUpdatedAt }).run(
-								command({ _tag: "ArchiveCredential", id: credential.id }),
-							)
-						: $.model
-				case "AskDelete":
-					return busy ? $.model : $.evolve({ confirming: true })
-				case "CancelDelete":
-					return busy || !confirming
+				case "Ask":
+					return busy || (message.action === "archive" && !active)
 						? $.model
-						: $.evolve({ confirming: false }).run(
-								HtmlCommand.focus(DeleteTrigger, () => Component.noop),
+						: $.evolve({ confirming: message.action })
+				case "Cancel":
+					return busy || confirming === null
+						? $.model
+						: $.evolve({ confirming: null }).run(
+								HtmlCommand.focus(
+									confirming === "archive" ? ArchiveTrigger : DeleteTrigger,
+									() => Component.noop,
+								),
 							)
-				case "ConfirmDelete":
-					return !confirming || busy
+				case "Confirm":
+					return confirming === null || busy
 						? $.model
 						: $.evolve({ busy: true, error: null, before: vaultUpdatedAt }).run(
-								command({ _tag: "DeleteCredential", id: credential.id }),
+								command({
+									_tag: confirming === "archive" ? "ArchiveCredential" : "DeleteCredential",
+									id: credential.id,
+								}),
 							)
 				case "Updated": {
 					const { result } = message
@@ -109,7 +111,7 @@ export const VaultCredentialActions = Html.component({
 						case "Completed":
 							return result.action === "RotateCredential"
 								? $.evolve({ busy: false, rotating: false, filled: false }).emit(changed(null))
-								: $.evolve({ busy: false, confirming: false }).emit(changed(result.custody))
+								: $.evolve({ busy: false, confirming: null }).emit(changed(result.custody))
 						case "Failed":
 							return $.evolve({
 								busy: false,
@@ -136,30 +138,36 @@ export const VaultCredentialActions = Html.component({
 											.on("click", Message.ToggledRotate())
 											.children(replacing ? "Cancel" : "Replace token")
 									: null,
-								Button(h, { variant: "outline", size: "sm" })
-									.disabled(busy)
-									.on("click", Message.ClickedArchive())
-									.children("Archive"),
+								confirming === "archive"
+									? null
+									: Button(h, { variant: "outline", size: "sm" })
+											.ref(ArchiveTrigger)
+											.disabled(busy)
+											.on("click", Message.Ask({ action: "archive" }))
+											.children("Archive"),
 							]
 						: null,
-					confirming
+					confirming === "delete"
 						? null
 						: Button(h, { variant: "destructive", size: "sm" })
 								.ref(DeleteTrigger)
 								.disabled(busy)
-								.on("click", Message.AskDelete())
+								.on("click", Message.Ask({ action: "delete" }))
 								.children("Delete"),
 				),
-				confirming
-					? ConfirmAction(h, {
-							id: `${id}-delete`,
-							label: "Delete credential",
-							description: "Delete this credential? Its secret is erased. This cannot be undone.",
+				confirming === null
+					? null
+					: ConfirmAction(h, {
+							id: `${id}-${confirming}`,
+							label: confirming === "archive" ? "Archive credential" : "Delete credential",
+							description:
+								confirming === "archive"
+									? "Archive this credential? Its secret is erased and its record is kept. This cannot be undone."
+									: "Delete this credential? Its secret is erased. This cannot be undone.",
 							pending: busy,
-							confirm: Message.ConfirmDelete(),
-							cancel: Message.CancelDelete(),
-						})
-					: null,
+							confirm: Message.Confirm(),
+							cancel: Message.Cancel(),
+						}),
 				replacing
 					? h.form
 							.on("submit", ({ fields }) =>
