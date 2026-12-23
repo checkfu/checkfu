@@ -5393,7 +5393,16 @@ it(
 			yield* advance(23 * 60 * 60 * 1000)
 			expect((yield* api("GET", `/v1/inbound_channels/${created.id}`)).status).toBe(200)
 			yield* advance(60 * 60 * 1000 + 1)
-			expect((yield* api("GET", `/v1/inbound_channels/${created.id}`)).status).toBe(404)
+			const missing = yield* api("GET", `/v1/inbound_channels/${created.id}`)
+			expect([missing.status, yield* Effect.promise(() => missing.json())]).toMatchObject([
+				404,
+				{
+					error: {
+						message: `Incoming channel ${created.id} not found.`,
+						resource_id: created.id,
+					},
+				},
+			])
 			const listed = yield* api("GET", "/v1/inbound_channels")
 			expect(yield* Effect.promise(() => listed.json())).toMatchObject({ data: [] })
 			expect(yield* enrolled).toBe(false)

@@ -396,6 +396,9 @@ const channelService = Effect.gen(function* () {
 	return channels === null ? yield* reject(503, "Incoming channels are unavailable.") : channels
 })
 
+const channelNotFound = (id: typeof InboundChannelId.Type) =>
+	reject(404, `Incoming channel ${id} not found.`, { resource_id: id })
+
 /** The origin a channel's receiver URL is under: the configured public one, else the request's. */
 const receiverOrigin = (configured: string | undefined) =>
 	Effect.gen(function* () {
@@ -686,7 +689,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						const channels = yield* channelService
 						const channel = yield* channels.get(params.channel_id, workspace)
 						return channel === null
-							? yield* reject(404, "Incoming channel not found.")
+							? yield* channelNotFound(params.channel_id)
 							: yield* present(channel, yield* receiverOrigin(channels.receiverOrigin), workspace)
 					}),
 				)
@@ -727,7 +730,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 							return yield* reject(404, "Active agent or environment not found.")
 						}
 						return updated === null
-							? yield* reject(404, "Incoming channel not found.")
+							? yield* channelNotFound(params.channel_id)
 							: yield* present(updated, yield* receiverOrigin(channels.receiverOrigin), workspace)
 					}),
 				)
@@ -737,7 +740,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						const channels = yield* channelService
 						return (yield* channels.revoke(params.channel_id, workspace))
 							? { id: params.channel_id, type: "inbound_channel_deleted" as const }
-							: yield* reject(404, "Incoming channel not found.")
+							: yield* channelNotFound(params.channel_id)
 					}),
 				)
 				.handle("list_conversations", ({ params, query }) =>
@@ -752,7 +755,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 							query.sender,
 						)
 						if (page === null) {
-							return yield* reject(404, "Incoming channel not found.")
+							return yield* channelNotFound(params.channel_id)
 						}
 						return {
 							data: page.data.map(({ session_id, last_activity_at, ...conversation }) => ({
@@ -777,7 +780,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 							query.limit ?? 50,
 						)
 						if (page === null) {
-							return yield* reject(404, "Incoming channel not found.")
+							return yield* channelNotFound(params.channel_id)
 						}
 						return {
 							data: page.data.map(({ at, session_id, ...event }) => ({
@@ -797,7 +800,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						const channels = yield* channelService
 						const session = yield* channels.openTest(params.channel_id, workspace)
 						if (session === null) {
-							return yield* reject(404, "Incoming channel not found.")
+							return yield* channelNotFound(params.channel_id)
 						}
 						if (session === "pending") {
 							return yield* reject(
@@ -831,7 +834,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 							payload.vault_ids,
 						)
 						if (created === null) {
-							return yield* reject(404, "Incoming channel not found.")
+							return yield* channelNotFound(params.channel_id)
 						}
 						if (created === "conflict") {
 							return yield* reject(
@@ -855,7 +858,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 							query.limit ?? 50,
 						)
 						return page === null
-							? yield* reject(404, "Incoming channel not found.")
+							? yield* channelNotFound(params.channel_id)
 							: {
 									data: page.data.map((identity) => identityResource(params.channel_id, identity)),
 									next_page: page.next,
@@ -872,7 +875,9 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 							params.identity_id,
 						)
 						return identity === null
-							? yield* reject(404, "Channel identity not found.")
+							? yield* reject(404, `Channel identity ${params.identity_id} not found.`, {
+									resource_id: params.identity_id,
+								})
 							: identityResource(params.channel_id, identity)
 					}),
 				)
@@ -886,7 +891,9 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 							params.identity_id,
 						))
 							? { id: params.identity_id, type: "channel_identity_deleted" as const }
-							: yield* reject(404, "Channel identity not found.")
+							: yield* reject(404, `Channel identity ${params.identity_id} not found.`, {
+									resource_id: params.identity_id,
+								})
 					}),
 				)
 				.handle("send_message", ({ params, payload }) =>
@@ -929,7 +936,11 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 									"The channel refused the message or could not be reached. The bot may have been removed from the conversation.",
 								)
 							default:
-								return yield* reject(404, "Channel conversation not found.")
+								return yield* reject(
+									404,
+									`Channel conversation ${params.conversation_id} not found.`,
+									{ resource_id: params.conversation_id },
+								)
 						}
 					}),
 				)
