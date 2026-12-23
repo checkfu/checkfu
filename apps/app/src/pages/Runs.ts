@@ -20,7 +20,7 @@ import {
 	RefreshRunIndex,
 } from "../effect-ui/RunIndexReads.ts"
 import type { RunFailureGroup, RunIndexRow } from "../effect-ui/RunIndexReads.ts"
-import { runCost } from "../session-usage-format.ts"
+import { runCost, seconds } from "../session-usage-format.ts"
 import { sessionPath } from "../session-navigation.ts"
 
 const styles = stylex.create({
@@ -46,7 +46,6 @@ const outcomes = new Map<string, readonly [string, Tone]>([
 
 type Search = typeof RunIndexSearch.Type
 const runsPath = (search: Search) => hrefWith("/runs", search)
-const seconds = (ms: number | null) => (ms === null ? "—" : `${(ms / 1000).toFixed(1)} s`)
 
 const Message = UiSchema.TaggedEnum({
 	Navigate: { href: Schema.String },

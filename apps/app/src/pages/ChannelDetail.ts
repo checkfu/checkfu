@@ -24,6 +24,7 @@ import {
 import { routeLink } from "../effect-ui/Collection.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import { Navigate } from "../effect-ui/Navigation.ts"
+import { loadFailure } from "../effect-ui/LoadFailure.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 
 const FinishChannel = Component.lazy("FinishChannel", () =>
@@ -57,6 +58,7 @@ const Message = UiSchema.TaggedEnum({
 	StopWaiting: { attempt: Schema.Finite },
 	ReviewRevoke: {},
 	CancelRevoke: {},
+	Retry: {},
 	Revoke: {},
 	Revoked: {},
 	Failed: { error: Schema.String },
@@ -87,6 +89,13 @@ class RevokeChannel extends Command.Service<RevokeChannel>()("dashboard/RevokeAg
 			}
 		}),
 	)
+}
+
+class ReloadChannel extends Command.Service<ReloadChannel>()("dashboard/ReloadAgentChannel", {
+	args: { id: Schema.String },
+	invalidates: ({ id }) => [GetAgentChannel.entry({ id })],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
 }
 
 const revokeConfirmationId = "channel-revoke-confirmation"
@@ -148,6 +157,7 @@ export const ChannelDetail = Html.component({
 					: $.evolve({ busy: true, error: null }).run(
 							RevokeChannel.make({ id: $.props.id, agent: $.props.agent }),
 						),
+			Retry: ($) => $.run(ReloadChannel.make({ id: $.props.id })),
 			Revoked: ($) => $.run(Navigate.make({ href: $.props.back, replace: true })),
 			Failed: ($, { error }) => $.evolve({ busy: false, confirm: false, error }),
 		},
@@ -158,14 +168,19 @@ export const ChannelDetail = Html.component({
 			const breadcrumb = [routeLink(h, back, Message.Navigate({ href: back })).children("Channels")]
 			if (channel === undefined) {
 				const failure = errorOf(h.queries.channel)
-				return h.section
-					.attrs(sx(styles.page))
-					.children(
-						PageHeader(h, { title: "Channel", breadcrumb }),
-						failure === undefined
-							? h.p.attr("role", "status").children("Loading channel…")
-							: Callout(h, "error", [failure.message]),
-					)
+				return failure === undefined
+					? h.section
+							.attrs(sx(styles.page))
+							.children(
+								PageHeader(h, { title: "Channel", breadcrumb }),
+								h.p.attr("role", "status").children("Loading channel…"),
+							)
+					: loadFailure<typeof Message.Type>(h, {
+							resource: "Channel",
+							error: failure,
+							list: { href: back, label: "Channels", open: Message.Navigate({ href: back }) },
+							retry: Message.Retry(),
+						})
 			}
 			const steps = fillSteps(channel.setup?.steps ?? [], channel.receiver_url)
 			const found = valueOf(h.queries.first)
@@ -289,6 +304,7 @@ export const ChannelDetail = Html.component({
 			GetChannelEntry.layer,
 			LatestDeliveryFailure.layer,
 			WatchFirstMessage.layer,
+			ReloadChannel.layer,
 			RevokeChannel.layer,
 		]),
 	)

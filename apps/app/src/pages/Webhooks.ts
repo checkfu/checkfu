@@ -500,7 +500,7 @@ const ReadError = (h: Html.H<WebhooksMessage>, text: string, message: WebhooksMe
 	Callout(h, "error", [
 		text,
 		" ",
-		Button(h, { variant: "outline", size: "sm" }).on("click", message).children("Retry"),
+		Button(h, { variant: "outline", size: "sm" }).on("click", message).children("Try again"),
 	])
 const Loading = <M>(h: Html.H<M>, text: string) => h.p.attr("role", "status").children(text)
 const observed = (result: AsyncResult.AsyncResult<unknown, typeof ReadFailure.Type>) =>

@@ -857,7 +857,7 @@ const integrationJourney = async (
 			expect(page.container.querySelector('[aria-label="Integration examples"] code')).toBeNull()
 			expect(page.container.querySelector('[aria-label^="Copy"][aria-label$="example"]')).toBeNull()
 			endpoint = supportedUrl
-			await click(button(page.container, "Retry"))
+			await click(button(page.container, "Try again"))
 			await observe(() =>
 				expect(
 					page.container.querySelector('[aria-label="Integration examples"] code'),

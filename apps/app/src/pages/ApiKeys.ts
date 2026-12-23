@@ -477,7 +477,7 @@ export const ApiKeys = Html.component({
 							" ",
 							Button(h, { variant: "outline", size: "sm" })
 								.on("click", Message.ClickedRetry())
-								.children("Retry"),
+								.children("Try again"),
 						])
 					: null,
 				keys === undefined && (forbidden || !AsyncResult.isInitial(result))

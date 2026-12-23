@@ -178,14 +178,14 @@ const configuration = {
 			"Configure a harness, model, and instructions. Changes create a new agent version.",
 		create: "New agent",
 		headings: ["ID", "Model", "Version", "Status", "Updated"],
-		empty: "No agents yet.",
+		noun: "agents",
 	},
 	environments: {
 		title: "Environments",
 		description: "Where a session runs, and what its network may reach.",
 		create: "New environment",
 		headings: ["ID", "Network", "Status", "Updated"],
-		empty: "No environments yet.",
+		noun: "environments",
 	},
 	automations: {
 		title: "Automations",
@@ -193,14 +193,14 @@ const configuration = {
 			"Workflows that run on a schedule, on demand, or when an incoming endpoint receives an event.",
 		create: "New automation",
 		headings: ["Schedule and events", "Status", "Next run", "Last run"],
-		empty: "No automations yet.",
+		noun: "automations",
 	},
 	artifacts: {
 		title: "Artifacts",
 		description: "Versioned files and skills you can reuse in sessions and automations.",
 		create: "Create from a file",
 		headings: ["ID", "Version", "Files", "Size", "Updated"],
-		empty: "No artifacts yet.",
+		noun: "artifacts",
 	},
 	vaults: {
 		title: "Vaults",
@@ -208,14 +208,14 @@ const configuration = {
 			"Credentials for MCP connections and session environment variables. A secret is never shown again once saved.",
 		create: "New vault",
 		headings: ["ID", "Status", "Updated"],
-		empty: "No vaults yet.",
+		noun: "vaults",
 	},
 	"memory-stores": {
 		title: "Memory",
 		description: "Files an agent keeps between sessions. A session mounts a store at /mnt/memory.",
-		create: "New store",
+		create: "New memory store",
 		headings: ["ID", "Status", "Updated"],
-		empty: "No memory stores yet.",
+		noun: "memory stores",
 	},
 } satisfies Record<
 	CatalogKind,
@@ -224,7 +224,7 @@ const configuration = {
 		description: string
 		create: string | null
 		headings: ReadonlyArray<string>
-		empty: string
+		noun: string
 	}
 >
 
@@ -336,16 +336,16 @@ export const Catalog = Html.component({
 		view: (h, { searchDraft: draft }) => {
 			const { kind, page, connector } = h.props
 			const canIncludeArchived = kind !== "artifacts" && connector === undefined
-			const { title, description, create, headings, empty } = configuration[kind]
+			const { title, description, create, headings, noun } = configuration[kind]
 			const appliedName = searchText(kind, h.props.name) ?? ""
 			const name = draft?.applied === appliedName ? draft.value : appliedName
 			const search = nameSearch[kind]
 			const emptyMessage =
 				appliedName !== ""
-					? `No ${title.toLowerCase()} match “${appliedName}”.`
-					: kind === "vaults" && h.props.include_archived !== "true"
-						? "No active vaults."
-						: empty
+					? `No ${noun} match “${appliedName}”.`
+					: kind !== "artifacts" && h.props.include_archived !== "true"
+						? `No active ${noun}.`
+						: `No ${noun} yet.`
 			const hasStatus = headings.includes("Status")
 			const entry = mcpConnector(connector)
 			const result = Option.getOrUndefined(AsyncResult.value(h.queries.catalog))

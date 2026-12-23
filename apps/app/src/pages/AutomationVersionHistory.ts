@@ -262,7 +262,7 @@ export const AutomationVersion = Html.component({
 										: Button(h, { size: "sm", variant: "outline" })
 												.disabled(h.queries.version.waiting)
 												.on("click", Message.Retry())
-												.children("Retry"),
+												.children("Try again"),
 							])
 						: version === undefined
 							? h.p.attrs({ role: "status", ...sx(ui.hint) }).children("Loading version…")

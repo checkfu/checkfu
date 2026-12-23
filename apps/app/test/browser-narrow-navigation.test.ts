@@ -228,9 +228,9 @@ it.skipIf(!required && !chrome)(
 						await owner.vaults.archive(vault.id)
 						const catalog = [
 							["/agents", agent, active.name],
-							["/environments", environment, "No environments yet."],
-							["/automations", automation, "No automations yet."],
-							["/memory-stores", store, "No memory stores yet."],
+							["/environments", environment, "No active environments."],
+							["/automations", automation, "No active automations."],
+							["/memory-stores", store, "No active memory stores."],
 							["/vaults", { id: vault.id, name: vault.display_name }, activeVault.display_name],
 						] as const
 						const forward: typeof fetch = (input, init) => {
@@ -958,7 +958,7 @@ it.skipIf(!required && !chrome)(
 										evaluate<boolean>(`document.body.innerText.includes(${JSON.stringify(text)})`),
 									text,
 								)
-							await shows("retrying · attempt 2 · HTTP 503")
+							await shows("Retrying · attempt 2 · HTTP 503")
 							await shows("collector.example.test")
 							await shows("25%")
 							expect(await evaluate<string>("document.body.innerText")).not.toContain(
@@ -967,7 +967,7 @@ it.skipIf(!required && !chrome)(
 							await evaluate(
 								"[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Send test').click()",
 							)
-							await shows("delivered · attempt 1 · HTTP 200")
+							await shows("Delivered · attempt 1 · HTTP 200")
 							expect(sent).toBe(true)
 						}),
 					),

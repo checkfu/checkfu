@@ -129,7 +129,7 @@ export const NewAutomation = Html.component({
 							" ",
 							Button(h, { size: "sm", variant: "outline" })
 								.on("click", Message.Retry())
-								.children("Retry"),
+								.children("Try again"),
 						]),
 				seed === undefined
 					? null

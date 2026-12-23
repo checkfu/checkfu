@@ -763,7 +763,7 @@ export const Integrations = Html.component({
 								"Could not load incoming endpoints. ",
 								Button(h, { variant: "outline", size: "sm" })
 									.on("click", Message.Retry())
-									.children("Retry"),
+									.children("Try again"),
 							]),
 					page === undefined && error === undefined
 						? PendingBlock(h, "Loading endpoints", 3)

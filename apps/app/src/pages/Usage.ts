@@ -202,7 +202,7 @@ export const Usage = Html.component({
 							" ",
 							Button(h, { variant: "outline", size: "sm" })
 								.on("click", Message.ClickedRetry())
-								.children("Retry"),
+								.children("Try again"),
 						]),
 				usage === undefined
 					? failure === undefined

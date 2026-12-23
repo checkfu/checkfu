@@ -42,6 +42,7 @@ const State = UiSchema.TaggedEnum({
 const Message = UiSchema.TaggedEnum({
 	Select: { id: Schema.String },
 	Cancel: {},
+	Retry: {},
 	Confirm: {},
 	Done: {},
 	Failed: { message: Schema.String },
@@ -71,6 +72,12 @@ class End extends Command.Service<End>()("dashboard/RevokeSignIn", {
 		}),
 	)
 }
+class Reload extends Command.Service<Reload>()("dashboard/ReloadSignIns", {
+	args: {},
+	invalidates: () => [Updated],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
 export const SignIns = Html.component({
 	name: "SignIns",
 	props: Schema.Struct({}),
@@ -84,6 +91,7 @@ export const SignIns = Html.component({
 		init: () => ({ state: State.Idle() }),
 		update: {
 			Select: ($, { id }) => $.evolve({ state: State.Confirm({ id }) }),
+			Retry: ($) => $.run(Reload.make({})),
 			Cancel: ($) => $.evolve({ state: State.Idle() }),
 			Confirm: ($) =>
 				$.model.state._tag === "Confirm"
@@ -98,13 +106,23 @@ export const SignIns = Html.component({
 			return h.div.children(
 				PageHeader(h, { title: "Sign-ins", focus: true }),
 				h.p.children("Active browsers using your key. Use Sign out to end this browser’s access."),
-				error === undefined ? null : Callout(h, "error", [error.message]),
+				error === undefined
+					? null
+					: Callout(h, "error", [
+							error.message,
+							" ",
+							Button(h, { size: "sm", variant: "outline" })
+								.on("click", Message.Retry())
+								.children("Try again"),
+						]),
 				state._tag === "Failed" ? Callout(h, "error", [state.message]) : null,
 				data === undefined
 					? error === undefined
-						? h.p.children("Loading sign-ins…")
+						? h.p.attr("role", "status").children("Loading sign-ins…")
 						: null
 					: DataTable(h, {
+							label: "Sign-ins",
+							stackOnSmall: true,
 							rows: data.sessions,
 							rowKey: (row) => row.id,
 							empty: "No active sign-ins.",
@@ -149,4 +167,4 @@ export const SignIns = Html.component({
 			)
 		},
 	})
-	.pipe(Component.provide([SignInList.layer, End.layer]))
+	.pipe(Component.provide([SignInList.layer, Reload.layer, End.layer]))

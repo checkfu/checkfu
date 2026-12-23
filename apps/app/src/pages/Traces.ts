@@ -57,6 +57,8 @@ const TestState = UiSchema.TaggedEnum({
 	Sending: { id: Schema.String },
 	Failed: { message: Schema.String },
 })
+const deliveryLabels = { retrying: "Retrying", failed: "Failed", delivered: "Delivered" }
+
 class Probe extends Command.Service<Probe>()("dashboard/ProbeExporter", {
 	args: { id: Schema.String },
 	success: Message,
@@ -114,7 +116,7 @@ export const Traces = Html.component({
 				test._tag === "Failed" ? Callout(h, "error", [test.message]) : null,
 				rows === undefined
 					? error === undefined
-						? h.p.children("Loading trace exporters…")
+						? h.p.attr("role", "status").children("Loading trace exporters…")
 						: null
 					: rows.length === 0
 						? h.p.children(
@@ -123,6 +125,8 @@ export const Traces = Html.component({
 								".",
 							)
 						: DataTable(h, {
+								label: "Trace exporters",
+								stackOnSmall: true,
 								rows,
 								rowKey: (row) => row.id,
 								empty: "No trace exporters.",
@@ -140,7 +144,7 @@ export const Traces = Html.component({
 										cell: ({ delivery }) =>
 											delivery === null
 												? "No attempts"
-												: delivery.status +
+												: deliveryLabels[delivery.status] +
 													" · attempt " +
 													delivery.attempt +
 													(delivery.http_status === null ? "" : " · HTTP " + delivery.http_status),

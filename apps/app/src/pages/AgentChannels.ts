@@ -134,7 +134,7 @@ export const AgentChannels = Html.component({
 					? Button(h, { variant: "outline" })
 							.disabled(h.queries.channels.waiting)
 							.on("click", Message.Retry())
-							.children("Retry")
+							.children("Try again")
 					: null,
 				failure !== undefined
 					? Callout(h, "error", [failure.message])

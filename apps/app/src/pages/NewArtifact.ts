@@ -225,7 +225,7 @@ export const NewArtifact = Html.component({
 			const link = (href: string, label: string) =>
 				routeLink(h, href, Message.Navigate({ href })).attrs(sx(ui.underlined)).children(label)
 			const header = PageHeader(h, {
-				title: "Create artifact",
+				title: "New artifact",
 				breadcrumb: [link("/artifacts", "Artifacts")],
 				description: "Save a private, versioned copy of a File.",
 			})
