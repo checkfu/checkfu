@@ -23,7 +23,7 @@ import {
 	notFound,
 	usageError,
 } from "../Errors.ts"
-import { decodePayload } from "../Input.ts"
+import { decodePayload, optionalTrimmed } from "../Input.ts"
 import { COMMAND } from "../Invocation.ts"
 import { RootCommand, getClient, renderOutput } from "../RootCommand.ts"
 import { escapeTerminalControlCharacters, writeStdoutLine } from "../TerminalOutput.ts"
@@ -109,20 +109,6 @@ const runEnding = (run: SessionRunResource): RunEnding => {
 }
 
 const isSettled = (run: SessionRunResource) => run.status !== "queued" && run.status !== "running"
-
-const optionalTrimmed = (
-	value: Option.Option<string>,
-	flagName: string,
-): Effect.Effect<string | undefined, CliFailure> => {
-	if (Option.isNone(value)) {
-		return Effect.undefined
-	}
-	const trimmed = value.value.trim()
-	if (trimmed.length === 0) {
-		return Effect.fail(usageError(`${flagName} must not be empty.`))
-	}
-	return Effect.succeed(trimmed)
-}
 
 const resolveDefaultModel = (
 	client: CheckfuClient,

@@ -90,6 +90,15 @@ export const decodeUtf8Strict = (
 		catch: () => usageError(`${sourceLabel} is not valid UTF-8.`),
 	})
 
+export const optionalTrimmed = (value: Option.Option<string>, name: string) =>
+	Option.match(value, {
+		onNone: () => Effect.succeed<string | undefined>(undefined),
+		onSome: (raw) =>
+			raw.trim().length === 0
+				? Effect.fail(usageError(`${name} must not be empty.`))
+				: Effect.succeed<string | undefined>(raw.trim()),
+	})
+
 export const resolveTextOrFile = (
 	raw: string,
 	limit?: InputLimit,

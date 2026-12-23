@@ -2196,6 +2196,11 @@ it("keeps nested project definitions out of the parent discovery scope", () =>
 				expect(rows(yield* apply(["."], ["--dry-run"])).map(({ file }) => file)).toEqual([
 					`./${reporter}`,
 				])
+				expect(rows(yield* run(["apply", "--dry-run", file(nested)]))[0]).toMatchObject({
+					file: `./${reporter}`,
+					action: "unchanged",
+					id: idOf(nestedRows, reporter),
+				})
 				for (const input of [nested, `${nested}/${reporter}`]) {
 					const explicit = yield* apply([input], ["--dry-run"])
 					expect(explicit.exitCode).toBe(USAGE_EXIT_CODE)

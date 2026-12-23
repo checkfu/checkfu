@@ -31295,7 +31295,13 @@
 		},
 		"checkfu export": {
 			"command": "checkfu export",
-			"args": [],
+			"args": [
+				{
+					"name": "folder",
+					"required": false,
+					"variadic": false
+				}
+			],
 			"flags": [
 				{
 					"name": "include",
