@@ -1204,6 +1204,39 @@ it("clears a pending Automation create when admission rejects an archived Agent"
 		),
 	))
 
+it("reports a workflow that names a missing step before writing anything", () =>
+	Effect.runPromise(
+		testProject(({ apply, write, run }) =>
+			Effect.gen(function* () {
+				yield* write("one.yaml", "type: agent\n" + agentSource("Valid"))
+				yield* write(
+					"flow.yaml",
+					`type: automation
+name: Flow
+agent: ./one.yaml
+start: begin
+nodes:
+  choose:
+    type: if
+    cases:
+      - when: { all: [{ value: "{{nodes.gone.output}}", op: exists }] }
+        then: finsh
+    else: null
+  finish: { type: end, result: Done }
+`,
+				)
+				for (const options of [["--dry-run"], []]) {
+					const refused = yield* apply(["."], options)
+					expect(refused.exitCode, refused.stderr).toBe(USAGE_EXIT_CODE)
+					expect(refused.stderr).toContain('./flow.yaml: start names "begin", which is not a node.')
+					expect(refused.stderr).toContain('./flow.yaml: choose: "finsh" is not a node.')
+				}
+				const agents = yield* run(["agents", "list"])
+				expect(JSON.parse(agents.stdout)).toMatchObject({ data: [] })
+			}),
+		),
+	))
+
 it("names the file the API refuses and the files applied before it", () =>
 	Effect.runPromise(
 		testProject((project) =>
