@@ -7180,17 +7180,12 @@ export type JsonAutomationTransformNode = {
 		| { readonly type: "filter"; readonly where: JsonAutomationCondition }
 	readonly then: { readonly out: JsonAutomationTarget; readonly error: JsonAutomationTarget }
 }
-export type JsonAutomationChildBranch = {
-	readonly automation_id: string
-	readonly input?: JsonValue
-	readonly timeout?: number
-}
 export type JsonAutomationParallelNode = {
 	readonly type: "parallel"
 	readonly branches: {
 		readonly [key: string]:
 			| { readonly type: "inline"; readonly start: string }
-			| JsonAutomationChildBranch
+			| { readonly automation_id: string; readonly input?: JsonValue; readonly timeout?: number }
 	}
 	readonly then: { readonly out: JsonAutomationTarget; readonly error: JsonAutomationTarget }
 }
@@ -7820,17 +7815,16 @@ export type JsonAutomationTransformNodeInput = {
 		readonly error: JsonAutomationTargetInput
 	}
 }
-export type JsonAutomationChildBranchInput = {
-	readonly automation_id: string
-	readonly input?: JsonValue | undefined
-	readonly timeout?: number | undefined
-}
 export type JsonAutomationParallelNodeInput = {
 	readonly type: "parallel"
 	readonly branches: {
 		readonly [key: string]:
 			| { readonly type: "inline"; readonly start: string }
-			| JsonAutomationChildBranchInput
+			| {
+					readonly automation_id: string
+					readonly input?: JsonValue | undefined
+					readonly timeout?: number | undefined
+			  }
 	}
 	readonly then: {
 		readonly out: JsonAutomationTargetInput
