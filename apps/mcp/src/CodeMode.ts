@@ -138,6 +138,9 @@ const hasControlCharacter = (value: string): boolean => {
 	return false
 }
 
+const isTemplateParameter = (segment: string): boolean =>
+	segment.startsWith("{") && segment.endsWith("}") && segment.length > 2
+
 export const normalizeApiPath = (raw: string): string => {
 	if (raw.includes("?") || raw.includes("#")) {
 		throw new Error(
@@ -151,6 +154,10 @@ export const normalizeApiPath = (raw: string): string => {
 		throw new Error(`Invalid or non-canonical API path: ${JSON.stringify(raw)}`)
 	}
 	const segments = raw.split("/").slice(1)
+	const parameter = segments.find(isTemplateParameter)
+	if (parameter !== undefined) {
+		throw new Error(`Replace ${parameter} in ${JSON.stringify(raw)} with its value.`)
+	}
 	if (segments.some((segment) => segment === "" || segment === "." || segment === "..")) {
 		throw new Error(`Invalid or non-canonical API path: ${JSON.stringify(raw)}`)
 	}
@@ -169,9 +176,6 @@ export const normalizeApiPath = (raw: string): string => {
 	}
 	return normalized
 }
-
-const isTemplateParameter = (segment: string): boolean =>
-	segment.startsWith("{") && segment.endsWith("}") && segment.length > 2
 
 const matchesPathTemplate = (template: string, concretePath: string): boolean => {
 	const templateSegments = template.split("/").slice(1)

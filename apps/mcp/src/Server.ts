@@ -315,7 +315,7 @@ const makeCodeMode = (
 			return Effect.fail(
 				toolError(
 					"permission_error",
-					`${method} ${path} is not available over MCP; use the dashboard, CLI or HTTP API.${path.endsWith("/events/stream") ? " Page GET /v1/sessions/{session_id}/events instead." : ""}`,
+					`${method} ${path} is not available over MCP. Use search to find an endpoint; some exist only in the dashboard, CLI or HTTP API.${path.endsWith("/events/stream") ? " Page GET /v1/sessions/{session_id}/events instead." : ""}`,
 				),
 			)
 		}
