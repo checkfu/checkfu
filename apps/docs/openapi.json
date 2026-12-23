@@ -38958,7 +38958,7 @@
 							}
 						}
 					},
-					"required": true
+					"required": false
 				},
 				"x-forge-group-name": "agents",
 				"x-forge-method-name": "publish",
@@ -99993,7 +99993,7 @@
 							}
 						}
 					},
-					"required": true
+					"required": false
 				},
 				"x-forge-group-name": "sessions",
 				"x-forge-method-name": "createToken",
@@ -124935,7 +124935,7 @@
 							}
 						}
 					},
-					"required": true
+					"required": false
 				},
 				"x-forge-group-name": "sessions",
 				"x-forge-method-name": "fork",
@@ -128713,7 +128713,7 @@
 							}
 						}
 					},
-					"required": true
+					"required": false
 				},
 				"x-forge-group-name": "sessions",
 				"x-forge-method-name": "compact",
@@ -129294,7 +129294,7 @@
 							}
 						}
 					},
-					"required": true
+					"required": false
 				},
 				"x-forge-group-name": "sessions",
 				"x-forge-method-name": "resetContext",
@@ -189593,7 +189593,7 @@
 							}
 						}
 					},
-					"required": true
+					"required": false
 				},
 				"x-forge-group-name": "vaults.connectSessions",
 				"x-forge-method-name": "create",

@@ -269,7 +269,7 @@ export class AgentsResource {
 	/** Save the agent's draft as its next version for future sessions, and clear the draft. Answers 409 when there is no draft or the agent is no longer at the given version. */
 	publish(
 		agentId: PromiseOperationTypes["agents.publish"]["path"]["agent_id"],
-		params: PromiseOperationTypes["agents.publish"]["body"],
+		params?: PromiseOperationTypes["agents.publish"]["body"],
 		options?: PromiseRequestOptions<never>,
 	): APIPromise<WithRequestId<PromiseOperationTypes["agents.publish"]["result"]>> {
 		return callOperation(
@@ -4614,7 +4614,7 @@ export class SessionsResource {
 	/** Summarize the older part of the model's context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. Every event stays readable. */
 	compact(
 		sessionId: PromiseOperationTypes["sessions.compact"]["path"]["session_id"],
-		params: PromiseOperationTypes["sessions.compact"]["body"],
+		params?: PromiseOperationTypes["sessions.compact"]["body"],
 		options?: PromiseRequestOptions<never>,
 	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.compact"]["result"]>> {
 		return callOperation(
@@ -4652,7 +4652,7 @@ export class SessionsResource {
 	/** Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages and starts runs, and actions:respond answers tool confirmations and custom tool results. It cannot send system.message events. */
 	createToken(
 		sessionId: PromiseOperationTypes["sessions.createToken"]["path"]["session_id"],
-		params: PromiseOperationTypes["sessions.createToken"]["body"],
+		params?: PromiseOperationTypes["sessions.createToken"]["body"],
 		options?: PromiseRequestOptions<never>,
 	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.createToken"]["result"]>> {
 		return callOperation(
@@ -4689,7 +4689,7 @@ export class SessionsResource {
 	/** Create a zero-copy branched session from an existing session at the current head or an optional event sequence. */
 	fork(
 		sessionId: PromiseOperationTypes["sessions.fork"]["path"]["session_id"],
-		params: PromiseOperationTypes["sessions.fork"]["body"],
+		params?: PromiseOperationTypes["sessions.fork"]["body"],
 		options?: PromiseRequestOptions,
 	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.fork"]["result"]>> {
 		return callOperation(
@@ -4788,7 +4788,7 @@ export class SessionsResource {
 	/** Start the model's context over: the next turn sees only the summary given here, then its own message. Refused with 409 while a turn runs or waits for an action. Every event stays readable. */
 	resetContext(
 		sessionId: PromiseOperationTypes["sessions.resetContext"]["path"]["session_id"],
-		params: PromiseOperationTypes["sessions.resetContext"]["body"],
+		params?: PromiseOperationTypes["sessions.resetContext"]["body"],
 		options?: PromiseRequestOptions<never>,
 	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.resetContext"]["result"]>> {
 		return callOperation(
@@ -4977,7 +4977,7 @@ export class VaultsConnectSessionsResource {
 	/** Create a short-lived link for an end user. The page behind it asks for a service's key, checks it with the service and saves it into this vault. Your API key never reaches the browser. */
 	create(
 		vaultId: PromiseOperationTypes["vaults.connectSessions.create"]["path"]["vault_id"],
-		params: PromiseOperationTypes["vaults.connectSessions.create"]["body"],
+		params?: PromiseOperationTypes["vaults.connectSessions.create"]["body"],
 		options?: PromiseRequestOptions<never>,
 	): APIPromise<WithRequestId<PromiseOperationTypes["vaults.connectSessions.create"]["result"]>> {
 		return callOperation(

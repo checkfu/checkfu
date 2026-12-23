@@ -46,6 +46,7 @@ import {
 	ERROR_CODES,
 	EventBatchBodyLimit,
 	MemoryBodyLimit,
+	OmittableBody,
 	SessionBodyLimit,
 	RequestId,
 	RequestValidation,
@@ -487,12 +488,24 @@ const sentQueryNames = (request: HttpServerRequest.HttpServerRequest): ReadonlyA
 	return Option.isSome(url) ? [...new Set(url.value.searchParams.keys())] : []
 }
 
+const readEmptyBodyAsObject = (request: HttpServerRequest.HttpServerRequest) =>
+	Object.defineProperty(request, "text", {
+		value: Effect.map(request.text, (text) => (text === "" ? "{}" : text)),
+	})
+
 export const RequestValidationLive = Layer.succeed(RequestValidation, (httpEffect, options) =>
 	Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) => {
 		const nearMiss = nearMissQueryName(options.endpoint, sentQueryNames(request))
-		return nearMiss === undefined
-			? httpEffect.pipe(Effect.catch(answerFailure))
-			: reject(400, `Unknown query parameter ${nearMiss.sent}; did you mean ${nearMiss.meant}?`)
+		if (nearMiss !== undefined) {
+			return reject(
+				400,
+				`Unknown query parameter ${nearMiss.sent}; did you mean ${nearMiss.meant}?`,
+			)
+		}
+		if (Context.get(options.endpoint.annotations, OmittableBody)) {
+			readEmptyBodyAsObject(request)
+		}
+		return httpEffect.pipe(Effect.catch(answerFailure))
 	}),
 )
 

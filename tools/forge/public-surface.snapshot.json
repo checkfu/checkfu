@@ -10971,7 +10971,7 @@
 					}
 				],
 				"requestBody": {
-					"required": true,
+					"required": false,
 					"contentTypes": ["application/json"],
 					"fields": ["version"],
 					"requiredFields": [],
@@ -17741,7 +17741,7 @@
 					}
 				],
 				"requestBody": {
-					"required": true,
+					"required": false,
 					"contentTypes": ["application/json"],
 					"fields": ["instructions"],
 					"requiredFields": [],
@@ -17885,7 +17885,7 @@
 					}
 				],
 				"requestBody": {
-					"required": true,
+					"required": false,
 					"contentTypes": ["application/json"],
 					"fields": ["at_seq", "title"],
 					"requiredFields": [],
@@ -18163,7 +18163,7 @@
 					}
 				],
 				"requestBody": {
-					"required": true,
+					"required": false,
 					"contentTypes": ["application/json"],
 					"fields": ["summary"],
 					"requiredFields": [],
@@ -18639,7 +18639,7 @@
 					}
 				],
 				"requestBody": {
-					"required": true,
+					"required": false,
 					"contentTypes": ["application/json"],
 					"fields": ["scopes", "ttl_seconds"],
 					"requiredFields": [],
@@ -19223,7 +19223,7 @@
 					}
 				],
 				"requestBody": {
-					"required": true,
+					"required": false,
 					"contentTypes": ["application/json"],
 					"fields": ["expires_in_seconds", "return_url", "services"],
 					"requiredFields": [],
@@ -23198,6 +23198,7 @@
 					"namedKeyScopes",
 					"OAuthCredentialResource",
 					"OAuthTokenEndpointAuth",
+					"OmittableBody",
 					"operationScope",
 					"parseHandlerError",
 					"ProviderCredentialDefinition",
@@ -23719,6 +23720,7 @@
 					"namedKeyScopes",
 					"OAuthCredentialResource",
 					"OAuthTokenEndpointAuth",
+					"OmittableBody",
 					"operationScope",
 					"parseHandlerError",
 					"ProviderCredentialDefinition",
