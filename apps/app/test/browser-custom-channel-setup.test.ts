@@ -201,8 +201,8 @@ it.skipIf(!required && !chrome).each([
 					expect(await evaluate<string>("document.body.innerText")).not.toContain(replySecret)
 					await send("Page.reload")
 					await receipt()
+					await click("Revoke")
 					await click("Revoke channel")
-					await click("Confirm revoke")
 					await until(
 						() =>
 							evaluate<boolean>('new URL(location.href).searchParams.get("channel_id") === null'),

@@ -195,11 +195,11 @@ it.skipIf(!required && !chrome)(
 					).toBe(false)
 					await send("Page.reload")
 					await revealed()
-					await click("Revoke channel")
-					await click("Keep channel")
+					await click("Revoke")
+					await click("Cancel")
 					expect(revokes).toBe(0)
+					await click("Revoke")
 					await click("Revoke channel")
-					await click("Confirm revoke")
 					await until(
 						() =>
 							evaluate<boolean>('new URL(location.href).searchParams.get("channel_id") === null'),

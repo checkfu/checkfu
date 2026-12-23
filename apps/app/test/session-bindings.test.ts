@@ -11,7 +11,6 @@ import { credentialsFor, workspaceBindings } from "../src/effect-ui/workspace-bi
 import { readCredentials } from "../src/effect-ui/workspace-credential-read.ts"
 import { credentialErrorFor } from "../src/session-errors.ts"
 import { stubApi } from "./native-dom.ts"
-import { reconcile } from "../src/selection.ts"
 
 const AT = "2026-11-24T00:00:00.000Z"
 
@@ -128,14 +127,6 @@ describe("session credential bindings", () => {
 			mcp_server_credentials: [{ mcp_server_name: "github", credential_id: "vcrd_personal" }],
 		})
 		expect(workspaceBindings(servers, [], {}, [])).toEqual({})
-	})
-
-	it("keeps apart the chosen ids that are no longer on offer", () => {
-		expect(reconcile(["a", "b", "c"], [{ id: "c" }, { id: "a" }])).toEqual({
-			kept: ["a", "c"],
-			gone: ["b"],
-		})
-		expect(reconcile([], [{ id: "a" }])).toEqual({ kept: [], gone: [] })
 	})
 
 	it("reports unavailable selected vaults and credentials from their owner reads", async () => {

@@ -23,31 +23,6 @@ export const sessionCallsOf = (events: ReadonlyArray<JsonSessionEvent>): Session
 	return { fold, waiting, unseen: [...waiting].filter((id) => !fold.calls.has(id)) }
 }
 
-export interface LoadedHistory {
-	readonly events: ReadonlyArray<JsonSessionEvent>
-	readonly more: boolean
-	readonly failure?: Error | undefined
-}
-
-export const loadUntilWaitingCallsSeen = async (
-	loadOlder: () => Promise<LoadedHistory>,
-	continues: () => boolean = () => true,
-): Promise<null> => {
-	while (continues()) {
-		const loaded = await loadOlder()
-		if (!continues()) {
-			return null
-		}
-		if (loaded.failure !== undefined) {
-			throw loaded.failure
-		}
-		if (!loaded.more || sessionCallsOf(loaded.events).unseen.length === 0) {
-			return null
-		}
-	}
-	return null
-}
-
 export const allowEvent = (id: string) => ({
 	type: "user.tool_confirmation" as const,
 	tool_use_id: id,
