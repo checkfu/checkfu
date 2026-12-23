@@ -1465,7 +1465,7 @@ export const MemoryVersionSummary = Schema.Struct({
 	path: RecordedMemoryPath,
 	author: Schema.String.annotate({
 		description:
-			'Who saved this version: "api" for a call to the API, "session:<id>" for a session, or "automation_run:<id>" for a workflow step.',
+			'Who saved this version: "api" for a call to the API, or "session:<id>" for a session.',
 	}),
 	created_at: Schema.DateTimeUtc,
 	redacted: Schema.Boolean.annotate({
