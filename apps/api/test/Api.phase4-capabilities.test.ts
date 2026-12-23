@@ -171,6 +171,28 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 						(yield* call("POST", "/v1/budgets", { ...storage, action: "block" }, wsAHeaders))
 							.status,
 					).toBe(400)
+					const betaAgent = yield* call(
+						"POST",
+						"/v1/agents",
+						{ name: "Beta Agent", model: "claude-sonnet-4-6" },
+						{ ...AUTH_HEADERS, [WORKSPACE_HEADER]: wsB },
+					)
+					expect(betaAgent.status).toBe(201)
+					for (const [scope_kind, scope_resource_id] of [
+						["agent", "agent_missing"],
+						["agent", (betaAgent.body as { readonly id: string }).id],
+						["session", "sess_missing"],
+						["session", "sess/missing"],
+					]) {
+						expect(
+							yield* call(
+								"POST",
+								"/v1/budgets",
+								{ name: "Typo", scope_kind, scope_resource_id, hard_limit: 1000 },
+								wsAHeaders,
+							),
+						).toMatchObject({ status: 404, body: { error: { resource_id: scope_resource_id } } })
+					}
 					const storageRes = yield* call("POST", "/v1/budgets", storage, wsAHeaders)
 					expect(storageRes.status).toBe(201)
 					expect(storageRes.body).toMatchObject({
