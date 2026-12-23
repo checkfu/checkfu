@@ -31,7 +31,7 @@ import {
 	resolveStructuredInput,
 	resolveTextOrFile,
 } from "./Input.ts"
-import type { InputLimit, StructuredRecord, StructuredValue } from "./Input.ts"
+import type { StdinNeed, InputLimit, StructuredRecord, StructuredValue } from "./Input.ts"
 import { getClient, renderOutput } from "./RootCommand.ts"
 
 export interface GeneratedFlagDescriptor {
@@ -246,15 +246,21 @@ const collectRequestParts = (
 
 		if (body !== undefined) {
 			const flags = body
-			const complete =
-				Object.keys(flags).length > 0 &&
-				(payloadSchema === undefined ||
-					(yield* Effect.isSuccess(decodeWithTop(payloadSchema, flags, spec.cliLabel))))
+			const missing =
+				payloadSchema === undefined
+					? undefined
+					: yield* decodeWithTop(payloadSchema, flags, spec.cliLabel).pipe(
+							Effect.match({ onFailure: ({ message }) => message, onSuccess: () => undefined }),
+						)
+			const need: StdinNeed =
+				Object.keys(flags).length > 0 && missing === undefined
+					? { type: "optional" }
+					: { type: "required", reason: missing ?? "No flags were given." }
 			if (repeatFlag !== undefined) {
 				const rawList = rawFlags[repeatFlag.propName]
 				const items = Array.isArray(rawList) ? rawList : []
 				const stdinVal = yield* readPipedStdin(
-					items.length > 0 || complete ? "probe" : "wait",
+					items.length > 0 ? { type: "optional" } : need,
 					maxBytes,
 				)
 				if (items.length > 0 && Option.isSome(stdinVal)) {
@@ -302,7 +308,7 @@ const collectRequestParts = (
 					body = {}
 				}
 			} else {
-				body = yield* readPipedStdinRecord(complete ? "probe" : "wait", spec.cliLabel, maxBytes)
+				body = yield* readPipedStdinRecord(need, spec.cliLabel, maxBytes)
 			}
 			body = { ...body, ...flags }
 		}

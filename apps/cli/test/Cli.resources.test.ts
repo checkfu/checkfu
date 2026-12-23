@@ -57,6 +57,35 @@ describe("CLI help, errors, and resource commands", () => {
 			}),
 		),
 	)
+	it.live(
+		"says what it is waiting for when flags are wrong and an empty stdin pipe stays open",
+		() =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeTestServer()
+					const result = yield* cli.run(
+						[
+							"webhooks",
+							"create",
+							"--url",
+							"https://example.com/hook",
+							"--event-types",
+							'["nope"]',
+						],
+						{
+							stdin: Stream.fromEffect(
+								Effect.succeed(new Uint8Array()).pipe(Effect.delay("2500 millis")),
+							),
+							stdinIsTerminal: false,
+						},
+					)
+					expect(result.exitCode).toBe(2)
+					expect(result.stderr).toMatch(
+						/^Waiting for JSON or YAML on stdin, because the flags are not a complete request\. Invalid webhooks create.*event_types/su,
+					)
+				}),
+			),
+	)
 	it.live("waits for missing fields and finishes a slow pipe after the first byte", () =>
 		Effect.scoped(
 			Effect.gen(function* () {

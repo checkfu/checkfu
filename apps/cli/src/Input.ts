@@ -1,3 +1,4 @@
+import type * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
 import * as Option from "effect/Option"
@@ -38,23 +39,30 @@ export type StructuredRecord = Record<string, StructuredValue>
 export const isPlainRecord = (value: unknown): value is StructuredRecord =>
 	typeof value === "object" && value !== null && !Array.isArray(value)
 
+/** What to do when a pipe stays open and has sent nothing after a while. */
+interface WhenSilent {
+	readonly after: Duration.Input
+	/** Reading stops when this completes. */
+	readonly run: Effect.Effect<void, CliFailure>
+}
+
 const readBoundedBytes = <E extends { readonly message: string }>(
 	stream: Stream.Stream<Uint8Array, E>,
 	budget: InputBudget,
 	readErrorPrefix: string,
 	limitLabel: string,
-	mode: "wait" | "probe" = "wait",
+	whenSilent?: WhenSilent,
 ): Effect.Effect<Uint8Array, CliFailure> =>
 	Effect.gen(function* () {
 		const chunks: Array<Uint8Array> = []
 		let totalBytes = 0
 		const input =
-			mode === "wait"
+			whenSilent === undefined
 				? stream
 				: stream.pipe(
 						Stream.interruptWhen(
-							Effect.sleep("100 millis").pipe(
-								Effect.flatMap(() => (totalBytes === 0 ? Effect.void : Effect.never)),
+							Effect.sleep(whenSilent.after).pipe(
+								Effect.flatMap(() => (totalBytes === 0 ? whenSilent.run : Effect.never)),
 							),
 						),
 					)
@@ -207,8 +215,13 @@ export const resolveStructuredInput = (
 ): Effect.Effect<StructuredValue, CliFailure, FileSystem.FileSystem | Stdio.Stdio> =>
 	resolveTextOrFile(raw, limit).pipe(Effect.flatMap((text) => parseJsonOrYaml(text, label)))
 
+/** Whether a command can do without stdin, or the reason it cannot. */
+export type StdinNeed =
+	| { readonly type: "optional" }
+	| { readonly type: "required"; readonly reason: string }
+
 export const readPipedStdin = (
-	mode: "wait" | "probe",
+	need: StdinNeed,
 	limit?: InputLimit,
 ): Effect.Effect<Option.Option<StructuredValue>, CliFailure, Stdio.Stdio> =>
 	Effect.gen(function* () {
@@ -221,7 +234,14 @@ export const readPipedStdin = (
 			budgetOf(limit),
 			"Failed to read stdin",
 			"stdin payload",
-			mode,
+			need.type === "optional"
+				? { after: "100 millis", run: Effect.void }
+				: {
+						after: "2 seconds",
+						run: writeStderrLine(
+							`Waiting for JSON or YAML on stdin, because the flags are not a complete request. ${need.reason}`,
+						).pipe(Effect.provideService(Stdio.Stdio, stdio), Effect.andThen(Effect.never)),
+					},
 		)
 		if (bytes.byteLength === 0) {
 			return Option.none()
@@ -235,12 +255,12 @@ export const readPipedStdin = (
 	})
 
 export const readPipedStdinRecord = (
-	mode: "wait" | "probe",
+	need: StdinNeed,
 	label: string,
 	limit?: InputLimit,
 ): Effect.Effect<StructuredRecord, CliFailure, Stdio.Stdio> =>
 	Effect.gen(function* () {
-		const input = yield* readPipedStdin(mode, limit)
+		const input = yield* readPipedStdin(need, limit)
 		if (Option.isNone(input)) {
 			return {}
 		}
