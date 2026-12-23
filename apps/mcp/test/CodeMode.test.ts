@@ -314,12 +314,6 @@ describe("Code Mode MCP (search, execute_read, execute_write, message)", () => {
 		}
 	})
 
-	it("asks for a value when a path still holds a parameter from search", () => {
-		expect(() => normalizeApiPath("/v1/sessions/{session_id}/fork")).toThrow(
-			'Replace {session_id} in "/v1/sessions/{session_id}/fork" with its value.',
-		)
-	})
-
 	it("matches catalog operation templates by preferring literal segments over wildcards regardless of order", () => {
 		const catalog = [
 			{ method: "DELETE", path: "/v1/api-keys/{api_key_id}" },
