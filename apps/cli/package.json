@@ -17,6 +17,7 @@
 		"@alchemy.run/cloudflare": "catalog:",
 		"@alchemy.run/docker": "catalog:",
 		"@checkfu/authoring": "workspace:*",
+		"@checkfu/domain": "workspace:*",
 		"@checkfu/pi": "workspace:*",
 		"@checkfu/sdk": "workspace:*",
 		"@effect/platform-bun": "catalog:",
@@ -27,7 +28,6 @@
 	},
 	"devDependencies": {
 		"@checkfu/api": "workspace:*",
-		"@checkfu/domain": "workspace:*",
 		"@effect/platform-node": "catalog:",
 		"@effect/vitest": "catalog:",
 		"vitest": "catalog:"
