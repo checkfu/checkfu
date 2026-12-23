@@ -66,12 +66,13 @@ export const isLocalOrPrivateHost = (hostname: string): boolean => {
 		lower === "localhost" ||
 		lower.endsWith(".localhost") ||
 		lower.endsWith(".local") ||
+		lower.endsWith(".localdomain") ||
 		lower.endsWith(".internal") ||
 		lower.endsWith(".arpa")
 	) {
 		return true
 	}
-	if (lower.startsWith("[") && lower.endsWith("]")) {
+	if ((lower.startsWith("[") && lower.endsWith("]")) || lower.includes(":")) {
 		return !isPublicIpAddress(lower)
 	}
 	const ipv4 = NetAddress.ipv4FromString(lower)
