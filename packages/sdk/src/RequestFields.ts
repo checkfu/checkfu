@@ -61,7 +61,7 @@ const discriminator = (ast: SchemaAST.AST) => {
 	)
 	return name === undefined || others.length > 0
 		? undefined
-		: { name, values: members.map((member) => member.get(name)) }
+		: { name, values: new Set(members.map((member) => member.get(name))) }
 }
 
 const formatIssue = SchemaIssue.makeFormatterDefault()
@@ -91,7 +91,7 @@ const fieldMessage = (
 			const tag =
 				issue._tag === "AnyOf" && issue.issues.length === 0 ? discriminator(issue.ast) : undefined
 			if (tag !== undefined) {
-				const message = `Expected ${JSON.stringify(tag.name)} to be one of ${tag.values.map((value) => JSON.stringify(value)).join(", ")}.`
+				const message = `Expected ${JSON.stringify(tag.name)} to be one of ${[...tag.values].map((value) => JSON.stringify(value)).join(", ")}.`
 				return path.length === 0
 					? message
 					: formatIssue(new SchemaIssue.Pointer(path, new SchemaIssue.InvalidValue({ message })))
