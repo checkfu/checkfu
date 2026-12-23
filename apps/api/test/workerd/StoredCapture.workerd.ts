@@ -50,7 +50,6 @@ it("preserves mounted Memory mkdir outcomes through the native Workspace", async
 			revoked: "EROFS",
 			uncreated: null,
 			writes: 0,
-			receiptWrites: 0,
 		})
 	} finally {
 		await worker.stop()

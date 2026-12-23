@@ -606,7 +606,7 @@ describe("Memory stores", () => {
 						yield* access.memoryReadRange(session.id, mount.name, "/missing", lastByte),
 					).toBeNull()
 					expect(contentBytes).toEqual([])
-					expect(yield* access.memoryList(session.id, mount.name, [])).toMatchObject([
+					expect(yield* access.memoryList(session.id, mount.name)).toMatchObject([
 						{ path: "/large.md", size: MAX_MEMORY_CONTENT_BYTES },
 						{ path: "/report.md", size: 3 },
 					])
@@ -670,19 +670,13 @@ describe("Memory stores", () => {
 							json<MemoryBody>,
 						)
 					const first = yield* create("/first")
-					const second = yield* create("/second")
-					const update = yield* json<MemoryBody>(
-						yield* request(fetch, "POST", `/v1/memory_stores/${store.id}/memories/${first.id}`, {
-							content: "replaced",
-						}),
-					)
-					const after = [update, second].map(({ id, version }) => ({
-						stream: `Memory/${id}`,
-						version,
-					}))
+					yield* create("/second")
+					yield* request(fetch, "POST", `/v1/memory_stores/${store.id}/memories/${first.id}`, {
+						content: "replaced",
+					})
 					const access = yield* MemoryAccess
-					const result = yield* access.currentIndex(MemoryStoreId.make(store.id), after)
-					expect(result.entries).toMatchObject([
+					const result = yield* access.currentIndex(MemoryStoreId.make(store.id))
+					expect(result).toMatchObject([
 						{ path: "/first", content_size_bytes: 8 },
 						{ path: "/second", content_size_bytes: 7 },
 					])
@@ -1163,7 +1157,7 @@ describe("Memory stores in a session", () => {
 					"/seen.md": "x",
 					"/style.md": "Spaces.",
 				})
-				expect(confirmed).toMatchObject({ ok: true, receipt: null })
+				expect(confirmed).toMatchObject({ ok: true })
 
 				const memories = yield* json<{ data: ReadonlyArray<ListedMemory> }>(
 					yield* request(apiFetch, "GET", `/v1/memory_stores/${store.id}/memories`),

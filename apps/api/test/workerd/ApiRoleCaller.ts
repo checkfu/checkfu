@@ -90,7 +90,7 @@ const probes: Record<
 		probe(Effect.map(api.workspaceStorage(session), ({ refName }) => refName)),
 	recordWorkspaceCommit: (api, session) =>
 		probe(api.recordWorkspaceCommit(session, 1, "commit_role_probe")),
-	memoryList: (api, session) => probe(api.memoryList(session, store, [])),
+	memoryList: (api, session) => probe(api.memoryList(session, store)),
 	memoryStat: (api, session) => probe(api.memoryStat(session, store, path)),
 	memoryRead: (api, session) => probe(api.memoryRead(session, store, path)),
 	memoryReadRange: (api, session) =>

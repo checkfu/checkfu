@@ -92,14 +92,6 @@ export interface MemoryDelete {
 	readonly workspaceId?: WorkspaceId
 }
 
-export interface MemoryWriteOutcome {
-	readonly memory: MemorySnapshot
-	readonly version: number
-	readonly commitId: string | null
-	readonly commit: { readonly stream: string; readonly version: number } | undefined
-	readonly listed: boolean
-}
-
 const toMemorySnapshot = (record: TenantMemoryRecord): MemorySnapshot => ({
 	id: MemoryId.make(record.id),
 	type: "memory",
@@ -120,14 +112,6 @@ const toMemoryIndexEntry = (record: TenantMemoryRecord): MemoryIndexEntry => ({
 	content_size_bytes: record.content_size_bytes,
 	created_at: DateTime.makeUnsafe(record.created_at),
 	updated_at: DateTime.makeUnsafe(record.updated_at),
-})
-
-const writeOutcomeOf = (record: TenantMemoryRecord): MemoryWriteOutcome => ({
-	memory: toMemorySnapshot(record),
-	version: record.version,
-	commitId: record.commit_id,
-	commit: { stream: `Memory/${record.id}`, version: record.version },
-	listed: true,
 })
 
 const listAllLiveRecords = (
@@ -176,24 +160,14 @@ export const MemoryAccess = Effect.gen(function* () {
 			? tenants.forTenant(workspaceId).getMemoryStoreV2(storeId)
 			: tenants.getMemoryStoreById(storeId)
 
-	const currentIndex = (
-		storeId: MemoryStoreId,
-		_after?: ReadonlyArray<{ readonly stream: string; readonly version: number }>,
-		workspaceId?: WorkspaceId,
-	): Effect.Effect<{
-		readonly entries: ReadonlyArray<MemoryIndexEntry>
-		readonly layout_version: number
-	}> =>
+	const currentIndex = (storeId: MemoryStoreId): Effect.Effect<ReadonlyArray<MemoryIndexEntry>> =>
 		Effect.gen(function* () {
-			const store = yield* resolveStore(storeId, workspaceId)
+			const store = yield* resolveStore(storeId)
 			if (store === null || store.status === "deleted") {
-				return { entries: [], layout_version: 0 }
+				return []
 			}
 			const records = yield* listAllLiveRecords(tenants.forTenant(store.workspace_id), storeId)
-			return {
-				entries: records.map(toMemoryIndexEntry),
-				layout_version: store.layout_version,
-			}
+			return records.map(toMemoryIndexEntry)
 		})
 
 	const read = (
@@ -216,7 +190,7 @@ export const MemoryAccess = Effect.gen(function* () {
 	const write = (
 		request: MemoryWrite,
 	): Effect.Effect<
-		MemoryWriteOutcome,
+		MemorySnapshot,
 		| MemoryStoreNotFoundError
 		| MemoryStoreArchivedError
 		| MemoryStoreFullError
@@ -243,7 +217,7 @@ export const MemoryAccess = Effect.gen(function* () {
 			}
 			if (precondition.type === "absent" && isPresent) {
 				if (existing.content_sha256 === request.content_sha256) {
-					return writeOutcomeOf(existing)
+					return toMemorySnapshot(existing)
 				}
 				return yield* new MemoryAlreadyExistsError({ memory_id: request.memoryId })
 			}
@@ -258,7 +232,7 @@ export const MemoryAccess = Effect.gen(function* () {
 					precondition.type === "content_sha256" &&
 					existing.content_sha256 === request.content_sha256
 				) {
-					return writeOutcomeOf(existing)
+					return toMemorySnapshot(existing)
 				}
 				if (existing.content_sha256 !== precondition.content_sha256) {
 					return yield* new MemoryPreconditionFailedError({
@@ -268,7 +242,7 @@ export const MemoryAccess = Effect.gen(function* () {
 				}
 			}
 			if (isPresent && existing.content_sha256 === request.content_sha256) {
-				return writeOutcomeOf(existing)
+				return toMemorySnapshot(existing)
 			}
 			if (!isPresent) {
 				if (store.memory_count >= MAX_MEMORIES_PER_STORE) {
@@ -332,7 +306,7 @@ export const MemoryAccess = Effect.gen(function* () {
 					return yield* new MemoryNotFoundError({ memory_id: request.memoryId })
 				}
 				if (raced.content_sha256 === request.content_sha256) {
-					return writeOutcomeOf(raced)
+					return toMemorySnapshot(raced)
 				}
 				result = yield* doWrite({ type: "content_sha256", content_sha256: raced.content_sha256 })
 			}
@@ -366,7 +340,7 @@ export const MemoryAccess = Effect.gen(function* () {
 						raced.status === "present" &&
 						raced.content_sha256 === request.content_sha256
 					) {
-						return writeOutcomeOf(raced)
+						return toMemorySnapshot(raced)
 					}
 					return yield* new MemoryAlreadyExistsError({ memory_id: request.memoryId })
 				}
@@ -374,7 +348,7 @@ export const MemoryAccess = Effect.gen(function* () {
 					return yield* new MemoryNotFoundError({ memory_id: request.memoryId })
 				}
 				if (precondition.type !== "replaces" && raced.content_sha256 === request.content_sha256) {
-					return writeOutcomeOf(raced)
+					return toMemorySnapshot(raced)
 				}
 				return yield* new MemoryPreconditionFailedError({
 					memory_id: request.memoryId,
@@ -384,17 +358,13 @@ export const MemoryAccess = Effect.gen(function* () {
 							: raced.content_sha256,
 				})
 			}
-			return writeOutcomeOf(result.memory)
+			return toMemorySnapshot(result.memory)
 		})
 
 	const remove = (
 		request: MemoryDelete,
 	): Effect.Effect<
-		{
-			readonly memory: TenantMemoryRecord
-			readonly content_sha256: string
-			readonly commitId: string | null
-		},
+		{ readonly content_sha256: string },
 		| MemoryStoreNotFoundError
 		| MemoryStoreArchivedError
 		| MemoryNotFoundError
@@ -426,13 +396,8 @@ export const MemoryAccess = Effect.gen(function* () {
 				})
 			}
 			const versioned = versionedStoreFor(store)
-			let commitId: string | null = null
 			if (versioned !== null) {
-				const commit = yield* versioned.deleteMemory({
-					path: existing.path,
-					author: request.author,
-				})
-				commitId = commit.commitId
+				yield* versioned.deleteMemory({ path: existing.path, author: request.author })
 			}
 			const deleted = yield* tenant.deleteMemoryV2({
 				memory_store_id: request.storeId,
@@ -456,11 +421,7 @@ export const MemoryAccess = Effect.gen(function* () {
 					content_sha256: request.expected_content_sha256 ?? "",
 				})
 			}
-			return {
-				memory: deleted.memory,
-				content_sha256: existing.content_sha256,
-				commitId,
-			}
+			return { content_sha256: existing.content_sha256 }
 		})
 
 	/** The versions saved for the memory at `path`, newest first. */

@@ -23,7 +23,6 @@ import type {
 	MemoryFileInfo,
 	MemoryMountInfo,
 	MemoryOutcome,
-	MemoryReceipt,
 } from "./Workspace/SessionMemory.ts"
 
 const isMemoryPath = Schema.is(MemoryPath)
@@ -200,11 +199,7 @@ export const SessionMemoryAccess = Effect.gen(function* () {
 					sessionId,
 				})
 				.pipe(
-					Effect.map(({ commit, listed }): MemoryOutcome => ({
-						ok: true,
-						content_sha256: measured.content_sha256,
-						receipt: listed ? null : (commit ?? null),
-					})),
+					Effect.map(({ content_sha256 }): MemoryOutcome => ({ ok: true, content_sha256 })),
 					Effect.catch((error) =>
 						Effect.succeed(
 							error._tag === "MemoryPathConflict" &&
@@ -229,16 +224,13 @@ export const SessionMemoryAccess = Effect.gen(function* () {
 					{ concurrency: MAX_SESSION_MEMORY_STORES },
 				),
 			),
-		memoryList: (sessionId: string, name: string, after: ReadonlyArray<MemoryReceipt>) =>
+		memoryList: (sessionId: string, name: string) =>
 			Effect.gen(function* () {
 				const store = yield* storeNamed(sessionId, name)
 				if (store === undefined || !isLive(yield* statusOf(store))) {
 					return []
 				}
-				const { entries } = yield* access.currentIndex(
-					MemoryStoreId.make(store.memory_store_id),
-					after,
-				)
+				const entries = yield* access.currentIndex(MemoryStoreId.make(store.memory_store_id))
 				return entries.map((entry): MemoryFileInfo => ({
 					path: entry.path,
 					size: entry.content_size_bytes,
@@ -325,7 +317,6 @@ export const SessionMemoryAccess = Effect.gen(function* () {
 						Effect.map(({ content_sha256 }): MemoryOutcome => ({
 							ok: true,
 							content_sha256,
-							receipt: null,
 						})),
 						Effect.catch((error) => Effect.succeed(rejection(error._tag, name, path))),
 					)

@@ -132,7 +132,7 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 						`A memory holds at most ${MAX_MEMORY_CONTENT_BYTES} bytes; this one is ${measured.content_size_bytes}.`,
 					)
 				}
-				const outcome = yield* access
+				return yield* access
 					.write({
 						storeId,
 						memoryId,
@@ -161,7 +161,6 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 								),
 						}),
 					)
-				return outcome.memory
 			})
 
 		const existingMemory = (storeId: MemoryStoreId, memoryId: MemoryId, workspaceId: WorkspaceId) =>

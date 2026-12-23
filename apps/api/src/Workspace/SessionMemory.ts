@@ -44,14 +44,10 @@ export const MemoryErrorCode = Schema.Literals([
 ])
 export type MemoryErrorCode = typeof MemoryErrorCode.Type
 
-export const MemoryReceipt = Schema.Struct({ stream: Schema.String, version: Count })
-export type MemoryReceipt = typeof MemoryReceipt.Type
-
 export const MemoryOutcome = Schema.Union([
 	Schema.Struct({
 		ok: Schema.Literal(true),
 		content_sha256: Schema.String,
-		receipt: Schema.NullOr(MemoryReceipt),
 	}),
 	Schema.Struct({ ok: Schema.Literal(false), code: MemoryErrorCode, message: Schema.String }),
 ])
@@ -66,7 +62,7 @@ const Path = Schema.String
 export const SessionMemoryCalls = {
 	memoryMounts: { args: Schema.Tuple([Session]), result: Schema.Array(MemoryMountInfo) },
 	memoryList: {
-		args: Schema.Tuple([Session, StoreName, Schema.Array(MemoryReceipt)]),
+		args: Schema.Tuple([Session, StoreName]),
 		result: Schema.Array(MemoryFileInfo),
 	},
 	memoryStat: {
@@ -123,10 +119,7 @@ export interface SessionMemory {
 export interface SessionMemoryCalls {
 	readonly mounts: () => ReturnType<SessionMemory["mounts"]>
 	readonly stat: (name: string, path: string) => Promise<MemoryStat | null>
-	readonly list: (
-		name: string,
-		after: ReadonlyArray<MemoryReceipt>,
-	) => Promise<ReadonlyArray<MemoryFileInfo>>
+	readonly list: SessionMemory["list"]
 	readonly read: (name: string, path: string) => Promise<MemoryContent | null>
 	readonly readRange: (
 		name: string,
@@ -138,18 +131,10 @@ export interface SessionMemoryCalls {
 	readonly remove: SessionMemory["remove"]
 }
 
-export type PendingReceipts = Readonly<Record<string, ReadonlyArray<MemoryReceipt>>>
-
-export interface PendingReceiptStore {
-	readonly get: () => PendingReceipts | undefined
-	readonly put: (pending: PendingReceipts) => void
-}
-
 const MOUNTS_FRESH_MS = 10_000
 
 export const makeSessionMemory = (
 	calls: SessionMemoryCalls,
-	store: PendingReceiptStore,
 	now: () => number = Date.now,
 ): SessionMemory => {
 	let cached: ReturnType<SessionMemory["mounts"]> | undefined
@@ -175,26 +160,6 @@ export const makeSessionMemory = (
 		}
 		return cached
 	}
-	const pendingFor = (name: string): ReadonlyArray<MemoryReceipt> => {
-		const held = store.get() ?? {}
-		return Object.hasOwn(held, name) ? (held[name] ?? []) : []
-	}
-	const keep = (name: string, receipts: ReadonlyArray<MemoryReceipt>): void => {
-		const others = Object.entries(store.get() ?? {}).filter(([held]) => held !== name)
-		store.put(Object.fromEntries(receipts.length === 0 ? others : [...others, [name, receipts]]))
-	}
-	const recordReceipt = (name: string, outcome: MemoryOutcome): MemoryOutcome => {
-		if (outcome.ok && outcome.receipt !== null) {
-			const { receipt } = outcome
-			const held = pendingFor(name)
-			if (
-				!held.some((other) => other.stream === receipt.stream && other.version >= receipt.version)
-			) {
-				keep(name, [...held.filter((other) => other.stream !== receipt.stream), receipt])
-			}
-		}
-		return outcome
-	}
 	const replaceCall = calls.replace
 	return {
 		mounts,
@@ -205,36 +170,17 @@ export const makeSessionMemory = (
 			throwIfCallStopped()
 			return calls.remove(name, path, expected)
 		},
-		list: async (name) => {
-			const asked = pendingFor(name)
-			const listed = await calls.list(name, asked)
-			const held = pendingFor(name)
-			const covered = new Map<string, number>()
-			for (const { stream, version } of asked) {
-				const previous = covered.get(stream)
-				if (previous === undefined || version > previous) {
-					covered.set(stream, version)
-				}
-			}
-			const remaining = held.filter(({ stream, version }) => {
-				const shown = covered.get(stream)
-				return shown === undefined || version > shown
-			})
-			if (remaining.length !== held.length) {
-				keep(name, remaining)
-			}
-			return listed
-		},
+		list: (name) => calls.list(name),
 		write: async (name, path, content, exclusive) => {
 			throwIfCallStopped()
-			return recordReceipt(name, await calls.write(name, path, content, exclusive))
+			return calls.write(name, path, content, exclusive)
 		},
 		...(replaceCall === undefined
 			? {}
 			: {
 					replace: async (name: string, path: string, content: string, expected: string) => {
 						throwIfCallStopped()
-						return recordReceipt(name, await replaceCall(name, path, content, expected))
+						return replaceCall(name, path, content, expected)
 					},
 				}),
 	}

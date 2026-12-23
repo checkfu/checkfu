@@ -23,7 +23,7 @@ export const makeApiWorkerCalls = Effect.gen(function* () {
 		keyof typeof SessionMemoryCalls | keyof typeof SessionArtifactCalls
 	> = {
 		memoryMounts: (sessionId) => mountCall(memory.memoryMounts(sessionId)),
-		memoryList: (sessionId, name, after) => mountCall(memory.memoryList(sessionId, name, after)),
+		memoryList: (sessionId, name) => mountCall(memory.memoryList(sessionId, name)),
 		memoryStat: (sessionId, name, path) => mountCall(memory.memoryStat(sessionId, name, path)),
 		memoryRead: (sessionId, name, path) => mountCall(memory.memoryRead(sessionId, name, path)),
 		memoryReadRange: (sessionId, name, path, range) =>
