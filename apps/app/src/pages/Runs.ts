@@ -1,3 +1,4 @@
+import { AgentNames } from "../effect-ui/AgentNames.ts"
 import { Chip, DataTable, PageHeader } from "@checkfu/ui/collection"
 import type { Tone } from "@checkfu/ui/chip-styles"
 import { Button, Callout } from "@checkfu/ui/controls"
@@ -60,6 +61,16 @@ export const Runs = Html.component({
 	model: Schema.Null,
 	message: Message,
 	queries: {
+		names: {
+			query: AgentNames,
+			args: ({ props, queries }) => {
+				const ids = new Set(valueOf(queries.runs)?.items.map((row) => row.agent_id))
+				if (props.agent_id !== undefined) {
+					ids.add(props.agent_id)
+				}
+				return ids.size === 0 ? undefined : { ids: [...ids] }
+			},
+		},
 		runs: { query: ListRunIndex, args: ({ props }) => props, dropPrevious: true },
 		failures: { query: ListRunFailures, args: ({ props }) => props, dropPrevious: true },
 	},
@@ -82,6 +93,7 @@ export const Runs = Html.component({
 			}
 			const result = valueOf(h.queries.runs)
 			const error = errorOf(h.queries.runs)
+			const agentName = (id: string) => valueOf(h.queries.names)?.[id] ?? shortId(id)
 			const failures = valueOf(h.queries.failures)
 			const failuresError = errorOf(h.queries.failures)
 			const link = (href: string) => Message.Navigate({ href })
@@ -122,7 +134,7 @@ export const Runs = Html.component({
 									? null
 									: Chip(
 											h,
-											`Agent ${shortId(search.agent_id)}${agent_version === undefined ? "" : ` v${agent_version}`}`,
+											`Agent ${agentName(search.agent_id)}${agent_version === undefined ? "" : ` v${agent_version}`}`,
 											"neutral",
 										),
 								search.error_type === undefined ? null : Chip(h, search.error_type, "red"),
@@ -208,8 +220,8 @@ export const Runs = Html.component({
 											})
 											return routeLink(h, href, message)
 												.attrs(sx(ui.underlined))
-												.attr("aria-label", `Filter to agent ${row.agent_id}`)
-												.children(`${shortId(row.agent_id)} v${row.agent_version}`)
+												.attr("aria-label", `Filter to agent ${agentName(row.agent_id)}`)
+												.children(`${agentName(row.agent_id)} v${row.agent_version}`)
 										},
 									},
 									{
@@ -256,4 +268,11 @@ export const Runs = Html.component({
 			)
 		},
 	})
-	.pipe(Component.provide([ListRunIndex.layer, ListRunFailures.layer, RefreshRunIndex.layer]))
+	.pipe(
+		Component.provide([
+			AgentNames.layer,
+			ListRunIndex.layer,
+			ListRunFailures.layer,
+			RefreshRunIndex.layer,
+		]),
+	)

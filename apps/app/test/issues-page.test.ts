@@ -45,6 +45,9 @@ it("lists failure issues, filters them to one agent version, and resolves one", 
 			status = "resolved"
 			return { body: issue(status) }
 		}
+		if (url.pathname === "/v1/agents") {
+			return { body: { data: [{ id: "agnt_support", name: "Support" }], next_page: null } }
+		}
 		if (url.pathname !== "/v1/issues") {
 			throw new Error(`Unexpected request ${path}`)
 		}
@@ -63,7 +66,7 @@ it("lists failure issues, filters them to one agent version, and resolves one", 
 		"/runs?status=failed&agent_id=agnt_support&agent_version=2&error_type=model_overloaded_error",
 	)
 
-	await click(within(table).getByRole("link", { name: "Filter to agent agnt_support version 2" }))
+	await click(await within(table).findByRole("link", { name: "Filter to agent Support version 2" }))
 	await waitFor(() => {
 		expect(page.location().url).toBe("/issues?agent_id=agnt_support&agent_version=2")
 	})
