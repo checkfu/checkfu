@@ -42,7 +42,7 @@ const hintFor = (ast: SchemaAST.AST, key: string) => {
 
 /** The one field whose literal value tells a union's object members apart. */
 const discriminator = (ast: SchemaAST.AST) => {
-	if (!SchemaAST.isUnion(ast)) {
+	if (!SchemaAST.isUnion(ast) || ast.annotations?.message !== undefined) {
 		return undefined
 	}
 	const members = ast.types.map((type) =>

@@ -59,4 +59,7 @@ it("lists each step type once when a workflow action has none of them", () => {
 	)
 	expect(message).toMatch(/^Expected "type" to be one of "http", "tool", .*\.\n {2}at \["do"\]$/)
 	expect(message.match(/"memory"/g)).toHaveLength(1)
+	expect(requestSchemaMessage(Effect.runSync(Effect.flip(decode({ type: "agnt" }))))).toContain(
+		"Expected a workflow node whose type is one of",
+	)
 })
