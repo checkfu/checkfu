@@ -220,7 +220,7 @@ describe("session credential bindings", () => {
 		expect(html).toContain("Vault vlt_a")
 		expect(html).toContain("More vaults could not be loaded: Service unavailable")
 		expect(html).not.toContain("Load more vaults")
-		expect(html).toContain("Retry")
+		expect(html).toContain("Try again")
 		expect(await render(undefined, { more: true })).toContain("Load more vaults")
 	})
 

@@ -125,7 +125,7 @@ export const NewSkill = Html.component({
 	restore: false,
 })
 	.make({
-		head: () => [Head.title("Create skill · Checkfu")],
+		head: () => [Head.title("New skill · Checkfu")],
 		init: () => ({
 			draft: { name: "", description: "", instructions: "" },
 			saving: false,
@@ -210,7 +210,7 @@ export const NewSkill = Html.component({
 			return h.div.attrs(sx(styles.page)).children(
 				discard,
 				PageHeader(h, {
-					title: "Create skill",
+					title: "New skill",
 					breadcrumb: [
 						routeLink(h, "/artifacts", Message.Navigate({ href: "/artifacts" })).children(
 							"Artifacts",

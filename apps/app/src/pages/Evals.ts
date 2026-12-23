@@ -10,7 +10,7 @@ import { Component, Head, UiSchema } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Html as HtmlComponent } from "effect/ui/html"
 import { Schema } from "effect"
-import { runCost } from "../session-usage-format.ts"
+import { runCost, seconds } from "../session-usage-format.ts"
 import { actionLink, routeLink } from "../effect-ui/Collection.ts"
 import {
 	CompareEvalRuns,
@@ -62,7 +62,6 @@ const cost = (summary: EvalSummary) => runCost(summary.cost_micro_usd, summary.u
 const passed = (summary: EvalSummary) => `${summary.passed} of ${summary.cases}`
 const rate = (summary: EvalSummary) =>
 	summary.pass_rate === null ? "—" : `${Math.round(summary.pass_rate * 100)}%`
-const latency = (ms: number | null) => (ms === null ? "—" : `${(ms / 1000).toFixed(1)} s`)
 type RunIdentity = Pick<EvalRunRow, "id" | "agent_id" | "agent_version" | "system">
 
 export const runLabels = (
@@ -130,7 +129,7 @@ const summaryFacts = <M>(h: Html.H<M>, summary: EvalSummary) =>
 		...Description(h, "Cost", [cost(summary)]),
 		...Description(h, "Tokens", [`${summary.input_tokens} in, ${summary.output_tokens} out`]),
 		...Description(h, "Latency", [
-			`${latency(summary.p50_latency_ms)} median, ${latency(summary.p90_latency_ms)} p90`,
+			`${seconds(summary.p50_latency_ms)} median, ${seconds(summary.p90_latency_ms)} p90`,
 		]),
 	])
 
@@ -467,7 +466,7 @@ export const Evals = HtmlComponent.component({
 											row.passed === false ? h.p.attrs(sx(ui.hint)).children(why(row)) : null,
 										),
 								},
-								{ key: "latency", heading: "Latency", cell: (row) => latency(row.latency_ms) },
+								{ key: "latency", heading: "Latency", cell: (row) => seconds(row.latency_ms) },
 								{
 									key: "cost",
 									heading: "Cost",

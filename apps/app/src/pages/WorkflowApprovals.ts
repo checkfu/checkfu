@@ -183,6 +183,7 @@ export const WorkflowApprovals = Html.component({
 			return h.div.children(
 				PageHeader(h, {
 					title: "Workflow approvals",
+					focus: true,
 					actions: [
 						actionLink(
 							h,

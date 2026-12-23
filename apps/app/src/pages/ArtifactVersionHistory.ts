@@ -163,7 +163,7 @@ export const ArtifactVersionHistory = Html.component({
 								"Could not load versions. ",
 								Button(h, { size: "sm", variant: "outline" })
 									.on("click", Message.Retry())
-									.children("Retry"),
+									.children("Try again"),
 							])
 						: more !== undefined && more._tag !== "End"
 							? Button(h, { size: "sm", variant: "outline" })

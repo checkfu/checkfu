@@ -144,7 +144,7 @@ it("continues through sparse Automation inventory pages to the scheduled row", a
 		expect(target.searchParams.get("from")).toBe(
 			`/automations?${new URLSearchParams({ page: last })}`,
 		)
-		expect(page.queryByText("No automations yet.")).toBeNull()
+		expect(page.queryByText("No active automations.")).toBeNull()
 		expect(reads).toEqual([null, next, last])
 	} finally {
 		await page.unmount()
@@ -182,7 +182,7 @@ it.each([false, true])(
 		stubApi(() => ({ body: emptyPage }))
 		const page = await mountInventory(paged ? "/automations?page=older" : "/automations")
 		try {
-			await page.findByText(paged ? "No automations on this page." : "No automations yet.")
+			await page.findByText(paged ? "No automations on this page." : "No active automations.")
 			expect(page.queryByRole("link", { name: "Newest" }) !== null).toBe(paged)
 			expect(page.queryByRole("link", { name: "Older" })).toBeNull()
 		} finally {

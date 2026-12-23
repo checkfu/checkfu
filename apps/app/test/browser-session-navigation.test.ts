@@ -1197,7 +1197,7 @@ it.skipIf(!required && !chrome)(
 										expect(await evaluate<boolean>(`document.querySelector('form') === null`)).toBe(
 											true,
 										)
-										await click("button", "Retry")
+										await click("button", "Try again")
 										await until(
 											() =>
 												evaluate<boolean>(

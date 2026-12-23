@@ -207,7 +207,7 @@ const ResourcePicker = Html.component({
 							" ",
 							Button(h, { size: "sm", variant: "outline" })
 								.on("click", PickerMessage.Retry())
-								.children("Retry"),
+								.children("Try again"),
 						]),
 				list === undefined || list.more._tag === "End" || list.more._tag === "Failed"
 					? null
@@ -517,7 +517,7 @@ function mountNotice<M>(
 	if (check?._tag === "Failed") {
 		return Callout(h, "error", [
 			`Could not check the selected ${label}. `,
-			Button(h, { size: "sm", variant: "ghost" }).on("click", retry).children("Retry"),
+			Button(h, { size: "sm", variant: "ghost" }).on("click", retry).children("Try again"),
 		])
 	}
 	const selected =

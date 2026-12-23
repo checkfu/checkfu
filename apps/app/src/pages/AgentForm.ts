@@ -962,7 +962,7 @@ export const AgentForm = Html.component({
 																"Could not load model suggestions. ",
 																Button(h, { variant: "outline", size: "sm" })
 																	.on("click", Message.RetryModels())
-																	.children("Retry"),
+																	.children("Try again"),
 															])
 														: suggestions === undefined || suggestions.more._tag === "End"
 															? null

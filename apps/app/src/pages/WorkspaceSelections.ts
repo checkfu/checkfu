@@ -99,7 +99,7 @@ export function workspaceChoice<M>(
 					" ",
 					Button(h, { size: "sm", variant: "outline" })
 						.on("click", actions.retry)
-						.children("Retry"),
+						.children("Try again"),
 				]),
 		list.more && list.error === undefined
 			? Button(h, { size: "sm", variant: "outline" })

@@ -967,7 +967,7 @@ it.each(["complete", "partial", "unavailable"] as const)(
 		if (!ready) {
 			expect(view.getByText("Activity unavailable")).toBeDefined()
 			ready = true
-			await click(button(view.container, "Retry"))
+			await click(button(view.container, "Try again"))
 		}
 		await view.findByText("Connected", {}, wait)
 		if (state === "partial") {

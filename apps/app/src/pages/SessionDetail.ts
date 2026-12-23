@@ -1613,6 +1613,6 @@ function missingToolCall(
 				" ",
 				Button(h, { size: "sm", variant: "outline" })
 					.on("click", Message.RetryHistory())
-					.children("Retry"),
+					.children("Try again"),
 			])
 }

@@ -15,6 +15,7 @@ import { getActiveWorkspaceId } from "../workspace-selection.ts"
 
 const Updated = Query.Tag("dashboard/Members")
 const roles = ["viewer", "member", "admin", "owner"] as const
+const roleLabels = { viewer: "Viewer", member: "Member", admin: "Admin", owner: "Owner" }
 const Role = Schema.Literals(roles)
 const isRole = Schema.is(Role)
 const Member = Schema.Struct({
@@ -57,6 +58,7 @@ const Message = UiSchema.TaggedEnum({
 	Choose: { id: Schema.String, value: Schema.String },
 	Remove: { id: Schema.String },
 	Cancel: {},
+	Retry: {},
 	Save: {},
 	Saved: {},
 	Failed: { message: Schema.String },
@@ -82,6 +84,12 @@ class Save extends Command.Service<Save>()("dashboard/ChangeMember", {
 		}),
 	)
 }
+class Reload extends Command.Service<Reload>()("dashboard/ReloadMembers", {
+	args: {},
+	invalidates: () => [Updated],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
 export const Members = Html.component({
 	name: "Members",
 	props: Schema.Struct({}),
@@ -99,6 +107,7 @@ export const Members = Html.component({
 					? $.evolve({ state: State.Confirm({ change: Change.Role({ id, role: value }) }) })
 					: $.model,
 			Remove: ($, { id }) => $.evolve({ state: State.Confirm({ change: Change.Remove({ id }) }) }),
+			Retry: ($) => $.run(Reload.make({})),
 			Cancel: ($) => $.evolve({ state: State.Idle() }),
 			Save: ($) =>
 				$.model.state._tag === "Confirm"
@@ -119,13 +128,23 @@ export const Members = Html.component({
 					h.code.children("checkfu workspaces:members create --help"),
 					".",
 				),
-				error === undefined ? null : Callout(h, "error", [error.message]),
+				error === undefined
+					? null
+					: Callout(h, "error", [
+							error.message,
+							" ",
+							Button(h, { size: "sm", variant: "outline" })
+								.on("click", Message.Retry())
+								.children("Try again"),
+						]),
 				state._tag === "Failed" ? Callout(h, "error", [state.message]) : null,
 				rows === undefined
 					? error === undefined
-						? h.p.children("Loading members…")
+						? h.p.attr("role", "status").children("Loading members…")
 						: null
 					: DataTable(h, {
+							label: "Members",
+							stackOnSmall: true,
 							rows,
 							rowKey: (row) => row.id,
 							empty: "No members in this workspace.",
@@ -141,7 +160,9 @@ export const Members = Html.component({
 											.disabled(busy || pending !== null)
 											.value(pending?._tag === "Role" && pending.id === id ? pending.role : role)
 											.on("change", ({ value }) => Message.Choose({ id, value }))
-											.children(roles.map((r) => h.option.key(r).attr("value", r).children(r))),
+											.children(
+												roles.map((r) => h.option.key(r).attr("value", r).children(roleLabels[r])),
+											),
 								},
 								{
 									key: "actions",
@@ -152,7 +173,7 @@ export const Members = Html.component({
 													h.p.children(
 														pending._tag === "Remove"
 															? "Remove " + identifier + " and disable their member keys?"
-															: "Change " + identifier + " to " + pending.role + "?",
+															: "Change " + identifier + " to " + roleLabels[pending.role] + "?",
 													),
 													Button(h, { size: "sm" })
 														.on("click", Message.Save())
@@ -171,4 +192,4 @@ export const Members = Html.component({
 			)
 		},
 	})
-	.pipe(Component.provide([Directory.layer, Save.layer]))
+	.pipe(Component.provide([Directory.layer, Reload.layer, Save.layer]))

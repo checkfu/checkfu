@@ -214,7 +214,7 @@ function credentialOptions<M>(
 		})
 	const retry = Button(h, { size: "sm", variant: "ghost" })
 		.on("click", controls.retry)
-		.children("Retry")
+		.children("Try again")
 	return h.div.attrs(sx(styles.fields)).children(
 		servers.length === 0 && !workspace.forMachine && workspace.vaultIds.length === 0
 			? null
@@ -272,7 +272,7 @@ function credentialOptions<M>(
 								`The vaults could not be loaded: ${vaultOptions.error} `,
 								Button(h, { size: "sm", variant: "ghost" })
 									.on("click", controls.retryVaults)
-									.children("Retry"),
+									.children("Try again"),
 							]),
 					vaultOptions.waiting && vaults.length === 0
 						? h.p.attrs(sx(ui.controlHint)).children("Loading vaults…")
@@ -309,7 +309,9 @@ function credentialOptions<M>(
 								Button(h, { variant: "ghost", size: "sm" })
 									.disabled(vaultOptions.waiting)
 									.on("click", controls.moreVaults)
-									.children(vaultOptions.moreError === undefined ? "Load more vaults" : "Retry"),
+									.children(
+										vaultOptions.moreError === undefined ? "Load more vaults" : "Try again",
+									),
 							)
 						: null,
 				),

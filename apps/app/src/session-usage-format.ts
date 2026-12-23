@@ -33,4 +33,6 @@ export const runCost = (micro: number, unpriced: number) =>
 			? `${unpriced} unpriced`
 			: `${usd(micro)} + ${unpriced} unpriced`
 
+export const seconds = (ms: number | null) => (ms === null ? "—" : `${(ms / 1000).toFixed(1)} s`)
+
 export const providerReceiptScope = "Provider requests made outside Checkfu are excluded."

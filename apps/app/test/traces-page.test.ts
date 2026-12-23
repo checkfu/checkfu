@@ -96,7 +96,7 @@ it("projects collector URLs before caching and refreshes delivery after a refusa
 	await click(send())
 	;(await page.request(4, "POST", probe)).respond(delivery)
 	;(await page.request(5)).respond({ data: [{ ...destination, last_delivery: delivery }] })
-	await page.findByText("delivered · attempt 1 · HTTP 200")
+	await page.findByText("Delivered · attempt 1 · HTTP 200")
 	expect(page.queryByText("Try again")).toBeNull()
 	const recorded = JSON.stringify(page.log.entries())
 	expect(recorded).toContain("collector.example.test")

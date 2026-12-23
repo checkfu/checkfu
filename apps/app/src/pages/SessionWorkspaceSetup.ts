@@ -382,7 +382,7 @@ export const SessionWorkspaceNotice = Html.component({
 							? link("/sessions/new", "Open a blank draft")
 							: Button(h, { variant: "outline", size: "sm" })
 									.on("click", NoticeMessage.RetrySource({ id: source }))
-									.children("Retry"),
+									.children("Try again"),
 				])
 	},
 })

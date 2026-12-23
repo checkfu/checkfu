@@ -159,6 +159,6 @@ it("recovers Usage when a web page is replaced by API data", async () => {
 	await page.findByText(/web page/u, {}, { timeout: 10_000 })
 	expect(page.container.textContent).not.toMatch(/Secret|doctype|Unexpected token/u)
 	ready = true
-	await click(page.getByRole("button", { name: "Retry" }))
+	await click(page.getByRole("button", { name: "Try again" }))
 	await page.findByText("Agent time", { selector: "dt" })
 })

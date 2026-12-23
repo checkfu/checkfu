@@ -345,7 +345,9 @@ export const Issues = Html.component({
 											draft.status !== issue.status
 												? h.span
 														.attr("role", "status")
-														.children(`Status changed to ${issue.status}. Choose a new action.`)
+														.children(
+															`Status changed to ${statuses.get(issue.status)?.[0] ?? issue.status}. Choose a new action.`,
+														)
 												: null,
 										)
 									},

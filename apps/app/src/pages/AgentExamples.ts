@@ -361,7 +361,7 @@ export const AgentExamples = Html.component({
 								" ",
 								Button(h, { size: "sm", variant: "outline" })
 									.on("click", Message.Retry())
-									.children("Retry"),
+									.children("Try again"),
 							]),
 					error === undefined && (page === undefined || baseUrl === undefined)
 						? h.p.attrs({ role: "status", ...sx(ui.hint) }).children("Loading examples…")

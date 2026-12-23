@@ -302,7 +302,7 @@ const RuntimeSettings = Html.component({
 											"Could not load model suggestions. ",
 											Button(h, { size: "sm", variant: "outline" })
 												.on("click", RuntimeMessage.Retry())
-												.children("Retry"),
+												.children("Try again"),
 										]),
 								options === undefined || options.more._tag === "End"
 									? null

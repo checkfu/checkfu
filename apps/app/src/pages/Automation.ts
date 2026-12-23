@@ -36,6 +36,7 @@ import {
 import { actionLink, CatalogChanged, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { SessionsChanged } from "../effect-ui/SessionCache.ts"
+import { loadFailure } from "../effect-ui/LoadFailure.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { DashboardRoute } from "../effect-ui/routes.ts"
 import { requireArchiveVersion } from "../resource-archive-version.ts"
@@ -879,6 +880,18 @@ export const Automation = Html.component({
 							},
 						})
 			if (automation === undefined) {
+				if (problem !== undefined && runRecovery === null && model.runAttempt === null) {
+					return loadFailure<Message>(h, {
+						resource: "Automation",
+						error: problem,
+						list: {
+							href: links.catalog,
+							label: "Automations",
+							open: Message.Link({ href: links.catalog }),
+						},
+						retry: Message.Retry(),
+					})
+				}
 				return h.div.children(
 					PageHeader(h, {
 						title: "Automation",
@@ -893,7 +906,7 @@ export const Automation = Html.component({
 								" ",
 								Button(h, { size: "sm", variant: "outline" })
 									.on("click", Message.Retry())
-									.children("Retry"),
+									.children("Try again"),
 							]),
 				)
 			}

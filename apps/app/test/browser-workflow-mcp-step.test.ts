@@ -220,6 +220,8 @@ it.skipIf(!required && !chrome)(
 								argument_fields: { text: ["string"] },
 								arguments: { text: "{{trigger.body.order}}" },
 							})
+							// The server saves before the page hears about it; reloading in between asks to leave.
+							await text("Edit workflow")
 							const savedDocument = await evaluate<number>("performance.timeOrigin")
 							await send("Page.reload")
 							await until(

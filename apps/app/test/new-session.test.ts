@@ -980,7 +980,7 @@ describe("refreshing the list of vaults", () => {
 		await refreshFromVisibility()
 
 		expect(mounted.container.textContent).toContain("The vaults could not be loaded")
-		expect(button(mounted.container, "Retry").disabled).toBe(false)
+		expect(button(mounted.container, "Try again").disabled).toBe(false)
 		expect(mounted.container.textContent).toContain("is no longer available.")
 		expect(button(mounted.container, START).disabled).toBe(true)
 		await submit(mounted.container.querySelector("form"))
@@ -1045,7 +1045,7 @@ describe("choosing vaults for a session", () => {
 			await vi.waitFor(() => expect(field.textContent).toContain("More vaults could not be loaded"))
 			expect(field.textContent).not.toContain("No active vaults.")
 			state.vaultsNextDown = false
-			await click(button(field, "Retry"))
+			await click(button(field, "Try again"))
 			await vi.waitFor(() => expect(field.textContent).toContain("No active vaults."))
 			expect(within(field).queryByRole("button", { name: "Load more vaults" })).toBeNull()
 		} finally {
@@ -1386,7 +1386,7 @@ describe("starting a session when the vaults cannot be listed", () => {
 		const mounted = await open()
 		expect(mounted.container.textContent).toContain("The vaults could not be loaded")
 		api.state.vaultsDown = false
-		await click(button(mounted.container, "Retry"))
+		await click(button(mounted.container, "Try again"))
 		await settle()
 		expect(mounted.container.textContent).toContain("Vault vlt_work")
 		await mounted.unmount()
@@ -1445,7 +1445,7 @@ describe("listing a chosen vault's credentials", () => {
 		expect(api.started()).toEqual([])
 
 		api.state.failingLists.clear()
-		await click(button(mounted.container, "Retry"))
+		await click(button(mounted.container, "Try again"))
 		await settle()
 		expect(mounted.container.textContent).not.toContain("could not be loaded")
 		expect(credentialSelect(mounted.container)?.textContent).toContain("Credential vcrd_work")
@@ -1486,7 +1486,7 @@ describe("listing a chosen vault's credentials", () => {
 		expect(button(mounted.container, START).disabled).toBe(true)
 
 		api.state.failingLists.clear()
-		await click(button(mounted.container, "Retry"))
+		await click(button(mounted.container, "Try again"))
 		await settle()
 		expect(mounted.container.textContent).not.toContain("could not be loaded")
 		expect(button(mounted.container, START).disabled).toBe(false)
@@ -1523,7 +1523,7 @@ describe("reading a chosen vault by its id", () => {
 		expect(api.started()).toEqual([])
 
 		api.state.failing.clear()
-		await click(button(mounted.container, "Retry"))
+		await click(button(mounted.container, "Try again"))
 		expect(mounted.container.textContent).not.toContain("could not be checked")
 		expect(button(mounted.container, START).disabled).toBe(false)
 		await submit(mounted.container.querySelector("form"))
@@ -1591,7 +1591,7 @@ describe("reading a chosen credential by its id", () => {
 		expect(api.started()).toEqual([])
 
 		api.state.failing.clear()
-		await click(button(mounted.container, "Retry"))
+		await click(button(mounted.container, "Try again"))
 		expect(mounted.container.textContent).not.toContain("could not be checked")
 		expect(button(mounted.container, START).disabled).toBe(false)
 		await submit(mounted.container.querySelector("form"))
@@ -1685,7 +1685,7 @@ it.each(["Artifact files", "Skill"] as const)(
 		expect(api.started()).toEqual([])
 		api.state.failing.delete(report.id)
 		const failedCheck = within(mounted.container).getByText(/Could not check the selected/iu)
-		await click(button(failedCheck, "Retry"))
+		await click(button(failedCheck, "Try again"))
 		await vi.waitFor(() => expect(button(mounted.container, START).disabled).toBe(false))
 		const field = chosenMount(mounted.container, report.id)
 		expect(field.value).toBe(report.id)
