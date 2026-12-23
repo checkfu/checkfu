@@ -675,12 +675,8 @@ const generateResourcesFile = (
 						}
 						if (op.hasBody) {
 							const bVar = hasBodyAndQuery ? "body" : "params"
-							const payload = [requestPayload, "(", g, ", ", e, ", ", bVar, ")"]
-							if (op.bodyRequired) {
-								out("payload: ", ...payload, ",")
-							} else {
-								out("...(", bVar, " === undefined ? {} : { payload: ", ...payload, " }),")
-							}
+							const sent = op.bodyRequired ? bVar : `${bVar} ?? {}`
+							out("payload: ", requestPayload, "(", g, ", ", e, ", ", sent, "),")
 						}
 						out('responseMode: "decoded-and-response",')
 					})

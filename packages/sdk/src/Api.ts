@@ -1024,6 +1024,18 @@ export class MemoryBodyLimit extends HttpApiMiddleware.Service<MemoryBodyLimit>(
 	"@checkfu/api/MemoryBodyLimit",
 ) {}
 
+/** Marks an endpoint whose body fields are all optional, so a request may leave the body out. */
+export const OmittableBody = Context.Reference<boolean>("@checkfu/api/OmittableBody", {
+	defaultValue: () => false,
+})
+
+const omittableBody = Context.make(OmittableBody, true).pipe(
+	Context.add(OpenApi.Transform, (operation: { readonly requestBody?: object }) => ({
+		...operation,
+		requestBody: { ...operation.requestBody, required: false },
+	})),
+)
+
 /** HTTP API middleware enforcing payload size limits on session creation and update endpoints. */
 export class SessionBodyLimit extends HttpApiMiddleware.Service<SessionBodyLimit>()(
 	"@checkfu/api/SessionBodyLimit",
@@ -7747,6 +7759,7 @@ const Agents = HttpApiGroup.make("agents")
 			success: AgentResource,
 			error: BodyErrors,
 		})
+			.annotateMerge(omittableBody)
 			.annotate(OpenApi.Summary, "Publish an agent's draft")
 			.annotate(
 				OpenApi.Description,
@@ -8568,6 +8581,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			success: SessionTokenResource.pipe(HttpApiSchema.status(201)),
 			error: BodyErrors,
 		})
+			.annotateMerge(omittableBody)
 			.annotate(OpenApi.Summary, "Mint a scoped session token")
 			.annotate(
 				OpenApi.Description,
@@ -9412,6 +9426,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			success: SessionResource.pipe(HttpApiSchema.status(201)),
 			error: BodyErrors,
 		})
+			.annotateMerge(omittableBody)
 			.annotate(OpenApi.Summary, "Fork a session")
 			.annotate(
 				OpenApi.Description,
@@ -9452,6 +9467,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			success: SessionContextChanged,
 			error: BodyErrors,
 		})
+			.annotateMerge(omittableBody)
 			.annotate(OpenApi.Summary, "Compact a session's context")
 			.annotate(
 				OpenApi.Description,
@@ -9472,6 +9488,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			success: SessionContextChanged,
 			error: BodyErrors,
 		})
+			.annotateMerge(omittableBody)
 			.annotate(OpenApi.Summary, "Start a session's context over")
 			.annotate(
 				OpenApi.Description,
@@ -11577,6 +11594,7 @@ const Vaults = HttpApiGroup.make("vaults")
 			success: VaultConnectSession.pipe(HttpApiSchema.status(201)),
 			error: BodyErrors,
 		})
+			.annotateMerge(omittableBody)
 			.annotate(OpenApi.Summary, "Create a vault connect session")
 			.annotate(
 				OpenApi.Description,

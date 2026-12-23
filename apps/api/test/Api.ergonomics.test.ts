@@ -138,6 +138,12 @@ describe("Ergonomic API surface (optional environment_id, /runs, /token, /fork)"
 					expect(forked.title).toBe("Forked Branch")
 					expect(forked.metadata["forked_from_session_id"]).toBe(sess1.id)
 					expect(forked.metadata["forked_at_seq"]).toBe("2")
+
+					const post = (path: string) =>
+						sendRequest(fetch, { method: "POST", path, headers: AUTH_HEADERS })
+					expect((yield* post(`/v1/sessions/${sess1.id}/fork`)).status).toBe(201)
+					expect((yield* post(`/v1/sessions/${sess1.id}/compact`)).status).toBe(200)
+					expect((yield* post(`/v1/sessions/${sess1.id}`)).status).toBe(400)
 				}).pipe(Effect.provide(world.layer), Effect.scoped),
 			)
 		} finally {

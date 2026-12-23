@@ -170,7 +170,7 @@ export const SDK_FETCH_BINDINGS = [
 		supportsIdempotencyKey: false,
 		requiresIdempotencyKey: false,
 		hasBody: true,
-		bodyRequired: true,
+		bodyRequired: false,
 	},
 	{
 		operationId: "agents.retrieve",
@@ -2512,7 +2512,7 @@ export const SDK_FETCH_BINDINGS = [
 		supportsIdempotencyKey: false,
 		requiresIdempotencyKey: false,
 		hasBody: true,
-		bodyRequired: true,
+		bodyRequired: false,
 	},
 	{
 		operationId: "sessions.create",
@@ -2538,7 +2538,7 @@ export const SDK_FETCH_BINDINGS = [
 		supportsIdempotencyKey: false,
 		requiresIdempotencyKey: false,
 		hasBody: true,
-		bodyRequired: true,
+		bodyRequired: false,
 	},
 	{
 		operationId: "sessions.delete",
@@ -2564,7 +2564,7 @@ export const SDK_FETCH_BINDINGS = [
 		supportsIdempotencyKey: true,
 		requiresIdempotencyKey: false,
 		hasBody: true,
-		bodyRequired: true,
+		bodyRequired: false,
 	},
 	{
 		operationId: "sessions.importHistory",
@@ -2635,7 +2635,7 @@ export const SDK_FETCH_BINDINGS = [
 		supportsIdempotencyKey: false,
 		requiresIdempotencyKey: false,
 		hasBody: true,
-		bodyRequired: true,
+		bodyRequired: false,
 	},
 	{
 		operationId: "sessions.retrieve",
@@ -3173,7 +3173,7 @@ export const SDK_FETCH_BINDINGS = [
 		supportsIdempotencyKey: false,
 		requiresIdempotencyKey: false,
 		hasBody: true,
-		bodyRequired: true,
+		bodyRequired: false,
 	},
 	{
 		operationId: "vaults.credentials.archive",

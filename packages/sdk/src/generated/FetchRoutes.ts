@@ -22,7 +22,7 @@ export const agentsMessage =
 export const agentsMoveProfile =
 	"agents.moveProfile POST /v1/agents/{agent_id}/profiles/{name} 24" as SdkFetchRoute<"agents.moveProfile">
 export const agentsPublish =
-	"agents.publish POST /v1/agents/{agent_id}/publish 24" as SdkFetchRoute<"agents.publish">
+	"agents.publish POST /v1/agents/{agent_id}/publish 8" as SdkFetchRoute<"agents.publish">
 export const agentsRetrieve =
 	"agents.retrieve GET /v1/agents/{agent_id} 0 version" as SdkFetchRoute<"agents.retrieve">
 export const agentsRollback =
@@ -372,15 +372,15 @@ export const runsList =
 export const sessionsArchive =
 	"sessions.archive POST /v1/sessions/{session_id}/archive 0" as SdkFetchRoute<"sessions.archive">
 export const sessionsCompact =
-	"sessions.compact POST /v1/sessions/{session_id}/compact 24" as SdkFetchRoute<"sessions.compact">
+	"sessions.compact POST /v1/sessions/{session_id}/compact 8" as SdkFetchRoute<"sessions.compact">
 export const sessionsCreate =
 	"sessions.create POST /v1/sessions 26" as SdkFetchRoute<"sessions.create">
 export const sessionsCreateToken =
-	"sessions.createToken POST /v1/sessions/{session_id}/token 24" as SdkFetchRoute<"sessions.createToken">
+	"sessions.createToken POST /v1/sessions/{session_id}/token 8" as SdkFetchRoute<"sessions.createToken">
 export const sessionsDelete =
 	"sessions.delete DELETE /v1/sessions/{session_id} 0" as SdkFetchRoute<"sessions.delete">
 export const sessionsFork =
-	"sessions.fork POST /v1/sessions/{session_id}/fork 26" as SdkFetchRoute<"sessions.fork">
+	"sessions.fork POST /v1/sessions/{session_id}/fork 10" as SdkFetchRoute<"sessions.fork">
 export const sessionsImportHistory =
 	"sessions.importHistory POST /v1/sessions/{session_id}/import-history 24" as SdkFetchRoute<"sessions.importHistory">
 export const sessionsList =
@@ -388,7 +388,7 @@ export const sessionsList =
 export const sessionsReplayTurn =
 	"sessions.replayTurn POST /v1/sessions/{session_id}/replay 24" as SdkFetchRoute<"sessions.replayTurn">
 export const sessionsResetContext =
-	"sessions.resetContext POST /v1/sessions/{session_id}/reset-context 24" as SdkFetchRoute<"sessions.resetContext">
+	"sessions.resetContext POST /v1/sessions/{session_id}/reset-context 8" as SdkFetchRoute<"sessions.resetContext">
 export const sessionsRetrieve =
 	"sessions.retrieve GET /v1/sessions/{session_id} 0" as SdkFetchRoute<"sessions.retrieve">
 export const sessionsRevokeTokens =
@@ -467,7 +467,7 @@ export const vaultsUpdate =
 export const vaultsCatalogCredentialsCreate =
 	"vaults.catalogCredentials.create POST /v1/vaults/{vault_id}/catalog_credentials 26" as SdkFetchRoute<"vaults.catalogCredentials.create">
 export const vaultsConnectSessionsCreate =
-	"vaults.connectSessions.create POST /v1/vaults/{vault_id}/connect_sessions 24" as SdkFetchRoute<"vaults.connectSessions.create">
+	"vaults.connectSessions.create POST /v1/vaults/{vault_id}/connect_sessions 8" as SdkFetchRoute<"vaults.connectSessions.create">
 export const vaultsCredentialsArchive =
 	"vaults.credentials.archive POST /v1/vaults/{vault_id}/credentials/{credential_id}/archive 0" as SdkFetchRoute<"vaults.credentials.archive">
 export const vaultsCredentialsCreate =

@@ -2779,17 +2779,17 @@ export class EffectAgentsResource {
 	/** Save the agent's draft as its next version for future sessions, and clear the draft. Answers 409 when there is no draft or the agent is no longer at the given version. */
 	publish(
 		agentId: PathParam<"agents", "publish", "agent_id">,
-		params: RequestBody<"agents", "publish">,
+		params: RequestBody<"agents", "publish"> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"agents", "publish">>, CheckfuSdkError>
 	publish(
 		agentId: PathParam<"agents", "publish", "agent_id">,
-		params: RequestBody<"agents", "publish">,
+		params?: RequestBody<"agents", "publish">,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"agents", "publish">, CheckfuSdkError>
 	publish(
 		agentId: PathParam<"agents", "publish", "agent_id">,
-		params: RequestBody<"agents", "publish">,
+		params?: RequestBody<"agents", "publish">,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		EndpointSuccess<"agents", "publish"> | WithResponse<EndpointSuccess<"agents", "publish">>,
@@ -2809,7 +2809,7 @@ export class EffectAgentsResource {
 							() =>
 								this.#runtime.raw.agents.publish({
 									params: pathParams,
-									payload: requestPayload("agents", "publish", params),
+									payload: requestPayload("agents", "publish", params ?? {}),
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "agents", endpoint: "publish" }),
@@ -13037,17 +13037,17 @@ export class EffectSessionsResource {
 	/** Summarize the older part of the model's context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. Every event stays readable. */
 	compact(
 		sessionId: PathParam<"sessions", "compact", "session_id">,
-		params: RequestBody<"sessions", "compact">,
+		params: RequestBody<"sessions", "compact"> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"sessions", "compact">>, CheckfuSdkError>
 	compact(
 		sessionId: PathParam<"sessions", "compact", "session_id">,
-		params: RequestBody<"sessions", "compact">,
+		params?: RequestBody<"sessions", "compact">,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"sessions", "compact">, CheckfuSdkError>
 	compact(
 		sessionId: PathParam<"sessions", "compact", "session_id">,
-		params: RequestBody<"sessions", "compact">,
+		params?: RequestBody<"sessions", "compact">,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		EndpointSuccess<"sessions", "compact"> | WithResponse<EndpointSuccess<"sessions", "compact">>,
@@ -13067,7 +13067,7 @@ export class EffectSessionsResource {
 							() =>
 								this.#runtime.raw.sessions.compact({
 									params: pathParams,
-									payload: requestPayload("sessions", "compact", params),
+									payload: requestPayload("sessions", "compact", params ?? {}),
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "compact" }),
@@ -13117,17 +13117,17 @@ export class EffectSessionsResource {
 	/** Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages and starts runs, and actions:respond answers tool confirmations and custom tool results. It cannot send system.message events. */
 	createToken(
 		sessionId: PathParam<"sessions", "createToken", "session_id">,
-		params: RequestBody<"sessions", "createToken">,
+		params: RequestBody<"sessions", "createToken"> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"sessions", "createToken">>, CheckfuSdkError>
 	createToken(
 		sessionId: PathParam<"sessions", "createToken", "session_id">,
-		params: RequestBody<"sessions", "createToken">,
+		params?: RequestBody<"sessions", "createToken">,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"sessions", "createToken">, CheckfuSdkError>
 	createToken(
 		sessionId: PathParam<"sessions", "createToken", "session_id">,
-		params: RequestBody<"sessions", "createToken">,
+		params?: RequestBody<"sessions", "createToken">,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"sessions", "createToken">
@@ -13148,7 +13148,7 @@ export class EffectSessionsResource {
 							() =>
 								this.#runtime.raw.sessions.createToken({
 									params: pathParams,
-									payload: requestPayload("sessions", "createToken", params),
+									payload: requestPayload("sessions", "createToken", params ?? {}),
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "createToken" }),
@@ -13201,17 +13201,17 @@ export class EffectSessionsResource {
 	/** Create a zero-copy branched session from an existing session at the current head or an optional event sequence. */
 	fork(
 		sessionId: PathParam<"sessions", "fork", "session_id">,
-		params: RequestBody<"sessions", "fork">,
+		params: RequestBody<"sessions", "fork"> | undefined,
 		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"sessions", "fork">>, CheckfuSdkError>
 	fork(
 		sessionId: PathParam<"sessions", "fork", "session_id">,
-		params: RequestBody<"sessions", "fork">,
+		params?: RequestBody<"sessions", "fork">,
 		options?: RequestOptions,
 	): Effect<EndpointSuccess<"sessions", "fork">, CheckfuSdkError>
 	fork(
 		sessionId: PathParam<"sessions", "fork", "session_id">,
-		params: RequestBody<"sessions", "fork">,
+		params?: RequestBody<"sessions", "fork">,
 		options?: AnyRequestOptions,
 	): Effect<
 		EndpointSuccess<"sessions", "fork"> | WithResponse<EndpointSuccess<"sessions", "fork">>,
@@ -13231,7 +13231,7 @@ export class EffectSessionsResource {
 								this.#runtime.raw.sessions.fork({
 									params: pathParams,
 									headers: key === undefined ? {} : { "idempotency-key": key },
-									payload: requestPayload("sessions", "fork", params),
+									payload: requestPayload("sessions", "fork", params ?? {}),
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "fork" }),
@@ -13432,17 +13432,17 @@ export class EffectSessionsResource {
 	/** Start the model's context over: the next turn sees only the summary given here, then its own message. Refused with 409 while a turn runs or waits for an action. Every event stays readable. */
 	resetContext(
 		sessionId: PathParam<"sessions", "resetContext", "session_id">,
-		params: RequestBody<"sessions", "resetContext">,
+		params: RequestBody<"sessions", "resetContext"> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"sessions", "resetContext">>, CheckfuSdkError>
 	resetContext(
 		sessionId: PathParam<"sessions", "resetContext", "session_id">,
-		params: RequestBody<"sessions", "resetContext">,
+		params?: RequestBody<"sessions", "resetContext">,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"sessions", "resetContext">, CheckfuSdkError>
 	resetContext(
 		sessionId: PathParam<"sessions", "resetContext", "session_id">,
-		params: RequestBody<"sessions", "resetContext">,
+		params?: RequestBody<"sessions", "resetContext">,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"sessions", "resetContext">
@@ -13463,7 +13463,7 @@ export class EffectSessionsResource {
 							() =>
 								this.#runtime.raw.sessions.resetContext({
 									params: pathParams,
-									payload: requestPayload("sessions", "resetContext", params),
+									payload: requestPayload("sessions", "resetContext", params ?? {}),
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "resetContext" }),
@@ -13826,17 +13826,17 @@ export class EffectVaultsConnectSessionsResource {
 	/** Create a short-lived link for an end user. The page behind it asks for a service's key, checks it with the service and saves it into this vault. Your API key never reaches the browser. */
 	create(
 		vaultId: PathParam<"vaults", "createConnectSession", "vault_id">,
-		params: RequestBody<"vaults", "createConnectSession">,
+		params: RequestBody<"vaults", "createConnectSession"> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"vaults", "createConnectSession">>, CheckfuSdkError>
 	create(
 		vaultId: PathParam<"vaults", "createConnectSession", "vault_id">,
-		params: RequestBody<"vaults", "createConnectSession">,
+		params?: RequestBody<"vaults", "createConnectSession">,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"vaults", "createConnectSession">, CheckfuSdkError>
 	create(
 		vaultId: PathParam<"vaults", "createConnectSession", "vault_id">,
-		params: RequestBody<"vaults", "createConnectSession">,
+		params?: RequestBody<"vaults", "createConnectSession">,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"vaults", "createConnectSession">
@@ -13857,7 +13857,7 @@ export class EffectVaultsConnectSessionsResource {
 							() =>
 								this.#runtime.raw.vaults.createConnectSession({
 									params: pathParams,
-									payload: requestPayload("vaults", "createConnectSession", params),
+									payload: requestPayload("vaults", "createConnectSession", params ?? {}),
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "vaults", endpoint: "createConnectSession" }),
