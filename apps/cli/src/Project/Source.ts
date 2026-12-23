@@ -1,3 +1,4 @@
+import { requestSchemaMessage } from "@checkfu/sdk/RequestFields"
 import {
 	CreateAgentBody,
 	CreateAutomationBody,
@@ -80,14 +81,22 @@ const decode = <S extends Schema.Codec<unknown, unknown, never, unknown>>(
 	label: string,
 ) =>
 	Schema.decodeUnknownEffect(schema)(value, { onExcessProperty: "error" }).pipe(
-		Effect.mapError((error) => usageError(`${label}: ${error.message}`)),
+		Effect.mapError((error) => usageError(`${label}: ${requestSchemaMessage(error)}`)),
 	)
 
 const withSourceError = <A>(label: string, read: () => A) =>
 	Effect.try({
 		try: read,
 		catch: (error) =>
-			usageError(`${label}: ${error instanceof Error ? error.message : String(error)}`),
+			usageError(
+				`${label}: ${
+					Schema.isSchemaError(error)
+						? requestSchemaMessage(error)
+						: error instanceof Error
+							? error.message
+							: String(error)
+				}`,
+			),
 	})
 
 type SourceSelection = "discovered" | "explicit" | "defer-untyped"
@@ -530,7 +539,9 @@ export const loadProject = (
 			for (;;) {
 				const relative = projectRelative(path, root, ancestor)
 				if (relative === undefined) {
-					return yield* usageError(`${file}: resource paths must be inside the project.`)
+					return yield* usageError(
+						`${file} is outside the project at ${root}. To apply another project, run checkfu apply from its folder.`,
+					)
 				}
 				const resolved = yield* fs
 					.realPath(ancestor)
