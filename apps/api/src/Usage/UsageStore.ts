@@ -12,7 +12,6 @@ import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
-import { SessionClient } from "../Session/SessionClient.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { computeBudgetPeriodKey } from "../Tenant/TenantStore.ts"
 import type { TenantUsageListOptions, WorkspaceBudgetAdmission } from "../Tenant/TenantStore.ts"
@@ -296,61 +295,3 @@ export const workspaceBudgetAdmission = (input: {
 		Effect.catchDefect(() => Effect.succeed("unavailable" as const)),
 		Effect.orElseSucceed(() => "unavailable" as const),
 	)
-
-export const isRunawayOverWorkspaceBudget = (input: {
-	readonly workspaceId: WorkspaceId
-	readonly agentId: string
-	readonly sessionId: string
-	readonly nowMs: number
-}) =>
-	Effect.gen(function* () {
-		const tenants = Option.getOrUndefined(yield* Effect.serviceOption(TenantClient))
-		if (tenants === undefined) {
-			return false
-		}
-		return yield* tenants.forTenant(input.workspaceId).isRunawayOverWorkspaceBudget({
-			workspace_id: input.workspaceId,
-			agent_id: input.agentId,
-			session_id: input.sessionId,
-			now_ms: input.nowMs,
-		})
-	}).pipe(Effect.orElseSucceed(() => false))
-
-export const enforceRunawaySpendAbort = (input: {
-	readonly sessionId: SessionId
-	readonly workspaceId: WorkspaceId
-	readonly agentId: string
-	readonly nowMs: number
-	readonly onAbort?: (sessionId: SessionId, turn: number) => Effect.Effect<void>
-}) =>
-	Effect.gen(function* () {
-		const sessionClient = Option.getOrUndefined(yield* Effect.serviceOption(SessionClient))
-		if (sessionClient === undefined) {
-			return false
-		}
-		const stub = sessionClient.forSession(input.sessionId)
-		const state = yield* stub.getState()
-		if (state.status !== "running") {
-			return false
-		}
-		const runawaySession = shouldAbortRunawaySpend(
-			state.spend.settledMicroUsd,
-			state.spend.limitMicroUsd,
-		)
-		const runawayBudget = runawaySession
-			? true
-			: yield* isRunawayOverWorkspaceBudget({
-					workspaceId: input.workspaceId,
-					agentId: input.agentId,
-					sessionId: input.sessionId,
-					nowMs: input.nowMs,
-				})
-		if (!runawayBudget) {
-			return false
-		}
-		yield* stub.receiveTenantBudgetStop().pipe(Effect.ignore)
-		if (input.onAbort !== undefined) {
-			yield* input.onAbort(input.sessionId, state.turn).pipe(Effect.ignore)
-		}
-		return true
-	}).pipe(Effect.orElseSucceed(() => false))

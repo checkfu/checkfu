@@ -1,13 +1,10 @@
-import * as Cloudflare from "@alchemy.run/cloudflare"
-import { RuntimeContext } from "alchemy/RuntimeContext"
+import type * as Cloudflare from "@alchemy.run/cloudflare"
+import type { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
-import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import type { ByteRange } from "../Files/ByteRange.ts"
-import { storageScope } from "../Placement.ts"
-import { ArtifactBucket } from "./ArtifactBucket.ts"
 import { ArtifactManifestJson } from "./ArtifactFiles.ts"
 import type { ArtifactManifest, BuiltArtifactVersion } from "./ArtifactFiles.ts"
 import type { ArtifactPurged, ArtifactReservationStale } from "./ArtifactOwnership.ts"
@@ -73,10 +70,6 @@ export type ArtifactReaderService = Pick<
 	"getManifest" | "getBlob" | "hasBlob" | "blobSize" | "blobStream"
 >
 
-export class ArtifactReader extends Context.Service<ArtifactReader, ArtifactReaderService>()(
-	"@checkfu/api/ArtifactReader",
-) {}
-
 export const artifactPrefix = (scope: string, artifactId: string) =>
 	`artifacts/${scope}/${artifactId}/`
 export const artifactBlobKey = (scope: string, artifactId: string, sha256: string) =>
@@ -103,14 +96,6 @@ const decodeManifest = Schema.decodeUnknownEffect(ArtifactManifestJson)
 type Run = <A, E>(
 	effect: Effect.Effect<A, E, RuntimeContext>,
 ) => Effect.Effect<A, ArtifactStoreError>
-
-const runWith =
-	(runtime: RuntimeContext["Service"]): Run =>
-	(effect) =>
-		effect.pipe(
-			Effect.mapError((cause) => new ArtifactStoreError({ cause })),
-			Effect.provideService(RuntimeContext, runtime),
-		)
 
 export const artifactReads = (
 	scope: string,
@@ -164,12 +149,3 @@ export const artifactReads = (
 
 export const isChecksumMismatch = (cause: unknown): boolean =>
 	/sha-?256|checksum|digest/i.test(String(cause))
-
-export const ArtifactReaderR2 = Layer.effect(
-	ArtifactReader,
-	Effect.gen(function* () {
-		const bucket = yield* Cloudflare.R2.ReadBucket(yield* ArtifactBucket)
-		const scope = yield* Effect.orDie(storageScope)
-		return artifactReads(scope, bucket, runWith(yield* Cloudflare.Worker))
-	}),
-)

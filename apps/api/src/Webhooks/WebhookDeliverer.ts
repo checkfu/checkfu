@@ -367,5 +367,3 @@ export const makeWebhookDeliveryStoreObjects = (
 			}
 		}),
 	)
-
-export const WebhookDeliveryStoreObjects = makeWebhookDeliveryStoreObjects()

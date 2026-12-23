@@ -15,7 +15,6 @@ export {
 	automationWaitDeadline,
 	workflowRunDeadlineSeconds,
 } from "./Automation/AutomationRunDeadline.ts"
-export { runIsPending } from "./Automation/AutomationRunLedger.ts"
 export { addRunUsage } from "./Automation/AutomationWorkflowUsage.ts"
 export {
 	AGENT_UNAVAILABLE,

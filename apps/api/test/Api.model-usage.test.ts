@@ -10,11 +10,7 @@ import { makeApiHandler } from "../src/Http/Router.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
-import {
-	RUNAWAY_SPEND_ABORT_MULTIPLIER,
-	enforceRunawaySpendAbort,
-	shouldAbortRunawaySpend,
-} from "../src/Usage/UsageStore.ts"
+import { RUNAWAY_SPEND_ABORT_MULTIPLIER, shouldAbortRunawaySpend } from "../src/Usage/UsageStore.ts"
 import {
 	AUTH_HEADERS,
 	createIdleSession,
@@ -358,20 +354,7 @@ it("allows parallel calls under budget, refuses unpriced and >=1x starts, and ab
 					allowed: false,
 					reason: "budget_reached",
 				})
-				const interrupted: Array<{ readonly session_id: string; readonly turn: number }> = []
-				const checkRunaway = () =>
-					enforceRunawaySpendAbort({
-						sessionId: session_id,
-						workspaceId: DEFAULT_WORKSPACE_ID,
-						agentId: "agnt_test",
-						nowMs: Date.now(),
-						onAbort: (sid, turn) =>
-							Effect.sync(() => {
-								interrupted.push({ session_id: sid, turn })
-							}),
-					})
-				expect(yield* checkRunaway()).toBe(false)
-				expect(interrupted).toEqual([])
+				expect(world.workspaceCalls).not.toContain(`interrupt ${session_id} 1`)
 
 				// 3. Settling par-2 pushes settled spend to 210 >= 2x (200) -> aborts in-flight turn!
 				expect(

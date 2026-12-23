@@ -1,6 +1,4 @@
 import type { AutomationGraph } from "@checkfu/sdk/Schemas"
-import * as Option from "effect/Option"
-import { decodeGraph, graphProblems } from "./Graph.ts"
 
 export const sessionAutomationGraphProblems = (
 	graph: AutomationGraph,
@@ -40,11 +38,3 @@ export const sessionAutomationGraphProblems = (
 	}
 	return problems
 }
-
-export const isSessionAutomationGraphText = (graph: string, ownerSessionId: string): boolean =>
-	Option.exists(
-		decodeGraph(graph),
-		(decoded) =>
-			graphProblems(decoded).length === 0 &&
-			sessionAutomationGraphProblems(decoded, ownerSessionId).length === 0,
-	)

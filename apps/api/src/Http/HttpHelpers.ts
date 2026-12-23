@@ -249,19 +249,6 @@ export const handled = <A, E, R>(
 		),
 	)
 
-export type WriteResourceType =
-	| "agent"
-	| "environment"
-	| "session"
-	| "automation"
-	| "artifact"
-	| "artifact_version"
-	| "vault"
-	| "vault_credential"
-	| "webhook"
-	| "memory_store"
-	| "memory"
-
 export interface RetryHintState {
 	retry: boolean
 	after?: number
@@ -309,15 +296,6 @@ export const orCommitted =
 
 export const recordedAt = (millis: number) => DateTime.makeUnsafe(millis)
 
-export const bestEffortAfterCommit = <A, E, R>(
-	read: Effect.Effect<A, E, R>,
-): Effect.Effect<void, E, R> =>
-	read.pipe(
-		Effect.asVoid,
-		Effect.catchDefect((defect) => Effect.logError("Read after commit failed", defect)),
-		Effect.catchIf(Predicate.isTagged("ConsistencyTimeout"), () => Effect.void),
-	)
-
 type SettledFailure<E> =
 	| { readonly confirmed: true; readonly error: E }
 	| { readonly confirmed: false; readonly error: HandlerError }
@@ -340,11 +318,6 @@ export const settled = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 		),
 	)
 
-export const commitForStream = (
-	commits: ReadonlyArray<{ readonly stream: string; readonly version: number }>,
-	stream: string,
-) => commits.find((commit) => commit.stream === stream)
-
 export {
 	randomId,
 	canonicalJsonDigest,
@@ -356,47 +329,6 @@ export {
 export const reusedKey = reject(409, "Idempotency-Key was already used for a different request.", {
 	code: ERROR_CODES.idempotencyKeyReused,
 })
-
-export const verifyIdempotencyClaim = (
-	events: ReadonlyArray<{ readonly _tag: string; readonly fingerprint?: string }>,
-	tag: string,
-	fingerprint: string,
-	conflict = reusedKey,
-) =>
-	events.some((event) => event._tag === tag && event.fingerprint === fingerprint)
-		? Effect.void
-		: conflict
-
-export const readExisting = <S, E1, R1, E2, R2, E3, R3>(options: {
-	readonly current: Effect.Effect<Option.Option<S | null>, E1, R1>
-	readonly missing: Effect.Effect<void, E2, R2>
-	readonly projected: Effect.Effect<S | null, E3, R3>
-	readonly missingFirst?: boolean
-}) =>
-	Effect.gen(function* () {
-		if (options.missingFirst === true) {
-			yield* options.missing
-		}
-		const found = Option.getOrNull(yield* options.current)
-		if (found !== null) {
-			return found
-		}
-		yield* options.missing
-		const projected = yield* options.projected.pipe(Effect.tapError(() => options.missing))
-		return projected ?? (yield* Effect.die(new Error("A view wait matched no row.")))
-	})
-
-export const archiveAndRead = <Receipt, S, E1, R1, E2, R2, E3, R3>(
-	id: string,
-	label: string,
-	archive: Effect.Effect<Receipt, E1, R1>,
-	read: (receipt: Receipt) => Effect.Effect<Option.Option<S | null>, E2, R2>,
-	committed: Effect.Effect<S, E3, R3>,
-) =>
-	Effect.gen(function* () {
-		const result = yield* read(yield* archive).pipe(orCommitted(Effect.asSome(committed)))
-		return yield* present(result, 404, `${label} ${id} not found.`, id)
-	})
 
 export const AgentBodyLimitLive = Layer.succeed(AgentBodyLimit, (httpEffect) =>
 	Effect.provideService(

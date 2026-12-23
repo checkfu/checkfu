@@ -62,7 +62,6 @@ export const DEFAULT_CHOICE_SURE_AT = 0.67
 export const DEFAULT_SCORE_SURE_AT = 0.7
 export const DEFAULT_DECIDE_MODEL = "jev-latest"
 export const MAX_AUTOMATION_GRAPH_TEXT_LENGTH = 100_000
-export const MAX_AUTOMATION_RUN_STEPS_TEXT_LENGTH = 100_000
 export const MAX_AUTOMATION_DELIVERY_BODY_LENGTH = 65_536
 
 export const DEFAULT_GRAPH = DEFAULT_AUTOMATION_GRAPH
@@ -71,13 +70,6 @@ export const DEFAULT_WORKFLOW_WAIT_SECONDS = 24 * 60 * 60
 
 export const AutomationGraphText = Schema.String.check(
 	Schema.isMaxLength(MAX_AUTOMATION_GRAPH_TEXT_LENGTH),
-)
-export const AutomationGraphSetting = AutomationGraphText.pipe(
-	Schema.withDecodingDefaultKey(Effect.succeed("")),
-	Schema.withConstructorDefault(Effect.succeed("")),
-)
-export const AutomationRunStepsText = Schema.String.check(
-	Schema.isMaxLength(MAX_AUTOMATION_RUN_STEPS_TEXT_LENGTH),
 )
 export const AutomationResultText = Schema.String.check(
 	Schema.isMaxLength(MAX_AUTOMATION_RESULT_LENGTH),
@@ -98,9 +90,6 @@ const fitsGraphText = Schema.is(AutomationGraphText)
 
 const stepsJson = Schema.fromJsonString(Schema.Array(AutomationRunStep))
 const decodeStepsJson = Schema.decodeOption(stepsJson)
-const encodeStepsJson = Schema.encodeUnknownOption(stepsJson)
-const fitsStepsText = Schema.is(AutomationRunStepsText)
-
 const OPEN = "{{"
 const CLOSE = "}}"
 const TRIGGER_ROOT = "trigger"
@@ -1331,27 +1320,11 @@ export const isUsableGraphText = (
 		onSome: (graph) => graphProblems(graph, startingMessage ?? undefined, defaults).length === 0,
 	})
 
-export const isUsableGraphWithDefaults = (
-	graph: string,
-	startingMessage: string,
-	hasAgent: boolean,
-	hasEnvironment: boolean,
-): boolean =>
-	isUsableGraphText(graph, startingMessage, {
-		agent_id: hasAgent ? "configured" : null,
-		environment_id: hasEnvironment ? "configured" : null,
-	})
-
 export const isDefaultGraph = (graph: AutomationGraph): boolean =>
 	encodeGraph(graph) === encodeGraph(DEFAULT_GRAPH)
 
 export const decodeRunSteps = (text: string | undefined): ReadonlyArray<AutomationRunStep> =>
 	text === undefined ? [] : Option.getOrElse(decodeStepsJson(text), () => [])
-
-export const encodeRunSteps = (steps: ReadonlyArray<AutomationRunStep>): string | undefined =>
-	steps.length === 0
-		? undefined
-		: Option.getOrUndefined(Option.filter(encodeStepsJson(steps), fitsStepsText))
 
 const parseBody = Schema.decodeOption(Schema.fromJsonString(Schema.Json))
 

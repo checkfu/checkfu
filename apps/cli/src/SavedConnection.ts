@@ -198,7 +198,6 @@ export const disconnect = withConnectionMutation(
 )
 export const writeSavedConnection = (saved: SavedConnection) =>
 	withConnectionMutation(connection.write(saved))
-export const removeSavedConnection = withConnectionMutation(connection.remove)
 export const removeSavedConnectionIf = (matches: (saved: SavedConnection) => boolean) =>
 	withConnectionMutation(
 		Effect.flatMap(connection.read, (saved) =>

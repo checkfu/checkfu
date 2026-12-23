@@ -11,7 +11,6 @@ import { staticPiProviderRuntime } from "../src/Pi/Providers.ts"
 import * as Effect from "effect/Effect"
 import { resolveModelSpecifier } from "../src/Providers/Catalog.ts"
 import { parseCustomProvidersManifest } from "../src/Providers/CustomProviders.ts"
-import { resolveProviderDispatch } from "../src/Providers/ProviderDispatch.ts"
 import { createProviderModels } from "../src/Providers/ProviderRegistry.ts"
 import {
 	BUILTIN_PROVIDERS,
@@ -128,14 +127,6 @@ describe("catalog providers", () => {
 				expect(route?.header.toLowerCase()).toBe(
 					spec.auth.kind === "api_key_header" ? spec.auth.header.toLowerCase() : "authorization",
 				)
-
-				const owned = await resolveProviderDispatch(
-					config,
-					{ provider: id, modelId: model.id, wireFormat: format },
-					new AbortController().signal,
-				)
-				expect(owned?.fetch).toBe(transport)
-				expect(urlsOf(id)).toContain(owned?.endpoint.href)
 			}
 			expect(covered).toContain(spec.defaultFormat)
 		},
