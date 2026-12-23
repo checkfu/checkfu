@@ -1,11 +1,13 @@
-import { BudgetId, WorkspaceId } from "@checkfu/sdk/Schemas"
+import { BudgetId, SessionId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import type { Budget as BudgetResource, UsageEntry, UsageStorage } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
+import * as Schema from "effect/Schema"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
+import { SessionRunner } from "../Session/SessionRunner.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantWorkspaceBudgetRecord } from "../Tenant/TenantStore.ts"
 import { UsageStore, budgetPeriodKey } from "../Usage/UsageStore.ts"
@@ -43,6 +45,8 @@ const budgetResource = (state: TenantWorkspaceBudgetRecord, nowMs: number): Budg
 	}
 }
 
+const isSessionId = Schema.is(SessionId)
+
 const rejectBudgetMutation = (
 	id: BudgetId,
 	error: "not_found" | "archived" | "already_exists" | "invalid",
@@ -62,7 +66,23 @@ const rejectBudgetMutation = (
 export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers) =>
 	Effect.gen(function* () {
 		const tenants = yield* TenantClient
+		const runner = yield* SessionRunner
 		const random = yield* SecureRandom.SecureRandom
+
+		const requireTarget = (kind: "agent" | "session", id: string, workspaceId: WorkspaceId) =>
+			Effect.gen(function* () {
+				const target =
+					kind === "agent"
+						? yield* tenants.forTenant(workspaceId).getAgentV2(id)
+						: isSessionId(id)
+							? yield* runner.getSession(id, workspaceId)
+							: null
+				if (target === null || target.workspace_id !== workspaceId) {
+					return yield* reject(404, `${kind === "agent" ? "Agent" : "Session"} ${id} not found.`, {
+						resource_id: id,
+					})
+				}
+			})
 
 		const requireOwned = (id: BudgetId, workspaceId: WorkspaceId) =>
 			Effect.gen(function* () {
@@ -116,6 +136,9 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 							payload.soft_limit === undefined ? Math.floor(hardLimit * 0.8) : payload.soft_limit
 						if (softLimit > hardLimit) {
 							return yield* reject(400, "soft_limit must be less than or equal to hard_limit.")
+						}
+						if (scopeKind !== "workspace") {
+							yield* requireTarget(scopeKind, scopeResourceId, workspaceId)
 						}
 						const windowKind = payload.window_kind ?? "monthly"
 						const nowMs = yield* Clock.currentTimeMillis
