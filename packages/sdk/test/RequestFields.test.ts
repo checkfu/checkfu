@@ -28,3 +28,24 @@ it("names a missing field, with its path only when it is nested", () => {
 	expect(message({ model: { id: "m" } })).toBe('Missing field "name".')
 	expect(message({ name: "n", model: {} })).toBe('Missing field "id".\n  at ["model"]["id"]')
 })
+
+it("lists the values that select a union member when none matches", () => {
+	const decode = Schema.decodeUnknownEffect(
+		Schema.Struct({
+			graders: Schema.Array(
+				Schema.Union([
+					Schema.Struct({ type: Schema.Literal("contains"), case_sensitive: Schema.Boolean }),
+					Schema.Struct({ type: Schema.Literal("rubric"), prompt: Schema.String }),
+				]),
+			),
+		}),
+	)
+	const message = (grader: unknown) =>
+		requestSchemaMessage(Effect.runSync(Effect.flip(decode({ graders: [grader] }))))
+	for (const grader of [{ kind: "contains" }, { type: "containz" }]) {
+		expect(message(grader)).toBe(
+			'Expected "type" to be one of "contains", "rubric".\n  at ["graders"][0]',
+		)
+	}
+	expect(message({ type: "rubric" })).toBe('Missing field "prompt".\n  at ["graders"][0]["prompt"]')
+})
