@@ -14,6 +14,7 @@ import { artifactSearch } from "../artifact-search.ts"
 import { catalogOrigin } from "../catalog-navigation.ts"
 import { GetArtifact, RefreshArtifact } from "../effect-ui/ArtifactData.ts"
 import { actionLink, CatalogChanged, routeLink } from "../effect-ui/Collection.ts"
+import { loadFailure } from "../effect-ui/LoadFailure.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import {
 	artifactPath,
@@ -158,13 +159,12 @@ const ArtifactDetail = Html.component({
 			if (artifact === undefined) {
 				return issue === undefined
 					? h.p.attr("role", "status").children("Loading artifact…")
-					: Callout(h, "error", [
-							issue.message,
-							" ",
-							Button(h, { size: "sm", variant: "outline" })
-								.on("click", Message.Retry())
-								.children("Try again"),
-						])
+					: loadFailure<Message>(h, {
+							resource: "Artifact",
+							error: issue,
+							list: { href: backToArtifacts(h.props), label: "Artifacts", open: Message.Back() },
+							retry: Message.Retry(),
+						})
 			}
 			const { path, version: pinned, from } = h.props
 			const version = pinned ?? artifact.version

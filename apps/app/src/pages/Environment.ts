@@ -14,6 +14,7 @@ import { Effect, Schema } from "effect"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { ApiError, checkfu, isSignedOut } from "../api.ts"
 import { actionLink, CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
+import { loadFailure } from "../effect-ui/LoadFailure.ts"
 import {
 	ArchiveFailure,
 	archiveFailureOf,
@@ -710,13 +711,16 @@ export const EnvironmentPage = Html.component({
 					draftReview,
 					error === undefined
 						? h.p.attr("role", "status").children("Loading environment…")
-						: Callout(h, "error", [
-								error.message,
-								" ",
-								Button(h, { size: "sm", variant: "outline" })
-									.on("click", Message.Refetch())
-									.children("Try again"),
-							]),
+						: loadFailure<Message>(h, {
+								resource: "Environment",
+								error,
+								list: {
+									href: "/environments",
+									label: "Environments",
+									open: Message.ClickedLink({ href: "/environments" }),
+								},
+								retry: Message.Refetch(),
+							}),
 				)
 			}
 			const from = catalogOrigin(h.props.from, "/environments")

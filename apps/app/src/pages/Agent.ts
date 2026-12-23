@@ -17,6 +17,7 @@ import { sourceStyles } from "../agent-definition-styles.ts"
 import { toolStyles } from "../agent-tool-styles.ts"
 import { Agent, AgentKey, GetAgent, RefreshAgent } from "../effect-ui/AgentData.ts"
 import { actionLink, CatalogChanged, routeLink } from "../effect-ui/Collection.ts"
+import { loadFailure } from "../effect-ui/LoadFailure.ts"
 import {
 	ArchiveFailure,
 	archiveFailureOf,
@@ -553,13 +554,12 @@ const AgentDetail = Html.component({
 			if (agent === undefined) {
 				return error === undefined
 					? h.p.attr("role", "status").children("Loading agent…")
-					: Callout(h, "error", [
-							error.message,
-							" ",
-							Button(h, { size: "sm", variant: "outline" })
-								.on("click", Message.Retry())
-								.children("Try again"),
-						])
+					: loadFailure<Message>(h, {
+							resource: "Agent",
+							error,
+							list: { href: "/agents", label: "Agents", open: Message.Link({ href: "/agents" }) },
+							retry: Message.Retry(),
+						})
 			}
 			const readOnly = h.props.version !== undefined
 			const active = agent.archived_at === null

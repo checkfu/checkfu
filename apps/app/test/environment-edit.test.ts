@@ -170,6 +170,11 @@ it("keeps the loaded environment on a temporary failure and clears it on a confi
 		status = 404
 		await refreshFromVisibility()
 		await page.findByText("Environment not found.")
+		expect(page.getByRole("heading", { name: "Environment not found" })).toBeTruthy()
+		expect(page.getByRole("link", { name: "Environments" }).getAttribute("href")).toBe(
+			"/environments",
+		)
+		expect(page.queryByRole("button", { name: "Try again" })).toBeNull()
 		expect(page.queryByRole("heading", { name: environment.name })).toBeNull()
 		expect(page.queryByRole("button", { name: "Edit" })).toBeNull()
 	} finally {
