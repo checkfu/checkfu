@@ -3005,7 +3005,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 									}
 								})
 							const consolidated = yield* withRuntime(
-								consolidateNotes({ workspace_id: params.workspaceId, node, complete }),
+								consolidateNotes({
+									workspace_id: params.workspaceId,
+									run_id: params.runId,
+									node,
+									complete,
+								}),
 							)
 							return {
 								exit: consolidated.exit,

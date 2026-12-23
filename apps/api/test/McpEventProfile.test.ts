@@ -381,6 +381,7 @@ it.effect(
 			Layer.provide([
 				automationClient.layer,
 				tenantClient.layer,
+				repoClient.layer,
 				sessionClient.layer,
 				sessionRunnerLayer,
 				SessionInputsUnresolved,

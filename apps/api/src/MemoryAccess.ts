@@ -7,7 +7,6 @@ import type {
 } from "@checkfu/sdk/Schemas"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
-import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import {
 	MemoryVersionNotFound,
@@ -64,7 +63,11 @@ class MemoryPreconditionFailedError extends Schema.TaggedError<
 export const holdsOrIsHeldBy = (a: string, b: string): boolean =>
 	a.startsWith(`${b}/`) || b.startsWith(`${a}/`)
 
-export type MemoryWritePrecondition = WritePrecondition | { readonly type: "exclusive" }
+export type MemoryWritePrecondition =
+	| WritePrecondition
+	| { readonly type: "exclusive" }
+	/** Like `content_sha256`, but fails when another writer already saved the same text. */
+	| { readonly type: "replaces"; readonly content_sha256: string }
 
 export interface MemoryWrite {
 	readonly storeId: MemoryStoreId
@@ -75,6 +78,8 @@ export interface MemoryWrite {
 	readonly content_size_bytes: number
 	readonly precondition: MemoryWritePrecondition
 	readonly sessionId: string | null
+	/** Who saved it, when that is neither a session nor a call to the API. */
+	readonly author?: string
 	readonly workspaceId?: WorkspaceId
 }
 
@@ -83,7 +88,7 @@ export interface MemoryDelete {
 	readonly memoryId: MemoryId
 	readonly path?: string
 	readonly expected_content_sha256: string | null
-	readonly sessionId: string | null
+	readonly author: string
 	readonly workspaceId?: WorkspaceId
 }
 
@@ -147,22 +152,29 @@ const listAllLiveRecords = (
 		return collected
 	})
 
-export const MemoryAccess = Effect.gen(function* () {
-	const tenants = yield* TenantClient
-	const repoClient = Option.getOrUndefined(yield* Effect.serviceOption(RepoClient))
-
-	const resolveStore = (storeId: MemoryStoreId, workspaceId?: WorkspaceId) =>
-		workspaceId !== undefined
-			? tenants.forTenant(workspaceId).getMemoryStoreV2(storeId)
-			: tenants.getMemoryStoreById(storeId)
-
-	const versionedStoreFor = (store: TenantMemoryStoreRecord) =>
-		repoClient === undefined || store.lineage_id === ""
+/** Finds the version history of a memory store. Everything that writes a memory saves a version there. */
+export const MemoryVersions = Effect.gen(function* () {
+	const repoClient = yield* RepoClient
+	return (store: TenantMemoryStoreRecord) =>
+		store.lineage_id === ""
 			? null
 			: makeVersionedMemoryStoreFromStub(repoClient.forLineage(store.lineage_id), {
 					tenantId: store.workspace_id,
 					lineageId: store.lineage_id,
 				})
+})
+
+export const sessionAuthor = (sessionId: string) => `session:${sessionId}`
+export const automationRunAuthor = (runId: string) => `automation_run:${runId}`
+
+export const MemoryAccess = Effect.gen(function* () {
+	const tenants = yield* TenantClient
+	const versionedStoreFor = yield* MemoryVersions
+
+	const resolveStore = (storeId: MemoryStoreId, workspaceId?: WorkspaceId) =>
+		workspaceId !== undefined
+			? tenants.forTenant(workspaceId).getMemoryStoreV2(storeId)
+			: tenants.getMemoryStoreById(storeId)
 
 	const currentIndex = (
 		storeId: MemoryStoreId,
@@ -238,11 +250,14 @@ export const MemoryAccess = Effect.gen(function* () {
 			if (precondition.type === "present" && !isPresent) {
 				return yield* new MemoryNotFoundError({ memory_id: request.memoryId })
 			}
-			if (precondition.type === "content_sha256") {
+			if (precondition.type === "content_sha256" || precondition.type === "replaces") {
 				if (!isPresent) {
 					return yield* new MemoryNotFoundError({ memory_id: request.memoryId })
 				}
-				if (existing.content_sha256 === request.content_sha256) {
+				if (
+					precondition.type === "content_sha256" &&
+					existing.content_sha256 === request.content_sha256
+				) {
 					return writeOutcomeOf(existing)
 				}
 				if (existing.content_sha256 !== precondition.content_sha256) {
@@ -275,7 +290,8 @@ export const MemoryAccess = Effect.gen(function* () {
 			const versioned = versionedStoreFor(store)
 			let commitId: string | null = null
 			if (versioned !== null) {
-				const author = request.sessionId !== null ? `session:${request.sessionId}` : "api"
+				const author =
+					request.author ?? (request.sessionId === null ? "api" : sessionAuthor(request.sessionId))
 				const commit = yield* versioned.writeMemory({
 					path: request.path,
 					content: request.content,
@@ -288,7 +304,7 @@ export const MemoryAccess = Effect.gen(function* () {
 			const sqlPrecondition: TenantMemoryWritePrecondition =
 				precondition.type === "exclusive" || precondition.type === "absent"
 					? { type: "if_not_exists" }
-					: precondition.type === "content_sha256"
+					: precondition.type === "content_sha256" || precondition.type === "replaces"
 						? { type: "content_sha256", content_sha256: precondition.content_sha256 }
 						: precondition.type === "present" && isPresent
 							? { type: "content_sha256", content_sha256: existing.content_sha256 }
@@ -357,13 +373,13 @@ export const MemoryAccess = Effect.gen(function* () {
 				if (raced === null || raced.status !== "present") {
 					return yield* new MemoryNotFoundError({ memory_id: request.memoryId })
 				}
-				if (raced.content_sha256 === request.content_sha256) {
+				if (precondition.type !== "replaces" && raced.content_sha256 === request.content_sha256) {
 					return writeOutcomeOf(raced)
 				}
 				return yield* new MemoryPreconditionFailedError({
 					memory_id: request.memoryId,
 					content_sha256:
-						precondition.type === "content_sha256"
+						precondition.type === "content_sha256" || precondition.type === "replaces"
 							? precondition.content_sha256
 							: raced.content_sha256,
 				})
@@ -412,10 +428,9 @@ export const MemoryAccess = Effect.gen(function* () {
 			const versioned = versionedStoreFor(store)
 			let commitId: string | null = null
 			if (versioned !== null) {
-				const author = request.sessionId !== null ? `session:${request.sessionId}` : "api"
 				const commit = yield* versioned.deleteMemory({
 					path: existing.path,
-					author,
+					author: request.author,
 				})
 				commitId = commit.commitId
 			}

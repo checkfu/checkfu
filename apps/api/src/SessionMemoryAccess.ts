@@ -11,7 +11,7 @@ import * as Digest from "effect/crypto/Digest"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
-import { MemoryAccess } from "./MemoryAccess.ts"
+import { MemoryAccess, sessionAuthor } from "./MemoryAccess.ts"
 import type { MemoryWritePrecondition } from "./MemoryAccess.ts"
 import { measureContent, memoryIdOf } from "./MemoryIdentity.ts"
 import { SessionResources } from "./SessionResources.ts"
@@ -319,7 +319,7 @@ export const SessionMemoryAccess = Effect.gen(function* () {
 						memoryId,
 						path,
 						expected_content_sha256: expected,
-						sessionId,
+						author: sessionAuthor(sessionId),
 					})
 					.pipe(
 						Effect.map(({ content_sha256 }): MemoryOutcome => ({

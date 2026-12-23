@@ -294,6 +294,7 @@ const AutomationResourcesRuntimeLive = AutomationResourcesLive.pipe(
 		TenantClientLive,
 		SessionClientRuntimeLive,
 		SessionRunnerRuntimeLive,
+		RepoClientLive,
 		FileStoreLive,
 		ArtifactStoreLive,
 		ListingLive,
@@ -304,6 +305,7 @@ const AutomationRunExecutorRuntimeLive = AutomationRunExecutorLive.pipe(
 	Layer.provide([
 		AutomationClientRuntimeLive,
 		TenantClientLive,
+		RepoClientLive,
 		SessionClientRuntimeLive,
 		SessionRunnerRuntimeLive,
 		SessionInputsRuntimeLive,
