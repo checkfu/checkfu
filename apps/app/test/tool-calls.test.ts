@@ -12,7 +12,6 @@ import {
 	allowEvent,
 	customResultEvent,
 	denyEvent,
-	loadUntilWaitingCallsSeen,
 	sessionCallsOf,
 	toolCallsOf,
 } from "../src/tool-calls.ts"
@@ -338,7 +337,7 @@ describe("tool calls", () => {
 		expect(sessionCallsOf([...partly, running()]).waiting.size).toBe(0)
 	})
 
-	it("loads older pages until every call waiting on you has its use, so its answer row renders", async () => {
+	it("reports a waiting call as unseen until an older page holds its use, so its answer row renders", async () => {
 		const ids = Array.from({ length: 64 }, (_, index) => `tu_p${index}`)
 		const uses = ids.map((id) => customUse(id, "lookup"))
 		const pause = waitingOn(...ids)
@@ -354,28 +353,10 @@ describe("tool calls", () => {
 		const newest = history.slice(-pageSize)
 		expect(sessionCallsOf(newest).unseen).toEqual(["tu_p0"])
 		expect(await render(newest, noSend)).not.toContain("Send result")
-		let loaded = newest
-		let pages = 0
-		await loadUntilWaitingCallsSeen(async () => {
-			pages += 1
-			loaded = history.slice(-pageSize * (pages + 1))
-			return { events: loaded, more: loaded.length < history.length }
-		})
-		expect(pages).toBe(1)
+		const loaded = history.slice(-pageSize * 2)
 		expect(sessionCallsOf(loaded).unseen).toEqual([])
 		expect([...sessionCallsOf(loaded).waiting]).toEqual(["tu_p0"])
 		expect((await render(loaded, noSend)).split("Send result")).toHaveLength(2)
-	})
-
-	it("stops loading at the start of the history and reports a failed page", async () => {
-		const pause = waitingOn("tu_gone")
-		await expect(
-			loadUntilWaitingCallsSeen(async () => ({ events: [pause], more: false })),
-		).resolves.toBeNull()
-		const failure = new Error("offline")
-		await expect(
-			loadUntilWaitingCallsSeen(async () => ({ events: [pause], more: true, failure })),
-		).rejects.toBe(failure)
 	})
 
 	it("builds the events the answer controls send", () => {

@@ -1,3 +1,4 @@
+import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import { PendingBlock } from "@checkfu/ui/pending-block"
 import { PageHeader } from "@checkfu/ui/collection"
 import { CopyButton } from "@checkfu/ui/clipboard"
@@ -79,6 +80,7 @@ const styles = stylex.create({
 		padding: space.lg,
 	},
 })
+const RevokeTrigger = Html.ref("Integrations.revokeTrigger", "button")
 const EndpointInventory = Html.ref("Integrations.endpointInventory", "h2")
 const Reveal = Schema.Struct({
 	...InboundEndpoint.fields,
@@ -286,7 +288,11 @@ export const Integrations = Html.component({
 			RequestedRevoke: ($, { id }) =>
 				$.model.revoking ? $.model : $.evolve({ revokeTarget: id, revokeError: null }),
 			CancelRevoke: ($) =>
-				$.model.revoking ? $.model : $.evolve({ revokeTarget: null, revokeError: null }),
+				$.model.revoking || $.model.revokeTarget === null
+					? $.model
+					: $.evolve({ revokeTarget: null, revokeError: null }).run(
+							HtmlCommand.focus(RevokeTrigger.at($.model.revokeTarget), () => Component.noop),
+						),
 			Revoke: ($) =>
 				$.model.revokeTarget === null || $.model.revoking
 					? $.model
@@ -797,7 +803,8 @@ export const Integrations = Html.component({
 											),
 									),
 									Button(h, { variant: "outline", size: "sm" })
-										.disabled(revoking)
+										.ref(RevokeTrigger.at(binding.id))
+										.disabled(revoking || revokeTarget === binding.id)
 										.on("click", Message.RequestedRevoke({ id: binding.id }))
 										.children("Revoke"),
 								),
@@ -866,21 +873,14 @@ export const Integrations = Html.component({
 										})
 									: null,
 								revokeTarget === binding.id
-									? Callout(h, "info", [
-											h.p.children("Revoke this endpoint? It will stop accepting deliveries."),
-											h.div
-												.attrs(sx(styles.actions))
-												.children(
-													Button(h, { size: "sm", variant: "outline" })
-														.disabled(revoking)
-														.on("click", Message.CancelRevoke())
-														.children("Cancel"),
-													Button(h, { size: "sm", variant: "destructive" })
-														.disabled(revoking)
-														.on("click", Message.Revoke())
-														.children("Revoke endpoint"),
-												),
-										])
+									? ConfirmAction(h, {
+											id: `revoke-${binding.id}`,
+											label: revoking ? "Revoking…" : "Revoke endpoint",
+											description: "Revoke this endpoint? It will stop accepting deliveries.",
+											pending: revoking,
+											confirm: Message.Revoke(),
+											cancel: Message.CancelRevoke(),
+										})
 									: null,
 							)
 					}),

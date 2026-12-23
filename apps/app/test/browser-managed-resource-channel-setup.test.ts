@@ -188,11 +188,11 @@ it.skipIf(!required && !chrome)(
 					expect(
 						await evaluate<boolean>("document.documentElement.scrollWidth <= innerWidth"),
 					).toBe(true)
-					await click("Revoke channel")
-					await click("Keep channel")
+					await click("Revoke")
+					await click("Cancel")
 					expect(revokes).toBe(0)
+					await click("Revoke")
 					await click("Revoke channel")
-					await click("Confirm revoke")
 					await until(
 						() =>
 							evaluate<boolean>('new URL(location.href).searchParams.get("channel_id") === null'),
