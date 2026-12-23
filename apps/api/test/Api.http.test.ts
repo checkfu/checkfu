@@ -735,7 +735,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						[
 							"/v1/agents",
 							{ ...agent, model: { id: "gpt-4o-mini", speed: "fast" } },
-							'Unknown field "speed".\n  at ["model"]["speed"]',
+							'Unknown field "speed". Expected one of "id", "effort", "provider_credential_id".\n  at ["model"]["speed"]',
 						],
 						[
 							"/v1/environments",
@@ -750,7 +750,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						[
 							`/v1/sessions/${session.id}/events`,
 							{ events: [{ type: "user.interrupt", reason: "stop" }] },
-							'Unknown field "reason".\n  at ["events"][0]["reason"]',
+							'Unknown field "reason". Expected one of "id", "type".\n  at ["events"][0]["reason"]',
 						],
 					]
 					for (const [path, body, diagnostic] of cases) {
