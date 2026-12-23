@@ -185,7 +185,11 @@ class Errors(unittest.IsolatedAsyncioTestCase):
             self.addAsyncCleanup(client.aclose)
 
         for body, message in (
-            ({"name": "test"}, 'Missing key\n  at ["model"]'),
+            ({"name": "test"}, 'Missing field "model".'),
+            (
+                {"name": "test", "model": {"id": "m", "speed": 1}},
+                'Unknown field "speed". Expected one of "id", "effort".\n  at ["model"]["speed"]',
+            ),
             ({"name": "test", "model": "   "}, 'Model ID must not be blank.\n  at ["model"]'),
             ({"name": "", "model": "test"}, 'Expected a value with a length of at least 1\n  at ["name"]'),
             ({"sytem": "test"}, 'Unknown field "sytem". Did you mean "system"?'),

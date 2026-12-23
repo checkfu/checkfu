@@ -20,10 +20,13 @@ _ROUTES = json.loads(files(__package__).joinpath("routes.json").read_text("utf-8
 
 
 # Only schema diagnostics with no submitted values are safe in tracebacks.
+_NAME = r'"[a-zA-Z_]\w*"'
+_PATH = rf"\n  at (?:\[(?:{_NAME}|[0-9]+)\])+"
 _VALIDATION = re.compile(
-    r'(?:Missing key|Model ID must not be blank\.|Expected (?:string|no excess property|'
-    r'a value with a length of at least [0-9]+))\n  at (?:\[(?:"[a-zA-Z_]\w*"|[0-9]+)\])+'
-    r'|Unknown field "[a-zA-Z_]\w*"\.(?: Did you mean "[a-zA-Z_]\w*"\?)?',
+    rf"(?:Model ID must not be blank\.|Expected (?:string|a value with a length of at least [0-9]+)){_PATH}"
+    rf"|(?:Missing field {_NAME}\."
+    rf"|Unknown field {_NAME}\.(?: Did you mean {_NAME}\?| Expected (?:one of )?{_NAME}(?:, {_NAME})*\.)?)"
+    rf"(?:{_PATH})?",
     re.ASCII,
 )
 
@@ -45,7 +48,7 @@ class APIError(Exception):
                 "request_id": str(request_id),
                 "error": {"type": "invalid_request_error", "message": str(message)},
             } if self.status == 400 and request_id == self.request_id:
-                if len(message) <= 256 and _VALIDATION.fullmatch(message):
+                if len(message) <= 512 and _VALIDATION.fullmatch(message):
                     summary += ": " + " ".join(message.split())
         super().__init__(summary)
 

@@ -1041,7 +1041,7 @@ describe("OpenAPI toolsets on agents", () => {
 				])
 				expect(yield* refusal({ type: "agent_toolset", bogus: 1 })).toEqual([
 					400,
-					'Unknown field "bogus".\n  at ["tools"][0]["bogus"]',
+					'Unknown field "bogus". Expected one of "type", "prewarm", "default_config", "configs".\n  at ["tools"][0]["bogus"]',
 				])
 				expect(yield* refusal({ type: "nope" })).toEqual([
 					400,

@@ -24,55 +24,63 @@ export const closeSpelling = (a: string, b: string) => {
 	return Math.abs(a.length - b.length) <= limit && editDistance(a, b) <= limit
 }
 
-const correction = (ast: SchemaAST.AST, key: string) => {
+const MAX_LISTED_FIELDS = 12
+
+const hintFor = (ast: SchemaAST.AST, key: string) => {
 	if (!SchemaAST.isObjects(ast)) {
-		return undefined
+		return ""
 	}
-	let match: string | undefined
-	for (const { name } of ast.propertySignatures) {
-		if (typeof name === "string" && closeSpelling(key, name)) {
-			if (match !== undefined) {
-				return undefined
-			}
-			match = name
-		}
+	const names = ast.propertySignatures.flatMap(({ name }) => (typeof name === "string" ? name : []))
+	const [match, ...others] = names.filter((name) => closeSpelling(key, name))
+	if (match !== undefined && others.length === 0) {
+		return ` Did you mean ${JSON.stringify(match)}?`
 	}
-	return match
+	return names.length > 0 && names.length <= MAX_LISTED_FIELDS
+		? ` Expected ${names.length === 1 ? "" : "one of "}${names.map((name) => JSON.stringify(name)).join(", ")}.`
+		: ""
 }
 
 const formatIssue = SchemaIssue.makeFormatterDefault()
 
-const unknownField = (
+const atField = (path: ReadonlyArray<PropertyKey>, describe: (key: string) => string) => {
+	const key = path.at(-1)
+	if (typeof key !== "string") {
+		return undefined
+	}
+	const message = describe(key)
+	return path.length === 1
+		? message
+		: formatIssue(new SchemaIssue.Pointer(path, new SchemaIssue.InvalidValue({ message })))
+}
+
+const fieldMessage = (
 	issue: SchemaIssue.Issue,
 	path: ReadonlyArray<PropertyKey>,
 ): string | undefined => {
 	switch (issue._tag) {
 		case "Encoding":
-			return unknownField(issue.issue, path)
+			return fieldMessage(issue.issue, path)
 		case "Pointer":
-			return unknownField(issue.issue, [...path, ...issue.path])
+			return fieldMessage(issue.issue, [...path, ...issue.path])
 		case "Composite":
 		case "AnyOf": {
 			const [only] = issue.issues
-			return only !== undefined && issue.issues.length === 1 ? unknownField(only, path) : undefined
+			return only !== undefined && issue.issues.length === 1 ? fieldMessage(only, path) : undefined
 		}
-		case "UnexpectedKey": {
-			const key = path.at(-1)
-			if (typeof key !== "string") {
-				return undefined
-			}
-			const name = correction(issue.ast, key)
-			const hint = name === undefined ? "" : ` Did you mean ${JSON.stringify(name)}?`
-			const message = `Unknown field ${JSON.stringify(key)}.${hint}`
-			return path.length === 1
-				? message
-				: formatIssue(new SchemaIssue.Pointer(path, new SchemaIssue.InvalidValue({ message })))
-		}
+		case "MissingKey":
+			return issue.annotations?.messageMissingKey === undefined
+				? atField(path, (key) => `Missing field ${JSON.stringify(key)}.`)
+				: undefined
+		case "UnexpectedKey":
+			return atField(
+				path,
+				(key) => `Unknown field ${JSON.stringify(key)}.${hintFor(issue.ast, key)}`,
+			)
 		default:
 			return undefined
 	}
 }
 
-/** Describe an unexpected request field using its declared siblings and path. */
+/** Describe a missing or unexpected request field using its declared siblings and path. */
 export const requestSchemaMessage = (error: Schema.SchemaError) =>
-	unknownField(error.issue, []) ?? error.message
+	fieldMessage(error.issue, []) ?? error.message
