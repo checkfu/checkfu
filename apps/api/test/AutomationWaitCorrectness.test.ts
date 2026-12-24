@@ -220,6 +220,7 @@ const makeSharedAutomationCluster = (
 				publishRevision: (input) => Effect.sync(() => s().publishRevision(input)),
 				archive: (input) => Effect.sync(() => s().archive(input)),
 				upsertConfig: (input) => Effect.sync(() => s().upsertConfig(input)),
+				setPauseReason: (reason) => Effect.sync(() => s().setPauseReason(reason)),
 				getConfig: () => Effect.sync(() => s().getConfig()),
 				getRecord: (cursorKeys) => Effect.sync(() => s().getRecord(cursorKeys)),
 				armNextSchedule: () => Effect.void,

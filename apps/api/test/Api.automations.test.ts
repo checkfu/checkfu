@@ -214,13 +214,16 @@ const run = async <A>(
 	{
 		respond = async (model, context) =>
 			makeAssistantReply(model, null, `Done: ${extractLastUserText(context)}`, 4, 2),
-		mcpTools,
-	}: Pick<NonNullable<Parameters<typeof makePiDurableTestLayer>[1]>, "mcpTools"> & {
+		...harness
+	}: Pick<
+		NonNullable<Parameters<typeof makePiDurableTestLayer>[1]>,
+		"mcpTools" | "wrapAutomationClient"
+	> & {
 		readonly respond?: Parameters<typeof makePiDurableTestLayer>[0]
 	} = {},
 ): Promise<A> => {
 	const { layer, closeAll, automationClient } = makePiDurableTestLayer(respond, {
-		...(mcpTools === undefined ? {} : { mcpTools }),
+		...harness,
 		...(automationHttpNetwork === undefined ? {} : { automationHttpNetwork }),
 		...(systemOneNetwork === undefined
 			? {}
@@ -7818,6 +7821,52 @@ describe("Automations API", () => {
 				expect([pausedAgain.status, pausedAgain.body.status]).toEqual([200, "paused"])
 			}),
 		))
+
+	it("keeps an edit and an archive that land while a pause or unpause is under way", () => {
+		let meanwhile: Effect.Effect<unknown> = Effect.void
+		return run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const { agentId, environmentId } = yield* prerequisites(apiFetch)
+					const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						name: "Before",
+						agent: agentId,
+						environment_id: environmentId,
+						initial_events: message("Report."),
+					})
+					const url = `/v1/automations/${created.body.id}`
+					meanwhile = Effect.orDie(call(apiFetch, "POST", url, { name: "After" }))
+					const paused = yield* call<AutomationBody>(apiFetch, "POST", `${url}/pause`)
+					expect(paused.body).toMatchObject({ name: "After", revision: 2, status: "paused" })
+					meanwhile = Effect.orDie(call(apiFetch, "POST", `${url}/archive`))
+					expect((yield* call(apiFetch, "POST", `${url}/unpause`)).status).toBe(409)
+					expect((yield* call(apiFetch, "GET", url)).body).toMatchObject({ status: "archived" })
+				}),
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			{
+				wrapAutomationClient: (client) => ({
+					...client,
+					forAutomation: (id) => ({
+						...client.forAutomation(id),
+						getRecord: (cursorKeys) =>
+							client
+								.forAutomation(id)
+								.getRecord(cursorKeys)
+								.pipe(
+									Effect.tap(() => {
+										const now = meanwhile
+										meanwhile = Effect.void
+										return now
+									}),
+								),
+					}),
+				}),
+			},
+		)
+	})
 
 	it("pauses, unpauses and archives, and refuses changes once archived", () =>
 		run((apiFetch) =>
