@@ -1739,32 +1739,32 @@ export const makeSessionStore = (
 		}
 	}
 
-	const turnCost = (turn: number) => {
+	const turnSpend = (turn: number) => {
+		// The bare total_tokens is that of the row MAX picks, the turn's last request but for the `compact_` ones, by which Pi summarizes a full context.
 		const row = sqlOne(
 			sql,
-			"SELECT COALESCE(SUM(cost_micro_usd), 0) AS cost, COALESCE(SUM(status = 'settled' AND priced = 0), 0) AS unpriced, COALESCE(SUM(status = 'started'), 0) AS open FROM session_model_requests WHERE turn = ?",
+			"SELECT COALESCE(SUM(cost_micro_usd), 0) AS cost, COALESCE(SUM(status = 'settled' AND priced = 0), 0) AS unpriced, COALESCE(SUM(status = 'started'), 0) AS open, COALESCE(SUM(status = 'settled' AND substr(request_id, 1, 8) = 'compact_'), 0) AS compactions, MAX(CASE WHEN status = 'settled' AND total_tokens > 0 AND substr(request_id, 1, 8) != 'compact_' THEN rowid END) AS last, total_tokens AS used FROM session_model_requests WHERE turn = ?",
 			turn,
 		)
-		const unpriced = row === undefined ? 0 : rowNumber(row, "unpriced")
-		return {
-			micro_usd: unpriced > 0 || row === undefined ? null : rowNumber(row, "cost"),
-			unpriced_requests: unpriced,
-			settled: row === undefined || rowNumber(row, "open") === 0,
+		if (row === undefined) {
+			return { cost: { micro_usd: null, unpriced_requests: 0, settled: true } }
 		}
-	}
-
-	/** Pi names the requests that summarize a full context `compact_`. */
-	const turnContext = (turn: number) => {
-		const row = sqlOne(
-			sql,
-			"SELECT (SELECT total_tokens FROM session_model_requests WHERE turn = ? AND status = 'settled' AND total_tokens > 0 AND substr(request_id, 1, 8) != 'compact_' ORDER BY rowid DESC LIMIT 1) AS used, EXISTS (SELECT 1 FROM session_model_requests WHERE turn = ? AND status = 'settled' AND substr(request_id, 1, 8) = 'compact_') AS compacted",
-			turn,
-			turn,
-		)
-		const used = row === undefined ? null : rowNullableNumber(row, "used")
-		return row === undefined || used === null
-			? {}
-			: { context: { used_tokens: used, compacted: rowNumber(row, "compacted") === 1 } }
+		const unpriced = rowNumber(row, "unpriced")
+		return {
+			cost: {
+				micro_usd: unpriced > 0 ? null : rowNumber(row, "cost"),
+				unpriced_requests: unpriced,
+				settled: rowNumber(row, "open") === 0,
+			},
+			...(rowNullableNumber(row, "last") === null
+				? {}
+				: {
+						context: {
+							used_tokens: rowNumber(row, "used"),
+							compacted: rowNumber(row, "compactions") > 0,
+						},
+					}),
+		}
 	}
 
 	const insertEvent = (
@@ -1777,8 +1777,7 @@ export const makeSessionStore = (
 			input.type === "session.status_idle"
 				? JSON.stringify({
 						...JSON.parse(preparedJson),
-						cost: turnCost(input.turn),
-						...turnContext(input.turn),
+						...turnSpend(input.turn),
 					})
 				: preparedJson
 		const bytes =
