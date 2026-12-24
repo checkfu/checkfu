@@ -42,6 +42,23 @@ describe("ToolEventBounds and McpToolResult bounds", () => {
 		expect(calls.admitted()).toHaveLength(MAX_TOOL_CALLS_PER_TURN)
 	})
 
+	it("reports no more machine time than passed for calls that ran side by side", () => {
+		const at = (second: number) => `2026-01-01T00:00:0${second}.000Z`
+		const call = { started_at: at(0), duration_ms: 1500 }
+		expect(totalMachineTime([call, call, call, call])).toEqual(call)
+		expect(
+			totalMachineTime([
+				{ started_at: at(2), duration_ms: 4000 },
+				{ started_at: at(1), duration_ms: 3000, setup_ms: 500 },
+			]),
+		).toEqual({ started_at: at(1), duration_ms: 5000, setup_ms: 500 })
+		// Calls that ran one after another keep their sum, without the time between them.
+		expect(totalMachineTime([call, { started_at: at(5), duration_ms: 1000 }])).toEqual({
+			started_at: at(0),
+			duration_ms: 2500,
+		})
+	})
+
 	it("carries the machine time a workspace tool reported onto its result, failed or not", async () => {
 		const machine = { started_at: "2026-01-01T00:00:00.000Z", duration_ms: 1004 }
 		const ran = (name: string) =>

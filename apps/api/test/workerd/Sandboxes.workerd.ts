@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { sandboxesContract } from "../SandboxesContract.ts"
+import { sandboxesContract } from "./SandboxesContract.ts"
 import { parseResponseJson, startAlchemyDev, waitForDocker } from "./WorkerdStack.ts"
 
 const UNUSED_PROVIDER = "http://127.0.0.1:1"

@@ -3,8 +3,8 @@ import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Schedule from "effect/Schedule"
-import { Sandboxes, TIMED_OUT } from "../src/Sandbox/Sandboxes.ts"
-import type { ExecResult, Sandbox, SandboxError } from "../src/Sandbox/Sandboxes.ts"
+import { Sandboxes, TIMED_OUT } from "../../src/Sandbox/Sandboxes.ts"
+import type { ExecResult, Sandbox, SandboxError } from "../../src/Sandbox/Sandboxes.ts"
 
 class ContractBroken extends Data.TaggedError("ContractBroken")<{
 	readonly message: string
