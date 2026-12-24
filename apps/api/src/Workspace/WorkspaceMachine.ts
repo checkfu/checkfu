@@ -337,6 +337,7 @@ export interface WorkspaceMachineEvent {
 		| "workspace.machine.started"
 		| "workspace.machine.restored"
 		| "workspace.machine.replaced"
+		| "workspace.machine.set_up"
 		| "workspace.save.succeeded"
 		| "workspace.save.failed"
 		| "workspace.save.abandoned"
@@ -707,6 +708,7 @@ export const makeWorkspaceMachine = (options: {
 							session_id: options.key,
 							incarnation: sandbox.incarnation,
 							bytes,
+							open_ms: Math.max(0, startedAt - openedAt),
 							duration_ms: durationMs,
 						},
 					})
@@ -718,6 +720,7 @@ export const makeWorkspaceMachine = (options: {
 							session_id: options.key,
 							incarnation: sandbox.incarnation,
 							bytes,
+							open_ms: Math.max(0, startedAt - openedAt),
 							duration_ms: durationMs,
 							previous_incarnation: before.incarnation === "" ? null : before.incarnation,
 						},
@@ -1119,6 +1122,7 @@ export const makeWorkspaceMachine = (options: {
 							}
 							const env = options.environment?.() ?? {}
 							const provision = options.provision
+							const startedAt = clock()
 							const outcome = !hasSetup(setup)
 								? null
 								: provision === undefined
@@ -1135,6 +1139,18 @@ export const makeWorkspaceMachine = (options: {
 										)
 							if (outcome === undefined) {
 								return
+							}
+							if (outcome !== null) {
+								emit({
+									level: outcome.ok ? "info" : "warning",
+									event: "workspace.machine.set_up",
+									fields: {
+										session_id: options.key,
+										incarnation: sandbox.incarnation,
+										duration_ms: Math.max(0, clock() - startedAt),
+										ok: outcome.ok,
+									},
+								})
 							}
 							options.store.put(SETUP, {
 								incarnation: sandbox.incarnation,
