@@ -5787,8 +5787,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 										}),
 										Stream.flattenIterable,
 									)
+									// The first goes out at once: a proxy may hold the response's headers until its body starts.
 									const keepalive = Stream.tick(sseKeepaliveInterval).pipe(
-										Stream.drop(1),
 										Stream.as(SSE_KEEPALIVE_FRAME),
 									)
 									const response = HttpServerResponse.stream(
