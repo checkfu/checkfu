@@ -1,5 +1,6 @@
 import {
 	REVISION_JOB,
+	createAutomation,
 	publishRevision,
 	reconcileRevision,
 	PlatformDriver,
@@ -21,7 +22,14 @@ import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import { instrumentDurableObjectSql, readTurnTelemetryReporter } from "../Sqlite/TurnTelemetry.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { reconcileArchive } from "./AutomationArchive.ts"
-import { ARCHIVE_JOB, makeAutomationStore } from "./AutomationStore.ts"
+import {
+	ARCHIVE_JOB,
+	POLL_JOB,
+	SCHEDULE_JOB,
+	makeAutomationStore,
+	pollJob,
+	scheduleJob,
+} from "./AutomationStore.ts"
 import type {
 	AdmitRunResult,
 	AutomationConfigRecord,
@@ -35,11 +43,6 @@ import type {
 import type { PollRearm, PollTickInput } from "./AutomationPolling.ts"
 import type { ScheduleRearm, ScheduleTickInput } from "./AutomationScheduleFiring.ts"
 import { withObjectLogs } from "../ObjectLogs.ts"
-
-const SCHEDULE_TICK_JOB_ID = "automation:schedule-tick"
-const SCHEDULE_TICK_JOB_KIND = "automation_schedule_tick"
-const POLL_TICK_JOB_ID = "automation:poll-tick"
-const POLL_TICK_JOB_KIND = "automation_poll_tick"
 
 /** Payload of the schedule alarm job: the slot it fires, which a retried job's due time no longer shows. */
 const ScheduleTickPayload = Schema.Struct({ scheduledAt: Schema.Finite })
@@ -120,6 +123,9 @@ export type AutomationObjectShape = {
 	readonly changeDraft: (
 		input: Parameters<AutomationStore["changeDraft"]>[0],
 	) => Effect.Effect<boolean>
+	readonly create: (
+		input: Parameters<AutomationStore["create"]>[0],
+	) => ReturnType<typeof createAutomation>
 	readonly publishRevision: (
 		input: Parameters<AutomationStore["publishRevision"]>[0],
 	) => ReturnType<typeof publishRevision>
@@ -133,17 +139,11 @@ export type AutomationObjectShape = {
 	readonly getRecord: (
 		cursorKeys: ReadonlyArray<string>,
 	) => Effect.Effect<ReturnType<AutomationStore["getRecord"]>>
-	readonly armNextSchedule: (nextDueAtMs: number) => Effect.Effect<void>
 	readonly armMcpEventRecovery: (input: {
 		readonly workspaceId: string
 		readonly subscriptionId: string
 		readonly dueAtMs: number
 	}) => Effect.Effect<void>
-	/**
-	 * Arms the poll alarm at `dueAtMs` unless one is waiting for an earlier time. A poll already due
-	 * may be running with the configuration it read before, so it does not count as waiting.
-	 */
-	readonly armPolling: (dueAtMs: number) => Effect.Effect<void>
 	readonly getPollingCursor: (cursorKey: string) => Effect.Effect<string | null>
 	readonly setPollingCursor: (cursorKey: string, cursorValue: string) => Effect.Effect<void>
 	readonly admitRun: (input: {
@@ -237,15 +237,6 @@ export const AutomationDOLive = AutomationDO.make(
 		const store = () => (storeInstance ??= makeAutomationStore(sql))
 		const alarms = () => (alarmsInstance ??= makeAlarmJobs(sql, alarmPlatform))
 
-		const armSchedule = (dueAt: number, scheduledAt: number) =>
-			alarms().schedule({
-				jobId: SCHEDULE_TICK_JOB_ID,
-				kind: SCHEDULE_TICK_JOB_KIND,
-				dueAt,
-				payload: { scheduledAt },
-				policy: "retry",
-			})
-
 		const fireSchedule = async (
 			job: AlarmJobRecord,
 			run: (effect: Effect.Effect<ScheduleRearm>) => Promise<ScheduleRearm>,
@@ -291,7 +282,7 @@ export const AutomationDOLive = AutomationDO.make(
 			const retrying = rearm.type === "arm" && rearm.dueAt !== rearm.scheduledAt
 			current.patchDetails({ schedule_retry_at: retrying ? rearm.dueAt : null })
 			if (rearm.type === "arm") {
-				await armSchedule(rearm.dueAt, rearm.scheduledAt)
+				await alarms().schedule(scheduleJob(rearm.dueAt, rearm.scheduledAt))
 			}
 			if (rearm.type === "exhausted") {
 				exhaustSchedule(current)
@@ -314,14 +305,6 @@ export const AutomationDOLive = AutomationDO.make(
 					),
 			)
 		}
-
-		const armPoll = (dueAt: number) =>
-			alarms().schedule({
-				jobId: POLL_TICK_JOB_ID,
-				kind: POLL_TICK_JOB_KIND,
-				dueAt,
-				policy: "retry",
-			})
 
 		const firePoll = async (
 			job: AlarmJobRecord,
@@ -358,7 +341,7 @@ export const AutomationDOLive = AutomationDO.make(
 			) {
 				return
 			}
-			await armPoll(rearm.dueAt)
+			await alarms().schedule(pollJob(rearm.dueAt))
 		}
 
 		const reconcile = () =>
@@ -395,11 +378,10 @@ export const AutomationDOLive = AutomationDO.make(
 										store().serializeRevision(reconcileRevision(store(), tenants)),
 									),
 								[ARCHIVE_JOB]: () => Effect.runPromiseWith(context)(reconcile()),
-								[SCHEDULE_TICK_JOB_KIND]: (job) =>
-									fireSchedule(job, Effect.runPromiseWith(context)),
+								[SCHEDULE_JOB]: (job) => fireSchedule(job, Effect.runPromiseWith(context)),
 								[MCP_EVENT_RECOVERY_JOB_KIND]: (job) =>
 									recoverMcpEvent(job, Effect.runPromiseWith(context)),
-								[POLL_TICK_JOB_KIND]: (job) => firePoll(job, Effect.runPromiseWith(context)),
+								[POLL_JOB]: (job) => firePoll(job, Effect.runPromiseWith(context)),
 							},
 							store().getConfig() === null ? { batchSize: 1 } : undefined,
 						)
@@ -417,6 +399,7 @@ export const AutomationDOLive = AutomationDO.make(
 					yield* Effect.promise(() => alarms().cancel(pending.jobId))
 				}),
 			changeDraft: (input) => Effect.sync(() => store().changeDraft(input)),
+			create: (input) => Effect.suspend(() => createAutomation(store(), tenants, input, alarms())),
 			publishRevision: (input) =>
 				Effect.suspend(() => publishRevision(store(), tenants, input, alarms())),
 			archive: (input) =>
@@ -436,14 +419,14 @@ export const AutomationDOLive = AutomationDO.make(
 					}),
 				),
 			upsertConfig: (input) => Effect.sync(() => store().upsertConfig(input)),
-			setPauseReason: (reason) => Effect.sync(() => store().setPauseReason(reason)),
+			setPauseReason: (reason) =>
+				Effect.promise(async () => {
+					const changed = store().setPauseReason(reason)
+					await alarms().syncPlatformAlarm()
+					return changed
+				}),
 			getConfig: () => Effect.sync(() => store().getConfig()),
 			getRecord: (cursorKeys) => Effect.sync(() => store().getRecord(cursorKeys)),
-			armNextSchedule: (nextDueAtMs) =>
-				Effect.promise(async () => {
-					store()
-					await armSchedule(nextDueAtMs, nextDueAtMs)
-				}),
 			armMcpEventRecovery: (input) =>
 				Effect.promise(async () => {
 					store()
@@ -455,18 +438,6 @@ export const AutomationDOLive = AutomationDO.make(
 						policy: "retry",
 					})
 				}),
-			armPolling: (dueAtMs) =>
-				Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-					Effect.promise(async () => {
-						store()
-						const pending = alarms()
-							.list()
-							.find((job) => job.jobId === POLL_TICK_JOB_ID)
-						if (pending === undefined || pending.dueAt <= nowMs || pending.dueAt > dueAtMs) {
-							await armPoll(dueAtMs)
-						}
-					}),
-				),
 			getPollingCursor: (cursorKey) => Effect.sync(() => store().getPollingCursor(cursorKey)),
 			setPollingCursor: (cursorKey, cursorValue) =>
 				Effect.sync(() => store().setPollingCursor(cursorKey, cursorValue)),

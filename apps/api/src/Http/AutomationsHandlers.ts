@@ -1,7 +1,6 @@
 import { requestSchemaMessage } from "@checkfu/sdk/RequestFields"
 import type { TenantAutomationResourceClaimResult } from "../Tenant/TenantResourceStore.ts"
 import { collectAutomationResourceRefs } from "../Workflow/PlatformDispatch.ts"
-import { makeAutomationListingRow } from "../Workflow/AutomationArchive.ts"
 import {
 	AutomationId,
 	DEFAULT_DECIDE_MODEL,
@@ -17,7 +16,6 @@ import {
 	calibrateDecision,
 	criteriaArtifactRead,
 	decodeAutomationPolling,
-	decodePlatformAutomationConfig,
 	encodeAutomationPolling,
 	encodePlatformAutomationConfig,
 	hasAutomationSessionInputs,
@@ -31,7 +29,6 @@ import {
 	scheduleFromPublic,
 	sessionIdOfNextRun,
 	triggerContext,
-	upcomingOccurrences,
 } from "@checkfu/domain/Automation"
 import type {
 	AutomationDelivery,
@@ -40,12 +37,7 @@ import type {
 } from "@checkfu/domain/Automation"
 import { AgentId } from "@checkfu/domain/Agent"
 import { EnvironmentId } from "@checkfu/domain/Environment"
-import {
-	LISTED,
-	containsListingTime,
-	listingCursor,
-	parseListingCursor,
-} from "@checkfu/domain/Listing"
+import { containsListingTime, listingCursor, parseListingCursor } from "@checkfu/domain/Listing"
 import type { ListingEntry } from "@checkfu/domain/Listing"
 import { EMPTY_RESOURCE_METADATA, encodeResourceMetadata } from "@checkfu/domain/ResourceMetadata"
 import { SessionId } from "@checkfu/domain/Session"
@@ -553,35 +545,6 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					purpose,
 					workspaceId,
 				)
-			}
-		})
-
-		const armAlarmsIfActive = Effect.fnUntraced(function* (
-			id: AutomationId,
-			status: "active" | "paused" | "archived",
-			scheduleJson: string | null,
-		) {
-			if (status !== "active") {
-				return
-			}
-			const stub = automations.forAutomation(id)
-			const nowMs = yield* Clock.currentTimeMillis
-			const polling = decodeAutomationPolling((yield* stub.getDetails()).polling_json ?? undefined)
-			if (polling !== undefined) {
-				yield* stub.armPolling(nowMs + polling.every_seconds * 1000).pipe(Effect.ignore)
-			}
-			const schedule = parseAutomationScheduleJson(scheduleJson)
-			if (schedule === null) {
-				return
-			}
-			const nextDue =
-				schedule.type === "cron"
-					? upcomingOccurrences(schedule.expression, schedule.timezone, nowMs, 1)[0]
-					: schedule.at > nowMs
-						? schedule.at
-						: undefined
-			if (nextDue !== undefined) {
-				yield* stub.armNextSchedule(nextDue).pipe(Effect.ignore)
 			}
 		})
 
@@ -1551,7 +1514,6 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			if (result.kind === "conflict") {
 				return yield* reject(409, "The draft changed. Reload it before trying again.")
 			}
-			yield* armAlarmsIfActive(id, result.config.status, scheduleJson)
 			yield* publishAutomationEvent("automation.updated", id, workspace_id, `r${nextRevision}`)
 			return { automation_id: id, revision: nextRevision, draft_revision: nextDraftRevision }
 		})
@@ -1610,17 +1572,17 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const id = AutomationId.make(identity.id)
 			const commandId = identity.options?.commandId
 			const autoStub = automations.forAutomation(id)
-			const existingConfig = yield* autoStub.getConfig()
-			if (existingConfig !== null) {
-				if (existingConfig.tenantId !== workspaceId) {
-					return yield* reusedKey
-				}
+			const presentCreated = Effect.gen(function* () {
 				const storedCmd = yield* autoStub.getPollingCursor(CREATE_CMD_KEY)
 				if (commandId === undefined || (storedCmd !== null && storedCmd !== commandId)) {
 					const problem = automationScheduleProblem(schedule, storedGraphFields.graph)
 					return yield* problem === null ? reusedKey : rejectUnusableSchedule(problem)
 				}
 				return yield* present(yield* loadAutomation(id, workspaceId))
+			})
+			const existingConfig = yield* autoStub.getConfig()
+			if (existingConfig !== null) {
+				return yield* existingConfig.tenantId === workspaceId ? presentCreated : reusedKey
 			}
 
 			const createProblem = automationScheduleProblem(
@@ -1683,86 +1645,37 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					? EMPTY_RESOURCE_METADATA
 					: encodeResourceMetadata(payload.metadata)
 			yield* claimAutomationResources(workspaceId, id, agent_id, environment_id, graph, false)
-			const createdConfig = yield* autoStub.upsertConfig({
+			const created = yield* autoStub.create({
 				automationId: id,
-				tenantId: workspaceId,
-				name: payload.name,
-				status: "active",
-				graphJson,
+				workspace: workspaceId,
+				parentSessionId: null,
 				scheduleCron: schedule?.type === "cron" ? schedule.expression : null,
+				metadata: metadataJson,
+				definition: {
+					name: payload.name,
+					description: payload.description ?? null,
+					agent_id: agent_id ?? "",
+					agent_profile,
+					agent_version: resolvedAgentVersion ?? 0,
+					environment_id: environment_id ?? "",
+					text: text ?? "",
+					schedule_json: scheduleJson,
+					graph_json: graphJson,
+					polling_json: polling ?? null,
+					platform_config_json: platform_triggers ?? null,
+					session_inputs_json: sessionInputsJson,
+				},
+				marks: commandId === undefined ? {} : { [CREATE_CMD_KEY]: commandId },
 			})
-			const createdDetails = yield* autoStub.patchDetails({
-				description: payload.description ?? null,
-				agent_id: agent_id ?? "",
-				agent_profile,
-				agent_version: resolvedAgentVersion ?? 0,
-				environment_id: environment_id ?? "",
-				text: text ?? "",
-				schedule_json: scheduleJson,
-				polling_json: polling ?? null,
-				platform_config_json: platform_triggers ?? null,
-				session_inputs_json: sessionInputsJson,
-				metadata_json: metadataJson,
-				parent_session_id: null,
-				runs_count: 0,
-				revision: 1,
-				pause_reason: null,
-				archived_at: null,
-			})
-			yield* autoStub.recordVersion({
-				version: 1,
-				name: payload.name,
-				description: payload.description ?? null,
-				agent_id: agent_id ?? "",
-				agent_profile,
-				agent_version: resolvedAgentVersion ?? 0,
-				environment_id: environment_id ?? "",
-				text: text ?? "",
-				schedule_json: scheduleJson,
-				graph_json: graphJson,
-				polling_json: polling ?? null,
-				platform_config_json: platform_triggers ?? null,
-				session_inputs_json: sessionInputsJson,
-			})
-			if (commandId !== undefined) {
-				yield* autoStub.setPollingCursor(CREATE_CMD_KEY, commandId)
+			if (created.kind === "exists") {
+				return yield* presentCreated
 			}
-			yield* tenants.directory.registerAutomationDirectory(id, workspaceId)
-			const listed = yield* tenant.recordListingRows(
-				[
-					makeAutomationListingRow({
-						id,
-						workspace_id: workspaceId,
-						created_at: createdConfig.createdAt,
-						name: payload.name,
-						revision: 1,
-						agent_id,
-						status: LISTED,
-						parent_session_id: null,
-					}),
-				],
-				[],
-			)
-			if (listed === false) {
-				yield* autoStub.erase()
-				yield* tenants.directory.deleteAutomationDirectory(id)
+			if (created.kind === "erasing") {
 				return yield* rejectWorkspaceErasing(workspaceId)
 			}
-			const snapshot = yield* autoStub.getDetails()
-			if (!snapshot.platformEditing) {
-				yield* tenant.indexPlatform({
-					id,
-					workspace: workspaceId,
-					epoch: 0,
-					events: decodePlatformAutomationConfig(snapshot.platform_config_json ?? undefined).map(
-						(trigger) => trigger.event,
-					),
-				})
-			}
-			yield* armAlarmsIfActive(id, "active", scheduleJson)
 			yield* publishAutomationEvent("automation.created", id, workspaceId, "created")
 			const stats = yield* readAutomationStats(autoStub)
-			return yield* present({ config: createdConfig, details: createdDetails, stats })
+			return yield* present({ config: created.config, details: created.details, stats })
 		})
 
 		const tryUpdate = Effect.fnUntraced(function* (
@@ -1983,7 +1896,6 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				)
 			}
 			const { config: updatedConfig, details: updatedDetails } = result
-			yield* armAlarmsIfActive(id, updatedConfig.status, scheduleJson)
 			yield* publishAutomationEvent("automation.updated", id, workspaceId, `r${nextRevision}`)
 			return yield* present({
 				config: updatedConfig,
@@ -2012,7 +1924,6 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				return yield* rejectArchived(`Automation ${id} is archived.`, id)
 			}
 			const { config, details } = changed
-			yield* armAlarmsIfActive(id, config.status, details.schedule_json)
 			yield* publishAutomationEvent(
 				paused ? "automation.paused" : "automation.unpaused",
 				id,
