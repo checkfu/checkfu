@@ -256,15 +256,6 @@ export const makeUsageStoreMemory = () => {
 	}
 }
 
-export const RUNAWAY_SPEND_ABORT_MULTIPLIER = 2
-
-export const shouldAbortRunawaySpend = (
-	settledUnits: number,
-	limitUnits: number | undefined,
-): boolean =>
-	limitUnits !== undefined &&
-	(limitUnits <= 0 ? settledUnits > 0 : settledUnits >= limitUnits * RUNAWAY_SPEND_ABORT_MULTIPLIER)
-
 /**
  * Asks the workspace how its blocking budgets stand for a session. A workspace that cannot answer
  * is `unavailable`: a spend guard does not admit work it cannot account for.
@@ -274,8 +265,6 @@ export const workspaceBudgetAdmission = (input: {
 	readonly agentId: string
 	readonly sessionId: string
 	readonly nowMs: number
-	/** Machine time spent but not recorded yet, counted against blocking machine_ms budgets. */
-	readonly pendingMachineMs?: number
 }): Effect.Effect<WorkspaceBudgetAdmission | "unavailable"> =>
 	Effect.gen(function* () {
 		const tenants = Option.getOrUndefined(yield* Effect.serviceOption(TenantClient))
@@ -287,9 +276,6 @@ export const workspaceBudgetAdmission = (input: {
 			agent_id: input.agentId,
 			session_id: input.sessionId,
 			now_ms: input.nowMs,
-			...(input.pendingMachineMs === undefined
-				? {}
-				: { pending_machine_ms: input.pendingMachineMs }),
 		})
 	}).pipe(
 		Effect.catchDefect(() => Effect.succeed("unavailable" as const)),

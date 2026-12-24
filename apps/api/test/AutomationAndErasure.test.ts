@@ -246,7 +246,7 @@ describe("AutomationDO and AutomationRunDO", () => {
 						state: { type: "done", sessionId: "s", output: "private" },
 					})
 					yield* run.armDrive(0)
-					yield* run.finishRun({
+					yield* run.endRun({
 						status: "completed",
 						outputsJson: '"private"',
 						error: null,

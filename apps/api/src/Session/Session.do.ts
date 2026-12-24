@@ -1559,8 +1559,7 @@ export const makeSessionObjectController = (
 			details.deleted ||
 			details.archived ||
 			state.status === "terminated" ||
-			state.status === "paused" ||
-			details.paused
+			state.status === "paused"
 		) {
 			return
 		}
@@ -1682,10 +1681,7 @@ export const makeSessionObjectController = (
 				}
 				await runEffect(publishCommittedEventEffect(snapshot.meta.sessionId, released))
 				// A message that comes due while the turn waits for answers ends that turn, as a sent one does.
-				if (
-					(snapshot.state.status === "paused" || snapshot.details.paused) &&
-					canBuildInDoRunner()
-				) {
+				if (snapshot.state.status === "paused" && canBuildInDoRunner()) {
 					localSessionId = snapshot.meta.sessionId
 					await runEffect(
 						withInDoRunner((runner) =>
@@ -1749,9 +1745,6 @@ export const makeSessionObjectController = (
 					...(input.max_cost_micro_usd === undefined
 						? {}
 						: { max_cost_micro_usd: input.max_cost_micro_usd }),
-					...(input.turn_machine_ms === undefined
-						? {}
-						: { turn_machine_ms: input.turn_machine_ms }),
 				})
 			}),
 		)
@@ -1864,7 +1857,6 @@ export const makeSessionObjectController = (
 						action.type === "interrupt_turn" ||
 						action.type === "pause_for_action" ||
 						action.type === "archive" ||
-						result.abortedForRunawaySpend ||
 						result.failedByRecoveryExhaustion
 					) {
 						await syncRecoveryAlarm(nowMs, result.state)
@@ -2075,7 +2067,7 @@ export const makeSessionObjectController = (
 				Effect.promise(async () => {
 					const currentStore = store()
 					const result = currentStore.applyAction({ type: "tenant_budget_stop" }, nowMs)
-					if (result.abortedForRunawaySpend || recoveryAlarmArmed) {
+					if (recoveryAlarmArmed) {
 						await syncRecoveryAlarm(nowMs, result.state)
 					}
 					await scheduleOutboxFlush(nowMs)
@@ -2315,9 +2307,6 @@ export const makeSessionObjectController = (
 					...(input.max_cost_micro_usd === undefined
 						? {}
 						: { max_cost_micro_usd: input.max_cost_micro_usd }),
-					...(input.turn_machine_ms === undefined
-						? {}
-						: { turn_machine_ms: input.turn_machine_ms }),
 				})
 				if (outcome.allowed) {
 					return { ok: true as const }
@@ -2345,7 +2334,7 @@ export const makeSessionObjectController = (
 					cache_write_1h_tokens: input.cache_creation_1h_input_tokens,
 				},
 				record_workspace_budgets: input.usage_known,
-			}).pipe(Effect.map(({ ok }) => ({ ok })))
+			})
 		},
 	}
 

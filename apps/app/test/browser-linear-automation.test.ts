@@ -252,6 +252,7 @@ it.skipIf(!required && !chrome)(
 								const issue = await linear.openIssue(title, rawDescription)
 								expect(await linear.readIssue(issue.id)).toEqual({ id: issue.id, title })
 								expect(linear.deliveries).toHaveLength(1)
+								await linear.answered()
 								expect(receipts).toHaveLength(1)
 								const [receipt] = receipts
 								assert.ok(receipt, "Expected a receipt for the provider's signed delivery.")

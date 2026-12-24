@@ -6,7 +6,6 @@ import {
 import * as Schema from "effect/Schema"
 
 const Accepted = Schema.Struct({ ok: Schema.Literal(true) })
-const Receipt = Schema.Union([Accepted, Schema.Struct({ ok: Schema.Literal(false) })])
 
 /** RPC schema definitions for beginning and settling model usage against the spend ledger. */
 export const ModelUsageCalls = {
@@ -20,7 +19,17 @@ export const ModelUsageCalls = {
 			}),
 		]),
 	},
-	settleModelUsage: { args: Schema.Tuple([Schema.Struct(settleModelUsageInput)]), result: Receipt },
+	settleModelUsage: {
+		args: Schema.Tuple([Schema.Struct(settleModelUsageInput)]),
+		result: Schema.Union([
+			Schema.Struct({
+				ok: Schema.Literal(true),
+				/** Spend stopped the turn, so nothing more of it may run. */
+				abortRunaway: Schema.optionalKey(Schema.Boolean),
+			}),
+			Schema.Struct({ ok: Schema.Literal(false) }),
+		]),
+	},
 }
 
 /** Tagged error raised when the spend ledger refuses a model call with a stop reason. */
@@ -40,7 +49,8 @@ export type SettleUsageInput = (typeof ModelUsageCalls.settleModelUsage.args.Typ
 /** Interface recording model request admission and settlement against a usage ledger. */
 export interface ModelUsageRecorder {
 	readonly begin: (input: BeginUsageInput) => Promise<void>
-	readonly settle: (input: SettleUsageInput) => Promise<void>
+	/** Answers `stopped` when spend stopped the turn. */
+	readonly settle: (input: SettleUsageInput) => Promise<"stopped" | undefined>
 }
 
 /** Wraps raw begin/settle ledger calls into a `ModelUsageRecorder` that throws on refusal. */
@@ -66,5 +76,6 @@ export const makeModelUsageRecorder = (ledger: {
 		if (!receipt.ok) {
 			throw new Error("Model usage settlement refused.")
 		}
+		return receipt.abortRunaway === true ? "stopped" : undefined
 	},
 })

@@ -186,4 +186,14 @@ export const SESSION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE INDEX events_spilled_idx ON events (seq) WHERE spillover_r2_key IS NOT NULL",
 		],
 	},
+	{
+		// A spend stop used to make the session idle before its turn had an ending. One that never got it is
+		// stopped as it is now, `running`, and the recovery tick ends it.
+		version: 26,
+		name: "end_turns_stopped_by_spend",
+		statements: [
+			"UPDATE session_meta SET state_json = json_set(state_json, '$.status', 'running', '$.lastStopReason', NULL, '$.spend.tenantBudgetBlocked', json('true')) WHERE json_extract(state_json, '$.status') = 'idle' AND json_extract(state_json, '$.lastStopReason') = 'budget_reached' AND EXISTS (SELECT 1 FROM session_details WHERE open_model_request_id IS NOT NULL AND archived = 0 AND deleted = 0)",
+			"INSERT OR IGNORE INTO alarm_jobs (job_id, kind, due_at, payload_json, max_attempts) SELECT 'session:recovery-tick', 'session_recovery_tick', 0, 'null', 0 FROM session_meta m, session_details d WHERE json_extract(m.state_json, '$.status') = 'running' AND json_extract(m.state_json, '$.spend.tenantBudgetBlocked') = 1 AND d.open_model_request_id IS NOT NULL",
+		],
+	},
 ]

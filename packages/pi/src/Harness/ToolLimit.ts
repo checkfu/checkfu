@@ -11,6 +11,8 @@ export const REPEATED_CALLS_MESSAGE =
 const TOOL_LIMIT_KEY = "harness-tool-limit:"
 /** Where a turn's reaching the agent's limit of identical tool calls in a row is kept. */
 export const REPEATED_CALLS_KEY = "harness-repeated-calls:"
+/** Where a turn's stop by a spend limit is kept. */
+export const SPEND_STOP_KEY = "harness-spend-stop:"
 const MAX_CACHED_OPERATIONS = 64
 
 export const toolLimitLog = (

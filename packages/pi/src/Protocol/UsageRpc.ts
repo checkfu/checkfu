@@ -13,8 +13,6 @@ export const beginModelUsageInput = {
 	pricing_json: UsageJson,
 	/** The most the request can cost at its saved price, its whole input plus its largest output; absent when unpriced. */
 	max_cost_micro_usd: Schema.optionalKey(NonNegativeInt),
-	/** Machine time, start and setup included, of the turn's tool calls so far: the session records it only when the turn's events arrive. */
-	turn_machine_ms: Schema.optionalKey(NonNegativeInt),
 }
 
 export const settleModelUsageInput = {

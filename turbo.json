@@ -73,7 +73,11 @@
 		},
 		"@checkfu/release#test": {
 			"dependsOn": ["transit"],
-			"inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/.github/workflows/verify-candidate.yml"],
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"$TURBO_ROOT$/.github/workflows/ci.yml",
+				"$TURBO_ROOT$/.github/workflows/verify-candidate.yml"
+			],
 			"cache": false
 		}
 	}

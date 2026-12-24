@@ -106,7 +106,6 @@ export const mountReadFixture = (size: number, manifestFiles: number, backing?: 
 			open_model_request_id: null,
 			model_requests_started: 0,
 			awaiting_ids_json: "[]",
-			paused: false,
 			asked_calls: 0,
 			interrupted: false,
 		}

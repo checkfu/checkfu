@@ -19,6 +19,7 @@ export {
 	createCheckfuRegistry as createPiTestRegistry,
 	mapAssistantMessageToOutcome,
 } from "../Pi/PiRefusals.ts"
+export { recordModelRequests } from "../Pi/PiModelUsage.ts"
 export { blockAtGate } from "../Pi/PiRejection.ts"
 export { STORAGE_ROW_BYTES } from "../Pi/PiResultBounds.ts"
 export { builtinToolOf } from "../Protocol/BuiltinTools.ts"
@@ -43,3 +44,4 @@ export {
 	scriptedDirectiveHandler,
 } from "./ScriptedModel.ts"
 export type { ScriptedDirectives, ScriptedToolInvocation } from "./ScriptedModel.ts"
+export { withMachineTime } from "../Workspace/PiWorkspace.ts"

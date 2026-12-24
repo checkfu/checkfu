@@ -21,9 +21,13 @@ import * as Schema from "effect/Schema"
 import * as Semaphore from "effect/Semaphore"
 import { canonicalSessionOf } from "../Harness/RuntimeConversation.ts"
 import { failedHarnessTurn } from "../Harness/HarnessTurn.ts"
-import { REPEATED_CALLS_KEY, toolLimitLog } from "../Harness/ToolLimit.ts"
+import { REPEATED_CALLS_KEY, SPEND_STOP_KEY, toolLimitLog } from "../Harness/ToolLimit.ts"
 import { replayAnswersExtension, replayGateExtension, replayLog } from "./PiReplay.ts"
-import { endAtLimitExtension, repeatedCallsExtension } from "./PiRepeatedCalls.ts"
+import {
+	endAtLimitExtension,
+	repeatedCallsExtension,
+	spendStopExtension,
+} from "./PiRepeatedCalls.ts"
 import { makeKeyedProviderUsageReceipts } from "../Harness/ProviderUsageReceipts.ts"
 import type { ProviderUsageRecorder } from "../Harness/ProviderUsageReceipts.ts"
 import type { PreviewPacket } from "../Protocol/PreviewEvents.ts"
@@ -453,6 +457,7 @@ export const makePiSession = (
 		const currentOperationId = (): string | null => admittedExecution()?.operationId ?? null
 		const toolLimit = toolLimitLog(rawCtx.storage.kv)
 		const repeatedCalls = toolLimitLog(rawCtx.storage.kv, REPEATED_CALLS_KEY)
+		const spendStop = toolLimitLog(rawCtx.storage.kv, SPEND_STOP_KEY)
 		const turnTiming = turnTimingLog(rawCtx.storage.kv)
 		const replay = replayLog(rawCtx.storage.kv)
 		const previews = yield* PubSub.sliding<PreviewPacket>(128)
@@ -567,6 +572,7 @@ export const makePiSession = (
 			catalog = undefined
 			toolLimit.clear()
 			repeatedCalls.clear()
+			spendStop.clear()
 			turnCalls.reset()
 			fence.reset()
 		}
@@ -666,6 +672,12 @@ export const makePiSession = (
 			}
 			registry.install(firstToolExtension(turnTiming.tool))
 			registry.install(
+				spendStopExtension(() => {
+					const operation = currentOperationId()
+					return operation !== null && spendStop.reached(operation)
+				}),
+			)
+			registry.install(
 				repeatedCallsExtension({
 					limit: () => admittedExecution()?.maxIdenticalToolCalls,
 					operationId: currentOperationId,
@@ -700,7 +712,17 @@ export const makePiSession = (
 			registry.install(replayAnswersExtension({ operationId: currentOperationId, log: replay }))
 		}
 
-		const modelUsage = makeKeyedProviderUsageReceipts(rawCtx.storage, MODEL_RECEIPT, options.usage)
+		const modelUsage = makeKeyedProviderUsageReceipts(rawCtx.storage, MODEL_RECEIPT, {
+			...options.usage,
+			settle: async (input) => {
+				const stopped = await options.usage.settle(input)
+				const operation = currentOperationId()
+				if (stopped !== undefined && operation !== null) {
+					spendStop.mark(operation)
+				}
+				return stopped
+			},
+		})
 		const hasUnpricedReceipt = () => {
 			for (const [, pending] of rawCtx.storage.kv.list<SettleUsageInput>({
 				prefix: MODEL_RECEIPT,
@@ -726,7 +748,7 @@ export const makePiSession = (
 			...modelUsage,
 			settle: async (input) => {
 				try {
-					await modelUsage.settle(input)
+					return await modelUsage.settle(input)
 				} catch (error) {
 					await scheduleReceiptRecovery()
 					throw error

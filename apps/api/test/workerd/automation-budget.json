@@ -98,7 +98,7 @@
 				"ApiWorker->AutomationDO.releaseRun": 2,
 				"ApiWorker->AutomationDO.setPollingCursor": 4,
 				"ApiWorker->AutomationRunDO.armDrive": 2,
-				"ApiWorker->AutomationRunDO.finishRun": 2,
+				"ApiWorker->AutomationRunDO.endRun": 2,
 				"ApiWorker->AutomationRunDO.getDetails": 11,
 				"ApiWorker->AutomationRunDO.getRun": 2,
 				"ApiWorker->AutomationRunDO.initRun": 3,
