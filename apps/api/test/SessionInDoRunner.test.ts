@@ -658,6 +658,108 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 		}
 	})
 
+	it("runs a turn for the person who opened it, looking that person up only after a restart", async () => {
+		const db = new DatabaseSync(":memory:")
+		let clockMs = 1_700_700_000_000
+		const tenantMem = makeTenantClientMemory(() => clockMs)
+		const repoMem = makeRepoClientMemory(() => clockMs)
+		const sessionId = SessionId.make("sesn_in_do_turn_actor")
+		const nodeSql = makeNodeDoSql(db)
+		let lookups = 0
+		const sql: typeof nodeSql = {
+			...nodeSql,
+			exec: (query, ...bindings) => {
+				if (query.startsWith("SELECT json_extract(payload_json, '$.actor') AS actor")) {
+					lookups += 1
+				}
+				return nodeSql.exec(query, ...bindings)
+			},
+		}
+		const ranFor: Array<string | undefined> = []
+		const hung = Latch.makeUnsafe(false)
+		const open = (hangs: (turn: number) => boolean) =>
+			makeSessionObjectController({
+				sql,
+				alarmPlatform: NOOP_ALARM,
+				now: () => clockMs,
+				tenants: tenantMem.service,
+				repos: repoMem.service,
+				harness: makeStubHarness((args) =>
+					Effect.gen(function* () {
+						ranFor.push(args.actor)
+						if (hangs(args.turn)) {
+							yield* hung.open
+							return yield* Effect.never
+						}
+						return makeReply("done")
+					}),
+				),
+			})
+		const send = (runner: SessionRunner["Service"], actor?: string) =>
+			runner.sendUserMessage({
+				session_id: sessionId,
+				workspace_id: WORKSPACE_ID,
+				text: "Go on",
+				...(actor === undefined ? {} : { actor }),
+			})
+		try {
+			await Effect.runPromise(
+				Effect.scoped(
+					Effect.gen(function* () {
+						const scope = yield* Scope.Scope
+						const first = open((turn) => turn === 4)
+						const runner = yield* buildRemoteRunner(
+							makeSimulatedDoRpcClient(() => first).layer,
+							repoMem.layer,
+							scope,
+						)
+						yield* runner.openSession(makeOpenSessionInput(sessionId))
+						for (const [index, actor] of ["alice", "bob", undefined].entries()) {
+							yield* send(runner, actor)
+							expect(
+								(yield* runner.waitForTurnSettlement(sessionId, index + 1, "2 seconds")).settled,
+							).toBe(true)
+							expect((yield* first.getRun(index + 1))?.actor).toBe(actor ?? null)
+						}
+						expect(ranFor).toEqual(["alice", "bob", undefined])
+						expect(lookups).toBe(0)
+
+						yield* send(runner, "carol")
+						yield* hung.await
+						yield* first.appendEvent({
+							eventId: "evt_later_message",
+							turn: 4,
+							type: "user.message",
+							payload: {
+								type: "user.message",
+								content: [{ type: "text", text: "And this" }],
+								actor: "dave",
+							},
+						})
+						const restarted = open(() => false)
+						const next = yield* buildRemoteRunner(
+							makeSimulatedDoRpcClient(() => restarted).layer,
+							repoMem.layer,
+							scope,
+						)
+						clockMs += RECOVERY_TICK_INTERVAL_MS
+						yield* Effect.promise(() => restarted.fireAlarm(clockMs))
+						expect((yield* next.waitForTurnSettlement(sessionId, 4, "2 seconds")).settled).toBe(
+							true,
+						)
+						expect(ranFor.slice(3)).toEqual(["carol", "carol"])
+						expect((yield* restarted.getRun(4))?.actor).toBe("carol")
+						expect(lookups).toBe(1)
+					}),
+				),
+			)
+		} finally {
+			db.close()
+			tenantMem.close()
+			repoMem.close()
+		}
+	})
+
 	it.each([
 		{ after: "a reply", crash: false, harness: "replies" },
 		{
