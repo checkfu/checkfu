@@ -3678,12 +3678,8 @@ export const makeSessionRunner = Effect.gen(function* () {
 			}
 			const abortRunaway = transition.abortedForRunawaySpend || abortedByBudget
 			if (abortRunaway) {
-				const harness = Option.getOrUndefined(harnessOpt)
-				if (harness !== undefined) {
-					yield* harness
-						.interrupt({ session_id: input.session_id, turn: stateAfter.turn })
-						.pipe(Effect.ignore)
-				}
+				// The turn ends once this settlement answers, so the answer cannot wait for the abort.
+				yield* retryHarnessInterrupt(input.session_id, stateAfter.turn, undefined)
 			}
 			return { ok: true, abortRunaway }
 		})

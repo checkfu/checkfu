@@ -384,7 +384,9 @@ it("allows parallel calls under budget, refuses unpriced and >=1x starts, and ab
 						priced: true,
 					}),
 				).toEqual({ ok: true, abortRunaway: true })
-				expect(world.workspaceCalls).toContain(`interrupt ${session_id} 1`)
+				yield* Effect.promise(() =>
+					expect.poll(() => world.workspaceCalls).toContain(`interrupt ${session_id} 1`),
+				)
 				const abortedState = yield* sessionClient.forSession(session_id).getState()
 				expect(abortedState).toMatchObject({
 					status: "idle",

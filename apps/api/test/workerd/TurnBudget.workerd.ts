@@ -1363,6 +1363,17 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 				}
 			}
 			expect(sessionStatus).toBe("idle")
+			// The stream says so too, well before the 10 seconds an abort may take.
+			type Usage = { readonly input_tokens: number; readonly output_tokens: number }
+			const idleEvents = async () =>
+				(
+					await apiJson<{
+						readonly data: ReadonlyArray<{ readonly type: string; readonly usage?: Usage }>
+					}>(`/v1/sessions/${wsSession.body.id}/events`, { headers: wsHeaders })
+				).body.data.filter(({ type }) => type === "session.status_idle")
+			await expect
+				.poll(idleEvents, { timeout: 5000 })
+				.toMatchObject([{ stop_reason: { type: "budget_reached" } }])
 			await sleep(400)
 
 			const telemetry = collector.snapshot()
@@ -1429,6 +1440,34 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 			expect(
 				collector.snapshot().rpcByEdge["SessionDO->TenantDO.workspaceBudgetAdmission"] ?? 0,
 			).toBeGreaterThanOrEqual(1)
+
+			// The session, the budget and the workspace's usage count the same tokens, once.
+			const spent = budgetAfter.body.spent_units
+			const tokens = (usage: Usage | undefined) =>
+				usage === undefined ? undefined : usage.input_tokens + usage.output_tokens
+			const stopped = await apiJson<{ readonly usage: Usage }>(
+				`/v1/sessions/${wsSession.body.id}`,
+				{ headers: wsHeaders },
+			)
+			expect(tokens(stopped.body.usage)).toBe(spent)
+			expect((await idleEvents()).map(({ usage }) => tokens(usage))).toEqual([spent])
+			const counted = { totals: { requests: 1, total_tokens: spent } }
+			await expect
+				.poll(async () => (await apiJson("/v1/usage", { headers: wsHeaders })).body, {
+					timeout: 20_000,
+				})
+				.toMatchObject(counted)
+			for (const [group_by, key] of [
+				["agent", wsAgent.body.id],
+				["session", wsSession.body.id],
+			]) {
+				expect(
+					(await apiJson(`/v1/usage?group_by=${group_by}`, { headers: wsHeaders })).body,
+				).toMatchObject({ ...counted, groups: [{ key, ...counted.totals }] })
+			}
+			expect((await apiJson("/v1/usage/series", { headers: wsHeaders })).body).toMatchObject(
+				counted,
+			)
 		},
 	)
 
