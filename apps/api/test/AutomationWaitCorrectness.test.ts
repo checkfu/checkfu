@@ -48,7 +48,14 @@ import {
 	readAutomationStats,
 } from "../src/Workflow/AutomationRunExecutor.ts"
 import { AutomationRunExecutor } from "../src/Workflow/AutomationRunExecutorService.ts"
-import { makeAutomationStore } from "../src/Workflow/AutomationStore.ts"
+import type {
+	StartAutomationRunInput,
+	StartAutomationRunResult,
+} from "../src/Workflow/AutomationRunExecutorService.ts"
+import {
+	ADMISSION_CHECK_INTERVAL_MS,
+	makeAutomationStore,
+} from "../src/Workflow/AutomationStore.ts"
 import type { AutomationStore, RunModelUsage } from "../src/Workflow/AutomationStore.ts"
 
 const WORKSPACE_ID = WorkspaceId.make("ws_wait_correctness")
@@ -237,7 +244,6 @@ const makeSharedAutomationCluster = (
 				armNextSchedule: () => Effect.void,
 				armMcpEventRecovery: () => Effect.void,
 				armPolling: () => Effect.void,
-				claimScheduledSlot: (input) => Effect.sync(() => s().claimScheduledSlot(input)),
 				getPollingCursor: (cursorKey) => Effect.sync(() => s().getPollingCursor(cursorKey)),
 				setPollingCursor: (cursorKey, cursorValue) =>
 					Effect.sync(() => s().setPollingCursor(cursorKey, cursorValue)),
@@ -1407,6 +1413,158 @@ describe("Automation run recovery after its driver goes silent", () => {
 			}
 		})
 	}
+
+	const withStarts = async (
+		id: string,
+		body: (input: {
+			readonly store: AutomationStore
+			readonly start: (
+				how: Pick<StartAutomationRunInput, "trigger_type" | "scheduled_at">,
+			) => Effect.Effect<StartAutomationRunResult>
+			readonly poll: () => Effect.Effect<unknown>
+			/** makes the next run object unreachable */
+			readonly cutInit: () => void
+			/** makes the next save of the poll's cursor fail */
+			readonly cutCursor: () => void
+			readonly advance: (ms: number) => void
+		}) => Effect.Effect<void>,
+		http?: WorkflowHttp["Service"],
+	): Promise<void> => {
+		let clockMs = 1_700_020_000_000
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const automationId = AutomationId.make(id)
+		const store = cluster.getAutomationStore(automationId)
+		store.upsertConfig({
+			automationId,
+			tenantId: WORKSPACE_ID,
+			name: id,
+			status: "active",
+			graphJson: JSON.stringify({
+				start: "done",
+				nodes: { done: { type: "end", result: "ok" } },
+			} satisfies AutomationGraph),
+			maxConcurrency: 1,
+		})
+		store.patchDetails({ revision: 1 })
+		let initCuts = 0
+		let cursorCuts = 0
+		const cutOr = <A>(cut: boolean, effect: Effect.Effect<A>) =>
+			cut ? Effect.die(new Error("object unreachable")) : effect
+		const client: AutomationClientService = {
+			forAutomation: (automation) => {
+				const stub = cluster.client.forAutomation(automation)
+				return {
+					...stub,
+					setPollingCursor: (key, value) =>
+						Effect.suspend(() =>
+							cutOr(
+								value.includes("problem") && cursorCuts-- > 0,
+								stub.setPollingCursor(key, value),
+							),
+						),
+				}
+			},
+			forRun: (runId) => {
+				const run = cluster.client.forRun(runId)
+				return {
+					...run,
+					initRun: (input) => Effect.suspend(() => cutOr(initCuts-- > 0, run.initRun(input))),
+				}
+			},
+		}
+		const pollingJson = JSON.stringify({
+			url: "https://example.com/items",
+			every_seconds: 60,
+			cursor_parameter: "after",
+		})
+		try {
+			await Effect.runPromise(
+				withVirtualClock(
+					Effect.gen(function* () {
+						const iso = yield* makeIsolatedExecutor(
+							Layer.succeed(AutomationClient, client),
+							() => clockMs,
+							undefined,
+							http,
+						)
+						try {
+							yield* body({
+								store,
+								start: (how) =>
+									iso.executor.startRun({
+										automation_id: automationId,
+										workspace_id: WORKSPACE_ID,
+										...how,
+									}),
+								poll: () =>
+									iso.executor.pollAutomation({
+										automationId,
+										workspaceId: WORKSPACE_ID,
+										status: "active",
+										pollingJson,
+										scheduledAt: clockMs,
+									}),
+								cutInit: () => {
+									initCuts = 1
+								},
+								cutCursor: () => {
+									cursorCuts = 1
+								},
+								advance: (ms) => {
+									clockMs += ms
+								},
+							})
+						} finally {
+							yield* iso.close()
+						}
+					}),
+					() => clockMs,
+				),
+			)
+		} finally {
+			cluster.close()
+		}
+	}
+
+	it("starts a slot whose first start failed as the same run, once", async () => {
+		await withStarts("auto_retry_slot", ({ store, start, cutInit }) =>
+			Effect.gen(function* () {
+				const slot = { trigger_type: "schedule" as const, scheduled_at: 1_700_020_000_000 }
+				cutInit()
+				expect(Exit.isFailure(yield* Effect.exit(start(slot)))).toBe(true)
+				expect(store.activeRunCount()).toBe(0)
+				const started = yield* start(slot)
+				expect(started).toMatchObject({ status: "started", run_number: 1 })
+				expect(yield* start(slot)).toMatchObject({ status: "duplicate" })
+			}),
+		)
+	})
+
+	it("frees the slot of a start that was cut before its run object had it", async () => {
+		await withStarts("auto_cut_start", ({ store, start, advance }) =>
+			Effect.gen(function* () {
+				expect(store.admitRun({ slotId: "cut" })).toMatchObject({ admitted: true })
+				expect(yield* start({ trigger_type: "manual" })).toMatchObject({ status: "at_capacity" })
+				advance(ADMISSION_CHECK_INTERVAL_MS)
+				expect(yield* start({ trigger_type: "manual" })).toMatchObject({ status: "started" })
+			}),
+		)
+	})
+
+	it("starts one run for a poll page whose cursor could not be saved", async () => {
+		const body = { items: [{ id: 1 }], cursor: "page_1" }
+		await withStarts(
+			"auto_poll_cut",
+			({ store, poll, cutCursor }) =>
+				Effect.gen(function* () {
+					cutCursor()
+					expect(Exit.isFailure(yield* Effect.exit(poll()))).toBe(true)
+					yield* poll()
+					expect(store.getDetails().runs_count).toBe(1)
+				}),
+			{ send: () => Effect.succeed({ output: { status: 200, headers: [], body } }) },
+		)
+	})
 
 	it("delivers a run's last usage when its object is cut during the delivery", async () => {
 		const db = new DatabaseSync(":memory:")

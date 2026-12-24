@@ -4400,6 +4400,25 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				readonly forkWork: () => Effect.Effect<void>
 		  }
 
+	// A start cut between its admission and its run object leaves a slot that nothing gives back.
+	const releaseEndedRuns = (autoStub: AutomationStub, runIds: ReadonlyArray<string>) =>
+		Effect.map(
+			Effect.forEach(
+				runIds,
+				(runId) =>
+					Effect.gen(function* () {
+						const meta = yield* automations.forRun(runId).getRun()
+						return meta === null
+							? yield* autoStub.releaseRun(runId, "unstarted")
+							: meta.status === "running" || meta.status === "waiting"
+								? false
+								: yield* autoStub.releaseRun(runId, meta.status)
+					}),
+				{ concurrency: 8 },
+			),
+			(released) => released.includes(true),
+		)
+
 	const prepareAndStartRun = (
 		input: StartAutomationRunInput,
 		extra?: StartRunInternalExtra,
@@ -4451,9 +4470,15 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				...(allowPaused ? { allowPaused: true } : {}),
 			})
 			// A lost response can only reclaim this attempt’s own admission.
-			const admission = yield* attempt === undefined
-				? admit
-				: admit.pipe(Effect.catchDefect(() => admit))
+			const admitOnce = attempt === undefined ? admit : admit.pipe(Effect.catchDefect(() => admit))
+			let admission = yield* admitOnce
+			if (
+				!admission.admitted &&
+				admission.reason === "at_capacity" &&
+				(yield* releaseEndedRuns(autoStub, admission.unchecked))
+			) {
+				admission = yield* admitOnce
+			}
 			if (!admission.admitted) {
 				if (admission.reason === "paused") {
 					return { status: "paused" as const }
@@ -4465,21 +4490,13 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			}
 			const runId = admission.runId
 			if (
-				input.platformAttempt !== undefined &&
+				(input.platformAttempt !== undefined || admission.restarted === true) &&
 				(yield* automations.forRun(runId).getRun()) !== null
 			) {
 				return { status: "duplicate" as const, run_id: runId }
 			}
 			unheldRunId = runId
 			const runNumber = admission.runNumber ?? details.runs_count + 1
-			// Claimed only once admitted, so a slot refused for capacity can be tried again.
-			if (scheduledAt !== undefined) {
-				const slot = yield* autoStub.claimScheduledSlot({ scheduledForMs: scheduledAt, runId })
-				if (!slot.claimed) {
-					yield* autoStub.releaseRun(runId, "cancelled")
-					return { status: "duplicate" as const, run_id: slot.runId }
-				}
-			}
 
 			let sourceDelivery = runDeliveryFromInput(input)
 			let priorSteps = extra?.priorSteps
@@ -4646,7 +4663,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			Effect.onError(() =>
 				unheldRunId === undefined
 					? Effect.void
-					: Effect.ignoreCause(autoStub.releaseRun(unheldRunId, "failed")),
+					: Effect.ignoreCause(autoStub.releaseRun(unheldRunId, "unstarted")),
 			),
 		)
 	}
