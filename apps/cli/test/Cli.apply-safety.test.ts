@@ -298,7 +298,9 @@ it("checks tool-shaped Agent metadata and nested schema values for independent d
 					},
 				})
 				expect(refused.exitCode).not.toBe(0)
-				expect(refused.stderr).toContain("Remote configuration changed")
+				expect(refused.stderr).toMatch(
+					/Remote configuration changed\. This file differs from it in .*metadata/u,
+				)
 				expect(writes).toEqual([])
 				expect(JSON.parse((yield* read()).stdout)).toMatchObject({
 					version: 4,

@@ -120,6 +120,8 @@ if (group === "webhooks") {
 	process.exit(0)
 }
 
+assert.deepEqual(await run(["capabilities", "retrieve"]), await get("capabilities"))
+
 const modelPage = await run(["models", "list", "--limit", "1"])
 assert.equal(modelPage.data.length, 1)
 assert.equal(modelPage.data[0].type, "model")

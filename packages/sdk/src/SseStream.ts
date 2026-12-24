@@ -32,15 +32,19 @@ import {
 	validatePathSegment,
 } from "./TransportCore.ts"
 import type { HeaderMap, HeadersLike } from "./TransportCore.ts"
+import {
+	DEFAULT_MAX_SSE_RECONNECTS,
+	DEFAULT_SSE_ERROR_BODY_TIMEOUT_MS,
+	DEFAULT_SSE_HEALTHY_IDLE_DURATION_MS,
+	DEFAULT_SSE_IDLE_TIMEOUT_MS,
+	DEFAULT_SSE_OPEN_TIMEOUT_MS,
+	DEFAULT_SSE_RECONNECT_DELAY_MS,
+	encodeEventId,
+	makeSseFrameHealthTracker,
+	noProgressBackoffMs,
+	retryDisconnectDelayMs,
+} from "./SseReconnect.ts"
 
-const DEFAULT_MAX_SSE_RECONNECTS = 5
-const DEFAULT_SSE_RECONNECT_DELAY_MS = 250
-const DEFAULT_SSE_ERROR_BODY_TIMEOUT_MS = 2000
-const DEFAULT_SSE_HEALTHY_IDLE_DURATION_MS = 5000
-const DEFAULT_SSE_OPEN_TIMEOUT_MS = 60_000
-const DEFAULT_SSE_IDLE_TIMEOUT_MS = 60_000
-const MAX_SSE_NO_PROGRESS_DELAY_MS = 5000
-const MAX_SSE_ID_LINE_LENGTH = 10 * 1024 * 1024
 const MAX_SSE_EVENT_SIZE = 10 * 1024 * 1024
 const MAX_SESSION_ID_LENGTH = 256
 
@@ -93,6 +97,8 @@ export type SessionPreviewKind = string
 export interface StreamSessionEventsParams {
 	readonly after?: number | undefined
 	readonly event_deltas?: ReadonlyArray<SessionPreviewKind> | undefined
+	/** `thinking` returns the text of finished `agent.thinking` events. */
+	readonly include?: "thinking" | undefined
 }
 
 export interface SessionStreamOptions extends SseStreamOptions, SessionTransportOptions {}
@@ -209,103 +215,6 @@ const makeSseParser = (onParse: (parsed: ParsedSse) => void) => {
 	return { feed }
 }
 
-type TrackerFrame = { readonly _tag: "Data" } | { readonly _tag: "IdOnly"; readonly id: string }
-
-const makeSseFrameHealthTracker = () => {
-	let isFirstChunk = true
-	let discardLf = false
-	let inLine = false
-	let lineIsComment = false
-	let lineBuf = ""
-	let hasPendingFrameField = false
-	let frameHasData = false
-	let frameIdUpdate: string | undefined
-	let completedKeepalive = false
-
-	const finishLine = (line: string, isComment: boolean, completed: Array<TrackerFrame>): void => {
-		if (line.length === 0) {
-			if (frameHasData) {
-				completed.push({ _tag: "Data" })
-			} else if (frameIdUpdate !== undefined) {
-				completed.push({ _tag: "IdOnly", id: frameIdUpdate })
-			}
-			hasPendingFrameField = false
-			frameHasData = false
-			frameIdUpdate = undefined
-			return
-		}
-		if (isComment) {
-			completedKeepalive = true
-			return
-		}
-		const colon = line.indexOf(":")
-		const field = colon >= 0 ? line.slice(0, colon) : line
-		if (field === "data") {
-			frameHasData = true
-			hasPendingFrameField = true
-			return
-		}
-		if (field === "id") {
-			const rawValue = colon >= 0 ? line.slice(colon + 1) : ""
-			const value = rawValue.startsWith(" ") ? rawValue.slice(1) : rawValue
-			if (!value.includes("\0")) {
-				frameIdUpdate = value
-			}
-			hasPendingFrameField = true
-			return
-		}
-		if (field !== "retry") {
-			hasPendingFrameField = true
-		}
-	}
-
-	const feed = (rawChunk: string): ReadonlyArray<TrackerFrame> => {
-		const completed: Array<TrackerFrame> = []
-		if (rawChunk.length === 0) {
-			return completed
-		}
-		let chunk = rawChunk
-		if (isFirstChunk && chunk.startsWith("﻿")) {
-			chunk = chunk.slice(1)
-		}
-		isFirstChunk = false
-		for (let i = 0; i < chunk.length; i++) {
-			const code = chunk.charCodeAt(i)
-			if (discardLf) {
-				discardLf = false
-				if (code === 10) {
-					continue
-				}
-			}
-			if (code === 13 || code === 10) {
-				discardLf = code === 13
-				finishLine(lineBuf, lineIsComment, completed)
-				lineBuf = ""
-				inLine = false
-				lineIsComment = false
-				continue
-			}
-			if (!inLine) {
-				inLine = true
-				lineIsComment = code === 58
-			}
-			if (
-				lineBuf.length < 16 ||
-				(lineBuf.startsWith("id:") && lineBuf.length < MAX_SSE_ID_LINE_LENGTH)
-			) {
-				lineBuf += chunk[i]
-			}
-		}
-		return completed
-	}
-
-	return {
-		feed,
-		hasIncompleteFrame: () => hasPendingFrameField || (inLine && !lineIsComment),
-		sawCompletedKeepalive: () => completedKeepalive,
-	}
-}
-
 /** Why one connection of an event stream ended. */
 type ConnectionFailure =
 	| { readonly kind: "transport"; readonly error: CheckfuSdkError }
@@ -342,30 +251,8 @@ const toSdkError = (failure: ConnectionFailure): CheckfuSdkError => {
 	}
 }
 
-const noProgressBackoffMs = (baseDelayMs: number, streak: number): number =>
-	Math.min(Math.max(baseDelayMs, 1) * 2 ** Math.min(streak, 16), MAX_SSE_NO_PROGRESS_DELAY_MS)
-
-const retryDisconnectDelayMs = (
-	baseDelayMs: number,
-	retryDelayMs: number | undefined,
-	attempt: number,
-): number => {
-	const base = retryDelayMs !== undefined && retryDelayMs > 0 ? retryDelayMs : baseDelayMs
-	return base * 2 ** Math.min(attempt, 16)
-}
-
 const clampTimeout = (value: number): number =>
 	Number.isFinite(value) ? timerDelay(Math.max(0, value)) : 0
-
-const encodeEventId = (id: string): string => {
-	// Fetch accepts a ByteString header value. Each code unit carries one UTF-8 byte.
-	const bytes = new TextEncoder().encode(id)
-	let header = ""
-	for (let offset = 0; offset < bytes.length; offset += 8192) {
-		header += String.fromCharCode(...bytes.subarray(offset, offset + 8192))
-	}
-	return header
-}
 
 const cancelBody = (response: Response): void => {
 	if (response.body !== null && !response.bodyUsed) {
@@ -1008,6 +895,7 @@ export async function* streamSessionEvents(
 						path,
 						query: [
 							...(eventDeltas ?? []).map((kind) => ["event_deltas[]", kind] as const),
+							...(params?.include === undefined ? [] : [["include", params.include] as const]),
 							...(sendAfterOnFirstOpen && !reconnect && cursor !== undefined
 								? [["after", cursor] as const]
 								: []),

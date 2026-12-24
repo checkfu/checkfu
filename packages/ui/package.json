@@ -28,7 +28,7 @@
 		"test": "vitest run --pool=threads --no-allowOnly --passWithNoTests"
 	},
 	"dependencies": {
-		"@stylexjs/stylex": "0.19.2",
+		"@stylexjs/stylex": "catalog:",
 		"effect": "catalog:"
 	},
 	"devDependencies": {

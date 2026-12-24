@@ -4922,6 +4922,13 @@ export const SessionStreamEvent = Schema.Union([SessionEvent, SessionEventPrevie
 /** Decoded union type of items emitted by a session event stream. */
 export type SessionStreamEvent = typeof SessionStreamEvent.Type
 
+const SessionEventInclude = Schema.optionalKey(
+	Schema.Literal("thinking").annotate({
+		description:
+			"More to return with the events. thinking: the text of each finished agent.thinking event, in its content.",
+	}),
+)
+
 const SessionPreviewTypes = Schema.Array(SessionPreviewType)
 	.check(Schema.isMaxLength(100))
 	.annotate({ description: "Event types to preview on this connection." })
@@ -5356,6 +5363,21 @@ const ToolCallbacks = HttpApiGroup.make("tool_callbacks").add(
 		.annotate(OpenApi.Override, { "x-forge-skip": true }),
 )
 
+const Capabilities = Schema.Struct({
+	type: Schema.Literal("capabilities"),
+	revision: Schema.NullOr(Schema.String).annotate({
+		description: "The commit the deployment was built from, or null when it was not recorded.",
+	}),
+	capabilities: Schema.Array(Schema.String).annotate({
+		description:
+			"The name of each thing this deployment can do. A deployment that has a feature switched off leaves its name out. Names are never removed or renamed; ignore the ones you do not know.",
+	}),
+	limits: Schema.Record(Schema.String, NonNegativeInt).annotate({
+		description:
+			"The limits a client must keep to, by name: events_per_request, file_bytes, message_images, message_text_length, queued_messages, scheduled_messages and tool_calls_per_turn.",
+	}),
+}).annotate({ identifier: "Capabilities" })
+
 const Auth = HttpApiGroup.make("auth")
 	.add(
 		HttpApiEndpoint.get("verify", "/v1/auth/verify", {
@@ -5367,6 +5389,21 @@ const Auth = HttpApiGroup.make("auth")
 				"Succeeds when the request's API key is accepted. Reads no stored data.",
 			)
 			.annotate(OpenApi.Override, { "x-forge-skip": true }),
+	)
+	.add(
+		HttpApiEndpoint.get("capabilities", "/v1/capabilities", { success: Capabilities })
+			.annotate(OpenApi.Summary, "Retrieve capabilities")
+			.annotate(
+				OpenApi.Description,
+				"What this deployment can do, and the limits a client must keep to. Ask for a name here before using a feature an older or differently configured deployment may not have.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "capabilities",
+				"x-forge-method-name": "retrieve",
+				"x-checkfu-endpoint": { group: "auth", endpoint: "capabilities" },
+				"x-checkfu-mcp": false,
+				"x-checkfu-cli": { groupDescription: "Show what this deployment can do" },
+			}),
 	)
 	.annotate(OpenApi.Description, "Check a credential")
 	.middleware(WorkspaceScope)
@@ -9632,6 +9669,7 @@ const Sessions = HttpApiGroup.make("sessions")
 				types: Schema.optionalKey(
 					SessionEventTypes.annotate({ description: "Return events with one of these types." }),
 				),
+				include: SessionEventInclude,
 				"created_at[gt]": EventTimestampBound,
 				"created_at[gte]": EventTimestampBound,
 				"created_at[lt]": EventTimestampBound,
@@ -9669,6 +9707,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			params: sessionParams,
 			query: {
 				"event_deltas[]": Schema.optionalKey(SessionPreviewTypes),
+				include: SessionEventInclude,
 				after: Schema.optionalKey(
 					Schema.String.annotate({
 						description: "Resume stream strictly after this sequence number",

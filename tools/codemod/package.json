@@ -11,7 +11,7 @@
 	},
 	"dependencies": {
 		"magic-string": "1.4.5",
-		"oxc-parser": "0.141.0"
+		"oxc-parser": "catalog:"
 	},
 	"devDependencies": {
 		"@types/node": "catalog:",

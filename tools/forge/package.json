@@ -18,7 +18,7 @@
 		"@checkfu/sdk": "workspace:*",
 		"@cloudflare/forge": "catalog:",
 		"effect": "catalog:",
-		"oxc-parser": "0.141.0"
+		"oxc-parser": "catalog:"
 	},
 	"devDependencies": {
 		"@effect/vitest": "catalog:",
