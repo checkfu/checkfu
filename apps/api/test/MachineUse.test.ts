@@ -93,6 +93,25 @@ describe("the time background processes ran that is not reported yet", () => {
 		reportedTo,
 		work,
 	})
+	it("records the uses beside one the session refuses, and keeps that one", async () => {
+		const recorded: Array<string> = []
+		let refuses = true
+		const { uses } = setUp(async ({ reason }) => {
+			if (refuses && reason === "verify") {
+				throw new Error("Unknown reason.")
+			}
+			recorded.push(reason)
+		})
+		const machine = { started_at: at(1), duration_ms: 40 }
+		uses.add({ turn: 1, reason: "verify", machine })
+		uses.add({ turn: 1, reason: "background_process", machine })
+		await expect(uses.report()).rejects.toThrow("Unknown reason.")
+		expect(recorded).toEqual(["background_process"])
+		refuses = false
+		await uses.report()
+		expect(recorded).toEqual(["background_process", "verify"])
+	})
+
 	it("starts where the last report ended, joins processes that ran together, and leaves the time between out", () => {
 		const ran = [
 			{ from: 70, to: 80 },

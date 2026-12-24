@@ -366,6 +366,13 @@ export const makeSessionObjectController = (
 		return job === undefined ? undefined : decodeArchiveTeardownPayload(job.payloadJson)
 	}
 
+	const getSnapshot = () => {
+		const snapshot = store().getSnapshot()
+		return snapshot?.details.archived === true && pendingArchiveTeardown() !== undefined
+			? { ...snapshot, details: { ...snapshot.details, stopping: true as const } }
+			: snapshot
+	}
+
 	const publishTerminatedWebhook = async (
 		workspaceId: string,
 		sessionId: string,
@@ -1807,7 +1814,7 @@ export const makeSessionObjectController = (
 			),
 		getMeta: () => Effect.sync(() => store().getMeta()),
 		getState: () => Effect.sync(() => store().getState()),
-		getSnapshot: () => Effect.sync(() => store().getSnapshot()),
+		getSnapshot: () => Effect.sync(getSnapshot),
 		slot: () => Effect.sync(() => store().slot()),
 		failInterruptedTurn: (fence) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
@@ -2268,7 +2275,7 @@ export const makeSessionObjectController = (
 				Effect.gen(function* () {
 					localSessionId = sessionId
 					const archived = yield* runner.archiveSession(sessionId, workspaceId)
-					return archived === null ? null : store().getSnapshot()
+					return archived === null ? null : getSnapshot()
 				}),
 			),
 		runnerDeleteSession: (sessionId, workspaceId) =>

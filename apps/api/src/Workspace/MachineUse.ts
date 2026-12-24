@@ -61,18 +61,25 @@ export const makeMachineUses = (options: {
 			uses.map((other) => (other.id === open.id ? merged : other)),
 		)
 	}
-	/** Records every stored use; one that fails keeps its id for the next try. */
+	/** Records every stored use; one that fails keeps its id for the next try and holds up no other. */
 	const report = async (): Promise<void> => {
 		const sending = stored().map((use) => ({ ...use, sending: true as const }))
 		options.kv.put(MACHINE_USES, sending)
 		options.kv.put(REPORTED_AT, options.now())
+		const failed: Array<Promise<void>> = []
 		for (const { sending: _, ...use } of sending) {
-			await options.record(use)
+			const recorded = options.record(use)
+			const [outcome] = await Promise.allSettled([recorded])
+			if (outcome.status === "rejected") {
+				failed.push(recorded)
+				continue
+			}
 			options.kv.put(
 				MACHINE_USES,
 				stored().filter(({ id }) => id !== use.id),
 			)
 		}
+		await Promise.all(failed)
 	}
 	return { add, report }
 }
