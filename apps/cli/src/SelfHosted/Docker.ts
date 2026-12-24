@@ -285,7 +285,10 @@ export const dockerMachines = (options: {
 			)
 
 		let execs = 0
-		const runnerLabel = `checkfu.runner=${options.runnerId}`
+		const ownLabels = [
+			`checkfu.runner=${options.runnerId}`,
+			`checkfu.environment=${options.environmentId}`,
+		]
 		const name = (session: string) =>
 			`checkfu-${safeName(options.environmentId)}-${safeName(session)}`
 
@@ -386,10 +389,7 @@ export const dockerMachines = (options: {
 					"-d",
 					"--name",
 					container,
-					"--label",
-					runnerLabel,
-					"--label",
-					`checkfu.environment=${options.environmentId}`,
+					...ownLabels.flatMap((label) => ["--label", label]),
 					"--label",
 					`checkfu.session=${session}`,
 					...containerSecurityArgs(options.limits ?? DEFAULT_CONTAINER_LIMITS),
@@ -449,7 +449,12 @@ export const dockerMachines = (options: {
 			)
 
 		const removeAll = Effect.gen(function* () {
-			const listed = yield* docker(["ps", "-aq", "--no-trunc", "--filter", `label=${runnerLabel}`])
+			const listed = yield* docker([
+				"ps",
+				"-aq",
+				"--no-trunc",
+				...ownLabels.flatMap((label) => ["--filter", `label=${label}`]),
+			])
 			if (listed.stdoutTruncated) {
 				return yield* new MachineFailed({ message: "docker ps: incomplete container list" })
 			}
