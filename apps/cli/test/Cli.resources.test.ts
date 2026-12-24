@@ -87,6 +87,20 @@ describe("CLI help, errors, and resource commands", () => {
 			}),
 		),
 	)
+	it.live("says to send a secret on stdin when it is given as a flag, without repeating it", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const vault = ["vaults:credentials", "create", "--vault-id", "vlt_1"]
+				const refused = yield* cli.run([...vault, "--auth", '{"token":"private-value"}'])
+				expect(refused.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(refused.stderr).toContain("auth can carry a secret: send it on stdin")
+				expect(refused.stderr).not.toContain("private-value")
+				const unknown = yield* cli.run([...vault, "--colour", "red"])
+				expect(unknown.stderr).not.toContain("can carry a secret")
+			}),
+		),
+	)
 	it.live("names the nested group that has the command, in errors and in help", () =>
 		Effect.scoped(
 			Effect.gen(function* () {

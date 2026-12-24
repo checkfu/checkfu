@@ -562,6 +562,7 @@ export const generateCliFiles = (forge: Forge): ReadonlyArray<GeneratedFile> => 
 	}> = []
 
 	const out = file("Commands.ts")
+	const stdinOnlyFields: Record<string, ReadonlyArray<string>> = {}
 	for (const [group, methods] of groups) {
 		const cliName = methods[0]?.cliGroup ?? ""
 		const methodVars: Array<string> = []
@@ -575,6 +576,9 @@ export const generateCliFiles = (forge: Forge): ReadonlyArray<GeneratedFile> => 
 			}
 			const stdinOnly: Array<string> = []
 			const flags = collectMethodFlags(method, cliExt, stdinOnly, undescribed)
+			if (stdinOnly.length > 0) {
+				stdinOnlyFields[cliCommand] = stdinOnly
+			}
 			const varName = methodVarName(group, method)
 			const streaming = sse !== undefined
 			const descriptorVar = `${varName}Spec`
@@ -720,6 +724,14 @@ export const generateCliFiles = (forge: Forge): ReadonlyArray<GeneratedFile> => 
 			methodVars,
 		})
 	}
+
+	out("/** The fields each command reads only from stdin, because they carry a secret. */")
+	out(
+		"export const stdinOnlyFields = ",
+		JSON.stringify(stdinOnlyFields),
+		" satisfies Readonly<Record<string, ReadonlyArray<string>>>",
+	)
+	out()
 
 	out("export const buildGeneratedResourceCommands = <")
 	out.indent(() => {
