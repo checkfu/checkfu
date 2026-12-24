@@ -15,6 +15,7 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { BackgroundWaitUntil } from "../CloudflareWaitUntil.ts"
 import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
+import { makeObjectAlarms } from "../Sqlite/ObjectAlarms.ts"
 import type { AlarmJobRecord } from "../Sqlite/AlarmJobs.ts"
 import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import { instrumentDurableObjectSql, readTurnTelemetryReporter } from "../Sqlite/TurnTelemetry.ts"
@@ -202,7 +203,8 @@ const automationObjectInit = Effect.gen(function* () {
 	const tenants = Option.getOrUndefined(yield* Effect.serviceOption(TenantClient))
 	const telemetry = yield* readTurnTelemetryReporter
 	const platform = yield* PlatformDriver
-	return { state, driver, mcpEvents, poller, telemetry, tenants, platform }
+	const alarmPlatform = yield* makeObjectAlarms("AutomationDO")
+	return { state, driver, mcpEvents, poller, telemetry, tenants, platform, alarmPlatform }
 })
 
 // An Automation whose schedule has no upcoming firing and nothing else to fire it pauses.
@@ -223,7 +225,8 @@ const exhaustSchedule = (current: AutomationStore) => {
 
 export const AutomationDOLive = AutomationDO.make(
 	Effect.map(automationObjectInit, (services) => {
-		const { state, driver, mcpEvents, poller, telemetry, tenants, platform } = services
+		const { state, driver, mcpEvents, poller, telemetry, tenants, platform, alarmPlatform } =
+			services
 		const { storage } = state.raw
 		const sql = wrapDurableObjectSql(
 			instrumentDurableObjectSql("AutomationDO", storage, telemetry, (p) => state.raw.waitUntil(p)),
@@ -232,11 +235,7 @@ export const AutomationDOLive = AutomationDO.make(
 		let alarmsInstance: ReturnType<typeof makeAlarmJobs> | undefined
 
 		const store = () => (storeInstance ??= makeAutomationStore(sql))
-		const alarms = () =>
-			(alarmsInstance ??= makeAlarmJobs(sql, {
-				setAlarm: (at) => storage.setAlarm(at),
-				deleteAlarm: () => storage.deleteAlarm(),
-			}))
+		const alarms = () => (alarmsInstance ??= makeAlarmJobs(sql, alarmPlatform))
 
 		const armSchedule = (dueAt: number, scheduledAt: number) =>
 			alarms().schedule({

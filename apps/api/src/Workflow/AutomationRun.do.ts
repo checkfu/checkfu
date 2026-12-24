@@ -11,6 +11,7 @@ import { Metrics } from "../Metrics.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { RECOVERY_TICK_INTERVAL_MS } from "../Session/SessionState.ts"
 import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
+import { makeObjectAlarms } from "../Sqlite/ObjectAlarms.ts"
 import type { AlarmPlatformPort } from "../Sqlite/AlarmJobs.ts"
 import { RECOVERY_STRIKE_EXHAUSTED_MESSAGE } from "../Sqlite/RecoveryStrikes.ts"
 import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
@@ -285,6 +286,7 @@ export const makeAutomationRunObjectController = (
 	const platform: AlarmPlatformPort = {
 		setAlarm: (at) => armPlatform(at),
 		deleteAlarm: () => armPlatform(null),
+		onFailure: (job, error, dropped) => options.alarmPlatform.onFailure?.(job, error, dropped),
 	}
 
 	const store = () => (storeInstance ??= makeAutomationRunStore(options.sql, options.now))
@@ -384,7 +386,7 @@ export const makeAutomationRunObjectController = (
 		currentAlarms: ReturnType<typeof makeAlarmJobs>,
 	) =>
 		currentAlarms.runDue(nowMs, {
-			[RUN_RECOVERY_JOB_KIND]: async () => {
+			[RUN_RECOVERY_JOB_KIND]: async (job) => {
 				const meta = currentStore.getRun()
 				if (meta === null) {
 					return
@@ -417,8 +419,9 @@ export const makeAutomationRunObjectController = (
 								resolution: unresumed.resolution,
 								timedOut: unresumed.timedOut,
 							}))
-				} catch {
+				} catch (error) {
 					// Recovery alarm remains armed for bounded retry.
+					platform.onFailure?.(job, error, false)
 				}
 			},
 			[RUN_USAGE_JOB_KIND]: () => flushUsage(nowMs),
@@ -459,8 +462,9 @@ export const makeAutomationRunObjectController = (
 							resolution: timeoutOutcome,
 							timedOut: true,
 						})
-					} catch {
+					} catch (error) {
 						// Recovery alarm remains armed to retry re-drive if driver failed or is unavailable.
+						platform.onFailure?.(job, error, false)
 					}
 				}
 			},
@@ -600,10 +604,7 @@ export const AutomationRunDOLive = AutomationRunDO.make(
 
 				const controller = makeAutomationRunObjectController({
 					sql,
-					alarmPlatform: {
-						setAlarm: (at) => storage.setAlarm(at),
-						deleteAlarm: () => storage.deleteAlarm(),
-					},
+					alarmPlatform: yield* makeObjectAlarms("AutomationRunDO"),
 					driver,
 					...(tenants === undefined
 						? {}
