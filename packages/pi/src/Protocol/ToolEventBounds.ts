@@ -59,6 +59,8 @@ export interface TranscriptToolUse {
 
 export interface TranscriptToolResult {
 	readonly id: string
+	/** The tool that ran, which tells apart calls that share an id. */
+	readonly name?: string
 	readonly task_id: number
 	readonly content: ReadonlyArray<TextBlock>
 	readonly is_error: boolean
@@ -141,7 +143,7 @@ export const boundToolEvents = (
 	const settled = new Set<number>()
 	let placed: ReadonlyArray<number> | undefined
 	const slots: Array<ReadonlyArray<ToolEvent>> = []
-	const ambiguous = new Map<string, number>()
+	const ambiguous = new Map<string, { readonly open: number; readonly call: TranscriptToolUse }>()
 	const toolUseEvent = (call: TranscriptToolUse, tool_use_id: string, fits: boolean): ToolEvent => {
 		const mcp = mcpToolOf(call.name)
 		return {
@@ -163,23 +165,32 @@ export const boundToolEvents = (
 			ambiguous.clear()
 		},
 		use: (call) => {
-			const open = ambiguous.get(call.id) ?? (pending.has(call.id) ? 1 : 0)
-			if (open > 0) {
+			const twin = ambiguous.get(call.id)
+			const first = twin?.call ?? pending.get(call.id)?.call
+			if (first !== undefined) {
 				pending.delete(call.id)
-				ambiguous.set(call.id, open + 1)
+				ambiguous.set(call.id, { open: (twin?.open ?? 1) + 1, call: first })
 				return
 			}
 			pending.set(call.id, { slot: slots.push([]) - 1, call })
 		},
 		result: (result) => {
-			const open = ambiguous.get(result.id)
-			if (open !== undefined) {
-				if (open > 1) {
-					ambiguous.set(result.id, open - 1)
+			const twin = ambiguous.get(result.id)
+			if (twin !== undefined) {
+				if (twin.open > 1) {
+					ambiguous.set(result.id, { ...twin, open: twin.open - 1 })
 				} else {
 					ambiguous.delete(result.id)
 				}
-				return
+				if (result.machine === undefined) {
+					return
+				}
+				// Machine time is counted from the published result. Whose arguments these were is unknown.
+				const name = result.name ?? twin.call.name
+				pending.set(result.id, {
+					slot: slots.push([]) - 1,
+					call: { ...twin.call, name, input: {}, truncated: true },
+				})
 			}
 			const reserved = pending.get(result.id)
 			if (reserved === undefined) {

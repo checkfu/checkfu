@@ -654,6 +654,170 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 		}
 	})
 
+	it.each([
+		{ after: "a reply", crash: false, harness: "replies" },
+		{
+			after: "an abort the harness answers without ending the turn",
+			crash: false,
+			harness: "hangs",
+		},
+		{ after: "a crash that left a reply", crash: true, harness: "replies" },
+		{ after: "a crash that left a harness nobody reaches", crash: true, harness: "gone" },
+		{
+			after: "a crash of v0.0.9, which made the session idle",
+			crash: true,
+			harness: "replies",
+			old: true,
+		},
+	] as const)(
+		"ends a turn spend stopped once, and admits nothing more into it, after $after",
+		async ({ crash, harness, ...rest }) => {
+			const db = new DatabaseSync(":memory:")
+			let clockMs = 1_700_700_000_000
+			const tenantMem = makeTenantClientMemory(() => clockMs)
+			const repoMem = makeRepoClientMemory(() => clockMs)
+			const started = Latch.makeUnsafe(false)
+			const release = Latch.makeUnsafe(false)
+			const sessionId = SessionId.make("sesn_in_do_spend_stop")
+			const sql = makeNodeDoSql(db)
+			let armedAt: number | null = null
+			const open = (stub: Partial<Harness["Service"]>) => {
+				const controller = makeSessionObjectController({
+					sql,
+					alarmPlatform: {
+						getAlarm: () => armedAt,
+						setAlarm: (atMs) => {
+							armedAt = atMs
+						},
+						deleteAlarm: () => {
+							armedAt = null
+						},
+					},
+					now: () => clockMs,
+					tenants: tenantMem.service,
+					repos: repoMem.service,
+					harness: { ...makeStubHarness(() => Effect.never), ...stub },
+				})
+				return { controller, rpc: makeSimulatedDoRpcClient(() => controller) }
+			}
+			const reply = Effect.succeed(makeReply("Paid answer"))
+			try {
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const scope = yield* Effect.scope
+						let object = open({
+							runTurn: () => Effect.andThen(started.open, Effect.andThen(release.await, reply)),
+						})
+						let runner = yield* buildRemoteRunner(object.rpc.layer, repoMem.layer, scope)
+						yield* runner.openSession({
+							...makeOpenSessionInput(sessionId),
+							model_spend_limit_micro_usd: 100,
+						})
+						const at = { session_id: sessionId, workspace_id: WORKSPACE_ID }
+						const request = { ...at, provider: "openai", model: "gpt-4o-mini", turn: 1 }
+						yield* runner.sendUserMessage({ ...at, text: "one" })
+						yield* started.await
+						yield* runner.beginModelUsage({ ...request, request_id: "costly" })
+						yield* runner.beginModelUsage({ ...request, request_id: "late" })
+						const settle = (request_id: string, cost_micro_usd: number) =>
+							Effect.suspend(() =>
+								runner.settleModelUsage({
+									...at,
+									agent_id: "agnt_in_do",
+									request_id,
+									model: "gpt-4o-mini",
+									status: "settled",
+									input_tokens: 12,
+									output_tokens: 8,
+									total_tokens: 20,
+									cost_micro_usd,
+									priced: true,
+								}),
+							)
+						expect(yield* settle("costly", 500)).toEqual({ ok: true, abortRunaway: true })
+						expect(yield* settle("costly", 500)).toEqual({ ok: true, abortRunaway: true })
+						yield* object.controller.applyAction({ type: "set_spend_limit", limitMicroUsd: 9000 })
+						expect(yield* runner.beginModelUsage({ ...request, request_id: "more" })).toEqual({
+							allowed: false,
+							reason: "budget_reached",
+						})
+						if ("old" in rest) {
+							sql.exec(
+								"UPDATE session_meta SET state_json = json_set(state_json, '$.status', 'idle', '$.activeRunId', NULL, '$.lastStopReason', 'budget_reached')",
+							)
+							sql.exec("DELETE FROM alarm_jobs WHERE job_id = 'session:recovery-tick'")
+							sql.exec("UPDATE schema_meta SET schema_version = 25")
+							armedAt = null
+						} else {
+							// It waits: the stopped turn has no ending yet.
+							expect(yield* runner.sendUserMessage({ ...at, text: "two" })).toMatchObject({
+								status: "ok",
+								started: false,
+							})
+						}
+						if (crash) {
+							object = open(
+								harness === "gone"
+									? { interrupt: () => Effect.fail({ _tag: "HarnessUnavailable" } as const) }
+									: { runTurn: () => reply },
+							)
+							runner = yield* buildRemoteRunner(object.rpc.layer, repoMem.layer, scope)
+							clockMs += RECOVERY_TICK_INTERVAL_MS
+							yield* Effect.promise(() => object.controller.resume(clockMs))
+							expect(armedAt).toBeLessThanOrEqual(clockMs)
+							yield* Effect.promise(() => object.controller.fireAlarm(clockMs))
+						} else if (harness === "hangs") {
+							clockMs += RECOVERY_TICK_INTERVAL_MS
+							yield* Effect.promise(() => object.controller.fireAlarm(clockMs))
+						} else {
+							yield* release.open
+						}
+						expect(yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")).toMatchObject({
+							settled: true,
+						})
+
+						// Usage that settles only now is counted once, and neither it nor another tick reports the turn again.
+						yield* settle("costly", 500)
+						yield* settle("late", 7)
+						yield* settle("late", 7)
+						clockMs += RECOVERY_TICK_INTERVAL_MS
+						yield* Effect.promise(() => object.controller.fireAlarm(clockMs))
+						const { data } = yield* object.controller.listEvents({ limit: 100, order: "asc" })
+						const ofType = (type: string) =>
+							data
+								.filter((row) => row.type === type)
+								.map((row) => JSON.parse(row.payloadJson) as { readonly type: string })
+						const kept = harness === "replies"
+						expect(ofType("session.status_idle")).toMatchObject([
+							{
+								turn: 1,
+								stop_reason: { type: "budget_reached" },
+								usage: { input_tokens: kept ? 12 : 0 },
+							},
+						])
+						expect(ofType("agent.message")).toHaveLength(kept ? 1 : 0)
+						expect(ofType("session.error")).toEqual([])
+						expect((yield* object.controller.getState()).spend.settledMicroUsd).toBe(507)
+
+						if ("old" in rest) {
+							// v0.0.9 kept a second copy of the pause here, which could outlive it.
+							sql.exec("UPDATE session_details SET paused = 1")
+						}
+						yield* runner.sendUserMessage({ ...at, text: "three" })
+						expect(yield* object.controller.getState()).toMatchObject({
+							status: "running",
+							turn: 2,
+						})
+					}).pipe(Effect.scoped),
+				)
+			} finally {
+				db.close()
+				tenantMem.close()
+				repoMem.close()
+			}
+		},
+	)
+
 	it("answers a confirmation nobody gave by its deadline from the object's alarm and finishes the turn", async () => {
 		const db = new DatabaseSync(":memory:")
 		let clockMs = 1_700_800_000_000
@@ -1471,8 +1635,8 @@ describe("Model usage a harness reports to the session's own object", () => {
 			expect(await Effect.runPromise(controller.getModelRequest("req_direct"))).toBeNull()
 			expect(await begin({})).toEqual({ ok: true })
 
-			expect(await settle("sesn_someone_else")).toEqual({ ok: false })
-			expect(await settle(sessionId)).toEqual({ ok: true })
+			expect(await settle("sesn_someone_else")).toEqual({ ok: false, abortRunaway: false })
+			expect(await settle(sessionId)).toEqual({ ok: true, abortRunaway: false })
 			expect(await Effect.runPromise(controller.getModelRequest("req_direct"))).toMatchObject({
 				status: "settled",
 			})

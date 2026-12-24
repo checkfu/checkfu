@@ -15,7 +15,7 @@ import {
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
-import { parseAutomationScheduleJson } from "../Workflow/AutomationRunExecutor.ts"
+import { parseAutomationScheduleJson } from "../Workflow/AutomationRunRecords.ts"
 import type { AutomationVersionRecord } from "../Workflow/AutomationStore.ts"
 import type { AutomationDraft as AutomationDraftResource, AutomationDraftDocument } from "./Api.ts"
 import { graphOfSnapshot } from "./AutomationGraphValidation.ts"

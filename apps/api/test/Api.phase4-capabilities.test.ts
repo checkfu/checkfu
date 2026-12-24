@@ -1,7 +1,7 @@
 import { AutomationId } from "@checkfu/domain/Automation"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { AutomationClient } from "../src/Workflow/AutomationClient.ts"
-import { commitAutomationUserState } from "../src/Workflow/AutomationRunExecutor.ts"
+import { commitAutomationUserState } from "../src/Workflow/AutomationRunRecords.ts"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import { AgentId, AuditExportResponse, SessionId, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"

@@ -113,7 +113,8 @@ export default TurnExecutorTestWorker.make(
 					harness: "pi",
 					model: "turn-contract",
 				})
-				yield* session.patchDetails({ paused: true })
+				// Recovery leaves an archived session alone, however long a held turn runs.
+				yield* session.patchDetails({ archived: true })
 			}
 			let state = yield* session.getState()
 			while (state.turn < turn) {

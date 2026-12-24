@@ -46,7 +46,7 @@ import { AutomationClient } from "./AutomationClient.ts"
 import {
 	encodeAutomationScheduleJson,
 	parseAutomationScheduleJson,
-} from "./AutomationRunExecutor.ts"
+} from "./AutomationRunRecords.ts"
 import { isSessionAutomationConnector } from "./SessionAutomationConnector.ts"
 import {
 	sessionAutomationScriptTool,

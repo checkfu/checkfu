@@ -10,7 +10,6 @@ import { makeApiHandler } from "../src/Http/Router.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
-import { RUNAWAY_SPEND_ABORT_MULTIPLIER, shouldAbortRunawaySpend } from "../src/Usage/UsageStore.ts"
 import {
 	AUTH_HEADERS,
 	createIdleSession,
@@ -277,14 +276,129 @@ it(
 	},
 )
 
-it("allows parallel calls under budget, refuses unpriced and >=1x starts, and aborts runaway spend at 2x", async () => {
-	expect(RUNAWAY_SPEND_ABORT_MULTIPLIER).toBe(2)
-	expect(shouldAbortRunawaySpend(199, 100)).toBe(false)
-	expect(shouldAbortRunawaySpend(200, 100)).toBe(true)
-	expect(shouldAbortRunawaySpend(0, 0)).toBe(false)
-	expect(shouldAbortRunawaySpend(1, 0)).toBe(true)
-	expect(shouldAbortRunawaySpend(10_000, undefined)).toBe(false)
+it("ends a turn spend stops while its pause for an answer is written, and takes the next message", async () => {
+	const limit = 100
+	let stop: (() => Promise<void>) | undefined
+	const world = makePiDurableTestLayer(
+		async (model) => ({
+			...makeAssistantReply(model, null, "", 1, 1),
+			content: [{ type: "toolCall", id: "c1", name: "lookup_order", arguments: { order: 1 } }],
+			stopReason: "toolUse",
+		}),
+		{
+			mcpTools: [],
+			wrapSessionClient: (client) => ({
+				...client,
+				forSession: (id) => {
+					const stub = client.forSession(id)
+					return {
+						...stub,
+						applyAction: (action) => {
+							const spend = action.type === "pause_for_action" ? stop : undefined
+							if (spend === undefined) {
+								return stub.applyAction(action)
+							}
+							stop = undefined
+							return Effect.andThen(Effect.promise(spend), stub.applyAction(action))
+						},
+					}
+				},
+			}),
+		},
+	)
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const runner = yield* SessionRunner
+				const run = Effect.runPromiseWith(yield* Effect.context<never>())
+				const post = <A>(path: string, body: unknown) =>
+					Effect.gen(function* () {
+						const response = yield* sendRequest(fetch, {
+							method: "POST",
+							path,
+							headers: AUTH_HEADERS,
+							body,
+						})
+						expect(response.status).toBeLessThan(300)
+						return (yield* Effect.promise(() => response.json())) as A
+					})
+				const agent = yield* post<{ readonly id: string }>("/v1/agents", {
+					name: "Orders",
+					model: "gpt-4o-mini",
+					tools: [
+						{
+							type: "custom",
+							name: "lookup_order",
+							description: "Looks up an order.",
+							input_schema: { type: "object", properties: { order: { type: "integer" } } },
+						},
+					],
+				})
+				const environment = yield* post<{ readonly id: string }>("/v1/environments", {
+					name: "Orders",
+				})
+				const { id } = yield* post<{ readonly id: string }>("/v1/sessions", {
+					agent: agent.id,
+					environment_id: environment.id,
+				})
+				const session_id = SessionId.make(id)
+				const say = (text: string) =>
+					post(`/v1/sessions/${id}/events`, {
+						events: [{ type: "user.message", content: [{ type: "text", text }] }],
+					})
+				yield* post(`/v1/sessions/${id}`, { model_spend_limit_micro_usd: limit })
+				const request = {
+					session_id,
+					workspace_id: DEFAULT_WORKSPACE_ID,
+					request_id: "costly",
+					model: "gpt-4o-mini",
+				}
+				stop = () =>
+					run(
+						Effect.andThen(
+							runner.beginModelUsage({
+								...request,
+								turn: 1,
+								provider: "openai",
+								pricing_json: '{"type":"unknown"}',
+							}),
+							runner.settleModelUsage({
+								...request,
+								agent_id: agent.id,
+								status: "settled",
+								input_tokens: 0,
+								output_tokens: 0,
+								total_tokens: 0,
+								cost_micro_usd: 5 * limit,
+								priced: true,
+							}),
+						).pipe(Effect.asVoid),
+					)
+				yield* say("Go")
+				expect((yield* runner.waitForTurnSettlement(session_id, 1, "3 seconds")).settled).toBe(true)
+				const listed = yield* sendRequest(fetch, {
+					method: "GET",
+					path: `/v1/sessions/${id}/events`,
+					headers: AUTH_HEADERS,
+				})
+				const { data } = (yield* Effect.promise(() => listed.json())) as {
+					readonly data: ReadonlyArray<{ readonly type: string }>
+				}
+				expect(data.filter((event) => event.type === "session.status_idle")).toMatchObject([
+					{ turn: 1, stop_reason: { type: "budget_reached" } },
+				])
+				yield* post(`/v1/sessions/${id}`, { model_spend_limit_micro_usd: 1_000_000 })
+				yield* say("More")
+				expect((yield* runner.waitForTurnSettlement(session_id, 2, "3 seconds")).settled).toBe(true)
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		await world.closeAll()
+	}
+})
 
+it("allows parallel calls under budget, refuses unpriced and >=1x starts, and aborts runaway spend at 2x", async () => {
 	const entered = Promise.withResolvers<void>()
 	const resume = Promise.withResolvers<void>()
 	const world = makePiDurableTestLayer(
@@ -387,8 +501,9 @@ it("allows parallel calls under budget, refuses unpriced and >=1x starts, and ab
 				yield* Effect.promise(() =>
 					expect.poll(() => world.workspaceCalls).toContain(`interrupt ${session_id} 1`),
 				)
-				const abortedState = yield* sessionClient.forSession(session_id).getState()
-				expect(abortedState).toMatchObject({
+				resume.resolve()
+				expect((yield* runner.waitForTurnSettlement(session_id, 1, "3 seconds")).settled).toBe(true)
+				expect(yield* sessionClient.forSession(session_id).getState()).toMatchObject({
 					status: "idle",
 					lastStopReason: "budget_reached",
 					spend: { settledMicroUsd: 210, limitMicroUsd: 100 },

@@ -454,6 +454,7 @@ const readTurnSnapshot = async (
 							: published.truncated === true
 					bounds.result({
 						id: message.toolCallId,
+						name: message.toolName,
 						task_id: entry.byTaskId,
 						content:
 							published?.content ??
