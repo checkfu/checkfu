@@ -194,7 +194,7 @@ export const searchHistory = (
 	}
 	const [spilled] = sqlAll(
 		sql,
-		`SELECT count(*) AS n FROM events AS e WHERE e.spillover_r2_key IS NOT NULL AND ${filters}`,
+		`SELECT count(*) AS n FROM events AS e INDEXED BY events_spilled_idx WHERE e.spillover_r2_key IS NOT NULL AND ${filters}`,
 		...bounds,
 	)
 	return {

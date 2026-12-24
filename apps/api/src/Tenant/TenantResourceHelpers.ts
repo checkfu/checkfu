@@ -8,7 +8,7 @@ import {
 } from "@checkfu/domain/Agent"
 import type { AgentVersionSnapshot } from "@checkfu/domain/Agent"
 import { decodeAgentTools, decodeMcpServers } from "@checkfu/domain/Mcp"
-import { EnvironmentConfig, HandoffTools } from "@checkfu/sdk/Schemas"
+import { EnvironmentConfig, HandoffTools, ModelFallbacks } from "@checkfu/sdk/Schemas"
 import * as DateTime from "effect/DateTime"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
@@ -29,6 +29,14 @@ const decodeEnvironmentConfig = Schema.decodeUnknownOption(Schema.fromJsonString
 export const agentMemoryStoresField = (text: string) => {
 	const stores = decodeAgentMemoryStores(text)
 	return stores.length === 0 ? {} : { memory_stores: stores }
+}
+
+const decodeStoredModelFallbacks = Schema.decodeUnknownOption(Schema.fromJsonString(ModelFallbacks))
+
+/** The agent model's `fallbacks` answer field, left out when it names none. */
+export const modelFallbacksField = (json: string) => {
+	const fallbacks = Option.getOrElse(decodeStoredModelFallbacks(json), () => [])
+	return fallbacks.length === 0 ? {} : { fallbacks }
 }
 
 const decodeStoredHandoffTools = Schema.decodeUnknownOption(Schema.fromJsonString(HandoffTools))
@@ -68,6 +76,7 @@ export const tenantAgentVersionToSnapshot = (
 		id: record.model_id,
 		provider_credential_id: record.provider_credential_id,
 		effort: record.model_effort,
+		...modelFallbacksField(record.model_fallbacks),
 	},
 	system: record.has_system ? record.system : null,
 	description: record.has_description ? record.description : null,
@@ -112,6 +121,7 @@ export const tenantAgentHeadToVersionSnapshot = (
 		id: record.model_id,
 		provider_credential_id: record.provider_credential_id,
 		effort: record.model_effort,
+		...modelFallbacksField(record.model_fallbacks),
 	},
 	system: record.has_system ? record.system : null,
 	description: record.has_description ? record.description : null,

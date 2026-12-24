@@ -6,6 +6,7 @@ import {
 } from "../src/Workflow/Automation.do.ts"
 import { AutomationRunDriver } from "../src/Workflow/AutomationRun.do.ts"
 import { FileStore } from "../src/Files/FileStore.ts"
+import { RepoClient } from "../src/Repo/RepoClient.ts"
 import { ArtifactStore } from "../src/Artifacts/ArtifactStore.ts"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { expect, it } from "@effect/vitest"
@@ -67,6 +68,11 @@ it.effect("replays a saved workspace page with only the restoring runtime's serv
 				}),
 				Layer.mock(SessionRunner, {}),
 				Layer.mock(AutomationRunExecutor, {}),
+				Layer.succeed(RepoClient, {
+					forLineage: () => {
+						throw new Error("No repository")
+					},
+				}),
 				Layer.mock(VaultCustodySettler, {}),
 				Layer.mock(FileStore, {}),
 				Layer.mock(ArtifactStore, {}),
@@ -117,6 +123,11 @@ it.effect("fails registered callbacks when the runtime cannot finish building", 
 			),
 			Layer.mock(SessionRunner, {}),
 			Layer.mock(AutomationRunExecutor, {}),
+			Layer.succeed(RepoClient, {
+				forLineage: () => {
+					throw new Error("No repository")
+				},
+			}),
 			Layer.mock(VaultCustodySettler, {}),
 			Layer.mock(FileStore, {}),
 			Layer.mock(ArtifactStore, {}),

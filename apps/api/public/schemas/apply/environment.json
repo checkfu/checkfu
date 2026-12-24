@@ -340,6 +340,12 @@
 							"minimum": 60,
 							"maximum": 3600,
 							"description": "How long the machine stays up after its last command before its workspace is saved and it sleeps. Defaults to the deployment's setting."
+						},
+						"max_awake_seconds": {
+							"type": "integer",
+							"minimum": 60,
+							"maximum": 86400,
+							"description": "How long background processes alone may keep the machine awake after its last command. Its workspace is then saved and it sleeps, which ends them. Defaults to 21600 seconds."
 						}
 					},
 					"additionalProperties": false,

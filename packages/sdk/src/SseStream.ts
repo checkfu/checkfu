@@ -71,6 +71,7 @@ export const SESSION_EVENT_REQUIRED_FIELDS = {
 	"span.model_request_end": ["model_request_start_id", "model_usage", "is_error"],
 	"session.status_idle": ["stop_reason", "turn", "stop_details"],
 	"session.error": ["error"],
+	"session.model_fallback": ["from", "to", "error_type"],
 	"session.status_terminated": [],
 	"session.archived": [],
 	"session.subagent_idle": [
@@ -79,6 +80,7 @@ export const SESSION_EVENT_REQUIRED_FIELDS = {
 		"subagent_stop_reason",
 		"subagent_usage",
 	],
+	"session.machine_used": ["reason", "machine"],
 } as const satisfies Readonly<Record<string, ReadonlyArray<string>>>
 
 type KnownSessionEventType = keyof typeof SESSION_EVENT_REQUIRED_FIELDS

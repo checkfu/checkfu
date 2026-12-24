@@ -159,12 +159,12 @@ const leaving = (target: string, exit: McpExit, fetchFn: typeof fetch): HttpClie
 				for (const secret of pass.secrets) {
 					call.sent.add(secret)
 				}
+				if (pass.valid?.() === false) {
+					return yield* refuse("The connection changed before this request.")
+				}
 				const response = yield* Effect.tryPromise({
 					try: () => {
 						call.signal?.throwIfAborted()
-						if (pass.valid?.() === false) {
-							throw new Error("The connection changed before this request.")
-						}
 						if (toolCall) {
 							call.dispatch.attempted = true
 						}
@@ -179,7 +179,12 @@ const leaving = (target: string, exit: McpExit, fetchFn: typeof fetch): HttpClie
 									: AbortSignal.any([interrupted, call.signal]),
 						})
 					},
-					catch: (cause) => refuse(`The MCP server request failed: ${String(cause)}`),
+					catch: (cause) =>
+						refuse(
+							cause instanceof Error && Predicate.isTagged(cause, "DestinationRefused")
+								? cause.message
+								: `Could not reach the MCP server at ${url.hostname}. Check its URL and that it is running, then try again.`,
+						),
 				})
 				if (response.status === 401) {
 					pass.rejected?.()

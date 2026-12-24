@@ -61,7 +61,7 @@ import { AutomationClient } from "../Workflow/AutomationClient.ts"
 import type { AutomationClientService } from "../Workflow/AutomationClient.ts"
 import { TraceTransport } from "../Webhooks/TraceTransport.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
-import { SessionClient } from "./SessionClient.ts"
+import { makeSessionClient, SessionClient } from "./SessionClient.ts"
 import type { SessionClientService } from "./SessionClient.ts"
 import { SessionDO } from "./SessionDoDef.ts"
 import type { SessionObjectShape } from "./SessionDoDef.ts"
@@ -687,15 +687,17 @@ export const makeSessionObjectController = (
 		if (payload === undefined || snapshot === null || store().getDeletionMarker() !== null) {
 			return false
 		}
-		if (payload.mode === "publish") {
-			if (options.tenants !== undefined) {
-				await runTeardown(publishSessionTo(options.tenants, snapshot))
-			}
+		if (
+			payload.mode === "publish" &&
+			(options.tenants === undefined ||
+				(await runTeardown(publishSessionTo(options.tenants, snapshot))))
+		) {
 			inlineHolds.delete(CREATION_JOB_ID)
 			await alarms().cancel(CREATION_JOB_ID)
 			return true
 		}
-		// A fork whose events never all arrived is undone the way a deleted session is.
+		// A fork whose events never all arrived, and a session its workspace no longer takes, are
+		// undone the way a deleted session is.
 		if (
 			(await startDeletion({ workspaceId: snapshot.meta.tenantId }, nowMs)).status === "not_found"
 		) {
@@ -2356,12 +2358,22 @@ export const makeSessionObjectController = (
 // Fields it doesn't know are ignored: a newer release may have stored a snapshot with one more.
 const decodeUsagePricing = Schema.decodeUnknownEffect(Schema.fromJsonString(ModelPricingSnapshot))
 
+// Alchemy gives an object its own namespace without the class's type.
+const isSessionNamespace = (
+	namespace: Cloudflare.DurableObject,
+): namespace is Effect.Success<typeof SessionDO> => namespace.LogicalId === "SessionDO"
+
 /** Live `SessionDO` Durable Object implementation backed by SQLite, R2 spillover, in-DO runner, and tenant outbox delivery. */
 export const SessionDOLive = SessionDO.make(
 	Effect.map(
 		Effect.gen(function* () {
 			const state = yield* Cloudflare.DurableObjectState
 			const bucket = yield* Cloudflare.R2.ReadWriteBucket(yield* Effect.orDie(ArtifactBucket))
+			const namespace = yield* Cloudflare.DurableObjectScope
+			if (!isSessionNamespace(namespace)) {
+				return yield* Effect.die(new Error(`SessionDO runs in ${namespace.LogicalId}`))
+			}
+			const sessionClient = yield* makeSessionClient(namespace, "SessionDO")
 			const tenants = Option.getOrUndefined(yield* Effect.serviceOption(TenantClient))
 			const repos = Option.getOrUndefined(yield* Effect.serviceOption(RepoClient))
 			const fileStore = Option.getOrUndefined(yield* Effect.serviceOption(FileStore))
@@ -2382,6 +2394,7 @@ export const SessionDOLive = SessionDO.make(
 			return {
 				state,
 				bucket,
+				sessionClient,
 				tenants,
 				repos,
 				fileStore,
@@ -2404,6 +2417,7 @@ export const SessionDOLive = SessionDO.make(
 		({
 			state,
 			bucket,
+			sessionClient,
 			tenants,
 			repos,
 			fileStore,
@@ -2441,6 +2455,7 @@ export const SessionDOLive = SessionDO.make(
 				const observe = observeDatabase("SessionDO", sql, writer)
 				const controller = makeSessionObjectController({
 					sql,
+					sessionClient,
 					alarmPlatform: yield* makeObjectAlarms("SessionDO"),
 					spillover: {
 						put: (key, bytes) =>

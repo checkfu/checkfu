@@ -72,6 +72,21 @@ export const TENANT_WEBHOOK_EXPIRE_SECRET_JOB_KIND = "webhook_expire_secret"
 export const TENANT_STORAGE_COUNT_BATCH = 20
 /** Alarm job kind used by `TenantDO` for the daily count of each workspace's stored bytes. */
 export const TENANT_STORAGE_COUNT_JOB_KIND = "tenant_storage_count"
+/**
+ * What an erased workspace's own object keeps: its schema, the marks that refuse a late write, and
+ * the ids of deleted files, artifacts, sessions and tokens. None holds anything a person wrote.
+ */
+const KEPT_AFTER_ERASURE = new Set([
+	"schema_meta",
+	"schema_compat",
+	"tenant_meta",
+	"workspace_byte_erasure",
+	"files_v2",
+	"artifacts_v2",
+	"retired_sessions",
+	"session_token_cutoffs",
+])
+
 /** Singleton `alarm_jobs` identifier for the daily storage count. */
 export const TENANT_STORAGE_COUNT_JOB_ID = "tenant:storage-count"
 /** Alarm job kind used by `TenantDO` for recurring retention pruning. */
@@ -874,15 +889,20 @@ ORDER BY 1 LIMIT ?`,
 		sql.exec("DELETE FROM retired_sessions WHERE workspace_id=? AND id=?", workspace, id)
 	}
 
+	/**
+	 * Lists the rows; false when the workspace is being deleted and refused a session. From the start
+	 * of a deletion no new session is listed, and once the records are erased nothing is.
+	 */
 	const recordListingRows = (
 		rows: ReadonlyArray<TenantListingUpsertRow>,
 		links: ReadonlyArray<TenantListingSessionLink>,
-	): void => {
+	): boolean => {
 		if (rows.length === 0 && links.length === 0) {
-			return
+			return true
 		}
 		const ts = now()
-		sql.transaction(() => {
+		return sql.transaction(() => {
+			let listed = true
 			for (const link of links) {
 				if ("memory_store_id" in link) {
 					sql.exec(
@@ -902,24 +922,31 @@ ORDER BY 1 LIMIT ?`,
 				if (
 					row.kind === "session" &&
 					row.status === 2 &&
-					(usageErased(row.workspace_id) ||
-						sqlOne(
-							sql,
-							"SELECT 1 FROM retired_sessions WHERE workspace_id=? AND id=?",
-							row.workspace_id,
-							row.id,
-						))
+					sqlOne(
+						sql,
+						"SELECT 1 FROM retired_sessions WHERE workspace_id=? AND id=?",
+						row.workspace_id,
+						row.id,
+					)
 				) {
 					continue
 				}
-				sql.exec(
+				const live = row.kind === "session" && row.status !== 2
+				const written = sqlOne(
+					sql,
 					`INSERT INTO listing (
 						kind, id, workspace_id, created_at, agent_id, status,
 						resource_created_at, resource_name_search, resource_name_version,
 						session_agent_version, session_title_search, file_name_search,
 						file_session_id, deployment_id, run_trigger, run_has_error,
 						run_status, session_status, session_status_seq, session_requires_action, updated_at
-					) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+					) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+					WHERE NOT EXISTS (
+						SELECT 1 FROM workspace_byte_erasure e WHERE e.workspace_id = ? AND (
+							e.usage_erased = 1
+							OR (? AND NOT EXISTS (SELECT 1 FROM listing l WHERE l.kind = 'session' AND l.id = ?))
+						)
+					)
 					ON CONFLICT (kind, id) DO UPDATE SET
 						workspace_id = CASE
 							WHEN excluded.workspace_id <> 'ws_default' THEN excluded.workspace_id
@@ -974,7 +1001,7 @@ ORDER BY 1 LIMIT ?`,
 							WHEN excluded.status = 2 AND listing.status < 2 THEN excluded.updated_at
 							WHEN listing.status = 2 THEN listing.updated_at
 							ELSE excluded.updated_at
-						END`,
+						END${live ? " RETURNING 1" : ""}`,
 					row.kind,
 					row.id,
 					row.workspace_id,
@@ -996,8 +1023,13 @@ ORDER BY 1 LIMIT ?`,
 					row.session_status_seq,
 					row.session_requires_action,
 					ts,
+					row.workspace_id,
+					live ? 1 : 0,
+					row.id,
 				)
+				listed &&= !live || written !== undefined
 			}
+			return listed
 		})
 	}
 
@@ -1234,18 +1266,6 @@ ORDER BY 1 LIMIT ?`,
 			next_after_sequence: hasMore && last !== undefined ? last.sequence : null,
 		}
 	}
-
-	const deleteAuditChainRowsByWorkspace = (workspaceId: string): number =>
-		sql.transaction(() => {
-			const countRow = sqlOne(
-				sql,
-				"SELECT COUNT(*) AS n FROM audit_records WHERE workspace_id = ?",
-				workspaceId,
-			)
-			sql.exec("DELETE FROM audit_records WHERE workspace_id = ?", workspaceId)
-			sql.exec("DELETE FROM audit_chain_head WHERE workspace_id = ?", workspaceId)
-			return countRow === undefined ? 0 : rowNumber(countRow, "n")
-		})
 
 	const recordUsageSettlement = (
 		entry: TenantUsageLedgerRow,
@@ -1937,7 +1957,7 @@ ORDER BY 1 LIMIT ?`,
 		}
 	}
 
-	const deleteUsageLedgerRowsByWorkspace = (workspaceId: string): number => {
+	const eraseWorkspaceRecords = (workspaceId: string): void =>
 		sql.transaction(() => {
 			if (pendingSessionCleanup(workspaceId).length) {
 				throw new Error("Session cleanup pending")
@@ -1946,32 +1966,20 @@ ORDER BY 1 LIMIT ?`,
 				"INSERT INTO workspace_byte_erasure(workspace_id,usage_erased) VALUES(?,1) ON CONFLICT(workspace_id) DO UPDATE SET usage_erased=1",
 				workspaceId,
 			)
+			const tables = sqlAll(
+				sql,
+				String.raw`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\_cf\_%' ESCAPE '\' AND name NOT LIKE 'sqlite\_%' ESCAPE '\' AND name NOT LIKE 'alchemy\_%' ESCAPE '\'`,
+			).map((row) => rowString(row, "name"))
+			for (const table of tables) {
+				if (!KEPT_AFTER_ERASURE.has(table)) {
+					sql.exec(`DELETE FROM "${table}"`)
+				}
+			}
+			sql.exec("UPDATE files_v2 SET filename = '', filename_search = '', origin_path = ''")
+			sql.exec(
+				"UPDATE artifacts_v2 SET name = '', name_search = '', manifest = '', capabilities = '', made_from = ''",
+			)
 		})
-		const countRow = sqlOne(
-			sql,
-			"SELECT COUNT(*) AS n FROM usage_ledger WHERE workspace_id = ?",
-			workspaceId,
-		)
-		sql.exec("DELETE FROM usage_ledger WHERE workspace_id = ?", workspaceId)
-		sql.exec("DELETE FROM usage_day_totals WHERE workspace_id = ?", workspaceId)
-		sql.exec("DELETE FROM usage_actor_day_totals WHERE workspace_id = ?", workspaceId)
-		for (const table of Object.values(TIME_USAGE_TABLE)) {
-			sql.exec(`DELETE FROM ${table} WHERE workspace_id = ?`, workspaceId)
-		}
-		sql.exec("DELETE FROM otel_exporters WHERE workspace_id=?", workspaceId)
-		sql.exec(
-			"DELETE FROM experiment_sessions WHERE experiment_id IN (SELECT id FROM agent_experiments WHERE workspace_id=?)",
-			workspaceId,
-		)
-		sql.exec("DELETE FROM agent_profiles WHERE workspace_id=?", workspaceId)
-		sql.exec("DELETE FROM agent_experiments WHERE workspace_id=?", workspaceId)
-		sql.exec("DELETE FROM goals WHERE workspace_id=?", workspaceId)
-		sql.exec("DELETE FROM history_stores WHERE workspace_id=?", workspaceId)
-		runIndex.deleteWorkspaceRunIndex(workspaceId)
-		failureIssues.deleteWorkspaceFailureIssues(workspaceId)
-		sql.exec("DELETE FROM storage_usage WHERE workspace_id = ?", workspaceId)
-		return countRow === undefined ? 0 : rowNumber(countRow, "n")
-	}
 
 	const controlPlane = makeTenantControlPlaneStore(sql, now)
 	const vaults = makeTenantVaultStore(sql, now)
@@ -2192,7 +2200,6 @@ ORDER BY 1 LIMIT ?`,
 		insertAuditChainRow,
 		listAuditChainRows,
 		listAuditChainRowsChronological,
-		deleteAuditChainRowsByWorkspace,
 		recordUsageSettlement,
 		listUsageLedgerRows,
 		recordTimeUsage,
@@ -2215,7 +2222,7 @@ ORDER BY 1 LIMIT ?`,
 		countStorage,
 		pendingSessionCleanup,
 		confirmSessionCleanup,
-		deleteUsageLedgerRowsByWorkspace,
+		eraseWorkspaceRecords,
 	}
 }
 

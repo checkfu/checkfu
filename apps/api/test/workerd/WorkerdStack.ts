@@ -40,6 +40,7 @@ export interface SessionEventItem {
 	readonly type: string
 	readonly processed_at?: string | null
 	readonly turn?: number
+	readonly reason?: string
 	readonly machine?: { readonly started_at: string; readonly duration_ms: number }
 	readonly content?: ReadonlyArray<{ readonly type: string; readonly text?: string }>
 	readonly is_error?: boolean

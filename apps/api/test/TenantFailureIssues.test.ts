@@ -177,7 +177,7 @@ describe("Failure issues", () => {
 				resolution_note: "Fixed.",
 				status_changed_at: 12 * hour,
 			})
-			tenant.deleteUsageLedgerRowsByWorkspace("ws_1")
+			tenant.eraseWorkspaceRecords("ws_1")
 			expect(tenant.getFailureIssue("ws_1", id)).toBeNull()
 		} finally {
 			close()

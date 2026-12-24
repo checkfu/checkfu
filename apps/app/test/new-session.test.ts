@@ -16,6 +16,8 @@ import { BrowserHost } from "effect/ui/html"
 import { within } from "@testing-library/dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { NewSession } from "../src/pages/NewSession.ts"
+// The page loads these fields on demand; loading them here keeps that out of the first test's waits.
+import "../src/pages/WorkspaceCredentialOptions.ts"
 import {
 	button,
 	click,

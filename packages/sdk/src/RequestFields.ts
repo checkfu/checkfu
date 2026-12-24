@@ -1,6 +1,7 @@
 import type * as Schema from "effect/Schema"
 import * as SchemaAST from "effect/SchemaAST"
 import * as SchemaIssue from "effect/SchemaIssue"
+import { fieldPath } from "./FieldPath.ts"
 
 const editDistance = (a: string, b: string): number => {
 	let previous = Array.from({ length: b.length + 1 }, (_, index) => index)
@@ -64,7 +65,17 @@ const discriminator = (ast: SchemaAST.AST) => {
 		: { name, values: new Set(members.map((member) => member.get(name))) }
 }
 
-const formatIssue = SchemaIssue.makeFormatterDefault()
+const issuesOf = SchemaIssue.makeFormatterStandardSchemaV1()
+
+/** Describe each failure of a schema issue, with the path of the field it is about. */
+export const formatIssue = (issue: SchemaIssue.Issue): string =>
+	issuesOf(issue)
+		.issues.map(({ message, path = [] }) =>
+			path.length === 0
+				? message
+				: `${message}\n  at ${fieldPath(path.map((part) => (typeof part === "object" ? part.key : part)))}`,
+		)
+		.join("\n")
 
 const atField = (path: ReadonlyArray<PropertyKey>, describe: (key: string) => string) => {
 	const key = path.at(-1)
@@ -125,4 +136,4 @@ const fieldMessage = (
 
 /** Describe a missing, unexpected or unrecognized request field using its declared siblings and path. */
 export const requestSchemaMessage = (error: Schema.SchemaError) =>
-	fieldMessage(error.issue, []) ?? error.message
+	fieldMessage(error.issue, []) ?? formatIssue(error.issue)

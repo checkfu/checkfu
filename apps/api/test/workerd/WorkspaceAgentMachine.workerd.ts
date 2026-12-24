@@ -23,7 +23,7 @@ import {
 	makeWorkspaceAgentClient,
 	sandboxAgentTransport,
 } from "../../src/Workspace/WorkspaceAgentBridge.ts"
-import { RUNNING_PROCESSES_SCRIPT } from "../../src/Workspace/ProcessTools.ts"
+import { PROCESS_TIMES_SCRIPT } from "../../src/Workspace/ProcessTools.ts"
 import { handOver, makeWorkspaceMachine } from "../../src/Workspace/WorkspaceMachine.ts"
 import {
 	makeRepoStoragePortFromStore,
@@ -436,9 +436,9 @@ describe("the sandbox machine runs its workspace agent behind a per-boot storage
 				async () => (await exec("test -e /tmp/started")).exitCode === 0,
 				"the foreground command to start",
 			)
-			const processes = await exec(RUNNING_PROCESSES_SCRIPT, { user: "agent" })
+			const processes = await exec(PROCESS_TIMES_SCRIPT, { user: "agent" })
 			expect(processes.exitCode).toBe(0)
-			expect(processes.stdout.trim()).toBe("0")
+			expect(processes.stdout).toBe("")
 			expect(await workspace().shouldStayAwake()).toBe(true)
 		} finally {
 			await exec("touch /tmp/release")

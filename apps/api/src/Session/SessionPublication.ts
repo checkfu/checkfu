@@ -11,11 +11,12 @@ import type { SessionSnapshot } from "./SessionStore.ts"
 /**
  * Records a session's directory entry and lists it, both from the session's own stored state, so
  * the request that created it and the alarm that finishes it after a crash write the same rows.
+ * False when the workspace is being deleted and took no more sessions: the caller deletes this one.
  */
 export const publishSessionTo = (
 	tenants: TenantClientService,
 	snapshot: SessionSnapshot,
-): Effect.Effect<void> =>
+): Effect.Effect<boolean> =>
 	Effect.gen(function* () {
 		const { meta, details } = snapshot
 		const sessionId = SessionId.make(meta.sessionId)
@@ -36,7 +37,7 @@ export const publishSessionTo = (
 			environment_id: meta.environmentId,
 		})
 		yield* lifecycleBoundary("create.listing", sessionId)
-		yield* tenants.forTenant(meta.tenantId).recordListingRows(
+		const listed = yield* tenants.forTenant(meta.tenantId).recordListingRows(
 			[
 				{
 					kind: "session",
@@ -63,6 +64,8 @@ export const publishSessionTo = (
 			],
 			links,
 		)
+		// An object still on the release before this one answers nothing.
+		return listed !== false
 	})
 
 /**

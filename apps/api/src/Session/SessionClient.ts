@@ -26,173 +26,165 @@ export class SessionClient extends Context.Service<SessionClient, SessionClientS
 	"@checkfu/api/SessionClient",
 ) {}
 
-const makeSessionClientLayer = <E, R>(
-	resolveNamespace: Effect.Effect<Effect.Success<typeof SessionDO>, E, R>,
-) =>
-	Layer.effect(
-		SessionClient,
-		Effect.gen(function* () {
-			const namespace = yield* resolveNamespace
-			const where = yield* Effect.orDie(placement)
-			const runtime = yield* Cloudflare.Worker
-			const telemetry = yield* readTurnTelemetryReporter
-			const stubs = placedStub(namespace, where)
-			const run = <A, E2>(effect: Effect.Effect<A, E2, RuntimeContext>): Effect.Effect<A> =>
-				orDieObjectUpdating(Effect.provideService(effect, RuntimeContext, runtime))
+/** Calls the sessions of `namespace`, for `caller` in telemetry. */
+export const makeSessionClient = Effect.fnUntraced(function* (
+	namespace: Effect.Success<typeof SessionDO>,
+	caller: string,
+) {
+	const where = yield* Effect.orDie(placement)
+	const runtime = yield* Cloudflare.Worker
+	const telemetry = yield* readTurnTelemetryReporter
+	const stubs = placedStub(namespace, where)
+	const run = <A, E2>(effect: Effect.Effect<A, E2, RuntimeContext>): Effect.Effect<A> =>
+		orDieObjectUpdating(Effect.provideService(effect, RuntimeContext, runtime))
 
-			const stubFor = (sessionId: string): SessionStub => {
-				const call = <A, E2>(
-					method: keyof SessionStub & string,
-					fn: (stub: ReturnType<typeof stubs>) => Effect.Effect<A, E2, RuntimeContext>,
-				): Effect.Effect<A> =>
+	const stubFor = (sessionId: string): SessionStub => {
+		const call = <A, E2>(
+			method: keyof SessionStub & string,
+			fn: (stub: ReturnType<typeof stubs>) => Effect.Effect<A, E2, RuntimeContext>,
+		): Effect.Effect<A> =>
+			traceRpcEffect(
+				telemetry,
+				caller,
+				"SessionDO",
+				method,
+				Effect.suspend(() => run(fn(stubs(sessionId)))),
+			)
+		return {
+			init: (input) => call("init", (s) => s.init(input)),
+			getMeta: () => call("getMeta", (s) => s.getMeta()),
+			getState: () => call("getState", (s) => s.getState()),
+			getSnapshot: () => call("getSnapshot", (s) => s.getSnapshot()),
+			slot: () => call("slot", (s) => s.slot()),
+			failInterruptedTurn: (fence) =>
+				call("failInterruptedTurn", (s) => s.failInterruptedTurn(fence)),
+			applyAction: (action) => call("applyAction", (s) => s.applyAction(action)),
+			submitUserInput: (input) => call("submitUserInput", (s) => s.submitUserInput(input)),
+			listPendingInputs: () => call("listPendingInputs", (s) => s.listPendingInputs()),
+			cancelPendingInput: (inputId) =>
+				call("cancelPendingInput", (s) => s.cancelPendingInput(inputId)),
+			listScheduledInputs: () => call("listScheduledInputs", (s) => s.listScheduledInputs()),
+			scheduleUserMessage: (input) =>
+				call("scheduleUserMessage", (s) => s.scheduleUserMessage(input)),
+			countPendingInputs: () => call("countPendingInputs", (s) => s.countPendingInputs()),
+			recordSubagentSession: (sessionId, turn) =>
+				call("recordSubagentSession", (s) => s.recordSubagentSession(sessionId, turn)),
+			listSubagentSessions: () => call("listSubagentSessions", (s) => s.listSubagentSessions()),
+			importHistory: (input) => call("importHistory", (s) => s.importHistory(input)),
+			drainPendingInputs: (input) => call("drainPendingInputs", (s) => s.drainPendingInputs(input)),
+			heartbeatRun: (runId) => call("heartbeatRun", (s) => s.heartbeatRun(runId)),
+			appendEvent: (input) => call("appendEvent", (s) => s.appendEvent(input)),
+			listEvents: (options) => call("listEvents", (s) => s.listEvents(options)),
+			archiveTurns: (keepTurns) => call("archiveTurns", (s) => s.archiveTurns(keepTurns)),
+			getLatestSeq: () => call("getLatestSeq", (s) => s.getLatestSeq()),
+			historyPassages: (input) => call("historyPassages", (s) => s.historyPassages(input)),
+			historyScope: (turn) => call("historyScope", (s) => s.historyScope(turn)),
+			searchHistory: (input) => call("searchHistory", (s) => s.searchHistory(input)),
+			readHistory: (input) => call("readHistory", (s) => s.readHistory(input)),
+			getRun: (turn) => call("getRun", (s) => s.getRun(turn)),
+			getRunForEvent: (eventId) => call("getRunForEvent", (s) => s.getRunForEvent(eventId)),
+			getTurnActor: (turn) => call("getTurnActor", (s) => s.getTurnActor(turn)),
+			readTurnEvents: (turn, payloadTypes) =>
+				call("readTurnEvents", (s) => s.readTurnEvents(turn, payloadTypes)),
+			getRunCommits: (turn) => call("getRunCommits", (s) => s.getRunCommits(turn)),
+			listRuns: (options) => call("listRuns", (s) => s.listRuns(options)),
+			subscribeEvents: (sid) =>
+				Stream.unwrap(
 					traceRpcEffect(
 						telemetry,
-						"ApiWorker",
+						caller,
 						"SessionDO",
-						method,
-						Effect.suspend(() => run(fn(stubs(sessionId)))),
-					)
-				return {
-					init: (input) => call("init", (s) => s.init(input)),
-					getMeta: () => call("getMeta", (s) => s.getMeta()),
-					getState: () => call("getState", (s) => s.getState()),
-					getSnapshot: () => call("getSnapshot", (s) => s.getSnapshot()),
-					slot: () => call("slot", (s) => s.slot()),
-					failInterruptedTurn: (fence) =>
-						call("failInterruptedTurn", (s) => s.failInterruptedTurn(fence)),
-					applyAction: (action) => call("applyAction", (s) => s.applyAction(action)),
-					submitUserInput: (input) => call("submitUserInput", (s) => s.submitUserInput(input)),
-					listPendingInputs: () => call("listPendingInputs", (s) => s.listPendingInputs()),
-					cancelPendingInput: (inputId) =>
-						call("cancelPendingInput", (s) => s.cancelPendingInput(inputId)),
-					listScheduledInputs: () => call("listScheduledInputs", (s) => s.listScheduledInputs()),
-					scheduleUserMessage: (input) =>
-						call("scheduleUserMessage", (s) => s.scheduleUserMessage(input)),
-					countPendingInputs: () => call("countPendingInputs", (s) => s.countPendingInputs()),
-					recordSubagentSession: (sessionId, turn) =>
-						call("recordSubagentSession", (s) => s.recordSubagentSession(sessionId, turn)),
-					listSubagentSessions: () => call("listSubagentSessions", (s) => s.listSubagentSessions()),
-					importHistory: (input) => call("importHistory", (s) => s.importHistory(input)),
-					drainPendingInputs: (input) =>
-						call("drainPendingInputs", (s) => s.drainPendingInputs(input)),
-					heartbeatRun: (runId) => call("heartbeatRun", (s) => s.heartbeatRun(runId)),
-					appendEvent: (input) => call("appendEvent", (s) => s.appendEvent(input)),
-					listEvents: (options) => call("listEvents", (s) => s.listEvents(options)),
-					archiveTurns: (keepTurns) => call("archiveTurns", (s) => s.archiveTurns(keepTurns)),
-					getLatestSeq: () => call("getLatestSeq", (s) => s.getLatestSeq()),
-					historyPassages: (input) => call("historyPassages", (s) => s.historyPassages(input)),
-					historyScope: (turn) => call("historyScope", (s) => s.historyScope(turn)),
-					searchHistory: (input) => call("searchHistory", (s) => s.searchHistory(input)),
-					readHistory: (input) => call("readHistory", (s) => s.readHistory(input)),
-					getRun: (turn) => call("getRun", (s) => s.getRun(turn)),
-					getRunForEvent: (eventId) => call("getRunForEvent", (s) => s.getRunForEvent(eventId)),
-					getTurnActor: (turn) => call("getTurnActor", (s) => s.getTurnActor(turn)),
-					readTurnEvents: (turn, payloadTypes) =>
-						call("readTurnEvents", (s) => s.readTurnEvents(turn, payloadTypes)),
-					getRunCommits: (turn) => call("getRunCommits", (s) => s.getRunCommits(turn)),
-					listRuns: (options) => call("listRuns", (s) => s.listRuns(options)),
-					subscribeEvents: (sid) =>
-						Stream.unwrap(
-							traceRpcEffect(
-								telemetry,
-								"ApiWorker",
-								"SessionDO",
-								"subscribeEvents",
-								Effect.sync(() =>
-									stubs(sessionId)
-										.subscribeEvents(sid)
-										.pipe(Stream.provideService(RuntimeContext, runtime), Stream.orDie),
-								),
-							),
+						"subscribeEvents",
+						Effect.sync(() =>
+							stubs(sessionId)
+								.subscribeEvents(sid)
+								.pipe(Stream.provideService(RuntimeContext, runtime), Stream.orDie),
 						),
-					recordStep: (input) => call("recordStep", (s) => s.recordStep(input)),
-					rebuildSeedForContainer: (maxRecentSteps) =>
-						call("rebuildSeedForContainer", (s) => s.rebuildSeedForContainer(maxRecentSteps)),
-					exportForkSnapshot: (atSeq, options) =>
-						call("exportForkSnapshot", (s) => s.exportForkSnapshot(atSeq, options)),
-					importForkEvents: (events, headCommitId, options) =>
-						call("importForkEvents", (s) => s.importForkEvents(events, headCommitId, options)),
-					receiveTenantBudgetStop: () =>
-						call("receiveTenantBudgetStop", (s) => s.receiveTenantBudgetStop()),
-					getDetails: () => call("getDetails", (s) => s.getDetails()),
-					patchDetails: (patch) => call("patchDetails", (s) => s.patchDetails(patch)),
-					putToolConfirmation: (input) =>
-						call("putToolConfirmation", (s) => s.putToolConfirmation(input)),
-					getToolConfirmation: (id) =>
-						call("getToolConfirmation", (s) => s.getToolConfirmation(id)),
-					callToolUrl: (input) => call("callToolUrl", (s) => s.callToolUrl(input)),
-					answerToolCallback: (input) =>
-						call("answerToolCallback", (s) => s.answerToolCallback(input)),
-					commitToolAnswer: (input) => call("commitToolAnswer", (s) => s.commitToolAnswer(input)),
-					resolveToolConfirmation: (input) =>
-						call("resolveToolConfirmation", (s) => s.resolveToolConfirmation(input)),
-					listPendingToolConfirmations: (turn) =>
-						call("listPendingToolConfirmations", (s) => s.listPendingToolConfirmations(turn)),
-					putSessionOutputs: (input) =>
-						call("putSessionOutputs", (s) => s.putSessionOutputs(input)),
-					getSessionOutputs: (turn) => call("getSessionOutputs", (s) => s.getSessionOutputs(turn)),
-					listSessionOutputs: (options) =>
-						call("listSessionOutputs", (s) => s.listSessionOutputs(options)),
-					admitModelRequest: (input) =>
-						call("admitModelRequest", (s) => s.admitModelRequest(input)),
-					settleModelRequest: (input) =>
-						call("settleModelRequest", (s) => s.settleModelRequest(input)),
-					getModelRequest: (requestId) =>
-						call("getModelRequest", (s) => s.getModelRequest(requestId)),
-					listModelRequests: (options) =>
-						call("listModelRequests", (s) => s.listModelRequests(options)),
-					getUsageSummary: () => call("getUsageSummary", (s) => s.getUsageSummary()),
-					forkAttempt: (identity) => call("forkAttempt", (s) => s.forkAttempt(identity)),
-					claimIdempotency: (input) => call("claimIdempotency", (s) => s.claimIdempotency(input)),
-					flushTenantOutbox: () => call("flushTenantOutbox", (s) => s.flushTenantOutbox()),
-					expediteTurnEndSync: () => call("expediteTurnEndSync", (s) => s.expediteTurnEndSync()),
-					pendingOutboxCount: () => call("pendingOutboxCount", (s) => s.pendingOutboxCount()),
-					requestDeletion: (input) => call("requestDeletion", (s) => s.requestDeletion(input)),
-					beginPublish: (fork) => call("beginPublish", (s) => s.beginPublish(fork)),
-					finishPublish: () => call("finishPublish", (s) => s.finishPublish()),
-					abandonFork: () => call("abandonFork", (s) => s.abandonFork()),
-					beginDeletion: (input) => call("beginDeletion", (s) => s.beginDeletion(input)),
-					driveDeletionCleanup: () => call("driveDeletionCleanup", (s) => s.driveDeletionCleanup()),
-					settleArchiveWebhook: () => call("settleArchiveWebhook", (s) => s.settleArchiveWebhook()),
-					driveArchiveTeardown: () => call("driveArchiveTeardown", (s) => s.driveArchiveTeardown()),
-					erase: () => call("erase", (s) => s.erase()),
-					runnerOpenSession: (input) =>
-						call("runnerOpenSession", (s) => s.runnerOpenSession(input)),
-					runnerSendInitialMessages: (input) =>
-						call("runnerSendInitialMessages", (s) => s.runnerSendInitialMessages(input)),
-					runnerSendUserMessage: (input) =>
-						call("runnerSendUserMessage", (s) => s.runnerSendUserMessage(input)),
-					runnerSendSystemMessage: (input) =>
-						call("runnerSendSystemMessage", (s) => s.runnerSendSystemMessage(input)),
-					runnerSendUserInterrupt: (input) =>
-						call("runnerSendUserInterrupt", (s) => s.runnerSendUserInterrupt(input)),
-					runnerAnswerToolConfirmation: (input) =>
-						call("runnerAnswerToolConfirmation", (s) => s.runnerAnswerToolConfirmation(input)),
-					runnerReturnCustomToolResult: (input) =>
-						call("runnerReturnCustomToolResult", (s) => s.runnerReturnCustomToolResult(input)),
-					runnerArchiveSession: (sid, workspaceId) =>
-						call("runnerArchiveSession", (s) => s.runnerArchiveSession(sid, workspaceId)),
-					runnerDeleteSession: (sid, workspaceId) =>
-						call("runnerDeleteSession", (s) => s.runnerDeleteSession(sid, workspaceId)),
-					awaitAdmission: (expiresAt) => call("awaitAdmission", (s) => s.awaitAdmission(expiresAt)),
-					clearPendingInputs: () => call("clearPendingInputs", (s) => s.clearPendingInputs()),
-					runnerWaitForTurnSettlement: (sid, turn, timeoutMs) =>
-						call("runnerWaitForTurnSettlement", (s) =>
-							s.runnerWaitForTurnSettlement(sid, turn, timeoutMs),
-						),
-					runnerBeginModelUsage: (input) =>
-						call("runnerBeginModelUsage", (s) => s.runnerBeginModelUsage(input)),
-					runnerSettleModelUsage: (input) =>
-						call("runnerSettleModelUsage", (s) => s.runnerSettleModelUsage(input)),
-				}
-			}
+					),
+				),
+			recordStep: (input) => call("recordStep", (s) => s.recordStep(input)),
+			rebuildSeedForContainer: (maxRecentSteps) =>
+				call("rebuildSeedForContainer", (s) => s.rebuildSeedForContainer(maxRecentSteps)),
+			exportForkSnapshot: (atSeq, options) =>
+				call("exportForkSnapshot", (s) => s.exportForkSnapshot(atSeq, options)),
+			importForkEvents: (events, headCommitId, options) =>
+				call("importForkEvents", (s) => s.importForkEvents(events, headCommitId, options)),
+			receiveTenantBudgetStop: () =>
+				call("receiveTenantBudgetStop", (s) => s.receiveTenantBudgetStop()),
+			getDetails: () => call("getDetails", (s) => s.getDetails()),
+			patchDetails: (patch) => call("patchDetails", (s) => s.patchDetails(patch)),
+			putToolConfirmation: (input) =>
+				call("putToolConfirmation", (s) => s.putToolConfirmation(input)),
+			getToolConfirmation: (id) => call("getToolConfirmation", (s) => s.getToolConfirmation(id)),
+			callToolUrl: (input) => call("callToolUrl", (s) => s.callToolUrl(input)),
+			answerToolCallback: (input) => call("answerToolCallback", (s) => s.answerToolCallback(input)),
+			commitToolAnswer: (input) => call("commitToolAnswer", (s) => s.commitToolAnswer(input)),
+			resolveToolConfirmation: (input) =>
+				call("resolveToolConfirmation", (s) => s.resolveToolConfirmation(input)),
+			listPendingToolConfirmations: (turn) =>
+				call("listPendingToolConfirmations", (s) => s.listPendingToolConfirmations(turn)),
+			putSessionOutputs: (input) => call("putSessionOutputs", (s) => s.putSessionOutputs(input)),
+			getSessionOutputs: (turn) => call("getSessionOutputs", (s) => s.getSessionOutputs(turn)),
+			listSessionOutputs: (options) =>
+				call("listSessionOutputs", (s) => s.listSessionOutputs(options)),
+			admitModelRequest: (input) => call("admitModelRequest", (s) => s.admitModelRequest(input)),
+			settleModelRequest: (input) => call("settleModelRequest", (s) => s.settleModelRequest(input)),
+			getModelRequest: (requestId) => call("getModelRequest", (s) => s.getModelRequest(requestId)),
+			listModelRequests: (options) =>
+				call("listModelRequests", (s) => s.listModelRequests(options)),
+			getUsageSummary: () => call("getUsageSummary", (s) => s.getUsageSummary()),
+			forkAttempt: (identity) => call("forkAttempt", (s) => s.forkAttempt(identity)),
+			claimIdempotency: (input) => call("claimIdempotency", (s) => s.claimIdempotency(input)),
+			flushTenantOutbox: () => call("flushTenantOutbox", (s) => s.flushTenantOutbox()),
+			expediteTurnEndSync: () => call("expediteTurnEndSync", (s) => s.expediteTurnEndSync()),
+			pendingOutboxCount: () => call("pendingOutboxCount", (s) => s.pendingOutboxCount()),
+			requestDeletion: (input) => call("requestDeletion", (s) => s.requestDeletion(input)),
+			beginPublish: (fork) => call("beginPublish", (s) => s.beginPublish(fork)),
+			finishPublish: () => call("finishPublish", (s) => s.finishPublish()),
+			abandonFork: () => call("abandonFork", (s) => s.abandonFork()),
+			beginDeletion: (input) => call("beginDeletion", (s) => s.beginDeletion(input)),
+			driveDeletionCleanup: () => call("driveDeletionCleanup", (s) => s.driveDeletionCleanup()),
+			settleArchiveWebhook: () => call("settleArchiveWebhook", (s) => s.settleArchiveWebhook()),
+			driveArchiveTeardown: () => call("driveArchiveTeardown", (s) => s.driveArchiveTeardown()),
+			erase: () => call("erase", (s) => s.erase()),
+			runnerOpenSession: (input) => call("runnerOpenSession", (s) => s.runnerOpenSession(input)),
+			runnerSendInitialMessages: (input) =>
+				call("runnerSendInitialMessages", (s) => s.runnerSendInitialMessages(input)),
+			runnerSendUserMessage: (input) =>
+				call("runnerSendUserMessage", (s) => s.runnerSendUserMessage(input)),
+			runnerSendSystemMessage: (input) =>
+				call("runnerSendSystemMessage", (s) => s.runnerSendSystemMessage(input)),
+			runnerSendUserInterrupt: (input) =>
+				call("runnerSendUserInterrupt", (s) => s.runnerSendUserInterrupt(input)),
+			runnerAnswerToolConfirmation: (input) =>
+				call("runnerAnswerToolConfirmation", (s) => s.runnerAnswerToolConfirmation(input)),
+			runnerReturnCustomToolResult: (input) =>
+				call("runnerReturnCustomToolResult", (s) => s.runnerReturnCustomToolResult(input)),
+			runnerArchiveSession: (sid, workspaceId) =>
+				call("runnerArchiveSession", (s) => s.runnerArchiveSession(sid, workspaceId)),
+			runnerDeleteSession: (sid, workspaceId) =>
+				call("runnerDeleteSession", (s) => s.runnerDeleteSession(sid, workspaceId)),
+			awaitAdmission: (expiresAt) => call("awaitAdmission", (s) => s.awaitAdmission(expiresAt)),
+			clearPendingInputs: () => call("clearPendingInputs", (s) => s.clearPendingInputs()),
+			runnerWaitForTurnSettlement: (sid, turn, timeoutMs) =>
+				call("runnerWaitForTurnSettlement", (s) =>
+					s.runnerWaitForTurnSettlement(sid, turn, timeoutMs),
+				),
+			runnerBeginModelUsage: (input) =>
+				call("runnerBeginModelUsage", (s) => s.runnerBeginModelUsage(input)),
+			runnerSettleModelUsage: (input) =>
+				call("runnerSettleModelUsage", (s) => s.runnerSettleModelUsage(input)),
+		}
+	}
 
-			return { forSession: stubFor } satisfies SessionClientService
-		}),
-	)
+	return { forSession: stubFor } satisfies SessionClientService
+})
 
 /** Live `SessionClient` layer routing calls to deployed `SessionDO` Durable Object stubs. */
-export const SessionClientLive = makeSessionClientLayer(SessionDO)
+export const SessionClientLive = Layer.effect(
+	SessionClient,
+	Effect.flatMap(SessionDO, (namespace) => makeSessionClient(namespace, "ApiWorker")),
+)
 
 /** Builds a `SessionClientService` backed directly by local `SessionStore` instances. */
 export const makeSessionClientFromStores = (
