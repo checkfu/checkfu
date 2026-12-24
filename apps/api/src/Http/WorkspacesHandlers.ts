@@ -125,13 +125,6 @@ const requireWorkspaceScope = (target: WorkspaceId) =>
 		}
 	})
 
-const requireRoot = (refusal: string) =>
-	Effect.gen(function* () {
-		if ((yield* ApiCaller) !== "root") {
-			return yield* reject(403, refusal)
-		}
-	})
-
 export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (handlers) =>
 	Effect.gen(function* () {
 		const tenants = yield* TenantClient
@@ -403,72 +396,66 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 				}),
 			)
 			.handle("archive", ({ params }) =>
-				Effect.andThen(
-					requireRoot("Only the deployment's root API key can archive or restore a workspace."),
-					handled(
-						Effect.gen(function* () {
-							const result = yield* directory.archiveWorkspace(params.workspace_id)
-							if (!result.ok) {
-								return yield* rejectWorkspaceMutation(params.workspace_id, result.error)
-							}
-							return workspaceResource(result.workspace)
-						}),
-					),
+				handled(
+					Effect.gen(function* () {
+						const result = yield* directory.archiveWorkspace(params.workspace_id)
+						if (!result.ok) {
+							return yield* rejectWorkspaceMutation(params.workspace_id, result.error)
+						}
+						return workspaceResource(result.workspace)
+					}),
 				),
 			)
 			.handle("restore", ({ params }) =>
-				Effect.andThen(
-					requireRoot("Only the deployment's root API key can archive or restore a workspace."),
-					handled(
-						Effect.gen(function* () {
-							const result = yield* directory.restoreWorkspace(params.workspace_id)
-							if (!result.ok) {
-								return yield* rejectWorkspaceMutation(params.workspace_id, result.error)
-							}
-							return workspaceResource(result.workspace)
-						}),
-					),
+				handled(
+					Effect.gen(function* () {
+						const result = yield* directory.restoreWorkspace(params.workspace_id)
+						if (!result.ok) {
+							return yield* rejectWorkspaceMutation(params.workspace_id, result.error)
+						}
+						return workspaceResource(result.workspace)
+					}),
 				),
 			)
 			.handle("delete", ({ params }) =>
-				Effect.andThen(
-					requireRoot("Only the deployment's root API key can delete a workspace."),
-					handled(
-						Effect.gen(function* () {
-							const existing =
-								params.workspace_id === DEFAULT_WORKSPACE_ID
-									? yield* directory.ensureDefaultWorkspace()
-									: yield* directory.getWorkspace(params.workspace_id)
-							if (existing === null || existing.status === "erased") {
-								return {
-									id: params.workspace_id,
-									type: "workspace_deleted" as const,
-								}
-							}
-							const begun = yield* directory.beginWorkspaceErasure(params.workspace_id, false)
-							if (!begun.ok) {
-								return yield* rejectWorkspaceMutation(params.workspace_id, begun.error)
-							}
-							yield* archiveKeysPinnedTo(params.workspace_id)
-							if (begun.workspace.revision !== existing.revision) {
-								yield* appendWorkspaceAudit({
-									workspace_id: DEFAULT_WORKSPACE_ID,
-									action: "workspace.deleted",
-									resource_id: params.workspace_id,
-								})
-							}
-							const first = firstWorkspaceDeletionStep(params.workspace_id)
-							if (Option.isSome(deletion)) {
-								yield* deletion.value.start(first)
-							} else {
-								yield* deleteWorkspaceInline(first).pipe(Effect.provide(deletionServices))
-							}
+				handled(
+					Effect.gen(function* () {
+						const existing =
+							params.workspace_id === DEFAULT_WORKSPACE_ID
+								? yield* directory.ensureDefaultWorkspace()
+								: yield* directory.getWorkspace(params.workspace_id)
+						if (existing === null) {
+							return yield* rejectWorkspaceMutation(params.workspace_id, "not_found")
+						}
+						if (existing.status === "erased") {
 							return {
 								id: params.workspace_id,
 								type: "workspace_deleted" as const,
 							}
-						}),
-					),
+						}
+						const begun = yield* directory.beginWorkspaceErasure(params.workspace_id, false)
+						if (!begun.ok) {
+							return yield* rejectWorkspaceMutation(params.workspace_id, begun.error)
+						}
+						yield* archiveKeysPinnedTo(params.workspace_id)
+						if (begun.workspace.revision !== existing.revision) {
+							yield* appendWorkspaceAudit({
+								workspace_id: DEFAULT_WORKSPACE_ID,
+								action: "workspace.deleted",
+								resource_id: params.workspace_id,
+							})
+						}
+						const first = firstWorkspaceDeletionStep(params.workspace_id)
+						if (Option.isSome(deletion)) {
+							yield* deletion.value.start(first)
+						} else {
+							yield* deleteWorkspaceInline(first).pipe(Effect.provide(deletionServices))
+						}
+						return {
+							id: params.workspace_id,
+							type: "workspace_deleted" as const,
+						}
+					}),
 				),
 			)
 	}),

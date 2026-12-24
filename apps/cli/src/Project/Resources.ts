@@ -375,8 +375,12 @@ export const configurationFields = (
 			: { metadata: {}, ...body }
 
 /** Why a resource edited outside the project is not overwritten. */
-export const remoteChanged = (fields: ReadonlyArray<string>) =>
-	`Remote configuration changed. This file differs from it in ${fields.join(", ")}. Update the file to match the remote configuration, or use --force to overwrite it.`
+export const remoteChanged = (fields: ReadonlyArray<string>, definition?: Definition) =>
+	`Remote configuration changed. This file differs from it in ${fields.join(", ")}. ${
+		definition?.kind === "environment" && definition.body.config?.networking === undefined
+			? "It does not set config.networking, so config settings it leaves out are not listed and keep their remote values, even with --force. "
+			: ""
+	}Update the file to match the remote configuration, or use --force to overwrite it.`
 
 export const configurationChanges = (
 	current: Resource,

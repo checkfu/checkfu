@@ -46,6 +46,20 @@ Run the TypeScript example with `npx tsx publish.mts`. Supply files inline via `
 - **List versions**: `client.artifacts.versions.list(artifact.id)` (`GET /v1/artifacts/{artifact_id}/versions`) returns versions newest first with `file_count`, `total_bytes`, and `made_from`.
 - **Download files**: Fetch one file as JSON (UTF-8 text or base64) with `GET /v1/artifacts/{artifact_id}/versions/{version}/file?file=<path>`, stream its raw bytes with `GET /v1/artifacts/{artifact_id}/versions/{version}/content?file=<path>`, or save it locally with `checkfu artifacts download --artifact-id <id> --file <path>`.
 
+## Share a file of a version
+
+`POST /v1/artifacts/{artifact_id}/links` answers a `url` that downloads one file of one version without an API key:
+
+```ts
+const link = await client.artifacts.createLink(artifact.id, {
+	version: 2,
+	file: "index.html",
+	expires_in_seconds: 3600,
+})
+```
+
+The link keeps serving that version after you add newer ones. The browser downloads the file; it does not open an HTML file as a page. The lifetime and the ways a link ends are the same as for [Files](/concepts/files#share-a-file-with-a-link): deleting the Artifact ends its links.
+
 ## Mount in a Session and save from an Agent
 
 Agents have a built-in `save_artifact` tool; saving again under the same name in the same Session adds a new version. It leaves out any `.git` folder, so saving a cloned repository keeps its files and not its git data.

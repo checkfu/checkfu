@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
 import { API_WORKER_ID, COMPATIBILITY_DATE, LEAN_CODE_UPDATE_STRATEGY } from "../Compatibility.ts"
+import { hostOf } from "../WorkerHost.ts"
 import { PlacedObjectHost } from "../PlacedDurableObjects.ts"
 import { turnTelemetryWorkerEnv } from "../Sqlite/TurnTelemetry.ts"
 import { TenantDO, TenantDOLive, TenantBytePurge } from "./Tenant.do.ts"
@@ -29,11 +30,9 @@ export const TENANT_WORKER_PROPS = {
 const BytePurgeLive = Layer.effect(
 	TenantBytePurge,
 	Effect.gen(function* () {
-		const api = yield* Cloudflare.Worker.ref(API_WORKER_ID)
-		return yield* bindBytePurge(
-			yield* FileObjects.from(api.workerName),
-			yield* ArtifactObjects.from(api.workerName),
-		)
+		const worker = Cloudflare.Worker.ref(API_WORKER_ID)
+		const api = hostOf<FileObjects | ArtifactObjects, typeof worker>(worker)
+		return yield* bindBytePurge(yield* FileObjects.from(api), yield* ArtifactObjects.from(api))
 	}),
 )
 

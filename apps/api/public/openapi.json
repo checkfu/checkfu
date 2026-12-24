@@ -10120,8 +10120,7 @@
 					"name": "workspaces_deleteWorkspace"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"],
-					"key_scope": "workspaces:write"
+					"principals": ["root_key"]
 				}
 			}
 		},
@@ -10742,8 +10741,7 @@
 				},
 				"x-checkfu-idempotent": true,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"],
-					"key_scope": "workspaces:write"
+					"principals": ["root_key"]
 				}
 			}
 		},
@@ -11364,8 +11362,7 @@
 				},
 				"x-checkfu-idempotent": true,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"],
-					"key_scope": "workspaces:write"
+					"principals": ["root_key"]
 				}
 			}
 		},

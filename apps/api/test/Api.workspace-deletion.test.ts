@@ -840,6 +840,105 @@ it(
 	},
 )
 
+it("answers a deleting workspace's download links as if their files were deleted", async () => {
+	await inWorld((call) =>
+		Effect.gen(function* () {
+			const { fetch: apiFetch } = yield* makeApiHandler
+			const workspace = WorkspaceId.make(
+				idOf((yield* call("POST", "/v1/workspaces", { name: "Shared" })).body),
+			)
+			const headers = { ...AUTH_HEADERS, [WORKSPACE_HEADER]: workspace }
+			const shared = Effect.gen(function* () {
+				const { file, artifact } = yield* upload(call, headers)
+				const link = (
+					path: string,
+					target: { readonly version?: number; readonly file?: string },
+				) =>
+					Effect.map(
+						call("POST", `${path}/links`, { expires_in_seconds: 900, ...target }, headers),
+						({ body }) =>
+							new URL(Schema.decodeUnknownSync(Schema.Struct({ url: Schema.String }))(body).url),
+					)
+				const links = [
+					{ id: file, url: yield* link(`/v1/files/${file}`, {}) },
+					{
+						id: artifact,
+						url: yield* link(`/v1/artifacts/${artifact}`, { version: 1, file: "a.txt" }),
+					},
+				]
+				return { file, artifact, links }
+			})
+			const open = (links: ReadonlyArray<{ readonly id: string; readonly url: URL }>) =>
+				Effect.forEach(links, ({ id, url: { pathname, search } }) =>
+					Effect.gen(function* () {
+						const res = yield* sendRequest(apiFetch, {
+							method: "GET",
+							path: pathname + search,
+							headers: {},
+						})
+						if (res.status === 200) {
+							return { status: res.status }
+						}
+						const body = yield* Effect.promise(() => res.text())
+						return {
+							status: res.status,
+							error: body.replaceAll(id, "ID").replace(/"request_id":"[^"]*"/u, ""),
+						}
+					}),
+				)
+			const deleted = yield* shared
+			const kept = yield* shared
+			expect(yield* open(kept.links)).toEqual([{ status: 200 }, { status: 200 }])
+			yield* call("DELETE", `/v1/files/${deleted.file}`, undefined, headers)
+			yield* call("DELETE", `/v1/artifacts/${deleted.artifact}`, undefined, headers)
+			const refused = yield* open(deleted.links)
+			expect(refused).toMatchObject([{ status: 404 }, { status: 404 }])
+			yield* call("POST", `/v1/workspaces/${workspace}/archive`)
+			expect(yield* open(kept.links)).toEqual([{ status: 200 }, { status: 200 }])
+			yield* (yield* TenantClient).directory.beginWorkspaceErasure(workspace, false)
+			expect(yield* open(kept.links)).toEqual(refused)
+		}),
+	)
+})
+
+it("refuses a download link while its workspace cannot be read", async () => {
+	await inWorld((call) =>
+		Effect.gen(function* () {
+			const tenants = yield* TenantClient
+			const workspace = WorkspaceId.make(
+				idOf((yield* call("POST", "/v1/workspaces", { name: "Shared" })).body),
+			)
+			const headers = { ...AUTH_HEADERS, [WORKSPACE_HEADER]: workspace }
+			const { file } = yield* upload(call, headers)
+			const { body } = yield* call(
+				"POST",
+				`/v1/files/${file}/links`,
+				{ expires_in_seconds: 900 },
+				headers,
+			)
+			const { url } = yield* Schema.decodeUnknownEffect(Schema.Struct({ url: Schema.String }))(
+				body,
+			).pipe(Effect.orDie)
+			const { pathname, search } = new URL(url)
+			const { fetch: unreadable } = yield* makeApiHandler.pipe(
+				Effect.provideService(TenantClient, {
+					...tenants,
+					directory: {
+						...tenants.directory,
+						getWorkspace: () => Effect.die(new Error("Unreadable workspace.")),
+					},
+				}),
+			)
+			const res = yield* sendRequest(unreadable, {
+				method: "GET",
+				path: pathname + search,
+				headers: {},
+			})
+			expect(res.status).toBeGreaterThanOrEqual(500)
+		}),
+	)
+})
+
 // Where the release before this one can have left a deletion: at each page, and inside its last one.
 it.each(["sessions", "runs", "vaults", "records", "file bytes", "usage"] as const)(
 	"starts over a deletion the release before this one left at its %s",

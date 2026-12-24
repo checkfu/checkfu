@@ -562,6 +562,7 @@ const actionPrompt = (pending: ApprovalAsk) => {
 const APPROVED_TEXT = "Approved."
 const DENIED_TEXT = "Denied."
 const ANSWERED_TEXT = "This request was already answered."
+const CLOSED_TEXT = "This request can no longer be answered."
 const promptKey = (token: string) => `approval:${token}`
 const pressKey = (id: string) => `press:${id}`
 const readActionId = (id: string) => {
@@ -2016,8 +2017,11 @@ const channelObject = Effect.gen(function* () {
 				const prompt = yield* storage.get<ApprovalPrompt>(promptKey(job.token))
 				let decision = job.decision
 				if (decision === undefined) {
-					decision = ANSWERED_TEXT
+					const status = (yield* tenants.directory.getWorkspace(owned.workspaceId))?.status
+					const closed = status === "erasing" || status === "erased"
+					decision = closed ? CLOSED_TEXT : ANSWERED_TEXT
 					if (
+						!closed &&
 						prompt !== undefined &&
 						prompt.answered === undefined &&
 						prompt.address?.space === job.address.space

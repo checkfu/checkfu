@@ -551,14 +551,17 @@ describe("Named API keys", () => {
 					(yield* call("POST", "/v1/api_keys", { name: "backend", workspace_id: workspace })).body,
 				)
 				const secret = pinned.secret ?? ""
-				for (const [method, path] of [
-					["POST", `/v1/workspaces/${workspace}/archive`],
-					["POST", `/v1/workspaces/${workspace}/restore`],
-					["DELETE", `/v1/workspaces/${workspace}`],
+				for (const [method, path, verb] of [
+					["POST", `/v1/workspaces/${workspace}/archive`, "archive"],
+					["POST", `/v1/workspaces/${workspace}/restore`, "restore"],
+					["DELETE", `/v1/workspaces/${workspace}`, "delete"],
 				] as const) {
 					const refused = yield* call(method, path, undefined, bearer(secret))
 					expect(refused.status, `${method} ${path}`).toBe(403)
-					expect(decodeError(refused.body).error.type).toBe("permission_error")
+					expect(decodeError(refused.body).error).toMatchObject({
+						type: "permission_error",
+						message: `Only the deployment's root API key can ${verb} a workspace.`,
+					})
 				}
 				expect(
 					(yield* call("GET", `/v1/workspaces/${workspace}`, undefined, bearer(secret))).status,
