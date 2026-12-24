@@ -20,8 +20,11 @@ interface Conversation {
 	readonly session_id: string
 }
 
-const linked = async (text: string | undefined) => {
-	const response = await fetch(text?.split(": ").at(-1) ?? "")
+// A link is under the fixture's public domain, which only the API behind it can answer for.
+const linked = async (baseUrl: string, text: string | undefined) => {
+	const link = new URL(text?.split(": ").at(-1) ?? "")
+	expect(link.origin).toBe("https://inbound-registration.example.com")
+	const response = await fetch(baseUrl + link.pathname + link.search)
 	return [response.status, await response.text()]
 }
 
@@ -220,7 +223,7 @@ it(
 					),
 				])
 
-			expect(await linked(texts()[1])).toEqual([200, "Q3 grew"])
+			expect(await linked(baseUrl, texts()[1])).toEqual([200, "Q3 grew"])
 
 			const messages = `/v1/inbound_channels/${binding.id}/conversations/${target}/messages`
 			const send = (
@@ -249,7 +252,7 @@ it(
 			})
 			expect(sent.body.id).toMatch(/^chm_[0-9a-f]{24}$/u)
 			expect(texts().at(-1)).toMatch(/^Daily summary\n\ndaily\.csv: http/u)
-			expect(await linked(texts().at(-1))).toEqual([200, "a,b"])
+			expect(await linked(baseUrl, texts().at(-1))).toEqual([200, "a,b"])
 			expect(bearers.every((bearer) => bearer === `Bearer ${minted}`)).toBe(true)
 
 			const delivered = service.calls.length

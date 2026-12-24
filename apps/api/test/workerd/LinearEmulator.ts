@@ -34,6 +34,7 @@ export async function startLinearEmulator(signingSecret: string) {
 	const writeToken = randomBytes(32).toString("base64url")
 	const emulator = createServer(linearPlugin)
 	const deliveries: Array<Delivery> = []
+	const handled: Array<Promise<Response>> = []
 	let receive: ((delivery: Delivery) => Promise<Response>) | undefined
 	const relay = serve({
 		hostname: "127.0.0.1",
@@ -42,7 +43,9 @@ export async function startLinearEmulator(signingSecret: string) {
 			const delivery = { body: await request.arrayBuffer(), headers: new Headers(request.headers) }
 			deliveries.push(delivery)
 			assert.ok(receive, "Point the webhook relay at the test endpoint before sending a delivery.")
-			return receive(delivery)
+			const response = receive(delivery)
+			handled.push(response)
+			return response
 		},
 	})
 	const server = serve({ hostname: "127.0.0.1", port: 0, fetch: emulator.app.fetch })
@@ -110,6 +113,8 @@ export async function startLinearEmulator(signingSecret: string) {
 				const result = await createIssue(writeToken, title, description)
 				const issue = result.data?.issueCreate
 				assert.ok(issue?.success, "Expected the writable credential to open the issue.")
+				// The emulator stops waiting for a delivery after 10 seconds and drops its error.
+				await Promise.all(handled)
 				return issue.issue
 			},
 			readIssue: async (id: string) =>
