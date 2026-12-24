@@ -96,6 +96,17 @@ describe("tool calls", () => {
 		expect(calls.calls.get("tu_2")?.status).toBe("error")
 	})
 
+	it("links a subagent's start to the session it runs in", async () => {
+		const html = await render([
+			use("tu_1", "subagent_start"),
+			result("tu_1", "Started subagent sess_child.", { subagent_session_id: "sess_child" }),
+			use("tu_2", "read"),
+			result("tu_2", "file text"),
+		])
+		expect(html).toContain('href="/sessions/sess_child"')
+		expect(count(html, "Open the subagent's session")).toBe(1)
+	})
+
 	it("shows a call Pi refused as not run, with why, and never as failed", async () => {
 		const events = [
 			use("tu_1", "missing"),
