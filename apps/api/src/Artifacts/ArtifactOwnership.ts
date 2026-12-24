@@ -5,7 +5,6 @@ import * as Schema from "effect/Schema"
 import * as Semaphore from "effect/Semaphore"
 import type { BuiltArtifactVersion } from "./ArtifactFiles.ts"
 import type { ArtifactStoreError } from "./ArtifactStore.ts"
-import { makeKeyedLock } from "../KeyedLock.ts"
 import {
 	artifactBlobKey,
 	artifactManifestKey,
@@ -82,7 +81,24 @@ export const makeArtifactOwner = <R>(ports: ArtifactOwnerPorts<R>) => {
 	const r2Delete = (keys: ReadonlyArray<string>) => withR2(bucket.delete(keys))
 	const exclusive = <A, E, R2>(effect: Effect.Effect<A, E, R2>) =>
 		uploads.withPermits(UPLOAD_SLOTS)(lock.withPermit(effect))
-	const perBlob = makeKeyedLock()
+	const blobLocks = new Map<string, { readonly lock: Semaphore.Semaphore; holders: number }>()
+	const perBlob = <A, E, R2>(key: string, effect: Effect.Effect<A, E, R2>) =>
+		Effect.acquireUseRelease(
+			Effect.sync(() => {
+				const entry = blobLocks.get(key) ?? { lock: Semaphore.makeUnsafe(1), holders: 0 }
+				entry.holders += 1
+				blobLocks.set(key, entry)
+				return entry
+			}),
+			(entry) => entry.lock.withPermit(effect),
+			(entry) =>
+				Effect.sync(() => {
+					entry.holders -= 1
+					if (entry.holders === 0) {
+						blobLocks.delete(key)
+					}
+				}),
+		)
 
 	const putMissing = (key: string, body: Uint8Array | string, options: ArtifactPutOptions) =>
 		Effect.flatMap(r2Has(key), (stored) => (stored ? Effect.void : r2Put(key, body, options)))

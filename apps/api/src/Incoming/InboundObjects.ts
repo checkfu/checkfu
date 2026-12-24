@@ -57,9 +57,9 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import * as Result from "effect/Result"
+import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import { idempotentCommandId, randomId } from "../Http/HttpHelpers.ts"
-import { makeKeyedLock } from "../KeyedLock.ts"
 import { callPlacedObject } from "../Placement.ts"
 import { AutomationClient } from "../Workflow/AutomationClient.ts"
 import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
@@ -339,11 +339,11 @@ const inboundObject = Effect.gen(function* () {
 					(route) => route ?? ("event" in binding ? binding : undefined),
 				)
 
-			const oneStart = makeKeyedLock()
 			const start = Effect.fnUntraced(function* (
 				id: InboundBinding["automation_id"],
 				workspaceId: WorkspaceId,
-				commandId: string,
+				bindingId: string,
+				deliveryId: string,
 				incoming_event?: IncomingAutomationEvent,
 				delivery?: AutomationDelivery,
 			): Effect.fn.Return<
@@ -352,18 +352,28 @@ const inboundObject = Effect.gen(function* () {
 				| { readonly paused: "workspace" | "automation" }
 				| null
 			> {
+				const commandId = yield* idempotentCommandId(digest, "inbound-run", [bindingId, deliveryId])
 				const cached = yield* storage.get<RunRef>(deliveryKey(commandId))
 				if (cached !== undefined) {
 					return cached
 				}
-				const started = yield* executor.startRun({
-					automation_id: id,
-					workspace_id: workspaceId,
-					trigger_type: "webhook",
-					...(incoming_event === undefined ? {} : { trigger_payload: incoming_event }),
-					...(delivery === undefined ? {} : { delivery }),
-					slot_id: commandId,
-				})
+				// A copy that overlaps the first delivery asks again until that one has made the run.
+				const started = yield* executor
+					.startRun({
+						automation_id: id,
+						workspace_id: workspaceId,
+						trigger_type: "webhook",
+						...(incoming_event === undefined ? {} : { trigger_payload: incoming_event }),
+						...(delivery === undefined ? {} : { delivery }),
+						slot_id: commandId,
+					})
+					.pipe(
+						Effect.repeat({
+							while: ({ status }) => status === "starting",
+							times: 20,
+							schedule: Schedule.spaced("250 millis"),
+						}),
+					)
 				if (started.status === "not_found" || started.status === "archived") {
 					return null
 				}
@@ -400,12 +410,7 @@ const inboundObject = Effect.gen(function* () {
 				incoming?: IncomingAutomationEvent,
 				received?: AutomationDelivery,
 			) {
-				const commandId = yield* idempotentCommandId(digest, "inbound-run", [id, delivery])
-				// A copy that arrives while the first is still starting its run waits for that run.
-				const run = yield* oneStart(
-					commandId,
-					start(automation, workspaceId, commandId, incoming, received),
-				)
+				const run = yield* start(automation, workspaceId, id, delivery, incoming, received)
 				if (run !== null && "limited" in run) {
 					return {
 						...response(429, {
