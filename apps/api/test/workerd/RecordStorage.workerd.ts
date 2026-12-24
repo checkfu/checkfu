@@ -145,10 +145,14 @@ it.runIf(output !== undefined)(
 				nodes: {
 					checks: {
 						type: "parallel",
-						branches: { shelf: { type: "inline", start: "shelf" } },
+						branches: {
+							shelf: { type: "inline", start: "shelf" },
+							desk: { type: "inline", start: "desk" },
+						},
 						then: { out: "review", error: null },
 					},
 					shelf: { type: "end", result: "shelf {{trigger.body.shelf}}" },
+					desk: { type: "end", result: "desk" },
 					review: { ...review, then: { approved: "lent", declined: null, timed_out: null } },
 					lent: { type: "end", result: "{{nodes.checks.output.shelf.result}}" },
 				},
