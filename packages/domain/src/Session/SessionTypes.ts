@@ -61,13 +61,6 @@ export const decodeToolUseIds = (text: string): ReadonlyArray<string> => {
 	const read = readToolUseIds(text)
 	return read._tag === "Some" ? read.value : []
 }
-export const NO_TOOL_USE_IDS = "[]"
-export const addToolUseId = (text: string, id: string): string => {
-	const ids = decodeToolUseIds(text)
-	return ids.includes(id) ? text : encodeToolUseIds([...ids, id])
-}
-export const removeToolUseId = (text: string, id: string): string =>
-	encodeToolUseIds(decodeToolUseIds(text).filter((kept) => kept !== id))
 
 const ToolKindFields = Schema.Struct({
 	tool_kind: Schema.optionalKey(ToolKind),

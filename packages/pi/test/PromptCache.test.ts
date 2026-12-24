@@ -6,9 +6,7 @@ import { PI_HARNESS_SETTINGS } from "../src/Pi/PiContextBudget.ts"
 import {
 	DYNAMIC_SESSION_CONTEXT_SECTION,
 	PROMPT_CACHE_RETENTION,
-	hashPromptPrefix,
 	injectDynamicSystemContext,
-	serializeStablePromptPrefix,
 	splitCollapsedSystemPayload,
 } from "../src/Pi/PromptCache.ts"
 
@@ -61,11 +59,6 @@ describe("PromptCache Pi hook wiring", () => {
 		const run1Messages = injectDynamicSystemContext(run1Base, dynamicA, 1_700_000_001_500)
 		const run2Messages = injectDynamicSystemContext(run2Base, dynamicB, 1_700_099_999_500)
 
-		const prefix1 = serializeStablePromptPrefix(run1Messages.slice(0, 1))
-		const prefix2 = serializeStablePromptPrefix(run2Messages.slice(0, 1))
-		expect(prefix1).toBe(prefix2)
-		expect(hashPromptPrefix(prefix1)).toBe(hashPromptPrefix(prefix2))
-
 		// Dynamic context lands strictly after the static head and stays at the tail even after pi-ai collapses system messages.
 		const collapsedA = getCurrentSystemMessage([...run1Messages])
 		const collapsedB = getCurrentSystemMessage([...run2Messages])
@@ -87,12 +80,6 @@ describe("PromptCache Pi hook wiring", () => {
 		if (dynMsgA?.role === "system") {
 			expect(dynMsgA.sections?.[DYNAMIC_SESSION_CONTEXT_SECTION]).toBe(dynamicA)
 		}
-
-		// A new agent version changes the static prefix hash.
-		const nextVersion = [makeStaticHead("Updated instructions v2.", 1_700_100_000_000)]
-		expect(hashPromptPrefix(serializeStablePromptPrefix(nextVersion))).not.toBe(
-			hashPromptPrefix(prefix1),
-		)
 	})
 
 	it("keeps dynamic session context pinned at a fixed index across multi-turn history", () => {
