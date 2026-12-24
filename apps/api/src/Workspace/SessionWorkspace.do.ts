@@ -1194,7 +1194,6 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					storage.kv.put(RECORDED_COMMIT, commitId)
 				}
 				const workspaceFetch = createWorkspaceFetch({
-					sessionId,
 					egress,
 					storageProxy,
 				})
