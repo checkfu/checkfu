@@ -1,12 +1,13 @@
 import { ArtifactId } from "@checkfu/domain/Artifact"
 import { FileId } from "@checkfu/domain/File"
-import { ArtifactPath, PositiveInt, WorkspaceId } from "@checkfu/sdk/Schemas"
+import { ArtifactPath, DEFAULT_WORKSPACE_ID, PositiveInt, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { signToken, verifyToken } from "../Session/SessionToken.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
 import { reject } from "./HttpHelpers.ts"
 import { publicOrigin } from "./PublicOrigin.ts"
 import { makeSessionTokenSigningSecretResolver } from "./SessionTokenAuth.ts"
@@ -35,6 +36,7 @@ const prefix = "dl1_"
 /** Sign immutable download coordinates with a key scoped to this token format. */
 export const makeDownloadLinks = Effect.gen(function* () {
 	const resolve = yield* makeSessionTokenSigningSecretResolver
+	const { directory } = yield* TenantClient
 	const key = Effect.gen(function* () {
 		const secret = yield* resolve()
 		if (!secret) {
@@ -81,6 +83,15 @@ export const makeDownloadLinks = Effect.gen(function* () {
 				claims.value.expires <= (yield* Clock.currentTimeMillis)
 			) {
 				return yield* reject(404, "Invalid or expired download link.")
+			}
+			const { workspace } = claims.value
+			if (workspace !== DEFAULT_WORKSPACE_ID) {
+				// A deletion purges files last. Until then the link answers as if they were gone.
+				const status = (yield* directory.getWorkspace(workspace))?.status
+				if (status === "erasing" || status === "erased") {
+					const kind = claims.value.target.group === "files" ? "File" : "Artifact"
+					return yield* reject(404, `${kind} ${id} not found.`, { resource_id: id })
+				}
 			}
 			return claims.value
 		})
