@@ -24,7 +24,7 @@ import {
 	sqlOne,
 } from "../Sqlite/SqlStorage.ts"
 import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
-import { BULK_EVENT_TYPES, SESSION_MIGRATIONS, SPARSE_EVENT } from "./SessionMigrations.ts"
+import { SESSION_MIGRATIONS } from "./SessionMigrations.ts"
 import { historyPassages, clearHistoryIndex, readHistory, searchHistory } from "./SessionHistory.ts"
 import { makeSessionRuntimeStore } from "./SessionRuntimeStore.ts"
 import {
@@ -1698,7 +1698,7 @@ export const makeSessionStore = (
 		}
 		const previous = sqlOne(
 			sql,
-			`SELECT type, created_at FROM events WHERE seq < ? AND type IN ('session.status_running', 'session.status_idle', 'session.status_terminated') AND ${SPARSE_EVENT} ORDER BY seq DESC LIMIT 1`,
+			"SELECT type, created_at FROM events WHERE seq < ? AND type IN ('session.status_running', 'session.status_idle', 'session.status_terminated') ORDER BY seq DESC LIMIT 1",
 			seq,
 		)
 		if (previous === undefined || rowString(previous, "type") !== "session.status_running") {
@@ -1901,9 +1901,6 @@ FROM session_meta WHERE id=1`,
 		if (options?.types !== undefined && options.types.length > 0) {
 			conditions.push(`type IN (${options.types.map(() => "?").join(", ")})`)
 			params.push(...options.types)
-			if (!options.types.some((type) => BULK_EVENT_TYPES.has(type))) {
-				conditions.push(SPARSE_EVENT)
-			}
 		}
 		const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : ""
 		const dir = order === "desc" ? "DESC" : "ASC"
@@ -2197,7 +2194,7 @@ FROM session_meta WHERE id=1`,
 	const turnOpenBefore = (seq: number): boolean => {
 		const status = sqlOne(
 			sql,
-			`SELECT type, json_extract(payload_json, '$.stop_reason.type') AS stop_reason FROM events WHERE seq < ? AND type IN ('session.status_running', 'session.status_idle', 'session.status_terminated') AND ${SPARSE_EVENT} ORDER BY seq DESC LIMIT 1`,
+			"SELECT type, json_extract(payload_json, '$.stop_reason.type') AS stop_reason FROM events WHERE seq < ? AND type IN ('session.status_running', 'session.status_idle', 'session.status_terminated') ORDER BY seq DESC LIMIT 1",
 			seq,
 		)
 		return (
@@ -2538,7 +2535,7 @@ FROM session_meta WHERE id=1`,
 	const endedTurnAt = (cutoffSeq: number): number => {
 		const status = sqlOne(
 			sql,
-			`SELECT turn, type, json_extract(payload_json, '$.stop_reason.type') AS stop_reason FROM events WHERE seq <= ? AND type IN ('session.status_running', 'session.status_idle', 'session.status_terminated') AND ${SPARSE_EVENT} ORDER BY seq DESC LIMIT 1`,
+			"SELECT turn, type, json_extract(payload_json, '$.stop_reason.type') AS stop_reason FROM events WHERE seq <= ? AND type IN ('session.status_running', 'session.status_idle', 'session.status_terminated') ORDER BY seq DESC LIMIT 1",
 			cutoffSeq,
 		)
 		if (status === undefined) {
@@ -2632,7 +2629,7 @@ FROM session_meta WHERE id=1`,
 	const closeCutTurn = (): void => {
 		const status = sqlOne(
 			sql,
-			`SELECT turn, type, json_extract(payload_json, '$.stop_reason.type') AS stop_reason FROM events WHERE type IN ('session.status_running', 'session.status_idle', 'session.status_terminated') AND ${SPARSE_EVENT} ORDER BY seq DESC LIMIT 1`,
+			"SELECT turn, type, json_extract(payload_json, '$.stop_reason.type') AS stop_reason FROM events WHERE type IN ('session.status_running', 'session.status_idle', 'session.status_terminated') ORDER BY seq DESC LIMIT 1",
 		)
 		if (
 			status === undefined ||
@@ -3550,7 +3547,7 @@ FROM session_meta WHERE id=1`,
 	const latestTerminatedEvent = (): SessionTerminatedEvent | null => {
 		const row = sqlOne(
 			sql,
-			`SELECT seq, created_at FROM events WHERE type = 'session.status_terminated' AND ${SPARSE_EVENT} ORDER BY seq DESC LIMIT 1`,
+			"SELECT seq, created_at FROM events WHERE type = 'session.status_terminated' ORDER BY seq DESC LIMIT 1",
 		)
 		return row === undefined
 			? null

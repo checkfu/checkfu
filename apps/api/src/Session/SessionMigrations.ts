@@ -1,26 +1,6 @@
 import { ALARM_JOBS_STATEMENTS } from "../Sqlite/AlarmJobs.ts"
 import type { DoMigration } from "../Sqlite/Migrations.ts"
 
-const BULK_TYPES = [
-	"agent.thinking",
-	"agent.tool_use",
-	"agent.tool_result",
-	"agent.mcp_tool_use",
-	"agent.mcp_tool_result",
-	"agent.custom_tool_use",
-	"span.model_request_start",
-	"span.model_request_end",
-]
-
-/** The event types a turn can hold hundreds of; the sparse index leaves them out. */
-export const BULK_EVENT_TYPES: ReadonlySet<string> = new Set(BULK_TYPES)
-
-/**
- * The predicate of `events_sparse_idx`. SQLite uses a partial index only for a query that repeats
- * its predicate, so a changed list needs a new index.
- */
-export const SPARSE_EVENT = `type NOT IN (${BULK_TYPES.map((type) => `'${type}'`).join(", ")})`
-
 /** Append-only SQLite schema migrations applied inside each `SessionDO`. */
 export const SESSION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 	{
@@ -200,9 +180,8 @@ export const SESSION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 	},
 	{
 		version: 25,
-		name: "sparse_event_indexes",
+		name: "event_commit_and_spill_indexes",
 		statements: [
-			`CREATE INDEX events_sparse_idx ON events (seq, type) WHERE ${SPARSE_EVENT}`,
 			"CREATE INDEX events_commit_idx ON events (seq) WHERE commit_id IS NOT NULL",
 			"CREATE INDEX events_spilled_idx ON events (seq) WHERE spillover_r2_key IS NOT NULL",
 		],
