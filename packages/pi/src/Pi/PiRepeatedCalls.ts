@@ -7,6 +7,8 @@ import {
 	hookTask,
 } from "@earendil-works/pi-durable"
 
+const SPEND_STOPPED = "A spend limit stopped this turn, so this call did not run."
+
 /** The newest top-level call of a turn and how many times in a row it came back the same. */
 interface Streak {
 	readonly operationId: string
@@ -40,6 +42,17 @@ export const endAtLimitExtension = (reached: () => boolean) =>
 		hooks: [
 			hook(GenerationTask, {
 				afterTools: () => (reached() ? { tasks: [hookTask(EndRunTask, null)] } : undefined),
+			}),
+		],
+	})
+
+/** Runs no more tool calls once spend stopped the turn, the ones in the reply that crossed the limit included. */
+export const spendStopExtension = (stopped: () => boolean) =>
+	defineExtension({
+		name: "checkfu.spend-stop",
+		hooks: [
+			hook(ToolTask, {
+				beforeTool: () => (stopped() ? { block: SPEND_STOPPED } : undefined),
 			}),
 		],
 	})

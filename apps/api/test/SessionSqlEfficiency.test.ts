@@ -97,14 +97,11 @@ describe("SessionDO SQLite hot-path statement efficiency", () => {
 				measure(() => store.patchDetails({ title: "Initial", metadata_json: '{"k":"v"}' }))
 					.statements,
 			).toBe(1)
-			const updated = measure(() =>
-				store.patchDetails({ paused: true, open_model_request_id: "req_open" }),
-			)
+			const updated = measure(() => store.patchDetails({ open_model_request_id: "req_open" }))
 			expect(updated.statements).toBe(1)
 			expect(updated.value).toMatchObject({
 				title: "Initial",
 				metadata_json: '{"k":"v"}',
-				paused: true,
 				open_model_request_id: "req_open",
 			})
 			const cleared = measure(() => store.patchDetails({ open_model_request_id: null }))

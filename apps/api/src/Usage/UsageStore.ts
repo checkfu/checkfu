@@ -256,15 +256,6 @@ export const makeUsageStoreMemory = () => {
 	}
 }
 
-export const RUNAWAY_SPEND_ABORT_MULTIPLIER = 2
-
-export const shouldAbortRunawaySpend = (
-	settledUnits: number,
-	limitUnits: number | undefined,
-): boolean =>
-	limitUnits !== undefined &&
-	(limitUnits <= 0 ? settledUnits > 0 : settledUnits >= limitUnits * RUNAWAY_SPEND_ABORT_MULTIPLIER)
-
 /**
  * Asks the workspace how its blocking budgets stand for a session. A workspace that cannot answer
  * is `unavailable`: a spend guard does not admit work it cannot account for.
