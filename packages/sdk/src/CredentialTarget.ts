@@ -267,11 +267,9 @@ export const CredentialTargetsInput = Schema.Array(CredentialTargetInput)
 
 const CredentialHostInput = Schema.String.check(
 	Schema.isMaxLength(MAX_CREDENTIAL_TARGET_LENGTH),
-	Schema.makeFilter(
-		(input: string) =>
-			credentialHost(input) !== undefined ||
-			"a host name, optionally with a port, such as api.github.com",
-	),
+	Schema.makeFilter((input: string) => credentialHost(input) !== undefined, {
+		expected: "a host name, optionally with a port, such as api.github.com",
+	}),
 ).pipe(
 	Schema.decodeTo(CredentialTarget, {
 		decode: SchemaGetter.transform((input) => credentialHost(input) ?? input),

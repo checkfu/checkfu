@@ -4856,7 +4856,7 @@ export class SessionsResource {
 		)
 	}
 
-	/** Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages and starts runs, and actions:respond answers tool confirmations and custom tool results. It cannot send system.message events. */
+	/** Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages and starts runs, and actions:respond answers tool confirmations and custom tool results. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events. */
 	createToken(
 		sessionId: PromiseOperationTypes["sessions.createToken"]["path"]["session_id"],
 		params?: PromiseOperationTypes["sessions.createToken"]["body"],
@@ -9669,6 +9669,7 @@ export type JsonSessionTokenScopeInput =
 export type JsonCreateSessionTokenBodyInput = {
 	readonly scopes?: ReadonlyArray<JsonSessionTokenScopeInput> | undefined
 	readonly ttl_seconds?: number | undefined
+	readonly actor?: string | undefined
 }
 export type JsonSessionTokenScope =
 	| "events:read"
@@ -10076,6 +10077,7 @@ export type JsonWebhookEventSubscriptionInput =
 	| "automation_run.skipped"
 	| "automation_run.waiting"
 	| "automation_run.cancelled"
+	| "eval_run.completed"
 	| "artifact.created"
 	| "artifact.version_added"
 	| "artifact.deleted"
@@ -10621,6 +10623,7 @@ export type JsonWebhookEventType =
 	| "automation_run.skipped"
 	| "automation_run.waiting"
 	| "automation_run.cancelled"
+	| "eval_run.completed"
 	| "artifact.created"
 	| "artifact.version_added"
 	| "artifact.deleted"
@@ -15098,6 +15101,14 @@ export interface PromiseOperationTypes {
 		readonly result: {
 			readonly created_by_member?: string | null
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
+			readonly machine?:
+				| { readonly state: "asleep" }
+				| {
+						readonly state: "awake"
+						readonly reason: "command" | "background_process" | "idle_timer"
+						readonly sleeps_at: string | null
+				  }
+			readonly settled?: boolean
 			readonly id: string
 			readonly type: "session"
 			readonly status: JsonSessionStatus
@@ -15225,6 +15236,14 @@ export interface PromiseOperationTypes {
 		readonly result: {
 			readonly created_by_member?: string | null
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
+			readonly machine?:
+				| { readonly state: "asleep" }
+				| {
+						readonly state: "awake"
+						readonly reason: "command" | "background_process" | "idle_timer"
+						readonly sleeps_at: string | null
+				  }
+			readonly settled?: boolean
 			readonly id: string
 			readonly type: "session"
 			readonly status: JsonSessionStatus
@@ -15364,6 +15383,14 @@ export interface PromiseOperationTypes {
 		readonly result: {
 			readonly created_by_member?: string | null
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
+			readonly machine?:
+				| { readonly state: "asleep" }
+				| {
+						readonly state: "awake"
+						readonly reason: "command" | "background_process" | "idle_timer"
+						readonly sleeps_at: string | null
+				  }
+			readonly settled?: boolean
 			readonly id: string
 			readonly type: "session"
 			readonly status: JsonSessionStatus
@@ -15520,6 +15547,14 @@ export interface PromiseOperationTypes {
 			readonly data: ReadonlyArray<{
 				readonly created_by_member?: string | null
 				readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
+				readonly machine?:
+					| { readonly state: "asleep" }
+					| {
+							readonly state: "awake"
+							readonly reason: "command" | "background_process" | "idle_timer"
+							readonly sleeps_at: string | null
+					  }
+				readonly settled?: boolean
 				readonly id: string
 				readonly type: "session"
 				readonly status: JsonSessionStatus
@@ -15647,6 +15682,14 @@ export interface PromiseOperationTypes {
 		readonly result: {
 			readonly created_by_member?: string | null
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
+			readonly machine?:
+				| { readonly state: "asleep" }
+				| {
+						readonly state: "awake"
+						readonly reason: "command" | "background_process" | "idle_timer"
+						readonly sleeps_at: string | null
+				  }
+			readonly settled?: boolean
 			readonly id: string
 			readonly type: "session"
 			readonly status: JsonSessionStatus
@@ -15774,6 +15817,14 @@ export interface PromiseOperationTypes {
 		readonly result: {
 			readonly created_by_member?: string | null
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
+			readonly machine?:
+				| { readonly state: "asleep" }
+				| {
+						readonly state: "awake"
+						readonly reason: "command" | "background_process" | "idle_timer"
+						readonly sleeps_at: string | null
+				  }
+			readonly settled?: boolean
 			readonly id: string
 			readonly type: "session"
 			readonly status: JsonSessionStatus
@@ -15901,6 +15952,14 @@ export interface PromiseOperationTypes {
 		readonly result: {
 			readonly created_by_member?: string | null
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
+			readonly machine?:
+				| { readonly state: "asleep" }
+				| {
+						readonly state: "awake"
+						readonly reason: "command" | "background_process" | "idle_timer"
+						readonly sleeps_at: string | null
+				  }
+			readonly settled?: boolean
 			readonly id: string
 			readonly type: "session"
 			readonly status: JsonSessionStatus
@@ -16022,6 +16081,14 @@ export interface PromiseOperationTypes {
 		readonly result: {
 			readonly created_by_member?: string | null
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
+			readonly machine?:
+				| { readonly state: "asleep" }
+				| {
+						readonly state: "awake"
+						readonly reason: "command" | "background_process" | "idle_timer"
+						readonly sleeps_at: string | null
+				  }
+			readonly settled?: boolean
 			readonly id: string
 			readonly type: "session"
 			readonly status: JsonSessionStatus

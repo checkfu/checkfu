@@ -164,6 +164,8 @@ export interface RunWithLocalToolsResult {
 	readonly text: string
 	readonly stopReason: string
 	readonly toolRuns: ReadonlyArray<LocalToolRunRecord>
+	/** The calls the turn still waits for when `stopReason` is `requires_action`. */
+	readonly pendingIds: ReadonlyArray<string>
 	readonly events: ReadonlyArray<LocalToolEvent>
 }
 
@@ -314,6 +316,10 @@ const readEvent = (event: StreamedSessionEvent): LocalToolEvent | undefined => {
 /**
  * Sends a prompt to a session and answers its custom tool calls with in-process tools, following
  * the session's event stream until the turn ends. Pass a `Checkfu` client.
+ *
+ * A turn can also wait for something no local tool answers, such as an approval. It then returns
+ * with `stopReason: "requires_action"`, unless `onRequiresAction` is given: that is told the waiting
+ * calls once each, and the turn is followed until someone answers them.
  */
 export const runWithLocalTools = async (
 	client: LocalToolSessionClient,
@@ -322,6 +328,7 @@ export const runWithLocalTools = async (
 		readonly transport?: "sse" | "websocket"
 		readonly prompt: string
 		readonly tools: ReadonlyArray<ErasedLocalToolDefinition>
+		readonly onRequiresAction?: (pendingIds: ReadonlyArray<string>) => Promise<void> | void
 		readonly signal?: AbortSignal
 	},
 ): Promise<RunWithLocalToolsResult> => {
@@ -330,6 +337,7 @@ export const runWithLocalTools = async (
 	const toolMap = new Map(options.tools.map((tool) => [tool.name, tool]))
 	const seenIds = new Set<string>()
 	const answeredCallIds = new Set<string>()
+	const reportedIds = new Set<string>()
 	const allEvents: Array<LocalToolEvent> = []
 	const toolRuns: Array<LocalToolRunRecord> = []
 	const pendingCalls: Array<{
@@ -481,10 +489,14 @@ export const runWithLocalTools = async (
 				seenIds.add(dedupeKey)
 			}
 			allEvents.push(event)
-			const settled = (stopReason: string): RunWithLocalToolsResult => ({
+			const settled = (
+				stopReason: string,
+				pendingIds: ReadonlyArray<string> = [],
+			): RunWithLocalToolsResult => ({
 				text: assistantText,
 				stopReason,
 				toolRuns,
+				pendingIds,
 				events: allEvents,
 			})
 			if (event.type === "agent.message" && event.content !== undefined) {
@@ -515,7 +527,20 @@ export const runWithLocalTools = async (
 				if (stopReason !== "requires_action") {
 					return settled(stopReason)
 				}
-				await answer(event.stop_reason?.event_ids)
+				const outstanding = event.stop_reason?.event_ids
+				await answer(outstanding)
+				const pendingIds = outstanding?.filter((id) => !answeredCallIds.has(id)) ?? []
+				if (options.onRequiresAction === undefined) {
+					if (pendingIds.length > 0) {
+						return settled(stopReason, pendingIds)
+					}
+					continue
+				}
+				const unreported = pendingIds.filter((id) => !reportedIds.has(id))
+				if (unreported.length > 0) {
+					unreported.forEach((id) => reportedIds.add(id))
+					await options.onRequiresAction(unreported)
+				}
 			} else if (event.type === "session.status_terminated") {
 				return settled(event.stop_reason?.type ?? "terminated")
 			} else if (event.type === "session.archived") {

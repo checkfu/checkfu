@@ -286,7 +286,7 @@ export const sessionHostRoutes = (
 					return yield* sendTrace(endpoint, headers, body)
 				}),
 			),
-			serviceStatus: (id) => workspace(id).serviceStatus(id),
+			machineStatus: (id) => workspace(id).machineStatus(id),
 			environmentBuild: (id, config, action) =>
 				Effect.orDie(workspace(`build-${id}`).environmentBuild(id, config, action)),
 			prepareWorkspace: (sessionId, token, repositories, config, environmentId, gitIdentity) =>

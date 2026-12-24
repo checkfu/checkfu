@@ -40,7 +40,6 @@
 		},
 		"@checkfu/domain#test": {
 			"dependsOn": ["transit"],
-			"env": ["CHECKFU_PROVE", "CHECKFU_DEEP"],
 			"passThroughEnv": ["GITHUB_ACTIONS"]
 		},
 		"@checkfu/cli#test": {
@@ -62,12 +61,11 @@
 				"$TURBO_ROOT$/apps/api/src/Http/OpenApiTools.ts",
 				"$TURBO_ROOT$/apps/api/src/Http/ToolSchemas.ts",
 				"$TURBO_ROOT$/apps/api/src/OpenApi/**",
-				"$TURBO_ROOT$/apps/api/src/Pi/PiToolSchema.ts",
-				"$TURBO_ROOT$/apps/api/src/Pi/PiSchemaFault.ts",
 				"$TURBO_ROOT$/apps/mcp/src/GeneratedRuntime.ts",
 				"$TURBO_ROOT$/apps/mcp/src/generated/Tools.ts",
 				"$TURBO_ROOT$/packages/authoring/src/**",
 				"$TURBO_ROOT$/packages/domain/src/Mcp/McpServers.ts",
+				"$TURBO_ROOT$/packages/pi/src/**",
 				"$TURBO_ROOT$/packages/sdk/src/**"
 			]
 		},

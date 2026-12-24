@@ -40,7 +40,7 @@ export CHECKFU_BASE_URL='https://<api-worker>.workers.dev'
 export CHECKFU_API_KEY='...'
 ```
 
-Save the example as `quickstart.mts`. Choose a `model` your deployment supports (for example, `openai/gpt-5.4` with an OpenAI key), then run `node quickstart.mts`.
+Save the example as `quickstart.mts`. Choose a `model` your deployment supports (for example, `openai/gpt-5.4` with an OpenAI key), then run `npx tsx quickstart.mts`.
 
 ```ts
 import Checkfu from "@checkfu/sdk"
@@ -97,7 +97,7 @@ To have a coding agent set Checkfu up, point it at your deployment's `/SKILL.md`
 
 Every interface calls the same OpenAPI 3.1 `/v1` HTTP API.
 
-- **CLI (`checkfu`)**: `checkfu deploy`, `checkfu run`, `checkfu sessions connect`, `checkfu channels add`, `checkfu apply`, `checkfu doctor`, `--format`, and GJSON `--transform`. See [`apps/cli`](apps/cli/README.md).
+- **CLI (`checkfu`)**: `checkfu deploy`, `checkfu run`, `checkfu sessions connect`, `checkfu channels add`, `checkfu apply`, `checkfu doctor`, `--format`, and field paths with `--transform`. See [`apps/cli`](apps/cli/README.md).
 - **TypeScript SDK (`@checkfu/sdk`)**: Promise-first client, optional `@checkfu/sdk/effect`, tree-shakeable `@checkfu/sdk/fetch`, `defineTool` / `runWithLocalTools`, `resumeToolCalls`, and stream helpers. See [`packages/sdk`](packages/sdk/README.md).
 - **HTTP & SSE API**: REST and server-sent events under `/v1/*`, plus `GET /openapi.json`.
 - **MCP Server**: Streamable HTTP endpoint at `/mcp` exposing `message` for Agent conversations and three Code Mode tools (`search`, `execute_read`, `execute_write`).

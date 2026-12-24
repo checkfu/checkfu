@@ -1178,6 +1178,80 @@ describe("TenantDO SQLite store", () => {
 		}
 	})
 
+	it("carries a waiting storage alert whose budget was paused since, in its own workspace's next settlement", () => {
+		const { sql, close } = makeTestDoSql()
+		const at = Date.UTC(2026, 11, 11, 15)
+		const day = 86_400_000
+		try {
+			const store = makeTenantStore(sql, () => at)
+			const settle = (request_id: string, workspace_id: string) =>
+				store.settleWorkspaceBudgets({
+					workspace_id,
+					agent_id: "agnt_1",
+					session_id: "sess_1",
+					request_id,
+					total_tokens: 10,
+					cost_micro_usd: 5,
+					record_spend: true,
+					check_runaway: true,
+					max_count: 100,
+					now_ms: at + day,
+				}).alerts
+			for (const id of ["ws_plain", "ws_paused"]) {
+				store.createWorkspace({ id, name: id, description: "", metadata_json: "{}", now_ms: at })
+			}
+			expect(settle("req_1", "ws_plain")).toEqual([])
+
+			const reserved = store.reserveFile({ id: "file_1", workspace_id: "ws_paused", now_ms: at })
+			assert(reserved.status === "reserved")
+			store.createFile({
+				id: "file_1",
+				workspace_id: "ws_paused",
+				reservation: reserved.reservation,
+				filename: "a.bin",
+				content_type: "application/octet-stream",
+				size: 700,
+				sha256: "0".repeat(64),
+				origin_session_id: "",
+				origin_turn: 0,
+				origin_path: "",
+				expires_in_seconds: 0,
+				internal: false,
+				now_ms: at,
+			})
+			expect(
+				store.createWorkspaceBudget({
+					id: "bdg_paused",
+					workspace_id: "ws_paused",
+					name: "Stored",
+					scope_kind: "workspace",
+					scope_resource_id: "",
+					metric: "storage_bytes",
+					window_kind: "daily",
+					soft_limit: 500,
+					hard_limit: 4000,
+					action: "alert",
+					period_key: "2026-12-11",
+					now_ms: at,
+				}).ok,
+			).toBe(true)
+			store.countStorage(at + day)
+			expect(store.pauseWorkspaceBudget("bdg_paused", "ws_paused", at + day)).toMatchObject({
+				ok: true,
+				budget: { status: "paused" },
+			})
+
+			// Another workspace's settlement leaves the alert waiting.
+			expect(settle("req_2", "ws_plain")).toEqual([])
+			const alert = [expect.objectContaining({ budget_id: "bdg_paused", limit_units: 500 })]
+			expect(settle("req_3", "ws_paused")).toEqual(alert)
+			expect(settle("req_3", "ws_paused")).toEqual(alert)
+			expect(settle("req_4", "ws_paused")).toEqual([])
+		} finally {
+			close()
+		}
+	})
+
 	it("starts a storage budget at the bytes the last count found", () => {
 		const { sql, close } = makeTestDoSql()
 		const at = Date.UTC(2026, 11, 11, 15)
