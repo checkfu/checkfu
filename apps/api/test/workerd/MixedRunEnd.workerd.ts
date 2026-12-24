@@ -174,7 +174,7 @@ describe("this release's API over the previous release's Automation objects", ()
 	})
 
 	it(
-		"starts a run on the previous release's Automation or asks to try again",
+		"answers a start on the previous release's Automation with 201 or a retryable 503, without showing the retry",
 		acceptance,
 		async () => {
 			const automation = await createAutomation({
