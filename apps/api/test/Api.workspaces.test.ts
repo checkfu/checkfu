@@ -3,6 +3,7 @@ import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import {
 	AUTH_HEADERS,
 	makeAssistantReply,
@@ -49,7 +50,7 @@ const makeWorld = () => {
 				payload?: unknown,
 				headers?: Readonly<Record<string, string>>,
 			) => Effect.Effect<{ readonly status: number; readonly body: unknown }>
-		}) => Effect.Effect<A, E>,
+		}) => Effect.Effect<A, E, TenantClient>,
 	): Promise<A> => {
 		try {
 			return await Effect.runPromise(
@@ -210,10 +211,32 @@ describe("Workspaces API and X-Checkfu-Workspace middleware", () => {
 				})
 
 				const deletedAgain = yield* call("DELETE", `/v1/workspaces/${created.id}`)
-				expect(deletedAgain.status).toBe(200)
+				expect(deletedAgain).toMatchObject({ status: 200, body: deletedRes.body })
 
-				const afterDelete = yield* call("GET", `/v1/workspaces/${created.id}`)
-				expect(afterDelete.status).toBe(404)
+				for (const id of [created.id, "ws_never_existed"]) {
+					expect(yield* call("GET", `/v1/workspaces/${id}`)).toMatchObject({
+						status: 404,
+						body: { error: { type: "not_found_error", message: `Workspace ${id} not found.` } },
+					})
+				}
+				expect(yield* call("DELETE", "/v1/workspaces/ws_never_existed")).toMatchObject({
+					status: 404,
+					body: {
+						error: { type: "not_found_error", message: "Workspace ws_never_existed not found." },
+					},
+				})
+
+				const erasing = decodeWorkspace(
+					(yield* call("POST", "/v1/workspaces", { name: "Erasing" })).body,
+				).id
+				yield* (yield* TenantClient).directory.beginWorkspaceErasure(erasing, false)
+				expect((yield* call("GET", `/v1/workspaces/${erasing}`)).body).toMatchObject({
+					status: "erasing",
+				})
+				expect(yield* call("DELETE", `/v1/workspaces/${erasing}`)).toMatchObject({
+					status: 200,
+					body: { id: erasing, type: "workspace_deleted" },
+				})
 			}),
 		)
 	})

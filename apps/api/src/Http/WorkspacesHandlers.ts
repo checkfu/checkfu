@@ -439,7 +439,10 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 								params.workspace_id === DEFAULT_WORKSPACE_ID
 									? yield* directory.ensureDefaultWorkspace()
 									: yield* directory.getWorkspace(params.workspace_id)
-							if (existing === null || existing.status === "erased") {
+							if (existing === null) {
+								return yield* rejectWorkspaceMutation(params.workspace_id, "not_found")
+							}
+							if (existing.status === "erased") {
 								return {
 									id: params.workspace_id,
 									type: "workspace_deleted" as const,
