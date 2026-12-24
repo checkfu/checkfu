@@ -827,6 +827,52 @@ it("refuses a body on run before queuing and tells callers where to send input",
 		}),
 	))
 
+it("tests a workflow on as much data as a run accepts", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const graph = {
+				start: "rows",
+				nodes: {
+					rows: {
+						type: "transform",
+						items: "{{trigger.body.rows}}",
+						operation: {
+							type: "map",
+							fields: { id: "{{trigger.item.id}}", note: "{{trigger.item.note}}" },
+						},
+						then: { out: "done", error: "refused" },
+					},
+					done: { type: "end", result: "Selected" },
+					refused: { type: "end", result: "Refused" },
+				},
+			}
+			const input = {
+				rows: Array.from({ length: 40 }, (_, id) => ({ id, note: "n".repeat(600) })),
+			}
+			const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				name: "Select rows",
+				...graph,
+			})
+			expect(saved.status, JSON.stringify(saved.body)).toBe(201)
+			const queued = yield* call<RunBody>(
+				apiFetch,
+				"POST",
+				`/v1/automations/${saved.body.id}/run_with_input`,
+				{ input },
+			)
+			const settled = yield* readSettledRun(
+				call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${queued.body.id}`),
+			)
+			expect(settled.body).toMatchObject({ status: "succeeded", result: "Selected" })
+			const tested = yield* call(apiFetch, "POST", "/v1/automations/test", {
+				...graph,
+				trigger: { body: input },
+			})
+			expect(tested.status, JSON.stringify(tested.body)).toBe(200)
+			expect(tested.body).toMatchObject({ verdict: "completed", result: "Selected" })
+		}),
+	))
+
 it("runs a workflow without Automation defaults", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {

@@ -833,7 +833,7 @@ describe("automation workflows through native Workers", () => {
 							store("n", n + 1);
 							if (trigger.body?.fail) throw new Error("Failed after storing");
 							if (trigger.body?.overBudget) store("large", "é".repeat(34_000));
-							return n;`,
+							return trigger.body?.long ? "n".repeat(4000) : n;`,
 						then: { out: "done", error: null },
 					},
 					done: { type: "end", result: "{{nodes.count.output}}" },
@@ -888,6 +888,13 @@ describe("automation workflows through native Workers", () => {
 				status: 200,
 				body: { verdict: "completed", steps: [{ exit: "out", output: 2 }, { node: "done" }] },
 			})
+			expect(
+				await apiJson("/v1/automations/test", {
+					method: "POST",
+					signal,
+					body: { ...graph, automation_id: id, trigger: { body: { long: true } } },
+				}),
+			).toMatchObject({ body: { verdict: "completed", result: "n".repeat(4000) } })
 			expect(await read()).toMatchObject({ body: { revision: 2, values: { n: 2 } } })
 			expect(await apiJson(`${path}/state`, { method: "DELETE", signal })).toMatchObject({
 				status: 200,

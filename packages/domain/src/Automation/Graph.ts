@@ -11,7 +11,6 @@ import {
 	MAX_AUTOMATION_DECISION_INPUT_BYTES,
 	MAX_AUTOMATION_BATCH_ITEMS,
 	MAX_AUTOMATION_EACH_ITEMS,
-	LEGACY_AUTOMATION_EACH_OUTPUT_BYTES,
 	MAX_AUTOMATION_EACH_OUTPUT_BYTES,
 	MAX_AUTOMATION_EACH_SCRIPT_CALLS,
 	MAX_AUTOMATION_INLINE_OUTPUT_BYTES,
@@ -2114,14 +2113,10 @@ const runEach = <R>(
 		if (failure !== undefined) {
 			return yield* Effect.fail({ ...failure, ...trace })
 		}
-		const outputLimit =
-			effects.storeOutput === undefined
-				? LEGACY_AUTOMATION_EACH_OUTPUT_BYTES
-				: MAX_AUTOMATION_EACH_OUTPUT_BYTES
-		if (utf8.encode(JSON.stringify(outputs)).byteLength > outputLimit) {
+		if (utf8.encode(JSON.stringify(outputs)).byteLength > MAX_AUTOMATION_EACH_OUTPUT_BYTES) {
 			return yield* Effect.fail({
 				error_type: "workflow_each_output_too_large",
-				message: `The combined results exceed ${outputLimit} bytes.`,
+				message: `The combined results exceed ${MAX_AUTOMATION_EACH_OUTPUT_BYTES} bytes.`,
 				unrecoverable: false,
 				...trace,
 			})
@@ -2920,9 +2915,7 @@ export const walkGraph = <R>(
 					node,
 					context(),
 					inputs,
-					store === undefined
-						? LEGACY_AUTOMATION_EACH_OUTPUT_BYTES
-						: MAX_AUTOMATION_STORED_OUTPUT_BYTES,
+					MAX_AUTOMATION_STORED_OUTPUT_BYTES,
 				)
 				const result = yield* Effect.fromResult(transformed).pipe(
 					Effect.flatMap((output) =>
