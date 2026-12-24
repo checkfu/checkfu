@@ -5,7 +5,7 @@ import {
 	decodeSessionResourcesJson,
 } from "../src/Session/SessionSnapshotCodec.ts"
 import { isStoredValueUnreadable } from "../src/Sqlite/StoredValue.ts"
-import { parseRunPosition, parseRunProgress } from "../src/Workflow/AutomationRunExecutor.ts"
+import { parseRunPosition, parseRunProgress } from "../src/Workflow/AutomationRunRecords.ts"
 import { decodePersistedMountState } from "../src/Workspace/MountMaterializer.ts"
 
 // A value a newer release wrote, such as a union member this release does not know, must fail to

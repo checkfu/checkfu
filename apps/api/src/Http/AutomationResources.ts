@@ -26,8 +26,8 @@ import {
 	parseRunProgress,
 	parseRunTrigger,
 	toDomainTrigger,
-} from "../Workflow/AutomationRunExecutor.ts"
-import type { AutomationInternalStats } from "../Workflow/AutomationRunExecutor.ts"
+} from "../Workflow/AutomationRunRecords.ts"
+import type { AutomationInternalStats } from "../Workflow/AutomationRunRecords.ts"
 import type {
 	AutomationConfigRecord,
 	AutomationDetailsRecord,

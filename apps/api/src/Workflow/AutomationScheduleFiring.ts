@@ -3,7 +3,7 @@ import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import type { AutomationConfigRecord } from "./AutomationStore.ts"
-import { parseAutomationScheduleJson } from "./AutomationRunExecutor.ts"
+import { parseAutomationScheduleJson } from "./AutomationRunRecords.ts"
 import type {
 	AutomationRunExecutorService,
 	StartAutomationRunResult,
