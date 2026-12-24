@@ -90,12 +90,6 @@ export const DEFAULT_OPENAPI_LIMITS: OpenApiLimits = {
 	maxDefinitionsPerTool: 64,
 }
 
-export const isJsonObject = (value: Schema.Json | undefined): value is Schema.JsonObject =>
-	typeof value === "object" && value !== null && !Array.isArray(value)
-
-export const isJsonArray = (value: Schema.Json | undefined): value is Schema.JsonArray =>
-	Array.isArray(value)
-
 export const isSchemaObject = (value: unknown): value is JsonSchema.JsonSchema =>
 	Predicate.isObject(value)
 

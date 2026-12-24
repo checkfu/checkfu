@@ -32,6 +32,7 @@ import type {
 	McpFailureKind,
 	McpToolDescriptor,
 } from "./PiMcpTypes.ts"
+import { isJsonObject } from "../Protocol/Json.ts"
 
 const MAX_STRUCTURED_CHARS = 262_144
 
@@ -56,8 +57,6 @@ const decodeToolCall = Schema.decodeUnknownOption(
 )
 
 const decodeMessage = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject))
-const isJsonObject = Schema.is(Schema.JsonObject)
-
 const keyedToolCall = (body: string, key: string): string =>
 	Option.match(decodeMessage(body), {
 		onNone: () => body,
