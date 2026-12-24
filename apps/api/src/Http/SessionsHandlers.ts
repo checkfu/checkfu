@@ -1655,6 +1655,16 @@ const evalSetResource = (row: EvalSetRow) =>
 // A json_schema grader's schema must compile before the set is stored; the session host Worker compiles it.
 const checkGraders = (body: EvalSetBody) =>
 	Effect.gen(function* () {
+		const untold = body.cases.find(({ expected }) => (expected ?? "").trim() === "")
+		const position = body.graders.findIndex(
+			({ type }) => type === "exact_match" || type === "contains",
+		)
+		if (untold !== undefined && position !== -1) {
+			return yield* reject(
+				400,
+				`graders[${position}] is ${body.graders[position]?.type}, which needs the expected text of every case. Case ${untold.id} has none.`,
+			)
+		}
 		const schemas = body.graders.flatMap((grader, index) =>
 			grader.type === "json_schema" ? [{ index, schema: grader.schema }] : [],
 		)
@@ -1678,6 +1688,11 @@ const checkGraders = (body: EvalSetBody) =>
 				)
 			}
 		}
+	})
+
+const evalSetNotFound = (id: string, version?: number) =>
+	reject(404, `Eval set ${id}${version === undefined ? "" : ` version ${version}`} not found.`, {
+		resource_id: id,
 	})
 
 const validEvalSet = Schema.is(CreateEvalSetBody)
@@ -3008,71 +3023,65 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				return creationReceipt
 			})
 
-		const launchEvalCase = (
+		const openEvalSession = (
 			evalCase: EvalSetBody["cases"][number],
 			target: {
 				readonly runId: string
-				readonly workspaceId: WorkspaceId
 				readonly agentId: string
 				readonly agentVersion: number
 				readonly environmentId: string | undefined
 				readonly system: string | undefined
 			},
+		) =>
+			createSession(
+				{
+					agent: {
+						type: "agent",
+						id: target.agentId,
+						version: target.agentVersion,
+						...(target.system === undefined ? {} : { overrides: { system: target.system } }),
+					},
+					...(target.environmentId === undefined ? {} : { environment_id: target.environmentId }),
+					metadata: { eval_run_id: target.runId, eval_case_id: evalCase.id },
+				},
+				undefined,
+			)
+
+		// The run is stored with this before any case's message is sent, so a cut in between loses none.
+		const planEvalCase = (
+			evalCase: EvalSetBody["cases"][number],
+			opened: ReturnType<typeof openEvalSession>,
 		): Effect.Effect<EvalCaseLaunch, never, HttpServerRequest.HttpServerRequest> =>
 			Effect.gen(function* () {
-				const refused = (sessionId: string | null, reason: string): EvalCaseLaunch => ({
+				const refused = (reason: string): EvalCaseLaunch => ({
 					_tag: "Refused",
 					case_id: evalCase.id,
-					session_id: sessionId,
+					session_id: null,
 					reason,
 				})
-				const made = yield* Effect.result(
-					createSession(
-						{
-							agent: {
-								type: "agent",
-								id: target.agentId,
-								version: target.agentVersion,
-								...(target.system === undefined ? {} : { overrides: { system: target.system } }),
-							},
-							...(target.environmentId === undefined
-								? {}
-								: { environment_id: target.environmentId }),
-							metadata: { eval_run_id: target.runId, eval_case_id: evalCase.id },
-						},
-						undefined,
-					),
-				)
+				const made = yield* Effect.result(opened)
 				if (Result.isFailure(made)) {
 					return refused(
-						null,
 						"error" in made.failure ? made.failure.error.message : made.failure.message,
 					)
 				}
-				const created = made.success
-				if (HttpServerResponse.isHttpServerResponse(created)) {
-					return refused(null, "The case's session could not be made.")
+				if (HttpServerResponse.isHttpServerResponse(made.success)) {
+					return refused("The case's session could not be made.")
 				}
-				const eventId = submittedSessionEventId(created.id, yield* randomId(random, "msg"))
-				return yield* runSessionPrompt(runner, sessions, tenants, {
-					sessionId: created.id,
-					workspaceId: target.workspaceId,
-					prompt: evalCase.input,
-					eventId,
-					admission: "queue",
-				}).pipe(
-					Effect.as<EvalCaseLaunch>({
-						_tag: "Started",
-						case_id: evalCase.id,
-						session_id: created.id,
-						event_id: eventId,
-					}),
-					Effect.catch((error) => Effect.succeed(refused(created.id, error.error.message))),
-				)
+				const { id } = made.success
+				return {
+					_tag: "Started",
+					case_id: evalCase.id,
+					session_id: id,
+					event_id: submittedSessionEventId(id, yield* randomId(random, "msg")),
+				}
 			})
 
 		const startEvalRun = (workspaceId: WorkspaceId, payload: CreateEvalRunBody) =>
 			Effect.gen(function* () {
+				if (yield* tenants.workspacePaused(workspaceId)) {
+					return yield* rejectWorkspacePaused(workspaceId)
+				}
 				const tenant = tenants.forTenant(workspaceId)
 				const set = yield* tenant.getEvalSet(
 					workspaceId,
@@ -3080,9 +3089,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					payload.eval_set_version,
 				)
 				if (set === null) {
-					return yield* reject(404, `Eval set ${payload.eval_set_id} not found.`, {
-						resource_id: payload.eval_set_id,
-					})
+					return yield* evalSetNotFound(payload.eval_set_id, payload.eval_set_version)
 				}
 				const body = yield* evalSetBody(set)
 				const agent = yield* tenant.getAgentV2(payload.agent_id)
@@ -3095,17 +3102,25 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				yield* resolvePinnedAgent(payload.agent_id, agentVersion, workspaceId)
 				const runId = yield* randomId(random, "evrun")
 				const createdAt = yield* Clock.currentTimeMillis
+				const open = (evalCase: EvalSetBody["cases"][number]) =>
+					openEvalSession(evalCase, {
+						runId,
+						agentId: payload.agent_id,
+						agentVersion,
+						environmentId: payload.environment_id,
+						system: payload.system,
+					})
+				// Every case asks for the same session, so what refuses the first one refuses the run.
+				const first = yield* Effect.forEach(body.cases.slice(0, 1), open)
 				const launches = yield* Effect.forEach(
 					body.cases,
-					(evalCase) =>
-						launchEvalCase(evalCase, {
-							runId,
-							workspaceId,
-							agentId: payload.agent_id,
-							agentVersion,
-							environmentId: payload.environment_id,
-							system: payload.system,
-						}),
+					(evalCase, index) => {
+						const opened = first[index]
+						return planEvalCase(
+							evalCase,
+							opened === undefined ? open(evalCase) : Effect.succeed(opened),
+						)
+					},
 					{ concurrency: 4 },
 				)
 				yield* tenant.createEvalRun({
@@ -3126,7 +3141,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			Effect.gen(function* () {
 				const set = yield* tenants.forTenant(workspaceId).getEvalSet(workspaceId, id)
 				if (set === null) {
-					return yield* reject(404, `Eval set ${id} not found.`, { resource_id: id })
+					return yield* evalSetNotFound(id)
 				}
 				return set
 			})
@@ -3211,10 +3226,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					return yield* reject(404, `Eval run ${id} not found.`, { resource_id: id })
 				}
 				const set = yield* tenant.getEvalSet(workspaceId, row.eval_set_id, row.eval_set_version)
+				// Deleting a set takes its runs with it.
 				if (set === null) {
-					return yield* reject(404, `Eval set ${row.eval_set_id} not found.`, {
-						resource_id: row.eval_set_id,
-					})
+					return yield* reject(404, `Eval run ${id} not found.`, { resource_id: id })
 				}
 				const unreadable = () => reject(503, `Eval run ${id} could not be read. Try again.`)
 				const body = yield* evalSetBody(set)
@@ -3269,30 +3283,47 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							}
 							const sessionId =
 								launch.session_id === null ? null : SessionId.make(launch.session_id)
+							const refused = (refusal: Extract<EvalCaseLaunch, { _tag: "Refused" }>) => ({
+								launch: refusal,
+								settledAt: null,
+								result: caseResult({
+									evalCase,
+									sessionId,
+									start: { _tag: "Refused", reason: refusal.reason },
+									costMicroUsd: null,
+								}),
+							})
 							if (launch._tag === "Refused") {
-								return {
-									launch,
-									settledAt: null,
-									result: caseResult({
-										evalCase,
-										sessionId,
-										start: { _tag: "Refused", reason: launch.reason },
-										costMicroUsd: null,
-									}),
-								}
+								return refused(launch)
 							}
+							const caseSession = SessionId.make(launch.session_id)
 							const stored =
 								local?.sessionId === launch.session_id
 									? local.getRunForEvent(launch.event_id)
-									: yield* sessions
-											.forSession(SessionId.make(launch.session_id))
-											.getRunForEvent(launch.event_id)
-							const run =
+									: yield* sessions.forSession(caseSession).getRunForEvent(launch.event_id)
+							// No run: the case's message is still to be sent. Its fixed id keeps two reads from sending it twice.
+							const sent = yield* Effect.result(
 								stored === null
-									? null
-									: serializeSessionRun(SessionId.make(launch.session_id), stored, [])
+									? runSessionPrompt(runner, sessions, tenants, {
+											sessionId: caseSession,
+											workspaceId,
+											prompt: evalCase.input,
+											eventId: launch.event_id,
+											admission: "queue",
+										})
+									: Effect.succeed(serializeSessionRun(caseSession, stored, [])),
+							)
+							if (Result.isFailure(sent)) {
+								return refused({
+									_tag: "Refused",
+									case_id: launch.case_id,
+									session_id: launch.session_id,
+									reason: sent.failure.error.message,
+								})
+							}
+							const run = sent.success
 							const judged =
-								!mayGrade || launch.grades !== undefined || run === null || !settledRun(run)
+								!mayGrade || launch.grades !== undefined || !settledRun(run)
 									? undefined
 									: yield* gradeRun(
 											body.graders,
@@ -3302,7 +3333,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 										)
 							const grades = launch.grades ?? (judged?._tag === "Graded" ? judged.grades : null)
 							return {
-								settledAt: run?.completed_at?.epochMilliseconds ?? null,
+								settledAt: run.completed_at?.epochMilliseconds ?? null,
 								launch: judged?._tag === "Graded" ? { ...launch, grades: judged.grades } : launch,
 								result: caseResult({
 									evalCase,
@@ -5070,13 +5101,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						.forTenant(workspaceId)
 						.getEvalSet(workspaceId, params.eval_set_id, query.version)
 					if (row === null) {
-						return yield* reject(
-							404,
-							query.version === undefined
-								? `Eval set ${params.eval_set_id} not found.`
-								: `Eval set ${params.eval_set_id} version ${query.version} not found.`,
-							{ resource_id: params.eval_set_id },
-						)
+						return yield* evalSetNotFound(params.eval_set_id, query.version)
 					}
 					return yield* evalSetResource(row)
 				}).pipe(handled),
@@ -5086,7 +5111,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const workspaceId = yield* CurrentWorkspace
 					const tenant = tenants.forTenant(workspaceId)
 					const id = params.eval_set_id
-					const missing = () => reject(404, `Eval set ${id} not found.`, { resource_id: id })
+					const missing = () => evalSetNotFound(id)
 					const prepareBody = Effect.gen(function* () {
 						if (payload.cases === undefined && payload.graders === undefined) {
 							return undefined
@@ -5137,7 +5162,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					if (!(yield* tenants.forTenant(workspaceId).deleteEvalSet(workspaceId, id))) {
-						return yield* reject(404, `Eval set ${id} not found.`, { resource_id: id })
+						return yield* evalSetNotFound(id)
 					}
 					return { id, type: "eval_set_deleted" as const }
 				}).pipe(handled),
@@ -5200,12 +5225,14 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					if (after !== undefined && (split <= 0 || !Number.isSafeInteger(after.created_at))) {
 						return yield* reject(400, "page is not a page token this list answered.")
 					}
-					const rows = yield* tenants
-						.forTenant(workspaceId)
-						.listEvalRuns(workspaceId, params.eval_set_id, {
-							...(after === undefined ? {} : { after }),
-							limit: limit + 1,
-						})
+					const tenant = tenants.forTenant(workspaceId)
+					if ((yield* tenant.getEvalSet(workspaceId, params.eval_set_id)) === null) {
+						return yield* evalSetNotFound(params.eval_set_id)
+					}
+					const rows = yield* tenant.listEvalRuns(workspaceId, params.eval_set_id, {
+						...(after === undefined ? {} : { after }),
+						limit: limit + 1,
+					})
 					const page = rows.slice(0, limit)
 					const completed = page.filter((row) => row.results_json !== null)
 					const oldest = completed.at(-1)

@@ -2350,7 +2350,8 @@ export const EvalCase = Schema.Struct({
 	).annotate({ description: "The message the agent is sent." }),
 	expected: Schema.optionalKey(
 		Schema.String.check(Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH)).annotate({
-			description: "The reply the exact_match and contains graders compare with.",
+			description:
+				"The reply the exact_match and contains graders compare with. A set with one of them needs it on every case.",
 		}),
 	),
 })
@@ -2689,7 +2690,7 @@ export const EvalRunComparison = Schema.Struct({
 	other: EvalRunSide,
 	better: Schema.Literals(["base", "other", "tie", "undecided"]).annotate({
 		description:
-			"The run with more passing cases, tie when both pass as many, undecided while either is running.",
+			"The run that passes more of the cases both ran, tie when both pass as many, undecided while either is running.",
 	}),
 	cases: Schema.Array(
 		Schema.Struct({
