@@ -1428,7 +1428,14 @@ export const SessionDetail = Html.component({
 											),
 										),
 									},
-									fallback: () => null,
+									fallback: (result) =>
+										h.p
+											.attr("role", "status")
+											.children(
+												result._tag === "Failure"
+													? "Could not load the waiting messages. Reload to try again."
+													: "Loading the waiting messages…",
+											),
 								})
 							: null,
 						open && unseen.length > 0
