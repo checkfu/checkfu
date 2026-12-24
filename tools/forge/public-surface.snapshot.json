@@ -22893,7 +22893,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "9578689e007de034258666efadf2cd7668311b8b369bb58e3d3cae568e2f9643"
+				"schemaHash": "e8dd4185f0daa0c526a6848e7320078c41b3939c53e101d434e5970fb5e6a07c"
 			},
 			"SessionEventPreview": {
 				"fields": ["delta", "event", "event_id", "type"],
@@ -23237,7 +23237,7 @@
 			"session.machine_used": {
 				"fields": ["created_at", "id", "machine", "processed_at", "reason", "seq", "type"],
 				"required": ["created_at", "id", "machine", "processed_at", "reason", "seq", "type"],
-				"schemaHash": "03d1c263eee536fa3d1ef3e6038941149d13a5394b367b2a33d66acd8d1e086a"
+				"schemaHash": "d2bc43e6b6fcda30824e5d63866456593c46d01b2cca2269ff173067365d12dd"
 			},
 			"session.model_fallback": {
 				"fields": ["created_at", "error_type", "from", "id", "processed_at", "seq", "to", "type"],
@@ -25233,6 +25233,7 @@
 					"DEFAULT_WEBHOOK_TOLERANCE_SECONDS",
 					"DEFAULT_WORKSPACE_ID",
 					"defaultAutomationReplayNode",
+					"defaultBudgetSoftLimit",
 					"DeletedWorkspace",
 					"DenyMessage",
 					"DockerfileImportResult",
@@ -25310,7 +25311,6 @@
 					"isSinglePathSegment",
 					"isTransientHttpError",
 					"isTransientHttpStatus",
-					"LEGACY_AUTOMATION_EACH_OUTPUT_BYTES",
 					"LinearWebhookEvents",
 					"ListApiKeysResponse",
 					"ListAuditResponse",
@@ -26875,6 +26875,7 @@
 					"DEFAULT_MACHINE_MAX_AWAKE_SECONDS",
 					"DEFAULT_WORKSPACE_ID",
 					"defaultAutomationReplayNode",
+					"defaultBudgetSoftLimit",
 					"DeletedWorkspace",
 					"DenyMessage",
 					"DockerfileImportResult",
@@ -26937,7 +26938,6 @@
 					"isDecisionCredentialProvider",
 					"isNotBlank",
 					"isSinglePathSegment",
-					"LEGACY_AUTOMATION_EACH_OUTPUT_BYTES",
 					"LinearWebhookEvents",
 					"ListApiKeysResponse",
 					"ListAuditResponse",

@@ -256,6 +256,7 @@ import {
 	rejectWorkspaceErasing,
 } from "./HttpHelpers.ts"
 import { requireBackupKey } from "./ModelFallbacks.ts"
+import { publicOrigin } from "./PublicOrigin.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 import { LIST_PAGE_BYTES, hydratePage, listPage, makeLister } from "./Listing.ts"
 import { SessionBrowserSource } from "./SessionBrowserSource.ts"
@@ -271,7 +272,7 @@ import {
 	makeSessionTokenSigningSecretResolver,
 	SessionTokenGrant,
 } from "./SessionTokenAuth.ts"
-import { ActingMember, CallerKeyCheck } from "./ApiKeyAuth.ts"
+import { ActingMember, CallerKeyCheck, requireScope } from "./ApiKeyAuth.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
 import { makeMountSessionFile } from "../Session/SessionFileMount.ts"
 import { SessionEventBus } from "../Session/SessionEventBus.ts"
@@ -292,6 +293,7 @@ import { sessionRunStatus } from "../Session/SessionRunStatus.ts"
 import { makeIssueHandlers, makeListRunIndex } from "./RunsHandlers.ts"
 import { profileVersion } from "./AgentProfiles.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
+import type { TenantEvalStore } from "../Tenant/TenantEvalStore.ts"
 import type {
 	EvalRunRow,
 	EvalSetRow,
@@ -1635,6 +1637,8 @@ const evalSetSummary = (row: EvalSetSummaryRow): EvalSetSummary => ({
 	updated_at: DateTime.makeUnsafe(row.updated_at),
 })
 
+type EvalSetUpdate = ReturnType<TenantEvalStore["updateEvalSet"]>
+
 const evalSetBody = (row: EvalSetRow) =>
 	decodeEvalSetBody(row.body_json).pipe(
 		Effect.catch(() => reject(503, `Eval set ${row.id} could not be read. Try again.`)),
@@ -2504,13 +2508,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			if (url !== undefined && returnUrl === null) {
 				return yield* reject(400, "connect.return_url must be an HTTPS URL on a public host.")
 			}
-			const request = yield* HttpServerRequest.HttpServerRequest
-			const at =
-				URL.parse(request.originalUrl) ?? Option.getOrNull(HttpServerRequest.toURL(request))
-			if (at === null) {
+			const origin = yield* publicOrigin
+			if (origin === undefined) {
 				return yield* reject(400, "Invalid request URL.")
 			}
-			return { connect_vault: vault, connect_link: { origin: at.origin, return_url: returnUrl } }
+			return { connect_vault: vault, connect_link: { origin, return_url: returnUrl } }
 		})
 		const createSession = (
 			payload: CreateSessionBody,
@@ -3505,7 +3507,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}).pipe(handled),
 			)
 			.handle("create", ({ payload, headers }) =>
-				createSession(payload, headers["idempotency-key"]).pipe(handled),
+				// The link connect makes saves a credential in a vault, so it needs that scope too.
+				(payload.connect === undefined ? Effect.void : requireScope("vaults:write")).pipe(
+					Effect.andThen(createSession(payload, headers["idempotency-key"]).pipe(handled)),
+				),
 			)
 			.handle("list", ({ query, request }) =>
 				Effect.gen(function* () {
@@ -5105,12 +5110,19 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					})
 					for (let attempt = 0; attempt < 3; attempt++) {
 						const body = yield* prepareBody
-						const result = yield* tenant.updateEvalSet({
+						const answer: EvalSetUpdate | EvalSetRow | null = yield* tenant.updateEvalSet({
 							workspace_id: workspaceId,
 							id,
 							...(payload.name === undefined ? {} : { name: payload.name }),
 							...(body === undefined ? {} : { body }),
 						})
+						// An object still on the release before this one answers the row itself, or null.
+						const result: EvalSetUpdate =
+							answer === null
+								? { status: "missing" }
+								: "status" in answer
+									? answer
+									: { status: "saved", row: answer }
 						if (result.status === "missing") {
 							return yield* missing()
 						}

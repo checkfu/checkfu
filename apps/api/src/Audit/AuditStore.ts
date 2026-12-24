@@ -202,6 +202,7 @@ export type AuditAction =
 	| "provider_credential.deleted"
 	| "provider_credential.updated"
 	| "vault.tool_called"
+	| "vault.tool_finished"
 	| "vault.updated"
 	| "vault_credential.updated"
 	| "webhook.created"

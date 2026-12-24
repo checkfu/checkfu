@@ -1845,9 +1845,10 @@ export const MachineUseReason = Schema.Literals([
 	"background_process",
 	"verify",
 	"prepare",
+	"interrupted_call",
 ]).annotate({
 	description:
-		"request: an API call worked in the machine. background_process: a process left running kept it awake. verify: a run's verify command. prepare: the turn cloned its repositories or set the machine up before the first tool call.",
+		"request: an API call worked in the machine. background_process: a process left running kept it awake. verify: a run's verify command. prepare: the turn cloned its repositories or set the machine up before the first tool call. interrupted_call: a tool call worked in the machine until an interrupt or an archive stopped it, so its result does not say the time.",
 })
 
 /** Time a session's machine worked. */
@@ -2589,7 +2590,6 @@ export const MAX_AUTOMATION_BATCH_CONCURRENCY = 50
 export const DEFAULT_AUTOMATION_BATCH_CONCURRENCY = 10
 export const MAX_AUTOMATION_PARALLEL_BRANCHES = 8
 export const MAX_AUTOMATION_EACH_OUTPUT_BYTES = 1024 * 1024
-export const LEGACY_AUTOMATION_EACH_OUTPUT_BYTES = 16_384
 export const MAX_AUTOMATION_RUN_STEPS = 100
 export const MAX_AUTOMATION_LOOP_ATTEMPTS = 10
 export const MAX_AUTOMATION_CHILD_DEPTH = 3
@@ -4375,6 +4375,10 @@ export type BudgetMetric = typeof BudgetMetric.Type
 
 export const BudgetWindowKind = Schema.Literals(["daily", "monthly", "lifetime"])
 export type BudgetWindowKind = typeof BudgetWindowKind.Type
+
+/** The soft_limit of a budget that sets none. */
+export const defaultBudgetSoftLimit = (hardLimit: number): number =>
+	Math.max(1, Math.floor(hardLimit * 0.8))
 
 export const BudgetAction = Schema.Literals(["alert", "block"])
 export type BudgetAction = typeof BudgetAction.Type

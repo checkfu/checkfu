@@ -65,7 +65,8 @@ interface VaultToolRequest extends WorkspaceCredential {
 }
 
 type VaultToolAnswer =
-	| { readonly type: "called"; readonly outcome: McpCallOutcome | undefined }
+	/** The tool may be called. Its outcome is undefined when whether it ran is not known. */
+	| { readonly type: "ready"; readonly call: Effect.Effect<McpCallOutcome | undefined> }
 	| { readonly type: "unlisted"; readonly message: string }
 	| { readonly type: "missing" }
 	| { readonly type: "writes" }
@@ -102,8 +103,8 @@ export const makeVaultToolCaller = (harness: Pick<SessionHostShape, "mcpList" | 
 			return { type: "writes" }
 		}
 		return {
-			type: "called",
-			outcome: yield* callTool(request, request.url, request.callId, tool, request.arguments),
+			type: "ready",
+			call: callTool(request, request.url, request.callId, tool, request.arguments),
 		}
 	})
 }

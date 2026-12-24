@@ -48,7 +48,7 @@ const TurnProbe = Schema.Union([
 		...operationFields,
 		harness: Route,
 		pause: Schema.String,
-		segment: Schema.optionalKey(PositiveInt),
+		segment: PositiveInt,
 	}),
 	Schema.Struct({
 		kind: Schema.Literal("answer"),

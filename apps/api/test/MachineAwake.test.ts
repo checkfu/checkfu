@@ -32,6 +32,8 @@ const awakeSession = async (sessionId: string) => {
 		up: true,
 		answers: true,
 		commandMs: 0,
+		/** What happens while the next command runs. */
+		during: () => {},
 		processes: [] as Array<FakeProcess>,
 		/** How long the next process runs. */
 		runsFor: undefined as number | undefined,
@@ -51,6 +53,7 @@ const awakeSession = async (sessionId: string) => {
 				.join("\n")
 		}
 		vi.setSystemTime(Date.now() + machine.commandMs)
+		machine.during()
 		if (script.includes("mkfifo") && script.includes(PROCESS_DIRECTORY)) {
 			const from = Date.now()
 			machine.processes.push({
@@ -190,6 +193,31 @@ describe("a machine that background processes keep awake", { timeout: 30_000 }, 
 		expect(session.machine.up).toBe(false)
 		expect(session.reported("background_process")).toBe(30 * MINUTE)
 	})
+
+	it.each([
+		["the turn is interrupted", ({ interrupt }: SessionWorkspaceShape) => interrupt(TURN)],
+		["its caller stops it", ({ stopTask }: SessionWorkspaceShape) => stopTask(TURN, 1)],
+		["the session is archived", ({ discard }: SessionWorkspaceShape) => discard("sess_cut_off")],
+	] as const)(
+		"records the time of a command once when %s in the middle of it",
+		async (_, cutOff) => {
+			using session = await awakeSession("sess_cut_off")
+			let ended = Promise.resolve()
+			session.machine.commandMs = 15_000
+			session.machine.during = () => {
+				session.machine.during = () => {}
+				session.machine.commandMs = 0
+				ended = Effect.runPromise(cutOff(session.workspace))
+			}
+			const answered = await session.tool("bash", { command: "sleep 300" }).catch(() => undefined)
+			await ended
+			await session.until(Date.now() + 2 * MINUTE)
+			expect(answered ?? {}).not.toHaveProperty("machine")
+			expect(session.uses.map(({ reason, machine }) => [reason, machine.duration_ms])).toEqual([
+				["interrupted_call", 15_000],
+			])
+		},
+	)
 
 	it("tells the session how a process ended before it stops the machine", async () => {
 		using session = await awakeSession("sess_told_first")

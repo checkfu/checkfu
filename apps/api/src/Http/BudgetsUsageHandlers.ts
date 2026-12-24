@@ -1,4 +1,4 @@
-import { BudgetId, SessionId, WorkspaceId } from "@checkfu/sdk/Schemas"
+import { BudgetId, SessionId, WorkspaceId, defaultBudgetSoftLimit } from "@checkfu/sdk/Schemas"
 import type { Budget as BudgetResource, UsageEntry, UsageStorage } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as DateTime from "effect/DateTime"
@@ -134,7 +134,7 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 							)
 						}
 						const hardLimit = payload.hard_limit
-						const softLimit = payload.soft_limit ?? Math.max(1, Math.floor(hardLimit * 0.8))
+						const softLimit = payload.soft_limit ?? defaultBudgetSoftLimit(hardLimit)
 						if (softLimit > hardLimit) {
 							return yield* reject(400, "soft_limit must be less than or equal to hard_limit.")
 						}
@@ -182,7 +182,9 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 								? reusedKey
 								: rejectBudgetMutation(id, result.error)
 						}
-						if (result.created) {
+						// A tenant object still on the release before this one does not say; it always creates.
+						const created: boolean | undefined = result.created
+						if (created !== false) {
 							yield* appendWorkspaceAudit({
 								workspace_id: workspaceId,
 								action: "budget.created",
@@ -233,7 +235,11 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 							)
 						}
 						const hardLimit = payload.hard_limit ?? current.hard_limit
-						const softLimit = payload.soft_limit ?? Math.min(current.soft_limit, hardLimit)
+						const softLimit =
+							payload.soft_limit ??
+							(current.soft_limit === defaultBudgetSoftLimit(current.hard_limit)
+								? defaultBudgetSoftLimit(hardLimit)
+								: Math.min(current.soft_limit, hardLimit))
 						if (softLimit > hardLimit) {
 							return yield* reject(400, "soft_limit must be less than or equal to hard_limit.")
 						}

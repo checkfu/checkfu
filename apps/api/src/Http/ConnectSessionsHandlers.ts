@@ -21,6 +21,7 @@ import { CheckfuApi, CreateCatalogCredentialBody, CreateCredentialBody, statusOf
 import { CONNECT_PAGE_STYLE, formPage, messagePage, servicesPage } from "./ConnectPage.ts"
 import { handled } from "./HttpHelpers.ts"
 import { connectCallbackUrl, offeredSignIns } from "./OAuthClientsHandlers.ts"
+import { publicOrigin } from "./PublicOrigin.ts"
 import { CatalogCredentialNetwork, CredentialCreator } from "./VaultsHandlers.ts"
 
 const loadCatalog = Effect.promise(() => import("../Connection/Catalog.ts"))
@@ -200,7 +201,12 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 
 		const requestUrl = Effect.gen(function* () {
 			const request = yield* HttpServerRequest.HttpServerRequest
-			return URL.parse(request.originalUrl) ?? Option.getOrNull(HttpServerRequest.toURL(request))
+			const origin = yield* publicOrigin
+			const url =
+				URL.parse(request.originalUrl) ?? Option.getOrNull(HttpServerRequest.toURL(request))
+			return origin === undefined || url === null
+				? null
+				: new URL(url.pathname + url.search, origin)
 		})
 
 		const startSignIn = Effect.fnUntraced(function* (

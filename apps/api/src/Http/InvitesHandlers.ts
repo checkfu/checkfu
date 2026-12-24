@@ -4,9 +4,7 @@ import * as Digest from "effect/crypto/Digest"
 import * as Base64Url from "effect/encoding/Base64Url"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
-import * as Option from "effect/Option"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
-import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantStore } from "../Tenant/TenantStore.ts"
@@ -15,6 +13,7 @@ import { CheckfuApi } from "./Api.ts"
 import { apiKeyResource } from "./ApiKeysHandlers.ts"
 import { hashApiKey, apiKeyIdOf, NAMED_KEY_PREFIX } from "./ApiKeyAuth.ts"
 import { handled, randomId, reject } from "./HttpHelpers.ts"
+import { publicOrigin } from "./PublicOrigin.ts"
 
 const resource = (row: NonNullable<ReturnType<TenantStore["listInvites"]>>[number]) => ({
 	...row,
@@ -31,9 +30,8 @@ export const InvitesLive = HttpApiBuilder.group(CheckfuApi, "workspace_invites",
 			.handle("create", ({ params, payload, request }) =>
 				Effect.gen(function* () {
 					const workspace = params.workspace_id
-					const url =
-						URL.parse(request.originalUrl) ?? Option.getOrNull(HttpServerRequest.toURL(request))
-					if (!url) {
+					const origin = yield* publicOrigin
+					if (origin === undefined) {
 						return yield* reject(400, "Missing invitation origin.")
 					}
 					if (workspace === DEFAULT_WORKSPACE_ID) {
@@ -67,7 +65,7 @@ export const InvitesLive = HttpApiBuilder.group(CheckfuApi, "workspace_invites",
 						resource_id: id,
 						detail: { role: row.role },
 					})
-					return { ...resource(row), token, accept_url: url.origin + "/v1/invites/accept#" + token }
+					return { ...resource(row), token, accept_url: origin + "/v1/invites/accept#" + token }
 				}).pipe(handled),
 			)
 			.handle("list", ({ params }) =>

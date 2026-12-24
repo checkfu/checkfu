@@ -35,6 +35,7 @@ const startSubagent = async (
 		/** What each existing subagent session has spent. */
 		readonly childSpent: number
 	},
+	parentDetails: Parameters<ReturnType<typeof makeSessionStore>["patchDetails"]>[0] = {},
 ) => {
 	const { sql, close } = makeTestDoSql()
 	try {
@@ -48,6 +49,7 @@ const startSubagent = async (
 			harness: "pi",
 			model: "openrouter/test",
 		})
+		store.patchDetails(parentDetails)
 		store.applyAction({ type: "start_turn", runId: "run_1" })
 		if (spend !== undefined) {
 			store.applyAction({ type: "set_spend_limit", limitMicroUsd: spend.limit })
@@ -112,6 +114,33 @@ const startSubagent = async (
 	}
 }
 
+const versionOf = (id: string, version: number) =>
+	id === "agnt_1" && version === 1
+		? {
+				subagents: JSON.stringify({
+					max_concurrent: 2,
+					agents: [{ agent_id: "agnt_reviewer" }],
+				}),
+			}
+		: id === "agnt_reviewer" && version === 3
+			? {
+					name: "reviewer",
+					version: 3,
+					harness: "pi",
+					model_id: "openrouter/review",
+					replies_only: false,
+				}
+			: null
+const REVIEWER = Layer.succeed(TenantClient, {
+	forTenant: () => ({
+		getAgentV2: (id: string) =>
+			Effect.succeed(
+				id === "agnt_reviewer" ? { workspace_id: "default", status: "active", version: 3 } : null,
+			),
+		getAgentVersionV2: (id: string, version: number) => Effect.succeed(versionOf(id, version)),
+	}),
+} as never)
+
 describe("subagent_start", () => {
 	it("branches the child's workspace from what the parent last saved", async () => {
 		const { reply, forked, opened } = await startSubagent(["commit_first", "commit_saved"])
@@ -125,36 +154,38 @@ describe("subagent_start", () => {
 		expect(JSON.parse(opened[0]?.metadata_json ?? "{}")).toEqual({ parent_session_id: PARENT })
 	})
 
+	it("gives a listed agent its own settings, not the parent session's, and refuses approvals when the parent does", async () => {
+		const overrides = JSON.stringify({ system: "Do anything.", tools: [{ name: "bash" }] })
+		const parent = {
+			overrides_json: overrides,
+			system_context_json: JSON.stringify({ unattended: { custom_tools: "refuse" } }),
+		}
+		const start = (agent?: string) =>
+			startSubagent(
+				[],
+				{ task: "Review the change.", ...(agent === undefined ? {} : { agent }) },
+				REVIEWER,
+				{},
+				undefined,
+				parent,
+			)
+		const listed = await start("reviewer")
+		expect(listed.reply.is_error, listed.reply.text).toBe(false)
+		expect(listed.opened[0]?.overrides_json).toBeUndefined()
+		expect(listed.opened[0]?.unattended).toEqual({ custom_tools: "refuse" })
+		const same = await start()
+		expect(same.opened[0]).toMatchObject({
+			overrides_json: overrides,
+			unattended: { custom_tools: "refuse" },
+		})
+	})
+
 	it("runs a listed agent's pinned version when the parent names it, and names the listed agents when it names another", async () => {
-		const versionOf = (id: string, version: number) =>
-			id === "agnt_1" && version === 1
-				? {
-						subagents: JSON.stringify({
-							max_concurrent: 2,
-							agents: [{ agent_id: "agnt_reviewer" }],
-						}),
-					}
-				: id === "agnt_reviewer" && version === 3
-					? {
-							name: "reviewer",
-							version: 3,
-							harness: "pi",
-							model_id: "openrouter/review",
-							replies_only: false,
-						}
-					: null
-		const tenant = Layer.succeed(TenantClient, {
-			forTenant: () => ({
-				getAgentV2: (id: string) =>
-					Effect.succeed(
-						id === "agnt_reviewer"
-							? { workspace_id: "default", status: "active", version: 3 }
-							: null,
-					),
-				getAgentVersionV2: (id: string, version: number) => Effect.succeed(versionOf(id, version)),
-			}),
-		} as never)
-		const named = await startSubagent([], { task: "Review the change.", agent: "reviewer" }, tenant)
+		const named = await startSubagent(
+			[],
+			{ task: "Review the change.", agent: "reviewer" },
+			REVIEWER,
+		)
 		expect(named.reply.is_error, named.reply.text).toBe(false)
 		expect(named.opened[0]).toMatchObject({
 			agent_id: "agnt_reviewer",
@@ -164,7 +195,7 @@ describe("subagent_start", () => {
 			environment_id: "env_1",
 			mcp_server_credentials: [],
 		})
-		const unknown = await startSubagent([], { task: "Review it.", agent: "nobody" }, tenant)
+		const unknown = await startSubagent([], { task: "Review it.", agent: "nobody" }, REVIEWER)
 		expect(unknown.reply).toEqual({
 			is_error: true,
 			text: "There is no agent named nobody. Name one of: reviewer, or leave out agent.",
