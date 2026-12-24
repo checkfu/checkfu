@@ -166,6 +166,8 @@ export const makeAutomationPoll = Effect.gen(function* () {
 							automation_id: AutomationId.make(input.automationId),
 							workspace_id,
 							trigger_type: "poll",
+							// a poll repeated because its cursor was not saved finds the run it started
+							slot_id: `poll:${previous?.at ?? 0}:${pollingJson}:${page.cursor}`,
 							delivery: { source: "poll", body: page.body },
 						}).pipe(Effect.catchCause(() => Effect.succeed({ status: "failed" as const })))
 						switch (started.status) {

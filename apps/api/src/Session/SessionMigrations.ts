@@ -162,4 +162,11 @@ export const SESSION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE TRIGGER acknowledge_unpriced AFTER DELETE ON tenant_outbox WHEN OLD.kind='usage_settlement' AND json_type(OLD.payload_json,'$.costMicroUsd')='null' BEGIN UPDATE session_meta SET unpriced_acks=unpriced_acks+1 WHERE id=1; END",
 		],
 	},
+	{
+		version: 23,
+		name: "archived_through_turn",
+		statements: [
+			"ALTER TABLE session_meta ADD COLUMN archived_through_turn INTEGER NOT NULL DEFAULT -1",
+		],
+	},
 ]

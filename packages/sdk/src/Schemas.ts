@@ -709,7 +709,7 @@ export const AgentTool = Schema.Union([
 export type AgentTool = typeof AgentTool.Type
 
 export const AgentTools = Schema.Array(AgentTool).check(
-	Schema.isMaxLength(MAX_MCP_SERVERS + MAX_CUSTOM_TOOLS + MAX_OPENAPI_TOOLSETS + 1),
+	Schema.isMaxLength(MAX_MCP_SERVERS + MAX_CUSTOM_TOOLS + MAX_OPENAPI_TOOLSETS + 2),
 )
 
 export const MAX_METADATA_PAIRS = 16
@@ -1925,7 +1925,14 @@ export const SessionEventFields = {
 		),
 		subagent_id: SubagentId,
 	},
-	"agent.thinking": {},
+	"agent.thinking": {
+		content: Schema.optionalKey(
+			TextBlocks.annotate({
+				description:
+					"What the agent thought, when the request asked for it with include=thinking. Cut at 16,384 characters. Absent when the provider returned no readable reasoning.",
+			}),
+		),
+	},
 	"agent.message": {
 		content: TextBlocks,
 		truncated: Schema.optionalKey(Schema.Literal(true)),

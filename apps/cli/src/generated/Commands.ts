@@ -12947,6 +12947,14 @@ const sessionsEventsListCommandSpec: GeneratedOperationDescriptor = {
 			min: 0,
 		},
 		{
+			propName: "include",
+			flagName: "include",
+			wireName: "include",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
 			propName: "createdAtGt",
 			flagName: "created-at-gt",
 			wireName: "created_at[gt]",
@@ -13008,6 +13016,12 @@ const sessionsEventsListCommand = CommandMake(
 		types: FlagString("type").pipe(
 			FlagWithDescription("Return events with one of these types."),
 			FlagAtLeast(0),
+		),
+		include: FlagLiterals("include", ["thinking"]).pipe(
+			FlagWithDescription(
+				"More to return with the events. thinking: the text of each finished agent.thinking event, in its content.",
+			),
+			FlagOptional,
 		),
 		createdAtGt: FlagString("created-at-gt").pipe(
 			FlagWithDescription(
@@ -13140,6 +13154,14 @@ const sessionsEventsStreamCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "include",
+			flagName: "include",
+			wireName: "include",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
 			propName: "after",
 			flagName: "after",
 			wireName: "after",
@@ -13160,6 +13182,12 @@ const sessionsEventsStreamCommand = CommandMake(
 		),
 		eventDeltas: FlagString("event-deltas").pipe(
 			FlagWithDescription("Event types to preview on this connection."),
+			FlagOptional,
+		),
+		include: FlagLiterals("include", ["thinking"]).pipe(
+			FlagWithDescription(
+				"More to return with the events. thinking: the text of each finished agent.thinking event, in its content.",
+			),
 			FlagOptional,
 		),
 		after: FlagInt("after").pipe(

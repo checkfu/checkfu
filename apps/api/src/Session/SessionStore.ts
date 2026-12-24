@@ -1877,11 +1877,12 @@ FROM session_meta WHERE id=1`,
 	// --- Event archive ---
 	// A settled turn older than the turns kept inline moves its heavy events to one R2 object; each
 	// row stays as the event's index and is read back from the object on demand.
-	const archivableTurns = (keepTurns: number): ReadonlyArray<number> =>
+	// `archived_through_turn` keeps the search from rereading every older turn each time.
+	const archivableTurns = (lastTurn: number): ReadonlyArray<number> =>
 		sqlAll(
 			sql,
-			`SELECT DISTINCT e.turn AS turn FROM events e JOIN run_records r ON r.turn = e.turn WHERE e.turn <= ? AND e.archive_r2_key IS NULL AND e.spillover_r2_key IS NULL AND e.type IN (${ARCHIVED_TYPES_SQL}) ORDER BY e.turn ASC LIMIT ?`,
-			getState().turn - keepTurns,
+			`SELECT DISTINCT e.turn AS turn FROM events e JOIN run_records r ON r.turn = e.turn WHERE e.turn > (SELECT archived_through_turn FROM session_meta WHERE id = 1) AND e.turn <= ? AND e.archive_r2_key IS NULL AND e.spillover_r2_key IS NULL AND e.type IN (${ARCHIVED_TYPES_SQL}) ORDER BY e.turn ASC LIMIT ?`,
+			lastTurn,
 			MAX_ARCHIVED_TURNS_PER_CALL,
 		).map((row) => rowNumber(row, "turn"))
 
@@ -1923,10 +1924,19 @@ FROM session_meta WHERE id=1`,
 		if (spillover === undefined || getDeletionMarker() !== null) {
 			return 0
 		}
+		const lastTurn = getState().turn - keepTurns
+		const turns = archivableTurns(lastTurn)
 		let archived = 0
-		for (const turn of archivableTurns(keepTurns)) {
+		for (const turn of turns) {
 			archived += await archiveTurn(turn, spillover)
 		}
+		const through =
+			turns.length < MAX_ARCHIVED_TURNS_PER_CALL ? lastTurn : (turns.at(-1) ?? lastTurn)
+		sql.exec(
+			"UPDATE session_meta SET archived_through_turn = ? WHERE id = 1 AND archived_through_turn < ?",
+			through,
+			through,
+		)
 		return archived
 	}
 

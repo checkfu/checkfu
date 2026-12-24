@@ -1,5 +1,7 @@
 import { Checkfu } from "../src/Checkfu.ts"
+import { CheckfuClient } from "../src/Client.ts"
 import { describe, expect, expectTypeOf, it } from "@effect/vitest"
+import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { vi } from "vitest"
 import { ClientEventId, ERRORS, UserMessageEventReceipt } from "../src/Api.ts"
@@ -670,7 +672,7 @@ describe("the fetch client", () => {
 		[400, false],
 		[500, false],
 	] as const)(
-		"retains a partial batch and its request ID for status %s in both clients (full size %s)",
+		"retains a partial batch and its request ID for status %s in every client (full size %s)",
 		async (status, full) => {
 			const accepted = Array.from(
 				{ length: full ? MAX_SESSION_EVENTS_PER_BATCH - 1 : 1 },
@@ -755,6 +757,29 @@ describe("the fetch client", () => {
 				})
 				expect(error).not.toHaveProperty(status === 400 ? "unconfirmedIndex" : "failedIndex")
 				expect(fixture.sent).toHaveLength(2)
+				const effectError = await Effect.runPromise(
+					Effect.gen(function* () {
+						const { sessions } = yield* CheckfuClient
+						return yield* Effect.flip(sessions.events.send("sess_1", body))
+					}).pipe(
+						Effect.provide(
+							CheckfuClient.layerFetch({
+								apiKey: "ck_test_key",
+								baseURL: "https://api.example.test",
+								fetch: fixture.fetch,
+								maxRetries: 0,
+							}),
+						),
+					),
+				)
+				expect(effectError).toMatchObject({
+					status,
+					requestId: expected.requestId,
+					...(status === 400
+						? { failedIndex: accepted.length }
+						: { unconfirmedIndex: accepted.length }),
+				})
+				expect(effectError).toHaveProperty("accepted.length", accepted.length)
 			} finally {
 				await client.close()
 			}

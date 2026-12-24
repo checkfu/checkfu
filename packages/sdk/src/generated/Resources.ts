@@ -11549,6 +11549,7 @@ export class EffectSessionsEventsResource {
 										...(params?.["page"] === undefined ? {} : { page: params["page"] }),
 										...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
 										...(params?.["types"] === undefined ? {} : { types: params["types"] }),
+										...(params?.["include"] === undefined ? {} : { include: params["include"] }),
 										...(params?.["created_at[gt]"] === undefined
 											? {}
 											: { "created_at[gt]": params["created_at[gt]"] }),

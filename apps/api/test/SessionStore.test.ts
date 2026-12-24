@@ -375,11 +375,15 @@ describe("SessionDO SQLite store", () => {
 		const r2 = new Map<string, Uint8Array>()
 		const reads: Array<string> = []
 		let clock = 1000
+		let failPuts = false
 		try {
 			const store = makeSessionStore(sql, {
 				now: () => (clock += 1),
 				spillover: {
 					put: async (key, bytes) => {
+						if (failPuts) {
+							throw new Error("R2 is down")
+						}
 						r2.set(key, bytes)
 					},
 					get: async (key) => {
@@ -495,6 +499,13 @@ describe("SessionDO SQLite store", () => {
 				before.data.slice(0, 12).map((event) => event.payloadJson),
 			)
 			expect(await store.archiveTurns(10)).toBe(0)
+			// A search that has passed a turn does not read it again.
+			sql.exec("UPDATE events SET archive_r2_key = NULL WHERE turn = 1")
+			expect(await store.archiveTurns(10)).toBe(0)
+			failPuts = true
+			await expect(store.archiveTurns(8)).rejects.toThrow("R2 is down")
+			failPuts = false
+			expect(await store.archiveTurns(8)).toBe(4)
 		} finally {
 			close()
 		}

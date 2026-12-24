@@ -14,6 +14,7 @@ const RELEASE_CAPABILITIES = [
 	"self_hosted_runners",
 	"session_runtime",
 	"stateless_runs",
+	"thinking_text",
 	"workspace_write",
 ]
 
