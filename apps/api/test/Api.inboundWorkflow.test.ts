@@ -1620,6 +1620,10 @@ it(
 	"routes signed batches by authenticated item and deduplicates a redelivery",
 	{ timeout: 90_000 },
 	async () => {
+		const started = Promise.withResolvers<void>()
+		const waiting = Promise.withResolvers<void>()
+		const lost = Promise.withResolvers<void>()
+		let losesRun = false
 		const { layer, closeAll } = makePiDurableTestLayer(
 			() => Promise.reject(new Error("An end-only workflow should not call a model.")),
 			{
@@ -1630,7 +1634,24 @@ it(
 						const run = client.forRun(id)
 						return {
 							...run,
-							initRun: (input) => Effect.andThen(Effect.sleep("50 millis"), run.initRun(input)),
+							getRun: () =>
+								Effect.tap(run.getRun(), () =>
+									Effect.sync(() => {
+										if (losesRun) {
+											waiting.resolve()
+										}
+									}),
+								),
+							initRun: (input) =>
+								Effect.suspend(() => {
+									if (!losesRun) {
+										return Effect.andThen(Effect.sleep("50 millis"), run.initRun(input))
+									}
+									started.resolve()
+									return Effect.promise(() => lost.promise).pipe(
+										Effect.andThen(Effect.die(new Error("The run object was reset."))),
+									)
+								}),
 						}
 					},
 				}),
@@ -1758,7 +1779,27 @@ it(
 					})),
 				),
 			)
+			// The endpoint is revoked while a copy waits for a start that then fails.
+			losesRun = true
+			const revoked = [{ ...first, id: "88cd52aa-33b6-4351-9aa4-47572edbd072" }]
+			const failing = yield* Effect.forkChild(Effect.exit(post(revoked)))
+			yield* Effect.promise(() => started.promise)
+			const copy = yield* Effect.forkChild(post(revoked))
+			yield* Effect.promise(() => waiting.promise)
 			expect(yield* request("DELETE", bindingPath)).toMatchObject({ status: 200 })
+			losesRun = false
+			lost.resolve()
+			yield* Fiber.join(failing)
+			expect(yield* Fiber.join(copy)).toEqual({
+				status: 404,
+				body: { error: "Inbound endpoint not found." },
+			})
+			expect(
+				(yield* request<{ readonly data: ReadonlyArray<unknown> }>(
+					"GET",
+					`/v1/automations/${automation.id}/runs`,
+				)).body.data,
+			).toHaveLength(runs.body.data.length)
 			expect(yield* post(events)).toMatchObject({ status: 404 })
 		})
 		try {

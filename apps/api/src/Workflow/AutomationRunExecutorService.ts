@@ -9,7 +9,6 @@ import * as Context from "effect/Context"
 import type { PollRearm, PollTickInput } from "./AutomationPolling.ts"
 import type { AutomationRunMeta, AutomationRunSettlement } from "./AutomationStore.ts"
 import * as Effect from "effect/Effect"
-import * as Schedule from "effect/Schedule"
 
 export interface StartAutomationRunInput {
 	readonly automation_id: AutomationId
@@ -64,16 +63,26 @@ export type StartAutomationRunResult =
 
 /**
  * Starts the run of an incoming event. A copy that overlaps the first delivery asks again, for up to
- * five seconds, until that one has made the run.
+ * five seconds, until that one has made the run. The event's source may be revoked while a copy
+ * waits, so each further try first asks whether it is still bound.
  */
 export const startEventRun = <E, R>(
 	start: Effect.Effect<StartAutomationRunResult, E, R>,
-): Effect.Effect<StartAutomationRunResult, E, R> =>
-	Effect.repeat(start, {
-		while: ({ status }) => status === "starting",
-		times: 20,
-		schedule: Schedule.spaced("250 millis"),
-	})
+	bound: Effect.Effect<boolean, E, R>,
+): Effect.Effect<StartAutomationRunResult, E, R> => {
+	const again = Effect.flatMap(bound, (isBound) =>
+		isBound ? start : Effect.succeed({ status: "not_found" as const }),
+	)
+	return Effect.filterOrElse(
+		start,
+		({ status }) => status !== "starting",
+		() =>
+			Effect.repeat(Effect.delay(again, "250 millis"), {
+				while: ({ status }) => status === "starting",
+				times: 19,
+			}),
+	)
+}
 
 export interface AutomationRunExecutorService {
 	readonly startRun: (input: StartAutomationRunInput) => Effect.Effect<StartAutomationRunResult>
