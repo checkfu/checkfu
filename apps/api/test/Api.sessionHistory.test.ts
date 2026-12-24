@@ -246,3 +246,41 @@ it.live("searches and reads only the granted person's earlier member messages", 
 		)
 	}).pipe(Effect.scoped, Effect.provide(harness.layer))
 })
+
+it.live("shows the words a search matched, however they are written", () => {
+	const harness = makePiDurableTestLayer(async (model) =>
+		makeAssistantReply(model, null, "Noted.", 3, 2),
+	)
+	return Effect.gen(function* () {
+		const { fetch } = yield* makeApiHandler
+		const { id } = yield* createIdleSession(fetch)
+		const post = (method: string, path: string, body: unknown) =>
+			Effect.gen(function* () {
+				const response = yield* sendRequest(fetch, { method, path, headers: AUTH_HEADERS, body })
+				const answer: unknown = yield* Effect.promise(() => response.json())
+				expect(response.status, JSON.stringify(answer)).toBeLessThan(300)
+				return answer
+			})
+		yield* post("POST", `/v1/sessions/${id}/runs`, {
+			actor: "alice",
+			prompt: `${"The day is 한국. ".repeat(60)}We deploy the Café menu, "refund" button and all, on Friday.`,
+			wait: true,
+		})
+		yield* harness.sessionClient.controllerFor(id).flushTenantOutbox()
+		const store = `/v1/history_stores/${(yield* createIdleSession(fetch)).id}`
+		yield* post("PUT", store, {
+			name: "Notes",
+			actor: "alice",
+			members: [{ type: "session", id }],
+		})
+		for (const query of ["deploy", "deploying", "cafe", "CAFÉ", "'refunds'", "the button!"]) {
+			expect(yield* post("POST", `${store}/search`, { query }), query).toMatchObject({
+				matches: [{ text: expect.stringContaining("We deploy the Café menu") }],
+			})
+			const own = yield* harness.sessionClient
+				.controllerFor(id)
+				.searchHistory({ terms: query.toLowerCase().split(" ") })
+			expect(own.matches[0]?.snippet, query).toContain("We deploy the Café menu")
+		}
+	}).pipe(Effect.scoped, Effect.provide(harness.layer))
+})
