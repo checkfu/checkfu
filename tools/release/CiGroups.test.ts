@@ -1,8 +1,12 @@
+import { spawnSync } from "node:child_process"
 import { readdirSync, readFileSync } from "node:fs"
+import { resolve } from "node:path"
 import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
 import { parse } from "yaml"
 import { groupNames, groups } from "./Journeys.ts"
+
+const root = resolve(import.meta.dirname, "../..")
 
 const TimeoutMinutes = Schema.Int.check(Schema.isGreaterThan(0))
 
@@ -23,6 +27,7 @@ const Ci = Schema.Struct({
 					leg: Schema.Array(
 						Schema.Struct({
 							group: Schema.String,
+							mode: Schema.optionalKey(Schema.Literal("--full")),
 							timeout: Schema.optionalKey(TimeoutMinutes),
 							jobTimeout: Schema.optionalKey(TimeoutMinutes),
 						}),
@@ -122,13 +127,56 @@ it("gives candidate Workerd journeys at least the time they get on main", () => 
 	}
 })
 
-// The coding groups share files and select different tests from them by tag.
-it("puts each Workerd file in one group per tag", () => {
+const isCoding = (name: string) => name === "coding-sdk-mcp" || name === "coding-cli-yaml"
+
+it("puts each Workerd file in one group, or in both coding groups", () => {
 	const runs = groupNames
 		.filter(isWorkerd)
-		.flatMap((name) => groups[name].files.map((file) => `${groups[name].tag} ${file}`))
+		.flatMap((name) =>
+			groups[name].files.map((file) => `${isCoding(name) ? groups[name].filter : ""} ${file}`),
+		)
 	expect(runs.filter((run, index) => runs.indexOf(run) !== index)).toEqual([])
 })
+
+it("runs every test of a filtered Workerd group after merge, and splits the coding files whole", () => {
+	const legs = workflow("ci.yml", Ci).jobs["workerd-tests"].strategy.matrix.leg
+	const filtered = groupNames.filter(
+		(name) => isWorkerd(name) && !isCoding(name) && groups[name].filter !== undefined,
+	)
+	expect(legs.flatMap(({ group, mode }) => (mode === "--full" ? [group] : [])).toSorted()).toEqual(
+		filtered.toSorted(),
+	)
+	const [rest, yaml] = [groups["coding-sdk-mcp"], groups["coding-cli-yaml"]]
+	expect(rest.filter).toBe(`!${yaml.filter}`)
+	expect(rest.files).toEqual(expect.arrayContaining([...yaml.files]))
+})
+
+it.for(groupNames.filter((name) => groups[name].filter !== undefined))(
+	"leaves %s some tests to run under its filter",
+	{ timeout: 60_000 },
+	(name) => {
+		const { cwd, files, filter = "" } = groups[name]
+		const tagged = files.filter((file) =>
+			readFileSync(resolve(root, cwd, file), "utf8").includes("tags:"),
+		)
+		expect(tagged).not.toEqual([])
+		const run = spawnSync(
+			"node_modules/.bin/vitest",
+			[
+				"list",
+				...(isWorkerd(name) ? ["--config", "test/workerd/vitest.config.ts"] : []),
+				"--json",
+				"--tagsFilter",
+				filter,
+				...tagged,
+			],
+			{ cwd: resolve(root, cwd), encoding: "utf8" },
+		)
+		expect(run.status, run.stderr).toBe(0)
+		const listed = Schema.decodeSync(Schema.fromJsonString(Schema.Array(Schema.Unknown)))
+		expect(listed(run.stdout)).not.toEqual([])
+	},
+)
 
 it("names a fixed runner image in every workflow", () => {
 	const dir = new URL("../../.github/workflows/", import.meta.url)

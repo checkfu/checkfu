@@ -16,7 +16,7 @@ const bun = (args: ReadonlyArray<string>, env: Record<string, string> = {}) =>
 	1
 
 const runGroup = (group: Group, full: boolean) => {
-	const { cwd, script, tag, files } = groups[group]
+	const { cwd, script, filter, files } = groups[group]
 	const candidate = candidateRecordInput()
 	const env = {
 		CHECKFU_PROVE: "1",
@@ -35,7 +35,7 @@ const runGroup = (group: Group, full: boolean) => {
 			cwd,
 			script,
 			...files,
-			...(full ? [] : ["--tagsFilter", tag]),
+			...(full || filter === undefined ? [] : ["--tagsFilter", filter]),
 			...(reportDirectory === undefined
 				? []
 				: [

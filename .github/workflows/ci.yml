@@ -237,7 +237,6 @@ jobs:
             group: examples
           - name: provider-turns
             group: provider-turns
-            mode: --full
             timeout: 16
           - name: pi-session
             group: project
@@ -246,7 +245,6 @@ jobs:
             jobTimeout: 35
           - name: workflow-tools
             group: workflow-tools
-            mode: --full
             timeout: 20
             jobTimeout: 35
           - name: pi-session-machines
@@ -259,16 +257,13 @@ jobs:
             group: coding-cli-yaml
           - name: harness-automations
             group: harness-automations
-            mode: --full
             timeout: 20
             jobTimeout: 35
           - name: harness-recipes
             group: harness-recipes
-            mode: --full
             timeout: 14
           - name: harness-connections
             group: harness-connections
-            mode: --full
           - name: crash-recovery
             group: crash-recovery
             mode: --full
@@ -279,12 +274,10 @@ jobs:
             timeout: 22
           - name: tool-contract
             group: tool-contract
-            mode: --full
             timeout: 30
             jobTimeout: 45
           - name: sandboxes
             group: sandboxes
-            mode: --full
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:

@@ -212,11 +212,7 @@ jobs:
           actual="$(git rev-parse HEAD)"
           [[ "$actual" == "$VERIFY_COMMIT" ]]
           echo "Verifying $actual ($VERIFY_GROUP)" >> "$GITHUB_STEP_SUMMARY"
-          if [[ "$VERIFY_GROUP" == "sandboxes" ]]; then
-            bun run verify "$VERIFY_GROUP" --full
-          else
-            bun run verify "$VERIFY_GROUP"
-          fi
+          bun run verify "$VERIFY_GROUP"
         env:
           CHECKFU_RELEASE_CANDIDATES: ${{ runner.temp }}/candidate-packages/qualified.json
           CHECKFU_RELEASE_CANDIDATES_INTEGRITY: ${{ needs.packages.outputs.integrity }}
