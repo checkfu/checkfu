@@ -1,9 +1,4 @@
-import type {
-	AgentGitIdentity,
-	EnvironmentBuild,
-	EnvironmentServiceStatus,
-	EnvironmentConfig,
-} from "@checkfu/sdk/Schemas"
+import type { AgentGitIdentity, EnvironmentBuild, EnvironmentConfig } from "@checkfu/sdk/Schemas"
 import type { RunVerification, RunVerifyStep } from "@checkfu/pi/session-protocol"
 import * as Context from "effect/Context"
 import type * as Effect from "effect/Effect"
@@ -11,6 +6,7 @@ import type { HarnessCallFailed } from "../HarnessCall.ts"
 import type { WorkspaceEdit } from "./WorkspaceEdit.ts"
 import type { OutputBytes, OutputRead, OutputsListing } from "./SessionOutputs.ts"
 import type {
+	MachineStatus,
 	ProcessAnswer,
 	ProcessCall,
 	RepositoryMount,
@@ -20,9 +16,8 @@ import type {
 } from "./WorkspaceShapes.ts"
 
 export interface SessionWorkspacesService {
-	readonly serviceStatus?: (
-		id: string,
-	) => Effect.Effect<ReadonlyArray<EnvironmentServiceStatus>, HarnessCallFailed>
+	/** What the session's machine is doing, read without waking it. */
+	readonly machineStatus?: (id: string) => Effect.Effect<MachineStatus, HarnessCallFailed>
 	readonly environmentBuild?: (
 		id: string,
 		config: EnvironmentConfig,

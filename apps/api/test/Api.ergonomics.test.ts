@@ -11,11 +11,7 @@ import { CheckfuApi } from "../src/Http/Api.ts"
 import { AuthenticationLive } from "../src/Http/ApiKeyAuth.ts"
 import { makeApiHandler, makeApiHandlerFor } from "../src/Http/Router.ts"
 import { SessionsLive } from "../src/Http/SessionsHandlers.ts"
-import {
-	resolveSessionTokenSigningSecret,
-	SessionTokenSigningSecret,
-	verifyConfiguredSessionToken,
-} from "../src/Http/SessionTokenAuth.ts"
+import { SessionTokenSigningSecret } from "../src/Http/SessionTokenAuth.ts"
 import { WorkspaceScopeLive } from "../src/Http/WorkspaceContext.ts"
 import { verifySessionToken } from "../src/Session/SessionToken.ts"
 import {
@@ -296,8 +292,6 @@ describe("Ergonomic API surface (optional environment_id, /runs, /token, /fork)"
 					expect(verified).not.toBeNull()
 					expect(verified?.sessionId).toBe(sess.id)
 					expect(verified?.scopes).toEqual(["events:read"])
-					expect(yield* resolveSessionTokenSigningSecret).toBe(derived)
-					expect(yield* verifyConfiguredSessionToken(tok.token)).toEqual(verified)
 
 					// 2. SessionsLive with neither SessionTokenSigningSecret nor WebhookSigningMasterKey fails closed (500)
 					type SessionsServices = Effect.Services<typeof makeSessionsHandler>
@@ -313,13 +307,13 @@ describe("Ergonomic API surface (optional environment_id, /runs, /token, /fork)"
 						body: { scopes: ["events:read"] },
 					})
 					expect(unconfiguredRes.status).toBe(500)
-					expect(
-						yield* Effect.updateContext(
-							verifyConfiguredSessionToken(tok.token),
-							(ctx: Context.Context<WebhookSigningMasterKey | Mac.Mac>) =>
-								Context.omit(Mac.Mac)(Context.omit(WebhookSigningMasterKey)(ctx)),
-						),
-					).toBeNull()
+					const read = {
+						method: "GET",
+						path: `/v1/sessions/${sess.id}/events`,
+						headers: { authorization: `Bearer ${tok.token}` },
+					}
+					expect((yield* sendRequest(fetch, read)).status).toBe(200)
+					expect((yield* sendRequest(unconfigured.fetch, read)).status).toBe(401)
 
 					// 3. Empty master key also fails closed (500)
 					const emptyMaster = yield* makeApiHandler.pipe(

@@ -965,6 +965,10 @@ it.skipIf(!required && !chrome)(
 								"focus returns to the unsaved invalid timeout",
 							)
 							await fill("workflow-review-timeout", String(timeout))
+							await fill("workflow-review-message", " ")
+							await click("Save workflow")
+							await see("Write what review asks the approver, then save.")
+							await fill("workflow-review-message", approvalMessage)
 							await chooseField("workflow-review-approved", "done")
 							await click("Save workflow")
 							await see("agent: nothing leads to this node.")

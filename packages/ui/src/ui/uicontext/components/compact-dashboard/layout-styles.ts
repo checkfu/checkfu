@@ -32,7 +32,7 @@ export const ui = stylex.create({
 	label: { fontSize: font.sm, lineHeight: "1.25rem", fontWeight: 500 },
 	body: { fontSize: font.sm, lineHeight: "1.25rem" },
 	error: { color: color.danger },
-	controlError: { fontSize: font.control, color: color.danger },
+	controlError: { fontSize: font.control, color: color.danger, whiteSpace: "pre-line" },
 	eyebrow: {
 		fontSize: font.meta,
 		fontWeight: 500,

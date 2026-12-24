@@ -16,6 +16,8 @@ const ConnectState = Schema.Struct({
 	service: Schema.String,
 	nonce: Schema.String,
 	token: Schema.String,
+	/** Hash of the value held by the browser that started the sign-in. */
+	browser: Schema.String,
 	exp: Schema.Finite,
 })
 export type ConnectState = typeof ConnectState.Type
@@ -28,6 +30,7 @@ const sha256 = async (text: string) =>
 	)
 
 export const connectTokenHash = sha256
+export const connectBrowserHash = sha256
 
 export const signConnectState = (state: Omit<ConnectState, "typ">, secret: string) =>
 	signToken(STATE_PREFIX, JSON.stringify({ typ: "connect_sign_in", ...state }), secret)
@@ -45,6 +48,7 @@ export const newConnectSignIn = async () => {
 	return {
 		attempt: random(),
 		nonce: random(),
+		browser: random(),
 		verifier,
 		challenge: await sha256(verifier),
 	}

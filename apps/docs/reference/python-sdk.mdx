@@ -44,7 +44,9 @@ async def main():
 asyncio.run(main())
 ```
 
-Use `async for` with `client.sessions.events.stream(session_id)` and `contextlib.aclosing` to close early. Set `params={"after": seq}` to resume after a saved sequence number. The default timeout is 10 minutes. Set `timeout=` on the client to change it.
+Use `async for` with `client.sessions.events.stream(session_id)` and `contextlib.aclosing` to close early.
+
+The stream follows the session until it is archived. The server closes each connection after a few minutes; the client opens the next one after the last event you received, so nothing is repeated or lost. An idle session keeps the loop waiting: leave it on the event you need, as the first example does. Set `params={"after": seq}` to start after a saved sequence number. The default timeout is 10 minutes. Set `timeout=` on the client to change it.
 
 ## Files
 
@@ -52,10 +54,10 @@ Use `async for` with `client.sessions.events.stream(session_id)` and `contextlib
 
 ## Retries
 
-A call that is safe to repeat is sent up to two more times when the connection fails or the server answers `408`, `429` or `5xx`: any read, `PUT` or `DELETE`, and a write with an `idempotency_key=`. The client waits as long as `Retry-After` says, up to 60 seconds, or half a second doubling each time. Set `max_retries=` on the client to change the count, `0` to turn it off. A write without a key is sent once. An event stream that drops is not resumed for you; open it again with `params={"after": seq}`.
+A call that is safe to repeat is sent up to two more times when the connection fails or the server answers `408`, `429` or `5xx`: any read, a write with an `idempotency_key=`, and a write the API marks safe to repeat, which is most `PUT` and `DELETE` calls and a few others such as archiving. The last value of each route in the route table says which. The client waits as long as `Retry-After` says, up to 60 seconds, or half a second doubling each time. Set `max_retries=` on the client to change the count, `0` to turn it off. Any other write is sent once. An event stream has its own limit: it raises after five reconnects in a row that bring nothing new.
 
 ## Errors and webhooks
 
-HTTP failures raise `checkfu.APIError` with `status`, `request_id` and `body`. Catch `AuthenticationError`, `NotFoundError`, `ConflictError` or `RateLimitError` for specific failures.
+HTTP failures raise `checkfu.APIError` with `status`, `type`, `code`, `request_id` and `body`. Its text names the `code`, such as `session_queue_full`, or else the `type`. The server's message is in `error.body["error"]["message"]`; it may quote what you sent, so the text leaves it out unless it only names a wrong field. Catch `AuthenticationError`, `NotFoundError`, `ConflictError` or `RateLimitError` for specific failures. `PermissionDeniedError` is the `AuthenticationError` for a key that is valid but may not make the call.
 
 Call `checkfu.verify_webhook(raw_bytes, headers, signing_secret)` before processing a delivery. Pass the original body bytes. The function checks the signature and a five-minute timestamp window, then returns the decoded event. An invalid signature or timestamp raises `WebhookVerificationError`. Deduplicate by event ID before taking action.
