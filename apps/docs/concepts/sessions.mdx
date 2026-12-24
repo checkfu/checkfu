@@ -363,5 +363,5 @@ In the Dashboard, open **Issues** to resolve, ignore or reopen an issue. These s
 
 ## Archive and delete
 
-- **Archive** (`checkfu sessions archive --session-id "$SESSION_ID"`): Stops running turns and discards `/workspace`, the sandbox container, and repository tokens. Event history and saved outputs remain readable.
+- **Archive** (`checkfu sessions archive --session-id "$SESSION_ID"`): Stops running turns and discards `/workspace`, the sandbox container, and repository tokens. Event history and saved outputs remain readable. While the machine is still being stopped, the Session carries `stopping: true`; its last `session.machine_used` can arrive until that is gone, so read the Session until then if you count machine time before a delete.
 - **Delete** (`checkfu sessions delete --session-id "$SESSION_ID"`): Archives the Session, erases its event log and runtime state, and returns `404` thereafter. Saved output Files remain independent resources. A `503` with `x-should-retry: true` means runtime cleanup was unreachable — retry the same delete.

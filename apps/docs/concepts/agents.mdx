@@ -94,7 +94,7 @@ await client.agents.update(agent.id, {
 - A request that fails before any reply starts, with a `429`, a `5xx` or no answer, is tried twice more. The rest of the turn then runs on the next model, and the next turn starts on the first one again.
 - The Session's log names both models in a [`session.model_fallback`](/reference/events#session-and-span-events) event, and each request is priced on the model that ran it.
 - A billing or authentication failure does not move the turn, because a person has to fix it. Neither does a reply that has already started.
-- An Agent with its own `provider_credential_id` can only name models of that provider.
+- An Agent with its own `provider_credential_id` can only name models of that provider. Without one, backups run on the deployment's keys, and a backup whose provider has none is refused with `400`.
 - An empty list has none. A Session sets its own with `overrides.model.fallbacks`.
 
 ## Skills
