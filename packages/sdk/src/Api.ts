@@ -13630,6 +13630,7 @@ const Decisions = HttpApiGroup.make("decisions")
 	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
+/** Query parameters that narrow an audit log listing. */
 export const AuditFilterQuery = Schema.Struct({
 	action: Schema.optionalKey(Schema.String.annotate({ description: "Only this action." })),
 	actor_id: Schema.optionalKey(
