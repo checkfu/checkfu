@@ -143,6 +143,13 @@ const MISSING =
 
 const missing = (ran: Ran) => ran.exitCode !== 0 && MISSING.test(text.decode(ran.stderr))
 
+/**
+ * Runs the command under a shell that leads the process group Docker starts it in, and keeps the
+ * group's id in a file, so the command can be stopped: ending `docker exec` leaves it running.
+ */
+const TRACKED_COMMAND = 'echo $$ >"$0"; "$@"; code=$?; rm -f "$0"; exit $code'
+const STOP_COMMAND = '[ ! -s "$0" ] || { kill -9 "-$(cat "$0")"; rm -f "$0"; }'
+
 const safeName = (value: string) => value.replaceAll(/[^a-zA-Z0-9_.-]/gu, "-")
 
 /** The Docker network a session's container joins: one the operator named, or one made for that session. */
@@ -277,6 +284,7 @@ export const dockerMachines = (options: {
 				),
 			)
 
+		let execs = 0
 		const runnerLabel = `checkfu.runner=${options.runnerId}`
 		const name = (session: string) =>
 			`checkfu-${safeName(options.environmentId)}-${safeName(session)}`
@@ -399,21 +407,44 @@ export const dockerMachines = (options: {
 			})
 
 		const exec = (session: string, command: MachineCommand) =>
-			docker(
-				[
-					"exec",
-					...(command.stdin === undefined ? [] : ["-i"]),
-					...(command.cwd === null ? [] : ["-w", command.cwd]),
-					...Object.entries(command.env).flatMap(([key, value]) => ["-e", `${key}=${value}`]),
-					name(session),
-					...command.argv,
-				],
-				command.stdin,
-			).pipe(
-				Effect.filterOrFail(
-					(ran) => !missing(ran),
-					() =>
-						new MachineFailed({ message: "The session's machine is not running on this runner." }),
+			Effect.suspend(() => {
+				const group = `/run/checkfu-exec-${(execs += 1)}`
+				return docker(
+					[
+						"exec",
+						...(command.stdin === undefined ? [] : ["-i"]),
+						...(command.cwd === null ? [] : ["-w", command.cwd]),
+						...Object.entries(command.env).flatMap(([key, value]) => ["-e", `${key}=${value}`]),
+						name(session),
+						"sh",
+						"-c",
+						TRACKED_COMMAND,
+						group,
+						...command.argv,
+					],
+					command.stdin,
+				).pipe(
+					Effect.onInterrupt(() =>
+						docker(["exec", name(session), "sh", "-c", STOP_COMMAND, group]).pipe(
+							Effect.timeout("10 seconds"),
+							Effect.ignore,
+						),
+					),
+				)
+			}).pipe(
+				Effect.flatMap((ran) =>
+					Effect.gen(function* () {
+						// The command's own stderr can say the same, so Docker is asked.
+						if (!missing(ran)) {
+							return ran
+						}
+						const state = yield* docker(["inspect", "-f", "{{.State.Running}}", name(session)])
+						return text.decode(state.stdout).trim() === "true"
+							? ran
+							: yield* new MachineFailed({
+									message: "The session's machine is not running on this runner.",
+								})
+					}),
 				),
 			)
 

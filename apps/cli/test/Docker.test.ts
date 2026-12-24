@@ -187,6 +187,57 @@ describe("dockerMachines bounded output and per-session proxy tokens", () => {
 			}),
 	)
 
+	it.effect("asks Docker before it calls a machine missing, and stops a cancelled command", () =>
+		Effect.gen(function* () {
+			let state = "true"
+			const calls: Array<ReadonlyArray<string>> = []
+			const spawner = ChildProcessSpawner.make((command) => {
+				if (command._tag !== "StandardCommand") {
+					return Effect.die(new Error("Expected StandardCommand"))
+				}
+				const args = command.args.map(String)
+				calls.push(args)
+				if (args.includes("sleep")) {
+					return Effect.never
+				}
+				return Effect.succeed(
+					makeFakeHandle(
+						args[0] === "inspect"
+							? { exitCode: 0, stdoutChunks: [utf8.encode(state)] }
+							: args.includes("grep")
+								? {
+										exitCode: 7,
+										stderrChunks: [
+											utf8.encode("Error response from daemon: No such container: other"),
+										],
+									}
+								: { exitCode: 0 },
+					),
+				)
+			})
+			const machines = yield* dockerMachines({
+				image: "sandbox:test",
+				environmentId: "env_1",
+				runnerId: "r1",
+			}).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner))
+			const run = (...argv: ReadonlyArray<string>) =>
+				machines.exec("ses", { argv, cwd: null, env: {}, stdin: undefined })
+			expect((yield* run("grep", "container", "docker.log")).exitCode).toBe(7)
+			state = "false"
+			expect((yield* Effect.flip(run("grep", "container", "docker.log"))).message).toContain(
+				"not running on this runner",
+			)
+
+			const slow = yield* Effect.forkChild(run("sleep", "600"), { startImmediately: true })
+			yield* Fiber.interrupt(slow)
+			const [started, stopped] = calls.slice(-2)
+			expect(started).toEqual(expect.arrayContaining(["sleep", "600"]))
+			expect(stopped?.join(" ")).toContain("kill -9")
+			// Both name the same command.
+			expect(stopped?.at(-1)).toBe(started?.at(-3))
+		}),
+	)
+
 	it.effect("assigns distinct per-session proxy tokens on start and revokes them on remove", () =>
 		Effect.gen(function* () {
 			const proxy = yield* Effect.promise(() =>
@@ -544,6 +595,7 @@ describe("dockerMachines bounded output and per-session proxy tokens", () => {
 				]
 				const allowlists = sessionAllowlists(null)
 				const seen: Array<ReadonlyArray<string> | null> = []
+				const whileRemoving: Array<ReadonlyArray<string> | null> = []
 				const reported: Array<string> = []
 				const ok = { exitCode: 0, stdout: new Uint8Array(), stderr: new Uint8Array() }
 				const work: WorkClient = {
@@ -568,7 +620,11 @@ describe("dockerMachines bounded output and per-session proxy tokens", () => {
 				const machines: Machines = {
 					start: () => Effect.succeed(ok),
 					exec: () => Effect.succeed(ok),
-					remove: () => Effect.succeed(ok),
+					remove: () =>
+						Effect.sync(() => {
+							whileRemoving.push(allowlists.of("ses_1"))
+							return ok
+						}),
 					removeAll: Effect.void,
 				}
 				const stop = yield* Deferred.make<void>()
@@ -590,6 +646,7 @@ describe("dockerMachines bounded output and per-session proxy tokens", () => {
 				yield* Deferred.succeed(stop, undefined)
 				yield* Fiber.join(fiber)
 				expect(seen).toEqual([["github.com"], ["github.com"], ["pypi.org"], null])
+				expect(whileRemoving).toEqual([["pypi.org"]])
 			}),
 	)
 })
