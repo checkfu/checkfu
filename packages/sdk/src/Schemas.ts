@@ -1845,9 +1845,10 @@ export const MachineUseReason = Schema.Literals([
 	"background_process",
 	"verify",
 	"prepare",
+	"interrupted_call",
 ]).annotate({
 	description:
-		"request: an API call worked in the machine. background_process: a process left running kept it awake. verify: a run's verify command. prepare: the turn cloned its repositories or set the machine up before the first tool call.",
+		"request: an API call worked in the machine. background_process: a process left running kept it awake. verify: a run's verify command. prepare: the turn cloned its repositories or set the machine up before the first tool call. interrupted_call: a tool call worked in the machine until an interrupt or an archive stopped it, so its result does not say the time.",
 })
 
 /** Time a session's machine worked. */
@@ -2494,6 +2495,12 @@ export const SessionSnapshot = Schema.Struct({
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,
 	archived_at: Schema.NullOr(Schema.DateTimeUtc),
+	stopping: Schema.optionalKey(
+		Schema.Literal(true).annotate({
+			description:
+				"Present while an archived session's machine is still being stopped and its time is not yet reported. Archiving a session and reading one answer it; lists leave it out. To have all of a session's machine time before deleting it, read the session until this is gone, then read its events.",
+		}),
+	),
 })
 export type SessionSnapshot = typeof SessionSnapshot.Type
 

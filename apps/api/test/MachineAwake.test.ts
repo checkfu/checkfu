@@ -32,6 +32,8 @@ const awakeSession = async (sessionId: string) => {
 		up: true,
 		answers: true,
 		commandMs: 0,
+		/** What happens while the next command runs. */
+		during: () => {},
 		processes: [] as Array<FakeProcess>,
 		/** How long the next process runs. */
 		runsFor: undefined as number | undefined,
@@ -51,6 +53,7 @@ const awakeSession = async (sessionId: string) => {
 				.join("\n")
 		}
 		vi.setSystemTime(Date.now() + machine.commandMs)
+		machine.during()
 		if (script.includes("mkfifo") && script.includes(PROCESS_DIRECTORY)) {
 			const from = Date.now()
 			machine.processes.push({
@@ -191,6 +194,31 @@ describe("a machine that background processes keep awake", { timeout: 30_000 }, 
 		expect(session.reported("background_process")).toBe(30 * MINUTE)
 	})
 
+	it.each([
+		["the turn is interrupted", ({ interrupt }: SessionWorkspaceShape) => interrupt(TURN)],
+		["its caller stops it", ({ stopTask }: SessionWorkspaceShape) => stopTask(TURN, 1)],
+		["the session is archived", ({ discard }: SessionWorkspaceShape) => discard("sess_cut_off")],
+	] as const)(
+		"records the time of a command once when %s in the middle of it",
+		async (_, cutOff) => {
+			using session = await awakeSession("sess_cut_off")
+			let ended = Promise.resolve()
+			session.machine.commandMs = 15_000
+			session.machine.during = () => {
+				session.machine.during = () => {}
+				session.machine.commandMs = 0
+				ended = Effect.runPromise(cutOff(session.workspace))
+			}
+			const answered = await session.tool("bash", { command: "sleep 300" }).catch(() => undefined)
+			await ended
+			await session.until(Date.now() + 2 * MINUTE)
+			expect(answered ?? {}).not.toHaveProperty("machine")
+			expect(session.uses.map(({ reason, machine }) => [reason, machine.duration_ms])).toEqual([
+				["interrupted_call", 15_000],
+			])
+		},
+	)
+
 	it("tells the session how a process ended before it stops the machine", async () => {
 		using session = await awakeSession("sess_told_first")
 		// It ends between the last look at it, at 10:00, and the idle check at 10:08.
@@ -200,6 +228,17 @@ describe("a machine that background processes keep awake", { timeout: 30_000 }, 
 		await session.until(BEGAN + HOUR)
 		expect(session.wakes).toHaveLength(1)
 		expect(session.wakes[0]).toContain("exited with code 3.")
+		expect(session.machine.up).toBe(false)
+	})
+
+	it("gives up on a report that fails three times, so that an archive can end", async () => {
+		using session = await awakeSession("sess_unreported")
+		await session.process({ type: "start", command: "npm test", maxSeconds: 3600 })
+		vi.setSystemTime(Date.now() + MINUTE)
+		session.api.reportsToFail = 3
+		await Effect.runPromise(session.workspace.discard("sess_unreported"))
+		expect(session.api.reportsToFail).toBe(0)
+		expect(session.uses).toEqual([])
 		expect(session.machine.up).toBe(false)
 	})
 
