@@ -103,8 +103,5 @@ const getNonChatIndex = (): ReadonlyMap<string, ReadonlySet<string>> => {
 	return nonChatIndexCache
 }
 
-export const getKnownNonChatModelIds = (providerId: string): ReadonlySet<string> | undefined =>
-	getNonChatIndex().get(providerId)
-
 export const isKnownNonChatModel = (providerId: string, modelId: string): boolean =>
 	getNonChatIndex().get(providerId)?.has(modelId) === true

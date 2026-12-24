@@ -2,7 +2,7 @@ import { AutomationPolling, MAX_AUTOMATION_EACH_ITEMS } from "@checkfu/sdk/Schem
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 
-export const MAX_CATALOG_POLL_CURSOR_LENGTH = 32 * 1024
+const MAX_CATALOG_POLL_CURSOR_LENGTH = 32 * 1024
 export const AutomationPollCursor = Schema.String.check(
 	Schema.isMinLength(1),
 	Schema.isMaxLength(MAX_CATALOG_POLL_CURSOR_LENGTH),

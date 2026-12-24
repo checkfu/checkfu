@@ -1,10 +1,9 @@
-export { parseCustomProvidersManifest } from "./CustomProviders.ts"
 export {
 	createNoRedirectProviderFetch,
 	parseLoopbackBaseUrl,
 	parseProviderBaseUrl,
 } from "./Fetch.ts"
-export { synthesizeProviderModel } from "./ModelMaterialization.ts"
+
 export { modelPriceEvidence } from "./Pricing.ts"
 export type { ModelPriceEvidence } from "./Pricing.ts"
 export {
@@ -15,8 +14,4 @@ export {
 export type { BuildPiProviderOverrides } from "./ProviderRegistry.ts"
 export { observeProviderRequests } from "./RequestObserver.ts"
 export type { ProviderRequestObserver } from "./RequestObserver.ts"
-export {
-	createOpenAICompletionsWire,
-	createOpenAIResponsesWire,
-	createWireFormatStreams,
-} from "./WireFormats.ts"
+export { createWireFormatStreams } from "./WireFormats.ts"

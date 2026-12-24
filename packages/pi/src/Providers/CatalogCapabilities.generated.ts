@@ -11,7 +11,7 @@ import type { WireFormat } from "./Types.ts"
 export type IndexedThinkingLevelMap = NonNullable<Model<WireFormat>["thinkingLevelMap"]>
 export type IndexedInputLimits = NonNullable<Model<WireFormat>["inputLimits"]>
 
-export type CostTierTuple = readonly [
+type CostTierTuple = readonly [
 	inputTokensAbove: number,
 	input: number,
 	output: number,

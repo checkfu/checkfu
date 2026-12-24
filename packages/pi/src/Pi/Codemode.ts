@@ -21,13 +21,10 @@ const serializedBytes = (value: unknown): number =>
 	new TextEncoder().encode(JSON.stringify(value) ?? "").length
 
 /** Subset of codemode source parser exports needed to clamp script options. */
-export type ScriptSource = Pick<
-	typeof CodemodeSource,
-	"parseCodemodeSource" | "CODEMODE_OPTIONS_PREFIX"
->
+type ScriptSource = Pick<typeof CodemodeSource, "parseCodemodeSource" | "CODEMODE_OPTIONS_PREFIX">
 
 /** Rewrites a script header when requested timeout or output tokens exceed limits. */
-export const clampScriptOptions = (
+const clampScriptOptions = (
 	{ parseCodemodeSource, CODEMODE_OPTIONS_PREFIX }: ScriptSource,
 	source: string,
 	deadline: ScriptDeadline = SCRIPT_DEADLINE,

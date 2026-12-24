@@ -4,7 +4,7 @@ import type { CustomTool } from "./Connectors.ts"
 /** The built-in tool that asks the person a question and waits for their answer. */
 export const ASK_USER_TOOL = "ask_user"
 
-export const MAX_ASK_USER_OPTIONS = 20
+const MAX_ASK_USER_OPTIONS = 20
 
 const Label = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))
 

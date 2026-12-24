@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema"
 
-export const MAX_OAUTH_EPOCH = 9_007_199_254_740_991
+const MAX_OAUTH_EPOCH = 9_007_199_254_740_991
 
 export const OAuthEpoch = Schema.Int.check(
 	Schema.isGreaterThanOrEqualTo(0),

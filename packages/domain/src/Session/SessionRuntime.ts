@@ -1,11 +1,7 @@
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { SessionAgentOverrides } from "@checkfu/sdk/Schemas"
-export {
-	SessionAgentOverrides,
-	SessionRuntime,
-	SessionRuntimeSelection,
-} from "@checkfu/sdk/Schemas"
+export { SessionAgentOverrides, SessionRuntime } from "@checkfu/sdk/Schemas"
 
 export const SessionOverridesText = Schema.String
 
