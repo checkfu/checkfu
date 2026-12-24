@@ -612,8 +612,8 @@ await fails(
 		"--name",
 		"search",
 	],
-	1,
-	/not found/,
+	4,
+	/404/,
 )
 await run(["vaults:credentials", "delete", ...credentialId])
 
