@@ -185,7 +185,8 @@ import {
 import type { EvalCaseLaunch, EvalSetBody } from "../Evals/EvalStorage.ts"
 import { sha256Of } from "../Workspace/LocalWorkspaceSave.ts"
 import type { WorkspaceEdit } from "../Workspace/WorkspaceEdit.ts"
-import { UsageStore } from "../Usage/UsageStore.ts"
+import type { ProcessCall } from "../Workspace/WorkspaceShapes.ts"
+import { UsageStore, workspaceBudgetAdmission } from "../Usage/UsageStore.ts"
 import { RepoClient } from "../Repo/RepoClient.ts"
 import {
 	listWorkspaceCommits,
@@ -208,6 +209,7 @@ import { makeSessionInputs, repositoryName, withAgentMounts } from "../Session/S
 import {
 	CheckfuApi,
 	CursorFromString,
+	DEFAULT_PROCESS_SECONDS,
 	SendSessionEventReceipt,
 	SessionEvent,
 	SessionEventTypes,
@@ -317,6 +319,9 @@ const decodeCursor = Schema.decodeEffect(CursorFromString)
 
 const SSE_KEEPALIVE_FRAME = ": keepalive\n\n"
 const reusedEventId = reject(409, "Event id was already used for a different event.")
+const noProcess = (id: string) =>
+	reject(404, `The session's machine has no background process ${id}.`, { resource_id: id })
+
 const rejectFirstTurnLimited = (workspaceId: string, sessionId: string, limit: number) =>
 	reject(
 		429,
@@ -1873,6 +1878,45 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									message: commit.message,
 									created_at: DateTime.makeUnsafe(commit.createdAt),
 								},
+				}
+			})
+
+		const processOf = (id: SessionId, call: ProcessCall) =>
+			Effect.gen(function* () {
+				const session = yield* existing(id)
+				if (session.status === "terminated") {
+					return yield* reject(409, `Session ${id} is terminated.`)
+				}
+				if (Option.isNone(workspaces)) {
+					return yield* reject(503, "The session's workspace cannot be reached here.")
+				}
+				const answer = yield* workspaces.value
+					.workspaceProcess(id, { turn: session.turn }, call)
+					.pipe(
+						Effect.catchTag("HarnessCallFailed", () =>
+							reject(503, "The session's machine could not be reached. Try again."),
+						),
+					)
+				if (answer.type === "refused") {
+					return yield* reject(409, answer.message)
+				}
+				return answer
+			})
+		// Machine time started here is refused by a spent budget, as a turn that would use it is.
+		const requireMachineBudget = (id: SessionId) =>
+			Effect.gen(function* () {
+				const session = yield* existing(id)
+				const admission = yield* workspaceBudgetAdmission({
+					workspaceId: session.workspace_id,
+					agentId: session.agent_id,
+					sessionId: id,
+					nowMs: yield* Clock.currentTimeMillis,
+				})
+				if (admission === "blocked") {
+					return yield* reject(429, "A budget that applies to the session is spent.")
+				}
+				if (admission === "unavailable" || admission === "unpriced") {
+					return yield* reject(503, "The session's budgets could not be read. Try again.")
 				}
 			})
 
@@ -5295,6 +5339,66 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						sha256: yield* Effect.promise(() => sha256Of(content)),
 						commit,
 					}
+				}).pipe(handled),
+			)
+			.handle("listProcesses", ({ params }) =>
+				Effect.gen(function* () {
+					const answer = yield* processOf(params.session_id, { type: "list" })
+					return {
+						data: (answer.type === "list" ? answer.processes : []).map((process) => ({
+							type: "session_process" as const,
+							id: process.id,
+							command: process.command,
+							started_by: process.startedBy,
+							status: process.status,
+							exit_code: process.exitCode,
+						})),
+					}
+				}).pipe(handled),
+			)
+			.handle("startProcess", ({ params, payload }) =>
+				Effect.gen(function* () {
+					yield* requireMachineBudget(params.session_id)
+					const answer = yield* processOf(params.session_id, {
+						type: "start",
+						command: payload.command,
+						...(payload.cwd === undefined ? {} : { cwd: payload.cwd }),
+						maxSeconds: payload.max_seconds ?? DEFAULT_PROCESS_SECONDS,
+					})
+					return answer.type === "started"
+						? { type: "session_process_started" as const, id: answer.id }
+						: yield* reject(500, "The process could not be started.")
+				}).pipe(handled),
+			)
+			.handle("readProcessOutput", ({ params, query }) =>
+				Effect.gen(function* () {
+					const answer = yield* processOf(params.session_id, {
+						type: "read",
+						id: params.process_id,
+						offset: Number(query.after ?? 0),
+					})
+					return answer.type === "output"
+						? {
+								type: "session_process_output" as const,
+								id: params.process_id,
+								status: answer.status,
+								exit_code: answer.exitCode,
+								text: answer.text,
+								next: answer.next,
+								size: answer.size,
+							}
+						: yield* noProcess(params.process_id)
+				}).pipe(handled),
+			)
+			.handle("stopProcess", ({ params }) =>
+				Effect.gen(function* () {
+					const answer = yield* processOf(params.session_id, {
+						type: "stop",
+						id: params.process_id,
+					})
+					return answer.type === "stopped"
+						? { type: "session_process_stopped" as const, id: params.process_id }
+						: yield* noProcess(params.process_id)
 				}).pipe(handled),
 			)
 			.handle("deleteWorkspaceFile", ({ params, query }) =>

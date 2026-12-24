@@ -3,7 +3,7 @@ import type { RunVerification, RunVerifyStep } from "@checkfu/pi/session-protoco
 import { isToolResultFileName } from "./ToolResultFileName.ts"
 import { SCRIPT_OUTPUT, SESSION_STATE_IGNORE, WORKING_DIRECTORY } from "./WorkspacePolicy.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { AgentGitIdentity } from "@checkfu/sdk/Schemas"
+import { AgentGitIdentity, DEFAULT_MACHINE_MAX_AWAKE_SECONDS } from "@checkfu/sdk/Schemas"
 import type {
 	EnvironmentBuild,
 	EnvironmentServiceStatus,
@@ -102,6 +102,8 @@ import { restoreWorkspace } from "./WorkspaceRestore.ts"
 import { copyMountedFile } from "./WorkspaceInput.ts"
 import { pinWorkspaceEnvironment } from "./WorkspaceShapes.ts"
 import type {
+	ProcessAnswer,
+	ProcessCall,
 	RepositoryMount,
 	WorkspaceEnvironment,
 	WorkspacePreparation,
@@ -194,6 +196,8 @@ const readGitIdentity = Schema.decodeUnknownOption(AgentGitIdentity)
 const MOUNT_STATE = "mount-state"
 const STORAGE_SCOPE = "storage-scope"
 const SLEEP = "sleep"
+/** When background processes began to be all that keeps the machine awake. */
+const HELD_SINCE = "machine-held-since"
 const FINISH_SAVE = "finish-save"
 const WORKSPACE_SAVE = "workspace-save"
 const MEMORY_ROOT = "/mnt/memory"
@@ -357,6 +361,8 @@ export const resolveWorkspaceStorageScope = (
 
 type WorkspaceFenceResult = { readonly kind: "tool"; readonly value: WorkspaceToolResult }
 
+const newProcessId = () => `p${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`
+
 const pause = (ms: number, signal: AbortSignal): Promise<void> =>
 	new Promise((resolve) => {
 		const timer = setTimeout(resolve, ms)
@@ -403,6 +409,8 @@ export interface SessionWorkspaceShape {
 	readonly checkpoint: (token: TurnToken) => Effect.Effect<void>
 	readonly verify: (token: TurnToken, step: RunVerifyStep) => Effect.Effect<RunVerification>
 	/** Changes a file of the workspace under the turn's fence and saves it as a commit; a refusal says why. */
+	/** Lists, starts, reads or stops the machine's background processes for a caller of the API. */
+	readonly process: (token: TurnToken, call: ProcessCall) => Effect.Effect<ProcessAnswer>
 	readonly editFile: (token: TurnToken, edit: WorkspaceEdit) => Effect.Effect<string | undefined>
 	readonly runTool: (
 		call: WorkspaceToolCall,
@@ -923,6 +931,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						await Promise.allSettled(stored)
 					},
 					touched: () => {
+						storage.kv.delete(HELD_SINCE)
 						fork(stayAwake)
 					},
 					serviceConfig: environmentConfig,
@@ -1456,7 +1465,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								machineScript,
 								{
 									workingDirectory: WORKING_DIRECTORY,
-									newId: () => `p${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`,
+									newId: newProcessId,
 									sleep: pause,
 								},
 								signal,
@@ -1676,9 +1685,32 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						),
 					),
 				)
+				// Background processes alone hold the machine awake for only so long, counted from the
+				// first idle check they passed since a command last ran.
+				const heldTooLong = async (): Promise<boolean> => {
+					if (machine.busy()) {
+						storage.kv.delete(HELD_SINCE)
+						return false
+					}
+					const now = Date.now()
+					const since = storage.kv.get<number>(HELD_SINCE) ?? now
+					storage.kv.put(HELD_SINCE, since)
+					const seconds =
+						environmentConfig()?.machine?.max_awake_seconds ?? DEFAULT_MACHINE_MAX_AWAKE_SECONDS
+					return now - since >= seconds * 1000
+				}
 				const idle = yield* makeCallback(SLEEP, (_: null) =>
 					Effect.flatMap(Effect.promise(machine.shouldStayAwake), (held) =>
-						held ? stayAwake : putToSleep,
+						held
+							? Effect.flatMap(Effect.promise(heldTooLong), (over) =>
+									over
+										? Effect.andThen(
+												Effect.logInfo("Machine held awake too long", sessionId),
+												putToSleep,
+											)
+										: stayAwake,
+								)
+							: putToSleep,
 					),
 				)
 
@@ -1794,6 +1826,50 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							),
 						)
 					},
+					// An ended turn's interruption does not stop a person from using the machine, so this
+					// runs as the turn's save does rather than as one of its calls.
+					process: (token: TurnToken, call: ProcessCall): Effect.Effect<ProcessAnswer> =>
+						Effect.promise(async (): Promise<ProcessAnswer> => {
+							if (storage.kv.get(DISCARDED) === true) {
+								return {
+									type: "refused",
+									message: "The session has ended and its workspace was discarded.",
+								}
+							}
+							if (call.type === "start") {
+								if (preparedEnvironment() === undefined) {
+									return {
+										type: "refused",
+										message:
+											"The session has no machine until its first turn has started. Send it a message first.",
+									}
+								}
+							} else if (!machine.awake()) {
+								return call.type === "list" ? { type: "list", processes: [] } : { type: "missing" }
+							}
+							const { answerProcessCall } = await import("./ProcessCalls.ts")
+							const answered = await fence.save(token, (signal) =>
+								withCallSignal(
+									signal,
+									async () => {
+										await initializeWorkspace((await workspace()).fs)
+										return answerProcessCall(
+											call,
+											machineScript,
+											{ workingDirectory: WORKING_DIRECTORY, newId: newProcessId },
+											signal,
+										)
+									},
+									signal,
+								),
+							)
+							return (
+								answered ?? {
+									type: "refused",
+									message: "A new turn of the session started meanwhile. Try again.",
+								}
+							)
+						}),
 					restore: (commitId: string, turn: number): Effect.Effect<WorkspaceRestore> =>
 						Effect.promise((signal) =>
 							restoreTo(commitId, () => recordCommit(turn, signal), fence.drain),

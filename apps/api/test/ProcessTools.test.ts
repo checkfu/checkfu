@@ -39,7 +39,7 @@ describe("background process tools", () => {
 			polls += 1
 			return {
 				ok: true,
-				output: `running ${shown.length}\n${shown.slice(Number(args[1]))}`,
+				output: `running ${shown.length} ${shown.length}\n${shown.slice(Number(args[1]))}`,
 			}
 		}
 		const result = await runProcessTool(
@@ -54,7 +54,7 @@ describe("background process tools", () => {
 	})
 
 	it("says the process ended when it exits before a line matches", async () => {
-		const run: MachineScript = async () => ({ ok: true, output: "exited 1 5\nboom\n" })
+		const run: MachineScript = async () => ({ ok: true, output: "exited 1 5 5\nboom\n" })
 		const result = await runProcessTool(
 			"process_watch",
 			{ process_id: "p0123456789ab", pattern: "listen" },

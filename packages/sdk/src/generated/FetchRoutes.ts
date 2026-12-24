@@ -415,6 +415,14 @@ export const sessionsOutputsHistory =
 	"sessions.outputs.history GET /v1/sessions/{session_id}/outputs/history 0 page limit order" as SdkFetchRoute<"sessions.outputs.history">
 export const sessionsOutputsRetrieve =
 	"sessions.outputs.retrieve GET /v1/sessions/{session_id}/outputs 0" as SdkFetchRoute<"sessions.outputs.retrieve">
+export const sessionsProcessesList =
+	"sessions.processes.list GET /v1/sessions/{session_id}/processes 0" as SdkFetchRoute<"sessions.processes.list">
+export const sessionsProcessesOutput =
+	"sessions.processes.output GET /v1/sessions/{session_id}/processes/{process_id}/output 0 after" as SdkFetchRoute<"sessions.processes.output">
+export const sessionsProcessesStart =
+	"sessions.processes.start POST /v1/sessions/{session_id}/processes 24" as SdkFetchRoute<"sessions.processes.start">
+export const sessionsProcessesStop =
+	"sessions.processes.stop POST /v1/sessions/{session_id}/processes/{process_id}/stop 0" as SdkFetchRoute<"sessions.processes.stop">
 export const sessionsResourcesAdd =
 	"sessions.resources.add POST /v1/sessions/{session_id}/resources 24" as SdkFetchRoute<"sessions.resources.add">
 export const sessionsResourcesDelete =
@@ -439,10 +447,14 @@ export const sessionsUsageRetrieve =
 	"sessions.usage.retrieve GET /v1/sessions/{session_id}/usage 0" as SdkFetchRoute<"sessions.usage.retrieve">
 export const sessionsUsageRequestsList =
 	"sessions.usage.requests.list GET /v1/sessions/{session_id}/usage/requests 0 page limit order" as SdkFetchRoute<"sessions.usage.requests.list">
+export const sessionsWorkspaceDeleteFile =
+	"sessions.workspace.deleteFile DELETE /v1/sessions/{session_id}/workspace/files 0 path! expected_commit expected_sha256" as SdkFetchRoute<"sessions.workspace.deleteFile">
 export const sessionsWorkspaceListCommits =
 	"sessions.workspace.listCommits GET /v1/sessions/{session_id}/workspace/commits 0 page limit" as SdkFetchRoute<"sessions.workspace.listCommits">
 export const sessionsWorkspaceListFiles =
 	"sessions.workspace.listFiles GET /v1/sessions/{session_id}/workspace/files 0 path page limit" as SdkFetchRoute<"sessions.workspace.listFiles">
+export const sessionsWorkspaceMoveFile =
+	"sessions.workspace.moveFile POST /v1/sessions/{session_id}/workspace/files/move 24" as SdkFetchRoute<"sessions.workspace.moveFile">
 export const sessionsWorkspaceReadFile =
 	"sessions.workspace.readFile GET /v1/sessions/{session_id}/workspace/files/content 0 path! at_commit" as SdkFetchRoute<"sessions.workspace.readFile">
 export const sessionsWorkspaceRestore =

@@ -14,6 +14,7 @@ const RELEASE_CAPABILITIES = [
 	"mcp_elicitation",
 	"self_hosted_runners",
 	"session_effort",
+	"session_processes",
 	"session_runtime",
 	"stateless_runs",
 	"thinking_text",

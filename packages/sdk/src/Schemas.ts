@@ -1239,6 +1239,8 @@ export type EnvironmentInstanceType = typeof EnvironmentInstanceType.Type
 
 export const MIN_MACHINE_IDLE_TIMEOUT_SECONDS = 60
 export const MAX_MACHINE_IDLE_TIMEOUT_SECONDS = 3600
+export const DEFAULT_MACHINE_MAX_AWAKE_SECONDS = 21_600
+export const MAX_MACHINE_MAX_AWAKE_SECONDS = 86_400
 
 export const EnvironmentMachine = Schema.Struct({
 	instance_type: Schema.optionalKey(EnvironmentInstanceType),
@@ -1251,6 +1253,16 @@ export const EnvironmentMachine = Schema.Struct({
 		).annotate({
 			description:
 				"How long the machine stays up after its last command before its workspace is saved and it sleeps. Defaults to the deployment's setting.",
+		}),
+	),
+	max_awake_seconds: Schema.optionalKey(
+		Schema.Int.check(
+			Schema.isBetween({
+				minimum: MIN_MACHINE_IDLE_TIMEOUT_SECONDS,
+				maximum: MAX_MACHINE_MAX_AWAKE_SECONDS,
+			}),
+		).annotate({
+			description: `How long background processes alone may keep the machine awake after its last command. Its workspace is then saved and it sleeps, which ends them. Defaults to ${DEFAULT_MACHINE_MAX_AWAKE_SECONDS} seconds.`,
 		}),
 	),
 }).annotate({

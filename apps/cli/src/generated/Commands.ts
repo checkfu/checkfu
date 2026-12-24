@@ -12159,6 +12159,22 @@ const sessionsForkCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "overrides",
+			flagName: "overrides",
+			wireName: "overrides",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "modelSpendLimitMicroUsd",
+			flagName: "model-spend-limit-micro-usd",
+			wireName: "model_spend_limit_micro_usd",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
 			propName: "idempotencyKey",
 			flagName: "idempotency-key",
 			wireName: "idempotency-key",
@@ -12183,6 +12199,20 @@ const sessionsForkCommand = CommandMake(
 		),
 		title: FlagString("title").pipe(
 			FlagWithDescription("Optional title for the forked session."),
+			FlagOptional,
+		),
+		overrides: FlagString("overrides").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"What the fork runs instead of its source: model, reasoning effort, system prompt, MCP servers or tools, as on session create. Anything left out stays as the source has it. The source does not change. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		modelSpendLimitMicroUsd: FlagInt("model-spend-limit-micro-usd").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"The fork's own model spend limit in micro-USD. Defaults to the source's; null for none.",
+			),
 			FlagOptional,
 		),
 		idempotencyKey: FlagString("idempotency-key").pipe(
@@ -13414,6 +13444,207 @@ const sessionsOutputsRetrieveCommand = CommandMake(
 	]),
 )
 
+const sessionsProcessesListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:processes list",
+	apiGroup: "sessions",
+	apiEndpoint: "listProcesses",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const sessionsProcessesListCommand = CommandMake(
+	"list",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Session ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsProcessesListCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List the background processes of the session's machine, those the agent started and those started here. Processes end when the machine sleeps, so the list of a sleeping machine is empty. Reading it does not wake the machine.",
+	),
+)
+
+const sessionsProcessesOutputCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:processes output",
+	apiGroup: "sessions",
+	apiEndpoint: "readProcessOutput",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "processId",
+			flagName: "process-id",
+			wireName: "process_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "after",
+			flagName: "after",
+			wireName: "after",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const sessionsProcessesOutputCommand = CommandMake(
+	"output",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Session ID"),
+		),
+		processId: FlagString("process-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Process ID"),
+		),
+		after: FlagString("after").pipe(
+			FlagWithDescription("Read output from this byte on, 0 when omitted"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsProcessesOutputCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Read a background process's output from a byte offset, and whether it still runs or how it exited. Poll with after set to the last answer's next. A process the machine no longer has answers 404.",
+	),
+)
+
+const sessionsProcessesStartCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:processes start",
+	apiGroup: "sessions",
+	apiEndpoint: "startProcess",
+	hasBody: true,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "command",
+			flagName: "command",
+			wireName: "command",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "cwd",
+			flagName: "cwd",
+			wireName: "cwd",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "maxSeconds",
+			flagName: "max-seconds",
+			wireName: "max_seconds",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+	],
+}
+
+const sessionsProcessesStartCommand = CommandMake(
+	"start",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Session ID"),
+		),
+		command: FlagString("command").pipe(
+			FlagWithDescription("Required. The command, run with bash as the agent's own commands are."),
+			FlagOptional,
+		),
+		cwd: FlagString("cwd").pipe(
+			FlagWithDescription("The directory to run in, /workspace when omitted."),
+			FlagOptional,
+		),
+		maxSeconds: FlagInt("max-seconds").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Seconds after which the process is stopped, 3600 when omitted."),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsProcessesStartCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Run a command in the background in the session's machine without a turn, such as the project's own server, waking the machine if it sleeps. It has the agent's mounts, credentials and network rules, and the agent sees it in process_list. It outlives turns, and ends at max_seconds, when it is stopped, or when the machine sleeps. A session whose first turn has not started has no machine and answers 409. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
+const sessionsProcessesStopCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:processes stop",
+	apiGroup: "sessions",
+	apiEndpoint: "stopProcess",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "processId",
+			flagName: "process-id",
+			wireName: "process_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const sessionsProcessesStopCommand = CommandMake(
+	"stop",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Session ID"),
+		),
+		processId: FlagString("process-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Process ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsProcessesStopCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Stop a background process and the processes it started, and drop its output. A process the machine no longer has answers 404.",
+	),
+)
+
 const sessionsResourcesAddCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "sessions:resources add",
 	apiGroup: "sessions",
@@ -14191,6 +14422,77 @@ const sessionsUsageRequestsListCommand = CommandMake(
 	),
 )
 
+const sessionsWorkspaceDeleteFileCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:workspace delete-file",
+	apiGroup: "sessions",
+	apiEndpoint: "deleteWorkspaceFile",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "path",
+			flagName: "path",
+			wireName: "path",
+			location: "query",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "expectedCommit",
+			flagName: "expected-commit",
+			wireName: "expected_commit",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "expectedSha256",
+			flagName: "expected-sha256",
+			wireName: "expected_sha256",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const sessionsWorkspaceDeleteFileCommand = CommandMake(
+	"delete-file",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Session ID"),
+		),
+		path: FlagString("path").pipe(
+			FlagWithDescription("Required. Absolute path of the file, under /workspace"),
+		),
+		expectedCommit: FlagString("expected-commit").pipe(
+			FlagWithDescription(
+				"The workspace commit the caller last read. Refused with 409 when the workspace has moved on.",
+			),
+			FlagOptional,
+		),
+		expectedSha256: FlagString("expected-sha256").pipe(
+			FlagWithDescription(
+				"The sha256 the caller last read the file with. Refused with 409 when the file has changed, whatever else has.",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsWorkspaceDeleteFileCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Delete one file from the session's workspace and save the change as a commit, which restoring an earlier commit undoes. A folder answers 409, and a path the saved workspace does not have answers 404. A request while a run is going waits up to 30 seconds for the run to stop, then answers 409.",
+	),
+)
+
 const sessionsWorkspaceListCommitsCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "sessions:workspace list-commits",
 	apiGroup: "sessions",
@@ -14318,6 +14620,92 @@ const sessionsWorkspaceListFilesCommand = CommandMake(
 ).pipe(
 	CommandWithDescription(
 		"List the files and directories directly inside one directory of the session's saved workspace, by name. Continue with next_page until it is null. A path that is not a saved directory answers 404. The workspace is saved after each command the session's machine runs and when a run stops, so this reads the latest save, not files a running command is still writing. Files written before the machine starts are saved when the run stops. Dependency directories the machine keeps outside its saved files, such as node_modules, are not included.",
+	),
+)
+
+const sessionsWorkspaceMoveFileCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:workspace move-file",
+	apiGroup: "sessions",
+	apiEndpoint: "moveWorkspaceFile",
+	hasBody: true,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "from",
+			flagName: "from",
+			wireName: "from",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "to",
+			flagName: "to",
+			wireName: "to",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "expectedCommit",
+			flagName: "expected-commit",
+			wireName: "expected_commit",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "expectedSha256",
+			flagName: "expected-sha256",
+			wireName: "expected_sha256",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const sessionsWorkspaceMoveFileCommand = CommandMake(
+	"move-file",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Session ID"),
+		),
+		from: FlagString("from").pipe(
+			FlagWithDescription("Required. Absolute path of the file, under /workspace"),
+			FlagOptional,
+		),
+		to: FlagString("to").pipe(
+			FlagWithDescription(
+				"Required. Absolute path under /workspace to move it to, where nothing is yet",
+			),
+			FlagOptional,
+		),
+		expectedCommit: FlagString("expected-commit").pipe(
+			FlagWithDescription(
+				"The workspace commit the caller last read. Refused with 409 when the workspace has moved on.",
+			),
+			FlagOptional,
+		),
+		expectedSha256: FlagString("expected-sha256").pipe(
+			FlagWithDescription(
+				"The sha256 the caller last read the file with. Refused with 409 when the file has changed, whatever else has.",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsWorkspaceMoveFileCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Move or rename one file of the session's workspace and save the change as a commit. Folders on the way are made. A folder, or a path that already holds something, answers 409, and a file the saved workspace does not have answers 404. A request while a run is going waits up to 30 seconds for the run to stop, then answers 409. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -14543,6 +14931,14 @@ const sessionsWorkspaceWriteFileCommandSpec: GeneratedOperationDescriptor = {
 			kind: "string",
 			required: false,
 		},
+		{
+			propName: "expectedSha256",
+			flagName: "expected-sha256",
+			wireName: "expected_sha256",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -14569,7 +14965,13 @@ const sessionsWorkspaceWriteFileCommand = CommandMake(
 		),
 		expectedCommit: FlagString("expected-commit").pipe(
 			FlagWithDescription(
-				"The workspace commit the caller last read. The write is refused with 409 when the workspace has moved on.",
+				"The workspace commit the caller last read. Refused with 409 when the workspace has moved on.",
+			),
+			FlagOptional,
+		),
+		expectedSha256: FlagString("expected-sha256").pipe(
+			FlagWithDescription(
+				"The sha256 the caller last read the file with, or null to write only a new file. Refused with 409 when the file has changed, whatever else has.",
 			),
 			FlagOptional,
 		),
@@ -17092,6 +17494,7 @@ export const buildGeneratedResourceCommands = <
 	const SessionsEventsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsInputsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsOutputsExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const SessionsProcessesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsResourcesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsRunsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsTurnsExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -17150,6 +17553,7 @@ export const buildGeneratedResourceCommands = <
 	readonly "sessions:events"?: SessionsEventsExtras
 	readonly "sessions:inputs"?: SessionsInputsExtras
 	readonly "sessions:outputs"?: SessionsOutputsExtras
+	readonly "sessions:processes"?: SessionsProcessesExtras
 	readonly "sessions:resources"?: SessionsResourcesExtras
 	readonly "sessions:runs"?: SessionsRunsExtras
 	readonly "sessions:turns"?: SessionsTurnsExtras
@@ -17621,6 +18025,18 @@ export const buildGeneratedResourceCommands = <
 				...(extras?.["sessions:outputs"] ?? ([] as const)),
 			]),
 		),
+		CommandMake("sessions:processes").pipe(
+			CommandWithDescription(
+				"Start, read and stop the background processes of a session's machine",
+			),
+			CommandWithSubcommands([
+				sessionsProcessesListCommand,
+				sessionsProcessesOutputCommand,
+				sessionsProcessesStartCommand,
+				sessionsProcessesStopCommand,
+				...(extras?.["sessions:processes"] ?? ([] as const)),
+			]),
+		),
 		CommandMake("sessions:resources").pipe(
 			CommandWithDescription("List, add and remove session resources and rotate repository tokens"),
 			CommandWithSubcommands([
@@ -17666,8 +18082,10 @@ export const buildGeneratedResourceCommands = <
 		CommandMake("sessions:workspace").pipe(
 			CommandWithDescription("Read and restore the files a session saved in its workspace"),
 			CommandWithSubcommands([
+				sessionsWorkspaceDeleteFileCommand,
 				sessionsWorkspaceListCommitsCommand,
 				sessionsWorkspaceListFilesCommand,
+				sessionsWorkspaceMoveFileCommand,
 				sessionsWorkspaceReadFileCommand,
 				sessionsWorkspaceRestoreCommand,
 				sessionsWorkspaceSearchCommand,

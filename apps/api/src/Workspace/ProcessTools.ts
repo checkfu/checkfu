@@ -113,9 +113,10 @@ const dir = PROCESS_DIRECTORY
 
 // setsid gives the process its own group, so the command that started it can end without it, and stop reaches
 // what it started. Descriptor 3 holds the input pipe open, so the process sees no end of input until it stops.
-const START = `set -e; id=$1; cwd=$2; cmd=$3; d=${dir}; mkdir -p "$d"; [ -e "${SESSION_STATE_IGNORE.path}" ] || printf '%s' '${SESSION_STATE_IGNORE.content}' 2>/dev/null >"${SESSION_STATE_IGNORE.path}" || true; cd "$cwd" 2>/dev/null || { echo "$cwd is not a directory"; exit 0; }
-mkfifo "$d/$id.in"; printf '%s' "$cmd" >"$d/$id.cmd"; : >"$d/$id.log"
-setsid bash -c 'exec 3<>"$4"; bash -c "$1" <&3 >"$2" 2>&1; echo $? >"$3"' _ "$cmd" "$d/$id.log" "$d/$id.exit" "$d/$id.in" </dev/null >/dev/null 2>&1 &
+// A process given a time limit is stopped by a watchdog in its own group, which leaves timeout's exit code.
+const START = `set -e; id=$1; cwd=$2; cmd=$3; by=$4; max=$5; d=${dir}; mkdir -p "$d"; [ -e "${SESSION_STATE_IGNORE.path}" ] || printf '%s' '${SESSION_STATE_IGNORE.content}' 2>/dev/null >"${SESSION_STATE_IGNORE.path}" || true; cd "$cwd" 2>/dev/null || { echo "$cwd is not a directory"; exit 0; }
+mkfifo "$d/$id.in"; printf '%s' "$cmd" >"$d/$id.cmd"; printf '%s' "$by" >"$d/$id.by"; : >"$d/$id.log"
+setsid bash -c 'exec 3<>"$4"; if [ "$5" -gt 0 ]; then ( trap "" TERM; sleep "$5"; echo 124 >"$3"; kill -TERM -- -$$; sleep 5; kill -KILL -- -$$ ) & fi; bash -c "$1" <&3 >"$2" 2>&1; echo $? >"$3"' _ "$cmd" "$d/$id.log" "$d/$id.exit" "$d/$id.in" "$max" </dev/null >/dev/null 2>&1 &
 echo $! >"$d/$id.pid"; echo started`
 
 const STATE = `state() { if [ -s "$d/$1.exit" ]; then echo "exited $(cat "$d/$1.exit")"; elif kill -0 "$(cat "$d/$1.pid" 2>/dev/null)" 2>/dev/null; then echo running; else echo ended; fi; }`
@@ -125,7 +126,8 @@ const GONE = `[ -e "$d/$id.pid" ] || { if [ -e "$d/$id.stopped" ]; then echo sto
 
 const READ = `d=${dir}; id=$1; offset=$2; ${GONE}
 ${STATE}
-size=$(($(wc -c <"$d/$id.log"))); echo "$(state "$id") $size"; tail -c +$((offset + 1)) "$d/$id.log" | head -c ${READ_BYTES}`
+size=$(($(wc -c <"$d/$id.log"))); left=$((size - offset)); [ "$left" -ge 0 ] || left=0; [ "$left" -le ${READ_BYTES} ] || left=${READ_BYTES}
+echo "$(state "$id") $size $((offset < size ? offset + left : size))"; tail -c +$((offset + 1)) "$d/$id.log" | head -c "$left"`
 
 const WRITE = `d=${dir}; id=$1; ${GONE}
 ${STATE}
@@ -135,11 +137,11 @@ printf '%s' "$2" >"$d/$id.in"; echo written`
 const STOP = `d=${dir}; id=$1; ${GONE}
 pid=$(cat "$d/$id.pid"); : >"$d/$id.stopped"; kill -TERM -- "-$pid" 2>/dev/null || true
 for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
-kill -KILL -- "-$pid" 2>/dev/null || true; rm -f -- "$d/$id.in" "$d/$id.pid" "$d/$id.log" "$d/$id.cmd" "$d/$id.exit"; echo stopped`
+kill -KILL -- "-$pid" 2>/dev/null || true; rm -f -- "$d/$id.in" "$d/$id.pid" "$d/$id.log" "$d/$id.cmd" "$d/$id.by" "$d/$id.exit"; echo stopped`
 
 const LIST = `d=${dir}; [ -d "$d" ] || exit 0
 ${STATE}
-for p in "$d"/*.pid; do [ -e "$p" ] || continue; id=$(basename "$p" .pid); printf '%s\\t%s\\t%s\\n' "$id" "$(state "$id")" "$(head -c 200 "$d/$id.cmd")"; done`
+for p in "$d"/*.pid; do [ -e "$p" ] || continue; id=$(basename "$p" .pid); printf '%s\\t%s\\t%s\\t%s\\n' "$id" "$(state "$id")" "$(cat "$d/$id.by" 2>/dev/null || echo agent)" "$(head -c 200 "$d/$id.cmd" | tr '\\t\\n' '  ')"; done`
 
 /** Prints how many background processes run, to keep the machine awake while any do. */
 export const RUNNING_PROCESSES_SCRIPT = `d=${dir}; [ -d "$d" ] || { echo 0; exit 0; }
@@ -177,14 +179,62 @@ const goneOf = (output: string): Gone | undefined => {
 	return first === "missing" || first === "stopped" ? first : undefined
 }
 
-const readOnce = async (
+/** Starts a command in the background; a refusal says why it did not start. */
+export const startProcess = async (
+	run: MachineScript,
+	process: {
+		readonly id: string
+		readonly cwd: string
+		readonly command: string
+		readonly startedBy: "agent" | "api"
+		/** Seconds after which it is stopped, 0 for no limit of its own. */
+		readonly maxSeconds: number
+	},
+	signal: AbortSignal,
+): Promise<string | undefined> => {
+	const started = await run(
+		START,
+		[process.id, process.cwd, process.command, process.startedBy, String(process.maxSeconds)],
+		{ cwd: "/", seconds: SCRIPT_SECONDS },
+		signal,
+	)
+	const output = started.output.trim()
+	return started.ok && output.endsWith("started") ? undefined : output
+}
+
+/** Stops a background process and what it started, answering `missing` for an ID it does not know. */
+export const stopProcess = async (
+	run: MachineScript,
+	id: string,
+	signal: AbortSignal,
+): Promise<Gone | undefined> =>
+	goneOf((await run(STOP, [id], { cwd: "/", seconds: SCRIPT_SECONDS }, signal)).output)
+
+export const listProcesses = async (run: MachineScript, signal: AbortSignal) => {
+	const { output } = await run(LIST, [], { cwd: "/", seconds: SCRIPT_SECONDS }, signal)
+	return output
+		.split("\n")
+		.filter((line) => line !== "")
+		.map((line) => {
+			const [id = "", state = "", startedBy = "", command = ""] = line.split("\t")
+			return { id, state, startedBy, command }
+		})
+}
+
+export const readProcess = async (
 	run: MachineScript,
 	id: string,
 	offset: number,
 	signal: AbortSignal,
 ): Promise<
 	| { readonly _tag: "Gone"; readonly gone: Gone }
-	| { readonly _tag: "Read"; readonly state: string; readonly size: number; readonly text: string }
+	| {
+			readonly _tag: "Read"
+			readonly state: string
+			readonly size: number
+			readonly next: number
+			readonly text: string
+	  }
 > => {
 	const result = await run(
 		READ,
@@ -193,7 +243,7 @@ const readOnce = async (
 		signal,
 	)
 	const [head = "", ...rest] = result.output.split("\n")
-	const parsed = /^(.+) (\d+)$/u.exec(head)
+	const parsed = /^(.+) (\d+) (\d+)$/u.exec(head)
 	const gone = goneOf(head)
 	if (!result.ok || gone !== undefined || parsed === null) {
 		return { _tag: "Gone", gone: gone ?? "missing" }
@@ -202,6 +252,7 @@ const readOnce = async (
 		_tag: "Read",
 		state: parsed[1] ?? "",
 		size: Number(parsed[2]),
+		next: Number(parsed[3]),
 		text: rest.join("\n"),
 	}
 }
@@ -236,17 +287,22 @@ export const runProcessTool = async (
 				return badArguments(name)
 			}
 			const id = options.newId()
-			const started = await run(
-				START,
-				[id, decoded.cwd ?? options.workingDirectory, decoded.command],
-				{ cwd: "/", seconds: SCRIPT_SECONDS },
+			const refused = await startProcess(
+				run,
+				{
+					id,
+					cwd: decoded.cwd ?? options.workingDirectory,
+					command: decoded.command,
+					startedBy: "agent",
+					maxSeconds: 0,
+				},
 				signal,
 			)
-			return started.ok && started.output.trim().endsWith("started")
+			return refused === undefined
 				? answered(
 						`Started background process ${id}. Its output goes to ${PROCESS_DIRECTORY}/${id}.log; read it with process_read, wait for a line with process_watch.`,
 					)
-				: failed(`The process did not start: ${started.output.trim()}`)
+				: failed(`The process did not start: ${refused}`)
 		}
 		case "process_read": {
 			const decoded = Option.getOrUndefined(decoders.process_read(args))
@@ -254,14 +310,13 @@ export const runProcessTool = async (
 				return badArguments(name)
 			}
 			const offset = decoded.offset ?? 0
-			const read = await readOnce(run, decoded.process_id, offset, signal)
+			const read = await readProcess(run, decoded.process_id, offset, signal)
 			if (read._tag === "Gone") {
 				return goneAnswer(decoded.process_id, read.gone)
 			}
-			const next = Math.min(read.size, offset + new TextEncoder().encode(read.text).byteLength)
 			return answered(
 				[
-					`${decoded.process_id}: ${read.state}. Output ${offset} to ${next} of ${read.size} bytes; read from offset ${next} next.`,
+					`${decoded.process_id}: ${read.state}. Output ${offset} to ${read.next} of ${read.size} bytes; read from offset ${read.next} next.`,
 					read.text,
 				].join("\n"),
 			)
@@ -290,13 +345,7 @@ export const runProcessTool = async (
 			if (decoded === undefined) {
 				return badArguments(name)
 			}
-			const stopped = await run(
-				STOP,
-				[decoded.process_id],
-				{ cwd: "/", seconds: SCRIPT_SECONDS },
-				signal,
-			)
-			return goneOf(stopped.output) === "missing"
+			return (await stopProcess(run, decoded.process_id, signal)) === "missing"
 				? goneAnswer(decoded.process_id, "missing")
 				: answered(`Stopped ${decoded.process_id}.`)
 		}
@@ -304,14 +353,16 @@ export const runProcessTool = async (
 			if (Option.isNone(decoders.process_list(args))) {
 				return badArguments(name)
 			}
-			const listed = await run(LIST, [], { cwd: "/", seconds: SCRIPT_SECONDS }, signal)
-			const lines = listed.output.trim()
+			const processes = await listProcesses(run, signal)
 			return answered(
-				lines.length === 0
+				processes.length === 0
 					? "No background processes were started in this machine."
-					: lines
-							.split("\n")
-							.map((line) => line.split("\t").join(" | "))
+					: processes
+							.map(({ id, state, startedBy, command }) =>
+								[id, state, ...(startedBy === "api" ? ["started by the user"] : []), command].join(
+									" | ",
+								),
+							)
 							.join("\n"),
 			)
 		}
@@ -332,12 +383,12 @@ export const runProcessTool = async (
 			const deadline =
 				Date.now() + (decoded.timeout_seconds ?? DEFAULT_PROCESS_WATCH_SECONDS) * 1000
 			for (;;) {
-				const read = await readOnce(run, decoded.process_id, offset, signal)
+				const read = await readProcess(run, decoded.process_id, offset, signal)
 				if (read._tag === "Gone") {
 					return goneAnswer(decoded.process_id, read.gone)
 				}
 				seen += read.text
-				offset = Math.min(read.size, offset + new TextEncoder().encode(read.text).byteLength)
+				offset = read.next
 				const matched = seen.split("\n").find((line) => pattern.test(line))
 				const tail = seen.slice(-READ_BYTES)
 				if (matched !== undefined) {

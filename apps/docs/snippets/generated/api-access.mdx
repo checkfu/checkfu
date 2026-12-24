@@ -223,6 +223,10 @@
 | `GET`    | `/v1/sessions/{session_id}/inputs`                                               | `root_key`, `named_key`, `session_token` | `sessions:read`              | `events:read`                     |
 | `GET`    | `/v1/sessions/{session_id}/outputs/history`                                      | `root_key`, `named_key`                  | `sessions:read`              |                                   |
 | `GET`    | `/v1/sessions/{session_id}/outputs`                                              | `root_key`, `named_key`                  | `sessions:read`              |                                   |
+| `GET`    | `/v1/sessions/{session_id}/processes/{process_id}/output`                        | `root_key`, `named_key`, `session_token` | `sessions:read`              | `processes:write`                 |
+| `POST`   | `/v1/sessions/{session_id}/processes/{process_id}/stop`                          | `root_key`, `named_key`, `session_token` | `sessions:write`             | `processes:write`                 |
+| `GET`    | `/v1/sessions/{session_id}/processes`                                            | `root_key`, `named_key`, `session_token` | `sessions:read`              | `processes:write`                 |
+| `POST`   | `/v1/sessions/{session_id}/processes`                                            | `root_key`, `named_key`, `session_token` | `sessions:write`             | `processes:write`                 |
 | `POST`   | `/v1/sessions/{session_id}/replay`                                               | `root_key`, `named_key`                  | `sessions:write`             |                                   |
 | `POST`   | `/v1/sessions/{session_id}/reset-context`                                        | `root_key`, `named_key`                  | `sessions:write`             |                                   |
 | `DELETE` | `/v1/sessions/{session_id}/resources/{resource_id}`                              | `root_key`, `named_key`                  | `sessions:write`             |                                   |
@@ -243,7 +247,9 @@
 | `GET`    | `/v1/sessions/{session_id}/usage`                                                | `root_key`, `named_key`                  | `sessions:read`              |                                   |
 | `GET`    | `/v1/sessions/{session_id}/workspace/commits`                                    | `root_key`, `named_key`                  | `sessions:read`              |                                   |
 | `GET`    | `/v1/sessions/{session_id}/workspace/files/content`                              | `root_key`, `named_key`                  | `sessions:read`              |                                   |
+| `POST`   | `/v1/sessions/{session_id}/workspace/files/move`                                 | `root_key`, `named_key`                  | `sessions:write`             |                                   |
 | `GET`    | `/v1/sessions/{session_id}/workspace/files/raw`                                  | `root_key`, `named_key`                  | `sessions:read`              |                                   |
+| `DELETE` | `/v1/sessions/{session_id}/workspace/files`                                      | `root_key`, `named_key`                  | `sessions:write`             |                                   |
 | `GET`    | `/v1/sessions/{session_id}/workspace/files`                                      | `root_key`, `named_key`                  | `sessions:read`              |                                   |
 | `POST`   | `/v1/sessions/{session_id}/workspace/files`                                      | `root_key`, `named_key`                  | `sessions:write`             |                                   |
 | `POST`   | `/v1/sessions/{session_id}/workspace/restore`                                    | `root_key`, `named_key`                  | `sessions:write`             |                                   |

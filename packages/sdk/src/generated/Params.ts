@@ -307,6 +307,11 @@ export type SessionEventsSendParams = PromiseOperationTypes["sessions.events.sen
 export type SessionEventsStreamParams = StreamSessionEventsParams
 /** Parameters for `sessions.outputs.history`. */
 export type SessionOutputsHistoryParams = PromiseOperationTypes["sessions.outputs.history"]["query"]
+/** Parameters for `sessions.processes.output`. */
+export type SessionProcessesOutputParams =
+	PromiseOperationTypes["sessions.processes.output"]["query"]
+/** Parameters for `sessions.processes.start`. */
+export type SessionProcessesStartParams = PromiseOperationTypes["sessions.processes.start"]["body"]
 /** Parameters for `sessions.resources.add`. */
 export type SessionResourcesAddParams = PromiseOperationTypes["sessions.resources.add"]["body"]
 /** Parameters for `sessions.resources.delete`. */
@@ -330,12 +335,18 @@ export type SessionRunsListParams = PromiseOperationTypes["sessions.runs.list"][
 /** Parameters for `sessions.usage.requests.list`. */
 export type SessionUsageRequestsListParams =
 	PromiseOperationTypes["sessions.usage.requests.list"]["query"]
+/** Parameters for `sessions.workspace.deleteFile`. */
+export type SessionWorkspaceDeleteFileParams =
+	PromiseOperationTypes["sessions.workspace.deleteFile"]["query"]
 /** Parameters for `sessions.workspace.listCommits`. */
 export type SessionWorkspaceListCommitsParams =
 	PromiseOperationTypes["sessions.workspace.listCommits"]["query"]
 /** Parameters for `sessions.workspace.listFiles`. */
 export type SessionWorkspaceListFilesParams =
 	PromiseOperationTypes["sessions.workspace.listFiles"]["query"]
+/** Parameters for `sessions.workspace.moveFile`. */
+export type SessionWorkspaceMoveFileParams =
+	PromiseOperationTypes["sessions.workspace.moveFile"]["body"]
 /** Parameters for `sessions.workspace.readFile`. */
 export type SessionWorkspaceReadFileParams =
 	PromiseOperationTypes["sessions.workspace.readFile"]["query"]
@@ -549,14 +560,18 @@ export interface ParamsByOperation {
 	readonly "sessions.events.send": SessionEventsSendParams
 	readonly "sessions.events.stream": SessionEventsStreamParams
 	readonly "sessions.outputs.history": SessionOutputsHistoryParams
+	readonly "sessions.processes.output": SessionProcessesOutputParams
+	readonly "sessions.processes.start": SessionProcessesStartParams
 	readonly "sessions.resources.add": SessionResourcesAddParams
 	readonly "sessions.resources.list": SessionResourcesListParams
 	readonly "sessions.resources.update": SessionResourcesUpdateParams
 	readonly "sessions.runs.create": SessionRunsCreateParams
 	readonly "sessions.runs.list": SessionRunsListParams
 	readonly "sessions.usage.requests.list": SessionUsageRequestsListParams
+	readonly "sessions.workspace.deleteFile": SessionWorkspaceDeleteFileParams
 	readonly "sessions.workspace.listCommits": SessionWorkspaceListCommitsParams
 	readonly "sessions.workspace.listFiles": SessionWorkspaceListFilesParams
+	readonly "sessions.workspace.moveFile": SessionWorkspaceMoveFileParams
 	readonly "sessions.workspace.readFile": SessionWorkspaceReadFileParams
 	readonly "sessions.workspace.restore": SessionWorkspaceRestoreParams
 	readonly "sessions.workspace.search": SessionWorkspaceSearchParams

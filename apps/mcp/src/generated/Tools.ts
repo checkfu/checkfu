@@ -1588,6 +1588,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: true,
 	},
 	{
+		name: "sessions_deleteWorkspaceFile",
+		title: "Delete a file from a session's workspace",
+		description:
+			"Delete one file from the session's workspace and save the change as a commit, which restoring an earlier commit undoes. A folder answers 409, and a path the saved workspace does not have answers 404. A request while a run is going waits up to 30 seconds for the run to stop, then answers 409.",
+		method: "DELETE",
+		path: "/v1/sessions/{session_id}/workspace/files",
+		readOnly: false,
+		idempotent: true,
+		destructive: true,
+	},
+	{
 		name: "sessions_forkSession",
 		title: "Fork a session",
 		description:
@@ -1730,6 +1741,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: false,
 	},
 	{
+		name: "sessions_listProcesses",
+		title: "List a session's background processes",
+		description:
+			"List the background processes of the session's machine, those the agent started and those started here. Processes end when the machine sleeps, so the list of a sleeping machine is empty. Reading it does not wake the machine.",
+		method: "GET",
+		path: "/v1/sessions/{session_id}/processes",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+	},
+	{
 		name: "sessions_listResources",
 		title: "List session resources",
 		description:
@@ -1791,6 +1813,28 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 			"List the files and directories directly inside one directory of the session's saved workspace, by name. Continue with next_page until it is null. A path that is not a saved directory answers 404. The workspace is saved after each command the session's machine runs and when a run stops, so this reads the latest save, not files a running command is still writing. Files written before the machine starts are saved when the run stops. Dependency directories the machine keeps outside its saved files, such as node_modules, are not included.",
 		method: "GET",
 		path: "/v1/sessions/{session_id}/workspace/files",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+	},
+	{
+		name: "sessions_moveWorkspaceFile",
+		title: "Move a file in a session's workspace",
+		description:
+			"Move or rename one file of the session's workspace and save the change as a commit. Folders on the way are made. A folder, or a path that already holds something, answers 409, and a file the saved workspace does not have answers 404. A request while a run is going waits up to 30 seconds for the run to stop, then answers 409.",
+		method: "POST",
+		path: "/v1/sessions/{session_id}/workspace/files/move",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
+	},
+	{
+		name: "sessions_readProcessOutput",
+		title: "Read a background process's output",
+		description:
+			"Read a background process's output from a byte offset, and whether it still runs or how it exited. Poll with after set to the last answer's next. A process the machine no longer has answers 404.",
+		method: "GET",
+		path: "/v1/sessions/{session_id}/processes/{process_id}/output",
 		readOnly: true,
 		idempotent: true,
 		destructive: false,
@@ -1870,6 +1914,28 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/sessions/{session_id}/events",
 		readOnly: false,
 		idempotencyKey: "optional",
+		idempotent: false,
+		destructive: true,
+	},
+	{
+		name: "sessions_startProcess",
+		title: "Start a background process in a session's machine",
+		description:
+			"Run a command in the background in the session's machine without a turn, such as the project's own server, waking the machine if it sleeps. It has the agent's mounts, credentials and network rules, and the agent sees it in process_list. It outlives turns, and ends at max_seconds, when it is stopped, or when the machine sleeps. A session whose first turn has not started has no machine and answers 409.",
+		method: "POST",
+		path: "/v1/sessions/{session_id}/processes",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
+	},
+	{
+		name: "sessions_stopProcess",
+		title: "Stop a background process",
+		description:
+			"Stop a background process and the processes it started, and drop its output. A process the machine no longer has answers 404.",
+		method: "POST",
+		path: "/v1/sessions/{session_id}/processes/{process_id}/stop",
+		readOnly: false,
 		idempotent: false,
 		destructive: true,
 	},

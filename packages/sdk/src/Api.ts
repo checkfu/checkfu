@@ -1682,7 +1682,12 @@ export const CreateSessionBody = Schema.Struct({
 export type CreateSessionBody = typeof CreateSessionBody.Type
 
 /** Schema for capability scopes granted to a browser-safe session token. */
-export const SessionTokenScope = Schema.Literals(["events:read", "events:write", "actions:respond"])
+export const SessionTokenScope = Schema.Literals([
+	"events:read",
+	"events:write",
+	"actions:respond",
+	"processes:write",
+])
 /** Union of capability scopes granted to a session token. */
 export type SessionTokenScope = typeof SessionTokenScope.Type
 
@@ -2864,6 +2869,91 @@ export const MoveWorkspaceFileBody = Schema.Struct({
 })
 /** Decoded request body type for moving one file of a session's workspace. */
 export type MoveWorkspaceFileBody = typeof MoveWorkspaceFileBody.Type
+
+const ProcessId = Schema.String.check(
+	Schema.isPattern(/^p[0-9a-f]{12}$/u, { expected: "a process ID" }),
+)
+const processState = {
+	status: Schema.Literals(["running", "exited", "ended"]).annotate({
+		description:
+			"exited is a process that finished with exit_code; ended is one that was killed or lost before it could report a code.",
+	}),
+	exit_code: Schema.NullOr(Schema.Int).annotate({
+		description: "The exit code of an exited process. 124 is one stopped at its max_seconds.",
+	}),
+}
+
+/** Schema for a background process of a session's machine. */
+export const SessionProcess = Schema.Struct({
+	type: Schema.Literal("session_process"),
+	id: ProcessId,
+	command: Schema.String.annotate({ description: "The command's first 200 characters" }),
+	started_by: Schema.Literals(["agent", "api"]),
+	...processState,
+})
+/** Decoded background process of a session's machine. */
+export type SessionProcess = typeof SessionProcess.Type
+
+/** Response schema for listing a session's background processes. */
+export const SessionProcessList = Schema.Struct({ data: Schema.Array(SessionProcess) })
+/** Decoded response type for listing a session's background processes. */
+export type SessionProcessList = typeof SessionProcessList.Type
+
+/** The most seconds a process started through the API may ask to run. */
+export const MAX_PROCESS_SECONDS = 86_400
+/** How long a process started through the API runs when the request names no limit. */
+export const DEFAULT_PROCESS_SECONDS = 3600
+
+/** Request body schema for starting a background process in a session's machine. */
+export const StartSessionProcessBody = Schema.Struct({
+	command: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(65_536)).annotate({
+		description: "The command, run with bash as the agent's own commands are.",
+	}),
+	cwd: Schema.optionalKey(
+		Schema.String.check(Schema.isPattern(/^\/[^\0]*$/u, { expected: "an absolute path" })).annotate(
+			{
+				description: "The directory to run in, /workspace when omitted.",
+			},
+		),
+	),
+	max_seconds: Schema.optionalKey(
+		Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_PROCESS_SECONDS })).annotate({
+			description: `Seconds after which the process is stopped, ${DEFAULT_PROCESS_SECONDS} when omitted.`,
+		}),
+	),
+})
+/** Decoded request body type for starting a background process. */
+export type StartSessionProcessBody = typeof StartSessionProcessBody.Type
+
+/** Response schema for a background process that was started. */
+export const SessionProcessStarted = Schema.Struct({
+	type: Schema.Literal("session_process_started"),
+	id: ProcessId,
+})
+/** Decoded response type for a background process that was started. */
+export type SessionProcessStarted = typeof SessionProcessStarted.Type
+
+/** Response schema for a part of a background process's output. */
+export const SessionProcessOutput = Schema.Struct({
+	type: Schema.Literal("session_process_output"),
+	id: ProcessId,
+	...processState,
+	text: Schema.String.annotate({
+		description: "Standard output and error from `after` on, at most 48 KiB in one answer",
+	}),
+	next: Schema.Int.annotate({ description: "Pass as `after` to read on from here" }),
+	size: Schema.Int.annotate({ description: "Bytes of output so far" }),
+})
+/** Decoded response type for a part of a background process's output. */
+export type SessionProcessOutput = typeof SessionProcessOutput.Type
+
+/** Response schema for a background process that was stopped. */
+export const SessionProcessStopped = Schema.Struct({
+	type: Schema.Literal("session_process_stopped"),
+	id: ProcessId,
+})
+/** Decoded response type for a background process that was stopped. */
+export type SessionProcessStopped = typeof SessionProcessStopped.Type
 
 /** Response schema for a file written into a session's workspace. */
 export const SessionWorkspaceFileWritten = Schema.Struct({
@@ -9491,6 +9581,97 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-forge-method-name": "moveFile",
 				"x-checkfu-endpoint": { group: "sessions", endpoint: "moveWorkspaceFile" },
 				"x-checkfu-mcp": { name: "sessions_moveWorkspaceFile", destructive: true },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("listProcesses", "/v1/sessions/:session_id/processes", {
+			params: sessionParams,
+			success: SessionProcessList,
+			error: HandlerErrors,
+		})
+			.annotate(SessionTokenAccess, ["processes:write"])
+			.annotate(OpenApi.Summary, "List a session's background processes")
+			.annotate(
+				OpenApi.Description,
+				"List the background processes of the session's machine, those the agent started and those started here. Processes end when the machine sleeps, so the list of a sleeping machine is empty. Reading it does not wake the machine.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.processes",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "listProcesses" },
+				"x-checkfu-mcp": { name: "sessions_listProcesses" },
+				"x-checkfu-cli": {
+					groupDescription: "Start, read and stop the background processes of a session's machine",
+				},
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("startProcess", "/v1/sessions/:session_id/processes", {
+			params: sessionParams,
+			payload: StartSessionProcessBody,
+			success: SessionProcessStarted.pipe(HttpApiSchema.status(201)),
+			error: BodyErrors,
+		})
+			.annotate(SessionTokenAccess, ["processes:write"])
+			.annotate(OpenApi.Summary, "Start a background process in a session's machine")
+			.annotate(
+				OpenApi.Description,
+				"Run a command in the background in the session's machine without a turn, such as the project's own server, waking the machine if it sleeps. It has the agent's mounts, credentials and network rules, and the agent sees it in process_list. It outlives turns, and ends at max_seconds, when it is stopped, or when the machine sleeps. A session whose first turn has not started has no machine and answers 409.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.processes",
+				"x-forge-method-name": "start",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "startProcess" },
+				"x-checkfu-mcp": { name: "sessions_startProcess", destructive: true },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get(
+			"readProcessOutput",
+			"/v1/sessions/:session_id/processes/:process_id/output",
+			{
+				params: { ...sessionParams, process_id: ProcessId },
+				query: {
+					after: Schema.optionalKey(
+						Schema.String.check(
+							Schema.isPattern(/^\d{1,15}$/u, { expected: "a byte offset" }),
+						).annotate({ description: "Read output from this byte on, 0 when omitted" }),
+					),
+				},
+				success: SessionProcessOutput,
+				error: HandlerErrors,
+			},
+		)
+			.annotate(SessionTokenAccess, ["processes:write"])
+			.annotate(OpenApi.Summary, "Read a background process's output")
+			.annotate(
+				OpenApi.Description,
+				"Read a background process's output from a byte offset, and whether it still runs or how it exited. Poll with after set to the last answer's next. A process the machine no longer has answers 404.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.processes",
+				"x-forge-method-name": "output",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "readProcessOutput" },
+				"x-checkfu-mcp": { name: "sessions_readProcessOutput" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("stopProcess", "/v1/sessions/:session_id/processes/:process_id/stop", {
+			params: { ...sessionParams, process_id: ProcessId },
+			success: SessionProcessStopped,
+			error: HandlerErrors,
+		})
+			.annotate(SessionTokenAccess, ["processes:write"])
+			.annotate(OpenApi.Summary, "Stop a background process")
+			.annotate(
+				OpenApi.Description,
+				"Stop a background process and the processes it started, and drop its output. A process the machine no longer has answers 404.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.processes",
+				"x-forge-method-name": "stop",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "stopProcess" },
+				"x-checkfu-mcp": { name: "sessions_stopProcess", destructive: true },
 			}),
 	)
 	.add(

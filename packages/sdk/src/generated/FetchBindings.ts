@@ -4167,6 +4167,91 @@ export class SessionsOutputsResource {
 	}
 }
 
+export class SessionsProcessesResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** List the background processes of the session's machine, those the agent started and those started here. Processes end when the machine sleeps, so the list of a sleeping machine is empty. Reading it does not wake the machine. */
+	list(
+		sessionId: PromiseOperationTypes["sessions.processes.list"]["path"]["session_id"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.processes.list"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "sessions.processes.list",
+				method: "GET",
+				path: "/v1/sessions/{session_id}/processes",
+				safety: "idempotent",
+			},
+			{ path: { session_id: sessionId } },
+			options,
+		)
+	}
+
+	/** Read a background process's output from a byte offset, and whether it still runs or how it exited. Poll with after set to the last answer's next. A process the machine no longer has answers 404. */
+	output(
+		sessionId: PromiseOperationTypes["sessions.processes.output"]["path"]["session_id"],
+		processId: PromiseOperationTypes["sessions.processes.output"]["path"]["process_id"],
+		params?: PromiseOperationTypes["sessions.processes.output"]["query"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.processes.output"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "sessions.processes.output",
+				method: "GET",
+				path: "/v1/sessions/{session_id}/processes/{process_id}/output",
+				safety: "idempotent",
+				query: ["after"],
+			},
+			{ path: { session_id: sessionId, process_id: processId }, query: params },
+			options,
+		)
+	}
+
+	/** Run a command in the background in the session's machine without a turn, such as the project's own server, waking the machine if it sleeps. It has the agent's mounts, credentials and network rules, and the agent sees it in process_list. It outlives turns, and ends at max_seconds, when it is stopped, or when the machine sleeps. A session whose first turn has not started has no machine and answers 409. */
+	start(
+		sessionId: PromiseOperationTypes["sessions.processes.start"]["path"]["session_id"],
+		params: PromiseOperationTypes["sessions.processes.start"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.processes.start"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "sessions.processes.start",
+				method: "POST",
+				path: "/v1/sessions/{session_id}/processes",
+				safety: "pre-commit-only",
+			},
+			{ path: { session_id: sessionId }, body: params },
+			options,
+		)
+	}
+
+	/** Stop a background process and the processes it started, and drop its output. A process the machine no longer has answers 404. */
+	stop(
+		sessionId: PromiseOperationTypes["sessions.processes.stop"]["path"]["session_id"],
+		processId: PromiseOperationTypes["sessions.processes.stop"]["path"]["process_id"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.processes.stop"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "sessions.processes.stop",
+				method: "POST",
+				path: "/v1/sessions/{session_id}/processes/{process_id}/stop",
+				safety: "pre-commit-only",
+			},
+			{ path: { session_id: sessionId, process_id: processId } },
+			options,
+		)
+	}
+}
+
 export class SessionsResourcesResource {
 	readonly #runtime: PromiseSdkRuntime
 
@@ -4469,6 +4554,26 @@ export class SessionsWorkspaceResource {
 		this.#runtime = runtime
 	}
 
+	/** Delete one file from the session's workspace and save the change as a commit, which restoring an earlier commit undoes. A folder answers 409, and a path the saved workspace does not have answers 404. A request while a run is going waits up to 30 seconds for the run to stop, then answers 409. */
+	deleteFile(
+		sessionId: PromiseOperationTypes["sessions.workspace.deleteFile"]["path"]["session_id"],
+		params: PromiseOperationTypes["sessions.workspace.deleteFile"]["query"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.workspace.deleteFile"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "sessions.workspace.deleteFile",
+				method: "DELETE",
+				path: "/v1/sessions/{session_id}/workspace/files",
+				safety: "idempotent",
+				query: ["path", "expected_commit", "expected_sha256"],
+			},
+			{ path: { session_id: sessionId }, query: params },
+			options,
+		)
+	}
+
 	/** List the saves of the session's workspace, newest first. Each save is a commit of every saved file. A fork's history continues into the session it was forked from. Continue with next_page until it is null. */
 	listCommits(
 		sessionId: PromiseOperationTypes["sessions.workspace.listCommits"]["path"]["session_id"],
@@ -4511,6 +4616,25 @@ export class SessionsWorkspaceResource {
 				query: ["path", "page", "limit"],
 			},
 			{ path: { session_id: sessionId }, query: params },
+			options,
+		)
+	}
+
+	/** Move or rename one file of the session's workspace and save the change as a commit. Folders on the way are made. A folder, or a path that already holds something, answers 409, and a file the saved workspace does not have answers 404. A request while a run is going waits up to 30 seconds for the run to stop, then answers 409. */
+	moveFile(
+		sessionId: PromiseOperationTypes["sessions.workspace.moveFile"]["path"]["session_id"],
+		params: PromiseOperationTypes["sessions.workspace.moveFile"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.workspace.moveFile"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "sessions.workspace.moveFile",
+				method: "POST",
+				path: "/v1/sessions/{session_id}/workspace/files/move",
+				safety: "pre-commit-only",
+			},
+			{ path: { session_id: sessionId }, body: params },
 			options,
 		)
 	}
@@ -4600,6 +4724,7 @@ export class SessionsResource {
 	readonly events: SessionsEventsResource
 	readonly inputs: SessionsInputsResource
 	readonly outputs: SessionsOutputsResource
+	readonly processes: SessionsProcessesResource
 	readonly resources: SessionsResourcesResource
 	readonly runs: SessionsRunsResource
 	readonly turns: SessionsTurnsResource
@@ -4612,6 +4737,7 @@ export class SessionsResource {
 		this.events = new SessionsEventsResource(runtime)
 		this.inputs = new SessionsInputsResource(runtime)
 		this.outputs = new SessionsOutputsResource(runtime)
+		this.processes = new SessionsProcessesResource(runtime)
 		this.resources = new SessionsResourcesResource(runtime)
 		this.runs = new SessionsRunsResource(runtime)
 		this.turns = new SessionsTurnsResource(runtime)
@@ -8680,6 +8806,7 @@ export type JsonEnvironmentConfig = {
 	readonly machine?: {
 		readonly instance_type?: "standard-1" | "standard-2" | "standard-3" | "standard-4"
 		readonly idle_timeout_seconds?: number
+		readonly max_awake_seconds?: number
 	}
 }
 export type JsonEnvironmentRunnerKey = { readonly created_at: string }
@@ -8753,6 +8880,7 @@ export type JsonCreateEnvironmentBodyInput = {
 								| "standard-4"
 								| undefined
 							readonly idle_timeout_seconds?: number | undefined
+							readonly max_awake_seconds?: number | undefined
 					  }
 					| undefined
 		  }
@@ -8799,6 +8927,7 @@ export type JsonDockerfileImportResult = {
 		readonly machine?: {
 			readonly instance_type?: "standard-1" | "standard-2" | "standard-3" | "standard-4"
 			readonly idle_timeout_seconds?: number
+			readonly max_awake_seconds?: number
 		}
 	}
 	readonly base_image: string | null
@@ -8863,6 +8992,7 @@ export type JsonUpdateEnvironmentBodyInput = {
 								| "standard-4"
 								| undefined
 							readonly idle_timeout_seconds?: number | undefined
+							readonly max_awake_seconds?: number | undefined
 					  }
 					| undefined
 		  }
@@ -9355,16 +9485,41 @@ export type JsonCreateSessionBodyInput = {
 	readonly resources?: ReadonlyArray<JsonCreateSessionResourceInput> | undefined
 	readonly metadata?: { readonly [key: string]: string } | undefined
 }
-export type JsonSessionTokenScopeInput = "events:read" | "events:write" | "actions:respond"
+export type JsonSessionTokenScopeInput =
+	| "events:read"
+	| "events:write"
+	| "actions:respond"
+	| "processes:write"
 export type JsonCreateSessionTokenBodyInput = {
 	readonly scopes?: ReadonlyArray<JsonSessionTokenScopeInput> | undefined
 	readonly ttl_seconds?: number | undefined
 }
-export type JsonSessionTokenScope = "events:read" | "events:write" | "actions:respond"
+export type JsonSessionTokenScope =
+	| "events:read"
+	| "events:write"
+	| "actions:respond"
+	| "processes:write"
 export type JsonSessionDeleted = { readonly id: string; readonly type: "session_deleted" }
 export type JsonForkSessionBodyInput = {
 	readonly at_seq?: number | undefined
 	readonly title?: string | null | undefined
+	readonly overrides?:
+		| {
+				readonly model?: string | JsonAgentModelInput | undefined
+				readonly effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined
+				readonly system?: string | null | undefined
+				readonly mcp_servers?:
+					| ReadonlyArray<{
+							readonly type: "url"
+							readonly name: string
+							readonly url: string
+							readonly send_caller_token?: boolean | undefined
+					  }>
+					| undefined
+				readonly tools?: ReadonlyArray<JsonAgentToolInputInput> | undefined
+		  }
+		| undefined
+	readonly model_spend_limit_micro_usd?: number | null | undefined
 }
 export type JsonSessionHistoryImportResource = {
 	readonly type: "session_history_import"
@@ -9469,6 +9624,33 @@ export type JsonSessionQueuedInputCancelled = {
 	readonly type: "session_input_cancelled"
 	readonly id: string
 }
+export type JsonSessionProcess = {
+	readonly type: "session_process"
+	readonly id: string
+	readonly command: string
+	readonly started_by: "agent" | "api"
+	readonly status: "running" | "exited" | "ended"
+	readonly exit_code: number | null
+}
+export type JsonSessionProcessList = { readonly data: ReadonlyArray<JsonSessionProcess> }
+export type JsonSessionProcessOutput = {
+	readonly type: "session_process_output"
+	readonly id: string
+	readonly status: "running" | "exited" | "ended"
+	readonly exit_code: number | null
+	readonly text: string
+	readonly next: number
+	readonly size: number
+}
+export type JsonStartSessionProcessBodyInput = {
+	readonly command: string
+	readonly cwd?: string | undefined
+	readonly max_seconds?: number | undefined
+}
+export type JsonSessionProcessStopped = {
+	readonly type: "session_process_stopped"
+	readonly id: string
+}
 export type JsonSessionResourceDeleted = {
 	readonly id: string
 	readonly type: "session_resource_deleted"
@@ -9553,10 +9735,17 @@ export type JsonSessionWorkspaceEntry = {
 	readonly path: string
 	readonly size: number | null
 }
+export type JsonMoveWorkspaceFileBodyInput = {
+	readonly from: string
+	readonly to: string
+	readonly expected_commit?: string | undefined
+	readonly expected_sha256?: string | undefined
+}
 export type JsonSessionWorkspaceFile = {
 	readonly type: "session_workspace_file"
 	readonly path: string
 	readonly size: number
+	readonly sha256: string
 	readonly encoding: "utf8" | "base64"
 	readonly content: string
 }
@@ -9575,6 +9764,7 @@ export type JsonWriteWorkspaceFileBodyInput = {
 	readonly content: string
 	readonly encoding?: "utf8" | "base64" | undefined
 	readonly expected_commit?: string | undefined
+	readonly expected_sha256?: string | null | undefined
 }
 export type JsonUsageTotals = {
 	readonly requests: number
@@ -16048,6 +16238,30 @@ export interface PromiseOperationTypes {
 			readonly recorded_at: string | null
 		}
 	}
+	"sessions.processes.list": {
+		readonly path: { readonly session_id: string }
+		readonly query: never
+		readonly body: never
+		readonly result: JsonSessionProcessList
+	}
+	"sessions.processes.output": {
+		readonly path: { readonly session_id: string; readonly process_id: string }
+		readonly query: { readonly after?: string | undefined }
+		readonly body: never
+		readonly result: JsonSessionProcessOutput
+	}
+	"sessions.processes.start": {
+		readonly path: { readonly session_id: string }
+		readonly query: never
+		readonly body: JsonStartSessionProcessBodyInput
+		readonly result: { readonly type: "session_process_started"; readonly id: string }
+	}
+	"sessions.processes.stop": {
+		readonly path: { readonly session_id: string; readonly process_id: string }
+		readonly query: never
+		readonly body: never
+		readonly result: JsonSessionProcessStopped
+	}
 	"sessions.resources.add": {
 		readonly path: { readonly session_id: string }
 		readonly query: never
@@ -16541,6 +16755,25 @@ export interface PromiseOperationTypes {
 			readonly next_page: string | null
 		}
 	}
+	"sessions.workspace.deleteFile": {
+		readonly path: { readonly session_id: string }
+		readonly query: {
+			readonly path: string
+			readonly expected_commit?: string | undefined
+			readonly expected_sha256?: string | undefined
+		}
+		readonly body: never
+		readonly result: {
+			readonly type: "session_workspace_file_deleted"
+			readonly path: string
+			readonly commit: {
+				readonly type: "session_workspace_commit"
+				readonly id: string
+				readonly message: string
+				readonly created_at: string
+			} | null
+		}
+	}
 	"sessions.workspace.listCommits": {
 		readonly path: { readonly session_id: string }
 		readonly query: { readonly page?: string | undefined; readonly limit?: number | undefined }
@@ -16566,6 +16799,22 @@ export interface PromiseOperationTypes {
 		readonly result: {
 			readonly data: ReadonlyArray<JsonSessionWorkspaceEntry>
 			readonly next_page: string | null
+		}
+	}
+	"sessions.workspace.moveFile": {
+		readonly path: { readonly session_id: string }
+		readonly query: never
+		readonly body: JsonMoveWorkspaceFileBodyInput
+		readonly result: {
+			readonly type: "session_workspace_file_moved"
+			readonly from: string
+			readonly to: string
+			readonly commit: {
+				readonly type: "session_workspace_commit"
+				readonly id: string
+				readonly message: string
+				readonly created_at: string
+			} | null
 		}
 	}
 	"sessions.workspace.readFile": {
@@ -16603,6 +16852,7 @@ export interface PromiseOperationTypes {
 			readonly type: "session_workspace_file_written"
 			readonly path: string
 			readonly bytes: number
+			readonly sha256: string
 			readonly commit: {
 				readonly type: "session_workspace_commit"
 				readonly id: string

@@ -20,6 +20,7 @@ const NO_WORKSPACES: SessionWorkspacesService = {
 			output_excerpt: "",
 		}),
 	editWorkspaceFile: () => Effect.undefined,
+	workspaceProcess: () => Effect.succeed({ type: "missing" as const }),
 	restoreWorkspace: () => Effect.succeed({ status: "unknown_commit" }),
 	listOutputs: () => Effect.succeed({ ok: true, files: [], skipped: [] }),
 	readOutputs: () => Effect.succeed([]),

@@ -1,15 +1,16 @@
+import { SessionTokenScope as SessionTokenScopeSchema } from "@checkfu/sdk/Api"
 import * as Schema from "effect/Schema"
 
 /** Prefix prepended to all signed session-scoped bearer tokens. */
 export const SESSION_TOKEN_PREFIX = "ses_tok_"
 
 /** Permission scope granted to a session-scoped bearer token. */
-export type SessionTokenScope = "events:read" | "events:write" | "actions:respond"
+export type SessionTokenScope = SessionTokenScopeSchema
 
 const SessionTokenClaimsSchema = Schema.Struct({
 	tenantId: Schema.String,
 	sessionId: Schema.String,
-	scopes: Schema.Array(Schema.Literals(["events:read", "events:write", "actions:respond"])),
+	scopes: Schema.Array(SessionTokenScopeSchema),
 	iat: Schema.Finite,
 	exp: Schema.Finite,
 })

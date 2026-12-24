@@ -1740,6 +1740,38 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"sessions", "getOutputs">,
 		EndpointJsonBody<"sessions", "getOutputs">
 	>
+	readonly "sessions.processes.list": OperationShape<
+		EndpointParams<"sessions", "listProcesses">,
+		EndpointQuery<"sessions", "listProcesses">,
+		RequestBody<"sessions", "listProcesses">,
+		EndpointSuccess<"sessions", "listProcesses">,
+		EndpointJsonSuccess<"sessions", "listProcesses">,
+		EndpointJsonBody<"sessions", "listProcesses">
+	>
+	readonly "sessions.processes.output": OperationShape<
+		EndpointParams<"sessions", "readProcessOutput">,
+		RelaxOptionalProps<EndpointQuery<"sessions", "readProcessOutput">>,
+		RequestBody<"sessions", "readProcessOutput">,
+		EndpointSuccess<"sessions", "readProcessOutput">,
+		EndpointJsonSuccess<"sessions", "readProcessOutput">,
+		EndpointJsonBody<"sessions", "readProcessOutput">
+	>
+	readonly "sessions.processes.start": OperationShape<
+		EndpointParams<"sessions", "startProcess">,
+		EndpointQuery<"sessions", "startProcess">,
+		RequestBody<"sessions", "startProcess">,
+		EndpointSuccess<"sessions", "startProcess">,
+		EndpointJsonSuccess<"sessions", "startProcess">,
+		EndpointJsonBody<"sessions", "startProcess">
+	>
+	readonly "sessions.processes.stop": OperationShape<
+		EndpointParams<"sessions", "stopProcess">,
+		EndpointQuery<"sessions", "stopProcess">,
+		RequestBody<"sessions", "stopProcess">,
+		EndpointSuccess<"sessions", "stopProcess">,
+		EndpointJsonSuccess<"sessions", "stopProcess">,
+		EndpointJsonBody<"sessions", "stopProcess">
+	>
 	readonly "sessions.resources.add": OperationShape<
 		EndpointParams<"sessions", "addResource">,
 		EndpointQuery<"sessions", "addResource">,
@@ -1836,6 +1868,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"sessions", "listUsageRequests">,
 		EndpointJsonBody<"sessions", "listUsageRequests">
 	>
+	readonly "sessions.workspace.deleteFile": OperationShape<
+		EndpointParams<"sessions", "deleteWorkspaceFile">,
+		RelaxOptionalProps<EndpointQuery<"sessions", "deleteWorkspaceFile">>,
+		RequestBody<"sessions", "deleteWorkspaceFile">,
+		EndpointSuccess<"sessions", "deleteWorkspaceFile">,
+		EndpointJsonSuccess<"sessions", "deleteWorkspaceFile">,
+		EndpointJsonBody<"sessions", "deleteWorkspaceFile">
+	>
 	readonly "sessions.workspace.listCommits": OperationShape<
 		EndpointParams<"sessions", "listWorkspaceCommits">,
 		RelaxOptionalProps<EndpointQuery<"sessions", "listWorkspaceCommits">>,
@@ -1851,6 +1891,14 @@ export interface CheckfuOperations {
 		EndpointSuccess<"sessions", "listWorkspaceFiles">,
 		EndpointJsonSuccess<"sessions", "listWorkspaceFiles">,
 		EndpointJsonBody<"sessions", "listWorkspaceFiles">
+	>
+	readonly "sessions.workspace.moveFile": OperationShape<
+		EndpointParams<"sessions", "moveWorkspaceFile">,
+		EndpointQuery<"sessions", "moveWorkspaceFile">,
+		RequestBody<"sessions", "moveWorkspaceFile">,
+		EndpointSuccess<"sessions", "moveWorkspaceFile">,
+		EndpointJsonSuccess<"sessions", "moveWorkspaceFile">,
+		EndpointJsonBody<"sessions", "moveWorkspaceFile">
 	>
 	readonly "sessions.workspace.readFile": OperationShape<
 		EndpointParams<"sessions", "getWorkspaceFile">,
@@ -11924,6 +11972,195 @@ export class EffectSessionsOutputsResource {
 	}
 }
 
+export class EffectSessionsProcessesResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** List the background processes of the session's machine, those the agent started and those started here. Processes end when the machine sleeps, so the list of a sleeping machine is empty. Reading it does not wake the machine. */
+	list(
+		sessionId: PathParam<"sessions", "listProcesses", "session_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "listProcesses">>, CheckfuSdkError>
+	list(
+		sessionId: PathParam<"sessions", "listProcesses", "session_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "listProcesses">, CheckfuSdkError>
+	list(
+		sessionId: PathParam<"sessions", "listProcesses", "session_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "listProcesses">
+		| WithResponse<EndpointSuccess<"sessions", "listProcesses">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "listProcesses", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.processes.list", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.processes.list",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.listProcesses({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Read a background process's output from a byte offset, and whether it still runs or how it exited. Poll with after set to the last answer's next. A process the machine no longer has answers 404. */
+	output(
+		sessionId: PathParam<"sessions", "readProcessOutput", "session_id">,
+		processId: PathParam<"sessions", "readProcessOutput", "process_id">,
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "readProcessOutput">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "readProcessOutput">>, CheckfuSdkError>
+	output(
+		sessionId: PathParam<"sessions", "readProcessOutput", "session_id">,
+		processId: PathParam<"sessions", "readProcessOutput", "process_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "readProcessOutput">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "readProcessOutput">, CheckfuSdkError>
+	output(
+		sessionId: PathParam<"sessions", "readProcessOutput", "session_id">,
+		processId: PathParam<"sessions", "readProcessOutput", "process_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "readProcessOutput">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "readProcessOutput">
+		| WithResponse<EndpointSuccess<"sessions", "readProcessOutput">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "readProcessOutput", {
+					session_id: sessionId,
+					process_id: processId,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.processes.output", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.processes.output",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.readProcessOutput({
+									params: pathParams,
+									query: params?.["after"] === undefined ? {} : { after: params?.["after"] },
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Run a command in the background in the session's machine without a turn, such as the project's own server, waking the machine if it sleeps. It has the agent's mounts, credentials and network rules, and the agent sees it in process_list. It outlives turns, and ends at max_seconds, when it is stopped, or when the machine sleeps. A session whose first turn has not started has no machine and answers 409. */
+	start(
+		sessionId: PathParam<"sessions", "startProcess", "session_id">,
+		params: RequestBody<"sessions", "startProcess">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "startProcess">>, CheckfuSdkError>
+	start(
+		sessionId: PathParam<"sessions", "startProcess", "session_id">,
+		params: RequestBody<"sessions", "startProcess">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "startProcess">, CheckfuSdkError>
+	start(
+		sessionId: PathParam<"sessions", "startProcess", "session_id">,
+		params: RequestBody<"sessions", "startProcess">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "startProcess">
+		| WithResponse<EndpointSuccess<"sessions", "startProcess">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "startProcess", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.processes.start", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.processes.start",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.sessions.startProcess({
+									params: pathParams,
+									payload: requestPayload("sessions", "startProcess", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "startProcess" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Stop a background process and the processes it started, and drop its output. A process the machine no longer has answers 404. */
+	stop(
+		sessionId: PathParam<"sessions", "stopProcess", "session_id">,
+		processId: PathParam<"sessions", "stopProcess", "process_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "stopProcess">>, CheckfuSdkError>
+	stop(
+		sessionId: PathParam<"sessions", "stopProcess", "session_id">,
+		processId: PathParam<"sessions", "stopProcess", "process_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "stopProcess">, CheckfuSdkError>
+	stop(
+		sessionId: PathParam<"sessions", "stopProcess", "session_id">,
+		processId: PathParam<"sessions", "stopProcess", "process_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "stopProcess">
+		| WithResponse<EndpointSuccess<"sessions", "stopProcess">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "stopProcess", {
+					session_id: sessionId,
+					process_id: processId,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.processes.stop", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.processes.stop",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.sessions.stopProcess({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+}
+
 export class EffectSessionsResourcesResource {
 	readonly #runtime: EffectSdkRuntime
 
@@ -12651,6 +12888,58 @@ export class EffectSessionsWorkspaceResource {
 		this.#runtime = runtime
 	}
 
+	/** Delete one file from the session's workspace and save the change as a commit, which restoring an earlier commit undoes. A folder answers 409, and a path the saved workspace does not have answers 404. A request while a run is going waits up to 30 seconds for the run to stop, then answers 409. */
+	deleteFile(
+		sessionId: PathParam<"sessions", "deleteWorkspaceFile", "session_id">,
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "deleteWorkspaceFile">>,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "deleteWorkspaceFile">>, CheckfuSdkError>
+	deleteFile(
+		sessionId: PathParam<"sessions", "deleteWorkspaceFile", "session_id">,
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "deleteWorkspaceFile">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "deleteWorkspaceFile">, CheckfuSdkError>
+	deleteFile(
+		sessionId: PathParam<"sessions", "deleteWorkspaceFile", "session_id">,
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "deleteWorkspaceFile">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "deleteWorkspaceFile">
+		| WithResponse<EndpointSuccess<"sessions", "deleteWorkspaceFile">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "deleteWorkspaceFile", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.workspace.deleteFile", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.workspace.deleteFile",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.deleteWorkspaceFile({
+									params: pathParams,
+									query: {
+										path: params["path"],
+										...(params?.["expected_commit"] === undefined
+											? {}
+											: { expected_commit: params["expected_commit"] }),
+										...(params?.["expected_sha256"] === undefined
+											? {}
+											: { expected_sha256: params["expected_sha256"] }),
+									},
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
 	/** List the saves of the session's workspace, newest first. Each save is a commit of every saved file. A fork's history continues into the session it was forked from. Continue with next_page until it is null. */
 	listCommits(
 		sessionId: PathParam<"sessions", "listWorkspaceCommits", "session_id">,
@@ -12828,6 +13117,51 @@ export class EffectSessionsWorkspaceResource {
 				query?.page,
 			)
 		})
+	}
+
+	/** Move or rename one file of the session's workspace and save the change as a commit. Folders on the way are made. A folder, or a path that already holds something, answers 409, and a file the saved workspace does not have answers 404. A request while a run is going waits up to 30 seconds for the run to stop, then answers 409. */
+	moveFile(
+		sessionId: PathParam<"sessions", "moveWorkspaceFile", "session_id">,
+		params: RequestBody<"sessions", "moveWorkspaceFile">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "moveWorkspaceFile">>, CheckfuSdkError>
+	moveFile(
+		sessionId: PathParam<"sessions", "moveWorkspaceFile", "session_id">,
+		params: RequestBody<"sessions", "moveWorkspaceFile">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "moveWorkspaceFile">, CheckfuSdkError>
+	moveFile(
+		sessionId: PathParam<"sessions", "moveWorkspaceFile", "session_id">,
+		params: RequestBody<"sessions", "moveWorkspaceFile">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "moveWorkspaceFile">
+		| WithResponse<EndpointSuccess<"sessions", "moveWorkspaceFile">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "moveWorkspaceFile", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.workspace.moveFile", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.workspace.moveFile",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.sessions.moveWorkspaceFile({
+									params: pathParams,
+									payload: requestPayload("sessions", "moveWorkspaceFile", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "moveWorkspaceFile" }),
+						),
+					),
+			),
+			options,
+		)
 	}
 
 	/** Read one file of the session's saved workspace, up to 1048576 bytes; a larger file answers 400, and downloads whole or by range from /v1/sessions/{session_id}/workspace/files/raw. Pass at_commit to read the file as it was at an earlier commit. Text comes as utf8 and anything else as base64. A symbolic link reads as its target path. The workspace is saved after each command the session's machine runs and when a run stops, so this reads the latest save, not files a running command is still writing. Files written before the machine starts are saved when the run stops. Dependency directories the machine keeps outside its saved files, such as node_modules, are not included. */
@@ -13024,6 +13358,7 @@ export class EffectSessionsResource {
 	readonly events: EffectSessionsEventsResource
 	readonly inputs: EffectSessionsInputsResource
 	readonly outputs: EffectSessionsOutputsResource
+	readonly processes: EffectSessionsProcessesResource
 	readonly resources: EffectSessionsResourcesResource
 	readonly runs: EffectSessionsRunsResource
 	readonly turns: EffectSessionsTurnsResource
@@ -13036,6 +13371,7 @@ export class EffectSessionsResource {
 		this.events = new EffectSessionsEventsResource(runtime)
 		this.inputs = new EffectSessionsInputsResource(runtime)
 		this.outputs = new EffectSessionsOutputsResource(runtime)
+		this.processes = new EffectSessionsProcessesResource(runtime)
 		this.resources = new EffectSessionsResourcesResource(runtime)
 		this.runs = new EffectSessionsRunsResource(runtime)
 		this.turns = new EffectSessionsTurnsResource(runtime)

@@ -11,6 +11,8 @@ import type { HarnessCallFailed } from "../HarnessCall.ts"
 import type { WorkspaceEdit } from "./WorkspaceEdit.ts"
 import type { OutputBytes, OutputRead, OutputsListing } from "./SessionOutputs.ts"
 import type {
+	ProcessAnswer,
+	ProcessCall,
 	RepositoryMount,
 	TurnToken,
 	WorkspacePreparation,
@@ -60,6 +62,12 @@ export interface SessionWorkspacesService {
 		token: TurnToken,
 		edit: WorkspaceEdit,
 	) => Effect.Effect<string | undefined, HarnessCallFailed>
+	/** Lists, starts, reads or stops the background processes of the session's machine. */
+	readonly workspaceProcess: (
+		sessionId: string,
+		token: TurnToken,
+		call: ProcessCall,
+	) => Effect.Effect<ProcessAnswer, HarnessCallFailed>
 	/** Puts the saved workspace back to an earlier commit, recorded against `turn`. */
 	readonly restoreWorkspace: (
 		sessionId: string,
