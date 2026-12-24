@@ -34,6 +34,9 @@ interface AutomationRunObjectV009 {
 	) => Effect.Effect<void>
 }
 
+const whenUpdating = <A>(other: Effect.Effect<A>) =>
+	Effect.catchDefect((defect) => (isObjectUpdating(defect) ? other : Effect.die(defect)))
+
 export interface AutomationClientService {
 	readonly dispatchPlatform?: AutomationObjectShape["dispatchPlatform"]
 	readonly forAutomation: (automationId: string) => AutomationStub
@@ -135,7 +138,6 @@ export const AutomationClientLive = Layer.effect(
 					method,
 					Effect.suspend(() => run(fn(runStubs(runId)))),
 				)
-			// An object that has become new since it refused `endRun` refuses this one: ask again.
 			const endRunV009 = (finish: AutomationRunFinish) =>
 				Effect.gen(function* () {
 					const meta = yield* call("getRun", (s) => s.getRun())
@@ -148,7 +150,14 @@ export const AutomationClientLive = Layer.effect(
 							? Effect.die(new ObjectUpdating({ method: "finishRun" }))
 							: object.finishRun(finish.status, finish.outputsJson, finish.error)
 					})
-					yield* call("patchDetails", (s) => s.patchDetails({ position_json: finish.positionJson }))
+					// The run has ended whatever becomes of its position, and its settlement must go out.
+					yield* call("patchDetails", (s) =>
+						s.patchDetails({ position_json: finish.positionJson }),
+					).pipe(
+						Effect.catchDefect((defect) =>
+							Effect.logWarning("Ended automation run keeps its old position", runId, defect),
+						),
+					)
 					return true
 				})
 			return {
@@ -180,12 +189,11 @@ export const AutomationClientLive = Layer.effect(
 				recordModelUsage: (usage, priced) =>
 					call("recordModelUsage", (s) => s.recordModelUsage(usage, priced)),
 				getModelSpend: () => call("getModelSpend", (s) => s.getModelSpend()),
-				endRun: (finish) =>
-					call("endRun", (s) => s.endRun(finish)).pipe(
-						Effect.catchDefect((defect) =>
-							isObjectUpdating(defect) ? endRunV009(finish) : Effect.die(defect),
-						),
-					),
+				endRun: (finish) => {
+					const end = call("endRun", (s) => s.endRun(finish))
+					// An object that refuses both has become new between the two calls.
+					return end.pipe(whenUpdating(endRunV009(finish).pipe(whenUpdating(end))))
+				},
 				settled: () => call("settled", (s) => s.settled()),
 				getDetails: () => call("getDetails", (s) => s.getDetails()),
 				patchDetails: (patch) => call("patchDetails", (s) => s.patchDetails(patch)),

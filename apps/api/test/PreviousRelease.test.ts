@@ -36,6 +36,8 @@ const CACHED = ["cache_read_tokens", "cache_write_5m_tokens", "cache_write_1h_to
 interface Lagging {
 	readonly automations?: boolean
 	readonly runs?: (id: string) => boolean
+	/** the connection to a run object breaks once its run has ended */
+	readonly breaks?: boolean
 }
 
 /** What the run objects did, in order. */
@@ -134,6 +136,15 @@ const liveAutomations = (
 							store.finishRun({ status, outputsJson, error, positionJson })
 							ended.push(id)
 						}),
+					patchDetails: (patch: Parameters<typeof object.patchDetails>[0]) =>
+						lagging().breaks === true && ended.includes(id)
+							? Effect.fail(
+									new RpcCallError({
+										method: "patchDetails",
+										cause: new Error("Network connection lost."),
+									}),
+								)
+							: object.patchDetails(patch),
 					...lacking(["endRun", "settled", "eraseWithBranches"], refused),
 				}
 	}
@@ -362,37 +373,35 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 		)
 	})
 
-	it("ends a run whose object is updated between two calls", async () => {
-		await withApi(({ send, stored, calls, lag }) =>
-			Effect.gen(function* () {
-				const made = yield* send("POST", "/v1/automations", {
-					name: "Updated",
-					start: "hold",
-					nodes: { hold: wait },
-				})
-				const run = (yield* send("POST", `/v1/automations/${made.body.id}/run`)).body.id
-				yield* until(statusOf(stored, run), (now) => now === "waiting")
-				lag({ runs: () => !calls.refused.includes("endRun") })
-				const cancel = send("POST", `/v1/automation_runs/${run}/cancel`)
-				if (release === "the previous") {
-					const refused = yield* cancel
-					expect([refused.status, refused.retry]).toEqual([503, "true"])
-					expect(calls.refused).toEqual(["endRun", "finishRun"])
-					expect(calls.ended).toEqual([])
-				}
-				expect((yield* cancel).status).toBe(200)
-				expect(yield* statusOf(stored, run)).toBe("cancelled")
-				expect(calls.ended).toEqual([run])
-			}),
-		)
-	})
-
 	const approval = {
 		type: "approve",
 		message: "Go?",
 		timeout: 3600,
 		then: { approved: "done", declined: null, timed_out: null },
 	}
+
+	it("ends a run whose object is updated between two calls", async () => {
+		await withApi(({ send, stored, calls, lag }) =>
+			Effect.gen(function* () {
+				const made = yield* send("POST", "/v1/automations", {
+					name: "Updated",
+					start: "review",
+					nodes: { review: approval, done: { type: "end", result: "Approved" } },
+				})
+				const run = (yield* send("POST", `/v1/automations/${made.body.id}/run`)).body.id
+				yield* until(statusOf(stored, run), (now) => now === "waiting")
+				lag({ runs: () => !calls.refused.includes("endRun") })
+				const answer = yield* send("POST", `/v1/automation_runs/${run}/approval`, {
+					node: "review",
+					resolution: "approved",
+				})
+				expect(answer.status).toBe(200)
+				yield* until(statusOf(stored, run), (now) => now === "completed")
+				expect(calls.refused).toEqual(release === "the previous" ? ["endRun", "finishRun"] : [])
+				expect(calls.ended).toEqual([run])
+			}),
+		)
+	})
 
 	it("ends a run once when its approval is answered", async () => {
 		await withApi(({ send, stored, calls, lag }) =>
@@ -421,49 +430,58 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 		)
 	})
 
-	it.each(["parent", "child"] as const)("tells a parent once with a lagging %s", async (behind) => {
-		await withApi(({ send, stored, calls, lag }) =>
-			Effect.gen(function* () {
-				const child = yield* send("POST", "/v1/automations", {
-					name: "Child",
-					start: "review",
-					nodes: { review: approval, done: { type: "end", result: "Approved" } },
-				})
-				const parent = yield* send("POST", "/v1/automations", {
-					name: "Parent",
-					start: "sub",
-					nodes: {
-						sub: {
-							type: "run",
-							automation_id: child.body.id,
-							timeout: 3600,
-							then: { out: "after", error: null },
+	it.each(["parent", "child", "child whose connection breaks"] as const)(
+		"tells a parent once with a lagging %s",
+		async (behind) => {
+			await withApi(({ send, stored, calls, lag }) =>
+				Effect.gen(function* () {
+					const child = yield* send("POST", "/v1/automations", {
+						name: "Child",
+						start: "review",
+						nodes: { review: approval, done: { type: "end", result: "Approved" } },
+					})
+					const parent = yield* send("POST", "/v1/automations", {
+						name: "Parent",
+						start: "sub",
+						nodes: {
+							sub: {
+								type: "run",
+								automation_id: child.body.id,
+								timeout: 3600,
+								then: { out: "after", error: null },
+							},
+							after: { type: "end", result: "Child ended" },
 						},
-						after: { type: "end", result: "Child ended" },
-					},
-				})
-				expect([child.status, parent.status]).toEqual([201, 201])
-				const parentRun = (yield* send("POST", `/v1/automations/${parent.body.id}/run`)).body.id
-				const childRun = automationRunId(AutomationId.make(child.body.id), 1)
-				yield* until(statusOf(stored, childRun), (now) => now === "waiting")
-				yield* until(statusOf(stored, parentRun), (now) => now === "waiting")
+					})
+					expect([child.status, parent.status]).toEqual([201, 201])
+					const parentRun = (yield* send("POST", `/v1/automations/${parent.body.id}/run`)).body.id
+					const childRun = automationRunId(AutomationId.make(child.body.id), 1)
+					yield* until(statusOf(stored, childRun), (now) => now === "waiting")
+					yield* until(statusOf(stored, parentRun), (now) => now === "waiting")
 
-				const lagged = behind === "parent" ? parentRun : childRun
-				lag({ automations: true, runs: (id) => id === lagged })
-				const answer = yield* send("POST", `/v1/automation_runs/${childRun}/approval`, {
-					node: "review",
-					resolution: "approved",
-				})
-				expect(answer.status).toBe(200)
-				yield* until(statusOf(stored, parentRun), (now) => now === "completed")
-				expect(yield* statusOf(stored, childRun)).toBe("completed")
-				const meta = yield* stored.forRun(parentRun).getRun()
-				expect(JSON.parse(meta?.outputsJson ?? "{}")).toMatchObject({ result: "Child ended" })
-				expect(calls.answered).toEqual([childRun, parentRun])
-				expect(calls.ended).toEqual([childRun, parentRun])
-			}),
-		)
-	})
+					const lagged = behind === "parent" ? parentRun : childRun
+					lag({
+						automations: true,
+						runs: (id) => id === lagged,
+						breaks: behind === "child whose connection breaks",
+					})
+					const answer = yield* send("POST", `/v1/automation_runs/${childRun}/approval`, {
+						node: "review",
+						resolution: "approved",
+					})
+					expect(answer.status).toBe(200)
+					yield* until(statusOf(stored, parentRun), (now) => now === "completed")
+					expect(yield* statusOf(stored, childRun)).toBe("completed")
+					const stats = yield* readAutomationStats(stored.forAutomation(child.body.id))
+					expect(stats.workflow_usage).toBeDefined()
+					const meta = yield* stored.forRun(parentRun).getRun()
+					expect(JSON.parse(meta?.outputsJson ?? "{}")).toMatchObject({ result: "Child ended" })
+					expect(calls.answered).toEqual([childRun, parentRun])
+					expect(calls.ended).toEqual([childRun, parentRun])
+				}),
+			)
+		},
+	)
 
 	it("cancels both waiting branches of a run", async () => {
 		await withApi(({ send, stored, calls, lag }) =>
