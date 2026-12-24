@@ -9069,6 +9069,14 @@ const inboundChannelsSendMessageCommandSpec: GeneratedOperationDescriptor = {
 			kind: "string",
 			required: false,
 		},
+		{
+			propName: "files",
+			flagName: "files",
+			wireName: "files",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
 	],
 }
 
@@ -9085,7 +9093,14 @@ const inboundChannelsSendMessageCommand = CommandMake(
 		),
 		text: FlagString("text").pipe(
 			FlagWithDescription(
-				"Required. The message. It must also fit the channel's own length limit; a longer one is refused, not cut.",
+				"Required. The message. With its file links it must also fit the channel's own length limit; a longer one is refused, not cut.",
+			),
+			FlagOptional,
+		),
+		files: FlagString("files").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Files of the workspace to hand over. Each is added to the message as its name and a download link that anyone with it can use for 24 hours. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),

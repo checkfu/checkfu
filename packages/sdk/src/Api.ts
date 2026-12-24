@@ -85,6 +85,7 @@ import {
 	MAX_SESSION_RUN_PATCH_BYTES,
 	MAX_SESSION_RUN_TOOL_CALLS,
 	MAX_WORKSPACE_FILE_CONTENT_BYTES,
+	MAX_CHANNEL_MESSAGE_FILES,
 	MAX_OUTPUT_SCHEMA_LENGTH,
 	MAX_OUTPUT_SCHEMA_RETRIES,
 	MAX_EVAL_CASES,
@@ -6488,8 +6489,16 @@ export const SendChannelMessage = Schema.Struct({
 		Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH),
 	).annotate({
 		description:
-			"The message. It must also fit the channel's own length limit; a longer one is refused, not cut.",
+			"The message. With its file links it must also fit the channel's own length limit; a longer one is refused, not cut.",
 	}),
+	files: Schema.optionalKey(
+		Schema.Array(Schema.Struct({ file_id: FileId }))
+			.check(Schema.isMaxLength(MAX_CHANNEL_MESSAGE_FILES))
+			.annotate({
+				description:
+					"Files of the workspace to hand over. Each is added to the message as its name and a download link that anyone with it can use for 24 hours.",
+			}),
+	),
 })
 /** Decoded request body type for sending a message to a stored channel conversation. */
 export type SendChannelMessage = typeof SendChannelMessage.Type

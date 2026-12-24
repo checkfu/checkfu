@@ -9098,7 +9098,10 @@ export type JsonListInboundChannelsResponse = {
 	readonly data: ReadonlyArray<JsonInboundChannel>
 	readonly next_page: string | null
 }
-export type JsonSendChannelMessageInput = { readonly text: string }
+export type JsonSendChannelMessageInput = {
+	readonly text: string
+	readonly files?: ReadonlyArray<{ readonly file_id: string }> | undefined
+}
 export type JsonTestInboundChannelInput = {
 	readonly text: string
 	readonly timeout_ms?: number | undefined

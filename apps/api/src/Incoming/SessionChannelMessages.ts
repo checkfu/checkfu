@@ -1,4 +1,5 @@
 import { ChannelConversationId } from "@checkfu/sdk/Api"
+import type { FileId } from "@checkfu/domain/File"
 import { DEFAULT_WORKSPACE_ID, SessionId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
@@ -6,6 +7,7 @@ import { SessionClient } from "../Session/SessionClient.ts"
 import { decodeSessionExtendedContext } from "../Session/SessionSnapshotCodec.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { SentChannelMessage } from "../Workspace/ChannelMessageTool.ts"
+import { makeWithFileLinks } from "./ChatFiles.ts"
 import { conversationChannel, InboundChannels } from "./InboundChannels.ts"
 
 const isSessionId = Schema.is(SessionId)
@@ -18,6 +20,7 @@ export const sessionChannelMessage = (
 	turn: number,
 	conversationId: string,
 	text: string,
+	files: ReadonlyArray<FileId>,
 ) =>
 	Effect.gen(function* () {
 		const channels = yield* InboundChannels
@@ -51,11 +54,25 @@ export const sessionChannelMessage = (
 			meta.tenantId === ""
 				? (yield* (yield* TenantClient).resolveSessionWorkspace(sessionId)) || DEFAULT_WORKSPACE_ID
 				: meta.tenantId
+		const channel = conversationChannel(target)
+		const origin =
+			files.length === 0 ? null : yield* channels.apiOrigin(channel, WorkspaceId.make(workspace))
+		if (files.length > 0 && origin === null) {
+			return refused(
+				"This channel cannot link to files yet: it was set up before it could. Any update to the channel turns it on. The message was not sent.",
+			)
+		}
 		const sent = yield* channels.send(
-			conversationChannel(target),
+			channel,
 			WorkspaceId.make(workspace),
 			target,
-			text,
+			yield* (yield* makeWithFileLinks)(
+				WorkspaceId.make(workspace),
+				origin ?? undefined,
+				text,
+				files,
+				sessionId,
+			),
 			meta.agentId,
 		)
 		switch (sent.status) {
