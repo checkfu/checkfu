@@ -18806,8 +18806,8 @@
 					"required": true,
 					"contentTypes": ["application/json"],
 					"fields": ["harness", "model"],
-					"requiredFields": ["harness", "model"],
-					"schemaHash": "f4c5b0f3bc155d01487dce261a50d2aea7fc0aef38bdec9a2c99a6791a0cc362"
+					"requiredFields": ["model"],
+					"schemaHash": "fa271b7be34727ab0f87c2e3f94703dcd4fc3d247c582469987828bcbaf364be"
 				},
 				"responses": {
 					"200": {

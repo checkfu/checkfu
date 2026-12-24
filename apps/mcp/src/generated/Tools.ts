@@ -1897,7 +1897,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "sessions_selectRuntime",
 		title: "Select a session runtime",
 		description:
-			"Choose the harness and model for future turns. The Session must be idle with no unanswered tool actions. Its Agent version, mounts, and published messages stay available.",
+			"Choose the model for future turns. The Session must be idle with no unanswered tool actions. Its Agent version, mounts, and published messages stay available.",
 		method: "POST",
 		path: "/v1/sessions/{session_id}/runtime",
 		readOnly: false,

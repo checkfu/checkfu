@@ -1207,7 +1207,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						method: "POST",
 						path: path + "/runtime",
 						headers: AUTH_HEADERS,
-						body: { harness: "pi", model: "gpt-4o-mini" },
+						body: { model: "gpt-4o-mini" },
 					})
 					expect(selected.status).toBe(200)
 					const sent = yield* sendRequest(apiFetch, {
