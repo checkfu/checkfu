@@ -1,4 +1,3 @@
-import { isAgentHarness } from "@checkfu/sdk/AgentInput"
 import { Button, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -18,7 +17,6 @@ const Events = UiSchema.TaggedEnum({ Changed: SessionOverrideChange })
 const Message = UiSchema.TaggedEnum({ Changed: SessionOverrideChange, Retry: {}, More: {} })
 const instructionsMode = Schema.is(SessionOverrideDraft.fields.instructionsMode)
 const SessionAgentSettingsProps = Schema.Struct({
-	harness: Schema.String,
 	defaultModel: Schema.String,
 	draft: SessionOverrideDraft,
 	usesSavedCredential: Schema.Boolean,
@@ -35,8 +33,7 @@ export const SessionAgentSettings = Html.component({
 	queries: {
 		models: {
 			query: ListModels,
-			args: ({ props: { harness, draft } }) =>
-				isAgentHarness(harness) ? { harness, search: draft.model.trim() } : undefined,
+			args: ({ props: { draft } }) => ({ search: draft.model.trim() }),
 			dropPrevious: true,
 			debounce: "150 millis",
 		},
@@ -47,17 +44,13 @@ export const SessionAgentSettings = Html.component({
 		update: {
 			Changed: ($, change) => $.emit(change),
 			More: ($) => $.loadMore("models"),
-			Retry: ($) => {
-				const { harness, draft } = $.props
-				return valueOf($.queries.models)?.more._tag === "Failed"
+			Retry: ($) =>
+				valueOf($.queries.models)?.more._tag === "Failed"
 					? $.loadMore("models")
-					: isAgentHarness(harness)
-						? $.run(RefreshModels.make({ harness, search: draft.model.trim() }))
-						: $.model
-			},
+					: $.run(RefreshModels.make({ search: $.props.draft.model.trim() })),
 		},
 		view: (h) => {
-			const { harness, defaultModel, draft, usesSavedCredential, instructionsError } = h.props
+			const { defaultModel, draft, usesSavedCredential, instructionsError } = h.props
 			const models = valueOf(h.queries.models)
 			const list = h.id("model-suggestions")
 			return h.div.attrs(sx(styles.fields)).children(
@@ -74,7 +67,6 @@ export const SessionAgentSettings = Html.component({
 					(attrs) => [
 						Input(h, { style: ui.code })
 							.attrs({ ...attrs, list, autocomplete: "off", placeholder: defaultModel })
-							.disabled(!isAgentHarness(harness))
 							.value(draft.model)
 							.on("input", ({ value }) => Message.Changed({ changes: { model: value } })),
 						h.datalist
@@ -92,25 +84,23 @@ export const SessionAgentSettings = Html.component({
 										.children("Load more models"),
 					],
 				),
-				isAgentHarness(harness)
-					? Field(h, { id: "session-override-effort", label: "Reasoning effort" }, (attrs) => [
-							Select(h)
-								.attrs(attrs)
-								.value(draft.effort ?? "")
-								.on("change", ({ value }) => {
-									const effort = ReasoningEffort.literals.find((level) => level === value)
-									return effort === undefined && value !== ""
-										? undefined
-										: Message.Changed({ changes: { effort: effort ?? null } })
-								})
-								.children(
-									h.option.attr("value", "").children("Use Agent setting"),
-									ReasoningEffort.literals.map((effort) =>
-										h.option.key(effort).attr("value", effort).children(agentEffortLabels[effort]),
-									),
-								),
-						])
-					: null,
+				Field(h, { id: "session-override-effort", label: "Reasoning effort" }, (attrs) => [
+					Select(h)
+						.attrs(attrs)
+						.value(draft.effort ?? "")
+						.on("change", ({ value }) => {
+							const effort = ReasoningEffort.literals.find((level) => level === value)
+							return effort === undefined && value !== ""
+								? undefined
+								: Message.Changed({ changes: { effort: effort ?? null } })
+						})
+						.children(
+							h.option.attr("value", "").children("Use Agent setting"),
+							ReasoningEffort.literals.map((effort) =>
+								h.option.key(effort).attr("value", effort).children(agentEffortLabels[effort]),
+							),
+						),
+				]),
 				Field(h, { id: "session-override-instructions-mode", label: "Instructions" }, (attrs) => [
 					Select(h)
 						.attrs(attrs)

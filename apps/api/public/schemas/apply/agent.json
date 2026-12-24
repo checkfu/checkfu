@@ -12,11 +12,6 @@
 			"type": "boolean",
 			"description": "Run turns without advertising or executing Checkfu Session tools. Defaults to false."
 		},
-		"harness": {
-			"type": "string",
-			"enum": ["pi"],
-			"description": "Agent harness. Defaults to pi."
-		},
 		"model": {
 			"anyOf": [
 				{
@@ -56,7 +51,7 @@
 									"type": "null"
 								}
 							],
-							"description": "Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort."
+							"description": "Reasoning effort for the agent's turns. Checkfu uses the closest level the model supports. Unset uses the default; on update, null clears it and omitting it keeps the current effort."
 						},
 						"provider_credential_id": {
 							"anyOf": [
@@ -1360,7 +1355,7 @@
 					"type": "null"
 				}
 			],
-			"description": "Let the agent delegate tasks to subagents. Each subagent is a copy of this agent or one of the listed agents. Pi harness only. Defaults to null (off)."
+			"description": "Let the agent delegate tasks to subagents. Each subagent is a copy of this agent or one of the listed agents. Defaults to null (off)."
 		},
 		"requires_action_timeout_seconds": {
 			"type": "integer",

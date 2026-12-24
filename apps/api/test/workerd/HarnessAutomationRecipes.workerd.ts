@@ -539,7 +539,6 @@ it.for(AGENT_HARNESSES)(
 			const [agent, environment] = await Promise.all([
 				sdk.agents.create({
 					name: "Inline handoff reviewer",
-					harness,
 					model: productModels[harness],
 				}),
 				sdk.environments.create({ name: "Inline handoff" }),
@@ -599,7 +598,7 @@ it.for(AGENT_HARNESSES)(
 				throw new Error("The Agent path did not record a Session.")
 			}
 			expect(await sdk.sessions.retrieve(sessionId)).toMatchObject({
-				agent: { id: agent.id, harness, version: 1 },
+				agent: { id: agent.id, version: 1 },
 				automation_run: {
 					run_id: firing.id,
 					automation_id: automation.id,
@@ -636,7 +635,7 @@ const recipeTest = async (
 	const sdk = root.withOptions({ workspace: workspace.id })
 	try {
 		const [agent, environment, toolAccess, decisionKey, sourceAgent, memory] = await Promise.all([
-			sdk.agents.create({ name: "Recipe curator", harness, model: productModels[harness] }),
+			sdk.agents.create({ name: "Recipe curator", model: productModels[harness] }),
 			sdk.environments.create({ name: "Recipe fixture Environment" }),
 			scopedCredentials(sdk),
 			sdk.providerCredentials.create({
@@ -644,7 +643,7 @@ const recipeTest = async (
 				display_name: "Recipe judgment fixture",
 				key: Checkfu.secret("recipe-judgment-fixture"),
 			}),
-			sdk.agents.create({ name: "Observed Agent", harness, model: productModels[harness] }),
+			sdk.agents.create({ name: "Observed Agent", model: productModels[harness] }),
 			sdk.memoryStores.create({ name: "Lessons" }),
 		])
 		const known = {

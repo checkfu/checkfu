@@ -32,9 +32,7 @@ it.skipIf(!required && !chrome)(
 						const credential = "Library model key"
 						const model = "openrouter/anthropic/claude-sonnet-5.5"
 						const readModels = async () =>
-							(await owner.models.list({ harness: "pi", search: "sonnet-5" })).data.map(
-								({ id }) => id,
-							)
+							(await owner.models.list({ search: "sonnet-5" })).data.map(({ id }) => id)
 						yield* Effect.promise(async () => {
 							expect(await readModels()).not.toContain(model)
 							await withDashboard(apiFetch, (origin) =>

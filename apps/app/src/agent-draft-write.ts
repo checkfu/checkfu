@@ -1,4 +1,4 @@
-import { DEFAULT_AGENT_HARNESS, normalizeAgentCreateBody } from "@checkfu/sdk/AgentInput"
+import { normalizeAgentCreateBody } from "@checkfu/sdk/AgentInput"
 import type { CreateAgentBody } from "@checkfu/sdk/Api"
 import type { JsonAgent } from "@checkfu/sdk/client"
 import type { ResourceMetadata } from "@checkfu/sdk/Schemas"
@@ -62,9 +62,6 @@ const modelOf = (draft: AgentDraft, id: string) =>
 
 export const bodyOf = (draft: AgentDraft) => ({
 	name: draft.name.trim(),
-	...(draft.harness === "" || draft.harness === DEFAULT_AGENT_HARNESS
-		? {}
-		: { harness: draft.harness }),
 	...(draft.repliesOnly ? { replies_only: true } : {}),
 	model: modelOf(draft, draft.model.trim()),
 	system: draft.system,
@@ -79,9 +76,6 @@ export const bodyOf = (draft: AgentDraft) => ({
 export const editSourceBody = (draft: AgentDraft) =>
 	({
 		name: exactOrTrimmed(draft.name, draft.savedName),
-		...(draft.harness === "" || draft.harness === DEFAULT_AGENT_HARNESS
-			? {}
-			: { harness: draft.harness }),
 		...(draft.repliesOnly ? { replies_only: true } : {}),
 		model: modelOf(draft, exactOrTrimmed(draft.model, draft.savedModel)),
 		system: draft.system,
@@ -125,7 +119,6 @@ export const changesFromSource = (from: JsonAgent, source: CreateAgentBody) => {
 	const repliesOnly = body.replies_only === true
 	return {
 		...(body.name === from.name ? {} : { name: body.name }),
-		...(body.harness === from.harness ? {} : { harness: body.harness }),
 		...(repliesOnly === (from.replies_only === true) ? {} : { replies_only: repliesOnly }),
 		...(body.model.id === from.model.id &&
 		(body.model.effort === undefined || body.model.effort === (from.model.effort ?? null)) &&
