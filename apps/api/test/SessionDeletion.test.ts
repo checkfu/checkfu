@@ -34,33 +34,11 @@ import {
 } from "../src/Session/SessionStore.ts"
 import type { SessionSpilloverR2Port } from "../src/Session/SessionStore.ts"
 import { applyMigrations, assertMonotonicMigrations } from "../src/Sqlite/Migrations.ts"
-import type { DoSql, SqlBinding, SqlRow } from "../src/Sqlite/SqlStorage.ts"
+import { makeNodeDoSql } from "../src/Sqlite/NodeSqlStorage.ts"
 import type { TenantClientService } from "../src/Tenant/TenantClient.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
 
 const WORKSPACE_ID = WorkspaceId.make("ws_deletion")
-
-const wrapNodeSqlite = (db: DatabaseSync): DoSql => ({
-	exec: (query: string, ...bindings: ReadonlyArray<SqlBinding>): Iterable<SqlRow> => {
-		const stmt = db.prepare(query)
-		if (stmt.columns().length > 0) {
-			return stmt.all(...bindings) as ReadonlyArray<SqlRow>
-		}
-		stmt.run(...bindings)
-		return []
-	},
-	transaction: <A>(fn: () => A): A => {
-		db.exec("BEGIN IMMEDIATE")
-		try {
-			const out = fn()
-			db.exec("COMMIT")
-			return out
-		} catch (error) {
-			db.exec("ROLLBACK")
-			throw error
-		}
-	},
-})
 
 const countRows = (db: DatabaseSync, table: string): number => {
 	const row = db.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get() as { readonly c: number }
@@ -167,7 +145,7 @@ describe("Durable session deletion", () => {
 		expect(SESSION_MIGRATIONS).toHaveLength(SESSION_SCHEMA_VERSION)
 
 		const db = new DatabaseSync(":memory:")
-		const sql = wrapNodeSqlite(db)
+		const sql = makeNodeDoSql(db)
 		try {
 			const v2Only = SESSION_MIGRATIONS.slice(0, 2)
 			const initial = applyMigrations(sql, v2Only, 1_700_000_000_000)
@@ -215,7 +193,7 @@ describe("Durable session deletion", () => {
 
 	it("survives Worker crash right after beginDeletion erase and completes all downstream cleanup from alarm", async () => {
 		const db = new DatabaseSync(":memory:")
-		const sql = wrapNodeSqlite(db)
+		const sql = makeNodeDoSql(db)
 		let clockMs = 1_700_100_000_000
 		let scheduledAlarmAt: number | null = null
 		let deleteAlarmCalls = 0
@@ -583,7 +561,7 @@ describe("Durable session deletion", () => {
 
 	it("retries durably across transient TenantDO, RepoLineageDO, and R2 failures until all steps succeed", async () => {
 		const db = new DatabaseSync(":memory:")
-		const sql = wrapNodeSqlite(db)
+		const sql = makeNodeDoSql(db)
 		let clockMs = 1_700_200_000_000
 		let scheduledAlarmAt: number | null = null
 
@@ -983,7 +961,7 @@ describe("Durable session deletion", () => {
 		const memory = makeSessionClientMemory()
 		try {
 			const store = memory.storeFor("sesn_pending")
-			const sql = wrapNodeSqlite(memory.dbFor("sesn_pending"))
+			const sql = makeNodeDoSql(memory.dbFor("sesn_pending"))
 			const queue = (name: string) => {
 				sql.exec(
 					"INSERT INTO tenant_outbox (kind,payload_json,queued_at,attempts,next_attempt_at) VALUES (?, '{}',0,12,0)",
@@ -1080,7 +1058,7 @@ describe("Durable session deletion", () => {
 								settledAt: clockMs,
 							})
 							expect(yield* runner.deleteSession(sessionId, WORKSPACE_ID)).toBe(true)
-							const sql = wrapNodeSqlite(sessionMem.dbFor(sessionId))
+							const sql = makeNodeDoSql(sessionMem.dbFor(sessionId))
 							const restart = () =>
 								makeSessionObjectController({
 									sql,

@@ -1,36 +1,13 @@
 import { DatabaseSync } from "node:sqlite"
-import type { SQLInputValue } from "node:sqlite"
 import * as Layer from "effect/Layer"
-import type { DoSql, SqlBinding } from "../Sqlite/SqlStorage.ts"
+import { makeNodeDoSql } from "../Sqlite/NodeSqlStorage.ts"
 import { RepoClient, makeRepoClientFromStores } from "./RepoClient.ts"
 import { makeRepoStore, putStreamBuffered } from "./RepoStore.ts"
 import type { RepoR2Port, RepoStore } from "./RepoStore.ts"
 
 const makeNodeMemoryDoSql = () => {
 	const db = new DatabaseSync(":memory:")
-	const sql: DoSql = {
-		exec: (query, ...bindings: ReadonlyArray<SqlBinding>) => {
-			const statement = db.prepare(query)
-			const values = bindings as ReadonlyArray<SQLInputValue>
-			if (statement.columns().length > 0) {
-				return statement.all(...values)
-			}
-			statement.run(...values)
-			return []
-		},
-		transaction: (run) => {
-			db.exec("BEGIN")
-			try {
-				const result = run()
-				db.exec("COMMIT")
-				return result
-			} catch (error) {
-				db.exec("ROLLBACK")
-				throw error
-			}
-		},
-	}
-	return { sql, db }
+	return { sql: makeNodeDoSql(db), db }
 }
 
 /** A `RepoR2Port` over a map of objects. */
