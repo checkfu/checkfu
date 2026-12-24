@@ -46,7 +46,7 @@ import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
 import { makeObjectAlarms } from "../Sqlite/ObjectAlarms.ts"
 import { OUTBOX_STUCK_ATTEMPTS } from "../Sqlite/Outbox.ts"
 import type { AlarmPlatformPort } from "../Sqlite/AlarmJobs.ts"
-import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
+import { rowNumber, rowString, sqlOne, wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import type { DoSql } from "../Sqlite/SqlStorage.ts"
 import {
 	TurnTelemetryCaller,
@@ -681,9 +681,13 @@ export const makeSessionObjectController = (
 		return run
 	}
 
-	const pendingCreation = (jobs = alarms().list()) => {
-		const job = jobs.find(({ jobId }) => jobId === CREATION_JOB_ID)
-		return job === undefined ? undefined : decodeCreationPayload(job.payloadJson)
+	const pendingCreation = () => {
+		const job = sqlOne(
+			options.sql,
+			"SELECT payload_json FROM alarm_jobs WHERE job_id = ?",
+			CREATION_JOB_ID,
+		)
+		return job === undefined ? undefined : decodeCreationPayload(rowString(job, "payload_json"))
 	}
 
 	const eraseObject = async () => {
@@ -2343,22 +2347,25 @@ export const makeSessionObjectController = (
 	return {
 		...shape,
 		resume: async (nowMs) => {
-			const jobs = alarms().list()
+			const next = store().nextOutboxAttemptAt()
 			// A session is opened inside its own object, so what opened this one ended with the last start.
-			if (pendingCreation(jobs)?.mode === "open") {
+			if (pendingCreation()?.mode === "open") {
 				await eraseObject()
 				return
 			}
-			const next = store().nextOutboxAttemptAt()
 			if (next !== null) {
-				const job = jobs.find(({ jobId }) => jobId === OUTBOX_FLUSH_JOB_ID)
+				const job = sqlOne(
+					options.sql,
+					"SELECT due_at FROM alarm_jobs WHERE job_id = ?",
+					OUTBOX_FLUSH_JOB_ID,
+				)
 				const dueAt = Math.max(next, nowMs + OUTBOX_INITIAL_DELAY_MS)
-				if (job === undefined || job.dueAt > dueAt) {
+				if (job === undefined || rowNumber(job, "due_at") > dueAt) {
 					await alarms().schedule(outboxJob(dueAt))
 					outboxDueAt = dueAt
 					return
 				}
-				outboxDueAt = job.dueAt
+				outboxDueAt = rowNumber(job, "due_at")
 			}
 			await alarms().resume(nowMs)
 		},
