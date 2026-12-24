@@ -40,7 +40,10 @@ import type {
 	TenantWebhookMutationResult,
 } from "../../src/Tenant/TenantStore.ts"
 import { UsageStore } from "../../src/Usage/UsageStore.ts"
-import { WorkspaceDeletionDriver } from "../../src/Workspaces/WorkspaceDeletion.ts"
+import {
+	WorkspaceDeletionDriver,
+	firstWorkspaceDeletionStep,
+} from "../../src/Workspaces/WorkspaceDeletion.ts"
 import { WorkspaceStopDriver } from "../../src/Workspaces/WorkspaceStop.ts"
 import { webhookFanoutObject } from "../../src/Webhooks/WebhookFanout.ts"
 import {
@@ -224,6 +227,7 @@ interface FixtureShape {
 		never,
 		RuntimeContext
 	>
+	readonly deleteTwice: (repaired: boolean) => Effect.Effect<void, never, RuntimeContext>
 	readonly deletionAttempts: () => Effect.Effect<Array<string>>
 
 	readonly publish: () => Effect.Effect<void, never, RuntimeContext>
@@ -325,6 +329,7 @@ const FixtureLive = FanoutFixture.make(
 				redeliver: () => Effect.die(new Error("Unexpected redelivery in fan-out fixture")),
 				purge: () => Effect.die(new Error("Unexpected delivery purge in fan-out fixture")),
 			}
+			let deletionRepaired = false
 			const object = yield* webhookFanoutObject.pipe(
 				Effect.provide([
 					Layer.succeed(WorkspaceDeletionDriver, {
@@ -336,6 +341,15 @@ const FixtureLive = FanoutFixture.make(
 										JSON.stringify(step),
 									)
 									.one()
+								if (step.workspace_id === "ws_waiting") {
+									if (step.phase === "runs") {
+										return { ...step, phase: "sessions" as const, step: step.step + 1 }
+									}
+									if (!deletionRepaired) {
+										throw new Error("The page keeps failing")
+									}
+									return null
+								}
 								if (attempt.attempt === 1) {
 									throw new Error("Lost the reply before scheduling the next page")
 								}
@@ -359,6 +373,9 @@ const FixtureLive = FanoutFixture.make(
 				)
 			})
 			return {
+				repairDeletion: () => {
+					deletionRepaired = true
+				},
 				init,
 				state,
 				sql,
@@ -376,6 +393,7 @@ const FixtureLive = FanoutFixture.make(
 			}
 		}),
 		({
+			repairDeletion,
 			init,
 			state,
 			sql,
@@ -408,6 +426,19 @@ const FixtureLive = FanoutFixture.make(
 									"SELECT callback,id,payload,progress FROM alchemy_alarm_callbacks",
 								)
 								.one()
+						}),
+					deleteTwice: (repaired: boolean) =>
+						Effect.gen(function* () {
+							sql.exec(
+								"CREATE TABLE IF NOT EXISTS deletion_attempts(attempt INTEGER PRIMARY KEY, payload TEXT)",
+							)
+							if (repaired) {
+								repairDeletion()
+							}
+							const start = fanout
+								.startWorkspaceDeletion(firstWorkspaceDeletionStep(WorkspaceId.make("ws_waiting")))
+								.pipe(Effect.orDie)
+							yield* Effect.all([start, start], { concurrency: 2, discard: true })
 						}),
 					deletionAttempts: () =>
 						Effect.sync(() =>
@@ -938,6 +969,15 @@ export default FanoutTestWorker.make(
 				if (path === "/delete/schedule") {
 					return HttpServerResponse.jsonUnsafe(
 						yield* stub("workspace:ws_legacy").scheduleDeletion(),
+					)
+				}
+				if (path === "/delete/twice" || path === "/delete/twice-repaired") {
+					yield* stub("workspace:ws_waiting").deleteTwice(path === "/delete/twice-repaired")
+					return HttpServerResponse.jsonUnsafe({ ok: true })
+				}
+				if (path === "/delete/waiting-attempts") {
+					return HttpServerResponse.jsonUnsafe(
+						yield* stub("workspace:ws_waiting").deletionAttempts(),
 					)
 				}
 				if (path === "/delete/attempts") {
