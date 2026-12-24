@@ -92,7 +92,7 @@ it.skipIf(!required && !chrome)(
 	},
 )
 it.skipIf(!required && !chrome)(
-	"opens provider credentials after selecting an Agent harness and restores focus on cancel",
+	"opens provider credentials from the Agent editor and restores focus on cancel",
 	{ timeout: 60_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
@@ -102,11 +102,10 @@ it.skipIf(!required && !chrome)(
 				yield* Effect.promise(() =>
 					withDashboard(apiFetch, (origin) =>
 						withChrome(chrome, async (browser) => {
-							const { click, choose } = connectionControls(browser)
+							const { click } = connectionControls(browser)
 							await browser.send("Page.navigate", { url: `${origin}/agents/new` })
 							await enterDashboardKey(browser, TEST_API_KEY)
 							await click("Sign in")
-							await choose("agent-harness", "pi")
 							await click("Add provider key")
 							await click("Cancel")
 							await until(
@@ -115,9 +114,6 @@ it.skipIf(!required && !chrome)(
 										`document.activeElement?.textContent.trim() === "Add provider key"`,
 									),
 								"focus returning to Add provider key",
-							)
-							expect(await browser.evaluate(`document.querySelector('#agent-harness').value`)).toBe(
-								"pi",
 							)
 						}),
 					),
@@ -425,7 +421,6 @@ it.skipIf(!required && !chrome)(
 											nameTop: number
 											descriptionTop: number
 											promptTop: number
-											harnessTop: number
 											modelTop: number
 											overflow: boolean
 										} | null>(`(() => {
@@ -433,15 +428,13 @@ it.skipIf(!required && !chrome)(
 										const name = field("agent-name")
 										const description = field("agent-description")
 										const prompt = field("agent-system")
-										const harness = field("agent-harness")
 										const model = field("agent-model")
-										if (!name || !description || !prompt || !harness || !model) return null
+										if (!name || !description || !prompt || !model) return null
 										return {
 											sharedDefinition: name.closest("section") === prompt.closest("section"),
 											nameTop: name.getBoundingClientRect().top,
 											descriptionTop: description.getBoundingClientRect().top,
 											promptTop: prompt.getBoundingClientRect().top,
-											harnessTop: harness.getBoundingClientRect().top,
 											modelTop: model.getBoundingClientRect().top,
 											overflow: document.documentElement.scrollWidth > innerWidth,
 										}
@@ -451,14 +444,12 @@ it.skipIf(!required && !chrome)(
 									expect(phone.sharedDefinition).toBe(true)
 									expect(phone.nameTop).toBeLessThan(phone.descriptionTop)
 									expect(phone.descriptionTop).toBeLessThan(phone.promptTop)
-									expect(phone.promptTop).toBeLessThan(phone.harnessTop)
-									expect(phone.harnessTop).toBeLessThan(phone.modelTop)
+									expect(phone.promptTop).toBeLessThan(phone.modelTop)
 									expect(phone.overflow).toBe(false)
 									await viewport(1440)
 									const desktop = await until(editorLayout, "the desktop Agent editor")
 									expect(desktop.nameTop).toBeCloseTo(desktop.descriptionTop)
-									expect(desktop.promptTop).toBeLessThan(desktop.harnessTop)
-									expect(desktop.harnessTop).toBeCloseTo(desktop.modelTop)
+									expect(desktop.promptTop).toBeLessThan(desktop.modelTop)
 									expect(desktop.overflow).toBe(false)
 									const reopenEditor = async () => {
 										await openDashboardLink(evaluate, "/agents/new")
@@ -1532,7 +1523,6 @@ it.skipIf(!required && !chrome)(
 					const requests: Array<{ key: string | null; body: unknown }> = []
 					let committed: string | undefined
 					let savedDraft: unknown
-					let selectedHarness: string | undefined
 					const dashboardFetch: typeof fetch = async (input, init) => {
 						const request = new Request(input, init)
 						if (
@@ -1739,28 +1729,13 @@ it.skipIf(!required && !chrome)(
 							)
 							await evaluate(`${repliesOnly}.labels[0].click()`)
 							await send("Emulation.clearDeviceMetricsOverride")
-							const selectHarness = (harness: string) =>
-								until(
-									() =>
-										evaluate<boolean>(`(() => {
-											const select = document.getElementById("agent-harness")
-											const option = [...select.options].find(({ value }) => value === ${JSON.stringify(harness)})
-											if (!option || option.disabled) return false
-											select.value = option.value
-											select.dispatchEvent(new Event("change", { bubbles: true }))
-											return true
-										})()`),
-									`a selectable ${harness} harness`,
-								)
-							selectedHarness = "pi"
-							await selectHarness(selectedHarness)
 							await fill("agent-model", "")
 							selectedModel = await until(
 								() =>
 									evaluate<string | undefined>(
 										'document.querySelector("#agent-model-suggestions option")?.value || undefined',
 									),
-								"a model offered for the selected harness",
+								"a model offered by the catalog",
 							)
 							await fill("agent-model", selectedModel)
 							await click("YAML")
@@ -1902,9 +1877,8 @@ it.skipIf(!required && !chrome)(
 							},
 						])
 						assert.ok(committed)
-						assert.ok(selectedHarness)
 						expect(await owner.agents.retrieve(committed, { version: 1 })).toMatchObject({
-							harness: selectedHarness,
+							harness: "pi",
 							replies_only: true,
 						})
 						expect(await owner.agents.retrieve(committed, { version: 2 })).toMatchObject({
@@ -1920,7 +1894,7 @@ it.skipIf(!required && !chrome)(
 							max_identical_tool_calls: 5,
 						})
 						expect(await owner.agents.retrieve(committed)).toMatchObject({
-							harness: selectedHarness,
+							harness: "pi",
 							replies_only: false,
 							draft: null,
 						})
