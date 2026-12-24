@@ -12,7 +12,12 @@ import { fillProjectProse, parseProjectDocument } from "@checkfu/authoring/docum
 import { projectLockfileName } from "@checkfu/authoring/lockfile"
 import { maxProjectSourceBytes, projectKinds } from "@checkfu/authoring/project"
 import type { ProjectKind, ResourceKind } from "@checkfu/authoring/project"
-import { graphProblems } from "@checkfu/domain/Automation"
+import {
+	automationScheduleProblem,
+	encodeGraph,
+	graphProblems,
+	scheduleFromPublic,
+} from "@checkfu/domain/Automation"
 import { VaultId } from "@checkfu/sdk/Schemas"
 import {
 	looksLikeProjectPath as looksLikePath,
@@ -72,14 +77,22 @@ export const decodeDefinition = (kind: ResourceKind, body: unknown, label: strin
 		case "automation":
 			return decode(CreateAutomationBody, body, label).pipe(
 				Effect.flatMap((body) => {
-					const problems =
+					const graph =
 						body.start === undefined || body.nodes === undefined
-							? []
-							: graphProblems({
+							? undefined
+							: {
 									start: body.start,
 									nodes: body.nodes,
 									...(body.connections === undefined ? {} : { connections: body.connections }),
-								})
+								}
+					const scheduleProblem = automationScheduleProblem(
+						scheduleFromPublic(body.schedule ?? null),
+						graph === undefined ? undefined : encodeGraph(graph),
+					)
+					const problems = [
+						...(graph === undefined ? [] : graphProblems(graph)),
+						...(scheduleProblem === null ? [] : [scheduleProblem]),
+					]
 					return problems.length === 0
 						? Effect.succeed<Definition>({ kind, body })
 						: Effect.fail(usageError(problems.map((problem) => `${label}: ${problem}`).join("\n")))

@@ -57,6 +57,24 @@ describe("CLI help, errors, and resource commands", () => {
 			}),
 		),
 	)
+	it.live("suggests the flag for an ID given on its own, and only for an ID", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const bare = yield* cli.run(["sessions", "retrieve", "sess_1"])
+				expect(bare.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(bare.stderr).toContain("Did you mean --session-id sess_1?")
+				for (const args of [
+					["sessions", "retrieve"],
+					["sessions", "retrieve", "--format", "json"],
+				]) {
+					const missing = yield* cli.run(args)
+					expect(missing.stderr).toContain("Missing required flag: --session-id")
+					expect(missing.stderr).not.toContain("Did you mean")
+				}
+			}),
+		),
+	)
 	it.live(
 		"says what it is waiting for when flags are wrong and an empty stdin pipe stays open",
 		() =>

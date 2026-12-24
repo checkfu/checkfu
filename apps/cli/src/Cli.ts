@@ -95,6 +95,23 @@ export const StdioPresenterLive = Layer.effect(
 	}),
 )
 
+/** What to type instead when a command got an ID on its own, as in `sessions retrieve sess_1`. */
+const idFlagHint = (
+	errors: ReadonlyArray<CliError.CliError>,
+	args: ReadonlyArray<string>,
+): string | undefined => {
+	const [only, ...others] = errors
+	const last = args.at(-1)
+	return only?._tag === "MissingOption" &&
+		others.length === 0 &&
+		only.option.endsWith("-id") &&
+		last !== undefined &&
+		/^[a-z]+_[\w-]+$/u.test(last) &&
+		args.at(-2)?.startsWith("-") === false
+		? `Did you mean --${only.option} ${last}?`
+		: undefined
+}
+
 export const runCli = (
 	args?: ReadonlyArray<string>,
 ): Effect.Effect<
@@ -115,6 +132,10 @@ export const runCli = (
 					if (error._tag === "ShowHelp") {
 						if (error.errors.length === 0) {
 							return
+						}
+						const hint = idFlagHint(error.errors, args ?? (yield* (yield* Stdio.Stdio).args))
+						if (hint !== undefined) {
+							yield* writeStderrLine(hint)
 						}
 						return yield* usageError(error.errors.map((e) => e.message).join("; "))
 					}
