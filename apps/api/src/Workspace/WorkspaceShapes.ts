@@ -4,6 +4,7 @@ import {
 	EnvironmentConfig,
 	RepositoryAccess,
 	RepositoryCloneDepth,
+	RepositorySparsePaths,
 } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { MachineCredentialBinding } from "./MachineCredentials.ts"
@@ -20,6 +21,7 @@ export const RepositoryMount = Schema.Struct({
 	access: RepositoryAccess,
 	requires_token: Schema.optionalKey(Schema.Literal(true)),
 	depth: Schema.optionalKey(RepositoryCloneDepth),
+	sparse_paths: Schema.optionalKey(RepositorySparsePaths),
 })
 export type RepositoryMount = typeof RepositoryMount.Type
 

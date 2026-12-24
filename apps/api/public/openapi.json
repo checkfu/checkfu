@@ -65817,6 +65817,17 @@
 															"maximum": 1000000,
 															"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
 														},
+														"sparse_paths": {
+															"type": "array",
+															"items": {
+																"type": "string",
+																"maxLength": 1024,
+																"pattern": "^(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]!#]+(?:\\/(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]]+)*$"
+															},
+															"minItems": 1,
+															"maxItems": 64,
+															"description": "Folders to check out, such as packages/api. The files in the repository's root and in each folder's parents come too; the rest of the repository is left out of the working tree. Omitted checks out everything."
+														},
 														"mount_path": {
 															"type": "string",
 															"maxLength": 1024,
@@ -87753,6 +87764,17 @@
 																"maximum": 1000000,
 																"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
 															},
+															"sparse_paths": {
+																"type": "array",
+																"items": {
+																	"type": "string",
+																	"maxLength": 1024,
+																	"pattern": "^(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]!#]+(?:\\/(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]]+)*$"
+																},
+																"minItems": 1,
+																"maxItems": 64,
+																"description": "Folders to check out, such as packages/api. The files in the repository's root and in each folder's parents come too; the rest of the repository is left out of the working tree. Omitted checks out everything."
+															},
 															"created_at": {
 																"type": "string"
 															},
@@ -90164,6 +90186,17 @@
 															"minimum": 0,
 															"maximum": 1000000,
 															"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
+														},
+														"sparse_paths": {
+															"type": "array",
+															"items": {
+																"type": "string",
+																"maxLength": 1024,
+																"pattern": "^(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]!#]+(?:\\/(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]]+)*$"
+															},
+															"minItems": 1,
+															"maxItems": 64,
+															"description": "Folders to check out, such as packages/api. The files in the repository's root and in each folder's parents come too; the rest of the repository is left out of the working tree. Omitted checks out everything."
 														},
 														"mount_path": {
 															"type": "string",
@@ -92971,6 +93004,17 @@
 																			"minimum": 0,
 																			"maximum": 1000000,
 																			"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
+																		},
+																		"sparse_paths": {
+																			"type": "array",
+																			"items": {
+																				"type": "string",
+																				"maxLength": 1024,
+																				"pattern": "^(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]!#]+(?:\\/(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]]+)*$"
+																			},
+																			"minItems": 1,
+																			"maxItems": 64,
+																			"description": "Folders to check out, such as packages/api. The files in the repository's root and in each folder's parents come too; the rest of the repository is left out of the working tree. Omitted checks out everything."
 																		},
 																		"created_at": {
 																			"type": "string"
@@ -96119,6 +96163,17 @@
 																"maximum": 1000000,
 																"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
 															},
+															"sparse_paths": {
+																"type": "array",
+																"items": {
+																	"type": "string",
+																	"maxLength": 1024,
+																	"pattern": "^(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]!#]+(?:\\/(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]]+)*$"
+																},
+																"minItems": 1,
+																"maxItems": 64,
+																"description": "Folders to check out, such as packages/api. The files in the repository's root and in each folder's parents come too; the rest of the repository is left out of the working tree. Omitted checks out everything."
+															},
 															"created_at": {
 																"type": "string"
 															},
@@ -99213,6 +99268,17 @@
 																"minimum": 0,
 																"maximum": 1000000,
 																"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
+															},
+															"sparse_paths": {
+																"type": "array",
+																"items": {
+																	"type": "string",
+																	"maxLength": 1024,
+																	"pattern": "^(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]!#]+(?:\\/(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]]+)*$"
+																},
+																"minItems": 1,
+																"maxItems": 64,
+																"description": "Folders to check out, such as packages/api. The files in the repository's root and in each folder's parents come too; the rest of the repository is left out of the working tree. Omitted checks out everything."
 															},
 															"created_at": {
 																"type": "string"
@@ -104189,6 +104255,17 @@
 																"minimum": 0,
 																"maximum": 1000000,
 																"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
+															},
+															"sparse_paths": {
+																"type": "array",
+																"items": {
+																	"type": "string",
+																	"maxLength": 1024,
+																	"pattern": "^(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]!#]+(?:\\/(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]]+)*$"
+																},
+																"minItems": 1,
+																"maxItems": 64,
+																"description": "Folders to check out, such as packages/api. The files in the repository's root and in each folder's parents come too; the rest of the repository is left out of the working tree. Omitted checks out everything."
 															},
 															"created_at": {
 																"type": "string"
@@ -131359,6 +131436,17 @@
 																"maximum": 1000000,
 																"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
 															},
+															"sparse_paths": {
+																"type": "array",
+																"items": {
+																	"type": "string",
+																	"maxLength": 1024,
+																	"pattern": "^(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]!#]+(?:\\/(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]]+)*$"
+																},
+																"minItems": 1,
+																"maxItems": 64,
+																"description": "Folders to check out, such as packages/api. The files in the repository's root and in each folder's parents come too; the rest of the repository is left out of the working tree. Omitted checks out everything."
+															},
 															"created_at": {
 																"type": "string"
 															},
@@ -135856,6 +135944,17 @@
 																"maximum": 1000000,
 																"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
 															},
+															"sparse_paths": {
+																"type": "array",
+																"items": {
+																	"type": "string",
+																	"maxLength": 1024,
+																	"pattern": "^(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]!#]+(?:\\/(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]]+)*$"
+																},
+																"minItems": 1,
+																"maxItems": 64,
+																"description": "Folders to check out, such as packages/api. The files in the repository's root and in each folder's parents come too; the rest of the repository is left out of the working tree. Omitted checks out everything."
+															},
 															"created_at": {
 																"type": "string"
 															},
@@ -140231,6 +140330,17 @@
 																"minimum": 0,
 																"maximum": 1000000,
 																"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
+															},
+															"sparse_paths": {
+																"type": "array",
+																"items": {
+																	"type": "string",
+																	"maxLength": 1024,
+																	"pattern": "^(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]!#]+(?:\\/(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]]+)*$"
+																},
+																"minItems": 1,
+																"maxItems": 64,
+																"description": "Folders to check out, such as packages/api. The files in the repository's root and in each folder's parents come too; the rest of the repository is left out of the working tree. Omitted checks out everything."
 															},
 															"created_at": {
 																"type": "string"
@@ -146643,6 +146753,17 @@
 																"maximum": 1000000,
 																"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
 															},
+															"sparse_paths": {
+																"type": "array",
+																"items": {
+																	"type": "string",
+																	"maxLength": 1024,
+																	"pattern": "^(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]!#]+(?:\\/(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]]+)*$"
+																},
+																"minItems": 1,
+																"maxItems": 64,
+																"description": "Folders to check out, such as packages/api. The files in the repository's root and in each folder's parents come too; the rest of the repository is left out of the working tree. Omitted checks out everything."
+															},
 															"created_at": {
 																"type": "string"
 															},
@@ -147492,6 +147613,17 @@
 													"minimum": 0,
 													"maximum": 1000000,
 													"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
+												},
+												"sparse_paths": {
+													"type": "array",
+													"items": {
+														"type": "string",
+														"maxLength": 1024,
+														"pattern": "^(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]!#]+(?:\\/(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]]+)*$"
+													},
+													"minItems": 1,
+													"maxItems": 64,
+													"description": "Folders to check out, such as packages/api. The files in the repository's root and in each folder's parents come too; the rest of the repository is left out of the working tree. Omitted checks out everything."
 												},
 												"created_at": {
 													"type": "string"
@@ -148945,6 +149077,17 @@
 													"maximum": 1000000,
 													"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
 												},
+												"sparse_paths": {
+													"type": "array",
+													"items": {
+														"type": "string",
+														"maxLength": 1024,
+														"pattern": "^(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]!#]+(?:\\/(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]]+)*$"
+													},
+													"minItems": 1,
+													"maxItems": 64,
+													"description": "Folders to check out, such as packages/api. The files in the repository's root and in each folder's parents come too; the rest of the repository is left out of the working tree. Omitted checks out everything."
+												},
 												"created_at": {
 													"type": "string"
 												},
@@ -149786,6 +149929,17 @@
 													"minimum": 0,
 													"maximum": 1000000,
 													"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
+												},
+												"sparse_paths": {
+													"type": "array",
+													"items": {
+														"type": "string",
+														"maxLength": 1024,
+														"pattern": "^(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]!#]+(?:\\/(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]]+)*$"
+													},
+													"minItems": 1,
+													"maxItems": 64,
+													"description": "Folders to check out, such as packages/api. The files in the repository's root and in each folder's parents come too; the rest of the repository is left out of the working tree. Omitted checks out everything."
 												},
 												"created_at": {
 													"type": "string"
@@ -152142,6 +152296,17 @@
 																"maximum": 1000000,
 																"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
 															},
+															"sparse_paths": {
+																"type": "array",
+																"items": {
+																	"type": "string",
+																	"maxLength": 1024,
+																	"pattern": "^(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]!#]+(?:\\/(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]]+)*$"
+																},
+																"minItems": 1,
+																"maxItems": 64,
+																"description": "Folders to check out, such as packages/api. The files in the repository's root and in each folder's parents come too; the rest of the repository is left out of the working tree. Omitted checks out everything."
+															},
 															"mount_path": {
 																"type": "string",
 																"maxLength": 1024,
@@ -153432,6 +153597,17 @@
 															"maximum": 1000000,
 															"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
 														},
+														"sparse_paths": {
+															"type": "array",
+															"items": {
+																"type": "string",
+																"maxLength": 1024,
+																"pattern": "^(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]!#]+(?:\\/(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]]+)*$"
+															},
+															"minItems": 1,
+															"maxItems": 64,
+															"description": "Folders to check out, such as packages/api. The files in the repository's root and in each folder's parents come too; the rest of the repository is left out of the working tree. Omitted checks out everything."
+														},
 														"mount_path": {
 															"type": "string",
 															"maxLength": 1024,
@@ -154249,6 +154425,17 @@
 																			"minimum": 0,
 																			"maximum": 1000000,
 																			"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
+																		},
+																		"sparse_paths": {
+																			"type": "array",
+																			"items": {
+																				"type": "string",
+																				"maxLength": 1024,
+																				"pattern": "^(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]!#]+(?:\\/(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]]+)*$"
+																			},
+																			"minItems": 1,
+																			"maxItems": 64,
+																			"description": "Folders to check out, such as packages/api. The files in the repository's root and in each folder's parents come too; the rest of the repository is left out of the working tree. Omitted checks out everything."
 																		},
 																		"mount_path": {
 																			"type": "string",
@@ -155589,6 +155776,17 @@
 																"maximum": 1000000,
 																"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
 															},
+															"sparse_paths": {
+																"type": "array",
+																"items": {
+																	"type": "string",
+																	"maxLength": 1024,
+																	"pattern": "^(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]!#]+(?:\\/(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]]+)*$"
+																},
+																"minItems": 1,
+																"maxItems": 64,
+																"description": "Folders to check out, such as packages/api. The files in the repository's root and in each folder's parents come too; the rest of the repository is left out of the working tree. Omitted checks out everything."
+															},
 															"mount_path": {
 																"type": "string",
 																"maxLength": 1024,
@@ -156894,6 +157092,17 @@
 																"minimum": 0,
 																"maximum": 1000000,
 																"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
+															},
+															"sparse_paths": {
+																"type": "array",
+																"items": {
+																	"type": "string",
+																	"maxLength": 1024,
+																	"pattern": "^(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]!#]+(?:\\/(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]]+)*$"
+																},
+																"minItems": 1,
+																"maxItems": 64,
+																"description": "Folders to check out, such as packages/api. The files in the repository's root and in each folder's parents come too; the rest of the repository is left out of the working tree. Omitted checks out everything."
 															},
 															"mount_path": {
 																"type": "string",
@@ -158206,6 +158415,17 @@
 															"minimum": 0,
 															"maximum": 1000000,
 															"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
+														},
+														"sparse_paths": {
+															"type": "array",
+															"items": {
+																"type": "string",
+																"maxLength": 1024,
+																"pattern": "^(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]!#]+(?:\\/(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]]+)*$"
+															},
+															"minItems": 1,
+															"maxItems": 64,
+															"description": "Folders to check out, such as packages/api. The files in the repository's root and in each folder's parents come too; the rest of the repository is left out of the working tree. Omitted checks out everything."
 														},
 														"mount_path": {
 															"type": "string",
@@ -164102,6 +164322,17 @@
 																"maximum": 1000000,
 																"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
 															},
+															"sparse_paths": {
+																"type": "array",
+																"items": {
+																	"type": "string",
+																	"maxLength": 1024,
+																	"pattern": "^(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]!#]+(?:\\/(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]]+)*$"
+																},
+																"minItems": 1,
+																"maxItems": 64,
+																"description": "Folders to check out, such as packages/api. The files in the repository's root and in each folder's parents come too; the rest of the repository is left out of the working tree. Omitted checks out everything."
+															},
 															"mount_path": {
 																"type": "string",
 																"maxLength": 1024,
@@ -165409,6 +165640,17 @@
 																"minimum": 0,
 																"maximum": 1000000,
 																"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
+															},
+															"sparse_paths": {
+																"type": "array",
+																"items": {
+																	"type": "string",
+																	"maxLength": 1024,
+																	"pattern": "^(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]!#]+(?:\\/(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]]+)*$"
+																},
+																"minItems": 1,
+																"maxItems": 64,
+																"description": "Folders to check out, such as packages/api. The files in the repository's root and in each folder's parents come too; the rest of the repository is left out of the working tree. Omitted checks out everything."
 															},
 															"mount_path": {
 																"type": "string",
@@ -166727,6 +166969,17 @@
 																"minimum": 0,
 																"maximum": 1000000,
 																"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
+															},
+															"sparse_paths": {
+																"type": "array",
+																"items": {
+																	"type": "string",
+																	"maxLength": 1024,
+																	"pattern": "^(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]!#]+(?:\\/(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]]+)*$"
+																},
+																"minItems": 1,
+																"maxItems": 64,
+																"description": "Folders to check out, such as packages/api. The files in the repository's root and in each folder's parents come too; the rest of the repository is left out of the working tree. Omitted checks out everything."
 															},
 															"mount_path": {
 																"type": "string",
@@ -229813,6 +230066,17 @@
 													"maximum": 1000000,
 													"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
 												},
+												"sparse_paths": {
+													"type": "array",
+													"items": {
+														"type": "string",
+														"maxLength": 1024,
+														"pattern": "^(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]!#]+(?:\\/(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]]+)*$"
+													},
+													"minItems": 1,
+													"maxItems": 64,
+													"description": "Folders to check out, such as packages/api. The files in the repository's root and in each folder's parents come too; the rest of the repository is left out of the working tree. Omitted checks out everything."
+												},
 												"mount_path": {
 													"type": "string",
 													"maxLength": 1024,
@@ -233293,6 +233557,17 @@
 											"maximum": 1000000,
 											"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
 										},
+										"sparse_paths": {
+											"type": "array",
+											"items": {
+												"type": "string",
+												"maxLength": 1024,
+												"pattern": "^(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]!#]+(?:\\/(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]]+)*$"
+											},
+											"minItems": 1,
+											"maxItems": 64,
+											"description": "Folders to check out, such as packages/api. The files in the repository's root and in each folder's parents come too; the rest of the repository is left out of the working tree. Omitted checks out everything."
+										},
 										"mount_path": {
 											"type": "string",
 											"maxLength": 1024,
@@ -233800,6 +234075,17 @@
 													"minimum": 0,
 													"maximum": 1000000,
 													"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
+												},
+												"sparse_paths": {
+													"type": "array",
+													"items": {
+														"type": "string",
+														"maxLength": 1024,
+														"pattern": "^(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]!#]+(?:\\/(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]]+)*$"
+													},
+													"minItems": 1,
+													"maxItems": 64,
+													"description": "Folders to check out, such as packages/api. The files in the repository's root and in each folder's parents come too; the rest of the repository is left out of the working tree. Omitted checks out everything."
 												},
 												"mount_path": {
 													"type": "string",
@@ -237088,6 +237374,17 @@
 											"minimum": 0,
 											"maximum": 1000000,
 											"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
+										},
+										"sparse_paths": {
+											"type": "array",
+											"items": {
+												"type": "string",
+												"maxLength": 1024,
+												"pattern": "^(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]!#]+(?:\\/(?!\\.\\.?(?:\\/|$))[^/\\0\\n\\r\"\\\\*?[\\]]+)*$"
+											},
+											"minItems": 1,
+											"maxItems": 64,
+											"description": "Folders to check out, such as packages/api. The files in the repository's root and in each folder's parents come too; the rest of the repository is left out of the working tree. Omitted checks out everything."
 										},
 										"mount_path": {
 											"type": "string",

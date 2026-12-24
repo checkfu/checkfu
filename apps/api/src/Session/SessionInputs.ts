@@ -483,6 +483,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 				checkout: resource.checkout ?? null,
 				access: resource.access ?? "read_write",
 				...(resource.depth === undefined ? {} : { depth: resource.depth }),
+				...(resource.sparse_paths === undefined ? {} : { sparse_paths: resource.sparse_paths }),
 				...(resource.authorization_token === undefined ? {} : { requires_token: true as const }),
 			}
 		}
