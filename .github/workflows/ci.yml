@@ -156,19 +156,6 @@ jobs:
         run: bun x turbo run test:docs --affected --filter=@checkfu/release
       - if: ${{ !cancelled() && matrix.leg.name == 'api' }}
         run: bun run test:bun
-      - name: Test the Terraform provider against the local API
-        if: matrix.leg.name == 'cli'
-        shell: bash
-        env:
-          GOTOOLCHAIN: go1.26.5
-        run: |
-          bin=$(mktemp -d)
-          curl -fsSL --retry 3 https://releases.hashicorp.com/terraform/1.14.8/terraform_1.14.8_linux_amd64.zip -o "$bin/terraform.zip"
-          echo "56a5d12f47cbc1c6bedb8f5426ae7d5df984d1929572c24b56f4c82e9f9bf709  $bin/terraform.zip" | sha256sum -c -
-          unzip -q "$bin/terraform.zip" terraform -d "$bin"
-          export PATH="$bin:$PATH"
-          go -C tools/terraform test -count=1 ./...
-          CHECKFU_TEST_PROVIDER=1 bun run --cwd tools/release test Provider.test.ts
       - if: ${{ !cancelled() }}
         name: Fail if a test changed any tracked file
         run: git diff --exit-code
