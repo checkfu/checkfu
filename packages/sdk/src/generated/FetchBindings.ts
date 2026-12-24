@@ -9396,6 +9396,12 @@ export type JsonSessionBrowserLiveViewResource = {
 	readonly type: "session_browser_live_view"
 	readonly url: string
 	readonly expires_at: string
+	readonly tabs: ReadonlyArray<{
+		readonly id: string
+		readonly url: string
+		readonly page_url: string | null
+		readonly title: string | null
+	}>
 }
 export type JsonTextBlock = { readonly type: "text"; readonly text: string }
 export type JsonImageMediaType = "image/png" | "image/jpeg" | "image/gif" | "image/webp"

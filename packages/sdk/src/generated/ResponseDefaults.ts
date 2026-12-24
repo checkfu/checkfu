@@ -370,6 +370,7 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 			},
 		},
 	},
+	"sessions.browser.createLiveView": { object: { tabs: { default: [] } } },
 	"sessions.create": {
 		object: {
 			vault_ids: { default: [] },

@@ -1784,6 +1784,20 @@ export const SessionBrowserLiveViewResource = Schema.Struct({
 	expires_at: Schema.DateTimeUtcFromString.annotate({
 		description: "When the link stops accepting new connections. Ask again for a fresh link.",
 	}),
+	tabs: Schema.Array(
+		Schema.Struct({
+			id: Schema.String,
+			url: Schema.String.annotate({
+				description: "This tab's own live view, a bearer credential like the first.",
+			}),
+			page_url: Schema.NullOr(Schema.String).annotate({
+				description: "The address of the page the tab shows.",
+			}),
+			title: Schema.NullOr(Schema.String).annotate({ description: "The page's title." }),
+		}),
+	)
+		.pipe(Schema.withDecodingDefaultKey(Effect.succeed([])))
+		.annotate({ description: "The open tabs. The first is the one url shows." }),
 })
 /** Decoded response type for the live view link of a session's browser. */
 export type SessionBrowserLiveViewResource = typeof SessionBrowserLiveViewResource.Type
