@@ -3662,9 +3662,11 @@ export type VaultConnectSession = typeof VaultConnectSession.Type
 
 /** Request body schema for calling one tool of a connected MCP server. */
 export const CallVaultToolBody = Schema.Struct({
-	mcp_server_url: McpServerUrlInput.annotate({
-		description: "HTTPS address of the MCP server, on a host the credential is saved for.",
-	}),
+	mcp_server_url: McpServerUrlInput.pipe(
+		Schema.annotateEncoded({
+			description: "HTTPS address of the MCP server, on a host the credential is saved for.",
+		}),
+	),
 	credential_id: CredentialId.annotate({
 		description: "The credential in this vault the call is made with.",
 	}),
@@ -3674,13 +3676,17 @@ export const CallVaultToolBody = Schema.Struct({
 	).annotate({
 		description: "The tool, as the server names it.",
 	}),
-	arguments: Schema.optionalKey(Schema.JsonObject).annotate({
-		description: "The tool's arguments, up to 64 KiB. Defaults to none.",
-	}),
-	allow_writes: Schema.optionalKey(Schema.Boolean).annotate({
-		description:
-			"Call the tool even when its server does not mark it read-only. False when omitted. No agent's tool policy applies to this call.",
-	}),
+	arguments: Schema.optionalKey(
+		Schema.JsonObject.annotate({
+			description: "The tool's arguments, up to 64 KiB. Defaults to none.",
+		}),
+	),
+	allow_writes: Schema.optionalKey(
+		Schema.Boolean.annotate({
+			description:
+				"Call the tool even when its server does not mark it read-only. False when omitted. No agent's tool policy applies to this call.",
+		}),
+	),
 })
 
 /** Response schema for a direct tool call: what the server answered. */
@@ -3696,9 +3702,11 @@ export const VaultToolCallResult = Schema.Struct({
 			}),
 		]),
 	),
-	structured_content: Schema.optionalKey(Schema.Json).annotate({
-		description: "The server's structured result, when it sent one.",
-	}),
+	structured_content: Schema.optionalKey(
+		Schema.Json.annotate({
+			description: "The server's structured result, when it sent one.",
+		}),
+	),
 	is_error: Schema.Boolean.annotate({
 		description: "The tool failed, or its answer did not arrive; content says which.",
 	}),

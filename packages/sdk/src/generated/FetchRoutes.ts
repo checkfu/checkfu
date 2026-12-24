@@ -482,6 +482,8 @@ export const vaultsCredentialsRetrieve =
 	"vaults.credentials.retrieve GET /v1/vaults/{vault_id}/credentials/{credential_id} 0" as SdkFetchRoute<"vaults.credentials.retrieve">
 export const vaultsCredentialsUpdate =
 	"vaults.credentials.update POST /v1/vaults/{vault_id}/credentials/{credential_id} 24" as SdkFetchRoute<"vaults.credentials.update">
+export const vaultsToolCallsCreate =
+	"vaults.toolCalls.create POST /v1/vaults/{vault_id}/tool_calls 24" as SdkFetchRoute<"vaults.toolCalls.create">
 export const webhooksCreate =
 	"webhooks.create POST /v1/webhooks 26" as SdkFetchRoute<"webhooks.create">
 export const webhooksDelete =

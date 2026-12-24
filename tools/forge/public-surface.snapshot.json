@@ -19535,6 +19535,72 @@
 					}
 				}
 			},
+			"POST /v1/vaults/{vault_id}/tool_calls": {
+				"operationId": "vaults.callTool",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "vault_id",
+						"required": true,
+						"schemaHash": "9ac136edb99a2063b3091602181c8d2022fdccb5b514991319d58544c2e57e95"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": ["allow_writes", "arguments", "credential_id", "mcp_server_url", "name"],
+					"requiredFields": ["credential_id", "mcp_server_url", "name"],
+					"schemaHash": "d7381a2039e4c439110e7d805742d1467bcc87e43635b49b15bb77c5d737e4d1"
+				},
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "5818700e457ea3544ea8675ed4d85aed9ec2d1ff63d9ac5f003f0f72f20e99b5"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"POST /v1/webhooks": {
 				"operationId": "webhooks.create",
 				"parameters": [
@@ -22275,6 +22341,11 @@
 				],
 				"schemaHash": "d908041fcac7bfafb41ab4eed4f57895b0aa25f6c281a786d47d165748195dcd"
 			},
+			"VaultToolCallResult": {
+				"fields": ["content", "is_error", "structured_content", "type"],
+				"required": ["content", "is_error", "type"],
+				"schemaHash": "99af4e543c89bdec0e053b6d1073266051afb084ae90d30737f6e44ac2bb2e1c"
+			},
 			"WebhookEventEnvelope": {
 				"fields": ["created_at", "data", "id", "type"],
 				"required": ["created_at", "data", "id", "type"],
@@ -23044,6 +23115,7 @@
 					"VaultCredentialsRetrieveParams",
 					"VaultCredentialsUpdateParams",
 					"VaultListParams",
+					"VaultToolCallsCreateParams",
 					"VaultUpdateParams",
 					"VerifyWebhookOptions",
 					"Webhook",
@@ -23122,6 +23194,7 @@
 					"AutomationTestResult",
 					"AutomationToolReadiness",
 					"AutomationVersionResource",
+					"CallVaultToolBody",
 					"canonicalMcpServerUrl",
 					"ChannelConversation",
 					"ChannelConversationId",
@@ -23369,6 +23442,7 @@
 					"VaultConnectSession",
 					"VaultDeleted",
 					"VaultResource",
+					"VaultToolCallResult",
 					"WebhookCreatedResource",
 					"WebhookDeletedResource",
 					"WebhookDeliveryResource",
@@ -23644,6 +23718,7 @@
 					"AutomationTestResult",
 					"AutomationToolReadiness",
 					"AutomationVersionResource",
+					"CallVaultToolBody",
 					"canonicalMcpServerUrl",
 					"ChannelConversation",
 					"ChannelConversationId",
@@ -23891,6 +23966,7 @@
 					"VaultConnectSession",
 					"VaultDeleted",
 					"VaultResource",
+					"VaultToolCallResult",
 					"WebhookCreatedResource",
 					"WebhookDeletedResource",
 					"WebhookDeliveryResource",
@@ -25252,6 +25328,7 @@
 					"VaultId",
 					"VaultListParams",
 					"VaultSnapshot",
+					"VaultToolCallsCreateParams",
 					"VaultUpdateParams",
 					"VerifyWebhookOptions",
 					"Webhook",
@@ -25592,6 +25669,7 @@
 					"vaultsDelete",
 					"vaultsList",
 					"vaultsRetrieve",
+					"vaultsToolCallsCreate",
 					"vaultsUpdate",
 					"webhooksCreate",
 					"webhooksDelete",
@@ -27889,6 +27967,11 @@
 			"vaults.retrieve": {
 				"httpMethod": "GET",
 				"path": "/v1/vaults/{vault_id}",
+				"kind": "unary"
+			},
+			"vaults.toolCalls.create": {
+				"httpMethod": "POST",
+				"path": "/v1/vaults/{vault_id}/tool_calls",
 				"kind": "unary"
 			},
 			"vaults.update": {
@@ -35352,6 +35435,53 @@
 				}
 			]
 		},
+		"checkfu vaults:tool-calls": {
+			"command": "checkfu vaults:tool-calls",
+			"args": [],
+			"flags": []
+		},
+		"checkfu vaults:tool-calls create": {
+			"command": "checkfu vaults:tool-calls create",
+			"args": [],
+			"flags": [
+				{
+					"name": "allow-writes",
+					"aliases": [],
+					"required": false,
+					"type": "boolean"
+				},
+				{
+					"name": "arguments",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "credential-id",
+					"aliases": [],
+					"required": false,
+					"type": "ID"
+				},
+				{
+					"name": "mcp-server-url",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "name",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "vault-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
 		"checkfu webhooks": {
 			"command": "checkfu webhooks",
 			"args": [],
@@ -37368,6 +37498,13 @@
 				"path": "/v1/vaults/{vault_id}/archive",
 				"readOnly": false,
 				"idempotent": true,
+				"destructive": true
+			},
+			"vaults_callTool": {
+				"method": "POST",
+				"path": "/v1/vaults/{vault_id}/tool_calls",
+				"readOnly": false,
+				"idempotent": false,
 				"destructive": true
 			},
 			"vaults_createConnectSession": {

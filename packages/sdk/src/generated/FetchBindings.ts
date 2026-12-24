@@ -5153,17 +5153,46 @@ export class VaultsCredentialsResource {
 	}
 }
 
+export class VaultsToolCallsResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Call one tool of an MCP server with a credential of this vault, without an agent or a model. A tool its server does not mark read-only is refused unless allow_writes is true. The call may take up to five minutes, a request for input from the server is declined, and the audit log records it. A call whose answer did not arrive comes back with is_error true: check the tool before calling it again. */
+	create(
+		vaultId: PromiseOperationTypes["vaults.toolCalls.create"]["path"]["vault_id"],
+		params: PromiseOperationTypes["vaults.toolCalls.create"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["vaults.toolCalls.create"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "vaults.toolCalls.create",
+				method: "POST",
+				path: "/v1/vaults/{vault_id}/tool_calls",
+				safety: "pre-commit-only",
+			},
+			{ path: { vault_id: vaultId }, body: params },
+			options,
+		)
+	}
+}
+
 export class VaultsResource {
 	readonly #runtime: PromiseSdkRuntime
 	readonly catalogCredentials: VaultsCatalogCredentialsResource
 	readonly connectSessions: VaultsConnectSessionsResource
 	readonly credentials: VaultsCredentialsResource
+	readonly toolCalls: VaultsToolCallsResource
 
 	constructor(runtime: PromiseSdkRuntime) {
 		this.#runtime = runtime
 		this.catalogCredentials = new VaultsCatalogCredentialsResource(runtime)
 		this.connectSessions = new VaultsConnectSessionsResource(runtime)
 		this.credentials = new VaultsCredentialsResource(runtime)
+		this.toolCalls = new VaultsToolCallsResource(runtime)
 	}
 
 	/** Archive a vault and its credentials and return the archived vault. Erasing the stored secrets may finish in the background: custody counts the credentials still storing, held or erasing, and reading the vault again shows the progress. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. */
@@ -9641,6 +9670,22 @@ export type JsonOAuthTokenEndpointAuthInput = "none" | "client_secret_basic" | "
 export type JsonCredentialDeleted = {
 	readonly id: string
 	readonly type: "vault_credential_deleted"
+}
+export type JsonCallVaultToolBodyInput = {
+	readonly mcp_server_url: string
+	readonly credential_id: string
+	readonly name: string
+	readonly arguments?: { readonly [key: string]: JsonValue } | undefined
+	readonly allow_writes?: boolean | undefined
+}
+export type JsonVaultToolCallResult = {
+	readonly type: "vault_tool_call"
+	readonly content: ReadonlyArray<
+		| { readonly type: "text"; readonly text: string }
+		| { readonly type: "image"; readonly data: string; readonly mime_type: string }
+	>
+	readonly structured_content?: JsonValue
+	readonly is_error: boolean
 }
 export type JsonWebhookEventSubscriptionInput =
 	| "*"
@@ -17572,6 +17617,12 @@ export interface PromiseOperationTypes {
 					readonly updated_at: string
 					readonly archived_at: string | null
 			  }
+	}
+	"vaults.toolCalls.create": {
+		readonly path: { readonly vault_id: string }
+		readonly query: never
+		readonly body: JsonCallVaultToolBodyInput
+		readonly result: JsonVaultToolCallResult
 	}
 	"webhooks.create": {
 		readonly path: never

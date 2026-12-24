@@ -1962,6 +1962,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: true,
 	},
 	{
+		name: "vaults_callTool",
+		title: "Call a connected server's tool",
+		description:
+			"Call one tool of an MCP server with a credential of this vault, without an agent or a model. A tool its server does not mark read-only is refused unless allow_writes is true. The call may take up to five minutes, a request for input from the server is declined, and the audit log records it. A call whose answer did not arrive comes back with is_error true: check the tool before calling it again.",
+		method: "POST",
+		path: "/v1/vaults/{vault_id}/tool_calls",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
+	},
+	{
 		name: "vaults_createConnectSession",
 		title: "Create a vault connect session",
 		description:
