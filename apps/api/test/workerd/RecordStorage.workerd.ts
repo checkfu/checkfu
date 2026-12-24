@@ -58,7 +58,6 @@ it.runIf(output !== undefined)(
 			const agent = await api.createResource("/v1/agents", {
 				name: "Reading list",
 				description: "Arrange the reading list.",
-				harness: "pi",
 				model: "gpt-4o-mini",
 				metadata,
 				tools: [

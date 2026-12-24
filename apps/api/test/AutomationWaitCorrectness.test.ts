@@ -5,6 +5,7 @@ import {
 	AutomationId,
 	SessionInputsUnresolved,
 	WorkflowHttp,
+	WorkflowHttpRefused,
 	automationRunId,
 } from "@checkfu/domain/Automation"
 import { Harness } from "@checkfu/domain/Session"
@@ -14,6 +15,7 @@ import * as Clock from "effect/Clock"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
+import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Scope from "effect/Scope"
 import { describe, expect, it } from "vitest"
@@ -227,6 +229,7 @@ const makeSharedAutomationCluster = (
 					Effect.sync(() => s().setPollingCursor(cursorKey, cursorValue)),
 				admitRun: (input) => Effect.sync(() => s().admitRun(input)),
 				releaseRun: (runId, status) => Effect.sync(() => s().releaseRun(runId, status)),
+				pauseAfterRun: (runId, reason) => Effect.sync(() => s().pauseAfterRun(runId, reason)),
 				getDetails: () => Effect.sync(() => s().getDetails()),
 				patchDetails: (patch) => Effect.sync(() => s().patchDetails(patch)),
 				recordVersion: (input) => Effect.sync(() => s().recordVersion(input)),
@@ -1392,6 +1395,137 @@ describe("Automation run recovery after its driver goes silent", () => {
 		})
 	}
 
+	const withEndedRun = async (
+		id: string,
+		wrap: (run: AutomationRunObjectShape) => AutomationRunObjectShape,
+		body: (input: {
+			readonly executor: AutomationRunExecutor["Service"]
+			readonly store: AutomationStore
+			readonly runId: string
+			readonly entry: ReturnType<ReturnType<typeof makeSharedAutomationCluster>["getRunEntry"]>
+		}) => Effect.Effect<void>,
+	): Promise<void> => {
+		const clockMs = 1_700_013_000_000
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const automationId = AutomationId.make(id)
+		const store = cluster.getAutomationStore(automationId)
+		registerAutomation(store, automationId, id, {
+			start: "done",
+			nodes: { done: { type: "end", result: "ok" } },
+		})
+		try {
+			await Effect.runPromise(
+				withVirtualClock(
+					Effect.gen(function* () {
+						const iso = yield* makeIsolatedExecutor(
+							Layer.succeed(AutomationClient, {
+								...cluster.client,
+								forRun: (runId) => wrap(cluster.client.forRun(runId)),
+							}),
+							() => clockMs,
+						)
+						cluster.setDriver(iso.executor)
+						try {
+							const started = yield* iso.executor.startRun({
+								automation_id: automationId,
+								workspace_id: WORKSPACE_ID,
+								trigger_type: "manual",
+							})
+							if (started.status !== "started") {
+								throw new Error("Expected the run to start")
+							}
+							const entry = cluster.getRunEntry(started.run_id)
+							yield* waitUntil(() => store.activeRunCount() === 0, "the run to end")
+							yield* body({
+								executor: iso.executor,
+								store,
+								runId: started.run_id,
+								entry,
+							})
+						} finally {
+							cluster.setDriver(undefined)
+							yield* iso.close()
+						}
+					}),
+					() => clockMs,
+				),
+			)
+		} finally {
+			cluster.close()
+		}
+	}
+
+	it("leaves an automation on when a settlement that already paused it is delivered again", async () => {
+		await withEndedRun(
+			"auto_paused_once",
+			(run) => run,
+			({ executor, store, runId }) =>
+				Effect.gen(function* () {
+					const deliver = executor.settleRun({
+						runId,
+						settlement: { public_status: "failed", pause_reason: "agent_unavailable" },
+					})
+					yield* deliver
+					const paused = store.getConfig()
+					expect([paused?.status, store.getDetails().pause_reason]).toEqual([
+						"paused",
+						"agent_unavailable",
+					])
+					if (paused === null) {
+						throw new Error("Expected the automation")
+					}
+					store.upsertConfig({ ...paused, status: "active" })
+					store.patchDetails({ pause_reason: null })
+
+					yield* deliver
+					expect([store.getConfig()?.status, store.getDetails().pause_reason]).toEqual([
+						"active",
+						null,
+					])
+				}),
+		)
+	})
+
+	it("settles a run whose object still runs the release before this one, which answers nothing", async () => {
+		await withEndedRun(
+			"auto_lagging_run",
+			(run) => ({
+				...run,
+				finishRun: (finish) => Effect.as(run.finishRun(finish), undefined as unknown as boolean),
+			}),
+			({ store, entry }) =>
+				Effect.sync(() => {
+					expect(entry.controller.store.getRun()?.status).toBe("completed")
+					expect(store.activeRunCount()).toBe(0)
+				}),
+		)
+	})
+
+	it("keeps the outcome of a run that ended while a cancel was on its way", async () => {
+		let stale = false
+		await withEndedRun(
+			"auto_late_cancel",
+			(run) => ({
+				...run,
+				// the cancel read the run just before it ended
+				getRun: () =>
+					Effect.map(run.getRun(), (meta) =>
+						stale && meta !== null ? { ...meta, status: "running" as const } : meta,
+					),
+			}),
+			({ executor, runId, entry }) =>
+				Effect.gen(function* () {
+					const ended = entry.controller.store.getRun()
+					const position = entry.controller.store.getDetails().position_json
+					expect(ended?.status).toBe("completed")
+					stale = true
+					expect(yield* executor.requestCancel(runId)).toEqual({ cancelled: false })
+					expect(entry.controller.store.getRun()).toEqual(ended)
+					expect(entry.controller.store.getDetails().position_json).toBe(position)
+				}),
+		)
+	})
+
 	const withStarts = async (
 		id: string,
 		body: (input: {
@@ -1529,6 +1663,23 @@ describe("Automation run recovery after its driver goes silent", () => {
 		)
 	})
 
+	it("never names a run that does not exist, and starts a cut slot's run when it is due", async () => {
+		await withStarts("auto_cut_slot", ({ store, start, advance }) =>
+			Effect.gen(function* () {
+				const slot = { trigger_type: "manual" as const, slot_id: "command" }
+				expect(store.admitRun({ slotId: "command" })).toMatchObject({ admitted: true })
+				expect(yield* start(slot)).toMatchObject({ status: "starting" })
+				advance(ADMISSION_CHECK_INTERVAL_MS)
+				const started = yield* start(slot)
+				expect(started).toMatchObject({ status: "started", run_number: 1 })
+				expect(yield* start(slot)).toEqual({
+					status: "duplicate",
+					run_id: started.status === "started" ? started.run_id : "",
+				})
+			}),
+		)
+	})
+
 	it("starts one run for a poll page whose cursor could not be saved", async () => {
 		const body = { items: [{ id: 1 }], cursor: "page_1" }
 		await withStarts(
@@ -1542,6 +1693,148 @@ describe("Automation run recovery after its driver goes silent", () => {
 				}),
 			{ send: () => Effect.succeed({ output: { status: 200, headers: [], body } }) },
 		)
+	})
+
+	it("resumes a failed run once when requests arrive together or are cut before the new run exists or is recorded", async () => {
+		const automationId = AutomationId.make("auto_resume_once")
+		let clockMs = 1_700_020_000_000
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const store = cluster.getAutomationStore(automationId)
+		registerAutomation(store, automationId, "Announce an article", {
+			start: "check",
+			nodes: {
+				check: {
+					type: "http",
+					method: "GET",
+					url: "https://publisher.example.com/articles/42",
+					then: { out: "announce", error: null },
+				},
+				announce: {
+					type: "http",
+					method: "POST",
+					url: "https://publisher.example.com/announcements",
+					then: { out: null, error: null },
+				},
+			},
+		})
+		const sent: Array<string> = []
+		let recordCuts = 0
+		let createCuts = 0
+		const client: AutomationClientService = {
+			forAutomation: cluster.client.forAutomation,
+			forRun: (runId) => {
+				const stub = cluster.client.forRun(runId)
+				return {
+					...stub,
+					getDetails: () => Effect.andThen(Effect.sleep("1 millis"), stub.getDetails()),
+					// a killed object neither answers nor cleans up
+					initRun: (run) =>
+						Effect.suspend(() => (createCuts-- > 0 ? Effect.never : stub.initRun(run))),
+					patchDetails: (patch) =>
+						Effect.suspend(() =>
+							patch.recovery_json?.includes("recovery_run_id") === true && recordCuts-- > 0
+								? Effect.die(new Error("object unreachable"))
+								: stub.patchDetails(patch),
+						),
+				}
+			},
+		}
+		try {
+			await Effect.runPromise(
+				withVirtualClock(
+					Effect.gen(function* () {
+						const { executor, close } = yield* makeIsolatedExecutor(
+							Layer.succeed(AutomationClient, client),
+							() => clockMs,
+							undefined,
+							{
+								send: ({ request: { method } }) =>
+									Effect.suspend(() => {
+										sent.push(method)
+										return sent.length % 3 === 1
+											? Effect.fail(
+													WorkflowHttpRefused.make({
+														error_type: "http_unavailable",
+														message: "The request failed.",
+														unrecoverable: false,
+													}),
+												)
+											: Effect.succeed({ output: { status: 200, headers: [], body: {} } })
+									}),
+							},
+						)
+						const settled = (runId: string) =>
+							waitUntil(
+								() =>
+									["completed", "failed"].includes(
+										cluster.getRunEntry(runId).controller.store.getRun()?.status ?? "",
+									),
+								`${runId} to end`,
+							)
+						const failedRun = Effect.gen(function* () {
+							const run = yield* executor.startRun({
+								automation_id: automationId,
+								workspace_id: WORKSPACE_ID,
+								trigger_type: "manual",
+							})
+							if (run.status !== "started") {
+								throw new Error(run.status)
+							}
+							yield* settled(run.run_id)
+							return run.run_id
+						})
+						const resume = (runId: string) =>
+							executor.recoverRun({
+								automation_id: automationId,
+								workspace_id: WORKSPACE_ID,
+								run_id: runId,
+							})
+						try {
+							const first = yield* failedRun
+							const both = yield* Effect.all([resume(first), resume(first)], { concurrency: 2 })
+							expect(both.map(({ status }) => status).sort()).toEqual(["started", "starting"])
+							expect(yield* resume(first)).toEqual({
+								status: "duplicate",
+								run_id: automationRunId(automationId, 2),
+							})
+							expect(store.getDetails().runs_count).toBe(2)
+							yield* settled(automationRunId(automationId, 2))
+							expect(sent).toEqual(["GET", "GET", "POST"])
+
+							const second = yield* failedRun
+							recordCuts = 1
+							expect(Exit.isFailure(yield* Effect.exit(resume(second)))).toBe(true)
+							expect(yield* resume(second)).toEqual({
+								status: "duplicate",
+								run_id: automationRunId(automationId, 4),
+							})
+							yield* settled(automationRunId(automationId, 4))
+							expect(sent).toEqual(["GET", "GET", "POST", "GET", "GET", "POST"])
+
+							const third = yield* failedRun
+							createCuts = 1
+							const cut = yield* Effect.forkChild(resume(third))
+							yield* waitUntil(() => createCuts === 0, "the resume to be cut")
+							expect(yield* resume(third)).toMatchObject({ status: "starting" })
+							clockMs += ADMISSION_CHECK_INTERVAL_MS
+							const retried = yield* Effect.all([resume(third), resume(third)], { concurrency: 2 })
+							expect(retried.map(({ status }) => status).sort()).toEqual(["started", "starting"])
+							const resumed = automationRunId(automationId, 6)
+							expect(yield* resume(third)).toEqual({ status: "duplicate", run_id: resumed })
+							yield* settled(resumed)
+							expect(store.getDetails().runs_count).toBe(6)
+							expect(sent).toHaveLength(9)
+							yield* Fiber.interrupt(cut)
+						} finally {
+							yield* close()
+						}
+					}),
+					() => clockMs,
+				),
+			)
+		} finally {
+			cluster.close()
+		}
 	})
 
 	it("delivers a run's last usage when its object is cut during the delivery", async () => {

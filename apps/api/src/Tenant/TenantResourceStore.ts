@@ -122,6 +122,7 @@ export type TenantEnvironmentCreateResult =
 	| { readonly status: "created"; readonly environment: TenantEnvironmentRecord }
 	| { readonly status: "reused"; readonly environment: TenantEnvironmentRecord }
 	| { readonly status: "conflict" }
+	| { readonly status: "erasing" }
 	| { readonly status: "already_exists" }
 
 /** Outcome of updating, archiving, or rotating credentials on a tenant environment. */
@@ -225,6 +226,7 @@ export type TenantAgentCreateResult =
 	| { readonly status: "created"; readonly agent: TenantAgentRecord }
 	| { readonly status: "reused"; readonly agent: TenantAgentRecord }
 	| { readonly status: "conflict" }
+	| { readonly status: "erasing" }
 	| { readonly status: "already_exists" }
 
 /** Outcome of updating or archiving a tenant agent. */
@@ -1018,6 +1020,9 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		readonly now_ms?: number
 	}): TenantEnvironmentCreateResult =>
 		sql.transaction(() => {
+			if (isErasing(input.workspace_id)) {
+				return { status: "erasing" as const }
+			}
 			const ts = input.now_ms ?? now()
 			const scope = `environment:create:${input.workspace_id}`
 			const idem = checkIdempotency(
@@ -1340,6 +1345,9 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		readonly now_ms?: number
 	}): TenantAgentCreateResult =>
 		sql.transaction(() => {
+			if (isErasing(input.workspace_id)) {
+				return { status: "erasing" as const }
+			}
 			const ts = input.now_ms ?? now()
 			const scope = `agent:create:${input.workspace_id}`
 			const idem = checkIdempotency(
@@ -1973,16 +1981,10 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		return { kind, id, deletedAt: row.updated_at }
 	}
 
-	/**
-	 * From here the workspace takes no new session, file, artifact or memory store. True for the call
-	 * that began it.
-	 */
-	const beginRecordErasure = (workspaceId: string): boolean =>
-		sqlOne(
-			sql,
-			"INSERT OR IGNORE INTO workspace_byte_erasure(workspace_id) VALUES (?) RETURNING 1",
-			workspaceId,
-		) !== undefined
+	/** From here the workspace takes no new session, automation, file, artifact or other resource. */
+	const beginRecordErasure = (workspaceId: string): void => {
+		sql.exec("INSERT OR IGNORE INTO workspace_byte_erasure(workspace_id) VALUES (?)", workspaceId)
+	}
 
 	const eraseWorkspaceBytePage = (workspaceId: string, at: number) => {
 		const pending = () =>

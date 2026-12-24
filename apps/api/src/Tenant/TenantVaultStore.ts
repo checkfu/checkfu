@@ -77,6 +77,7 @@ export type TenantVaultCreateResult =
 	| { readonly status: "idempotent"; readonly vault: TenantVaultRecord }
 	| { readonly status: "idempotency_conflict" }
 	| { readonly status: "already_exists" }
+	| { readonly status: "erasing" }
 
 /** Outcome of updating a credential vault's metadata or sealing configuration. */
 export type TenantVaultUpdateResult =
@@ -409,6 +410,15 @@ export const makeTenantVaultStore = (sql: DoSql, now: () => number = Date.now) =
 	}): TenantVaultCreateResult => {
 		const ts = input.now_ms ?? now()
 		return sql.transaction(() => {
+			if (
+				sqlOne(
+					sql,
+					"SELECT 1 FROM workspace_byte_erasure WHERE workspace_id = ?",
+					input.workspace_id,
+				) !== undefined
+			) {
+				return { status: "erasing" as const }
+			}
 			if (input.idempotency_key_hash !== undefined) {
 				const scope = `vault:create:${input.workspace_id}`
 				const existingKey = sqlOne(

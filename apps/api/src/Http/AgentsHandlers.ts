@@ -39,7 +39,6 @@ import {
 } from "@checkfu/pi/providers"
 import {
 	DEFAULT_AGENT_HARNESS,
-	isAgentHarness,
 	normalizeAgentCreateBody,
 	normalizeAgentModel,
 } from "@checkfu/sdk/AgentInput"
@@ -53,12 +52,7 @@ import {
 	BROWSER_TOOL_NAMES,
 	ProviderCredentialId,
 } from "@checkfu/sdk/Schemas"
-import type {
-	AgentHarness,
-	AgentMemoryStores,
-	AgentModelWithCredential,
-	WorkspaceId,
-} from "@checkfu/sdk/Schemas"
+import type { AgentMemoryStores, AgentModelWithCredential, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
@@ -101,6 +95,7 @@ import {
 	validateBuiltinToolset,
 } from "./AgentToolInputs.ts"
 import { CheckfuApi } from "./Api.ts"
+import { requireBackupKey } from "./ModelFallbacks.ts"
 import { checkAutomationArchiveConflict } from "./ArchiveInventory.ts"
 import { makeArtifactInputs } from "../Artifacts/ArtifactInputs.ts"
 import {
@@ -113,6 +108,7 @@ import {
 	requireEmptyBody,
 	reusedKey,
 	rejectArchived,
+	rejectWorkspaceErasing,
 } from "./HttpHelpers.ts"
 import { LIST_PAGE_BYTES, hydratePage, listPage, pageBytesWith } from "./Listing.ts"
 import { OpenApiDocumentFetch, importedTools } from "./OpenApiTools.ts"
@@ -287,7 +283,6 @@ type AgentUpdate = Omit<UpdateAgentBody, "target">
 
 /** What an update sends to leave a field as a new agent has it. */
 const NEW_AGENT = {
-	harness: DEFAULT_AGENT_HARNESS,
 	replies_only: false,
 	system: null,
 	description: null,
@@ -336,7 +331,6 @@ const agentResource = (browser: boolean) => (record: TenantAgentRecord) => ({
 	type: "agent" as const,
 	version: record.version,
 	name: record.name,
-	harness: record.harness,
 	replies_only: record.replies_only,
 	model: publicModel({
 		id: record.model_id,
@@ -382,7 +376,6 @@ const agentVersionResource =
 		type: "agent" as const,
 		version: snapshot.version,
 		name: snapshot.name,
-		harness: snapshot.harness,
 		replies_only: snapshot.replies_only,
 		model: publicModel({
 			id: snapshot.model_id,
@@ -579,7 +572,6 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 		const declaredSubagents = Effect.fnUntraced(function* (
 			subagents: AgentSubagents | null,
 			coordinator: {
-				readonly harness: AgentHarness
 				readonly repliesOnly: boolean | undefined
 				readonly model: AgentModelWithCredential
 			},
@@ -587,9 +579,6 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 		) {
 			if (subagents === null) {
 				return NO_AGENT_SUBAGENTS
-			}
-			if (coordinator.harness !== "pi") {
-				return yield* reject(400, "Subagents run only on the pi harness.")
 			}
 			if (coordinator.repliesOnly === true) {
 				return yield* reject(400, "A replies_only agent cannot run subagents.")
@@ -728,11 +717,10 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				({ id }) =>
 					Effect.gen(function* () {
 						yield* validateExecution({ id }, workspaceId)
-						if (
-							typeof model.provider_credential_id === "string" &&
-							(yield* providerForModel(id, workspaceId)) !==
-								(yield* providerForModel(model.id, workspaceId))
-						) {
+						const provider = yield* providerForModel(id, workspaceId)
+						const hasCredential = typeof model.provider_credential_id === "string"
+						yield* requireBackupKey({ id, provider }, hasCredential, configuredProviders)
+						if (hasCredential && provider !== (yield* providerForModel(model.id, workspaceId))) {
 							return yield* reject(
 								400,
 								`Fallback model "${id}" must use the provider of the agent's credential.`,
@@ -840,16 +828,11 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				(server) => server.name,
 			)
 			const savedTools = decodeAgentTools(head.tools)
-			const harness = named.harness ?? head.harness
 			const repliesOnly = named.replies_only ?? head.replies_only
-			if (!isAgentHarness(harness)) {
-				return yield* reject(400, "Choose an available harness to update this agent.")
-			}
 			const submittedModel =
 				modelInput === undefined ? { id: head.model_id } : normalizeAgentModel(modelInput)
 			const providerChanged =
 				modelInput !== undefined &&
-				isAgentHarness(head.harness) &&
 				(yield* providerForModel(head.model_id, workspaceId)) !==
 					(yield* providerForModel(submittedModel.id, workspaceId))
 			const credentialId =
@@ -873,12 +856,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					: { fallbacks: submittedModel.fallbacks }),
 			}
 			let resolvedModel: AgentModelWithCredential = model
-			if (
-				named.harness !== undefined ||
-				modelInput !== undefined ||
-				declared !== undefined ||
-				toolsInput !== undefined
-			) {
+			if (modelInput !== undefined || declared !== undefined || toolsInput !== undefined) {
 				if (toolsInput === undefined) {
 					yield* toolsetsNameServers(savedTools, serverNames)
 				}
@@ -913,14 +891,13 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			const keptSubagents = decodeAgentSubagents(head.subagents)
 			const nextSubagents =
 				subagentsInput === undefined &&
-				named.harness === undefined &&
 				named.replies_only === undefined &&
 				modelInput === undefined &&
 				(keptSubagents?.agents ?? []).length === 0
 					? head.subagents
 					: yield* declaredSubagents(
 							subagentsInput === undefined ? keptSubagents : subagentsInput,
-							{ harness, repliesOnly, model: resolvedModel },
+							{ repliesOnly, model: resolvedModel },
 							workspaceId,
 						)
 			const nextActionTimeout =
@@ -969,7 +946,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						)
 			const unchanged =
 				nextName === head.name &&
-				harness === head.harness &&
+				head.harness === DEFAULT_AGENT_HARNESS &&
 				repliesOnly === head.replies_only &&
 				nextModel.id === head.model_id &&
 				nextModel.provider_credential_id === head.provider_credential_id &&
@@ -1009,7 +986,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			}
 			return yield* publish(workspaceId, id, head, {
 				name: nextName,
-				harness,
+				harness: DEFAULT_AGENT_HARNESS,
 				replies_only: repliesOnly,
 				model_id: nextModel.id,
 				provider_credential_id: nextModel.provider_credential_id,
@@ -1081,7 +1058,6 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			const tenant = tenants.forTenant(workspaceId)
 			const {
 				name,
-				harness = DEFAULT_AGENT_HARNESS,
 				replies_only: repliesOnly,
 				model,
 				system,
@@ -1109,7 +1085,8 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				scope: workspaceScope,
 				body: {
 					name,
-					harness,
+					// Keys already claimed hash the body with this value.
+					harness: DEFAULT_AGENT_HARNESS,
 					...(repliesOnly === true ? { replies_only: repliesOnly } : {}),
 					model,
 					system,
@@ -1178,7 +1155,6 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				subagentsText = yield* declaredSubagents(
 					subagents ?? null,
 					{
-						harness,
 						repliesOnly,
 						model: resolvedModel,
 					},
@@ -1193,7 +1169,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				workspace_id: workspaceId,
 				version_id: versionId,
 				name,
-				harness,
+				harness: DEFAULT_AGENT_HARNESS,
 				replies_only: repliesOnly === true,
 				model_id: nextModel.id,
 				provider_credential_id: nextModel.provider_credential_id,
@@ -1224,6 +1200,9 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 							idempotency_fingerprint: identity.options.commandId,
 						}),
 			})
+			if (created.status === "erasing") {
+				return yield* rejectWorkspaceErasing(workspaceId)
+			}
 			if (created.status === "conflict" || created.status === "already_exists") {
 				return yield* reusedKey
 			}

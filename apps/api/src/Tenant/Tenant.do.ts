@@ -872,7 +872,7 @@ export type TenantObjectShape = {
 	}) => Effect.Effect<TenantFileCreateResult>
 	readonly pendingSessionCleanup: (workspace: string) => Effect.Effect<ReadonlyArray<string>>
 	readonly confirmSessionCleanup: (workspace: string, id: string) => Effect.Effect<void>
-	readonly beginRecordErasure: (workspaceId: string) => Effect.Effect<boolean>
+	readonly beginRecordErasure: (workspaceId: string) => Effect.Effect<void>
 	readonly eraseWorkspaceBytePage: (
 		workspaceId: string,
 	) => Effect.Effect<ReturnType<TenantStore["eraseWorkspaceBytePage"]>>

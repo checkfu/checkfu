@@ -37,7 +37,6 @@ const client = new Checkfu({
 			JSON.stringify({
 				id: "agent_node_smoke",
 				type: "agent",
-				harness: "pi",
 				mcp_servers: [],
 				tools: [],
 				skills: [],

@@ -415,10 +415,8 @@ describe("Session agent overrides", () => {
 					})
 
 					expect(
-						(yield* post(`/v1/sessions/${startedBody.id}/runtime`, {
-							harness: "pi",
-							model: "gpt-4o-mini",
-						})).status,
+						(yield* post(`/v1/sessions/${startedBody.id}/runtime`, { model: "gpt-4o-mini" }))
+							.status,
 					).toBe(200)
 					expect(
 						(yield* post(`/v1/sessions/${startedBody.id}/events`, {
@@ -505,6 +503,12 @@ describe("Session agent overrides", () => {
 							false,
 						)).status,
 					).toBe(400)
+
+					const keyless = yield* create(
+						{ model: { id: "gpt-4o-mini", fallbacks: [{ id: "openrouter/claude-sonnet-5-5" }] } },
+						false,
+					)
+					expect(keyless.status).toBe(400)
 
 					const unsupported = yield* create({ model: "not-a-model" }, false)
 					expect(unsupported.status).toBe(400)
@@ -1056,7 +1060,6 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						})
 					const agent = yield* create("/v1/agents", {
 						name: "Second Pi previews",
-						harness: "pi",
 						model: "anthropic/claude-sonnet-5-5",
 					})
 					const second = yield* create("/v1/sessions", {
@@ -4902,7 +4905,7 @@ describe("Session model change", () => {
 						method: "POST",
 						path: `/v1/sessions/${id}/runtime`,
 						headers: AUTH_HEADERS,
-						body: { harness: "pi", model: "gpt-4o-mini" },
+						body: { model: "gpt-4o-mini" },
 					})
 					expect(changed.status).toBe(200)
 					expect(savedWorkspaces).toEqual(saved)
@@ -4933,10 +4936,9 @@ describe("Session delete", () => {
 						})
 					const path = `/v1/sessions/${deleted.id}`
 					yield* sendAndSettle(apiFetch, deleted.id, ["Hello"], 1)
-					expect(
-						(yield* call("POST", `${path}/runtime`, { harness: "pi", model: "gpt-4o-mini" }))
-							.status,
-					).toBe(200)
+					expect((yield* call("POST", `${path}/runtime`, { model: "gpt-4o-mini" })).status).toBe(
+						200,
+					)
 					yield* sendAndSettle(apiFetch, deleted.id, ["Again"], 2)
 
 					unreachable.add(conversationName(deleted.id, 1))

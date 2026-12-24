@@ -33,6 +33,7 @@ import {
 	reusedKey,
 	rejectArchived,
 	requireEmptyBody,
+	rejectWorkspaceErasing,
 } from "./HttpHelpers.ts"
 import { listPage } from "./Listing.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
@@ -221,7 +222,7 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 						return yield* reusedKey
 					}
 					if (created.status === "erasing") {
-						return yield* reject(409, `Workspace ${workspaceId} is being erased.`)
+						return yield* rejectWorkspaceErasing(workspaceId)
 					}
 					yield* tenants.directory.registerMemoryStoreDirectory(created.store.id, workspaceId)
 					if (created.status === "reused") {

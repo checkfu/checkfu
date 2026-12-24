@@ -72,6 +72,8 @@ export const AutomationClientLive = Layer.effect(
 					call("setPollingCursor", (s) => s.setPollingCursor(cursorKey, cursorValue)),
 				admitRun: (input) => call("admitRun", (s) => s.admitRun(input)),
 				releaseRun: (runId, status) => call("releaseRun", (s) => s.releaseRun(runId, status)),
+				pauseAfterRun: (runId, reason) =>
+					call("pauseAfterRun", (s) => s.pauseAfterRun(runId, reason)),
 				getDetails: () => call("getDetails", (s) => s.getDetails()),
 				patchDetails: (patch) => call("patchDetails", (s) => s.patchDetails(patch)),
 				recordVersion: (input) => call("recordVersion", (s) => s.recordVersion(input)),
@@ -151,7 +153,7 @@ export const AutomationClientLive = Layer.effect(
 				settled: () => call("settled", (s) => s.settled()),
 				getDetails: () => call("getDetails", (s) => s.getDetails()),
 				patchDetails: (patch) => call("patchDetails", (s) => s.patchDetails(patch)),
-				erase: () => call("erase", (s) => s.erase()),
+				eraseWithBranches: () => call("eraseWithBranches", (s) => s.eraseWithBranches()),
 			}
 		}
 
@@ -207,6 +209,7 @@ export const makeAutomationClientFromStores = (
 				runSync(() => s().setPollingCursor(cursorKey, cursorValue)),
 			admitRun: (input) => runSync(() => s().admitRun(input)),
 			releaseRun: (runId, status) => runSync(() => s().releaseRun(runId, status)),
+			pauseAfterRun: (runId, reason) => runSync(() => s().pauseAfterRun(runId, reason)),
 			getDetails: () => runSync(() => s().getDetails()),
 			patchDetails: (patch) =>
 				Effect.flatMap(tenantClient, (client) =>
@@ -266,7 +269,7 @@ export const makeAutomationClientFromStores = (
 			settled: () => Effect.void,
 			getDetails: () => runSync(() => s().getDetails()),
 			patchDetails: (patch) => runSync(() => s().patchDetails(patch)),
-			erase: () => runSync(() => s().eraseAll()),
+			eraseWithBranches: () => runSync(() => s().eraseAll()),
 		}
 	},
 })

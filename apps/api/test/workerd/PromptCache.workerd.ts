@@ -114,7 +114,6 @@ describe("prompt cache stability and cached-token share ratchet under workerd", 
 		const { createResource } = helpers()
 		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 			name: "Prompt cache ratchet agent",
-			harness: "pi",
 			model: "gpt-4o-mini",
 			system: STATIC_SYSTEM_PROMPT,
 		})

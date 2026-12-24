@@ -65,6 +65,7 @@ import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Duration from "effect/Duration"
+import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
@@ -445,6 +446,9 @@ export const PreloadedTurnReads = Context.Reference<PreloadedTurnReadsValue | un
 	"@checkfu/api/PreloadedTurnReads",
 	{ defaultValue: () => undefined },
 )
+
+/** A session was opened in a workspace whose deletion has begun. */
+class WorkspaceErasing extends Data.TaggedError("WorkspaceErasing") {}
 
 /** Effect service tag for the session turn coordinator. */
 export class SessionRunner extends Context.Service<SessionRunner, SessionRunnerService>()(
@@ -2318,7 +2322,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				if (published !== null && !(yield* publishSessionTo(tenants, published))) {
 					yield* stub.beginDeletion({ workspaceId: input.workspace_id })
 					yield* stub.driveDeletionCleanup().pipe(Effect.catchDefect(() => Effect.void))
-					return yield* Effect.die(new Error(`Workspace ${input.workspace_id} is being deleted`))
+					return yield* Effect.die(new WorkspaceErasing())
 				}
 				yield* stub.finishPublish()
 			}

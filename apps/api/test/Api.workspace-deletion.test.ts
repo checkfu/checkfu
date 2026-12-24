@@ -1,16 +1,18 @@
+import { WorkflowCode } from "@checkfu/domain/Automation"
 import * as Clock from "effect/Clock"
 import { vi } from "vitest"
 import { DELETED } from "@checkfu/domain/Listing"
 import { SessionId } from "@checkfu/domain/Session"
 import { ArtifactStore, artifactPrefix } from "../src/Artifacts/ArtifactStore.ts"
 import { fileContentKey } from "../src/Files/FileStore.ts"
-import { DEFAULT_STORAGE_SCOPE } from "../src/Placement.ts"
+import { DEFAULT_STORAGE_SCOPE, ObjectUpdating } from "../src/Placement.ts"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
 import { AutomationRunExecutor } from "../src/Workflow/AutomationRunExecutorService.ts"
 import { makeAutomationRunExecutor } from "../src/Workflow/AutomationRunExecutor.ts"
 import { VaultCustodySettler } from "../src/Connection/VaultCustodySettler.ts"
 import * as Exit from "effect/Exit"
-import { MemoryStoreId, WORKSPACE_HEADER, WorkspaceId } from "@checkfu/sdk/Schemas"
+import * as Fiber from "effect/Fiber"
+import { AutomationId, MemoryStoreId, WORKSPACE_HEADER, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
@@ -52,7 +54,9 @@ const inWorld = async (
 	) => Effect.Effect<
 		void,
 		never,
-		Effect.Services<typeof makeAutomationRunExecutor> | WorkspaceDeletionServices
+		| Effect.Services<typeof makeAutomationRunExecutor>
+		| Effect.Services<typeof makeApiHandler>
+		| WorkspaceDeletionServices
 	>,
 	options?: Parameters<typeof makePiDurableTestLayer>[1],
 ): Promise<void> => {
@@ -270,7 +274,7 @@ it(
 				expect(bytes(drop)).toEqual([false, 0])
 				expect(bytes(keep)).toEqual([true, 2])
 				const owner = (yield* TenantClient).forTenant(gone.workspace)
-				expect((yield* owner.getFile(drop.file))?.status).toBe("deleted")
+				expect(yield* owner.getFile(drop.file)).toMatchObject({ status: "deleted", sha256: "" })
 				expect((yield* owner.getArtifactV2(drop.artifact))?.status).toBe("deleted")
 				expect((yield* call("GET", `/v1/files/${keep.file}`, undefined, kept.headers)).status).toBe(
 					200,
@@ -497,7 +501,13 @@ it(
 				yield* Effect.exit(call("DELETE", path))
 				world.artifactStore.setFailing(false)
 				expect((yield* tenants.directory.getWorkspace(workspace_id))?.status).toBe("erasing")
-				const page: WorkspaceDeletionStep = { workspace_id, phase: "records", after: null, step: 4 }
+				const page: WorkspaceDeletionStep = {
+					workspace_id,
+					phase: "records",
+					after: null,
+					step: 4,
+					walk: 2,
+				}
 				const artifacts = yield* ArtifactStore
 				for (const after of [false, true]) {
 					const fault = runWorkspaceDeletionStep(page).pipe(
@@ -752,7 +762,7 @@ it.each(["step", "branch"])(
 					expect(sent).toEqual(["/first"])
 					const automations = yield* AutomationClient
 					const object = automations.forRun(run)
-					const branches = yield* object.erase()
+					const branches = yield* object.eraseWithBranches()
 					expect(branches).toHaveLength(mode === "branch" ? 2 : 0)
 					for (const id of [run, ...branches]) {
 						const erased = automations.forRun(id)
@@ -830,29 +840,378 @@ it(
 	},
 )
 
-it.each(["sessions", "vaults"] as const)(
+// Where the release before this one can have left a deletion: at each page, and inside its last one.
+it.each(["sessions", "runs", "vaults", "records", "file bytes", "usage"] as const)(
 	"starts over a deletion the release before this one left at its %s",
 	{ timeout: 60_000 },
-	async (phase) => {
-		await inWorld((call) =>
+	async (at) => {
+		await inWorld((call, world) =>
 			Effect.gen(function* () {
 				const gone = yield* populate(call, "Upgraded")
-				yield* (yield* TenantClient).directory.beginWorkspaceErasure(gone.workspace, false)
+				yield* upload(call, gone.headers)
+				const { workspace } = gone
+				const tenants = yield* TenantClient
+				const tenant = tenants.forTenant(workspace)
+				yield* tenants.directory.beginWorkspaceErasure(workspace, false)
+				const phase = at === "file bytes" || at === "usage" ? "records" : at
+				if (phase !== "sessions") {
+					yield* (yield* SessionRunner).deleteSession(SessionId.make(gone.session), workspace)
+				}
+				if (phase === "vaults" || phase === "records") {
+					yield* (yield* AutomationRunExecutor).requestCancel(gone.run)
+				}
+				if (phase === "records") {
+					yield* tenant.deleteVault({ id: gone.vault, workspace_id: workspace })
+				}
+				if (at === "file bytes" || at === "usage") {
+					yield* tenant.beginRecordErasure(workspace)
+					expect(yield* tenant.eraseWorkspaceBytePage(workspace)).toHaveLength(2)
+				}
+				if (at === "usage") {
+					world.tenantClient
+						.dbFor(workspace)
+						.exec("UPDATE workspace_byte_erasure SET usage_erased = 1; DELETE FROM usage_ledger")
+				}
 				let page: WorkspaceDeletionStep | null = {
-					workspace_id: gone.workspace,
+					workspace_id: workspace,
 					phase,
 					after: null,
-					step: 3,
+					step: 7,
 				}
 				while (page !== null) {
-					page = yield* runWorkspaceDeletionStep(page)
+					const next: WorkspaceDeletionStep | null = yield* runWorkspaceDeletionStep(page)
+					// the scheduler drops a page whose step is behind the one that asks for it
+					expect(next?.step ?? Infinity).toBeGreaterThan(page.step)
+					page = next
 				}
-				expect(yield* remaining(gone.workspace)).toEqual(PURGED)
-				expect(yield* records(gone)).toMatchObject({
+				expect((yield* tenants.directory.getWorkspace(workspace))?.status).toBe("erased")
+				expect(yield* remaining(workspace)).toEqual(PURGED)
+				expect(yield* records(gone)).toEqual({
+					agent: undefined,
+					environment: undefined,
+					store: undefined,
 					refs: 0,
 					automation: undefined,
 					run: undefined,
 				})
+			}),
+		)
+	},
+)
+
+it(
+	"keeps nothing written late to an erased automation, by a script still running or by any call",
+	{ timeout: 60_000 },
+	async () => {
+		const started = Promise.withResolvers<void>()
+		const answers = Promise.withResolvers<void>()
+		await inWorld((call) =>
+			Effect.gen(function* () {
+				const gone = yield* populate(call, "Script")
+				const { workspace } = gone
+				const made = yield* call(
+					"POST",
+					"/v1/automations",
+					{
+						name: "P",
+						start: "c",
+						nodes: {
+							c: { type: "code", script: "return 1", then: { out: "end", error: null } },
+							end: { type: "end", result: "D" },
+						},
+					},
+					gone.headers,
+				)
+				expect(made.status, JSON.stringify(made.body)).toBe(201)
+				const automation_id = AutomationId.make(idOf(made.body))
+				const executor = yield* makeAutomationRunExecutor.pipe(
+					Effect.provideService(WorkflowCode, {
+						run: () =>
+							Effect.promise(async () => {
+								started.resolve()
+								await answers.promise
+								return { output: "x", state_writes: { set: { note: "private" }, delete: [] } }
+							}),
+					}),
+				)
+				yield* executor.startRun({ automation_id, workspace_id: workspace, trigger_type: "manual" })
+				yield* Effect.promise(() => started.promise)
+				const elsewhere = yield* makeAutomationRunExecutor
+				yield* eraseWorkspace(workspace).pipe(
+					Effect.provideService(AutomationRunExecutor, elsewhere),
+				)
+				answers.resolve()
+				yield* Effect.promise(
+					() =>
+						new Promise<void>((resolve) => {
+							setTimeout(resolve, 500)
+						}),
+				)
+				const object = (yield* AutomationClient).forAutomation(automation_id)
+				expect(yield* object.getStateValues()).toEqual({})
+				const definition = {
+					name: "private",
+					description: null,
+					agent_id: "",
+					agent_version: 0,
+					environment_id: "",
+					text: "private",
+					schedule_json: null,
+					graph_json: "{}",
+					polling_json: null,
+					platform_config_json: null,
+					session_inputs_json: "{}",
+				}
+				for (const write of [
+					object.setStateValue("k", "private"),
+					object.upsertConfig({
+						automationId: automation_id,
+						tenantId: workspace,
+						name: "private",
+						status: "active",
+						graphJson: "{}",
+					}),
+					object.patchDetails({ description: "private" }),
+					object.recordVersion({ ...definition, version: 1 }),
+					object.setPollingCursor("k", "private"),
+					object.setSessionCursor("k", "private"),
+					object.setSamplePin("private"),
+					object.setDecisionFeedback("k", "private"),
+					object.recordMcpEventFiring({
+						firing_id: "firing",
+						subscription_id: "sub",
+						event_id: "event",
+						run_id: null,
+						payload_json: "private",
+						status: "pending",
+					}),
+				]) {
+					expect(Exit.isFailure(yield* Effect.exit(write))).toBe(true)
+				}
+				expect(yield* object.getConfig()).toBeNull()
+				expect((yield* object.getDetails()).description).toBeNull()
+				expect(yield* object.listVersions()).toEqual([])
+				expect(yield* object.listMcpEventFirings("sub", 5)).toEqual([])
+			}),
+		)
+	},
+)
+
+it(
+	"keeps a run's branches when its object still runs the release before this one",
+	{ timeout: 60_000 },
+	async () => {
+		await inWorld((call) =>
+			Effect.gen(function* () {
+				const gone = yield* populate(call, "Lagging run")
+				const automations = yield* AutomationClient
+				const run = automations.forRun(gone.run)
+				yield* run.openForkBranch("wfbranch_1", "fork")
+				// The release before this one deleted the branches with the run and answered nothing.
+				const before = {
+					...run,
+					erase: () => Effect.asVoid(run.eraseWithBranches()),
+					eraseWithBranches: () => Effect.die(new ObjectUpdating({ method: "eraseWithBranches" })),
+				}
+				const executor = yield* makeAutomationRunExecutor.pipe(
+					Effect.provideService(AutomationClient, {
+						...automations,
+						forRun: (id) => (id === gone.run ? before : automations.forRun(id)),
+					}),
+				)
+				expect(Exit.isFailure(yield* Effect.exit(executor.eraseRun(gone.run)))).toBe(true)
+				expect(yield* run.getRun()).not.toBeNull()
+				expect(yield* run.listForkBranches("fork")).toHaveLength(1)
+				yield* (yield* AutomationRunExecutor).eraseRun(gone.run)
+				expect(yield* run.getRun()).toBeNull()
+			}),
+		)
+	},
+)
+
+it(
+	"creates an automation while the workspace's object still runs the release before this one",
+	{ timeout: 60_000 },
+	async () => {
+		await inWorld((call) =>
+			Effect.gen(function* () {
+				const workspace = idOf((yield* call("POST", "/v1/workspaces", { name: "Live" })).body)
+				const headers = {
+					...AUTH_HEADERS,
+					[WORKSPACE_HEADER]: workspace,
+					"idempotency-key": "lagging",
+				}
+				const tenants = yield* TenantClient
+				const { fetch: lagging } = yield* makeApiHandler.pipe(
+					Effect.provideService(TenantClient, {
+						...tenants,
+						forTenant: (id) => {
+							const tenant = tenants.forTenant(id)
+							return {
+								...tenant,
+								recordListingRows: (rows, links) =>
+									Effect.as(tenant.recordListingRows(rows, links), undefined as unknown as boolean),
+							}
+						},
+					}),
+				)
+				const body = { name: "A", start: "end", nodes: { end: { type: "end", result: "D" } } }
+				const created = yield* sendRequest(lagging, {
+					method: "POST",
+					path: "/v1/automations",
+					body,
+					headers,
+				})
+				expect(created.status).toBe(201)
+				const id = idOf(yield* Effect.promise(() => created.json()))
+				const again = yield* call("POST", "/v1/automations", body, headers)
+				expect([again.status, idOf(again.body)]).toEqual([201, id])
+				const listed = yield* call("GET", "/v1/automations", undefined, headers)
+				expect(listed.body).toMatchObject({ data: [{ id }] })
+			}),
+		)
+	},
+)
+
+type Tenant = ReturnType<TenantClient["Service"]["forTenant"]>
+type Hold = <Args extends ReadonlyArray<unknown>, A>(
+	call: (...args: Args) => Effect.Effect<A>,
+) => (...args: Args) => Effect.Effect<A>
+interface InFlight {
+	readonly kind: string
+	readonly path: string
+	readonly body: object
+	/** the tenant write this request waits at; a session waits as it opens */
+	readonly at?: (tenant: Tenant, hold: Hold) => Partial<Tenant>
+}
+const automationBody = {
+	name: "private",
+	start: "end",
+	nodes: { end: { type: "end", result: "private" } },
+}
+const inFlight = [
+	{
+		kind: "agent",
+		path: "/v1/agents",
+		body: { name: "private", model: "gpt-4o-mini", system: "private" },
+		at: (tenant, hold) => ({ createAgentV2: hold(tenant.createAgentV2) }),
+	},
+	{
+		kind: "environment",
+		path: "/v1/environments",
+		body: { name: "private" },
+		at: (tenant, hold) => ({ createEnvironmentV2: hold(tenant.createEnvironmentV2) }),
+	},
+	{
+		kind: "vault",
+		path: "/v1/vaults",
+		body: { display_name: "private" },
+		at: (tenant, hold) => ({ createVault: hold(tenant.createVault) }),
+	},
+	{
+		kind: "memory store",
+		path: "/v1/memory_stores",
+		body: { name: "private" },
+		at: (tenant, hold) => ({ createMemoryStoreV2: hold(tenant.createMemoryStoreV2) }),
+	},
+	{
+		kind: "automation",
+		path: "/v1/automations",
+		body: automationBody,
+		at: (tenant, hold) => ({
+			claimAutomationResourceRefs: hold(tenant.claimAutomationResourceRefs),
+		}),
+	},
+	{
+		kind: "written automation",
+		path: "/v1/automations",
+		body: automationBody,
+		at: (tenant, hold) => ({ recordListingRows: hold(tenant.recordListingRows) }),
+	},
+	{ kind: "session", path: "/v1/sessions", body: { title: "private" } },
+] satisfies ReadonlyArray<InFlight>
+
+it.each(inFlight.flatMap((request) => ["during", "after"].map((when) => ({ ...request, when }))))(
+	"refuses to create a workspace $kind that arrives $when its deletion",
+	{ timeout: 60_000 },
+	async ({ path, body, at, when }) => {
+		await inWorld((call, world) =>
+			Effect.gen(function* () {
+				const gone = yield* populate(call, "Flight")
+				const { workspace } = gone
+				const reached = Promise.withResolvers<void>()
+				const go = Promise.withResolvers<void>()
+				const hold: Hold =
+					(real) =>
+					(...args) =>
+						Effect.andThen(
+							Effect.promise(() => {
+								reached.resolve()
+								return go.promise
+							}),
+							Effect.suspend(() => real(...args)),
+						)
+				const tenants = yield* TenantClient
+				const automations = yield* AutomationClient
+				const runner = yield* SessionRunner
+				const opened = new Set<string>()
+				const { fetch: slow } = yield* makeApiHandler.pipe(
+					Effect.provideService(TenantClient, {
+						...tenants,
+						forTenant: (id) => {
+							const tenant = tenants.forTenant(id)
+							return { ...tenant, ...at?.(tenant, hold) }
+						},
+					}),
+					Effect.provideService(SessionRunner, {
+						...runner,
+						openSession: at === undefined ? hold(runner.openSession) : runner.openSession,
+					}),
+					Effect.provideService(AutomationClient, {
+						...automations,
+						forAutomation: (id) => {
+							opened.add(id)
+							return automations.forAutomation(id)
+						},
+					}),
+				)
+				const pending = yield* Effect.forkChild(
+					sendRequest(slow, {
+						method: "POST",
+						path,
+						body:
+							at === undefined
+								? { ...body, agent: gone.agent, environment_id: gone.environment_id }
+								: body,
+						headers: { ...gone.headers },
+					}).pipe(Effect.scoped),
+				)
+				yield* Effect.promise(() => reached.promise)
+				yield* tenants.directory.beginWorkspaceErasure(workspace, false)
+				let page: WorkspaceDeletionStep | null = firstWorkspaceDeletionStep(workspace)
+				while (page !== null && (when === "after" || page.phase !== "records")) {
+					page = yield* runWorkspaceDeletionStep(page)
+				}
+				go.resolve()
+				const response = yield* Fiber.join(pending)
+				expect([response.status, yield* Effect.promise(() => response.json())]).toMatchObject([
+					409,
+					{ error: { message: `Workspace ${workspace} is being erased.` } },
+				])
+				while (page !== null) {
+					page = yield* runWorkspaceDeletionStep(page)
+				}
+				const db = world.tenantClient.dbFor(workspace)
+				const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()
+				for (const { name } of tables) {
+					expect(
+						JSON.stringify(db.prepare(`SELECT * FROM "${String(name)}"`).all()),
+						String(name),
+					).not.toContain("private")
+				}
+				for (const id of opened) {
+					expect(yield* automations.forAutomation(id).getConfig()).toBeNull()
+				}
 			}),
 		)
 	},

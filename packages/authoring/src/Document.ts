@@ -12,7 +12,6 @@ import {
 	maxProjectSourceBytes,
 	savedAutomationDefinition,
 } from "./Project.ts"
-import type { AgentDefinition } from "./Project.ts"
 import { parseYamlMapping } from "./Yaml.ts"
 
 const markdownStart = /^---[ \t]*\r?\n/u
@@ -102,7 +101,7 @@ export const agentDefinitionYaml = ({
 	stream_idle_timeout_seconds,
 	max_identical_tool_calls,
 	handoff_tools,
-}: AgentDefinition): string =>
+}: CreateAgentBody): string =>
 	YAML.stringify(
 		{
 			name,
@@ -136,7 +135,7 @@ export const agentDefinitionYaml = ({
 		{ lineWidth: 0 },
 	)
 
-const agentDefinitionMarkdown = (body: AgentDefinition): string => {
+const agentDefinitionMarkdown = (body: CreateAgentBody): string => {
 	const { system } = body
 	const inline =
 		system === undefined || system === null || system === "" || normalizeProse(system) !== system
@@ -188,7 +187,7 @@ const projectFiles = async (
 }
 
 export const agentProjectFiles = (
-	agent: AgentDefinition & { readonly id: string },
+	agent: CreateAgentBody & { readonly id: string },
 	baseUrl: string,
 ) => {
 	const stem = nameStem(agent.name, "agent")

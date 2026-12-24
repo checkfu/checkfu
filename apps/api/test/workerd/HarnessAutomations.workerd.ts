@@ -89,7 +89,6 @@ it.for(AGENT_HARNESSES)(
 		})
 		const agent = await createResource("/v1/agents", {
 			name: "Handoff reviewer",
-			harness,
 			model: productModels[harness],
 			skills: [{ type: "skill", artifact_id: skill.id }],
 		})
@@ -159,7 +158,6 @@ it.for(AGENT_HARNESSES)(
 		const { apiJson, createResource, pollResourceReady, listAllEvents } = helpers()
 		const agent = await createResource("/v1/agents", {
 			name: "Delegated handoff reviewer",
-			harness,
 			model: productModels[harness],
 		})
 		const environment = await createResource("/v1/environments", { name: "Delegated handoff" })
@@ -229,7 +227,6 @@ it.for(AGENT_HARNESSES)(
 		expect(session.agent).toMatchObject({
 			id: agent.id,
 			version: 1,
-			harness,
 			model: { id: productModels[harness] },
 		})
 		const events = await listAllEvents(sessionId)
@@ -308,7 +305,6 @@ it.for(repositoryPushCases)(
 		const { createResource, listAllEvents } = helpers()
 		const agent = await createResource("/v1/agents", {
 			name: "Publish a repository branch",
-			harness,
 			model: productModels[harness],
 		})
 		const environment = await createResource("/v1/environments", { name: "Repository handoff" })
