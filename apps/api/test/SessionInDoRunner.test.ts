@@ -1083,6 +1083,85 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 		},
 	)
 
+	it.each(["hangs", "fails"] as const)(
+		"runs the next turn while the webhook of the last one %s",
+		async (delivery) => {
+			const db = new DatabaseSync(":memory:")
+			let clockMs = 1_701_000_000_000
+			let armedAt: number | null = null
+			const now = () => clockMs
+			const tenantMem = makeTenantClientMemory(now)
+			const repoMem = makeRepoClientMemory(now)
+			const sessionId = SessionId.make(`sesn_webhook_${delivery}`)
+			const published: Array<string> = []
+			let broken = true
+			const controller = makeSessionObjectController({
+				sql: makeNodeDoSql(db),
+				now,
+				alarmPlatform: {
+					getAlarm: () => armedAt,
+					setAlarm: (dueAt) => {
+						armedAt = dueAt
+					},
+					deleteAlarm: () => {
+						armedAt = null
+					},
+				},
+				tenants: tenantMem.service,
+				repos: repoMem.service,
+				harness: makeStubHarness(({ turn }) => Effect.succeed(makeReply(`Answer ${turn}`))),
+				webhookEvents: {
+					publish: (event) =>
+						event.event_type !== "session.status_idled"
+							? Effect.void
+							: broken
+								? delivery === "hangs"
+									? Effect.never
+									: Effect.die(new Error("The delivery queue is down"))
+								: Effect.sync(() => {
+										published.push(event.event_id)
+									}),
+				},
+			})
+			const alarm = () => {
+				armedAt = null
+				return controller.fireAlarm(clockMs)
+			}
+			const rpc = makeSimulatedDoRpcClient(() => controller)
+			try {
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, yield* Effect.scope)
+						const ids = { session_id: sessionId, workspace_id: WORKSPACE_ID }
+						yield* runner.openSession(makeOpenSessionInput(sessionId))
+						yield* runner.sendUserMessage({ ...ids, text: "one" })
+						yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
+						const first = alarm()
+						if (delivery === "fails") {
+							yield* Effect.promise(() => first)
+						}
+						yield* runner.sendUserMessage({ ...ids, text: "two" })
+						expect(yield* runner.waitForTurnSettlement(sessionId, 2, "2 seconds")).toMatchObject({
+							settled: true,
+							snapshot: { status: "idle" },
+						})
+						if (delivery === "fails") {
+							broken = false
+							clockMs += 60_000
+							yield* Effect.promise(alarm)
+							expect(published).toHaveLength(2)
+							expect(controller.store.countPendingOutbox()).toBe(0)
+						}
+					}).pipe(Effect.scoped),
+				)
+			} finally {
+				db.close()
+				tenantMem.close()
+				repoMem.close()
+			}
+		},
+	)
+
 	it("answers a confirmation nobody gave by its deadline from the object's alarm and finishes the turn", async () => {
 		const db = new DatabaseSync(":memory:")
 		let clockMs = 1_700_800_000_000
