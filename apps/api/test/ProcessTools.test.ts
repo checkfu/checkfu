@@ -20,6 +20,7 @@ import {
 	readProcessTimes,
 	runProcessTool,
 	startProcess,
+	stopProcess,
 } from "../src/Workspace/ProcessTools.ts"
 import { SESSION_STATE_DIRECTORY } from "../src/Workspace/WorkspacePolicy.ts"
 import type { MachineScript, ProcessRan } from "../src/Workspace/ProcessTools.ts"
@@ -185,6 +186,36 @@ describe("background process tools", () => {
 			machine.remove()
 		}
 	}, 20_000)
+
+	it("keeps the end of a command that had ended when it was stopped", async () => {
+		const machine = makeLocalMachine()
+		const { signal } = new AbortController()
+		const id = "p000000000003"
+		try {
+			await startProcess(
+				machine.run,
+				{ id, cwd: machine.workspace, command: "exit 0", startedBy: "api", maxSeconds: 0 },
+				signal,
+			)
+			const states = async () =>
+				(await listProcesses(machine.run, signal)).map(({ state }) => state)
+			await expect.poll(states).toEqual(["exited 0"])
+			const folder = join(machine.workspace, ".checkfu", "processes")
+			const ended = new Date(Date.now() - 60_000)
+			utimesSync(join(folder, `${id}.pid`), ended, ended)
+			utimesSync(join(folder, `${id}.exit`), ended, ended)
+			await stopProcess(machine.run, id, signal)
+			const { output } = await machine.run(
+				PROCESS_TIMES_SCRIPT,
+				[],
+				{ cwd: "/", seconds: 5 },
+				signal,
+			)
+			expect((readProcessTimes(output, 0) ?? []).map(({ from, to }) => to - from)).toEqual([0])
+		} finally {
+			machine.remove()
+		}
+	})
 
 	it("keeps a process's files out of a repository made at the workspace", async () => {
 		const workspace = mkdtempSync(join(tmpdir(), "checkfu-workspace-"))
