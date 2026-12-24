@@ -35286,6 +35286,24 @@
 				}
 			]
 		},
+		"checkfu sessions wait": {
+			"command": "checkfu sessions wait",
+			"args": [],
+			"flags": [
+				{
+					"name": "session-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "timeout",
+					"aliases": [],
+					"required": false,
+					"type": "SECONDS"
+				}
+			]
+		},
 		"checkfu sessions:browser": {
 			"command": "checkfu sessions:browser",
 			"args": [],
