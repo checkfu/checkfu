@@ -6,8 +6,6 @@ import { REPO_ROOT, apiAt, startAlchemyDev, stripAnsi } from "./WorkerdStack.ts"
 
 const UNUSED_PROVIDER = "http://127.0.0.1:1"
 
-const acceptance = { tags: ["acceptance"], timeout: 180_000 }
-
 interface Run {
 	readonly id: string
 	readonly status: string
@@ -110,73 +108,85 @@ describe("this release's API over the previous release's Automation objects", ()
 			body: { node: "review", resolution },
 		})
 
-	it("cancels a waiting run of the previous release once", acceptance, async () => {
-		const run = await start(
-			await createAutomation({
-				name: "Cancel",
-				start: "hold",
-				nodes: { hold: { type: "wait", for: 3600, then: { out: null } } },
-			}),
-		)
-		await reaches(run, { status: "waiting" })
-		const cancel = () => current.apiJson(`/v1/automation_runs/${run}/cancel`, { method: "POST" })
-		const cancelled = await cancel()
-		expect(cancelled.status, JSON.stringify(cancelled.body)).toBe(200)
-		await reaches(run, { status: "cancelled" })
-		expect((await cancel()).status).toBe(409)
-		await reaches(run, { status: "cancelled" })
-	})
+	it(
+		"cancels a waiting run of the previous release once",
+		{ tags: ["acceptance"], timeout: 180_000 },
+		async () => {
+			const run = await start(
+				await createAutomation({
+					name: "Cancel",
+					start: "hold",
+					nodes: { hold: { type: "wait", for: 3600, then: { out: null } } },
+				}),
+			)
+			await reaches(run, { status: "waiting" })
+			const cancel = () => current.apiJson(`/v1/automation_runs/${run}/cancel`, { method: "POST" })
+			const cancelled = await cancel()
+			expect(cancelled.status, JSON.stringify(cancelled.body)).toBe(200)
+			await reaches(run, { status: "cancelled" })
+			expect((await cancel()).status).toBe(409)
+			await reaches(run, { status: "cancelled" })
+		},
+	)
 
-	it("completes a run of the previous release whose approval it answers", acceptance, async () => {
-		const run = await start(
-			await createAutomation({
-				name: "Approve",
+	it(
+		"completes a run of the previous release whose approval it answers",
+		{ tags: ["acceptance"], timeout: 180_000 },
+		async () => {
+			const run = await start(
+				await createAutomation({
+					name: "Approve",
+					start: "review",
+					nodes: { review, done: { type: "end", result: "Approved" } },
+				}),
+			)
+			await reaches(run, { status: "waiting" })
+			const answered = await answer(run, "approved")
+			expect(answered.status, JSON.stringify(answered.body)).toBe(200)
+			await reaches(run, { status: "succeeded", result: "Approved" })
+			await answer(run, "declined")
+			await reaches(run, { status: "succeeded", result: "Approved" })
+		},
+	)
+
+	it(
+		"tells the previous release's parent run that its child ended",
+		{ tags: ["acceptance"], timeout: 180_000 },
+		async () => {
+			const child = await createAutomation({
+				name: "Child",
 				start: "review",
 				nodes: { review, done: { type: "end", result: "Approved" } },
-			}),
-		)
-		await reaches(run, { status: "waiting" })
-		const answered = await answer(run, "approved")
-		expect(answered.status, JSON.stringify(answered.body)).toBe(200)
-		await reaches(run, { status: "succeeded", result: "Approved" })
-		await answer(run, "declined")
-		await reaches(run, { status: "succeeded", result: "Approved" })
-	})
-
-	it("tells the previous release's parent run that its child ended", acceptance, async () => {
-		const child = await createAutomation({
-			name: "Child",
-			start: "review",
-			nodes: { review, done: { type: "end", result: "Approved" } },
-		})
-		const parent = await start(
-			await createAutomation({
-				name: "Parent",
-				start: "sub",
-				nodes: {
-					sub: {
-						type: "run",
-						automation_id: child,
-						timeout: 3600,
-						then: { out: "after", error: null },
+			})
+			const parent = await start(
+				await createAutomation({
+					name: "Parent",
+					start: "sub",
+					nodes: {
+						sub: {
+							type: "run",
+							automation_id: child,
+							timeout: 3600,
+							then: { out: "after", error: null },
+						},
+						after: { type: "end", result: "Child ended" },
 					},
-					after: { type: "end", result: "Child ended" },
-				},
-			}),
-		)
-		const childRun = `arun_${child}_1`
-		await reaches(childRun, { status: "waiting" })
-		// a run that waits for its child shows as running
-		await reaches(parent, { status: "running" })
-		const answered = await answer(childRun, "approved")
-		expect(answered.status, JSON.stringify(answered.body)).toBe(200)
-		await reaches(childRun, { status: "succeeded", result: "Approved" })
-		await reaches(parent, { status: "succeeded", result: "Child ended" })
-	})
+				}),
+			)
+			const childRun = `arun_${child}_1`
+			await reaches(childRun, { status: "waiting" })
+			// a run that waits for its child shows as running
+			await reaches(parent, { status: "running" })
+			const answered = await answer(childRun, "approved")
+			expect(answered.status, JSON.stringify(answered.body)).toBe(200)
+			await reaches(childRun, { status: "succeeded", result: "Approved" })
+			await reaches(parent, { status: "succeeded", result: "Child ended" })
+		},
+	)
 
 	it(
 		"answers a start on the previous release's Automation with 201 or a retryable 503, without showing the retry",
-		acceptance,
+		{ tags: ["acceptance"], timeout: 180_000 },
 		async () => {
 			const automation = await createAutomation({
 				name: "Start",
