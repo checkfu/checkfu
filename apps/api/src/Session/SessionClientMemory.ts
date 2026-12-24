@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite"
 import * as Layer from "effect/Layer"
 import type { RepoClientService } from "../Repo/RepoClient.ts"
-import type { DoSql, SqlBinding, SqlRow } from "../Sqlite/SqlStorage.ts"
+import { makeNodeDoSql } from "../Sqlite/NodeSqlStorage.ts"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
 import type { AutomationClientService } from "../Workflow/AutomationClient.ts"
 import { makeSessionObjectController } from "./Session.do.ts"
@@ -13,28 +13,6 @@ import type {
 import { SessionClient } from "./SessionClient.ts"
 import type { SessionClientService } from "./SessionClient.ts"
 import type { SessionSpilloverR2Port, SessionStore } from "./SessionStore.ts"
-
-const wrapNodeSqlite = (db: DatabaseSync): DoSql => ({
-	exec: (query: string, ...bindings: ReadonlyArray<SqlBinding>): Iterable<SqlRow> => {
-		const stmt = db.prepare(query)
-		if (stmt.columns().length > 0) {
-			return stmt.all(...bindings) as ReadonlyArray<SqlRow>
-		}
-		stmt.run(...bindings)
-		return []
-	},
-	transaction: <A>(fn: () => A): A => {
-		db.exec("BEGIN IMMEDIATE")
-		try {
-			const out = fn()
-			db.exec("COMMIT")
-			return out
-		} catch (error) {
-			db.exec("ROLLBACK")
-			throw error
-		}
-	},
-})
 
 /** Optional collaborator services wired into in-memory `SessionDO` controllers for tests. */
 export interface SessionClientMemoryOptions {
@@ -92,7 +70,7 @@ export const makeSessionClientMemory = (
 			const db = dbs.get(sessionId) ?? new DatabaseSync(":memory:")
 			dbs.set(sessionId, db)
 			controller = makeSessionObjectController({
-				sql: wrapNodeSqlite(db),
+				sql: makeNodeDoSql(db),
 				alarmPlatform: {
 					setAlarm: (atMs) => {
 						scheduledAlarms.set(sessionId, atMs)
