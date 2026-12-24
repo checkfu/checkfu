@@ -1,6 +1,7 @@
 import * as Context from "effect/Context"
 import { MetricWriter } from "../MetricWriter.ts"
 import { observeDatabase } from "../Sqlite/DatabasePressure.ts"
+import type { AuditFilter } from "../Audit/AuditStore.ts"
 import type { ExperimentChange } from "./TenantExperiments.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type { WorkspaceRequestsPerMinute } from "@checkfu/sdk/Limits"
@@ -227,7 +228,7 @@ export type TenantObjectShape = {
 	readonly insertAuditChainRow: (row: TenantAuditChainRow) => Effect.Effect<void>
 	readonly listAuditChainRows: (
 		workspaceId: string,
-		options?: { readonly action?: string; readonly limit?: number; readonly page?: number },
+		options?: AuditFilter & { readonly limit?: number; readonly page?: number },
 	) => Effect.Effect<{
 		readonly records: ReadonlyArray<TenantAuditChainRow>
 		readonly next_page: string | null

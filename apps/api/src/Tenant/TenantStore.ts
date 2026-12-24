@@ -3,6 +3,7 @@ import { makeAgentProfiles } from "./TenantAgentProfiles.ts"
 import { makeExperiments } from "./TenantExperiments.ts"
 import { makeTenantGoals } from "./TenantGoals.ts"
 import { makeTenantHistoryStores } from "./TenantHistoryStores.ts"
+import type { AuditFilter } from "../Audit/AuditStore.ts"
 import type { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
 import { applyMigrations } from "../Sqlite/Migrations.ts"
 import {
@@ -362,8 +363,7 @@ export interface TenantAuditChainChronologicalPage {
 }
 
 /** Options for keyset-paginated chronological audit chain reads inside `TenantDO`. */
-export interface TenantAuditChainChronologicalOptions {
-	readonly action?: string
+export interface TenantAuditChainChronologicalOptions extends AuditFilter {
 	readonly after_sequence?: number
 	readonly limit?: number
 }
@@ -684,6 +684,24 @@ const decodeApiKey = (row: SqlRow): ApiKeyRecord => ({
 	lastUsedAt: rowNullableNumber(row, "last_used_at"),
 	createdAt: rowNumber(row, "created_at"),
 })
+
+const auditWhere = (workspaceId: string, filter: AuditFilter = {}) => {
+	const clauses: Array<string> = []
+	const bindings: Array<SqlBinding> = []
+	const where = (clause: string, value: SqlBinding | undefined): void => {
+		if (value !== undefined) {
+			clauses.push(clause)
+			bindings.push(value)
+		}
+	}
+	where("workspace_id = ?", workspaceId)
+	where("action = ?", filter.action)
+	where("actor_id = ?", filter.actor_id)
+	where("resource_id = ?", filter.resource_id)
+	where("occurred_at_ms >= ?", filter.from_ms)
+	where("occurred_at_ms < ?", filter.to_ms)
+	return { clauses, bindings }
+}
 
 /** Creates the composite SQLite store powering a single `TenantDO` instance. */
 export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
@@ -1152,16 +1170,11 @@ ORDER BY 1 LIMIT ?`,
 
 	const listAuditChainRows = (
 		workspaceId: string,
-		options?: { readonly action?: string; readonly limit?: number; readonly page?: number },
+		options?: AuditFilter & { readonly limit?: number; readonly page?: number },
 	): TenantAuditChainPage => {
 		const cursorSeq = options?.page
 		const limit = Math.max(1, Math.min(options?.limit ?? 50, 100))
-		const clauses: Array<string> = ["workspace_id = ?"]
-		const bindings: Array<SqlBinding> = [workspaceId]
-		if (options?.action !== undefined) {
-			clauses.push("action = ?")
-			bindings.push(options.action)
-		}
+		const { clauses, bindings } = auditWhere(workspaceId, options)
 		if (cursorSeq !== undefined) {
 			clauses.push("sequence < ?")
 			bindings.push(cursorSeq)
@@ -1190,12 +1203,7 @@ ORDER BY 1 LIMIT ?`,
 		options?: TenantAuditChainChronologicalOptions,
 	): TenantAuditChainChronologicalPage => {
 		const limit = Math.max(1, Math.min(Math.floor(options?.limit ?? 250), 500))
-		const clauses: Array<string> = ["workspace_id = ?"]
-		const bindings: Array<SqlBinding> = [workspaceId]
-		if (options?.action !== undefined) {
-			clauses.push("action = ?")
-			bindings.push(options.action)
-		}
+		const { clauses, bindings } = auditWhere(workspaceId, options)
 		if (options?.after_sequence !== undefined && Number.isSafeInteger(options.after_sequence)) {
 			clauses.push("sequence > ?")
 			bindings.push(options.after_sequence)

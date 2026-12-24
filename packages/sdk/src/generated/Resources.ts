@@ -3820,7 +3820,15 @@ export class EffectAuditResource {
 			EffectFlatMap(forbidIdempotencyKey("audit.export", options), () =>
 				executeWithRetries(this.#runtime, "checkfu.audit.export", "idempotent", options, () =>
 					this.#runtime.raw.audit.export({
-						query: params?.["action"] === undefined ? {} : { action: params?.["action"] },
+						query: {
+							...(params?.["action"] === undefined ? {} : { action: params["action"] }),
+							...(params?.["actor_id"] === undefined ? {} : { actor_id: params["actor_id"] }),
+							...(params?.["resource_id"] === undefined
+								? {}
+								: { resource_id: params["resource_id"] }),
+							...(params?.["from"] === undefined ? {} : { from: params["from"] }),
+							...(params?.["to"] === undefined ? {} : { to: params["to"] }),
+						},
 						responseMode: "decoded-and-response",
 					}),
 				),
@@ -3852,6 +3860,12 @@ export class EffectAuditResource {
 					this.#runtime.raw.audit.list({
 						query: {
 							...(params?.["action"] === undefined ? {} : { action: params["action"] }),
+							...(params?.["actor_id"] === undefined ? {} : { actor_id: params["actor_id"] }),
+							...(params?.["resource_id"] === undefined
+								? {}
+								: { resource_id: params["resource_id"] }),
+							...(params?.["from"] === undefined ? {} : { from: params["from"] }),
+							...(params?.["to"] === undefined ? {} : { to: params["to"] }),
 							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
 							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
 						},

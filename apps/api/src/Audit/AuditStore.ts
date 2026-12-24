@@ -40,22 +40,34 @@ export interface AuditChronologicalPage {
 	readonly next_after_sequence: number | null
 }
 
+/** Which records of a workspace to read; `to_ms` is exclusive. */
+export interface AuditFilter {
+	readonly action?: string
+	readonly actor_id?: string
+	readonly resource_id?: string
+	readonly from_ms?: number
+	readonly to_ms?: number
+}
+
+const matches = (row: StoredAuditRow, filter: AuditFilter = {}): boolean =>
+	(filter.action === undefined || row.action === filter.action) &&
+	(filter.actor_id === undefined || row.actor_id === filter.actor_id) &&
+	(filter.resource_id === undefined || row.resource_id === filter.resource_id) &&
+	(filter.from_ms === undefined || row.occurred_at_ms >= filter.from_ms) &&
+	(filter.to_ms === undefined || row.occurred_at_ms < filter.to_ms)
+
 export interface AuditStoreService {
 	readonly insert: (row: StoredAuditRow) => Effect.Effect<void>
 	readonly list: (
 		workspaceId: WorkspaceId,
-		options?: { readonly action?: string; readonly limit?: number; readonly page?: number },
+		options?: AuditFilter & { readonly limit?: number; readonly page?: number },
 	) => Effect.Effect<{
 		readonly records: ReadonlyArray<StoredAuditRow>
 		readonly next_page: string | null
 	}>
 	readonly listChronologicalPage: (
 		workspaceId: WorkspaceId,
-		options?: {
-			readonly action?: string
-			readonly after_sequence?: number
-			readonly limit?: number
-		},
+		options?: AuditFilter & { readonly after_sequence?: number; readonly limit?: number },
 	) => Effect.Effect<AuditChronologicalPage>
 }
 
@@ -122,7 +134,7 @@ export const makeAuditStoreMemory = () => {
 					.filter(
 						(row) =>
 							row.workspace_id === workspaceId &&
-							(options?.action === undefined || row.action === options.action) &&
+							matches(row, options) &&
 							(cursorSeq === undefined || row.sequence < cursorSeq),
 					)
 					.toSorted((a, b) => b.sequence - a.sequence)
@@ -145,7 +157,7 @@ export const makeAuditStoreMemory = () => {
 					.filter(
 						(row) =>
 							row.workspace_id === workspaceId &&
-							(options?.action === undefined || row.action === options.action) &&
+							matches(row, options) &&
 							(afterSequence === undefined ||
 								!Number.isSafeInteger(afterSequence) ||
 								row.sequence > afterSequence),

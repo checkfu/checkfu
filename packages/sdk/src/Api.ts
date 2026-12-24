@@ -13630,13 +13630,37 @@ const Decisions = HttpApiGroup.make("decisions")
 	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
+export const AuditFilterQuery = Schema.Struct({
+	action: Schema.optionalKey(Schema.String.annotate({ description: "Only this action." })),
+	actor_id: Schema.optionalKey(
+		Schema.String.annotate({
+			description: "Only changes made by this actor: an API key ID, `root` or a session ID.",
+		}),
+	),
+	resource_id: Schema.optionalKey(
+		Schema.String.annotate({ description: "Only changes to this resource." }),
+	),
+	from: Schema.optionalKey(
+		Schema.DateTimeUtcFromString.pipe(
+			Schema.annotateEncoded({
+				description: "Only records from this RFC 3339 UTC time on.",
+			}),
+		),
+	),
+	to: Schema.optionalKey(
+		Schema.DateTimeUtcFromString.pipe(
+			Schema.annotateEncoded({
+				description: "Only records before this RFC 3339 UTC time.",
+			}),
+		),
+	),
+})
+
 const Audit = HttpApiGroup.make("audit")
 	.add(
 		HttpApiEndpoint.get("list", "/v1/audit", {
 			query: {
-				action: Schema.optionalKey(
-					Schema.String.annotate({ description: "Filter by action name." }),
-				),
+				...AuditFilterQuery.fields,
 				limit: Schema.optionalKey(ListLimitFromString),
 				page: Schema.optionalKey(NextPage),
 			},
@@ -13675,11 +13699,7 @@ const Audit = HttpApiGroup.make("audit")
 	)
 	.add(
 		HttpApiEndpoint.get("export", "/v1/audit/export", {
-			query: {
-				action: Schema.optionalKey(
-					Schema.String.annotate({ description: "Optional action filter." }),
-				),
-			},
+			query: AuditFilterQuery.fields,
 			success: AuditExportResponse,
 			error: [...HandlerErrors, ERRORS[403]],
 		})

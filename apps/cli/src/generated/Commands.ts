@@ -2361,13 +2361,65 @@ const auditExportCommandSpec: GeneratedOperationDescriptor = {
 			kind: "string",
 			required: false,
 		},
+		{
+			propName: "actorId",
+			flagName: "actor-id",
+			wireName: "actor_id",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "resourceId",
+			flagName: "resource-id",
+			wireName: "resource_id",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "from",
+			flagName: "from",
+			wireName: "from",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "to",
+			flagName: "to",
+			wireName: "to",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
 const auditExportCommand = CommandMake(
 	"export",
 	{
-		action: FlagString("action").pipe(FlagWithDescription("Optional action filter."), FlagOptional),
+		action: FlagString("action").pipe(FlagWithDescription("Only this action."), FlagOptional),
+		actorId: FlagString("actor-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription(
+				"Only changes made by this actor: an API key ID, `root` or a session ID.",
+			),
+			FlagOptional,
+		),
+		resourceId: FlagString("resource-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Only changes to this resource."),
+			FlagOptional,
+		),
+		from: FlagString("from").pipe(
+			FlagWithDescription("Only records from this RFC 3339 UTC time on."),
+			FlagOptional,
+		),
+		to: FlagString("to").pipe(
+			FlagWithDescription("Only records before this RFC 3339 UTC time."),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(auditExportCommandSpec, flags),
 ).pipe(
@@ -2386,6 +2438,38 @@ const auditListCommandSpec: GeneratedOperationDescriptor = {
 			propName: "action",
 			flagName: "action",
 			wireName: "action",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "actorId",
+			flagName: "actor-id",
+			wireName: "actor_id",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "resourceId",
+			flagName: "resource-id",
+			wireName: "resource_id",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "from",
+			flagName: "from",
+			wireName: "from",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "to",
+			flagName: "to",
+			wireName: "to",
 			location: "query",
 			kind: "string",
 			required: false,
@@ -2412,7 +2496,27 @@ const auditListCommandSpec: GeneratedOperationDescriptor = {
 const auditListCommand = CommandMake(
 	"list",
 	{
-		action: FlagString("action").pipe(FlagWithDescription("Filter by action name."), FlagOptional),
+		action: FlagString("action").pipe(FlagWithDescription("Only this action."), FlagOptional),
+		actorId: FlagString("actor-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription(
+				"Only changes made by this actor: an API key ID, `root` or a session ID.",
+			),
+			FlagOptional,
+		),
+		resourceId: FlagString("resource-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Only changes to this resource."),
+			FlagOptional,
+		),
+		from: FlagString("from").pipe(
+			FlagWithDescription("Only records from this RFC 3339 UTC time on."),
+			FlagOptional,
+		),
+		to: FlagString("to").pipe(
+			FlagWithDescription("Only records before this RFC 3339 UTC time."),
+			FlagOptional,
+		),
 		limit: FlagString("limit").pipe(
 			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
 			FlagOptional,

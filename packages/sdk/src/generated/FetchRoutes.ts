@@ -66,9 +66,9 @@ export const artifactsVersionsList =
 export const artifactsVersionsRetrieve =
 	"artifacts.versions.retrieve GET /v1/artifacts/{artifact_id}/versions/{version} 0" as SdkFetchRoute<"artifacts.versions.retrieve">
 export const auditExport =
-	"audit.export GET /v1/audit/export 0 action" as SdkFetchRoute<"audit.export">
+	"audit.export GET /v1/audit/export 0 action actor_id resource_id from to" as SdkFetchRoute<"audit.export">
 export const auditList =
-	"audit.list GET /v1/audit 0 action limit page" as SdkFetchRoute<"audit.list">
+	"audit.list GET /v1/audit 0 action actor_id resource_id from to limit page" as SdkFetchRoute<"audit.list">
 export const auditVerify = "audit.verify GET /v1/audit/verify 0" as SdkFetchRoute<"audit.verify">
 export const automationRunsBatchItems =
 	"automationRuns.batchItems GET /v1/automation_runs/{automation_run_id}/steps/{node}/batch_items 0 visit status page limit" as SdkFetchRoute<"automationRuns.batchItems">
