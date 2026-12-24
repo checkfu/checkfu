@@ -1,3 +1,4 @@
+import { requestSchemaMessage } from "@checkfu/sdk/RequestFields"
 import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
 import {
 	sessionModelSpendLimitOf,
@@ -2779,7 +2780,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								}),
 							),
 					),
-				).pipe(Effect.catchTag("SchemaError", (error) => reject(400, error.message)))
+				).pipe(Effect.catchTag("SchemaError", (error) => reject(400, requestSchemaMessage(error))))
 
 				const spendLimit = sessionModelSpendLimitOf(payload)
 				const firstMessage = messages[0]

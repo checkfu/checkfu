@@ -10612,7 +10612,7 @@
 						"turn_timeout_seconds"
 					],
 					"requiredFields": ["model", "name"],
-					"schemaHash": "0997fd56334f41b7e58f12768fc7cddb15f72b75700e7e788f1b6bacca6a6370"
+					"schemaHash": "e2deb1348d89a1563d9a40da880a0082abb3efcf7c3cd02f23a63fe2f67c98be"
 				},
 				"responses": {
 					"201": {
@@ -10743,7 +10743,7 @@
 						"version"
 					],
 					"requiredFields": [],
-					"schemaHash": "6fa1a6d042d37c194502ff265bcbebbbad2bbb501e49eaa7f4380d7d5869111c"
+					"schemaHash": "5d14f62499bcf8510d8ffe19ecf38b0eadc5cebf509c7050839a414baef0f761"
 				},
 				"responses": {
 					"200": {
@@ -21155,7 +21155,7 @@
 						"turn_timeout_seconds"
 					],
 					"requiredFields": ["model", "name"],
-					"schemaHash": "0997fd56334f41b7e58f12768fc7cddb15f72b75700e7e788f1b6bacca6a6370"
+					"schemaHash": "e2deb1348d89a1563d9a40da880a0082abb3efcf7c3cd02f23a63fe2f67c98be"
 				},
 				"responses": {
 					"200": {
@@ -21690,7 +21690,7 @@
 			"AgentDraft": {
 				"fields": ["base_version", "changes", "updated_at"],
 				"required": ["base_version", "changes", "updated_at"],
-				"schemaHash": "a36d33cbe7588c0fc483a1fab2f44f5409c45f129669966ef9b500b49846bef3"
+				"schemaHash": "b29f03f7c32e976a0ab3aa8acefd8990b6e504894bb960e9a7929783925a34fa"
 			},
 			"AgentGitIdentity": {
 				"fields": ["email", "name"],
@@ -25303,6 +25303,7 @@
 					"RepositoryTokenText",
 					"RepositoryUrl",
 					"REQUEST_ID_HEADER",
+					"RequestedAgentSubagents",
 					"RequestId",
 					"RequiresActionStopReason",
 					"RequiresActionTimeoutSeconds",
@@ -26902,6 +26903,7 @@
 					"RepositoryToken",
 					"RepositoryTokenText",
 					"RepositoryUrl",
+					"RequestedAgentSubagents",
 					"RequiresActionStopReason",
 					"RequiresActionTimeoutSeconds",
 					"RESERVED_ENVIRONMENT_VARIABLE_PREFIX",
@@ -36975,7 +36977,7 @@
 			],
 			"required": ["model", "name"],
 			"defs": ["AgentGitIdentity"],
-			"schemaHash": "1e5c30cb897c367bafc13a0670b6fc90d80f3188e8a8704e5046598c7e38a65b"
+			"schemaHash": "7f3cb4c426c957f6ab0ea9cf112ba26fbd33906fcbc5329a32d57c3ab3f56ad2"
 		},
 		"automation": {
 			"fields": [

@@ -132,8 +132,7 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 							)
 						}
 						const hardLimit = payload.hard_limit
-						const softLimit =
-							payload.soft_limit === undefined ? Math.floor(hardLimit * 0.8) : payload.soft_limit
+						const softLimit = payload.soft_limit ?? Math.max(1, Math.floor(hardLimit * 0.8))
 						if (softLimit > hardLimit) {
 							return yield* reject(400, "soft_limit must be less than or equal to hard_limit.")
 						}

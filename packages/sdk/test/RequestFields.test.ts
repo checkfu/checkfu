@@ -1,6 +1,7 @@
 import { expect, it } from "vitest"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
+import { fieldPath } from "../src/FieldPath.ts"
 import { requestSchemaMessage } from "../src/RequestFields.ts"
 import { AutomationNode } from "../src/Schemas.ts"
 
@@ -27,7 +28,7 @@ it("names a missing field, with its path only when it is nested", () => {
 	const message = (input: unknown) =>
 		requestSchemaMessage(Effect.runSync(Effect.flip(decode(input))))
 	expect(message({ model: { id: "m" } })).toBe('Missing field "name".')
-	expect(message({ name: "n", model: {} })).toBe('Missing field "id".\n  at ["model"]["id"]')
+	expect(message({ name: "n", model: {} })).toBe('Missing field "id".\n  at model.id')
 })
 
 it("lists the values that select a union member when none matches", () => {
@@ -45,10 +46,10 @@ it("lists the values that select a union member when none matches", () => {
 		requestSchemaMessage(Effect.runSync(Effect.flip(decode({ graders: [grader] }))))
 	for (const grader of [{ kind: "contains" }, { type: "containz" }]) {
 		expect(message(grader)).toBe(
-			'Expected "type" to be one of "contains", "rubric".\n  at ["graders"][0]',
+			'Expected "type" to be one of "contains", "rubric".\n  at graders[0]',
 		)
 	}
-	expect(message({ type: "rubric" })).toBe('Missing field "prompt".\n  at ["graders"][0]["prompt"]')
+	expect(message({ type: "rubric" })).toBe('Missing field "prompt".\n  at graders[0].prompt')
 })
 
 it("lists each step type once when a workflow action has none of them", () => {
@@ -57,7 +58,7 @@ it("lists each step type once when a workflow action has none of them", () => {
 	const message = requestSchemaMessage(
 		Effect.runSync(Effect.flip(decode({ ...each, do: { type: "agent", prompt: "Hi" } }))),
 	)
-	expect(message).toMatch(/^Expected "type" to be one of "http", "tool", .*\.\n {2}at \["do"\]$/)
+	expect(message).toMatch(/^Expected "type" to be one of "http", "tool", .*\.\n {2}at do$/)
 	expect(message.match(/"memory"/g)).toHaveLength(1)
 	expect(requestSchemaMessage(Effect.runSync(Effect.flip(decode({ type: "agnt" }))))).toContain(
 		"Expected a workflow node whose type is one of",
@@ -68,7 +69,7 @@ it("gives a step's own advice once for a field it does not take", () => {
 	const decode = Schema.decodeUnknownEffect(AutomationNode, { onExcessProperty: "error" })
 	const message = (node: unknown) => requestSchemaMessage(Effect.runSync(Effect.flip(decode(node))))
 	expect(message({ type: "wait", seconds: 1, then: { out: null } })).toBe(
-		'A wait step takes for (seconds) with then: { out }, or until: { signal, timeout } with then: { out, timed_out }\n  at ["seconds"]',
+		"A wait step takes for (seconds) with then: { out }, or until: { signal, timeout } with then: { out, timed_out }\n  at seconds",
 	)
 	expect(
 		message({
@@ -77,6 +78,13 @@ it("gives a step's own advice once for a field it does not take", () => {
 			then: { out: null, error: null },
 		}),
 	).toBe(
-		'A parallel branch takes type: inline and start, or automation_id with an optional input and timeout\n  at ["branches"]["a"]["type"]',
+		"A parallel branch takes type: inline and start, or automation_id with an optional input and timeout\n  at branches.a.type",
 	)
+})
+
+it("writes a field's path the way code reaches it", () => {
+	expect(fieldPath(["scopes", 0])).toBe("scopes[0]")
+	expect(fieldPath(["events", 0, "content", "text"])).toBe("events[0].content.text")
+	expect(fieldPath([0, "id"])).toBe("[0].id")
+	expect(fieldPath(["env", "MY-KEY", "a\nb"])).toBe(String.raw`env["MY-KEY"]["a\nb"]`)
 })
