@@ -23,7 +23,7 @@ import { SessionEventBus, SessionEventBusRemoteLive } from "../src/Session/Sessi
 import { SessionRunner, SessionRunnerRemoteLive } from "../src/Session/SessionRunner.ts"
 import { RECOVERY_TICK_INTERVAL_MS } from "../src/Session/SessionState.ts"
 import { MAX_OUTBOX_FLUSH_BATCH } from "../src/Session/SessionStore.ts"
-import type { SessionEventRow } from "../src/Session/SessionStore.ts"
+import type { EndTurnSegmentInput, SessionEventRow } from "../src/Session/SessionStore.ts"
 import { makeNodeDoSql } from "../src/Sqlite/NodeSqlStorage.ts"
 import type { DoSql } from "../src/Sqlite/SqlStorage.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
@@ -1024,7 +1024,7 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 	)
 
 	it.each(["replied", "parked", "aborted"] as const)(
-		"answers a repeated %s ending with the rows it wrote, and counts it once",
+		"writes nothing for a repeated %s ending",
 		async (type) => {
 			const db = new DatabaseSync(":memory:")
 			const controller = makeSessionObjectController({
@@ -1068,7 +1068,7 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 				const first = await Effect.runPromise(controller.endTurnSegment(input))
 				expect(first).toMatchObject({ type: type === "parked" ? "paused" : "ended" })
 				const queued = store.countPendingOutbox()
-				expect(await Effect.runPromise(controller.endTurnSegment(input))).toEqual(first)
+				expect(await Effect.runPromise(controller.endTurnSegment(input))).toBeNull()
 				expect(store.listEvents({ limit: 10 }).data.map((row) => row.type)).toEqual([
 					"span.model_request_end",
 					"session.status_idle",
@@ -1079,6 +1079,222 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 				})
 			} finally {
 				db.close()
+			}
+		},
+	)
+
+	const FAILED = { message: "Failed.", type: "api_error" }
+	const BILLING = { message: "Failed.", type: "billing_error" }
+	const replied = (stopReason: "end_turn" | "refusal" | "tool_limit") =>
+		({ type: "replied", stopReason, input: ["one"], text: "Answer" }) as const
+	const SPENT = "budget_reached + budget"
+	const BY_USER = "interrupted + by user"
+	const EXHAUSTED = "retries_exhausted + error"
+	const TERMINATED = "terminated + error"
+	// What each ending of an open segment becomes: after nothing, an interrupt, a spend stop, both, a limit
+	// lowered below what is spent, and that with an interrupt.
+	const ENDINGS: ReadonlyArray<
+		readonly [EndTurnSegmentInput["ending"], boolean, ReadonlyArray<string>]
+	> = [
+		[replied("end_turn"), false, ["end_turn", BY_USER, SPENT, SPENT, "end_turn", BY_USER]],
+		[replied("refusal"), false, ["refusal", BY_USER, SPENT, SPENT, "refusal", BY_USER]],
+		[replied("tool_limit"), false, ["tool_limit", BY_USER, SPENT, SPENT, "tool_limit", BY_USER]],
+		[{ type: "parked" }, false, ["continues", BY_USER, SPENT, SPENT, "continues", BY_USER]],
+		[
+			{ type: "parked" },
+			true,
+			["requires_action", BY_USER, SPENT, SPENT, "requires_action", BY_USER],
+		],
+		[{ type: "aborted" }, true, ["interrupted", BY_USER, SPENT, SPENT, "interrupted", BY_USER]],
+		[
+			{ type: "failed", error: FAILED, terminal: false },
+			true,
+			[EXHAUSTED, EXHAUSTED, SPENT, SPENT, EXHAUSTED, EXHAUSTED],
+		],
+		[
+			{ type: "failed", error: BILLING, terminal: false },
+			true,
+			[EXHAUSTED, EXHAUSTED, SPENT, SPENT, SPENT, SPENT],
+		],
+		[
+			{ type: "failed", error: FAILED, terminal: true },
+			true,
+			[TERMINATED, TERMINATED, "terminated", "terminated", TERMINATED, TERMINATED],
+		],
+		[
+			{ type: "failed", error: BILLING, terminal: true },
+			true,
+			[TERMINATED, TERMINATED, "terminated", "terminated", "terminated", "terminated"],
+		],
+	]
+	it.each(ENDINGS)(
+		"ends a segment by what happened in it: %j, a call waits: %s",
+		(ending, callWaits, outcomes) => {
+			const outcome = (interrupted: boolean, spend: "none" | "stop" | "limit") => {
+				const db = new DatabaseSync(":memory:")
+				const { store } = makeSessionObjectController({
+					sql: makeNodeDoSql(db),
+					now: () => 1_700_960_000_000,
+					alarmPlatform: NOOP_ALARM,
+				})
+				try {
+					store.initSession({
+						sessionId: "sesn_ending_table",
+						tenantId: WORKSPACE_ID,
+						agentId: "agnt_in_do",
+						agentVersion: 1,
+						environmentId: "env_in_do",
+						harness: "pi",
+						model: "openai/gpt-4o-mini",
+					})
+					store.applyAction({ type: "set_spend_limit", limitMicroUsd: 100 })
+					store.applyAction({ type: "start_turn", runId: "run_1" })
+					store.patchDetails({
+						open_model_request_id: "req_1",
+						model_requests_started: 1,
+						interrupted,
+					})
+					if (callWaits) {
+						store.putToolConfirmation({
+							id: "confirmation",
+							turn: 1,
+							tool_use_id: "call_1",
+							tool_name: "deploy",
+							input_json: "{}",
+							kind: "confirmation",
+						})
+					}
+					if (spend !== "none") {
+						store.applyAction({ type: "model_started" })
+						store.applyAction({ type: "model_settled", costMicroUsd: spend === "stop" ? 500 : 50 })
+						store.applyAction({ type: "set_spend_limit", limitMicroUsd: 10 })
+					}
+					const input = {
+						turn: 1,
+						segment: 1,
+						openRequestId: "req_1",
+						usage: { input_tokens: 5, output_tokens: 3 },
+						ending,
+					}
+					const asked = store.endTurnSegment(input)
+					const end =
+						asked?.type === "needs_budget_stop"
+							? store.endTurnSegment({
+									...input,
+									budgetStop: {
+										reason: "limit_reached",
+										budget: { id: "bdg_1", name: "Spend", scope_kind: "workspace" },
+									},
+								})
+							: asked
+					if (end?.type === "continues") {
+						return end.type
+					}
+					const events = store.listEvents({ limit: 10 }).data
+					const last = events.at(-1)
+					const status = JSON.parse(last?.payloadJson ?? "{}")
+					return [
+						last?.type === "session.status_terminated" ? "terminated" : status.stop_reason?.type,
+						...(status.interrupted_by_user === true ? ["by user"] : []),
+						...(status.budget_stop === undefined ? [] : ["budget"]),
+						...(events.some(({ type }) => type === "session.error") ? ["error"] : []),
+					].join(" + ")
+				} finally {
+					db.close()
+				}
+			}
+			expect(
+				(["none", "stop", "limit"] as const).flatMap((spend) => [
+					outcome(false, spend),
+					outcome(true, spend),
+				]),
+			).toEqual(outcomes)
+		},
+	)
+
+	it.each(["terminal failure", "failure", "abort", "lost harness"] as const)(
+		"ignores a late %s of a turn that was already given up",
+		async (late) => {
+			const db = new DatabaseSync(":memory:")
+			const now = () => 1_700_970_000_000
+			const tenantMem = makeTenantClientMemory(now)
+			const repoMem = makeRepoClientMemory(now)
+			const sessionId = SessionId.make("sesn_late_ending")
+			const ids = { session_id: sessionId, workspace_id: WORKSPACE_ID }
+			const started = Latch.makeUnsafe(false)
+			const release = Latch.makeUnsafe(false)
+			const calls: Array<string> = []
+			const failure = (terminal: boolean) =>
+				Effect.fail({
+					_tag: "TurnFailed" as const,
+					error_type: "api_error",
+					message: "Failed.",
+					terminal,
+				})
+			const answers = {
+				"terminal failure": failure(true),
+				failure: failure(false),
+				abort: Effect.fail({
+					_tag: "TurnInterrupted" as const,
+					model_usage: { input_tokens: 1, output_tokens: 1 },
+				}),
+				"lost harness": Effect.fail({ _tag: "HarnessUnavailable" as const }),
+			}
+			const controller = makeSessionObjectController({
+				sql: makeNodeDoSql(db),
+				now,
+				alarmPlatform: NOOP_ALARM,
+				tenants: tenantMem.service,
+				repos: repoMem.service,
+				webhookEvents: {
+					publish: ({ event_type }) =>
+						Effect.sync(() => {
+							calls.push(event_type)
+						}),
+				},
+				harness: {
+					...makeStubHarness(() => Effect.succeed(makeReply("unused"))),
+					interrupt: () =>
+						Effect.sync(() => {
+							calls.push("interrupt")
+						}),
+					runTurn: ({ turn }) =>
+						Effect.gen(function* () {
+							calls.push(`turn ${turn}`)
+							yield* started.open
+							yield* release.await
+							return yield* answers[late]
+						}),
+				},
+			})
+			const rpc = makeSimulatedDoRpcClient(() => controller)
+			try {
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, yield* Effect.scope)
+						yield* runner.openSession(makeOpenSessionInput(sessionId))
+						yield* runner.sendUserMessage({ ...ids, text: "one" })
+						yield* started.await
+						yield* runner.sendUserMessage({ ...ids, text: "two" })
+						const { open_model_request_id } = yield* controller.getDetails()
+						const strike = { turn: 1, segment: 1, openRequestId: open_model_request_id }
+						for (let strikes = 0; strikes < 3; strikes++) {
+							controller.store.failRunningTurn(strike, "recovery_strike", now())
+						}
+						expect((yield* controller.getState()).lastStopReason).toBe("recovery_exhausted")
+						const events = controller.store.listEvents({ limit: 100 }).data
+						calls.length = 0
+						yield* release.open
+						yield* Effect.sleep("50 millis")
+						expect(calls).toEqual([])
+						expect(yield* controller.countPendingInputs()).toBe(1)
+						expect(controller.store.listEvents({ limit: 100 }).data).toEqual(events)
+					}).pipe(Effect.scoped),
+				)
+			} finally {
+				db.close()
+				tenantMem.close()
+				repoMem.close()
 			}
 		},
 	)
@@ -1139,6 +1355,10 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 						const first = alarm()
 						if (delivery === "fails") {
 							yield* Effect.promise(() => first)
+							const runs = yield* tenantMem.service
+								.forTenant(WORKSPACE_ID)
+								.listRunIndex({ workspace_id: WORKSPACE_ID }, null, 10)
+							expect(runs.data).toMatchObject([{ session_id: sessionId, turn: 1 }])
 						}
 						yield* runner.sendUserMessage({ ...ids, text: "two" })
 						expect(yield* runner.waitForTurnSettlement(sessionId, 2, "2 seconds")).toMatchObject({

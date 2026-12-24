@@ -4,8 +4,7 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { RunVerification, TurnOutput } from "@checkfu/pi/session-protocol"
 import type { HarnessTurnTiming } from "@checkfu/domain/Session"
-import { StopReason } from "@checkfu/sdk/Schemas"
-import type { BudgetStop, ModelUsage } from "@checkfu/sdk/Schemas"
+import type { BudgetStop, ModelUsage, StopReason } from "@checkfu/sdk/Schemas"
 import { interruptedByUser, sessionRunStatus } from "./SessionRunStatus.ts"
 import {
 	sessionEventId,
@@ -319,17 +318,6 @@ export type EndTurnSegmentResult =
 			readonly agentId: string
 			readonly reason: "budget_reached" | "budget_unavailable"
 	  }
-
-const decodeEndedBy = Schema.decodeUnknownSync(
-	Schema.fromJsonString(
-		Schema.Struct({
-			stop_reason: Schema.Union([
-				StopReason,
-				Schema.Struct({ type: Schema.Literal("requires_action") }),
-			]),
-		}),
-	),
-)
 
 const TRACE_EXPORT_ATTEMPTS_BEFORE_ERASURE = 12
 const OUTBOX_KINDS = [
@@ -3249,34 +3237,6 @@ FROM session_meta WHERE id=1`,
 		return events
 	}
 
-	/** What an earlier call wrote for this segment, when its answer was lost. */
-	const writtenSegmentEnd = (
-		sessionId: string,
-		{ turn, segment }: TurnFailureFence,
-	): EndTurnSegmentResult | null => {
-		const events = sqlAll(
-			sql,
-			"SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE event_id IN (?, ?, ?, ?, ?) ORDER BY seq",
-			...["req-end", "err", "idle", "pause", "term"].map((prefix) =>
-				submittedSessionEventId(sessionId, `${prefix}:${turn}:${segment}`),
-			),
-		).map(decodeEventRow)
-		const last = events.at(-1)
-		if (last === undefined) {
-			return null
-		}
-		if (last.type === "session.status_terminated") {
-			return { type: "ended", stopReason: { type: "retries_exhausted" }, events }
-		}
-		if (last.type !== "session.status_idle") {
-			return { type: "continues", events }
-		}
-		const { stop_reason } = decodeEndedBy(last.payloadJson)
-		return stop_reason.type === "requires_action"
-			? { type: "paused", events }
-			: { type: "ended", stopReason: stop_reason, events }
-	}
-
 	/**
 	 * Ends or pauses the running turn in one write, or closes the segment when every answer it waits for is in.
 	 * The state decides what the ending becomes: a spend stop outranks an interrupt, and both outrank the harness.
@@ -3300,7 +3260,7 @@ FROM session_meta WHERE id=1`,
 				// The id names the turn and the segment.
 				details.open_model_request_id !== openRequestId
 			) {
-				return writtenSegmentEnd(meta.sessionId, input)
+				return null
 			}
 			const stopped = isStoppedBySpend(state)
 			const interrupted = !stopped && (ending.type === "dismissed" || details.interrupted)
@@ -3402,8 +3362,12 @@ FROM session_meta WHERE id=1`,
 								type: "idle",
 								payload: {
 									stop_reason: stopReason,
-									...(interrupted && failed === undefined ? { interrupted_by_user: true } : {}),
-									...(input.budgetStop === undefined || input.budgetStop === null
+									...(interrupted && stopReason.type === "interrupted"
+										? { interrupted_by_user: true }
+										: {}),
+									...(spendStop === null ||
+									input.budgetStop === undefined ||
+									input.budgetStop === null
 										? {}
 										: { budget_stop: input.budgetStop }),
 									...cancelled,

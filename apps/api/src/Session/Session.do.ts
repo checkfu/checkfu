@@ -1390,9 +1390,12 @@ export const makeSessionObjectController = (
 		}
 		if (item.kind === "run_summary") {
 			const run = decodeSessionRunSummaryOutboxPayload(item.payloadJson)
-			if (run.idleSeq !== undefined) {
-				await publishIdledWebhook({ ...run, seq: run.idleSeq, occurred_at: run.finishedAt })
-			}
+			// The run is recorded even while its webhook cannot go out; a failed webhook is thrown after that.
+			const [webhook] = await Promise.allSettled(
+				run.idleSeq === undefined
+					? []
+					: [publishIdledWebhook({ ...run, seq: run.idleSeq, occurred_at: run.finishedAt })],
+			)
 			const goals = await runEffect(
 				tenantClient
 					.forTenant(run.workspaceId)
@@ -1457,6 +1460,9 @@ export const makeSessionObjectController = (
 						Effect.provideService(TurnTelemetryCaller, "SessionDO:outbox"),
 					),
 				)
+			}
+			if (webhook?.status === "rejected") {
+				throw webhook.reason
 			}
 			return
 		}
