@@ -302,7 +302,11 @@ export const makeSessionObjectController = (
 			...(options.now === undefined ? {} : { now: options.now }),
 		}))
 
-	const alarms = () => (alarmsInstance ??= makeAlarmJobs(options.sql, options.alarmPlatform))
+	const alarms = () => {
+		// The store creates the jobs' table.
+		store()
+		return (alarmsInstance ??= makeAlarmJobs(options.sql, options.alarmPlatform))
+	}
 
 	let teardownInstance: SessionTeardownService | null | undefined
 	const getTeardown = (): Effect.Effect<SessionTeardownService | null> =>
