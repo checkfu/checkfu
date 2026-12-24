@@ -5,6 +5,7 @@ import {
 	AutomationId,
 	SessionInputsUnresolved,
 	WorkflowHttp,
+	WorkflowHttpRefused,
 	automationRunId,
 } from "@checkfu/domain/Automation"
 import { Harness } from "@checkfu/domain/Session"
@@ -1659,6 +1660,125 @@ describe("Automation run recovery after its driver goes silent", () => {
 				}),
 			{ send: () => Effect.succeed({ output: { status: 200, headers: [], body } }) },
 		)
+	})
+
+	it("resumes a failed run once when two requests arrive together or one is cut before it is recorded", async () => {
+		const automationId = AutomationId.make("auto_resume_once")
+		const clockMs = 1_700_020_000_000
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const store = cluster.getAutomationStore(automationId)
+		registerAutomation(store, automationId, "Announce an article", {
+			start: "check",
+			nodes: {
+				check: {
+					type: "http",
+					method: "GET",
+					url: "https://publisher.example.com/articles/42",
+					then: { out: "announce", error: null },
+				},
+				announce: {
+					type: "http",
+					method: "POST",
+					url: "https://publisher.example.com/announcements",
+					then: { out: null, error: null },
+				},
+			},
+		})
+		const sent: Array<string> = []
+		let recordCuts = 0
+		const client: AutomationClientService = {
+			forAutomation: cluster.client.forAutomation,
+			forRun: (runId) => {
+				const stub = cluster.client.forRun(runId)
+				return {
+					...stub,
+					getDetails: () => Effect.andThen(Effect.sleep("1 millis"), stub.getDetails()),
+					patchDetails: (patch) =>
+						Effect.suspend(() =>
+							patch.recovery_json?.includes("recovery_run_id") === true && recordCuts-- > 0
+								? Effect.die(new Error("object unreachable"))
+								: stub.patchDetails(patch),
+						),
+				}
+			},
+		}
+		try {
+			await Effect.runPromise(
+				withVirtualClock(
+					Effect.gen(function* () {
+						const { executor, close } = yield* makeIsolatedExecutor(
+							Layer.succeed(AutomationClient, client),
+							() => clockMs,
+							undefined,
+							{
+								send: ({ request: { method } }) =>
+									Effect.suspend(() => {
+										sent.push(method)
+										return sent.length % 3 === 1
+											? Effect.fail(
+													WorkflowHttpRefused.make({
+														error_type: "http_unavailable",
+														message: "The request failed.",
+														unrecoverable: false,
+													}),
+												)
+											: Effect.succeed({ output: { status: 200, headers: [], body: {} } })
+									}),
+							},
+						)
+						const settled = (runId: string) =>
+							waitUntil(
+								() =>
+									["completed", "failed"].includes(
+										cluster.getRunEntry(runId).controller.store.getRun()?.status ?? "",
+									),
+								`${runId} to end`,
+							)
+						const failedRun = Effect.gen(function* () {
+							const run = yield* executor.startRun({
+								automation_id: automationId,
+								workspace_id: WORKSPACE_ID,
+								trigger_type: "manual",
+							})
+							if (run.status !== "started") {
+								throw new Error(run.status)
+							}
+							yield* settled(run.run_id)
+							return run.run_id
+						})
+						const resume = (runId: string) =>
+							executor.recoverRun({
+								automation_id: automationId,
+								workspace_id: WORKSPACE_ID,
+								run_id: runId,
+							})
+						try {
+							const first = yield* failedRun
+							const both = yield* Effect.all([resume(first), resume(first)], { concurrency: 2 })
+							expect(both.map(({ status }) => status).sort()).toEqual(["duplicate", "started"])
+							expect(store.getDetails().runs_count).toBe(2)
+							yield* settled(automationRunId(automationId, 2))
+							expect(sent).toEqual(["GET", "GET", "POST"])
+
+							const second = yield* failedRun
+							recordCuts = 1
+							expect(Exit.isFailure(yield* Effect.exit(resume(second)))).toBe(true)
+							expect(yield* resume(second)).toEqual({
+								status: "duplicate",
+								run_id: automationRunId(automationId, 4),
+							})
+							yield* settled(automationRunId(automationId, 4))
+							expect(sent).toEqual(["GET", "GET", "POST", "GET", "GET", "POST"])
+						} finally {
+							yield* close()
+						}
+					}),
+					() => clockMs,
+				),
+			)
+		} finally {
+			cluster.close()
+		}
 	})
 
 	it("delivers a run's last usage when its object is cut during the delivery", async () => {

@@ -55,6 +55,7 @@ import {
 	workflowForkId,
 	workflowRecoveryPoint,
 	workflowToolOutcomeUnconfirmed,
+	automationRunPosition,
 } from "@checkfu/domain/Automation"
 import type {
 	AutomationBatchResult,
@@ -5539,6 +5540,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					automation_id: input.automation_id,
 					workspace_id: input.workspace_id,
 					trigger_type: "replay",
+					slot_id: `recover:${input.run_id}`,
 					resume_from_run_id: input.run_id,
 					start_node: recoveryNode,
 					...(sourceTrigger.delivery === undefined ? {} : { delivery: sourceTrigger.delivery }),
@@ -5556,12 +5558,14 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					overrideRevision: sourceDetails.automation_version,
 				},
 			)
-			if (started.status === "started") {
+			// A resume cut before it was recorded answers here as a duplicate of the run it started.
+			if (started.status === "started" || started.status === "duplicate") {
+				const recovery = automationRunPosition(started.run_id)
 				yield* sourceStub.patchDetails({
 					recovery_json: JSON.stringify({
 						...existingRecovery,
 						recovery_run_id: started.run_id,
-						recovery_run: started.run_number,
+						...(recovery === undefined ? {} : { recovery_run: recovery.run }),
 					} satisfies StoredRunRecoveryMeta),
 				})
 			}
