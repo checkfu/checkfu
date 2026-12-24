@@ -57,12 +57,11 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import * as Result from "effect/Result"
-import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import { idempotentCommandId, randomId } from "../Http/HttpHelpers.ts"
 import { callPlacedObject } from "../Placement.ts"
 import { AutomationClient } from "../Workflow/AutomationClient.ts"
-import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
+import { AutomationRunExecutor, startEventRun } from "../Workflow/AutomationRunExecutorService.ts"
 import { catalogWebhookSetupOptions, catalogWebhookTiming } from "./CatalogWebhookPolicy.ts"
 import { customWebhook } from "./CustomWebhook.ts"
 import { Inbound, MAX_INBOUND_BYTES } from "./Inbound.ts"
@@ -357,23 +356,16 @@ const inboundObject = Effect.gen(function* () {
 				if (cached !== undefined) {
 					return cached
 				}
-				// A copy that overlaps the first delivery asks again until that one has made the run.
-				const started = yield* executor
-					.startRun({
+				const started = yield* startEventRun(
+					executor.startRun({
 						automation_id: id,
 						workspace_id: workspaceId,
 						trigger_type: "webhook",
 						...(incoming_event === undefined ? {} : { trigger_payload: incoming_event }),
 						...(delivery === undefined ? {} : { delivery }),
 						slot_id: commandId,
-					})
-					.pipe(
-						Effect.repeat({
-							while: ({ status }) => status === "starting",
-							times: 20,
-							schedule: Schedule.spaced("250 millis"),
-						}),
-					)
+					}),
+				)
 				if (started.status === "not_found" || started.status === "archived") {
 					return null
 				}

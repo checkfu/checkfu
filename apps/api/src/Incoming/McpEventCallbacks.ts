@@ -140,10 +140,15 @@ export const makeMcpEventCallbacks = Effect.fnUntraced(function* (ports: McpEven
 				? missing
 				: outcome.status === "conflict"
 					? conflict
-					: outcome.status === "rate_limited"
+					: outcome.status === "at_capacity" || outcome.status === "starting"
 						? {
 								status: 429,
-								body: { error: "This automation reached its firing limit." },
+								body: {
+									error:
+										outcome.status === "at_capacity"
+											? "This automation reached its firing limit."
+											: "The run for this event is still starting.",
+								},
 								retry_at: outcome.retry_at_ms,
 							}
 						: outcome.run_id === null
