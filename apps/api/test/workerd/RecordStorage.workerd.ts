@@ -9,6 +9,8 @@ import type { SessionEventItem } from "./WorkerdStack.ts"
 import { REPO_ROOT, stageAlchemyDirectory, startAlchemyDev, userMessage } from "./WorkerdStack.ts"
 
 // Set by tools/release/RecordStorage.ts: the fixture path this release's storage is written to.
+// StorageRoundTrip.test.ts opens the recorded credentials with the same key.
+const vaultEncryptionKeys = "recorded-storage-key"
 const output = process.env["CHECKFU_RECORD_STORAGE"]
 
 const catalogCall = {
@@ -40,6 +42,9 @@ it.runIf(output !== undefined)(
 			const unused = "http://127.0.0.1:1"
 			worker = await startAlchemyDev(openAI.baseUrl, unused, undefined, {
 				oauthProviderUrl: unused,
+				vaultEncryptionKeys,
+				// Nothing listens there, so each delivery stays queued for another attempt.
+				webhookEgressUrl: unused,
 				signal,
 				fixture: {
 					config: "apps/api/test/workerd/ProviderCredentialsFixture.stack.ts",
@@ -121,6 +126,53 @@ it.runIf(output !== undefined)(
 				},
 			})
 			expect([201, 202], JSON.stringify(automation.body)).toContain(automation.status)
+			const providerCredential = await api.createResource("/v1/provider_credentials", {
+				provider: "openai",
+				display_name: "Library models",
+				metadata,
+				key: "reading-list-provider-key",
+			})
+			const oauthClient = await api.createResource("/v1/oauth_clients", {
+				service: "github",
+				client_id: "reading-list-app",
+				client_secret: "reading-list-app-secret",
+				metadata,
+			})
+			const review = { type: "approve", message: "Lend the book?" }
+			const workflow = await api.createResource("/v1/automations", {
+				name: "Lend a book",
+				start: "checks",
+				nodes: {
+					checks: {
+						type: "parallel",
+						branches: { shelf: { type: "inline", start: "shelf" } },
+						then: { out: "review", error: null },
+					},
+					shelf: { type: "end", result: "shelf {{trigger.body.shelf}}" },
+					review: { ...review, then: { approved: "lent", declined: null, timed_out: null } },
+					lent: { type: "end", result: "{{nodes.checks.output.shelf.result}}" },
+				},
+			})
+			const runToReview = async (shelf: number) => {
+				const run = await api.createResource(`/v1/automations/${workflow.id}/run_with_input`, {
+					input: { shelf },
+				})
+				const path = `/v1/automation_runs/${run.id}`
+				await expect
+					.poll(() => api.apiJson(path), { timeout: 60_000 })
+					.toMatchObject({ body: { status: "waiting", wait: { node: "review" } } })
+				return { id: run.id, path }
+			}
+			const finishedRun = await runToReview(7)
+			const approved = await api.apiJson(`${finishedRun.path}/approval`, {
+				method: "POST",
+				body: { node: "review", resolution: "approved" },
+			})
+			expect(approved.status, JSON.stringify(approved.body)).toBe(200)
+			await expect
+				.poll(() => api.apiJson(finishedRun.path), { timeout: 60_000 })
+				.toMatchObject({ body: { status: "succeeded", result: "shelf 7" } })
+			const waitingRun = await runToReview(8)
 			const session = await api.createResource("/v1/sessions", {
 				agent: agent.id,
 				environment_id: environment.id,
@@ -182,6 +234,10 @@ it.runIf(output !== undefined)(
 				credential: credential.id,
 				webhook: webhook.body.id,
 				automation: automation.body.id,
+				provider_credential: providerCredential.id,
+				oauth_client: oauthClient.id,
+				finished_run: finishedRun.id,
+				waiting_run: waitingRun.id,
 				session: session.id,
 			}
 			const unrecorded = Object.entries(made).filter(([, id]) => !everything.includes(id))
