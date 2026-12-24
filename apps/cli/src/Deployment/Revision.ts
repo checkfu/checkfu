@@ -32,8 +32,6 @@ const Revisions = Schema.Struct({
 	destroy: Schema.optionalKey(Destroy),
 })
 type Revisions = typeof Revisions.Type
-const LegacyRevision = Schema.Struct({ revision })
-const isLegacyRevision = Schema.is(LegacyRevision)
 
 const decode = Schema.decodeUnknownSync(Schema.fromJsonString(Revisions))
 const decodeRevision = Schema.decodeSync(revision)
@@ -41,23 +39,6 @@ const decodeSource = Schema.decodeSync(Source)
 const decodeVerified = Schema.decodeUnknownSync(
 	Schema.fromJsonString(Schema.Struct({ current: Source, previous: Schema.optionalKey(Source) })),
 )
-
-export const legacyManagedStageError = (
-	file: string,
-	dataRoot: string,
-	stage?: string,
-	detail?: string,
-): Error => {
-	const stageLabel = stage === undefined ? "" : ` for stage "${stage}"`
-	const stageName = stage === undefined ? "that stage name" : `"${stage}"`
-	const reason =
-		detail === undefined
-			? "was written by an older Checkfu CLI using an incompatible local stage format"
-			: `${detail} because it was written by an older Checkfu CLI using an incompatible local stage format`
-	return new Error(
-		`${file}${stageLabel} ${reason}. This CLI cannot upgrade or destroy it in place. Deploy a new stage with \`checkfu deploy --stage <name>\`, or remove ${dataRoot} once its Cloudflare resources have been deleted to reuse ${stageName}.`,
-	)
-}
 
 export const decodeLocalJson = <A>(
 	file: string,
@@ -78,24 +59,6 @@ export const decodeLocalJson = <A>(
 		const stageLabel = options?.stage === undefined ? "" : ` for stage "${options.stage}"`
 		const recovery = options?.recovery === undefined ? "" : ` ${options.recovery}`
 		throw new Error(`${file}${stageLabel} is not a valid ${label}.${recovery}`, { cause: error })
-	}
-}
-
-const isLegacyRevisionContents = (contents: string): boolean => {
-	try {
-		const parsed: unknown = JSON.parse(contents)
-		if (
-			typeof parsed !== "object" ||
-			parsed === null ||
-			Array.isArray(parsed) ||
-			"applied" in parsed ||
-			"candidate" in parsed
-		) {
-			return false
-		}
-		return isLegacyRevision(parsed)
-	} catch {
-		return false
 	}
 }
 
@@ -142,9 +105,6 @@ export const readRevisions = async (dataRoot: string, stage?: string): Promise<R
 	} catch (error) {
 		if (!Schema.isSchemaError(error) && !(error instanceof SyntaxError)) {
 			throw error
-		}
-		if (isLegacyRevisionContents(contents)) {
-			throw legacyManagedStageError(file, dataRoot, stage)
 		}
 		const stageLabel = stage === undefined ? "" : ` for stage "${stage}"`
 		throw new Error(

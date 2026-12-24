@@ -1486,6 +1486,21 @@ describe("Automation run recovery after its driver goes silent", () => {
 		)
 	})
 
+	it("settles a run whose object still runs the release before this one, which answers nothing", async () => {
+		await withEndedRun(
+			"auto_lagging_run",
+			(run) => ({
+				...run,
+				finishRun: (finish) => Effect.as(run.finishRun(finish), undefined as unknown as boolean),
+			}),
+			({ store, entry }) =>
+				Effect.sync(() => {
+					expect(entry.controller.store.getRun()?.status).toBe("completed")
+					expect(store.activeRunCount()).toBe(0)
+				}),
+		)
+	})
+
 	it("keeps the outcome of a run that ended while a cancel was on its way", async () => {
 		let stale = false
 		await withEndedRun(

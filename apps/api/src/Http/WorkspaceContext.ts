@@ -16,7 +16,13 @@ import * as Schema from "effect/Schema"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { ERROR_CODES, WorkspaceScope } from "./Api.ts"
 import { AuthenticatedApiKeyWorkspace } from "./ApiKeyAuth.ts"
-import { rateLimited, reject, requestPath, rejectArchived } from "./HttpHelpers.ts"
+import {
+	rateLimited,
+	reject,
+	requestPath,
+	rejectArchived,
+	rejectWorkspaceErasing,
+} from "./HttpHelpers.ts"
 import { WorkspaceRateLimiter } from "./WorkspaceRateLimit.ts"
 
 export interface WorkspaceContextService {
@@ -147,7 +153,7 @@ export const WorkspaceScopeLive = Layer.effect(
 						})
 					}
 					if (state.status === "erasing") {
-						return yield* reject(409, `Workspace ${keyWorkspace} is being erased.`)
+						return yield* rejectWorkspaceErasing(keyWorkspace)
 					}
 					if (
 						state.status === "archived" &&
@@ -185,7 +191,7 @@ export const WorkspaceScopeLive = Layer.effect(
 					})
 				}
 				if (state.status === "erasing") {
-					return yield* reject(409, `Workspace ${workspaceId} is being erased.`)
+					return yield* rejectWorkspaceErasing(workspaceId)
 				}
 				const path = requestPath(request)
 				if (

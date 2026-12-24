@@ -932,7 +932,7 @@ ORDER BY 1 LIMIT ?`,
 				) {
 					continue
 				}
-				const live = row.kind === "session" && row.status !== 2
+				const live = (row.kind === "session" || row.kind === "automation") && row.status !== 2
 				const written = sqlOne(
 					sql,
 					`INSERT INTO listing (
@@ -945,7 +945,7 @@ ORDER BY 1 LIMIT ?`,
 					WHERE NOT EXISTS (
 						SELECT 1 FROM workspace_byte_erasure e WHERE e.workspace_id = ? AND (
 							e.usage_erased = 1
-							OR (? AND NOT EXISTS (SELECT 1 FROM listing l WHERE l.kind = 'session' AND l.id = ?))
+							OR (? AND NOT EXISTS (SELECT 1 FROM listing l WHERE l.kind = ? AND l.id = ?))
 						)
 					)
 					ON CONFLICT (kind, id) DO UPDATE SET
@@ -1026,6 +1026,7 @@ ORDER BY 1 LIMIT ?`,
 					ts,
 					row.workspace_id,
 					live ? 1 : 0,
+					row.kind,
 					row.id,
 				)
 				listed &&= !live || written !== undefined
@@ -1963,9 +1964,11 @@ ORDER BY 1 LIMIT ?`,
 					sql.exec(`DELETE FROM "${table}"`)
 				}
 			}
-			sql.exec("UPDATE files_v2 SET filename = '', filename_search = '', origin_path = ''")
 			sql.exec(
-				"UPDATE artifacts_v2 SET name = '', name_search = '', manifest = '', capabilities = '', made_from = ''",
+				"UPDATE files_v2 SET filename = '', filename_search = '', origin_path = '', sha256 = ''",
+			)
+			sql.exec(
+				"UPDATE artifacts_v2 SET name = '', name_search = '', manifest = '', capabilities = '', made_from = '', creation_request = '', version_request = ''",
 			)
 		})
 
