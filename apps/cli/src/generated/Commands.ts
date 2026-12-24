@@ -11908,6 +11908,14 @@ const sessionsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "connect",
+			flagName: "connect",
+			wireName: "connect",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "mcpServerCredentials",
 			flagName: "mcp-server-credentials",
 			wireName: "mcp_server_credentials",
@@ -11990,6 +11998,13 @@ const sessionsCreateCommand = CommandMake(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
 				"Vaults whose credentials the session may use. An MCP server with exactly one matching credential across them is bound to it, and so is an openapi_toolset with exactly one prefix-scope credential covering its base_url. More than one match refuses the request until mcp_server_credentials names one. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		connect: FlagString("connect").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Let the agent offer to connect an account. Its request_connection tool returns a link that works for 15 minutes; the agent gives it to the person, and the tool's result event carries it. The account is saved in vault_id, and the next turn can use it. Everyone who talks to the session can get the link, so use a vault that belongs to that person. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),

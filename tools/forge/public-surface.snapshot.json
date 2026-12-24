@@ -17428,6 +17428,7 @@
 					"contentTypes": ["application/json"],
 					"fields": [
 						"agent",
+						"connect",
 						"environment_id",
 						"if_exists",
 						"initial_events",
@@ -17441,7 +17442,7 @@
 						"vault_ids"
 					],
 					"requiredFields": ["agent"],
-					"schemaHash": "30e64eebd369c844fdf7e711d94a6adb99237da5109540754209a0d00728b2f9"
+					"schemaHash": "6ab83ce092dab5521c5cae5418cc1117ce295727617681f6f2a9860623c5592a"
 				},
 				"responses": {
 					"201": {
@@ -33692,6 +33693,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "VALUE|JSON|@FILE"
+				},
+				{
+					"name": "connect",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
 				},
 				{
 					"name": "environment-id",

@@ -77,6 +77,7 @@ import type {
 	TextBlock,
 } from "@checkfu/sdk/Schemas"
 import { AgentId } from "@checkfu/domain/Agent"
+import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { AgentVersionSnapshot } from "@checkfu/domain/Agent"
 import { EnvironmentId } from "@checkfu/domain/Environment"
@@ -2276,6 +2277,25 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				.forkRef({ sourceCommitId: cloneCommitId, newRefName: ref, ifMissing: true })
 			return { lineage_id: lineageId, ref_name: ref, head_commit_id: cloneCommitId }
 		})
+		const connectOf = Effect.fnUntraced(function* (
+			{ vault_id: vault, return_url: url }: NonNullable<CreateSessionBody["connect"]>,
+			vaultIds: ReadonlyArray<string>,
+		) {
+			if (!vaultIds.includes(vault)) {
+				return yield* reject(400, "connect.vault_id must be one of vault_ids.")
+			}
+			const returnUrl = url === undefined ? null : parsePublicHttpsWebhookUrl(url)
+			if (url !== undefined && returnUrl === null) {
+				return yield* reject(400, "connect.return_url must be an HTTPS URL on a public host.")
+			}
+			const request = yield* HttpServerRequest.HttpServerRequest
+			const at =
+				URL.parse(request.originalUrl) ?? Option.getOrNull(HttpServerRequest.toURL(request))
+			if (at === null) {
+				return yield* reject(400, "Invalid request URL.")
+			}
+			return { connect_vault: vault, connect_link: { origin: at.origin, return_url: returnUrl } }
+		})
 		const createSession = (
 			payload: CreateSessionBody,
 			idempotencyKey: string | undefined,
@@ -2395,6 +2415,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								),
 							}),
 					...((payload.vault_ids?.length ?? 0) === 0 ? {} : { vault_ids: payload.vault_ids }),
+					...(payload.connect === undefined ? {} : { connect: payload.connect }),
 					...((payload.mcp_server_credentials?.length ?? 0) === 0
 						? {}
 						: { mcp_server_credentials: payload.mcp_server_credentials }),
@@ -2545,6 +2566,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}
 
 				const vaultIds = [...new Set(payload.vault_ids)]
+				const connect =
+					payload.connect === undefined ? {} : yield* connectOf(payload.connect, vaultIds)
 				const given = yield* credentialsFor(
 					agentId,
 					profile === undefined
@@ -2668,6 +2691,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					machine_credentials:
 						given.machine === undefined ? [] : decodeMachineCredentials(given.machine),
 					vault_ids: vaultIds,
+					...connect,
 					...(key === undefined ? {} : { key }),
 					...(spendLimit.model_spend_limit_micro_usd === undefined
 						? {}
@@ -2768,7 +2792,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				readonly environmentId: string | undefined
 				readonly system: string | undefined
 			},
-		): Effect.Effect<EvalCaseLaunch> =>
+		): Effect.Effect<EvalCaseLaunch, never, HttpServerRequest.HttpServerRequest> =>
 			Effect.gen(function* () {
 				const refused = (sessionId: string | null, reason: string): EvalCaseLaunch => ({
 					_tag: "Refused",

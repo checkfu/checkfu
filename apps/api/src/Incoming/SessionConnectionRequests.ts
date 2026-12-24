@@ -33,10 +33,13 @@ export const sessionConnectionRequest = (sessionId: string, turn: number, servic
 		if (state.status !== "running" || state.turn !== turn || details.interrupted) {
 			return refused("The turn is no longer running.")
 		}
-		const { channel_conversation: conversation, connect_vault: vault } =
-			decodeSessionExtendedContext(details.system_context_json)
+		const {
+			channel_conversation: conversation,
+			connect_vault: vault,
+			connect_link: link,
+		} = decodeSessionExtendedContext(details.system_context_json)
 		const channels = yield* InboundChannels
-		if (channels === null || conversation === undefined || vault === undefined) {
+		if (vault === undefined) {
 			return refused(NO_LINK)
 		}
 		const tenants = yield* TenantClient
@@ -46,11 +49,16 @@ export const sessionConnectionRequest = (sessionId: string, turn: number, servic
 				? (yield* tenants.resolveSessionWorkspace(sessionId)) || DEFAULT_WORKSPACE_ID
 				: meta.tenantId,
 		)
-		const origin = yield* channels.connectOrigin(
-			conversationChannel(conversation),
-			workspace,
-			conversation,
-		)
+		const origin =
+			link !== undefined
+				? link.origin
+				: channels === null || conversation === undefined
+					? null
+					: yield* channels.connectOrigin(
+							conversationChannel(conversation),
+							workspace,
+							conversation,
+						)
 		const held = yield* tenants.forTenant(workspace).getVault(vault)
 		if (
 			origin === null ||
@@ -74,7 +82,7 @@ export const sessionConnectionRequest = (sessionId: string, turn: number, servic
 					workspace_id: workspace,
 					vault_id: VaultId.make(vault),
 					services: [service],
-					return_url: null,
+					return_url: link?.return_url ?? null,
 					exp,
 				},
 				secret,

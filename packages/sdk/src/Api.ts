@@ -1653,6 +1653,22 @@ export const CreateSessionBody = Schema.Struct({
 				"Vaults whose credentials the session may use. An MCP server with exactly one matching credential across them is bound to it, and so is an openapi_toolset with exactly one prefix-scope credential covering its base_url. More than one match refuses the request until mcp_server_credentials names one.",
 		}),
 	),
+	connect: Schema.optionalKey(
+		Schema.Struct({
+			vault_id: VaultId.annotate({
+				description: "The vault an account is saved in: one of the session's vault_ids.",
+			}),
+			return_url: Schema.optionalKey(
+				Schema.String.check(Schema.isMaxLength(2048)).annotate({
+					description:
+						"Public HTTPS URL the browser is sent to after an account is saved, with status=connected, service, vault_id and credential_id added to its query.",
+				}),
+			),
+		}).annotate({
+			description:
+				"Let the agent offer to connect an account. Its request_connection tool returns a link that works for 15 minutes; the agent gives it to the person, and the tool's result event carries it. The account is saved in vault_id, and the next turn can use it. Everyone who talks to the session can get the link, so use a vault that belongs to that person.",
+		}),
+	),
 	mcp_server_credentials: Schema.optionalKey(
 		McpServerCredentialBindings.annotate({
 			description:
