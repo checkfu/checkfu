@@ -367,6 +367,7 @@ describe("Session agent overrides", () => {
 							name: "Agent",
 							model: { id: "gpt-4o-mini", effort: "high" },
 							system: "Agent system.",
+							max_tool_calls_per_turn: 3,
 						}),
 					)) as { readonly id: string }
 					const environment = (yield* json(yield* post("/v1/environments", { name: "Env" }))) as {
@@ -496,6 +497,7 @@ describe("Session agent overrides", () => {
 					expect(requests.at(-1)).toMatchObject({
 						modelId: "gpt-4o-mini",
 						fallbacks: [{ provider: "anthropic", modelId: "claude-sonnet-5-5" }],
+						maxToolCalls: 3,
 					})
 					expect(
 						(yield* create(
