@@ -31124,12 +31124,6 @@
 			"args": [],
 			"flags": [
 				{
-					"name": "harness",
-					"aliases": [],
-					"required": false,
-					"type": "choice"
-				},
-				{
 					"name": "model",
 					"aliases": [],
 					"required": false,
@@ -33582,12 +33576,6 @@
 					"aliases": [],
 					"required": false,
 					"type": "ID"
-				},
-				{
-					"name": "harness",
-					"aliases": [],
-					"required": false,
-					"type": "choice"
 				},
 				{
 					"name": "model",

@@ -1,8 +1,7 @@
 import type { SessionRunResource } from "@checkfu/sdk/Api"
-import { AGENT_HARNESSES, DEFAULT_AGENT_HARNESS, isAgentHarness } from "@checkfu/sdk/AgentInput"
+import { DEFAULT_AGENT_HARNESS } from "@checkfu/sdk/AgentInput"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import { SessionId } from "@checkfu/sdk/Schemas"
-import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
@@ -35,9 +34,7 @@ const POLL_INTERVAL_MS = 250
 const MAX_AGENT_LIST_PAGES = 20
 const MAX_RUN_WAIT_MS = 120_000
 
-const DEFAULT_MODEL_BY_HARNESS = {
-	pi: "claude-sonnet-5-5",
-} as const satisfies Record<AgentHarness, string>
+const DEFAULT_MODEL = "claude-sonnet-5-5"
 
 const runFlags = {
 	prompt: Argument.String("prompt").pipe(Argument.withDescription("Prompt to send to the agent")),
@@ -58,10 +55,6 @@ const runFlags = {
 	session: Flag.String("session").pipe(
 		Flag.withMetavar("ID"),
 		Flag.withDescription("Existing session ID to continue instead of creating a new session"),
-		Flag.optional,
-	),
-	harness: Flag.Literals("harness", AGENT_HARNESSES).pipe(
-		Flag.withDescription("Agent runtime harness (pi)"),
 		Flag.optional,
 	),
 	model: Flag.String("model").pipe(
@@ -110,20 +103,13 @@ const runEnding = (run: SessionRunResource): RunEnding => {
 
 const isSettled = (run: SessionRunResource) => run.status !== "queued" && run.status !== "running"
 
-const resolveDefaultModel = (
-	client: CheckfuClient,
-	harness: AgentHarness,
-): Effect.Effect<string, CliFailure> =>
-	Effect.gen(function* () {
-		const page = yield* client.api.models
-			.list({ query: { harness, limit: 1 } })
-			.pipe(Effect.mapError(formatClientError))
-		const first = page.data[0]?.id
-		if (first !== undefined) {
-			return first
-		}
-		return DEFAULT_MODEL_BY_HARNESS[harness]
-	})
+const resolveDefaultModel = (client: CheckfuClient): Effect.Effect<string, CliFailure> =>
+	client.api.models.list({ query: { limit: 1 } }).pipe(
+		Effect.mapBoth({
+			onFailure: formatClientError,
+			onSuccess: (page) => page.data[0]?.id ?? DEFAULT_MODEL,
+		}),
+	)
 
 type NamedAgent = { readonly id: string; readonly modelId: string }
 
@@ -172,7 +158,6 @@ const resolveOrCreateAgent = (
 	client: CheckfuClient,
 	options: {
 		readonly agentName: string | undefined
-		readonly harness: AgentHarness | undefined
 		readonly model: string | undefined
 	},
 ) =>
@@ -193,15 +178,13 @@ const resolveOrCreateAgent = (
 				`No agent is named ${name}. List agents with \`checkfu agents list\`, or create one with \`checkfu agents create --name ${JSON.stringify(name)}\`.`,
 			)
 		}
-		const targetHarness = options.harness ?? DEFAULT_AGENT_HARNESS
-		const targetModel = options.model ?? (yield* resolveDefaultModel(client, targetHarness))
+		const targetModel = options.model ?? (yield* resolveDefaultModel(client))
 		const idempotencyKey = yield* client.generateIdempotencyKey
 		const created = yield* client.api.agents
 			.create({
 				headers: { "idempotency-key": idempotencyKey },
 				payload: {
 					name,
-					harness: targetHarness,
 					model: targetModel,
 				},
 			})
@@ -210,45 +193,6 @@ const resolveOrCreateAgent = (
 			id: created.id,
 			modelId: created.model.id,
 		}
-	})
-
-const maybeSelectRuntime = (
-	client: CheckfuClient,
-	sessionId: SessionId,
-	current: { readonly harness: string; readonly modelId: string },
-	requested: { readonly harness: AgentHarness | undefined; readonly model: string | undefined },
-): Effect.Effect<void, CliFailure> =>
-	Effect.gen(function* () {
-		if (requested.harness === undefined && requested.model === undefined) {
-			return
-		}
-		let targetHarness: AgentHarness
-		if (requested.harness !== undefined) {
-			targetHarness = requested.harness
-		} else if (isAgentHarness(current.harness)) {
-			targetHarness = current.harness
-		} else {
-			return yield* usageError(
-				`Session ${sessionId} uses unrecognized harness "${current.harness}". Pass --harness explicitly.`,
-			)
-		}
-		const targetModel =
-			requested.model ??
-			(targetHarness === current.harness
-				? current.modelId
-				: yield* resolveDefaultModel(client, targetHarness))
-		if (targetHarness === current.harness && targetModel === current.modelId) {
-			return
-		}
-		yield* client.api.sessions
-			.selectRuntime({
-				params: { session_id: sessionId },
-				payload: {
-					harness: targetHarness,
-					model: targetModel,
-				},
-			})
-			.pipe(Effect.mapError(formatClientError))
 	})
 
 const executeRun = (
@@ -313,7 +257,6 @@ export const runCommand = Command.make("run", runFlags, (input) =>
 		const agentRaw = yield* optionalTrimmed(input.agent, "--agent")
 		const environmentId = yield* optionalTrimmed(input.environment, "--environment")
 		const sessionRaw = yield* optionalTrimmed(input.session, "--session")
-		const harness = Option.getOrUndefined(input.harness)
 		const model = yield* optionalTrimmed(input.model, "--model")
 
 		if (sessionRaw !== undefined && (agentRaw !== undefined || environmentId !== undefined)) {
@@ -325,27 +268,27 @@ export const runCommand = Command.make("run", runFlags, (input) =>
 
 		if (sessionRaw !== undefined) {
 			sessionId = yield* decodePayload(SessionId, sessionRaw, "--session")
-			if (harness !== undefined || model !== undefined) {
+			if (model !== undefined) {
 				const existingSession = yield* client.api.sessions
 					.get({ params: { session_id: sessionId } })
 					.pipe(Effect.mapError(formatClientError))
-				yield* maybeSelectRuntime(
-					client,
-					sessionId,
-					{
-						harness: existingSession.runtime?.harness ?? existingSession.agent.harness,
-						modelId:
-							existingSession.runtime?.model.id ??
-							existingSession.overrides?.model?.id ??
-							existingSession.agent.model.id,
-					},
-					{ harness, model },
-				)
+				const currentModel =
+					existingSession.runtime?.model.id ??
+					existingSession.overrides?.model?.id ??
+					existingSession.agent.model.id
+				if (model !== currentModel) {
+					yield* client.api.sessions
+						.selectRuntime({
+							params: { session_id: sessionId },
+							payload: { harness: DEFAULT_AGENT_HARNESS, model },
+						})
+						.pipe(Effect.mapError(formatClientError))
+				}
 			}
 		} else {
 			const agent = agentRaw?.startsWith(AGENT_ID_PREFIX)
 				? { id: agentRaw, modelId: undefined }
-				: yield* resolveOrCreateAgent(client, { agentName: agentRaw, harness, model })
+				: yield* resolveOrCreateAgent(client, { agentName: agentRaw, model })
 			const sessionAgent =
 				model !== undefined && model !== agent.modelId
 					? { type: "agent" as const, id: agent.id, overrides: { model } }
