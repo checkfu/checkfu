@@ -71,6 +71,7 @@ import {
 	requestPath,
 } from "./HttpHelpers.ts"
 import type { RetryHintState } from "./HttpHelpers.ts"
+import { capabilities } from "./Capabilities.ts"
 import { CatalogLive } from "./CatalogHandlers.ts"
 import { ConnectPagesLive } from "./ConnectSessionsHandlers.ts"
 import { ModelsLive } from "./ModelsHandlers.ts"
@@ -123,7 +124,9 @@ const CallerKeysHandlersLive = HttpApiBuilder.group(CheckfuApi, "caller_keys", (
 )
 
 const AuthLive = HttpApiBuilder.group(CheckfuApi, "auth", (handlers) =>
-	handlers.handle("verify", () => Effect.succeed({ type: "authentication_verified" as const })),
+	handlers
+		.handle("verify", () => Effect.succeed({ type: "authentication_verified" as const }))
+		.handle("capabilities", () => capabilities),
 )
 
 export const ApiTracerDisabledWhen: Layer.Layer<never> = Layer.succeed(

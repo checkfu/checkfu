@@ -1,4 +1,5 @@
 {
+	"capabilities.retrieve": ["GET", "/v1/capabilities", "query", false],
 	"workspaces.invites.create": ["POST", "/v1/workspaces/{workspace_id}/invites", "body", false],
 	"workspaces.invites.list": ["GET", "/v1/workspaces/{workspace_id}/invites", "query", false],
 	"workspaces.invites.delete": [

@@ -1018,6 +1018,17 @@ const serializeStoredEventRow = (
 	}
 }
 
+/** The event with its thinking text, for a reader that asked for it. */
+const withThinking = (event: SessionEvent, row: SessionEventRow): SessionEvent => {
+	if (event.type !== "agent.thinking") {
+		return event
+	}
+	const { thinking } = parseJsonObj(row.payloadJson)
+	return typeof thinking === "string" && thinking !== ""
+		? { ...event, content: [{ type: "text", text: thinking }] }
+		: event
+}
+
 const storedEventOf = (
 	sessionId: SessionId,
 	row: SessionEventRow,
@@ -4279,12 +4290,13 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									: undefined
 							const completedAt =
 								completedMs === undefined ? null : DateTime.makeUnsafe(completedMs)
-							const serialized = serializeStoredEventRow(
+							const stored = serializeStoredEventRow(
 								params.session_id,
 								row,
 								completedAt,
 								startEventId,
 							)
+							const serialized = query.include === undefined ? stored : withThinking(stored, row)
 							yield* noteUnreadable(params.session_id, serialized)
 							if (!hasBounds) {
 								return serialized
@@ -5566,7 +5578,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 														completedAt = DateTime.makeUnsafe(completedMs)
 													}
 												}
-												const payload = serializeStoredEventRow(id, row, completedAt, startEventId)
+												const stored = serializeStoredEventRow(id, row, completedAt, startEventId)
+												const payload =
+													query.include === undefined ? stored : withThinking(stored, row)
 												yield* noteUnreadable(id, payload)
 												const isLiveEvent = row.seq > headCursor
 												const snap =
