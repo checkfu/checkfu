@@ -5,7 +5,7 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import { SandboxesCloudflare } from "../../src/Sandbox/CloudflareSandboxes.do.ts"
 import { Sandboxes } from "../../src/Sandbox/Sandboxes.ts"
-import { sandboxesContract } from "../SandboxesContract.ts"
+import { sandboxesContract } from "./SandboxesContract.ts"
 
 export class SandboxesTestWorker extends Cloudflare.Worker<
 	SandboxesTestWorker,

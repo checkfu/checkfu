@@ -744,7 +744,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 	{
 		name: "budgets_listBudgets",
 		title: "List budgets",
-		description: "List budgets in the current workspace in creation order.",
+		description:
+			"List budgets in creation order, newest first by default. Archived budgets are left out unless include_archived is true.",
 		method: "GET",
 		path: "/v1/budgets",
 		readOnly: true,
