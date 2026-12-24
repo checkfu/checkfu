@@ -1,7 +1,9 @@
 import { version } from "../package.json"
+import * as Arr from "effect/Array"
 import * as CliError from "effect/cli/CliError"
 import * as CliOutput from "effect/cli/CliOutput"
 import * as Command from "effect/cli/Command"
+import type * as HelpDoc from "effect/cli/HelpDoc"
 import type * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import type * as HttpClient from "effect/http/HttpClient"
@@ -53,6 +55,29 @@ export const CheckfuCli = RootCommand.pipe(
 	]),
 )
 
+/** The groups under a resource, which are commands of their own: `webhooks` has `webhooks:deliveries`. */
+const nestedGroups = (path: ReadonlyArray<string> = []) =>
+	path.length === 2
+		? CheckfuCli.subcommands
+				.flatMap(({ commands }) => commands)
+				.filter(({ name }) => name.startsWith(`${path[1]}:`))
+		: []
+
+const withNestedGroups = (doc: HelpDoc.HelpDoc): HelpDoc.HelpDoc => {
+	const commands = nestedGroups(doc.commandPath).map((command) => ({
+		name: command.name,
+		alias: command.alias,
+		shortDescription: command.shortDescription,
+		description: command.description ?? "",
+	}))
+	return Arr.isArrayNonEmpty(commands)
+		? {
+				...doc,
+				subcommands: [...(doc.subcommands ?? []), { group: "RELATED COMMANDS", commands }],
+			}
+		: doc
+}
+
 const writeToSink = (sink: ReturnType<Stdio.Stdio["stdout"]>, text: string): Effect.Effect<void> =>
 	Stream.make(text).pipe(Stream.run(sink), Effect.ignore)
 
@@ -69,7 +94,7 @@ export const StdioPresenterLive = Layer.effect(
 							const formatter = CliOutput.defaultFormatter({ colors: stdoutIsTty })
 							yield* writeToSink(
 								stdio.stdout({ endOnDone: false }),
-								`${formatter.formatHelpDoc(event.helpDoc)}\n`,
+								`${formatter.formatHelpDoc(withNestedGroups(event.helpDoc))}\n`,
 							)
 							return
 						}
@@ -112,6 +137,24 @@ const idFlagHint = (
 		: undefined
 }
 
+/** What to type instead of `webhooks deliveries` or `webhooks redeliver`. */
+const nestedGroupHint = (errors: ReadonlyArray<CliError.CliError>): string | undefined => {
+	const [only] = errors
+	if (only?._tag !== "UnknownSubcommand") {
+		return undefined
+	}
+	const [root, resource] = only.parent ?? []
+	const [match] = nestedGroups(only.parent).flatMap(({ name, subcommands }) =>
+		name === `${resource}:${only.subcommand}`
+			? [name]
+			: subcommands
+					.flatMap(({ commands }) => commands)
+					.filter((command) => command.name === only.subcommand)
+					.map((command) => `${name} ${command.name}`),
+	)
+	return match === undefined ? undefined : `Did you mean ${root} ${match}?`
+}
+
 export const runCli = (
 	args?: ReadonlyArray<string>,
 ): Effect.Effect<
@@ -133,7 +176,9 @@ export const runCli = (
 						if (error.errors.length === 0) {
 							return
 						}
-						const hint = idFlagHint(error.errors, args ?? (yield* (yield* Stdio.Stdio).args))
+						const hint =
+							nestedGroupHint(error.errors) ??
+							idFlagHint(error.errors, args ?? (yield* (yield* Stdio.Stdio).args))
 						if (hint !== undefined) {
 							yield* writeStderrLine(hint)
 						}
