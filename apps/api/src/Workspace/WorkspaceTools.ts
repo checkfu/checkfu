@@ -113,7 +113,7 @@ export const RESTORE_TOOL: WorkspaceTool = {
 export const CHANNEL_MESSAGE_TOOL: WorkspaceTool = {
 	name: "send_channel_message",
 	description:
-		"Send a chat update. Omit conversation_id for the original conversation or pass chc_... for one that has messaged this agent’s channel. Requires approval unless allowed. Limit 5 messages per conversation per minute.",
+		"Send a chat update. Omit conversation_id for the original conversation or pass chc_... for one that has messaged this agent’s channel. files takes absolute paths under /workspace or /mnt/session/outputs and adds a 24-hour download link for each. Requires approval unless allowed. Limit 5 messages per conversation per minute.",
 	parameters: toolParameters(ChannelMessageArguments),
 }
 

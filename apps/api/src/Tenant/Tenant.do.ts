@@ -57,6 +57,7 @@ import type {
 	TenantAuditChainHeadRecord,
 	TenantAuditChainRow,
 	TenantAutomationResourceClaimResult,
+	TenantBudgetCreateResult,
 	TenantBudgetMutationResult,
 	TenantCredentialCreateResult,
 	TenantCredentialMutationResult,
@@ -131,6 +132,7 @@ import type {
 	TenantWorkspaceRecord,
 	WorkspaceBudgetAdmission,
 } from "./TenantStore.ts"
+import { withObjectLogs } from "../ObjectLogs.ts"
 
 /** Strict cross-object input payload schema for `TenantDO.readTurnContext`. */
 export const TenantTurnContextInputSchema = Schema.Struct({
@@ -213,7 +215,7 @@ export type TenantObjectShape = {
 	readonly recordListingRows: (
 		rows: ReadonlyArray<TenantListingUpsertRow>,
 		links: ReadonlyArray<TenantListingSessionLink>,
-	) => Effect.Effect<void>
+	) => Effect.Effect<boolean>
 	readonly pageListingRows: (
 		filter: TenantListingFilter,
 		after: TenantListingEntry | undefined,
@@ -237,7 +239,6 @@ export type TenantObjectShape = {
 		workspaceId: string,
 		options?: TenantAuditChainChronologicalOptions,
 	) => Effect.Effect<TenantAuditChainChronologicalPage>
-	readonly deleteAuditChainRowsByWorkspace: (workspaceId: string) => Effect.Effect<number>
 	/** Writes a model request's usage row and debits the budgets it falls under; a repeat changes nothing. */
 	/** Writes the usage row, debits the budgets once per request, and returns the alerts it raised. */
 	readonly recordUsageSettlement: (
@@ -375,7 +376,8 @@ export type TenantObjectShape = {
 		filter: TenantUsageLedgerFilter,
 		granularity: TenantUsageSeriesGranularity,
 	) => Effect.Effect<TenantUsageSeriesResult>
-	readonly deleteUsageLedgerRowsByWorkspace: (workspaceId: string) => Effect.Effect<number>
+	/** Erases every record in this object, which must be the workspace's own and never the directory. */
+	readonly eraseWorkspaceRecords: (workspaceId: string) => Effect.Effect<void>
 
 	// --- Control Plane (Workspaces, Named API Keys, Audit Chain, Budgets, Erasure, Webhooks) ---
 	readonly getWorkspace: (id: string) => Effect.Effect<TenantWorkspaceRecord | null>
@@ -460,7 +462,9 @@ export type TenantObjectShape = {
 		readonly hard_limit: number
 		readonly action: TenantWorkspaceBudgetAction
 		readonly period_key: string
-	}) => Effect.Effect<TenantBudgetMutationResult>
+		readonly idempotency_key_hash?: string
+		readonly fingerprint?: string
+	}) => Effect.Effect<TenantBudgetCreateResult>
 	readonly updateWorkspaceBudget: (input: {
 		readonly id: string
 		readonly workspace_id: string
@@ -535,6 +539,9 @@ export type TenantObjectShape = {
 	readonly updateEvalSet: (
 		...args: Parameters<TenantEvalStore["updateEvalSet"]>
 	) => Effect.Effect<ReturnType<TenantEvalStore["updateEvalSet"]>>
+	readonly deleteEvalSet: (
+		...args: Parameters<TenantEvalStore["deleteEvalSet"]>
+	) => Effect.Effect<ReturnType<TenantEvalStore["deleteEvalSet"]>>
 	readonly listEvalSets: (
 		...args: Parameters<TenantEvalStore["listEvalSets"]>
 	) => Effect.Effect<ReturnType<TenantEvalStore["listEvalSets"]>>
@@ -865,6 +872,7 @@ export type TenantObjectShape = {
 	}) => Effect.Effect<TenantFileCreateResult>
 	readonly pendingSessionCleanup: (workspace: string) => Effect.Effect<ReadonlyArray<string>>
 	readonly confirmSessionCleanup: (workspace: string, id: string) => Effect.Effect<void>
+	readonly beginRecordErasure: (workspaceId: string) => Effect.Effect<boolean>
 	readonly eraseWorkspaceBytePage: (
 		workspaceId: string,
 	) => Effect.Effect<ReturnType<TenantStore["eraseWorkspaceBytePage"]>>
@@ -942,6 +950,7 @@ export type TenantObjectShape = {
 		readonly model_id: string
 		readonly provider_credential_id: string
 		readonly model_effort: string
+		readonly model_fallbacks?: string
 		readonly has_system: boolean
 		readonly system: string
 		readonly has_description: boolean
@@ -973,6 +982,7 @@ export type TenantObjectShape = {
 		readonly model_id: string
 		readonly provider_credential_id: string
 		readonly model_effort: string
+		readonly model_fallbacks?: string
 		readonly has_system: boolean
 		readonly system: string
 		readonly has_description: boolean
@@ -1105,6 +1115,11 @@ export type TenantObjectShape = {
 		readonly expected_configuration_version?: number
 	}) => Effect.Effect<TenantMemoryStoreMutationResult>
 	readonly deleteMemoryStoreV2: (id: string) => Effect.Effect<TenantMemoryStoreRecord | null>
+	readonly deleteMemoryStorePage: (
+		workspaceId: string,
+		after: { readonly id: string; readonly created_at: number } | null,
+		limit: number,
+	) => Effect.Effect<ReadonlyArray<TenantMemoryStoreRecord>>
 	readonly listMemoryStoresV2: (options: {
 		readonly workspace_id: string
 		readonly include_archived?: boolean
@@ -1322,8 +1337,6 @@ export const TenantDOLive = TenantDO.make(
 					Effect.sync(() => store().listAuditChainRows(workspaceId, options)),
 				listAuditChainRowsChronological: (workspaceId, options) =>
 					Effect.sync(() => store().listAuditChainRowsChronological(workspaceId, options)),
-				deleteAuditChainRowsByWorkspace: (workspaceId) =>
-					Effect.sync(() => store().deleteAuditChainRowsByWorkspace(workspaceId)),
 				recordUsageSettlement: (entry) =>
 					Effect.promise(async () => {
 						const settled = store().recordUsageSettlement(entry)
@@ -1390,8 +1403,8 @@ export const TenantDOLive = TenantDO.make(
 					Effect.sync(() => store().listUsageLedgerRows(filter, options)),
 				aggregateUsageLedgerSeries: (filter, granularity) =>
 					Effect.sync(() => store().aggregateUsageLedgerSeries(filter, granularity)),
-				deleteUsageLedgerRowsByWorkspace: (workspaceId) =>
-					Effect.sync(() => store().deleteUsageLedgerRowsByWorkspace(workspaceId)),
+				eraseWorkspaceRecords: (workspaceId) =>
+					Effect.sync(() => store().eraseWorkspaceRecords(workspaceId)),
 
 				// Control Plane
 				getWorkspace: (id) => Effect.sync(() => store().getWorkspace(id)),
@@ -1452,8 +1465,9 @@ export const TenantDOLive = TenantDO.make(
 
 				getWorkspaceBudget: (id) => Effect.sync(() => store().getWorkspaceBudget(id)),
 				createWorkspaceBudget: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().createWorkspaceBudget({ ...input, now_ms: nowMs }),
+					withRetentionAlarm(
+						(nowMs) => store().createWorkspaceBudget({ ...input, now_ms: nowMs }),
+						(result) => result.ok && result.created && input.idempotency_key_hash !== undefined,
 					),
 				updateWorkspaceBudget: (input) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) =>
@@ -1515,6 +1529,7 @@ export const TenantDOLive = TenantDO.make(
 				createEvalSet: (...args) => Effect.sync(() => store().createEvalSet(...args)),
 				getEvalSet: (...args) => Effect.sync(() => store().getEvalSet(...args)),
 				updateEvalSet: (...args) => Effect.sync(() => store().updateEvalSet(...args)),
+				deleteEvalSet: (...args) => Effect.sync(() => store().deleteEvalSet(...args)),
 				listEvalSets: (...args) => Effect.sync(() => store().listEvalSets(...args)),
 				listEvalRuns: (...args) => Effect.sync(() => store().listEvalRuns(...args)),
 				createEvalRun: (...args) => Effect.sync(() => store().createEvalRun(...args)),
@@ -1762,6 +1777,8 @@ export const TenantDOLive = TenantDO.make(
 					Effect.sync(() => store().pendingSessionCleanup(workspace)),
 				confirmSessionCleanup: (workspace, id) =>
 					Effect.sync(() => store().confirmSessionCleanup(workspace, id)),
+				beginRecordErasure: (workspaceId) =>
+					Effect.sync(() => store().beginRecordErasure(workspaceId)),
 				eraseWorkspaceBytePage: (workspaceId) =>
 					withPurgeAlarm((now) => store().eraseWorkspaceBytePage(workspaceId, now)),
 				confirmBytePurge: (kind, id) => Effect.sync(() => store().confirmBytePurge(kind, id)),
@@ -1848,6 +1865,10 @@ export const TenantDOLive = TenantDO.make(
 					Effect.map(Clock.currentTimeMillis, (nowMs) =>
 						store().archiveMemoryStoreV2({ ...input, now_ms: nowMs }),
 					),
+				deleteMemoryStorePage: (workspaceId, after, limit) =>
+					Effect.map(Clock.currentTimeMillis, (nowMs) =>
+						store().deleteMemoryStorePage(workspaceId, after, limit, nowMs),
+					),
 				deleteMemoryStoreV2: (id) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) => store().deleteMemoryStoreV2(id, nowMs)),
 				listMemoryStoresV2: (options) => Effect.sync(() => store().listMemoryStoresV2(options)),
@@ -1874,7 +1895,7 @@ export const TenantDOLive = TenantDO.make(
 					Effect.sync(() => store().claimAutomationResourceRefs(input)),
 				clearAutomationResourceRefs: (automationId) =>
 					Effect.sync(() => store().clearAutomationResourceRefs(automationId)),
-			})
+			}).pipe(withObjectLogs(() => ({ workspace_id: state.raw.id.name })))
 		},
 	),
 )

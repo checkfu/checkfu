@@ -10,7 +10,7 @@ import { once } from "node:events"
 import { expect, it } from "vitest"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { PI_WORKER_STARTUP_TIMEOUT_MS, piSessionHelpers } from "./PiSessionStack.ts"
-import { startAlchemyDev } from "./WorkerdStack.ts"
+import { AUTH_HEADERS, startAlchemyDev } from "./WorkerdStack.ts"
 
 interface Conversation {
 	readonly type: string
@@ -18,6 +18,11 @@ interface Conversation {
 	readonly channel_id: string
 	readonly kind: string
 	readonly session_id: string
+}
+
+const linked = async (text: string | undefined) => {
+	const response = await fetch(text?.split(": ").at(-1) ?? "")
+	return [response.status, await response.text()]
 }
 
 it(
@@ -77,11 +82,18 @@ it(
 		const model = await startFakeOpenAIResponsesServer((request) => {
 			const outcome = request.toolOutputs.at(-1)
 			if (request.lastUserText === "Report later") {
-				return outcome === undefined
+				if (outcome === undefined) {
+					return {
+						kind: "tool_call",
+						name: "write",
+						arguments: { path: "/workspace/report.txt", content: "Q3 grew" },
+					}
+				}
+				return request.toolOutputs.length === 1
 					? {
 							kind: "tool_call",
 							name: "send_channel_message",
-							arguments: { text: "Own conversation report" },
+							arguments: { text: "Own conversation report", files: ["/workspace/report.txt"] },
 						}
 					: { kind: "reply", text: `Done: ${outcome}` }
 			}
@@ -202,16 +214,18 @@ it(
 				.poll(texts, { timeout: 90_000 })
 				.toEqual([
 					"Teams reply",
-					"Own conversation report",
+					expect.stringMatching(/^Own conversation report\n\nreport\.txt: http/u),
 					expect.stringMatching(
 						new RegExp(`Sent message chm_[0-9a-f]{24} to conversation ${target}`, "u"),
 					),
 				])
 
+			expect(await linked(texts()[1])).toEqual([200, "Q3 grew"])
+
 			const messages = `/v1/inbound_channels/${binding.id}/conversations/${target}/messages`
 			const send = (
 				text: string,
-				extra: Record<string, string> = {},
+				extra: Readonly<Record<string, string | ReadonlyArray<{ readonly file_id: string }>>> = {},
 				headers: Record<string, string> = {},
 				path = messages,
 			) =>
@@ -223,13 +237,19 @@ it(
 					body: { text, ...extra },
 					headers,
 				})
-			const sent = await send("Daily summary")
+			const form = new FormData()
+			form.append("file", new Blob(["a,b"], { type: "text/csv" }), "daily.csv")
+			const uploaded = (await (
+				await fetch(`${baseUrl}/v1/files`, { method: "POST", headers: AUTH_HEADERS, body: form })
+			).json()) as { readonly id: string }
+			const sent = await send("Daily summary", { files: [{ file_id: uploaded.id }] })
 			expect(sent).toMatchObject({
 				status: 201,
 				body: { type: "channel_message", conversation_id: target },
 			})
 			expect(sent.body.id).toMatch(/^chm_[0-9a-f]{24}$/u)
-			expect(texts().at(-1)).toBe("Daily summary")
+			expect(texts().at(-1)).toMatch(/^Daily summary\n\ndaily\.csv: http/u)
+			expect(await linked(texts().at(-1))).toEqual([200, "a,b"])
 			expect(bearers.every((bearer) => bearer === `Bearer ${minted}`)).toBe(true)
 
 			const delivered = service.calls.length
@@ -241,6 +261,13 @@ it(
 				expect((await send("Elsewhere", extra)).status).toBe(400)
 			}
 			const foreign = await api.createResource("/v1/workspaces", { name: "Foreign workspace" })
+			const theirs = await fetch(`${baseUrl}/v1/files`, {
+				method: "POST",
+				headers: { ...AUTH_HEADERS, [WORKSPACE_HEADER]: foreign.id },
+				body: form,
+			})
+			const { id: file_id } = (await theirs.json()) as { readonly id: string }
+			expect((await send("Not ours", { files: [{ file_id }] })).status).toBe(404)
 			const unknown = `${target.slice(0, 28)}${"0".repeat(24)}`
 			const otherChannel = `chc_${"0".repeat(24)}${target.slice(28)}`
 			expect((await send("Unknown", {}, {}, messages.replace(target, unknown))).status).toBe(404)

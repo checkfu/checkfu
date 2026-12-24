@@ -260,8 +260,6 @@ const makeTenantClientLayer = <E, R>(
 						call("listAuditChainRowsChronological", (s) =>
 							s.listAuditChainRowsChronological(wsId, options),
 						),
-					deleteAuditChainRowsByWorkspace: (wsId) =>
-						call("deleteAuditChainRowsByWorkspace", (s) => s.deleteAuditChainRowsByWorkspace(wsId)),
 					recordUsageSettlement: (entry) =>
 						call("recordUsageSettlement", (s) => s.recordUsageSettlement(entry)),
 					recordTimeUsage: (entry) => call("recordTimeUsage", (s) => s.recordTimeUsage(entry)),
@@ -317,10 +315,8 @@ const makeTenantClientLayer = <E, R>(
 						call("aggregateUsageLedgerSeries", (s) =>
 							s.aggregateUsageLedgerSeries(filter, granularity),
 						),
-					deleteUsageLedgerRowsByWorkspace: (wsId) =>
-						call("deleteUsageLedgerRowsByWorkspace", (s) =>
-							s.deleteUsageLedgerRowsByWorkspace(wsId),
-						),
+					eraseWorkspaceRecords: (wsId) =>
+						call("eraseWorkspaceRecords", (s) => s.eraseWorkspaceRecords(wsId)),
 					getWorkspace: (id) => call("getWorkspace", (s) => s.getWorkspace(id)),
 					ensureDefaultWorkspace: () =>
 						call("ensureDefaultWorkspace", (s) => s.ensureDefaultWorkspace()),
@@ -378,6 +374,7 @@ const makeTenantClientLayer = <E, R>(
 					createEvalSet: (...args) => call("createEvalSet", (s) => s.createEvalSet(...args)),
 					getEvalSet: (...args) => call("getEvalSet", (s) => s.getEvalSet(...args)),
 					updateEvalSet: (...args) => call("updateEvalSet", (s) => s.updateEvalSet(...args)),
+					deleteEvalSet: (...args) => call("deleteEvalSet", (s) => s.deleteEvalSet(...args)),
 					listEvalSets: (...args) => call("listEvalSets", (s) => s.listEvalSets(...args)),
 					listEvalRuns: (...args) => call("listEvalRuns", (s) => s.listEvalRuns(...args)),
 					createEvalRun: (...args) => call("createEvalRun", (s) => s.createEvalRun(...args)),
@@ -542,6 +539,8 @@ const makeTenantClientLayer = <E, R>(
 						call("pendingSessionCleanup", (s) => s.pendingSessionCleanup(workspace)),
 					confirmSessionCleanup: (workspace, id) =>
 						call("confirmSessionCleanup", (s) => s.confirmSessionCleanup(workspace, id)),
+					beginRecordErasure: (workspaceId) =>
+						call("beginRecordErasure", (s) => s.beginRecordErasure(workspaceId)),
 					eraseWorkspaceBytePage: (workspaceId) =>
 						call("eraseWorkspaceBytePage", (s) => s.eraseWorkspaceBytePage(workspaceId)),
 					confirmBytePurge: (kind, id) =>
@@ -603,6 +602,10 @@ const makeTenantClientLayer = <E, R>(
 						call("updateMemoryStoreV2", (s) => s.updateMemoryStoreV2(input)),
 					archiveMemoryStoreV2: (input) =>
 						call("archiveMemoryStoreV2", (s) => s.archiveMemoryStoreV2(input)),
+					deleteMemoryStorePage: (workspaceId, after, limit) =>
+						call("deleteMemoryStorePage", (s) =>
+							s.deleteMemoryStorePage(workspaceId, after, limit),
+						),
 					deleteMemoryStoreV2: (id) =>
 						call("deleteMemoryStoreV2", (s) => s.deleteMemoryStoreV2(id)),
 					listMemoryStoresV2: (options) =>
@@ -679,8 +682,6 @@ export const makeTenantClientFromStores = (
 				Effect.sync(() => s().listAuditChainRows(wsId, options)),
 			listAuditChainRowsChronological: (wsId, options) =>
 				Effect.sync(() => s().listAuditChainRowsChronological(wsId, options)),
-			deleteAuditChainRowsByWorkspace: (wsId) =>
-				Effect.sync(() => s().deleteAuditChainRowsByWorkspace(wsId)),
 			recordUsageSettlement: (entry) => Effect.sync(() => s().recordUsageSettlement(entry).alerts),
 			recordTimeUsage: (entry) => Effect.sync(() => s().recordTimeUsage(entry).alerts),
 			recordRunIndex: (row) =>
@@ -731,8 +732,7 @@ export const makeTenantClientFromStores = (
 				Effect.sync(() => s().listUsageLedgerRows(filter, options)),
 			aggregateUsageLedgerSeries: (filter, granularity) =>
 				Effect.sync(() => s().aggregateUsageLedgerSeries(filter, granularity)),
-			deleteUsageLedgerRowsByWorkspace: (wsId) =>
-				Effect.sync(() => s().deleteUsageLedgerRowsByWorkspace(wsId)),
+			eraseWorkspaceRecords: (wsId) => Effect.sync(() => s().eraseWorkspaceRecords(wsId)),
 			getWorkspace: (id) => Effect.sync(() => s().getWorkspace(id)),
 			ensureDefaultWorkspace: () =>
 				Effect.map(Clock.currentTimeMillis, (nowMs) => s().ensureDefaultWorkspace(nowMs)),
@@ -827,6 +827,7 @@ export const makeTenantClientFromStores = (
 			createEvalSet: (...args) => Effect.sync(() => s().createEvalSet(...args)),
 			getEvalSet: (...args) => Effect.sync(() => s().getEvalSet(...args)),
 			updateEvalSet: (...args) => Effect.sync(() => s().updateEvalSet(...args)),
+			deleteEvalSet: (...args) => Effect.sync(() => s().deleteEvalSet(...args)),
 			listEvalSets: (...args) => Effect.sync(() => s().listEvalSets(...args)),
 			listEvalRuns: (...args) => Effect.sync(() => s().listEvalRuns(...args)),
 			createEvalRun: (...args) => Effect.sync(() => s().createEvalRun(...args)),
@@ -1029,6 +1030,7 @@ export const makeTenantClientFromStores = (
 			pendingSessionCleanup: (workspace) => Effect.sync(() => s().pendingSessionCleanup(workspace)),
 			confirmSessionCleanup: (workspace, id) =>
 				Effect.sync(() => s().confirmSessionCleanup(workspace, id)),
+			beginRecordErasure: (workspaceId) => Effect.sync(() => s().beginRecordErasure(workspaceId)),
 			eraseWorkspaceBytePage: (workspaceId) =>
 				Effect.map(Clock.currentTimeMillis, (now) => s().eraseWorkspaceBytePage(workspaceId, now)),
 			confirmBytePurge: (kind, id) => Effect.sync(() => s().confirmBytePurge(kind, id)),
@@ -1115,6 +1117,10 @@ export const makeTenantClientFromStores = (
 			archiveMemoryStoreV2: (input) =>
 				Effect.map(Clock.currentTimeMillis, (nowMs) =>
 					s().archiveMemoryStoreV2({ ...input, now_ms: nowMs }),
+				),
+			deleteMemoryStorePage: (workspaceId, after, limit) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					s().deleteMemoryStorePage(workspaceId, after, limit, nowMs),
 				),
 			deleteMemoryStoreV2: (id) =>
 				Effect.map(Clock.currentTimeMillis, (nowMs) => s().deleteMemoryStoreV2(id, nowMs)),

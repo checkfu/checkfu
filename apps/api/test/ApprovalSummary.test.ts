@@ -17,6 +17,12 @@ describe("approvalSummary", () => {
 		expect(builtin("send_channel_message", { text: "Build done\nAll green" })).toBe(
 			"Send to this conversation: Build done",
 		)
+		expect(
+			builtin("send_channel_message", {
+				text: "Here",
+				files: ["/workspace/a.pdf", "/workspace/b"],
+			}),
+		).toBe("Send /workspace/a.pdf, /workspace/b to this conversation: Here")
 	})
 
 	it("shows the input when a field the summary needs is missing, or the tool has none of its own", () => {

@@ -8,6 +8,7 @@ import { Html } from "effect/ui/html"
 import { routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith } from "../effect-ui/Navigation.ts"
 import { SessionSnapshot } from "../effect-ui/SessionData.ts"
+import { sessionPath } from "../session-navigation.ts"
 import { sessionModelId } from "../session-summary.ts"
 
 const wide = "@media (min-width: 62rem)"
@@ -48,6 +49,7 @@ export const SessionInspectorSummary = Html.component({
 			version: session.agent.version,
 		})
 		const environmentHref = `/environments/${encodeURIComponent(session.environment_id)}`
+		const parentId = session.metadata["parent_session_id"]
 		const tokens =
 			session.usage.input_tokens +
 			session.usage.output_tokens +
@@ -62,6 +64,11 @@ export const SessionInspectorSummary = Html.component({
 					["Environment", link(environmentHref).children(environmentName ?? "Open environment")],
 					["Model", sessionModelId(session)],
 					["Tokens", tokens.toLocaleString()],
+					...(parentId === undefined
+						? []
+						: [
+								["Started by", link(sessionPath(parentId, {})).children("Parent session")] as const,
+							]),
 				] as const
 			).map(([label, value]) =>
 				h.div

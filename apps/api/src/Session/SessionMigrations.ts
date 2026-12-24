@@ -178,4 +178,12 @@ export const SESSION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"ALTER TABLE session_model_requests ADD COLUMN cache_write_1h_tokens INTEGER NOT NULL DEFAULT 0",
 		],
 	},
+	{
+		version: 25,
+		name: "event_commit_and_spill_indexes",
+		statements: [
+			"CREATE INDEX events_commit_idx ON events (seq) WHERE commit_id IS NOT NULL",
+			"CREATE INDEX events_spilled_idx ON events (seq) WHERE spillover_r2_key IS NOT NULL",
+		],
+	},
 ]

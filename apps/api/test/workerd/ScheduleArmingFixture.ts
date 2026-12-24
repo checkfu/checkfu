@@ -206,6 +206,8 @@ const fixtureExecutorLayer = Layer.effect(
 			settleRun: unavailableRunExecutor,
 			drivePiece: unavailableRunExecutor,
 			requestCancel: unavailableRunExecutor,
+			eraseAutomation: unavailableRunExecutor,
+			eraseRun: unavailableRunExecutor,
 			recoverRun: unavailableRunExecutor,
 
 			pollAutomation: unavailableRunExecutor,

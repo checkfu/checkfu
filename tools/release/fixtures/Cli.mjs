@@ -615,6 +615,19 @@ assert.equal(
 )
 await listed(["vaults:credentials", "list", ...vaultId], credential.id)
 await run(["vaults:credentials", "archive", ...credentialId])
+await fails(
+	[
+		"vaults:tool-calls",
+		"create",
+		...credentialId,
+		"--mcp-server-url",
+		"https://mcp.example.com/mcp",
+		"--name",
+		"search",
+	],
+	4,
+	/404/,
+)
 await run(["vaults:credentials", "delete", ...credentialId])
 
 const providerKey = await run(["provider-credentials", "create"], {
@@ -934,6 +947,12 @@ assert.deepEqual(
 	(await run(["eval-sets:runs", "list", "--eval-set-id", evalSet.id])).data.map(({ id }) => id),
 	[trialRun.id, evalRun.id],
 )
+const spareSet = await run(["eval-sets", "create", "--name", "CLI spare"], {
+	cases: [{ id: "one", input: "Say yes", expected: "yes" }],
+	graders: [{ type: "contains" }],
+})
+assert.equal((await run(["eval-sets", "delete", "--eval-set-id", spareSet.id])).id, spareSet.id)
+await fails(["eval-sets", "retrieve", "--eval-set-id", spareSet.id], 4, /404/)
 // This backend serves sessions without the agent runtime that holds a context, so both reach the API and answer 503.
 await fails(["sessions", "compact", "--session-id", forkedSession.id], 7, /503/)
 await fails(
@@ -1028,6 +1047,19 @@ for (const args of [
 	["move-file", "--from", "/workspace/note.txt", "--to", "/workspace/moved.txt"],
 ]) {
 	await assert.rejects(run(["sessions:workspace", ...args, ...sessionId]))
+}
+// This API has no machines to ask.
+await assert.rejects(
+	run(["sessions:processes", "list", ...sessionId]),
+	/workspace cannot be reached here/,
+)
+await assert.rejects(
+	run(["sessions:processes", "start", ...sessionId, "--command", "true", "--cwd", "relative"]),
+)
+for (const command of ["output", "stop"]) {
+	await assert.rejects(
+		run(["sessions:processes", command, ...sessionId, "--process-id", "p000000000000"]),
+	)
 }
 await run(["sessions", "delete", "--session-id", forkedSession.id])
 await run(["sessions", "archive", ...sessionId])

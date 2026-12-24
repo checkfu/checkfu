@@ -353,7 +353,11 @@ export const cloneDepthOf = (depth: number | undefined): RepositoryCloneDepth | 
 	depth === undefined ? undefined : depth === 0 ? "full" : depth
 
 export const CLONE = `set -e
-url=$1 dir=$2 kind=$3 ref=$4 depth=$5
+url=$1 dir=$2 kind=$3 ref=$4 depth=$5 task=$6
+shift 5
+[ $# -eq 0 ] || shift
+hold=
+[ $# -eq 0 ] || hold=--no-checkout
 if [ -e "$dir" ] || [ -L "$dir" ]; then
 	if [ -e "$dir/.git" ] && [ ! -L "$dir" ]; then
 		exit 0
@@ -373,17 +377,25 @@ next=$(mktemp -d "$parent/.clone-XXXXXX")
 trap 'rm -rf -- "$next"' EXIT
 trap 'exit 143' TERM INT HUP
 chmod 755 "$next"
+sparse() {
+	[ $# -eq 0 ] || printf '%s\n' "$@" | git -C "$next" sparse-checkout set --cone --stdin
+}
 if [ "$kind" = default ]; then
 	if [ "$depth" = full ]; then
-		git clone -q -- "$url" "$next"
+		git clone -q $hold -- "$url" "$next"
 	else
-		git clone -q --depth "$depth" -- "$url" "$next"
+		git clone -q $hold --depth "$depth" -- "$url" "$next"
+	fi
+	if [ -n "$hold" ]; then
+		sparse "$@"
+		git -C "$next" checkout -q
 	fi
 else
 	(
 		cd "$next"
 		git init -q
 		git remote add origin "$url"
+		sparse "$@"
 		if [ "$kind" = branch ]; then
 			if [ "$depth" = full ]; then
 				git fetch -q origin "+refs/heads/$ref:refs/remotes/origin/$ref"
@@ -407,9 +419,9 @@ else
 		fi
 	)
 fi
-if [ -n "$6" ]; then
+if [ -n "$task" ]; then
  git -C "$next" update-ref refs/checkfu/base HEAD
- git -C "$next" checkout -qb "$6"
+ git -C "$next" checkout -qb "$task"
  git -C "$next" config user.name "Checkfu"
  git -C "$next" config user.email "agent@checkfu.invalid"
 fi
@@ -454,7 +466,9 @@ export const cloneCommand = (
 		kind,
 		ref,
 		normalizeCloneDepth(options?.depth),
-		...(repository.coding_task ? [repository.coding_task.branch] : []),
+		...(repository.coding_task === undefined && repository.sparse_paths === undefined
+			? []
+			: [repository.coding_task?.branch ?? "", ...(repository.sparse_paths ?? [])]),
 	]
 }
 

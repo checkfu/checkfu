@@ -902,6 +902,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"sessions", "createEvalSet">,
 		EndpointJsonBody<"sessions", "createEvalSet">
 	>
+	readonly "evalSets.delete": OperationShape<
+		EndpointParams<"sessions", "deleteEvalSet">,
+		EndpointQuery<"sessions", "deleteEvalSet">,
+		RequestBody<"sessions", "deleteEvalSet">,
+		EndpointSuccess<"sessions", "deleteEvalSet">,
+		EndpointJsonSuccess<"sessions", "deleteEvalSet">,
+		EndpointJsonBody<"sessions", "deleteEvalSet">
+	>
 	readonly "evalSets.list": OperationShape<
 		EndpointParams<"sessions", "listEvalSets">,
 		RelaxOptionalProps<EndpointQuery<"sessions", "listEvalSets">>,
@@ -1756,6 +1764,38 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"sessions", "getOutputs">,
 		EndpointJsonBody<"sessions", "getOutputs">
 	>
+	readonly "sessions.processes.list": OperationShape<
+		EndpointParams<"sessions", "listProcesses">,
+		EndpointQuery<"sessions", "listProcesses">,
+		RequestBody<"sessions", "listProcesses">,
+		EndpointSuccess<"sessions", "listProcesses">,
+		EndpointJsonSuccess<"sessions", "listProcesses">,
+		EndpointJsonBody<"sessions", "listProcesses">
+	>
+	readonly "sessions.processes.output": OperationShape<
+		EndpointParams<"sessions", "readProcessOutput">,
+		RelaxOptionalProps<EndpointQuery<"sessions", "readProcessOutput">>,
+		RequestBody<"sessions", "readProcessOutput">,
+		EndpointSuccess<"sessions", "readProcessOutput">,
+		EndpointJsonSuccess<"sessions", "readProcessOutput">,
+		EndpointJsonBody<"sessions", "readProcessOutput">
+	>
+	readonly "sessions.processes.start": OperationShape<
+		EndpointParams<"sessions", "startProcess">,
+		EndpointQuery<"sessions", "startProcess">,
+		RequestBody<"sessions", "startProcess">,
+		EndpointSuccess<"sessions", "startProcess">,
+		EndpointJsonSuccess<"sessions", "startProcess">,
+		EndpointJsonBody<"sessions", "startProcess">
+	>
+	readonly "sessions.processes.stop": OperationShape<
+		EndpointParams<"sessions", "stopProcess">,
+		EndpointQuery<"sessions", "stopProcess">,
+		RequestBody<"sessions", "stopProcess">,
+		EndpointSuccess<"sessions", "stopProcess">,
+		EndpointJsonSuccess<"sessions", "stopProcess">,
+		EndpointJsonBody<"sessions", "stopProcess">
+	>
 	readonly "sessions.resources.add": OperationShape<
 		EndpointParams<"sessions", "addResource">,
 		EndpointQuery<"sessions", "addResource">,
@@ -2043,6 +2083,14 @@ export interface CheckfuOperations {
 		EndpointSuccess<"vaults", "updateCredential">,
 		EndpointJsonSuccess<"vaults", "updateCredential">,
 		EndpointJsonBody<"vaults", "updateCredential">
+	>
+	readonly "vaults.toolCalls.create": OperationShape<
+		EndpointParams<"vaults", "callTool">,
+		EndpointQuery<"vaults", "callTool">,
+		RequestBody<"vaults", "callTool">,
+		EndpointSuccess<"vaults", "callTool">,
+		EndpointJsonSuccess<"vaults", "callTool">,
+		EndpointJsonBody<"vaults", "callTool">
 	>
 	readonly "webhooks.create": OperationShape<
 		EndpointParams<"webhooks", "create">,
@@ -5946,29 +5994,29 @@ export class EffectBudgetsResource {
 	/** Create a workspace, agent, or session spend/token budget with alert or hard-block enforcement. */
 	create(
 		params: RequestBody<"budgets", "create">,
-		options: WithResponseRequestOptions<never>,
+		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"budgets", "create">>, CheckfuSdkError>
 	create(
 		params: RequestBody<"budgets", "create">,
-		options?: RequestOptions<never>,
+		options?: RequestOptions,
 	): Effect<EndpointSuccess<"budgets", "create">, CheckfuSdkError>
 	create(
 		params: RequestBody<"budgets", "create">,
-		options?: AnyRequestOptions<never>,
+		options?: AnyRequestOptions,
 	): Effect<
 		EndpointSuccess<"budgets", "create"> | WithResponse<EndpointSuccess<"budgets", "create">>,
 		CheckfuSdkError
 	> {
-		options = snapshotRequestOptions(options)
 		return unwrapResponse(
-			EffectFlatMap(forbidIdempotencyKey("budgets.create", options), () =>
+			EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
 				executeWithRetries(
 					this.#runtime,
 					"checkfu.budgets.create",
-					"pre-commit-only",
-					options,
+					key !== undefined ? "idempotent" : "pre-commit-only",
+					withResolvedIdempotencyKey(options, key),
 					() =>
 						this.#runtime.raw.budgets.create({
+							headers: key === undefined ? {} : { "idempotency-key": key },
 							payload: requestPayload("budgets", "create", params),
 							responseMode: "decoded-and-response",
 						}),
@@ -7339,6 +7387,46 @@ export class EffectEvalSetsResource {
 						}),
 					decodeResponse(CheckfuApi, { group: "sessions", endpoint: "createEvalSet" }),
 				),
+			),
+			options,
+		)
+	}
+
+	/** Delete an eval set with its versions, its runs and their results. The sessions its runs started stay until you delete them. */
+	delete(
+		evalSetId: PathParam<"sessions", "deleteEvalSet", "eval_set_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "deleteEvalSet">>, CheckfuSdkError>
+	delete(
+		evalSetId: PathParam<"sessions", "deleteEvalSet", "eval_set_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "deleteEvalSet">, CheckfuSdkError>
+	delete(
+		evalSetId: PathParam<"sessions", "deleteEvalSet", "eval_set_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "deleteEvalSet">
+		| WithResponse<EndpointSuccess<"sessions", "deleteEvalSet">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "deleteEvalSet", { eval_set_id: evalSetId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("evalSets.delete", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.evalSets.delete",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.deleteEvalSet({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
 			),
 			options,
 		)
@@ -12039,6 +12127,195 @@ export class EffectSessionsOutputsResource {
 	}
 }
 
+export class EffectSessionsProcessesResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** List the background processes of the session's machine, those the agent started and those started here. Processes end when the machine sleeps, so the list of a sleeping machine is empty. Reading it does not wake the machine. */
+	list(
+		sessionId: PathParam<"sessions", "listProcesses", "session_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "listProcesses">>, CheckfuSdkError>
+	list(
+		sessionId: PathParam<"sessions", "listProcesses", "session_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "listProcesses">, CheckfuSdkError>
+	list(
+		sessionId: PathParam<"sessions", "listProcesses", "session_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "listProcesses">
+		| WithResponse<EndpointSuccess<"sessions", "listProcesses">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "listProcesses", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.processes.list", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.processes.list",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.listProcesses({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Read a background process's output from a byte offset, and whether it still runs or how it exited. Poll with after set to the last answer's next. A process the machine no longer has answers 404. */
+	output(
+		sessionId: PathParam<"sessions", "readProcessOutput", "session_id">,
+		processId: PathParam<"sessions", "readProcessOutput", "process_id">,
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "readProcessOutput">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "readProcessOutput">>, CheckfuSdkError>
+	output(
+		sessionId: PathParam<"sessions", "readProcessOutput", "session_id">,
+		processId: PathParam<"sessions", "readProcessOutput", "process_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "readProcessOutput">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "readProcessOutput">, CheckfuSdkError>
+	output(
+		sessionId: PathParam<"sessions", "readProcessOutput", "session_id">,
+		processId: PathParam<"sessions", "readProcessOutput", "process_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "readProcessOutput">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "readProcessOutput">
+		| WithResponse<EndpointSuccess<"sessions", "readProcessOutput">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "readProcessOutput", {
+					session_id: sessionId,
+					process_id: processId,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.processes.output", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.processes.output",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.readProcessOutput({
+									params: pathParams,
+									query: params?.["after"] === undefined ? {} : { after: params?.["after"] },
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Run a command in the background in the session's machine without a turn, such as the project's own server, waking the machine if it sleeps. It has the agent's mounts, credentials and network rules, and the agent sees it in process_list. It outlives turns, and ends at max_seconds, when it is stopped, or when the machine sleeps. A session whose first turn has not started has no machine and answers 409. */
+	start(
+		sessionId: PathParam<"sessions", "startProcess", "session_id">,
+		params: RequestBody<"sessions", "startProcess">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "startProcess">>, CheckfuSdkError>
+	start(
+		sessionId: PathParam<"sessions", "startProcess", "session_id">,
+		params: RequestBody<"sessions", "startProcess">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "startProcess">, CheckfuSdkError>
+	start(
+		sessionId: PathParam<"sessions", "startProcess", "session_id">,
+		params: RequestBody<"sessions", "startProcess">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "startProcess">
+		| WithResponse<EndpointSuccess<"sessions", "startProcess">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "startProcess", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.processes.start", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.processes.start",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.sessions.startProcess({
+									params: pathParams,
+									payload: requestPayload("sessions", "startProcess", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "startProcess" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Stop a background process and the processes it started, and drop its output. A process the machine no longer has answers 404. */
+	stop(
+		sessionId: PathParam<"sessions", "stopProcess", "session_id">,
+		processId: PathParam<"sessions", "stopProcess", "process_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "stopProcess">>, CheckfuSdkError>
+	stop(
+		sessionId: PathParam<"sessions", "stopProcess", "session_id">,
+		processId: PathParam<"sessions", "stopProcess", "process_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "stopProcess">, CheckfuSdkError>
+	stop(
+		sessionId: PathParam<"sessions", "stopProcess", "session_id">,
+		processId: PathParam<"sessions", "stopProcess", "process_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "stopProcess">
+		| WithResponse<EndpointSuccess<"sessions", "stopProcess">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "stopProcess", {
+					session_id: sessionId,
+					process_id: processId,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.processes.stop", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.processes.stop",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.sessions.stopProcess({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+}
+
 export class EffectSessionsResourcesResource {
 	readonly #runtime: EffectSdkRuntime
 
@@ -13236,6 +13513,7 @@ export class EffectSessionsResource {
 	readonly events: EffectSessionsEventsResource
 	readonly inputs: EffectSessionsInputsResource
 	readonly outputs: EffectSessionsOutputsResource
+	readonly processes: EffectSessionsProcessesResource
 	readonly resources: EffectSessionsResourcesResource
 	readonly runs: EffectSessionsRunsResource
 	readonly turns: EffectSessionsTurnsResource
@@ -13248,6 +13526,7 @@ export class EffectSessionsResource {
 		this.events = new EffectSessionsEventsResource(runtime)
 		this.inputs = new EffectSessionsInputsResource(runtime)
 		this.outputs = new EffectSessionsOutputsResource(runtime)
+		this.processes = new EffectSessionsProcessesResource(runtime)
 		this.resources = new EffectSessionsResourcesResource(runtime)
 		this.runs = new EffectSessionsRunsResource(runtime)
 		this.turns = new EffectSessionsTurnsResource(runtime)
@@ -13813,7 +14092,7 @@ export class EffectSessionsResource {
 		)
 	}
 
-	/** Choose the harness and model for future turns. The Session must be idle with no unanswered tool actions. Its Agent version, mounts, and published messages stay available. */
+	/** Choose the model for future turns. The Session must be idle with no unanswered tool actions. Its Agent version, mounts, and published messages stay available. */
 	selectRuntime(
 		sessionId: PathParam<"sessions", "selectRuntime", "session_id">,
 		params: RequestBody<"sessions", "selectRuntime">,
@@ -14464,17 +14743,71 @@ export class EffectVaultsCredentialsResource {
 	}
 }
 
+export class EffectVaultsToolCallsResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Call one tool of an MCP server with a credential of this vault, without an agent or a model. A tool its server does not mark read-only is refused unless allow_writes is true. The call may take up to five minutes, a request for input from the server is declined, and the audit log records it. A call whose answer did not arrive comes back with is_error true: check the tool before calling it again. */
+	create(
+		vaultId: PathParam<"vaults", "callTool", "vault_id">,
+		params: RequestBody<"vaults", "callTool">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"vaults", "callTool">>, CheckfuSdkError>
+	create(
+		vaultId: PathParam<"vaults", "callTool", "vault_id">,
+		params: RequestBody<"vaults", "callTool">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"vaults", "callTool">, CheckfuSdkError>
+	create(
+		vaultId: PathParam<"vaults", "callTool", "vault_id">,
+		params: RequestBody<"vaults", "callTool">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"vaults", "callTool"> | WithResponse<EndpointSuccess<"vaults", "callTool">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("vaults", "callTool", { vault_id: vaultId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("vaults.toolCalls.create", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.vaults.toolCalls.create",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.vaults.callTool({
+									params: pathParams,
+									payload: requestPayload("vaults", "callTool", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "vaults", endpoint: "callTool" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+}
+
 export class EffectVaultsResource {
 	readonly #runtime: EffectSdkRuntime
 	readonly catalogCredentials: EffectVaultsCatalogCredentialsResource
 	readonly connectSessions: EffectVaultsConnectSessionsResource
 	readonly credentials: EffectVaultsCredentialsResource
+	readonly toolCalls: EffectVaultsToolCallsResource
 
 	constructor(runtime: EffectSdkRuntime) {
 		this.#runtime = runtime
 		this.catalogCredentials = new EffectVaultsCatalogCredentialsResource(runtime)
 		this.connectSessions = new EffectVaultsConnectSessionsResource(runtime)
 		this.credentials = new EffectVaultsCredentialsResource(runtime)
+		this.toolCalls = new EffectVaultsToolCallsResource(runtime)
 	}
 
 	/** Archive a vault and its credentials and return the archived vault. Erasing the stored secrets may finish in the background: custody counts the credentials still storing, held or erasing, and reading the vault again shows the progress. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. */

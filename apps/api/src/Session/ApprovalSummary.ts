@@ -10,6 +10,7 @@ const Edit = Schema.Struct({ path: Schema.String, edits: Schema.Array(Schema.Unk
 const ChannelMessage = Schema.Struct({
 	text: Schema.String,
 	conversation_id: Schema.optionalKey(Schema.String),
+	files: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 const decodePath = Schema.decodeUnknownOption(Path)
 const decodeBash = Schema.decodeUnknownOption(Bash)
@@ -48,8 +49,8 @@ const builtinSummary = (name: string, input: unknown): Option.Option<string> => 
 		case "send_channel_message":
 			return Option.map(
 				decodeChannelMessage(input),
-				({ text, conversation_id }) =>
-					`Send to ${conversation_id ?? "this conversation"}: ${text.split("\n")[0] ?? ""}`,
+				({ text, conversation_id, files = [] }) =>
+					`Send ${files.length === 0 ? "" : `${files.join(", ")} `}to ${conversation_id ?? "this conversation"}: ${text.split("\n")[0] ?? ""}`,
 			)
 		default:
 			return Option.none()

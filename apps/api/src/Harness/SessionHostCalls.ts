@@ -38,6 +38,8 @@ import {
 	TurnToken,
 	WorkspacePreparation,
 	WorkspaceRestore,
+	ProcessAnswer,
+	ProcessCall,
 } from "../Workspace/WorkspaceShapes.ts"
 import { CloudflareDecisionCalls } from "../Judgment/CloudflareDecisionGateway.ts"
 import { Heartbeat, ResultReceipt, WorkItem, WorkResult } from "../SelfHosted/WorkQueue.ts"
@@ -180,6 +182,10 @@ export const SessionHostCalls = {
 	editWorkspaceFile: {
 		args: Schema.Tuple([Schema.String, TurnToken, WorkspaceEdit]),
 		result: Schema.UndefinedOr(Schema.String),
+	},
+	workspaceProcess: {
+		args: Schema.Tuple([Schema.String, TurnToken, ProcessCall]),
+		result: ProcessAnswer,
 	},
 	restoreWorkspace: {
 		args: Schema.Tuple([Schema.String, Schema.String, Schema.Int]),

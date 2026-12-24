@@ -5691,6 +5691,14 @@ const budgetsCreateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "literals",
 			required: false,
 		},
+		{
+			propName: "idempotencyKey",
+			flagName: "idempotency-key",
+			wireName: "idempotency-key",
+			location: "header",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -5720,7 +5728,7 @@ const budgetsCreateCommand = CommandMake(
 			"storage_bytes",
 		]).pipe(
 			FlagWithDescription(
-				'Tracked unit: "total_spend_micro_usd" (default), "total_tokens", "machine_ms", the milliseconds sessions\' machines spent running tool calls, "agent_ms", the milliseconds their turns spent running, or "storage_bytes", the bytes the workspace stores in files, artifacts and memories as of the last daily count (workspace scope, action alert).',
+				'Tracked unit: "total_spend_micro_usd" (default), "total_tokens", "machine_ms", the milliseconds sessions\' machines spent working, a process left running included, "agent_ms", the milliseconds their turns spent running, or "storage_bytes", the bytes the workspace stores in files, artifacts and memories as of the last daily count (workspace scope, action alert).',
 			),
 			FlagOptional,
 		),
@@ -5730,7 +5738,9 @@ const budgetsCreateCommand = CommandMake(
 		),
 		softLimit: FlagInt("soft-limit").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Warning threshold in metric units (defaults to 80% of hard_limit)."),
+			FlagWithDescription(
+				"Warning threshold in metric units (defaults to 80% of hard_limit, and at least 1).",
+			),
 			FlagOptional,
 		),
 		hardLimit: FlagInt("hard-limit").pipe(
@@ -5742,6 +5752,11 @@ const budgetsCreateCommand = CommandMake(
 		),
 		action: FlagLiterals("action", ["alert", "block"]).pipe(
 			FlagWithDescription('Action when hard_limit is reached: "alert" (default) or "block".'),
+			FlagOptional,
+		),
+		idempotencyKey: FlagString("idempotency-key").pipe(
+			FlagWithMetavar("KEY"),
+			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
 			FlagOptional,
 		),
 	},
@@ -7273,6 +7288,38 @@ const evalSetsCreateCommand = CommandMake(
 ).pipe(
 	CommandWithDescription(
 		"Create a set of cases to run against an agent version, with the graders each reply is checked by. The set starts at version 1. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
+const evalSetsDeleteCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "eval-sets delete",
+	apiGroup: "sessions",
+	apiEndpoint: "deleteEvalSet",
+	hasBody: false,
+	flags: [
+		{
+			propName: "evalSetId",
+			flagName: "eval-set-id",
+			wireName: "eval_set_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const evalSetsDeleteCommand = CommandMake(
+	"delete",
+	{
+		evalSetId: FlagString("eval-set-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Eval set ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(evalSetsDeleteCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Delete an eval set with its versions, its runs and their results. The sessions its runs started stay until you delete them.",
 	),
 )
 
@@ -9505,6 +9552,14 @@ const inboundChannelsSendMessageCommandSpec: GeneratedOperationDescriptor = {
 			kind: "string",
 			required: false,
 		},
+		{
+			propName: "files",
+			flagName: "files",
+			wireName: "files",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
 	],
 }
 
@@ -9521,7 +9576,14 @@ const inboundChannelsSendMessageCommand = CommandMake(
 		),
 		text: FlagString("text").pipe(
 			FlagWithDescription(
-				"Required. The message. It must also fit the channel's own length limit; a longer one is refused, not cut.",
+				"Required. The message. With its file links it must also fit the channel's own length limit; a longer one is refused, not cut.",
+			),
+			FlagOptional,
+		),
+		files: FlagString("files").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Files of the workspace to hand over. Each is added to the message as its name and a download link that anyone with it can use for 24 hours. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -13217,7 +13279,7 @@ const sessionsSelectRuntimeCommand = CommandMake(
 			FlagWithDescription("Required. Session ID"),
 		),
 		harness: FlagLiterals("harness", ["pi"]).pipe(
-			FlagWithDescription("Required. Agent harness for future turns."),
+			FlagWithDescription("Only pi, which it is when left out."),
 			FlagOptional,
 		),
 		model: FlagString("model").pipe(
@@ -13231,7 +13293,7 @@ const sessionsSelectRuntimeCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsSelectRuntimeCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Choose the harness and model for future turns. The Session must be idle with no unanswered tool actions. Its Agent version, mounts, and published messages stay available. (accepts flags and/or JSON/YAML on stdin)",
+		"Choose the model for future turns. The Session must be idle with no unanswered tool actions. Its Agent version, mounts, and published messages stay available. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -13893,6 +13955,207 @@ const sessionsOutputsRetrieveCommand = CommandMake(
 			description: "Download the first file after the Session saves its outputs",
 		},
 	]),
+)
+
+const sessionsProcessesListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:processes list",
+	apiGroup: "sessions",
+	apiEndpoint: "listProcesses",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const sessionsProcessesListCommand = CommandMake(
+	"list",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Session ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsProcessesListCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List the background processes of the session's machine, those the agent started and those started here. Processes end when the machine sleeps, so the list of a sleeping machine is empty. Reading it does not wake the machine.",
+	),
+)
+
+const sessionsProcessesOutputCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:processes output",
+	apiGroup: "sessions",
+	apiEndpoint: "readProcessOutput",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "processId",
+			flagName: "process-id",
+			wireName: "process_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "after",
+			flagName: "after",
+			wireName: "after",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const sessionsProcessesOutputCommand = CommandMake(
+	"output",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Session ID"),
+		),
+		processId: FlagString("process-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Process ID"),
+		),
+		after: FlagString("after").pipe(
+			FlagWithDescription("Read output from this byte on, 0 when omitted"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsProcessesOutputCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Read a background process's output from a byte offset, and whether it still runs or how it exited. Poll with after set to the last answer's next. A process the machine no longer has answers 404.",
+	),
+)
+
+const sessionsProcessesStartCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:processes start",
+	apiGroup: "sessions",
+	apiEndpoint: "startProcess",
+	hasBody: true,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "command",
+			flagName: "command",
+			wireName: "command",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "cwd",
+			flagName: "cwd",
+			wireName: "cwd",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "maxSeconds",
+			flagName: "max-seconds",
+			wireName: "max_seconds",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+	],
+}
+
+const sessionsProcessesStartCommand = CommandMake(
+	"start",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Session ID"),
+		),
+		command: FlagString("command").pipe(
+			FlagWithDescription("Required. The command, run with bash as the agent's own commands are."),
+			FlagOptional,
+		),
+		cwd: FlagString("cwd").pipe(
+			FlagWithDescription("The directory to run in, /workspace when omitted."),
+			FlagOptional,
+		),
+		maxSeconds: FlagInt("max-seconds").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Seconds after which the process is stopped, 3600 when omitted."),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsProcessesStartCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Run a command in the background in the session's machine without a turn, such as the project's own server, waking the machine if it sleeps. It has the agent's mounts, credentials and network rules, and the agent sees it in process_list. It outlives turns, and ends at max_seconds, when it is stopped, or when the machine sleeps. A session whose first turn has not started has no machine and answers 409. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
+const sessionsProcessesStopCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:processes stop",
+	apiGroup: "sessions",
+	apiEndpoint: "stopProcess",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "processId",
+			flagName: "process-id",
+			wireName: "process_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const sessionsProcessesStopCommand = CommandMake(
+	"stop",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Session ID"),
+		),
+		processId: FlagString("process-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Process ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsProcessesStopCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Stop a background process and the processes it started, and drop its output. A process the machine no longer has answers 404.",
+	),
 )
 
 const sessionsResourcesAddCommandSpec: GeneratedOperationDescriptor = {
@@ -16294,6 +16557,106 @@ const vaultsCredentialsUpdateCommand = CommandMake(
 	),
 )
 
+const vaultsToolCallsCreateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "vaults:tool-calls create",
+	apiGroup: "vaults",
+	apiEndpoint: "callTool",
+	hasBody: true,
+	flags: [
+		{
+			propName: "vaultId",
+			flagName: "vault-id",
+			wireName: "vault_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "mcpServerUrl",
+			flagName: "mcp-server-url",
+			wireName: "mcp_server_url",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "credentialId",
+			flagName: "credential-id",
+			wireName: "credential_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "name",
+			flagName: "name",
+			wireName: "name",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "arguments",
+			flagName: "arguments",
+			wireName: "arguments",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "allowWrites",
+			flagName: "allow-writes",
+			wireName: "allow_writes",
+			location: "body",
+			kind: "boolean",
+			required: false,
+		},
+	],
+}
+
+const vaultsToolCallsCreateCommand = CommandMake(
+	"create",
+	{
+		vaultId: FlagString("vault-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Vault ID"),
+		),
+		mcpServerUrl: FlagString("mcp-server-url").pipe(
+			FlagWithDescription(
+				"Required. HTTPS address of the MCP server, on a host the credential is saved for.",
+			),
+			FlagOptional,
+		),
+		credentialId: FlagString("credential-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. The credential in this vault the call is made with."),
+			FlagOptional,
+		),
+		name: FlagString("name").pipe(
+			FlagWithDescription("Required. The tool, as the server names it."),
+			FlagOptional,
+		),
+		arguments: FlagString("arguments").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"The tool's arguments, up to 64 KiB. Defaults to none. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		allowWrites: FlagBoolean("allow-writes").pipe(
+			FlagWithDescription(
+				"Call the tool even when its server does not mark it read-only. False when omitted. No agent's tool policy applies to this call.",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(vaultsToolCallsCreateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Call one tool of an MCP server with a credential of this vault, without an agent or a model. A tool its server does not mark read-only is refused unless allow_writes is true. The call may take up to five minutes, a request for input from the server is declined, and the audit log records it. A call whose answer did not arrive comes back with is_error true: check the tool before calling it again. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const webhooksCreateCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "webhooks create",
 	apiGroup: "webhooks",
@@ -17259,7 +17622,7 @@ const workspacesUpdateCommand = CommandMake(
 		admission: FlagString("admission").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Pause or resume new work. Root API key only. A paused workspace refuses new turns, runs, and machines with workspace_paused and leaves running work alone unless stop_running_work is set. An omitted reason is cleared. (JSON, YAML, or @file)",
+				"Pause or resume new work. Root API key only. A paused workspace refuses new turns, runs, and machines with workspace_paused and leaves running work alone unless stop_running_work is set, except that a process left running ends when its machine is next checked for idleness. An omitted reason is cleared. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -17744,6 +18107,7 @@ export const buildGeneratedResourceCommands = <
 	const SessionsEventsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsInputsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsOutputsExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const SessionsProcessesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsResourcesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsRunsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsTurnsExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -17755,6 +18119,7 @@ export const buildGeneratedResourceCommands = <
 	const VaultsCatalogCredentialsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const VaultsConnectSessionsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const VaultsCredentialsExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const VaultsToolCallsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const WebhooksExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const WebhooksDeliveriesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const WorkspacesExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -17802,6 +18167,7 @@ export const buildGeneratedResourceCommands = <
 	readonly "sessions:events"?: SessionsEventsExtras
 	readonly "sessions:inputs"?: SessionsInputsExtras
 	readonly "sessions:outputs"?: SessionsOutputsExtras
+	readonly "sessions:processes"?: SessionsProcessesExtras
 	readonly "sessions:resources"?: SessionsResourcesExtras
 	readonly "sessions:runs"?: SessionsRunsExtras
 	readonly "sessions:turns"?: SessionsTurnsExtras
@@ -17813,6 +18179,7 @@ export const buildGeneratedResourceCommands = <
 	readonly "vaults:catalog-credentials"?: VaultsCatalogCredentialsExtras
 	readonly "vaults:connect-sessions"?: VaultsConnectSessionsExtras
 	readonly "vaults:credentials"?: VaultsCredentialsExtras
+	readonly "vaults:tool-calls"?: VaultsToolCallsExtras
 	readonly webhooks?: WebhooksExtras
 	readonly "webhooks:deliveries"?: WebhooksDeliveriesExtras
 	readonly workspaces?: WorkspacesExtras
@@ -18032,6 +18399,7 @@ export const buildGeneratedResourceCommands = <
 			CommandWithDescription("Sets of cases to test an agent version with"),
 			CommandWithSubcommands([
 				evalSetsCreateCommand,
+				evalSetsDeleteCommand,
 				evalSetsListCommand,
 				evalSetsRetrieveCommand,
 				evalSetsUpdateCommand,
@@ -18275,6 +18643,18 @@ export const buildGeneratedResourceCommands = <
 				...(extras?.["sessions:outputs"] ?? ([] as const)),
 			]),
 		),
+		CommandMake("sessions:processes").pipe(
+			CommandWithDescription(
+				"Start, read and stop the background processes of a session's machine",
+			),
+			CommandWithSubcommands([
+				sessionsProcessesListCommand,
+				sessionsProcessesOutputCommand,
+				sessionsProcessesStartCommand,
+				sessionsProcessesStopCommand,
+				...(extras?.["sessions:processes"] ?? ([] as const)),
+			]),
+		),
 		CommandMake("sessions:resources").pipe(
 			CommandWithDescription("List, add and remove session resources and rotate repository tokens"),
 			CommandWithSubcommands([
@@ -18318,7 +18698,9 @@ export const buildGeneratedResourceCommands = <
 			]),
 		),
 		CommandMake("sessions:workspace").pipe(
-			CommandWithDescription("Read and restore the files a session saved in its workspace"),
+			CommandWithDescription(
+				"Read, search, write, move, delete and restore the files a session saved in its workspace",
+			),
 			CommandWithSubcommands([
 				sessionsWorkspaceDeleteFileCommand,
 				sessionsWorkspaceListCommitsCommand,
@@ -18375,6 +18757,13 @@ export const buildGeneratedResourceCommands = <
 				vaultsCredentialsRetrieveCommand,
 				vaultsCredentialsUpdateCommand,
 				...(extras?.["vaults:credentials"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("vaults:tool-calls").pipe(
+			CommandWithDescription("Call a tool of a connected MCP server"),
+			CommandWithSubcommands([
+				vaultsToolCallsCreateCommand,
+				...(extras?.["vaults:tool-calls"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("webhooks").pipe(

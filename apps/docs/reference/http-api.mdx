@@ -132,6 +132,8 @@ Servers are upgraded at different times. `GET /v1/capabilities` answers what thi
 
 | Name                    | What it means                                                   |
 | :---------------------- | :-------------------------------------------------------------- |
+| `agent_keys`            | `/v1/agents/by-key/{key}`.                                      |
+| `audit_filters`         | `from`, `to`, `actor_id` and `resource_id` on the audit log.    |
 | `browser`               | The browser tools. Set by the deployment's configuration.       |
 | `channels`              | Inbound channels. Set by the deployment's configuration.        |
 | `checkout_pull_request` | `checkout: {type: "pull_request"}` on a repository.             |
@@ -143,6 +145,7 @@ Servers are upgraded at different times. `GET /v1/capabilities` answers what thi
 | `mcp_events`            | Events from MCP servers. Set by the deployment's configuration. |
 | `model_fallbacks`       | `model.fallbacks` on an Agent and on Session overrides.         |
 | `self_hosted_runners`   | Machines on your own hosts through `checkfu runner`.            |
+| `session_connect`       | `connect` when creating a Session.                              |
 | `session_effort`        | `effort` on a Session update.                                   |
 | `session_processes`     | `/v1/sessions/{session_id}/processes`.                          |
 | `session_runtime`       | Switching a Session's model or provider credential.             |
@@ -151,6 +154,7 @@ Servers are upgraded at different times. `GET /v1/capabilities` answers what thi
 | `subagent_events`       | `session.subagent_idle` and `subagent_session_id`.              |
 | `thinking_text`         | `include=thinking` on event reads.                              |
 | `turn_cost`             | `cost` on `session.status_idle` and on runs.                    |
+| `vault_tool_calls`      | `POST /v1/vaults/{vault_id}/tool_calls`.                        |
 | `workspace_edit`        | Deleting and moving workspace files, and `expected_sha256`.     |
 | `workspace_write`       | Writing a workspace file.                                       |
 

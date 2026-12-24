@@ -422,16 +422,19 @@ describe("retryTransientModelFailures", () => {
 
 	it("reports how many attempts failed once the retries run out", async () => {
 		const result = await run([
-			{ kind: "http", status: 503, message: "Service unavailable" },
-			{ kind: "http", status: 502, message: "Bad gateway" },
+			...Array.from({ length: 8 }, () => ({
+				kind: "http" as const,
+				status: 502,
+				message: "Bad gateway",
+			})),
 			{ kind: "http", status: 503, message: "Service unavailable" },
 			{ kind: "reply", text: "Unreachable." },
 		])
-		expect(result.requests).toHaveLength(3)
+		expect(result.requests).toHaveLength(9)
 		expect(result.message.stopReason).toBe("error")
 		expect(providerFailureOf(result.message)).toMatchObject({
 			error_type: "model_request_failed_error",
-			message: "OpenAI returned 503: Service unavailable (3 attempts)",
+			message: "OpenAI returned 503: Service unavailable (9 attempts)",
 		})
 		expect(result.settled.every(({ usage_known }) => !usage_known)).toBe(true)
 	})
@@ -630,7 +633,8 @@ describe("modelRetryDelayMs", () => {
 	])("retries a %i", (status, text) => {
 		expect(modelRetryDelayMs(withStatus(status, text), 1, policy)).toBe(750)
 		expect(modelRetryDelayMs(withStatus(status, text), 2, policy)).toBe(1500)
-		expect(modelRetryDelayMs(withStatus(status, text), 3, policy)).toBeUndefined()
+		expect(modelRetryDelayMs(withStatus(status, text), 8, policy)).toBe(45_000)
+		expect(modelRetryDelayMs(withStatus(status, text), 9, policy)).toBeUndefined()
 	})
 
 	it.each([
@@ -667,8 +671,9 @@ describe("modelRetryDelayMs", () => {
 
 	it("honours Retry-After up to its cap", () => {
 		expect(modelRetryDelayMs(withStatus(429, "Rate limit reached", 3000), 1, policy)).toBe(3000)
+		expect(modelRetryDelayMs(withStatus(429, "Rate limit reached", 90_000), 3, policy)).toBe(90_000)
 		expect(
-			modelRetryDelayMs(withStatus(429, "Rate limit reached", 120_000), 1, policy),
+			modelRetryDelayMs(withStatus(429, "Rate limit reached", 300_001), 1, policy),
 		).toBeUndefined()
 	})
 })

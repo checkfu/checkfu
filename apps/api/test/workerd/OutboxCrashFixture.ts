@@ -35,6 +35,8 @@ const SESSION_ID = "sess_outbox_crash_1"
 const REQUEST_ID = "req_outbox_crash_1"
 const LINEAGE_ID = "lin_outbox_crash_1"
 const BLOB_TEXT = "outbox-crash-recovery-payload-exact-once"
+const PARENT_ID = "sess_workerd_parent"
+const CHILD_ID = "sess_workerd_child"
 const FORK_SRC_ID = SessionId.make("sess_workerd_fork_src")
 const FORK_DST_ID = SessionId.make("sess_workerd_fork_dst")
 const FORK_WORKSPACE_ID = WorkspaceId.make(WORKSPACE_ID)
@@ -305,6 +307,43 @@ export default OutboxCrashWorker.make(
 						actors: ledger.groups,
 						runningSessionIds: runningRows.map((row) => row.id),
 					})
+				}
+
+				if (url.pathname === "/subagent/end" && request.method === "POST") {
+					const parent = sessions.forSession(PARENT_ID)
+					const child = sessions.forSession(CHILD_ID)
+					for (const [session, sessionId] of [
+						[parent, PARENT_ID],
+						[child, CHILD_ID],
+					] as const) {
+						yield* session.init({
+							sessionId,
+							tenantId: WORKSPACE_ID,
+							agentId: "agnt_subagent",
+							agentVersion: 1,
+							environmentId: "env_subagent",
+							harness: "pi",
+							model: "openai/gpt-5.4-mini",
+						})
+					}
+					yield* parent.recordSubagentSession(CHILD_ID, 1)
+					yield* child.patchDetails({
+						metadata_json: JSON.stringify({ parent_session_id: PARENT_ID }),
+					})
+					for (const payload of [
+						{ type: "session.status_running", turn: 1 },
+						{ type: "session.status_idle", turn: 1, stop_reason: { type: "end_turn" } },
+					]) {
+						yield* child.appendEvent({
+							eventId: `subagent_${payload.type}`,
+							turn: 1,
+							type: payload.type,
+							payload,
+						})
+					}
+					yield* child.flushTenantOutbox()
+					const { data } = yield* parent.listEvents()
+					return HttpServerResponse.jsonUnsafe(data.map(({ type }) => type))
 				}
 
 				if (url.pathname === "/session/flush" && request.method === "POST") {

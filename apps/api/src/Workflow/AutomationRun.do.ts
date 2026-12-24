@@ -12,7 +12,7 @@ import { TenantClient } from "../Tenant/TenantClient.ts"
 import { RECOVERY_TICK_INTERVAL_MS } from "../Session/SessionState.ts"
 import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
 import { makeObjectAlarms } from "../Sqlite/ObjectAlarms.ts"
-import type { AlarmPlatformPort } from "../Sqlite/AlarmJobs.ts"
+import type { AlarmPlatformPort, ScheduleAlarmJobInput } from "../Sqlite/AlarmJobs.ts"
 import { RECOVERY_STRIKE_EXHAUSTED_MESSAGE } from "../Sqlite/RecoveryStrikes.ts"
 import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import type { DoSql } from "../Sqlite/SqlStorage.ts"
@@ -35,6 +35,7 @@ import type {
 	RunDetailsPatch,
 	RunWaitRecord,
 } from "./AutomationStore.ts"
+import { withObjectLogs } from "../ObjectLogs.ts"
 
 /** Stable `alarm_jobs.job_id` for an automation run's recovery tick alarm. */
 export const RUN_RECOVERY_JOB_ID = "automation-run:recovery"
@@ -208,7 +209,8 @@ export type AutomationRunObjectShape = {
 	readonly settled: () => Effect.Effect<void>
 	readonly getDetails: () => Effect.Effect<AutomationRunDetailsRecord>
 	readonly patchDetails: (patch: RunDetailsPatch) => Effect.Effect<AutomationRunDetailsRecord>
-	readonly erase: () => Effect.Effect<void>
+	/** Erases the run, stops any drive of it, and returns the inline branches to erase with it. */
+	readonly erase: () => Effect.Effect<ReadonlyArray<string>>
 }
 
 /** Configuration accepted by `makeAutomationRunObjectController` for live `AutomationRunDO` and tests. */
@@ -300,10 +302,15 @@ export const makeAutomationRunObjectController = (
 
 	const store = () => (storeInstance ??= makeAutomationRunStore(options.sql, options.now))
 	const alarms = () => (alarmsInstance ??= makeAlarmJobs(options.sql, platform))
+	const schedule = async (job: ScheduleAlarmJobInput): Promise<void> => {
+		if (!store().isErased()) {
+			await alarms().schedule(job)
+		}
+	}
 
 	const syncRecoveryAlarm = async (nowMs: number, meta = store().getRun()) => {
 		if (meta !== null && meta.status === "running") {
-			await alarms().schedule({
+			await schedule({
 				jobId: RUN_RECOVERY_JOB_ID,
 				kind: RUN_RECOVERY_JOB_KIND,
 				dueAt: nowMs + RECOVERY_TICK_INTERVAL_MS,
@@ -334,7 +341,7 @@ export const makeAutomationRunObjectController = (
 	const invokeDriver = (input: AutomationRunWaitResumeInput) =>
 		runDriver(input.runId, (driver) => driver.resumeAfterWait(input))
 	const scheduleDrive = (dueAt: number) =>
-		alarms().schedule({ jobId: RUN_DRIVE_JOB_ID, kind: RUN_DRIVE_JOB_KIND, dueAt, policy: "retry" })
+		schedule({ jobId: RUN_DRIVE_JOB_ID, kind: RUN_DRIVE_JOB_KIND, dueAt, policy: "retry" })
 
 	const flushUsage = async (nowMs: number): Promise<void> => {
 		const { deliverUsage } = options
@@ -342,7 +349,7 @@ export const makeAutomationRunObjectController = (
 			return
 		}
 		// armed before the delivery, so usage outlives an object cut while it is sent
-		await alarms().schedule({
+		await schedule({
 			jobId: RUN_USAGE_JOB_ID,
 			kind: RUN_USAGE_JOB_KIND,
 			dueAt: nowMs + RECOVERY_TICK_INTERVAL_MS,
@@ -357,7 +364,7 @@ export const makeAutomationRunObjectController = (
 		if (next === null) {
 			await alarms().cancel(RUN_USAGE_JOB_ID)
 		} else {
-			await alarms().schedule({
+			await schedule({
 				jobId: RUN_USAGE_JOB_ID,
 				kind: RUN_USAGE_JOB_KIND,
 				dueAt: Math.max(next, nowMs + 1),
@@ -519,7 +526,7 @@ export const makeAutomationRunObjectController = (
 				const wait = store().openWait(input)
 				await alarms().cancel(RUN_RECOVERY_JOB_ID)
 				if (input.deadlineAt !== undefined && input.deadlineAt !== null) {
-					await alarms().schedule({
+					await schedule({
 						jobId: `wait:${input.waitId}`,
 						kind: WAIT_TIMEOUT_JOB_KIND,
 						dueAt: input.deadlineAt,
@@ -564,7 +571,7 @@ export const makeAutomationRunObjectController = (
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
 					store().finishRun(finish)
-					await alarms().schedule({
+					await schedule({
 						jobId: RUN_SETTLE_JOB_ID,
 						kind: RUN_SETTLE_JOB_KIND,
 						dueAt: nowMs + RECOVERY_TICK_INTERVAL_MS,
@@ -580,10 +587,11 @@ export const makeAutomationRunObjectController = (
 		patchDetails: (patch) => Effect.sync(() => store().patchDetails(patch)),
 		erase: () =>
 			Effect.promise(async () => {
-				store().eraseAll()
+				const branches = store().eraseAll()
 				if (options.alarmPlatform.deleteAlarm !== undefined) {
 					await options.alarmPlatform.deleteAlarm()
 				}
+				return branches
 			}),
 	}
 
@@ -685,6 +693,6 @@ export const AutomationRunDOLive = AutomationRunDO.make(
 					patchDetails: controller.patchDetails,
 					erase: controller.erase,
 				} satisfies AutomationRunObjectShape & Cloudflare.DurableObjectShape
-			}),
+			}).pipe(withObjectLogs(() => ({ automation_run_id: state.raw.id.name }))),
 	),
 )

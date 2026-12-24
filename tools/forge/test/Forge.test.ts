@@ -619,6 +619,12 @@ describe("Cloudflare Forge pipeline", () => {
 			},
 			{
 				group: "eval-sets",
+				name: "delete",
+				httpMethod: "DELETE",
+				path: "/v1/eval_sets/{eval_set_id}",
+			},
+			{
+				group: "eval-sets",
 				name: "list",
 				httpMethod: "GET",
 				path: "/v1/eval_sets",
@@ -1160,6 +1166,30 @@ describe("Cloudflare Forge pipeline", () => {
 				path: "/v1/sessions/{session_id}/outputs",
 			},
 			{
+				group: "sessions:processes",
+				name: "list",
+				httpMethod: "GET",
+				path: "/v1/sessions/{session_id}/processes",
+			},
+			{
+				group: "sessions:processes",
+				name: "output",
+				httpMethod: "GET",
+				path: "/v1/sessions/{session_id}/processes/{process_id}/output",
+			},
+			{
+				group: "sessions:processes",
+				name: "start",
+				httpMethod: "POST",
+				path: "/v1/sessions/{session_id}/processes",
+			},
+			{
+				group: "sessions:processes",
+				name: "stop",
+				httpMethod: "POST",
+				path: "/v1/sessions/{session_id}/processes/{process_id}/stop",
+			},
+			{
 				group: "sessions:resources",
 				name: "add",
 				httpMethod: "POST",
@@ -1364,6 +1394,12 @@ describe("Cloudflare Forge pipeline", () => {
 				name: "update",
 				httpMethod: "POST",
 				path: "/v1/vaults/{vault_id}/credentials/{credential_id}",
+			},
+			{
+				group: "vaults:tool-calls",
+				name: "create",
+				httpMethod: "POST",
+				path: "/v1/vaults/{vault_id}/tool_calls",
 			},
 			{ group: "webhooks", name: "create", httpMethod: "POST", path: "/v1/webhooks" },
 			{
@@ -1827,7 +1863,7 @@ describe("Cloudflare Forge pipeline", () => {
 		)
 		expect(sdk?.path).toBe("sdk-resources.mdx")
 		expect(sdk?.content).toContain(
-			"| `sessions` | `browser`, `events`, `inputs`, `outputs`, `resources`, `runs`, `turns`, `usage`, `usage.requests`, `workspace` |\n",
+			"| `sessions` | `browser`, `events`, `inputs`, `outputs`, `processes`, `resources`, `runs`, `turns`, `usage`, `usage.requests`, `workspace` |\n",
 		)
 		expect(sdk?.content).toContain("| `environments` |  |\n")
 	})
