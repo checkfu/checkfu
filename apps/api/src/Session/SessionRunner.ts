@@ -21,6 +21,7 @@ import {
 	toolConfirmationId,
 	usageOf,
 } from "@checkfu/domain/Session"
+import type { CachedTokens } from "./SessionRuntimeStore.ts"
 import type {
 	HarnessTurnTiming,
 	HarnessReply,
@@ -419,6 +420,7 @@ export interface SessionRunnerService {
 		readonly cost_micro_usd: number
 		readonly priced: boolean
 		readonly cost_reported?: boolean
+		readonly cached?: CachedTokens
 		readonly record_workspace_budgets?: boolean
 		readonly now_ms?: number
 	}) => Effect.Effect<{ readonly ok: boolean; readonly abortRunaway: boolean }>
@@ -3609,6 +3611,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				cost_micro_usd: input.cost_micro_usd,
 				priced: input.priced,
 				...(input.cost_reported === true ? { cost_reported: true } : {}),
+				...(input.cached === undefined ? {} : { cached: input.cached }),
 			})
 			if (settledRequest === null) {
 				// An unknown request may only be closed as failed; one settled already changes nothing.

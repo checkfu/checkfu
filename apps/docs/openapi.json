@@ -138415,7 +138415,8 @@
 												}
 											},
 											"required": ["input_tokens", "output_tokens"],
-											"additionalProperties": false
+											"additionalProperties": false,
+											"description": "input_tokens counts every input token; cache_read_input_tokens and cache_creation_input_tokens say how many of them the provider read from or wrote to its cache. Both are 0 for requests recorded before these counts were kept."
 										},
 										"recorded_since": {
 											"anyOf": [
@@ -139148,7 +139149,8 @@
 																	}
 																},
 																"required": ["input_tokens", "output_tokens"],
-																"additionalProperties": false
+																"additionalProperties": false,
+																"description": "input_tokens counts every input token; cache_read_input_tokens and cache_creation_input_tokens say how many of them the provider read from or wrote to its cache. Both are 0 for requests recorded before these counts were kept."
 															},
 															{
 																"type": "null"
