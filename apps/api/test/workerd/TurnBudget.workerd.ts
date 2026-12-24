@@ -1367,6 +1367,17 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 				}
 			}
 			expect(sessionStatus).toBe("idle")
+			// The stream says so too, well before the 10 seconds an abort may take.
+			type Usage = { readonly input_tokens: number; readonly output_tokens: number }
+			const idleEvents = async () =>
+				(
+					await apiJson<{
+						readonly data: ReadonlyArray<{ readonly type: string; readonly usage?: Usage }>
+					}>(`/v1/sessions/${wsSession.body.id}/events`, { headers: wsHeaders })
+				).body.data.filter(({ type }) => type === "session.status_idle")
+			await expect
+				.poll(idleEvents, { timeout: 5000 })
+				.toMatchObject([{ stop_reason: { type: "budget_reached" } }])
 			await sleep(400)
 
 			const telemetry = collector.snapshot()
@@ -1433,6 +1444,168 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 			expect(
 				collector.snapshot().rpcByEdge["SessionDO->TenantDO.workspaceBudgetAdmission"] ?? 0,
 			).toBeGreaterThanOrEqual(1)
+
+			// The session, the budget and the workspace's usage count the same tokens, once.
+			const spent = budgetAfter.body.spent_units
+			const tokens = (usage: Usage | undefined) =>
+				usage === undefined ? undefined : usage.input_tokens + usage.output_tokens
+			const stopped = await apiJson<{ readonly usage: Usage }>(
+				`/v1/sessions/${wsSession.body.id}`,
+				{ headers: wsHeaders },
+			)
+			expect(tokens(stopped.body.usage)).toBe(spent)
+			expect((await idleEvents()).map(({ usage }) => tokens(usage))).toEqual([spent])
+			const counted = { totals: { requests: 1, total_tokens: spent } }
+			await expect
+				.poll(async () => (await apiJson("/v1/usage", { headers: wsHeaders })).body, {
+					timeout: 20_000,
+				})
+				.toMatchObject(counted)
+			for (const [group_by, key] of [
+				["agent", wsAgent.body.id],
+				["session", wsSession.body.id],
+			]) {
+				expect(
+					(await apiJson(`/v1/usage?group_by=${group_by}`, { headers: wsHeaders })).body,
+				).toMatchObject({ ...counted, groups: [{ key, ...counted.totals }] })
+			}
+			expect((await apiJson("/v1/usage/series", { headers: wsHeaders })).body).toMatchObject(
+				counted,
+			)
+		},
+	)
+
+	it.each([
+		{ reply: "a plain reply", cap: "session", from: "turn" },
+		{ reply: "a plain reply", cap: "budget", from: "turn" },
+		{ reply: "a call that needs approval", cap: "session", from: "approval" },
+		{ reply: "a subagent's reply", cap: "session", from: "subagent" },
+		{ reply: "a subagent's reply", cap: "budget", from: "subagent" },
+	] as const)(
+		"reports the end of a turn once and on time when $reply crosses the $cap limit",
+		{ timeout: 60_000 },
+		async ({ cap, from }) => {
+			const { id: wsId } = await createProbeResource("/v1/workspaces", { name: `${cap} ${from}` })
+			const headers = { [WORKSPACE_HEADER]: wsId }
+			const agent = await createProbeResource(
+				"/v1/agents",
+				{
+					name: "Spender",
+					model: "gpt-4o-mini",
+					subagents: { max_concurrent: 1 },
+					tools: [
+						{
+							type: "agent_toolset",
+							configs: [{ name: "write", permission_policy: { type: "always_ask" } }],
+						},
+					],
+				},
+				headers,
+			)
+			const environment = await createProbeResource("/v1/environments", { name: "E" }, headers)
+			const webhook = await createProbeResource(
+				"/v1/webhooks",
+				{ url: "https://hooks.example.com/idle", event_types: ["session.status_idled"] },
+				headers,
+			)
+			if (cap === "budget") {
+				await createProbeResource(
+					"/v1/budgets",
+					{
+						name: "Tokens",
+						scope_kind: "workspace",
+						metric: "total_tokens",
+						window_kind: "daily",
+						hard_limit: 1000,
+						action: "block",
+					},
+					headers,
+				)
+			}
+			const { id } = await createProbeResource(
+				"/v1/sessions",
+				{
+					agent: agent.id,
+					environment_id: environment.id,
+					...(cap === "session"
+						? { model_spend_limit_micro_usd: from === "approval" ? 1 : 1000 }
+						: {}),
+				},
+				headers,
+			)
+			const send = async (text: string) => {
+				const sent = await apiJson(`/v1/sessions/${id}/events`, {
+					method: "POST",
+					headers,
+					body: { events: [{ type: "user.message", content: [{ type: "text", text }] }] },
+				})
+				expect(sent.status).toBe(200)
+			}
+			const release = Promise.withResolvers<void>()
+			const costly = `costly ${cap} ${from}`
+			fakeOpenAI.setHandler(async ({ lastUserText, toolOutputs }) => {
+				if (lastUserText === costly) {
+					await release.promise
+					return from === "approval"
+						? {
+								kind: "tool_call",
+								name: "write",
+								arguments: { path: "/workspace/a.txt", content: "x" },
+							}
+						: { kind: "reply", text: "Paid answer", inputTokens: 100_000, outputTokens: 1 }
+				}
+				const child = /Started subagent (\w+)/u.exec(toolOutputs[0] ?? "")?.[1]
+				return child === undefined
+					? { kind: "tool_call", name: "subagent_start", arguments: { task: costly } }
+					: { kind: "tool_call", name: "subagent_wait", arguments: { subagent_ids: [child] } }
+			})
+			try {
+				await send(from === "subagent" ? "Delegate" : costly)
+				await fakeOpenAI.waitForRequest(({ lastUserText }) => lastUserText === costly)
+				await send("Queued")
+				release.resolve()
+
+				type Event = {
+					readonly type: string
+					readonly turn?: number
+					readonly usage?: { readonly input_tokens: number }
+				}
+				const events = async (type: string) =>
+					(
+						await apiJson<{ readonly data: ReadonlyArray<Event> }>(`/v1/sessions/${id}/events`, {
+							headers,
+						})
+					).body.data.filter((event) => event.type === type)
+				const deliveries = async () =>
+					(
+						await apiJson<{ readonly data: ReadonlyArray<{ readonly event_type: string }> }>(
+							`/v1/webhooks/${webhook.id}/deliveries`,
+							{ headers },
+						)
+					).body.data
+				// An abort may take 10 seconds; the end of the turn does not wait for it.
+				await expect
+					.poll(() => events("session.status_idle"), { timeout: 5000 })
+					.toMatchObject([{ stop_reason: { type: "budget_reached" } }])
+				await expect
+					.poll(async () => (await deliveries()).length, { timeout: 5000 })
+					.toBe(from === "subagent" ? 2 : 1)
+				if (from === "turn") {
+					expect(await events("agent.message")).toMatchObject([
+						{ content: [{ type: "text", text: "Paid answer" }] },
+					])
+					expect(await events("session.status_idle")).toMatchObject([
+						{ usage: { input_tokens: 100_000, output_tokens: 1 } },
+					])
+				}
+				// The abort still runs behind it and must not report the turn again.
+				await sleep(1500)
+				expect(await events("session.status_idle")).toHaveLength(1)
+				expect(await deliveries()).toHaveLength(from === "subagent" ? 2 : 1)
+			} finally {
+				release.resolve()
+				fakeOpenAI.setHandler(makeScriptedOpenAIHandler())
+			}
 		},
 	)
 
