@@ -5,6 +5,7 @@ import {
 } from "../src/Workflow/PlatformDispatch.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
 import { makeAlarmJobs } from "../src/Sqlite/AlarmJobs.ts"
+import { makeAutomationRunObjectController } from "../src/Workflow/AutomationRun.do.ts"
 import { reconcileArchive } from "../src/Workflow/AutomationArchive.ts"
 import { readdirSync, readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
@@ -199,6 +200,70 @@ describe("AutomationDO and AutomationRunDO", () => {
 			expect(run.isDispatchClaimed("run_1/other/script-writes")).toBe(false)
 			run.eraseAll()
 			expect(run.isDispatchClaimed("run_1/write/script-writes")).toBe(false)
+		} finally {
+			close()
+		}
+	})
+
+	it("keeps nothing a drive writes to an erased run, and arms no alarm for it", async () => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			let armed: number | null = null
+			const run = makeAutomationRunObjectController({
+				sql,
+				now: () => 1000,
+				alarmPlatform: {
+					setAlarm: (at) => {
+						armed = at
+					},
+					deleteAlarm: () => {
+						armed = null
+					},
+				},
+				driver: { resumeAfterWait: () => Effect.void, drivePiece: () => Effect.void },
+			})
+			const begin = run.initRun({
+				runId: "run_1",
+				automationId: "auto_1",
+				tenantId: "ws_1",
+				triggerJson: "{}",
+				graphJson: "{}",
+			})
+			await Effect.runPromise(begin)
+			await Effect.runPromise(run.openForkBranch("wfbranch_1", "run_1/parallel/1"))
+			expect(await Effect.runPromise(run.erase())).toEqual(["wfbranch_1"])
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					expect(yield* run.claimDispatch("write")).toBe(false)
+					yield* run.recordStep({ nodeId: "a", status: "completed", inputJson: '"private"' })
+					yield* run.patchDetails({ progress_json: '"private"', cancel_requested: false })
+					yield* run.openWait({ waitId: "w", nodeId: "a", kind: "delay", deadlineAt: 2000 })
+					yield* run.settleForkBranch("wfbranch_1", "completed", '"private"')
+					yield* run.putBatchItem("a", 1, {
+						index: 0,
+						state: { type: "done", sessionId: "s", output: "private" },
+					})
+					yield* run.armDrive(0)
+					yield* run.finishRun({
+						status: "completed",
+						outputsJson: '"private"',
+						error: null,
+						positionJson: '"private"',
+						settlement: { public_status: "succeeded" },
+					})
+				}),
+			)
+			for (const { name } of sql.exec("SELECT name FROM sqlite_master WHERE type = 'table'")) {
+				expect(JSON.stringify([...sql.exec(`SELECT * FROM "${String(name)}"`)])).not.toContain(
+					"private",
+				)
+			}
+			expect([...sql.exec("SELECT * FROM alarm_jobs")]).toEqual([])
+			expect(armed).toBeNull()
+			for (const start of [begin, run.openForkBranch("wfbranch_2", "run_1/parallel/1")]) {
+				expect(Exit.isFailure(await Effect.runPromiseExit(start))).toBe(true)
+			}
+			expect(await Effect.runPromise(run.erase())).toEqual(["wfbranch_1"])
 		} finally {
 			close()
 		}
