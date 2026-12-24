@@ -62,11 +62,6 @@ export const AUTOMATION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"ALTER TABLE automation_versions ADD COLUMN agent_profile TEXT",
 		],
 	},
-	{
-		version: 8,
-		name: "drop_schedule_slots",
-		statements: ["DROP TABLE IF EXISTS schedule_slots"],
-	},
 ]
 
 const runSchemaThroughBatchItems = (withClaim: boolean): ReadonlyArray<DoMigration> => [
